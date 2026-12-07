@@ -28,7 +28,14 @@
 -- the cash already handed back would have no record. Reverse or export those rows by
 -- hand first, then roll back. After it, the till has no return path and the shift
 -- close ignores returns (the pre-856 behaviour, restored deliberately).
--- No top-level BEGIN/COMMIT.
+-- No top-level BEGIN/COMMIT. Atomicity is the runner's: scripts/run_rollback.sh applies this file
+-- in one transaction with ON_ERROR_STOP, and a file this size cannot supply that guarantee to a
+-- client that invokes the SQL directly. What the file can supply is ordering, so every refusal it
+-- makes happens in the preflight below, before the first statement that changes anything.
+--
+-- 984 records the body it replaced, not the function's comment. A comment the six-argument close
+-- carried before 984 is therefore not restored; it is set to NULL on the way back, because NULL is
+-- the only value this file can name.
 
 DO $guard$
 DECLARE
@@ -87,6 +94,8 @@ TRUNCATE _rb984_pre;
 DO $read_marker$
 DECLARE
   v_marker text;
+  v_prev6 text;
+  v_prev5 text;
 BEGIN
   SELECT obj_description(oid, 'pg_proc') INTO v_marker FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
@@ -96,6 +105,23 @@ BEGIN
   INSERT INTO _rb984_pre(prev6, prev5)
   VALUES (split_part(split_part(v_marker, 'replaced6=', 2), ';', 1),
           split_part(split_part(v_marker, 'replaced5=', 2), ';', 1));
+
+  -- Every refusal this file can make lives here, before the first statement that changes anything.
+  -- It used to sit beside the restore it guarded, and that is a fail-open on an autocommit run that
+  -- does not stop on error: the five-argument close was restored and granted to authenticated by an
+  -- earlier block, then the six-argument refusal aborted the file, leaving a returns-blind close
+  -- callable on a database where 984 and its returns objects were still installed. A guard that
+  -- runs after a mutation is a report, not a guard.
+  SELECT prev6, prev5 INTO v_prev6, v_prev5 FROM _rb984_pre;
+  IF v_prev6 = 'unknown' THEN
+    RAISE EXCEPTION '984 rollback refused: 984 recorded that it could NOT capture what it replaced here - this database was already running 984 from a version that kept no record, so the pre-984 shape of the six-argument close is unknown. This file will not drop it and will not restore a body it cannot name. Restore the pre-984 close by hand from the migration ledger or a backup, then run this file again.';
+  END IF;
+  IF v_prev6 IS DISTINCT FROM 'absent' AND v_prev6 IS DISTINCT FROM 'b5a02ce2d41829d4254e5bb5ffc9d3ac:5315' THEN
+    RAISE EXCEPTION '984 rollback refused: the six-argument close 984 replaced here was not 837''s body (984 recorded %), and this file only carries 837''s. Dropping it would remove a function the till had before 984, and restoring 837''s body would install one it never had. Restore that body by hand.', coalesce(v_prev6, '<none>');
+  END IF;
+  IF v_prev5 IS DISTINCT FROM 'absent' AND v_prev5 IS DISTINCT FROM 'cdf650311f7667ab2ec97fbe99ee38cf:4504' THEN
+    RAISE EXCEPTION '984 rollback refused: the five-argument close 984 replaced here was not 631''s body (984 recorded %), and this file only carries 631''s. Restore that body by hand; the rollback will not install a close that was never here.', coalesce(v_prev5, '<none>');
+  END IF;
 END
 $read_marker$;
 
@@ -108,9 +134,7 @@ BEGIN
     RAISE NOTICE '984 rollback: 984 did not replace a five-argument close here - none existed - so none is re-created; this database ends the rollback with one close';
     RETURN;
   END IF;
-  IF v_prev5 IS DISTINCT FROM 'cdf650311f7667ab2ec97fbe99ee38cf:4504' THEN
-    RAISE EXCEPTION '984 rollback refused: the five-argument close 984 replaced here was not 631''s body (984 recorded %), and this file only carries 631''s. Restore that body by hand; the rollback will not install a close that was never here.', coalesce(v_prev5, '<none>');
-  END IF;
+  -- Act, do not decide: the preflight refused already if this value was anything but 631's pin.
   EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric,
   p_device_id uuid DEFAULT NULL, p_device_secret text DEFAULT NULL)
@@ -225,9 +249,7 @@ BEGIN
     RAISE NOTICE '984 rollback: 984 created the six-argument close here - none existed before - so it is dropped; this database returns to 631 single close';
     RETURN;
   END IF;
-  IF v_prev6 IS DISTINCT FROM 'b5a02ce2d41829d4254e5bb5ffc9d3ac:5315' THEN
-    RAISE EXCEPTION '984 rollback refused: the six-argument close 984 replaced here was not 837''s body (984 recorded %), and this file only carries 837''s. Dropping it would remove a function the till had before 984, and restoring 837''s body would install one it never had. Restore that body by hand.', coalesce(v_prev6, '<none>');
-  END IF;
+  -- Act, do not decide: the preflight refused already if this value was anything but 837's pin.
   IF true THEN
     EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
@@ -332,6 +354,18 @@ BEGIN
 END;
 $function$;
 $ddl$;
+    -- 984's installation marker goes with the body it marked. CREATE OR REPLACE preserves a
+    -- function's comment, so without this line the database keeps saying "984 installed here" while
+    -- holding 837's body: the next install sees the marker, skips the install, and then fails its own
+    -- post-check on that body. That is a database that looks rolled back and cannot be re-migrated,
+    -- the worst of the three states, because it is the one that looks fine.
+    --
+    -- Cleared only after the restore has succeeded. If the EXECUTE above raised, this line is never
+    -- reached and the marker stays, so a retry still knows what is installed here.
+    --
+    -- The one thing this cannot restore is a comment the function carried before 984: the install
+    -- captures the body, not the comment, so NULL is the only value this file can honestly write.
+    EXECUTE 'COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS NULL';
   END IF;
 END
 $restore6$;
@@ -397,6 +431,9 @@ BEGIN
      WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
     IF NOT (md5(v_src) = 'b5a02ce2d41829d4254e5bb5ffc9d3ac' AND length(v_src) = 5315) THEN
       RAISE EXCEPTION '984 rollback post: the six-argument close is not 837 body - the body 984 replaced is not restored';
+    END IF;
+    IF obj_description(to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)'), 'pg_proc') LIKE '984:%' THEN
+      RAISE EXCEPTION '984 rollback post: the 984 installation marker survived the restore - the next install would skip the install and then fail its own post-check';
     END IF;
     IF v_prev5 = 'absent' THEN
       IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL THEN

@@ -9,48 +9,49 @@
 سطر الفحص بيتشغّل وقت الاستخدام، مش وقت الكتابة. إدخال اتفحص وقت الكتابة بس = قيمة متذكّرة لابسة شكل قياس.
 اختبار مشفتهوش بيفشل مش اختبار: قبل ما تثق في أخضر، خليه أحمر مرة واحدة.
 في كل تقرير، سمّي اللي مش قادر تتأكد منه. الفجوة المعلنة أغلى من عشرة صح مش كسبتهم.
+الإدخال ميقولش قيمة بتتحرك — يقول الحقيقة وإزاي تتحقق منها. القيمة اللي بتتحرك مكانها سطر الفحص مش سطر الحقيقة.
 
-[001] Fact: Master head is a2e9f2f0 after #1224 merged on head ba39e714.
+[001] Fact: Master's head is the commit named by origin/master.
       Where: git log origin/master
-      Verified on: a2e9f2f0
-      Check: git log --oneline -1 origin/master → a2e9f2f0
+      Verified on: e43453b9
+      Check: git log --oneline -1 origin/master
 
-[002] Fact: The quarantine table has 24 entries and QUARANTINE_CEILING=24.
-      Where: .github/workflows/ci.yml:551
-      Verified on: a2e9f2f0
-      Check: grep -c 'supabase/tests/.*|.*|.*|' .github/workflows/ci.yml → 24
+[002] Fact: The quarantine table and its ceiling live in .github/workflows/ci.yml; the table's entry count and the ceiling value are read from there.
+      Where: .github/workflows/ci.yml
+      Verified on: e43453b9
+      Check: grep -c 'supabase/tests/.*|.*|.*|' .github/workflows/ci.yml; grep QUARANTINE_CEILING .github/workflows/ci.yml
 
-[003] Fact: The local pgTAP pipeline needs PG 17; 437 migrations apply on delwaqty_q1 (port 5434); file 400 failure reproduced.
+[003] Fact: The local pgTAP pipeline needs PG 17 and applies the full migration chain on delwaqty_q1 (port 5434); file 400's failure is reproducible.
       Where: QUARANTINE_PIPELINE.md in worktree delwaqty-quarantine-24 (recipe; not yet in repo)
-      Verified on: 0e3f6f3a (migration set identical on a2e9f2f0 — #1224 touched no migrations)
-      Check: registry count 437 on delwaqty_q1; run 400 → CASHIER_LICENSE_REQUIRED at line 57
+      Verified on: e43453b9
+      Check: registry count on delwaqty_q1 equals the migration file count; run 400 → CASHIER_LICENSE_REQUIRED at line 57
 
-[004] Fact: pgTAP 1.3 runs locally (smoke test passed).
-      Where: psql -d delwaqty_test -f /tmp/pgtap_smoke.sql (PG 16, port 5432)
-      Verified on: 0e3f6f3a
-      Check: output shows "ok 1 - smoke"; pgtap version 1.3
+[004] Fact: pgTAP runs locally; the smoke test passes on the PG 16 cluster (port 5432).
+      Where: psql -d delwaqty_test -f /tmp/pgtap_smoke.sql
+      Verified on: e43453b9
+      Check: psql -d delwaqty_test -f /tmp/pgtap_smoke.sql → output shows "ok 1 - smoke"
 
-[005] Fact: Flutter and Dart are NOT installed in this VM.
+[005] Fact: Flutter and Dart are absent from this VM.
       Where: command -v flutter; command -v dart
-      Verified on: a2e9f2f0
-      Check: command -v flutter || echo MISSING → MISSING
+      Verified on: e43453b9
+      Check: command -v flutter || echo MISSING
 
-[006] Fact: GitHub access is via the shared account delwaqtyapp (id 299801076).
+[006] Fact: GitHub access is via the shared account delwaqtyapp.
       Where: python3 ~/workspace/custom-connectors/custom.github/bin/gh.py GET /user
-      Verified on: a2e9f2f0
-      Check: gh.py GET /user → login delwaqtyapp, id 299801076
+      Verified on: e43453b9
+      Check: gh.py GET /user → login delwaqtyapp
 
-[007] Fact: Factory branch muse/factory holds the registry, queue, and authority table.
-      Where: docs/factory/REGISTRY.md, docs/factory/QUEUE.md, docs/factory/AUTHORITY.md
-      Verified on: 984e1aed
-      Check: git log --oneline -1 muse/factory → 984e1aed
+[007] Fact: Factory branch muse/factory holds the registry, queue, authority table, map, and checks.
+      Where: docs/factory/
+      Verified on: e43453b9
+      Check: git ls-tree -r --name-only muse/factory -- docs/factory/ docs/PROJECT_MAP.md
 
-[008] Fact: The quarantine chain muse/quarantine-24 is on 0e3f6f3a (one merge behind master) with uncommitted static-fix changes.
+[008] Fact: The quarantine chain muse/quarantine-24 is one merge behind master with uncommitted static-fix changes.
       Where: git log muse/quarantine-24; git status in worktree delwaqty-quarantine-24
-      Verified on: a2e9f2f0
-      Check: git log --oneline -1 muse/quarantine-24 → 0e3f6f3a
+      Verified on: e43453b9
+      Check: git log --oneline -1 muse/quarantine-24; git status --short in the worktree
 
 [009] Fact: The site tidy (nightly pass) rewrites MEMORY.md (site file) and does NOT touch repo files.
       Where: MEMORY.md on the site (banner: "a nightly pass keeps it tidy")
-      Verified on: a2e9f2f0
+      Verified on: e43453b9
       Check: git status in the repo shows only my commits; any tidy rewrite would appear in git log/diff

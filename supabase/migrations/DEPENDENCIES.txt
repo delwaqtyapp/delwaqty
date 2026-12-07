@@ -20,23 +20,44 @@
 # name. Read it before you claim a number, and update it in the same PR that
 # claims one. A branch name is not a claim; this list is.
 #
-#   970   retired. Never merged. The same change landed as 1000 from another
-#         branch, and a rebuild prepared at 970 was dropped as a duplicate.
-#   1000  cashier   MERGED  pos_create_sale stamps stock_applied
-#   1001  cashier   open in #1040, not merged  return stock update rowcount
-#   1002  free      not used. Dropped as a duplicate of 1000.
-#   1003  wallet    allocated, relayed, not merged
-#   1004  wallet    allocated, relayed, not merged
-#   1005  wallet    allocated, relayed, not merged
-#   1006  cash settlement  renumbered from 1003 (fix/1003-cash-settlement)
-#   1007  and above: free.
+# Master's high-water is 1001 (2026-12-07). Everything below it is on master
+# except the numbers marked open or allocated.
+#
+#   881   cashier   open in #1050. Carries 837's shift-float correction. Fixed
+#         number, deliberately below 984 because 983 pins the body it installs,
+#         and above production's 877 so it applies.
+#   977   two open PRs, #971 and #996. Whichever merges first keeps it; the
+#         second renumbers above 1001 with a stated dependency if the batch
+#         needs the position.
+#   978   two open PRs, #959 and #997. Same rule.
+#   979   open in #962. Referral waiver captain pay.
+#   980   open in #970. Cashier sync debt instrument.
+#   1002  open in #1046. Region-scoped admin on the eight policies that were not
+#         already scoped by 449.
+#   1003  open in #1000. Cash settlement.
+#   1004  open in #1016. admin_upsert_product takes a NULL stock.
+#   1005  wallet    payout debit on paid. Cut at 1003.
+#   1006  wallet    platform obligation cannot be rejected. Cut at 1004.
+#   1007  wallet    insurance ledger payment state. Cut at 1005; its DEPENDENCIES
+#         line reads 1007 requires 1006.
+#   1008  cashier   pos-sync foreign-product guard. Above 1000 and 1001, and above
+#         the pos-stock stack.
+#   1009  money     refund settlement. Cut at 979; above 984, 985 and 999, which
+#         it patches.
+#   1010  wallet    top-up methods. Cut at 980; after 1009.
+#   1011  open in #1007. R2 image gate CDN origin.
+#   1012  money     checkout expand.
+#   1013  money     checkout contract.
+#   1014  merchant  delivery-policy clear.
+#   1015  money     return-credit, branch fix/pos-return-commission-credit. Must
+#         sit above 985 and above the pos-stock 990.
+#   1016 and above: free.
 #
 # Merges happen in ascending number order. A migration that merges below a number
 # already on master is stranded: the production applier refuses a file at or below
 # the registry high-water (apply_migration.py plan() marks it refused and writes
-# nothing; build_batch() raises the same refusal inside the transaction). So 1001
-# merges before any of the wallet three, and the wallet three before the cash
-# settlement.
+# nothing; build_batch() raises the same refusal inside the transaction). Nothing
+# allocated here is below 984 except 881, which has to be.
 #
 # Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
 # driver_earnings row of type 'cancellation_compensation', and 849 is the file

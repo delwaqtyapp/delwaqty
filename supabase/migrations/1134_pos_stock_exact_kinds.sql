@@ -307,7 +307,9 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_sync_push already states its kind, skipped';
   ELSE
-    IF md5(v_src) <> '9eefe3f5d4983c5801d31aaa22a4a7f1' OR length(v_src) <> 32534 THEN
+    -- 1115 redefines cashier_sync_push unconditionally at line 110 of that file and applies
+    -- before this one, so the body here is 1115's, not 837's that this pin named.
+    IF md5(v_src) <> '96bd192dcf027a7e07e33eb1ffd9032c' OR length(v_src) <> 39744 THEN
       RAISE EXCEPTION '1134: cashier_sync_push is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);

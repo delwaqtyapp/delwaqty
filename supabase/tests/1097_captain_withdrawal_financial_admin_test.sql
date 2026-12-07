@@ -12,6 +12,17 @@
 --   because the alternative would be a request that sits pending forever.
 BEGIN;
 
+-- The first act, before any fixture: the denial arm of _admin_has_permission can only be
+-- exercised where 876 has run, because 876 creates admin_permission_denials and the predicate
+-- reads it. A file that skipped here would read green for never having run, so this raises.
+DO $req$
+BEGIN
+  IF to_regclass('public.admin_permission_denials') IS NULL THEN
+    RAISE EXCEPTION '1097 test: public.admin_permission_denials is absent. This file asserts the denial arm of _admin_has_permission, which 876 creates (and 876 needs 803). A skip would report success for a test that never ran.';
+  END IF;
+END
+$req$;
+
 INSERT INTO public.regions(id, code, type, name_ar, name_en) VALUES
  ('10970000-0000-4000-8000-000000000001','1097R1','governorate','1097R1','1097 Root 1'),
  ('10970000-0000-4000-8000-000000000002','1097R2','governorate','1097R2','1097 Root 2')
@@ -163,6 +174,79 @@ BEGIN
     format('1097 FAIL: the fallback resolved to no region at all (%s)', v_st::text);
   ASSERT (v_st->>'state' = 'owner_no_financial_admin') OR jsonb_array_length(v_st->'admins') > 0,
     format('1097 FAIL: nobody can approve a withdrawal for a captain with no region - the dead end this assertion exists to rule out (%s)', v_st::text);
+END $$;
+
+-- ─── rejection: the owner may always reject; a covering admin may reject ────────────────
+DO $$
+DECLARE
+  v_a    uuid := '10970000-0000-4000-8000-0000000000a1';
+  v_o    uuid := '10970000-0000-4000-8000-0000000000a2';
+  v_ow   uuid := '8a23b719-a923-4a18-bd6e-04972097fb4b';
+  v_w4   uuid := '10970000-0000-4000-8000-0000000000e4';
+  v_w5   uuid := '10970000-0000-4000-8000-0000000000e5';
+  v_w6   uuid := '10970000-0000-4000-8000-0000000000e6';
+  v_res  jsonb;
+  v_st   jsonb;
+  v_src  text;
+  v_status text;
+BEGIN
+  INSERT INTO public.withdrawal_requests(id, driver_id, amount, status) VALUES
+   (v_w4,'10970000-0000-4000-8000-0000000000d1',100,'pending'),
+   (v_w5,'10970000-0000-4000-8000-0000000000d2',100,'pending'),
+   (v_w6,'10970000-0000-4000-8000-0000000000d1',100,'pending');
+
+  -- T10 the owner may reject while a covering financial admin exists, and the row says so
+  v_st := public._captain_withdrawal_approval_state(v_w4);
+  ASSERT v_st->>'state' = 'financial_admin',
+    format('1097 FAIL: T10 expected a covering admin before the rejection case (%s)', v_st::text);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_ow,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_res := public.admin_review_withdrawal(v_w4, false, '1097 T10 owner rejection');
+  EXECUTE 'RESET ROLE';
+  ASSERT v_res->>'ok' = 'true',
+    format('1097 FAIL: the owner could not reject while a financial admin covered the region - the jam this rule exists to remove (%s)', v_res::text);
+  SELECT status, approval_source INTO v_status, v_src FROM public.withdrawal_requests WHERE id = v_w4;
+  ASSERT v_status = 'rejected', '1097 FAIL: the owner''s rejection did not land';
+  ASSERT v_src = 'owner_rejection',
+    format('1097 FAIL: an owner rejection recorded approval_source=%s', coalesce(v_src,'NULL'));
+
+  -- T11 the covering financial admin may reject, and the row names his authority
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_a,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_res := public.admin_review_withdrawal(v_w5, false, '1097 T11 admin rejection');
+  EXECUTE 'RESET ROLE';
+  ASSERT v_res->>'ok' = 'true',
+    format('1097 FAIL: the covering financial admin could not reject (%s)', v_res::text);
+  SELECT approval_source INTO v_src FROM public.withdrawal_requests WHERE id = v_w5;
+  ASSERT v_src = 'financial_admin_rejection',
+    format('1097 FAIL: an admin rejection recorded approval_source=%s', coalesce(v_src,'NULL'));
+
+  -- T12 an admin whose grant covers another region may not reject
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_o,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_res := public.admin_review_withdrawal(v_w6, false, '1097 T12 not his region');
+  EXECUTE 'RESET ROLE';
+  ASSERT v_res->>'code' = 'FORBIDDEN',
+    format('1097 FAIL: an admin whose grant covers another region rejected a withdrawal (%s)', v_res::text);
+
+  -- T13 the denial arm: denying the covering admin empties coverage, so the fallback REOPENS
+  -- and the owner approves again. This is the case that cannot run where 876 is absent.
+  INSERT INTO public.admin_permission_denials(admin_id, permission, reason, denied_by)
+  VALUES (v_a,'FINANCIAL_SETTLEMENT_APPROVE','1097 T13 denial',v_ow);
+  v_st := public._captain_withdrawal_approval_state(v_w6);
+  ASSERT v_st->>'state' = 'owner_no_financial_admin',
+    format('1097 FAIL: a denied admin still counts as coverage, so nobody can approve - the lockout (%s)', v_st::text);
+  ASSERT jsonb_array_length(v_st->'admins') = 0,
+    format('1097 FAIL: the denied admin is still in the coverage list (%s)', v_st::text);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',v_ow,'role','authenticated')::text, true);
+  EXECUTE 'SET LOCAL ROLE authenticated';
+  v_res := public.admin_review_withdrawal(v_w6, true, NULL);
+  EXECUTE 'RESET ROLE';
+  ASSERT v_res->>'ok' = 'true',
+    format('1097 FAIL: with the only covering admin denied, the owner could not approve - coverage said financial_admin while every caller was refused (%s)', v_res::text);
+  SELECT approval_source INTO v_src FROM public.withdrawal_requests WHERE id = v_w6;
+  ASSERT v_src = 'owner_no_financial_admin',
+    format('1097 FAIL: the re-opened fallback recorded approval_source=%s', coalesce(v_src,'NULL'));
 END $$;
 
 ROLLBACK;

@@ -177,4 +177,64 @@ begin
 end;
 $case3$;
 
+-- ---------------------------------------------------------------------------
+-- case 4: the guard itself fires. SETTLEMENT_MARK_MISMATCH is unreachable while
+-- the advisory lock holds, so this forces the state it exists to catch: one of
+-- the commissions the payout was written for is settled by someone else between
+-- the loop's SELECT and its UPDATE. A stand-in for a concurrent settle, in the
+-- same sense as case 1, and the run must abort rather than pay a total it cannot
+-- account for.
+-- ---------------------------------------------------------------------------
+do $case4$
+declare v_ids uuid[]; v_err text;
+begin
+  delete from public.platform_commissions;
+  delete from public.platform_settlements;
+  insert into public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status, created_at)
+  select user_id, 'order', '00000000-0000-0000-0000-00000000c046'::uuid,
+         500, 20, 100, 100, 'EGP', 'computed', now() - interval '2 days'
+    from _1046_fx
+  union all
+  select user_id, 'order', '00000000-0000-0000-0000-00000000c146'::uuid,
+         250, 20, 50, 50, 'EGP', 'computed', now() - interval '2 days'
+    from _1046_fx;
+
+  create or replace function public._1046_steal_one() returns trigger
+  language plpgsql as $f$
+  begin
+    update public.platform_commissions
+       set status = 'settled', settlement_id = new.id, fulfilled_at = now()
+     where reference_id = '00000000-0000-0000-0000-00000000c146'::uuid and status = 'computed';
+    return null;
+  end;
+  $f$;
+  drop trigger if exists _1046_steal_one on public.platform_settlements;
+  create trigger _1046_steal_one after insert on public.platform_settlements
+    for each row execute function public._1046_steal_one();
+
+  begin
+    perform public.finalize_driver_earnings(now());
+    raise exception 'CASE 4 (guard): the run completed even though one of the commissions it was written for had been settled by someone else.';
+  exception
+    when others then
+      v_err := sqlerrm;
+      if v_err not like 'SETTLEMENT_MARK_MISMATCH%' then
+        raise exception 'CASE 4 (guard): the run aborted, but not with SETTLEMENT_MARK_MISMATCH: %', v_err;
+      end if;
+      if v_err not like '%2 commissions but 1%' then
+        raise exception 'CASE 4 (guard): the refusal must name the expected and the marked count, got: %', v_err;
+      end if;
+  end;
+
+  drop trigger if exists _1046_steal_one on public.platform_settlements;
+  drop function if exists public._1046_steal_one();
+
+  if (select count(*) from public.platform_settlements) <> 0 then
+    raise exception 'CASE 4 (guard): the refused run left % payout row(s) behind; it must roll back.', (select count(*) from public.platform_settlements);
+  end if;
+end;
+$case4$;
+
 rollback;

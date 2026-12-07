@@ -267,7 +267,13 @@ only if you run it on the exact files you are about to submit and read the outpu
 
 Named files are the batch. With no files named it checks the whole `supabase/migrations`
 directory, which answers a different question - what is stranded in the tree - and is not
-what an apply submits.
+what an apply submits. A named batch must be existing files and in ascending order, because
+the applier refuses anything else.
+
+In a named batch it also checks what you left out: a `--require` migration that is in the
+directory but not in the batch is a finding, naming the file and saying that this batch would
+move the high-water past it and leave it with nothing written. A check that only sees what you
+remembered to name is worth less than one that tells you what you omitted.
 
 It reads the live registry high-water through a read-only session (`default_transaction_read_only=on`,
 asserted with `SHOW transaction_read_only`), and sends one SELECT. It reports a migration at
@@ -277,7 +283,8 @@ than passing.
 
 Migration identity is the number plus any letters attached to it, the same rule
 `tool/check_migration_numbers.py` uses: `424a_x.sql` and `424b_y.sql` are two migrations and a
-recorded `424a` does not vouch for `424b`.
+recorded `424a` does not vouch for `424b`. The by-design exclusions and the known-backlog
+entries are keyed to identities too, so a suffixed file inherits neither.
 
 Files that were never registry-tracked - `000_baseline.sql`, the 301-326 geo seeds,
 `588_sweep_grants_destructive.sql` - are never reported. The migrations known to be below the

@@ -55,39 +55,41 @@ LEDGER = "supabase_migrations.schema_migrations"
 # A migration's identity: leading digits plus any letters attached to them.
 NUMBER_RE = re.compile(r"^(\d+)([A-Za-z]*)_")
 
-BY_DESIGN_NUMBERS = {0} | set(range(301, 327)) | {588}
+# Keyed by identity, not by number: a suffixed file is a different migration, and 301a_x.sql
+# is not the geo seed 301_geo_seed_01.sql.
+BY_DESIGN_IDENTITIES = {(0, "")} | {(number, "") for number in range(301, 327)} | {(588, "")}
 
 # Below the mark, no registry row, 2026-12-07. Shrink only: see the docstring.
 KNOWN_BELOW_MARK = {
-    721: "products category trigger; absent from production",
-    788: "delivery recipient contact; 1 of 5 objects present",
-    790: "captain onboarding trust; 1 of 40 objects present",
-    791: "captain expiry and holds; 3 of 19 present",
-    794: "receiver resolver role gate; present by name, body unverified",
-    796: "cashier_create_shop; absent",
-    797: "users insert guard; present by name, body unverified",
-    798: "audit tail; 4 of 5 present",
-    803: "exec grant and write gates; 15 of 17 present",
-    830: "settlement sweep; present by name, body unverified",
-    835: "resolve merchant shop lock; present by name, body unverified",
-    837: "shift float correction; never ran - both pinned pre-images are what production has",
-    840: "search_path hardening; applied (proconfig on all four functions)",
-    851: "wallet accounting; absent",
-    854: "captain open obligations; absent",
-    855: "insurance owner adjust; absent",
-    856: "carried by 878 - content moves there minus cashier_daily_close and its two "
+    (721, ""): "products category trigger; absent from production",
+    (788, ""): "delivery recipient contact; 1 of 5 objects present",
+    (790, ""): "captain onboarding trust; 1 of 40 objects present",
+    (791, ""): "captain expiry and holds; 3 of 19 present",
+    (794, ""): "receiver resolver role gate; present by name, body unverified",
+    (796, ""): "cashier_create_shop; absent",
+    (797, ""): "users insert guard; present by name, body unverified",
+    (798, ""): "audit tail; 4 of 5 present",
+    (803, ""): "exec grant and write gates; 15 of 17 present",
+    (830, ""): "settlement sweep; present by name, body unverified",
+    (835, ""): "resolve merchant shop lock; present by name, body unverified",
+    (837, ""): "shift float correction; never ran - both pinned pre-images are what production has",
+    (840, ""): "search_path hardening; applied (proconfig on all four functions)",
+    (851, ""): "wallet accounting; absent",
+    (854, ""): "captain open obligations; absent",
+    (855, ""): "insurance owner adjust; absent",
+    (856, ""): "carried by 878 - content moves there minus cashier_daily_close and its two "
          "6-argument grants; 856 stays out of the chain (Main, 2026-12-07)",
-    858: "cashier pull available only; present by name, body unverified",
-    860: "admin region scope default; production still has 'descendants'",
-    861: "driver block reason; absent",
-    863: "driver documents bucket policies; present",
-    864: "postgis view grants; grants only, one audit table absent",
-    865: "incremental pull; 1 of 4 present",
-    872: "id card approval grants badge; present by name, body unverified",
-    873: "id verification customer only; present by name, body unverified",
-    874: "work request region fail closed; present by name, body unverified",
-    875: "admin default permissions by level; absent",
-    876: "admin multi role and denials; absent",
+    (858, ""): "cashier pull available only; present by name, body unverified",
+    (860, ""): "admin region scope default; production still has 'descendants'",
+    (861, ""): "driver block reason; absent",
+    (863, ""): "driver documents bucket policies; present",
+    (864, ""): "postgis view grants; grants only, one audit table absent",
+    (865, ""): "incremental pull; 1 of 4 present",
+    (872, ""): "id card approval grants badge; present by name, body unverified",
+    (873, ""): "id verification customer only; present by name, body unverified",
+    (874, ""): "work request region fail closed; present by name, body unverified",
+    (875, ""): "admin default permissions by level; absent",
+    (876, ""): "admin multi role and denials; absent",
 }
 
 
@@ -102,6 +104,26 @@ def identity(name):
 def render(ident):
     digits, letters = ident
     return "%d%s" % (digits, letters)
+
+
+def batch_problems(paths):
+    """Problems with the paths named as a batch: missing, not a file, or out of order."""
+    problems = []
+    for path in paths:
+        target = Path(path)
+        if not target.exists():
+            problems.append("%s does not exist, so nothing can be said about it" % path)
+        elif not target.is_file():
+            problems.append("%s is not a file" % path)
+    ident = [(identity(Path(p).name), p) for p in paths if Path(p).is_file()]
+    ident = [(i, p) for i, p in ident if i is not None]
+    order = [i for i, _p in ident]
+    if order != sorted(order):
+        problems.append(
+            "the batch is not in ascending order by number: %s. The applier refuses a "
+            "batch that is not ascending, so this is not the batch it would run"
+            % ", ".join(render(i) for i in order))
+    return problems
 
 
 def migration_identities(paths):
@@ -169,9 +191,9 @@ def findings(numbers, high_water, recorded, required, known=None, tree=None,
         name = numbers[ident]
         if digits > high_water:
             continue
-        if ident in recorded or digits in BY_DESIGN_NUMBERS:
+        if ident in recorded or ident in BY_DESIGN_IDENTITIES:
             continue
-        if digits in known:
+        if ident in known:
             # Known-below-mark is a property of the backlog, not a licence to apply one.
             # Naming it in the batch is the operator asking for exactly the stranding this
             # check exists to catch.
@@ -186,18 +208,30 @@ def findings(numbers, high_water, recorded, required, known=None, tree=None,
             "%s is numbered %s, at or below the registry high-water %d, and has no "
             "registry row: applying it later would be skipped with nothing written"
             % (name, render(ident), high_water))
-    for digits in sorted(known):
-        if any(ident[0] == digits and ident in recorded for ident in recorded):
+    for ident in sorted(known):
+        if ident in recorded:
             out.append(
-                "%d is in KNOWN_BELOW_MARK but is now recorded: the entry is stale and "
-                "has to come out, because the list may only shrink" % digits)
-        elif not any(ident[0] == digits for ident in tree):
+                "%s is in KNOWN_BELOW_MARK but is now recorded: the entry is stale and "
+                "has to come out, because the list may only shrink" % render(ident))
+        elif ident not in tree:
             out.append(
-                "%d is in KNOWN_BELOW_MARK but no such migration is in the batch or the "
-                "directory: the entry is stale and has to come out, because the list may "
-                "only shrink" % digits)
+                "%s is in KNOWN_BELOW_MARK but no such migration is in the directory: the "
+                "entry is stale and has to come out, because the list may only shrink"
+                % render(ident))
     for digits in required:
-        if not any(ident[0] == digits for ident in numbers):
+        in_batch = [ident for ident in numbers if ident[0] == digits]
+        in_tree = [ident for ident in tree if ident[0] == digits]
+        if in_batch:
+            continue
+        if in_tree:
+            # The batch names too little. Applying it moves the high-water past this file
+            # and leaves it unappliable, which is the whole failure this check exists for.
+            for ident in sorted(in_tree):
+                out.append(
+                    "%s is in the directory but not in the batch you are about to apply: "
+                    "this batch would move the registry high-water past %s and leave it "
+                    "with nothing written" % (tree[ident], render(ident)))
+        else:
             out.append(
                 "no migration numbered %d is in the batch or the directory, so the file "
                 "this apply is waiting for has not merged" % digits)
@@ -223,6 +257,12 @@ def main(argv=None):
         return self_test()
 
     required = [] if args.no_require else (args.require if args.require else [971])
+    if args.files:
+        problems = batch_problems(args.files)
+        if problems:
+            for line in problems:
+                print("preflight: " + line)
+            return 2
     numbers = migration_identities(args.files) if args.files else directory_identities(args.dir)
     if not numbers:
         raise SystemExit("preflight: no numbered migrations in %s, so nothing was checked. "
@@ -285,17 +325,32 @@ def self_test():
     expect("a file above the mark is not reported",
            not any("900_z.sql" in line for line in findings(numbers, 500, set(), [], known={})))
     expect("a known number is reported as known, not as a failure",
-           findings({(790, ""): "790_x.sql"}, 877, set(), [], known={790: "why"}) == [])
+           findings({(790, ""): "790_x.sql"}, 877, set(), [], known={(790, ""): "why"}) == [])
     expect("a stale known entry is reported",
            any("only shrink" in line
-               for line in findings({(900, ""): "900_z.sql"}, 877, set(), [], known={555: "why"})))
+               for line in findings({(900, ""): "900_z.sql"}, 877, set(), [], known={(555, ""): "why"})))
     expect("a required number that is absent is reported",
            any("971" in line for line in findings({(900, ""): "900_z.sql"}, 877, set(), [971])))
     expect("a required number that is present is not reported",
            not findings({(971, ""): "971_x.sql"}, 877, set(), [971], known={}))
     expect("naming a known-below-mark file in the batch is a problem, not a pass",
-           len(findings({(851, ""): "851_x.sql"}, 877, set(), [], known={851: "why"},
+           len(findings({(851, ""): "851_x.sql"}, 877, set(), [], known={(851, ""): "why"},
                         tree={(851, ""): "851_x.sql"}, named_batch=True)) == 1)
+    expect("a required migration in the directory but not in the batch is reported",
+           any("not in the batch you are about to apply" in line
+               for line in findings({(900, ""): "900_z.sql"}, 877, set(), [971],
+                                    known={}, tree={(900, ""): "900_z.sql",
+                                                    (971, ""): "971_x.sql"},
+                                    named_batch=True)))
+    expect("a suffix does not inherit the by-design exclusion",
+           findings({(301, "a"): "301a_x.sql"}, 877, set(), [], known={}) != [])
+    expect("a suffix does not inherit a known entry",
+           findings({(721, "a"): "721a_x.sql"}, 877, set(), [], known={(721, ""): "why"}) != [])
+    expect("a missing path is a problem",
+           batch_problems(["/nonexistent/900_z.sql"]) != [])
+    expect("a batch out of order is a problem",
+           batch_problems(["supabase/migrations/880_x.sql",
+                           "supabase/migrations/879_y.sql"]) != [])
     expect("a by-design file is never reported",
            findings({(301, ""): "301_geo_seed_01.sql"}, 877, set(), [], known={}) == [])
     if failures:

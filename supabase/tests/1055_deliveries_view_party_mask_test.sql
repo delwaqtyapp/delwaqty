@@ -37,6 +37,10 @@ DECLARE
   own_u   uuid := gen_random_uuid();
   cadm_u  uuid := gen_random_uuid();
   oadm_u  uuid := gen_random_uuid();
+  mo_u    uuid := gen_random_uuid();
+  mst_u   uuid := gen_random_uuid();
+  m_id    uuid := gen_random_uuid();
+  r_merch uuid := gen_random_uuid();
   dr      uuid := gen_random_uuid();
   r_done  uuid := gen_random_uuid();
   r_search uuid := gen_random_uuid();
@@ -54,10 +58,10 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email)
     SELECT z, z::text||'@x.invalid'
-      FROM unnest(ARRAY[rider,dr_u,oth_u,own_u,cadm_u,oadm_u]) z;
+      FROM unnest(ARRAY[rider,dr_u,oth_u,own_u,cadm_u,oadm_u,mo_u,mst_u]) z;
   INSERT INTO public.users(id,email,role)
     SELECT z, z::text||'@x.invalid','customer'
-      FROM unnest(ARRAY[rider,dr_u,oth_u,own_u,cadm_u,oadm_u]) z
+      FROM unnest(ARRAY[rider,dr_u,oth_u,own_u,cadm_u,oadm_u,mo_u,mst_u]) z
     ON CONFLICT (id) DO NOTHING;
   INSERT INTO public.drivers(id,user_id,full_name) VALUES (dr, dr_u, 'f1055');
 
@@ -83,6 +87,19 @@ BEGIN
     (r_search, rider, NULL, 'motorcycle', 'courier', 'searching', 20, 'Recip2', '01000001056', o_id2,
      30.55555555, 31.66666666, '3 Pick St, Nasr City, Cairo',
      30.12345678, 31.23456789, '12 Some St, Maadi, Cairo', 'note 2', NULL);
+
+  INSERT INTO public.merchants(id,name,owner_user_id) VALUES (m_id,'1055 merchant',mo_u);
+  INSERT INTO public.merchant_staff(merchant_id,user_id,username,full_name,role,is_active)
+  VALUES (m_id,mst_u,'mst1055','1055 staff','branch_manager',true);
+  INSERT INTO public.rides(id,rider_id,driver_id,ride_type,service_type,status,fare,merchant_id,
+                            recipient_name,recipient_phone,order_id,
+                            pickup_latitude,pickup_longitude,pickup_address,
+                            dropoff_latitude,dropoff_longitude,dropoff_address,dropoff_notes,
+                            delivered_at)
+  VALUES (r_merch, rider, dr, 'motorcycle','courier','completed',30,m_id,
+          'Recip3','01000001057',o_id,
+          30.55555555,31.66666666,'3 Pick St, Nasr City, Cairo',
+          30.12345678,31.23456789,'12 Some St, Maadi, Cairo','note 3',now());
 
   UPDATE public.users SET role='owner' WHERE id = own_u;
   UPDATE public.users SET role='admin' WHERE id IN (cadm_u, oadm_u);
@@ -179,6 +196,69 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
   ASSERT v = '12 Some St, Maadi, Cairo', format('1055: in-scope admin lost the address (%s)', coalesce(v,'<null>'));
+  PERFORM set_config('role','none',true);
+
+  PERFORM set_config('request.jwt.claim.sub', mo_u::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',mo_u,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  SELECT customer_name INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = 'Recip3', format('1055: merchant owner lost the name (%s)', coalesce(v,'<null>'));
+  SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: merchant owner lost the address (%s)', coalesce(v,'<null>'));
+  SELECT notes INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = 'note 3', format('1055: merchant owner lost the notes (%s)', coalesce(v,'<null>'));
+  PERFORM set_config('role','none',true);
+
+  PERFORM set_config('request.jwt.claim.sub', mst_u::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',mst_u,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  SELECT customer_name INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = 'Recip3', format('1055: active staff lost the name (%s)', coalesce(v,'<null>'));
+  SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: active staff lost the address (%s)', coalesce(v,'<null>'));
+  PERFORM set_config('role','none',true);
+
+  PERFORM set_config('request.jwt.claim.sub', oth_u::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',oth_u,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  SELECT customer_name INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = '', format('1055: non-party got the merchant delivery name (%s)', coalesce(v,'<null>'));
+  SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_merch;
+  ASSERT v = 'Maadi, Cairo', format('1055: non-party got the merchant delivery address (%s)', coalesce(v,'<null>'));
+  PERFORM set_config('role','none',true);
+  -- B6. the merchant owner and active staff on a delivery their merchant does NOT
+  -- own. This is the branch the mask exists for: 577's header says a rides SELECT
+  -- policy for the merchant owner and staff is expected, and that day these two
+  -- callers read another shop's delivery. B4 asserts them on their own row, which
+  -- passes on 653's body too; these two fail there and pass here.
+  PERFORM set_config('request.jwt.claim.sub', mo_u::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',mo_u,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  SELECT customer_name INTO v FROM public.deliveries WHERE id = r_done;
+  ASSERT v = '', format('1055: merchant owner got another shop''s name (%s)', coalesce(v,'<null>'));
+  SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
+  ASSERT v = 'Maadi, Cairo', format('1055: merchant owner got another shop''s address (%s)', coalesce(v,'<null>'));
+  SELECT customer_latitude INTO vlat FROM public.deliveries WHERE id = r_done;
+  SELECT customer_longitude INTO vlon FROM public.deliveries WHERE id = r_done;
+  ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
+    format('1055: merchant owner got another shop''s exact coordinates (%s,%s)', vlat, vlon);
+  SELECT notes INTO v FROM public.deliveries WHERE id = r_done;
+  ASSERT v IS NULL, format('1055: merchant owner got another shop''s notes (%s)', coalesce(v,'<null>'));
+  PERFORM set_config('role','none',true);
+
+  PERFORM set_config('request.jwt.claim.sub', mst_u::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub',mst_u,'role','authenticated')::text, true);
+  PERFORM set_config('role','authenticated',true);
+  SELECT customer_name INTO v FROM public.deliveries WHERE id = r_done;
+  ASSERT v = '', format('1055: active staff got another shop''s name (%s)', coalesce(v,'<null>'));
+  SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
+  ASSERT v = 'Maadi, Cairo', format('1055: active staff got another shop''s address (%s)', coalesce(v,'<null>'));
+  SELECT customer_latitude INTO vlat FROM public.deliveries WHERE id = r_done;
+  SELECT customer_longitude INTO vlon FROM public.deliveries WHERE id = r_done;
+  ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
+    format('1055: active staff got another shop''s exact coordinates (%s,%s)', vlat, vlon);
+  SELECT notes INTO v FROM public.deliveries WHERE id = r_done;
+  ASSERT v IS NULL, format('1055: active staff got another shop''s notes (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- C. an active admin whose scope does not cover the delivery stays masked.

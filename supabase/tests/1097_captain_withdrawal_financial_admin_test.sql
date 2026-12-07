@@ -190,10 +190,35 @@ DECLARE
   v_src  text;
   v_status text;
 BEGIN
+  -- withdrawal_requests carries a partial unique index,
+  --   withdrawal_requests_one_pending_per_driver ON (driver_id) WHERE status = 'pending',
+  -- so two pending rows for one driver cannot coexist. The earlier blocks leave their own
+  -- requests in whatever state they proved, and that state must not decide this block's
+  -- preconditions: close them first, then give each of the three cases its own driver.
+  -- v_w6 gets a captain in a SECOND region, because T12 is about an admin whose grant does not
+  -- cover that captain's region - using a captain with no region would refuse for the other
+  -- reason (region_unresolved) and the assertion would pass without testing what it names.
+  UPDATE public.withdrawal_requests SET status = 'rejected'
+   WHERE status = 'pending'
+     AND driver_id IN ('10970000-0000-4000-8000-0000000000d1',
+                       '10970000-0000-4000-8000-0000000000d2',
+                       '10970000-0000-4000-8000-0000000000d3');
+
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES ('10970000-0000-4000-8000-000000000002','1097-R2','governorate','الجيزة','Giza')
+  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.users(id, email, full_name, role, phone, region_id)
+  VALUES ('10970000-0000-4000-8000-0000000000c4','1097-captain4@1097.invalid','1097 captain four',
+          'customer','1097-c4','10970000-0000-4000-8000-000000000002')
+  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.drivers(id, user_id, full_name)
+  VALUES ('10970000-0000-4000-8000-0000000000d4','10970000-0000-4000-8000-0000000000c4','1097 captain four')
+  ON CONFLICT (id) DO NOTHING;
+
   INSERT INTO public.withdrawal_requests(id, driver_id, amount, status) VALUES
    (v_w4,'10970000-0000-4000-8000-0000000000d1',100,'pending'),
    (v_w5,'10970000-0000-4000-8000-0000000000d2',100,'pending'),
-   (v_w6,'10970000-0000-4000-8000-0000000000d1',100,'pending');
+   (v_w6,'10970000-0000-4000-8000-0000000000d4',100,'pending');
 
   -- T10 the owner may reject while a covering financial admin exists, and the row says so
   v_st := public._captain_withdrawal_approval_state(v_w4);

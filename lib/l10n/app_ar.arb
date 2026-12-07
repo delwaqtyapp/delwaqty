@@ -4066,6 +4066,7 @@
   "walletTopupPending": "في انتظار المراجعة",
   "walletTopupApproved": "اتضاف",
   "walletTopupRejected": "مرفوض",
+  "walletTopupUnavailable": "شحن الرصيد مش متاح دلوقتي.",
   "commissionTopupsTitle": "شحن رصيد العمولة",
   "commissionTopupsEmpty": "مفيش طلبات شحن هنا",
   "commissionTopupApproveTitle": "قبول طلب الشحن",

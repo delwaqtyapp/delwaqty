@@ -41,6 +41,28 @@ final walletTransactionsProvider =
       return repo.getTransactions(userId);
     });
 
+/// Whether the customer can spend from the wallet.
+///
+/// One fact, one place. The checkout offers a wallet tile only when this is
+/// true, and every customer top-up entry point is offered only when it is
+/// true, so the two can never disagree. A top-up offered while nothing can
+/// spend the balance takes real money - the customer transfers it to the
+/// platform's receiving account before submitting anything - and gives
+/// nothing usable back.
+///
+/// False today: checkout is cash-only for the trial (see checkout_page.dart),
+/// so a balance could be added and never spent. The server is the authority
+/// for whether a debit is accepted (create_order, 623); this flag only decides
+/// what the app offers. It flips when the wallet tile returns at checkout,
+/// wired to the same server-readable capability the server-side guard uses,
+/// not to a second constant that can drift from it.
+///
+/// When the checkout wallet tile returns it reads THIS provider - not its own
+/// flag, not a local constant. Two switches drift, and the drift that hurts is
+/// the one where a customer can still top up while checkout refuses the
+/// balance.
+final walletSpendEnabledProvider = Provider<bool>((ref) => false);
+
 class WalletModule extends FeatureModule {
   @override
   String get id => 'wallet';

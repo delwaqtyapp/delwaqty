@@ -162,6 +162,17 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 
+    // A top-up takes real money: the customer transfers it to the platform's
+    // receiving account and then asks for it to be credited. While nothing in
+    // the app can spend the balance (walletSpendEnabledProvider) this page
+    // must not invite a new transfer, whichever route or notification brought
+    // the customer here - so where to send the money is not built at all.
+    //
+    // The claim stays open. A customer who transferred before the switch
+    // closed still has to be able to record that transfer, or the money sits
+    // with the platform and the app offers no way to say so.
+    final canSpend = ref.watch(walletSpendEnabledProvider);
+
     return Scaffold(
       appBar: AppBar(title: Text(l10n.topUp)),
       body: ListView(
@@ -174,6 +185,15 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
             ),
           ),
           const SizedBox(height: 12),
+          if (!canSpend) ...[
+            Text(
+              l10n.walletTopupHelpNoDestination,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -238,7 +258,7 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
             isSelected: _selectedMethod == 'cash',
             onTap: () => setState(() => _selectedMethod = 'cash'),
           ),
-          _receiverCard(l10n),
+          if (canSpend) _receiverCard(l10n),
           if (_selectedMethod != 'cash') ...[
             const SizedBox(height: 16),
             TextField(

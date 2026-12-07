@@ -4233,6 +4233,7 @@
   "walletTopupPending": "Waiting for review",
   "walletTopupApproved": "Credited",
   "walletTopupRejected": "Rejected",
+  "walletTopupUnavailable": "Wallet top-up isn't available right now.",
   "commissionTopupsTitle": "Commission top-ups",
   "commissionTopupsEmpty": "No commission top-ups here",
   "commissionTopupApproveTitle": "Approve top-up",

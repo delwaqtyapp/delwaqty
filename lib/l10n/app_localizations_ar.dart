@@ -11234,6 +11234,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletTopupRejected => 'مرفوض';
 
   @override
+  String get walletTopupUnavailable => 'شحن الرصيد مش متاح دلوقتي.';
+
+  @override
   String get commissionTopupsTitle => 'شحن رصيد العمولة';
 
   @override

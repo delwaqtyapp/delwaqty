@@ -55,6 +55,10 @@ class WalletPage extends ConsumerWidget {
 
     final balanceAsync = ref.watch(walletBalanceProvider(userId));
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
+    // The top-up entry points below are offers, and an offer to add money is
+    // only honest while the balance can be spent. See
+    // walletSpendEnabledProvider.
+    final canSpend = ref.watch(walletSpendEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.wallet)),
@@ -142,16 +146,18 @@ class WalletPage extends ConsumerWidget {
               delay: const Duration(milliseconds: 100),
               child: Row(
                 children: [
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.add_rounded,
-                      label: l10n.topUp,
-                      subtitle:
-                          '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
-                      onTap: () => context.push('/wallet/topup'),
+                  if (canSpend) ...[
+                    Expanded(
+                      child: _QuickAction(
+                        icon: Icons.add_rounded,
+                        label: l10n.topUp,
+                        subtitle:
+                            '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
+                        onTap: () => context.push('/wallet/topup'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.d12),
+                    const SizedBox(width: AppSpacing.d12),
+                  ],
                   Expanded(
                     child: _QuickAction(
                       icon: Icons.receipt_long_rounded,
@@ -179,13 +185,20 @@ class WalletPage extends ConsumerWidget {
                 skipLoadingOnRefresh: true,
                 data: (transactions) {
                   if (transactions.isEmpty) {
+                    // Same gate as the tile above: with nothing able to spend
+                    // the balance, the empty state says what is true and
+                    // invites nothing.
                     return AppEmptyState(
                       art: GenieKind.emptyWallet,
                       icon: Icons.receipt_long_outlined,
                       title: l10n.noTransactions,
-                      message: l10n.topUpToGetStarted,
-                      actionLabel: l10n.topUp,
-                      onAction: () => context.push('/wallet/topup'),
+                      message: canSpend
+                          ? l10n.topUpToGetStarted
+                          : l10n.walletTopupUnavailable,
+                      actionLabel: canSpend ? l10n.topUp : null,
+                      onAction: canSpend
+                          ? () => context.push('/wallet/topup')
+                          : null,
                     );
                   }
                   return Column(

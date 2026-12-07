@@ -11345,6 +11345,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletTopupRejected => 'Rejected';
 
   @override
+  String get walletTopupUnavailable =>
+      'Wallet top-up isn\'t available right now.';
+
+  @override
   String get commissionTopupsTitle => 'Commission top-ups';
 
   @override

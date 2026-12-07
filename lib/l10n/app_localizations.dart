@@ -21092,6 +21092,12 @@ abstract class AppLocalizations {
   /// **'Rejected'**
   String get walletTopupRejected;
 
+  /// No description provided for @walletTopupUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallet top-up isn\'t available right now.'**
+  String get walletTopupUnavailable;
+
   /// No description provided for @commissionTopupsTitle.
   ///
   /// In en, this message translates to:

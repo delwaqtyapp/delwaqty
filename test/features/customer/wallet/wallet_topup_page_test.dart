@@ -7,7 +7,13 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 Widget _app(List<Map<String, dynamic>> receivers, {String loc = 'en'}) =>
     ProviderScope(
-      overrides: [topupReceiversProvider.overrideWith((_) async => receivers)],
+      overrides: [
+        // This suite is about the form itself, so it states the state the
+        // form exists in: the balance can be spent, so a top-up may be
+        // offered (walletSpendEnabledProvider).
+        walletSpendEnabledProvider.overrideWithValue(true),
+        topupReceiversProvider.overrideWith((_) async => receivers),
+      ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,

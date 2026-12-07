@@ -185,42 +185,66 @@ void main() {
       expect(names.any((n) => n.startsWith('112_')), isTrue);
     });
 
-    test('migration filenames are zero padded so lexical order is real order', () {
-      // Sorting by name is how the migration history reads, so the number must
-      // be fixed width. (Duplicate numbers already exist in 002/003/032 from
-      // earlier sprints; renumbering applied migrations is out of scope, but a
-      // NEW migration must never introduce one.)
-      final names = sqlFiles()
+    test('migration numbers are unique and the applier builds them in order', () {
+      // This used to assert three-digit padding, because the CLI's directory
+      // walk sorted by filename and padding is what made that order equal the
+      // numeric order. #1034 removed the walk: the database is built by
+      // tool/apply_migration_chain.py, which reads the numbers, orders them and
+      // refuses a non-ascending list, and the two paths were shown to produce
+      // the same schema - 79,697 lines, empty diff, 426 registry rows each
+      // (run 47743845437). The premise changed underneath the test, not the
+      // test's subject: order still matters, but it is numeric order now, and a
+      // four-digit number is legal precisely because filename order is no
+      // longer what the build reads.
+      //
+      // So it asserts the three things that are still true and still worth a
+      // gate: a version is a number with an optional single-letter suffix; no
+      // two migrations 100+ share a number; and the database is handed to the
+      // numeric chain tool rather than the filename walk, which is the reason
+      // the padding rule could be retired at all.
+      final versions = sqlFiles()
           .map((f) => f.path.split('/').last.split('_').first)
           .toList();
-      for (final n in names) {
-        // A version may carry a single-letter split suffix (424a/424b); the
-        // numeric prefix must still be fixed-width.
-        final m = RegExp(r'^(\d+)([a-z]?)$').firstMatch(n);
-        expect(m, isNotNull, reason: 'migration version $n is malformed');
-        expect(
-          m!.group(1)!.length,
-          3,
-          reason: 'migration number $n is not zero padded',
-        );
+      expect(versions, isNotEmpty);
+
+      final byNumber = <int, List<String>>{};
+      for (final v in versions) {
+        final m = RegExp(r'^(\d+)([a-z]?)$').firstMatch(v);
+        expect(m, isNotNull, reason: 'migration version $v is malformed');
+        byNumber
+            .putIfAbsent(int.parse(m!.group(1)!), () => <String>[])
+            .add(v);
       }
-      final counts = <String, int>{};
-      for (final n in names) {
-        counts[n] = (counts[n] ?? 0) + 1;
-      }
-      final duplicates = counts.entries
-          .where(
-            (e) =>
-                e.value > 1 &&
-                int.parse(RegExp(r'^(\d+)').firstMatch(e.key)!.group(1)!) >=
-                    100,
-          )
+
+      final duplicates = byNumber.entries
+          .where((e) => e.value.length > 1 && e.key >= 100)
           .map((e) => e.key)
           .toList();
       expect(
         duplicates,
         isEmpty,
-        reason: 'migrations 100+ must be uniquely numbered',
+        reason: 'migrations 100+ must be uniquely numbered: $duplicates',
+      );
+
+      // If the build ever goes back to the CLI's filename walk, filename order
+      // is order again and 1000 sorts before 999. This is the gate on that.
+      final start = File('tool/start_local_db.sh');
+      expect(
+        start.existsSync(),
+        isTrue,
+        reason: 'tool/start_local_db.sh is how CI builds the database',
+      );
+      expect(
+        File('tool/apply_migration_chain.py').existsSync(),
+        isTrue,
+        reason: 'the numeric chain tool is the thing that makes order real',
+      );
+      expect(
+        start.readAsStringSync().contains('apply_migration_chain.py'),
+        isTrue,
+        reason:
+            'the database must be built by the numeric chain tool, not by the '
+            "CLI's filename walk",
       );
     });
   });

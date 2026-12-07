@@ -56,6 +56,20 @@
 -- At 0 decimals the arithmetic mirrors exactly: the cumulative restore never exceeds what was
 -- applied, and equals it when the line comes back whole.
 --
+-- THE RULE THIS FILE EXISTS TO LEAVE BEHIND. A numeric carries its scale through arithmetic, so
+-- "the value is integral" has to be proven where the value is BUILT, not where it is cast. And
+-- GREATEST does not reset a scale: GREATEST(3 - 0.000, 0) is 3.000, and the intuition that the 0
+-- makes it whole is exactly wrong. A cast at the consumer is only where the scale becomes visible,
+-- which is why fixing it there hides the quantity instead of correcting it.
+--
+-- HOW THIS FILE GOT HERE, which is the part worth reading. 856's own form,
+-- round(a*(cprev+q)/q, 0) - round(a*cprev/q, 0), is scale 0 and rendered "1". The 0dp cut of that
+-- same shape is also scale 0. The cumulative form cut at 80c70060 was the FIRST version of this
+-- expression to carry scale 3, because it subtracts a sum() over numeric(12,3). So the fix for one
+-- rounding defect introduced a scale defect three lines below it, and neither was visible without
+-- a database: the shape of the expression changed and only the property everyone was already
+-- looking at got re-checked.
+--
 -- The widening that lets a fraction live is products.stock_quantity numeric(12,3), which is 1009.
 -- When that lands, the rounding and the ::int cast on this line change together, in one commit,
 -- with a test that a 1.500 restore lands as 1.500 in pos_stock_moves AND on the shelf.

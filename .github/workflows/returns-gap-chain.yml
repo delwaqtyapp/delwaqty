@@ -101,17 +101,24 @@ jobs:
         # it is held aside until after "The gap is real" has looked at a database that
         # has never seen it. On a ref without the chain this step finds nothing and
         # says so, which is the state this branch is in.
+        #
+        # 1000 is held with the chain because it depends on 985: it re-emits the
+        # ten-argument pos_create_sale and refuses if that function is not already the
+        # body 985 installed. Left in the startup set it would be applied by
+        # `supabase db start` while 985 is still hidden, and refuse - a red job about
+        # the hold-out order, not about the migration. Anything else that depends on a
+        # held file belongs in this glob for the same reason.
         run: |
           set -euo pipefail
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql; do
+          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql; do
             mv "$f" .chain-held/
             n=$((n+1))
           done
           if [ "$n" -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999) is not on this ref; startup builds the gap with nothing held back"
+            echo "::notice::the returns chain (984/985/999) and 1000 are not on this ref; startup builds the gap with nothing held back"
           else
             echo "held $n chain files out of the startup set: $(ls .chain-held | tr '\n' ' ')"
           fi
@@ -143,9 +150,10 @@ jobs:
           echo "gap confirmed: pos_returns, pos_return_lines and _pos_return_commission are absent"
 
       - name: Apply the returns chain
-        # 984 -> 985 -> 999, in that order, each in its own transaction. ON_ERROR_STOP
-        # is the point: a precondition that refuses must fail this job with its own
-        # message, not be swallowed and reported as a partial apply.
+        # 984 -> 985 -> 999 -> 1000, in that order, each in its own transaction.
+        # ON_ERROR_STOP is the point: a precondition that refuses must fail this job
+        # with its own message, not be swallowed and reported as a partial apply. 1000
+        # comes after 985 because it re-emits 985's function and pins its body.
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
@@ -154,13 +162,13 @@ jobs:
             mv .chain-held/*.sql supabase/migrations/
             echo "restored the held chain into supabase/migrations"
           fi
-          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql)
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
-            echo "::notice::the returns chain (984/985/999) is not on this ref yet; nothing to apply. This job starts testing the moment it lands."
+            echo "::notice::the returns chain (984/985/999) and 1000 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
             exit 0
           fi
-          if [ ${#chain[@]} -ne 3 ]; then
-            echo "::error::expected exactly 984, 985 and 999; found: ${chain[*]}"
+          if [ ${#chain[@]} -ne 4 ]; then
+            echo "::error::expected exactly 984, 985, 999 and 1000; found: ${chain[*]}"
             exit 1
           fi
           for f in "${chain[@]}"; do

@@ -90,10 +90,16 @@ BEGIN
     format('1000 B: the untracked line (qty 3, no shelf) must stamp 0, got %s', v_s1);
 
   -- C. the sale moved the tracked shelf and did not give the untracked product a figure.
+  -- The shelf is read as the database owner, not as the caller: public.products grants
+  -- no SELECT to authenticated, and a GRANT added so a test can read a table would be
+  -- changing the database to suit the test. The sale and the void below still run as
+  -- authenticated, which is the caller whose behaviour is under test.
+  PERFORM set_config('role','none',true);
   SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p_tracked;
+  SELECT stock_quantity INTO v_untracked FROM public.products WHERE id = p_untracked;
+  PERFORM set_config('role','authenticated',true);
   ASSERT v_shelf = 8,
     format('1000 C: the sale must take 2 off a shelf of 10, got %s', coalesce(v_shelf::text,'null'));
-  SELECT stock_quantity INTO v_untracked FROM public.products WHERE id = p_untracked;
   ASSERT v_untracked IS NULL,
     format('1000 C: an untracked product must still be untracked after a sale, got %s', coalesce(v_untracked::text,'null'));
 
@@ -101,10 +107,12 @@ BEGIN
   SELECT public.pos_void_sale(v_sale, 'zz-test-1000 void') INTO v_res;
   ASSERT (v_res->>'ok')::boolean IS TRUE,
     format('1000 D: the void was not accepted: %s', coalesce(v_res::text, 'null'));
+  PERFORM set_config('role','none',true);
   SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p_tracked;
+  SELECT stock_quantity INTO v_untracked FROM public.products WHERE id = p_untracked;
+  PERFORM set_config('role','authenticated',true);
   ASSERT v_shelf = 10,
     format('1000 D: the void must restore the 2 the stamp records, got shelf %s', coalesce(v_shelf::text,'null'));
-  SELECT stock_quantity INTO v_untracked FROM public.products WHERE id = p_untracked;
   ASSERT v_untracked IS NULL,
     format('1000 E: a void must not give an untracked product a stock figure, got %s', coalesce(v_untracked::text,'null'));
 

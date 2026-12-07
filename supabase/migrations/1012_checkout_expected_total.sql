@@ -74,8 +74,14 @@ BEGIN
   IF v_hits <> 1 THEN
     RAISE EXCEPTION '1012 aborted: the signature tail matched % times in the live definition, expected exactly 1', v_hits;
   END IF;
-  IF position('INSUFFICIENT_WALLET_BALANCE' in v_def) = 0 OR position('WALLET_PAYMENT_NOT_AVAILABLE' in v_def) = 0 THEN
-    RAISE EXCEPTION '1012 aborted: create_order lost its wallet markers, so this is not the body the check was written for';
+  -- The body this file was written against is production's, and it carries the wallet debit and
+  -- the comment 623 wrote above it. It does NOT carry WALLET_PAYMENT_NOT_AVAILABLE: that was
+  -- 415's refusal, and 623 replaced it with the debit. Requiring both markers made this file
+  -- refuse on the very body it was proven against, which is a guard that fails the database it
+  -- is meant to protect.
+  IF position('INSUFFICIENT_WALLET_BALANCE' in v_def) = 0
+     OR position('623: wallet orders are debited here' in v_def) = 0 THEN
+    RAISE EXCEPTION '1012 aborted: create_order is not the body carrying the wallet debit this check was written against';
   END IF;
 
   v_new := replace(v_def, v_sig_old, v_sig_new);

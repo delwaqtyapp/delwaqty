@@ -84,7 +84,9 @@ $guard$;
 -- schema_migrations row, so a ledger lookup answers "837 never ran" on a database that already had a
 -- six-argument close. That answer was believed once and the function was dropped.
 --
--- The marker is '984:replaced6=<md5>:<len>|absent;replaced5=<md5>:<len>|absent'. No marker means
+-- The marker is '984:replaced6=<md5>:<len>|absent|unknown;replaced5=<md5>:<len>|absent|unknown'.
+-- Three values, not two: 'unknown' is written when the capture could not read a body it knew
+-- existed, and it is neither a hash nor a verified absence. No marker means
 -- this rollback cannot tell what it is looking at, and it refuses rather than guess.
 -- No ON COMMIT DROP: psql -f commits each statement, and a rollback applied that way (the applier's
 -- own semantics) would lose the table between statements. A session temp table is enough.
@@ -465,4 +467,19 @@ $post$;
 -- once this rollback has acted on the pre-image, the row would only be read by a second rollback,
 -- which must refuse, and dropping it means a later re-apply captures the live shape fresh instead of
 -- inheriting a stale one.
+--
+-- THE DROP IS CORRECT ONLY BECAUSE 984 OWNS THIS TABLE SOLELY, and both conditions that make it so
+-- are written here, because whoever breaks either one will not read this file first.
+--
+-- First: the table is created IF NOT EXISTS. An environment that already had a table of this name -
+-- nothing in this repository creates one, so it would have been made by hand - has it adopted by
+-- 984's install and dropped here, and whatever was in it goes with it. That is the note for the
+-- person who put it there, not a defect in this file.
+--
+-- Second: the table is keyed (migration, object_name), so it is built to hold pre-images for any
+-- migration, not just this one. The day a second migration writes into it, whichever of the two
+-- rollbacks runs first drops the other's rows, and this statement must become
+--   DELETE FROM public.migration_preimages WHERE migration = '984';
+-- at this same point, after the restore has succeeded. Sole ownership is the condition the DROP
+-- rests on; the DELETE keeps the spent-row semantics and leaves the table and its other rows alone.
 DROP TABLE IF EXISTS public.migration_preimages;

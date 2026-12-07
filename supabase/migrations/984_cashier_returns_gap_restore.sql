@@ -101,7 +101,7 @@
 -- Bodies this file installs, as pinned elsewhere in the tree:
 --   cashier_return_sale      69514320c9eb40db3c47fb4db2f9cc1a   13525
 --   cashier_return_undo      6a571b0f3530730fa27fabfd83e5ba1d    7533
---   cashier_sale_returnable  e567bc57829cbaa5e0159171dfc23cd4    2705   (856's text + the ::int cast)
+--   cashier_sale_returnable  a23d0c81519b063dfd85273ee4d31603    3632   (856's text + the ::int cast + one-statement read)
 -- 985's precondition pins cashier_return_sale and its rollback restores it. If either body moves,
 -- both move in the same commit, or 985 refuses on every database. cashier_return_undo is named here
 -- because 984 is the only file that writes it: 985 and 999 re-emit cashier_return_sale and leave the
@@ -329,6 +329,7 @@ DECLARE
   v_sale public.pos_sales%ROWTYPE;
   v_lines jsonb;
   v_hist jsonb;
+  v_returned_total numeric;
 BEGIN
   -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
   -- device-registered sale path are not shipped). This refusal is that gap, not a
@@ -338,35 +339,52 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
-  SELECT * INTO v_sale FROM public.pos_sales
-   WHERE merchant_id = p_merchant_id AND (id::text = p_sale_ref OR idempotency_key = p_sale_ref)
-   ORDER BY (id::text = p_sale_ref) DESC LIMIT 1;
+  -- ONE STATEMENT, ONE SNAPSHOT. The sale row, its return history and every line's returned
+  -- quantity are read by this single statement, so under READ COMMITTED a return committing
+  -- during the read cannot appear in one part of the answer and not in another. The earlier form
+  -- read the sale, then the lines, then the history as three statements: a return committing
+  -- between them produced a listing whose refundable quantities came from a different instant
+  -- than its return history, and a merchant could be shown a returnable quantity that was never
+  -- true at any moment. Not fixed with FOR UPDATE: this is a read path, and a write lock here
+  -- buys contention to solve a snapshot problem. A single statement has nothing to interleave.
+  SELECT s.*, ln.lines, COALESCE(h.returns, '[]'::jsonb), COALESCE(h.returned_total, 0)
+    INTO v_sale, v_lines, v_hist, v_returned_total
+    FROM public.pos_sales s
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'return_id', r.id, 'number', r.number, 'kind', r.kind, 'total_refund', r.total_refund,
+               'created_at', r.created_at,
+               'undoable', (r.kind = 'return'
+                            AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)
+                            AND EXISTS (SELECT 1 FROM public.pos_shifts sh WHERE sh.id = r.shift_id AND sh.closed_at IS NULL))
+             ) ORDER BY r.number), '[]'::jsonb) AS returns,
+             sum(r.total_refund) AS returned_total
+        FROM public.pos_returns r WHERE r.sale_id = s.id
+    ) h ON true
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'line_index', t.i - 1,
+               'name', t.l->>'name',
+               'qty', (t.l->>'qty')::numeric,
+               'is_weight_based', COALESCE((t.l->>'is_weight_based')::boolean, false),
+               'net_total', public._pos_line_net(s.items, s.total_amount, (t.i - 1)::int),
+               'returned_qty', COALESCE(rq.q, 0),
+               'refundable_qty', (t.l->>'qty')::numeric - COALESCE(rq.q, 0)
+             ) ORDER BY t.i), '[]'::jsonb) AS lines
+        FROM jsonb_array_elements(s.items) WITH ORDINALITY AS t(l, i)
+        LEFT JOIN LATERAL (
+          SELECT sum(rl.qty) AS q FROM public.pos_return_lines rl
+           WHERE rl.sale_id = s.id AND rl.line_index = t.i - 1
+        ) rq ON true
+    ) ln ON true
+   WHERE s.merchant_id = p_merchant_id
+     AND (s.id::text = p_sale_ref OR s.idempotency_key = p_sale_ref)
+   ORDER BY (s.id::text = p_sale_ref) DESC LIMIT 1;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
-  SELECT COALESCE(jsonb_agg(jsonb_build_object(
-           'line_index', t.i - 1,
-           'name', t.l->>'name',
-           'qty', (t.l->>'qty')::numeric,
-           'is_weight_based', COALESCE((t.l->>'is_weight_based')::boolean, false),
-           'net_total', public._pos_line_net(v_sale.items, v_sale.total_amount, (t.i - 1)::int),
-           'returned_qty', COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
-                                      WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0),
-           'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
-                                      WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0)
-         ) ORDER BY t.i), '[]'::jsonb)
-    INTO v_lines
-    FROM jsonb_array_elements(v_sale.items) WITH ORDINALITY AS t(l, i);
-  SELECT COALESCE(jsonb_agg(jsonb_build_object(
-           'return_id', r.id, 'number', r.number, 'kind', r.kind, 'total_refund', r.total_refund,
-           'created_at', r.created_at,
-           'undoable', (r.kind = 'return'
-                        AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)
-                        AND EXISTS (SELECT 1 FROM public.pos_shifts s WHERE s.id = r.shift_id AND s.closed_at IS NULL))
-         ) ORDER BY r.number), '[]'::jsonb)
-    INTO v_hist FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
   RETURN jsonb_build_object('ok', true, 'sale_id', v_sale.id, 'status', v_sale.status,
     'total_amount', v_sale.total_amount, 'created_at', v_sale.created_at,
     'payment_method', v_sale.payment_method,
-    'returned_total', COALESCE((SELECT sum(r.total_refund) FROM public.pos_returns r WHERE r.sale_id = v_sale.id), 0),
+    'returned_total', COALESCE(v_returned_total, 0),
     'lines', v_lines, 'returns', v_hist);
 END;
 $function$;
@@ -959,6 +977,13 @@ $ddl$;
   -- are two different things, and the one the rollback must act on is the stored one.
   SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
    WHERE migration = '984' AND object_name = 'cashier_daily_close/6';
+  -- NOT FOUND is not 'absent'. SELECT INTO leaves both variables NULL when no row comes back, and
+  -- the CASE below maps NULL to 'absent' - the one value that tells the rollback to drop a function
+  -- without restoring anything. "No record at all" and "verified nothing was there" are different
+  -- answers and only one of them is safe to act on, so the missing row raises here instead.
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '984: no pre-image row for cashier_daily_close/6 - the capture did not run, so this install cannot say what it replaced and the rollback would read that as a verified absence';
+  END IF;
   -- 'unknown' carries no length, and an 'absent' row has no length either, so a CASE that
   -- concatenates first and coalesces after is the only shape that keeps the marker non-null:
   -- 'unknown' || ':' || NULL is NULL, and a null v_marker turns the COMMENT below into "IS NULL",
@@ -969,6 +994,9 @@ $ddl$;
                                        ELSE coalesce(v_md5 || ':' || v_len, 'absent') END;
   SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
    WHERE migration = '984' AND object_name = 'cashier_daily_close/5';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '984: no pre-image row for cashier_daily_close/5 - the capture did not run, so this install cannot say what it replaced and the rollback would read that as a verified absence';
+  END IF;
   v_marker := v_marker || ';replaced5=' || CASE WHEN v_md5 IS NULL THEN 'absent'
                                                 WHEN v_md5 = 'unknown' THEN 'unknown'
                                                 ELSE coalesce(v_md5 || ':' || v_len, 'absent') END;
@@ -1017,7 +1045,7 @@ BEGIN
     RAISE EXCEPTION '984 post: public._pos_return_commission(uuid,numeric,numeric,numeric) body';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sale_returnable(uuid,text)');
-  IF NOT (md5(v_src) = 'e567bc57829cbaa5e0159171dfc23cd4' AND length(v_src) = 2705) THEN
+  IF NOT (md5(v_src) = 'a23d0c81519b063dfd85273ee4d31603' AND length(v_src) = 3632) THEN
     RAISE EXCEPTION '984 post: public.cashier_sale_returnable(uuid,text) body';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');

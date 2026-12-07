@@ -89,7 +89,16 @@ BEGIN
   -- Already this file's body: a rerun is a no-op, not a drift. Without this the second
   -- apply of 1115 would see its own body and report that some other migration had
   -- re-emitted the function, which is true of the pin and false of the world.
-  IF v_md5 = 'a09e81d396a3aeeffdae375d8362bd8e' THEN
+  -- This file's OWN body, which is what a second apply sees. It must be the body this file
+  -- installs (96bd192d / 39744), not an earlier draft of it: the hoist commit changed the
+  -- body, and the pin was left on the pre-hoist draft (a09e81d3 / 38315). A pin on the
+  -- wrong body does not fail loudly - it makes this branch dead code, so a rerun falls
+  -- through to the pre-image check below, sees this file's own body, and reports that
+  -- another migration re-emitted the function. That message is false about the world, and
+  -- it is read by the person retrying a deploy at 2am.
+  -- The pin and the body must be changed together; a body edit that does not touch this
+  -- line is the same defect returning.
+  IF v_md5 = '96bd192dcf027a7e07e33eb1ffd9032c' THEN
     RETURN;
   END IF;
   IF v_md5 <> '9eefe3f5d4983c5801d31aaa22a4a7f1' OR v_len <> 32534 THEN

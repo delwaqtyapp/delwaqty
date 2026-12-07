@@ -24,11 +24,12 @@ its number; the 262 rows from 357 up were written by an applier in the CLI's
 shape, `version` = the number alone. 240 rows carry the file text in
 `statements`, and for those the text is the file byte for byte minus its
 trailing newline (checked against 675: 9746 bytes stored, md5 3934eac7...
-matches the repository file with the final newline removed). The 22 rows from
-676 onward carry no `statements` at all, so for those there is nothing left to
-compare a file against. This tool writes `statements` again, because a registry
-that does not keep the text cannot answer "is the file I am about to apply the
-one that was applied here".
+matches the repository file with the final newline removed). 315 rows carry no
+`statements` at all - the 293 that 212 backfilled without text, and 22 numeric
+rows (357, 430, 431, 471 and the 18 from 676 up) - so for those there is nothing
+left to compare a file against. This tool writes `statements` again, because a
+registry that does not keep the text cannot answer "is the file I am about to
+apply the one that was applied here".
 
 THE GUARANTEES
 
@@ -49,9 +50,10 @@ THE GUARANTEES
   * --verify reads and only reads. Every statement it sends is checked to be a
     read, the session is set read-only by the server so a write fails with 25006
     instead of landing, and the code path cannot reach the write function at all.
-    Where the registry kept no text for a version - 317 of production's 557 rows,
-    the 295 that 212 backfilled and the 22 from 676 up - it falls back to a
-    name-level probe of the objects the file creates, which proves presence and
+    Where the registry kept no text for a version - 315 of production's 557 rows,
+    the 293 that 212 backfilled without text and 22 numeric ones (357, 430, 431,
+    471 and the 18 from 676 up) - it falls back to a name-level probe of the
+    objects the file creates, which proves presence and
     not content. A file with neither is listed under COULD NOT CHECK rather than
     counted as verified: a verify that quietly skips what it cannot do reports a
     clean run over the part it looked at. --strict turns that into a failure - any
@@ -60,7 +62,7 @@ THE GUARANTEES
     the applier's own gate should use: a gate that can pass while something is
     unverified is the shape of a scan that checked nothing. Applied to the chain
     you are about to apply it can pass; applied to all 557 rows of production's
-    history it cannot, because the registry kept no text for 317 of them, and
+    history it cannot, because the registry kept no text for 315 of them, and
     that is the honest answer rather than a clean report.
 
 WHAT A RUN STILL CANNOT CHECK, BY NAME (the 878-945 band, measured 2026-12-06)
@@ -84,6 +86,31 @@ WHAT A RUN STILL CANNOT CHECK, BY NAME (the 878-945 band, measured 2026-12-06)
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
     overrides; the reason is printed), and refuses a file that contains its own
     transaction control or a psql meta-command.
+
+THE SEVEN WHOSE FILE IS NOT THEIR PRE-IMAGE (measured 2026-12-07)
+
+  The registry does not always hold the file, so the file is not always the
+  thing that was applied. Of the 242 rows carrying recorded statement text,
+  216 hold their file byte for byte and 15 hold a sha256 that still matches it
+  (429, 435, 438-449, 451). Seven do not:
+
+      392, 393, 395, 397, 398, 399, 400
+
+  Each of those seven recorded a hand-built prod extract instead: a narrower
+  statement with a pre-image guard and a verify block, applying only part of
+  the file because production had already moved past the file's version of it.
+  399 is the clearest case. Its recorded header excludes
+  _provision_business_target because prod's body (07304c06) was newer than the
+  file's copy, and the body still in
+  supabase/migrations/399_service_category_vocabulary.sql hashes to 07fffdd4.
+
+  For these seven the repository file is NOT production's pre-image, and a
+  route that reads the file and applies it runs something production has never
+  run. This tool must do one of two things with them, and it has to be stated
+  here rather than remembered at run time: carry their recorded extracts out of
+  supabase_migrations.schema_migrations, or refuse them by number and declare
+  them out of scope by name. Applying the file is not an option that exists for
+  these seven.
 
 THE TRANSACTION CHECK IS A PARSE, NOT A TEXT SCAN
 
@@ -457,6 +484,11 @@ def resolve_input(arg, allow_uncommitted, check_transactions=True):
             "%s is not in supabase/migrations. This tool applies the migration "
             "chain, nothing else" % arg
         )
+    # 392, 393, 395, 397, 398, 399 and 400 are the seven whose recorded
+    # statement is a prod extract narrower than their file: for them the file
+    # below is not production's pre-image. See THE SEVEN WHOSE FILE IS NOT
+    # THEIR PRE-IMAGE above. This path applies the file, so those seven must be
+    # refused here or applied from their recorded extracts, not from a path.
     migration = Migration(path, check_transactions)
     if not allow_uncommitted:
         check_source(migration)

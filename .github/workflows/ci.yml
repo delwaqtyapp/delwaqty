@@ -510,6 +510,14 @@ jobs:
           ! python3 tool/pin_refusal_harness.py \
             --migration supabase/migrations/1115_cashier_sync_push_shift_resolution.sql \
             --function 'public.cashier_sync_push(uuid,jsonb,uuid,text)' --self-test
+          # And it refuses a file it cannot prove, rather than proving the wrong
+          # thing: 354 opens its own transaction, so a run inside this harness's
+          # transaction would let its COMMIT end the one the restore relies on.
+          # A harness that names what it cannot test is worth more than one that
+          # quietly tests the wrong thing.
+          ! python3 tool/pin_refusal_harness.py \
+            --migration supabase/migrations/354_admin_manage_policies.sql \
+            --function 'public.cashier_sync_push(uuid,jsonb,uuid,text)'
       - name: Run every SQL test under supabase/tests
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a

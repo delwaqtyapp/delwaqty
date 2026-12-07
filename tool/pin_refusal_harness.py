@@ -53,6 +53,28 @@ def query(db, sql):
     return r.stdout.strip()
 
 
+def owns_transaction(path):
+    """True when the file opens or ends its own transaction.
+
+    Asked of the same parser and the same function the migration applier uses, so
+    this harness and the applier cannot disagree about which files those are. A
+    file that owns its transaction cannot be proved by a harness that runs it
+    inside one: the file's COMMIT ends the transaction the finally block is
+    supposed to restore inside of, and the restore then runs somewhere else - or
+    nowhere - while all three steps still report as passed.
+    """
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import apply_migration_chain as am
+    except ImportError as exc:
+        die("cannot import apply_migration_chain to ask whether this file owns its "
+            "transaction: %s" % exc)
+    try:
+        return am.owns_transaction(path)
+    except Exception as exc:  # pglast missing, or the file will not parse
+        die("cannot tell whether %s owns its transaction: %s" % (path, exc))
+
+
 def function_def(db, signature):
     out = query(db, "select pg_get_functiondef('%s'::regprocedure)" % signature)
     if not out:
@@ -94,6 +116,15 @@ def main():
         die("no such migration: %s" % args.migration)
 
     number = os.path.basename(args.migration).split("_")[0]
+
+    if owns_transaction(args.migration):
+        die(
+            "refusing to prove %s: it opens or ends its own transaction, and this "
+            "harness runs the file inside one. Its COMMIT would end the transaction "
+            "the body restore relies on, so the harness could report three passes "
+            "while restoring the wrong thing. Prove that file by hand, or give it a "
+            "harness that runs it the way the applier does." % args.migration
+        )
 
     original = function_def(args.db, args.signature)
     install(args.db, mutate(original))

@@ -78,9 +78,12 @@ BEGIN
 END $$;
 RESET ROLE;
 
-SELECT ok(
-  (SELECT m.type = 'pharmacy' FROM public.merchants m
+-- is() rather than ok(): the failure prints what the row came back as, so a red on this
+-- assertion says 'general' in the log instead of only 'not ok'.
+SELECT is(
+  (SELECT m.type FROM public.merchants m
     WHERE m.id = current_setting('z1141.pharmacy_shop')::uuid),
+  'pharmacy',
   '1141: cashier_create_shop keeps the pharmacy the till offered (lands after 1140)'
 );
 

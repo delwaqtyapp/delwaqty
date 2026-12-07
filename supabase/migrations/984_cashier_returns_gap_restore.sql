@@ -101,7 +101,7 @@
 -- Bodies this file installs, as pinned elsewhere in the tree:
 --   cashier_return_sale      69514320c9eb40db3c47fb4db2f9cc1a   13525
 --   cashier_return_undo      6a571b0f3530730fa27fabfd83e5ba1d    7533
---   cashier_sale_returnable  e567bc57829cbaa5e0159171dfc23cd4    2705   (856's text + the ::int cast)
+--   cashier_sale_returnable  9e2d9e2dcf845028e62883ffd03e2df5    4096   (856's text + the ::int cast + one-statement read)
 -- 985's precondition pins cashier_return_sale and its rollback restores it. If either body moves,
 -- both move in the same commit, or 985 refuses on every database. cashier_return_undo is named here
 -- because 984 is the only file that writes it: 985 and 999 re-emit cashier_return_sale and leave the
@@ -326,9 +326,13 @@ CREATE OR REPLACE FUNCTION public.cashier_sale_returnable(p_merchant_id uuid, p_
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_sale public.pos_sales%ROWTYPE;
+  -- Scalars, not a %ROWTYPE: PL/pgSQL refuses a record as one item of a multi-target INTO
+  -- ("record variable cannot be part of multiple-item INTO list"), and the one-statement read
+  -- below is exactly that shape. These five are the only fields the answer needs.
+  v_sale_id uuid; v_sale_status text; v_sale_total numeric; v_sale_created timestamptz; v_sale_method text;
   v_lines jsonb;
   v_hist jsonb;
+  v_returned_total numeric;
 BEGIN
   -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
   -- device-registered sale path are not shipped). This refusal is that gap, not a
@@ -338,35 +342,54 @@ BEGIN
   IF auth.uid() IS NULL OR NOT public._is_merchant_owner_only(p_merchant_id) THEN
     RAISE EXCEPTION 'Not authorized';
   END IF;
-  SELECT * INTO v_sale FROM public.pos_sales
-   WHERE merchant_id = p_merchant_id AND (id::text = p_sale_ref OR idempotency_key = p_sale_ref)
-   ORDER BY (id::text = p_sale_ref) DESC LIMIT 1;
+  -- ONE STATEMENT, ONE SNAPSHOT. The sale row, its return history and every line's returned
+  -- quantity are read by this single statement, so under READ COMMITTED a return committing
+  -- during the read cannot appear in one part of the answer and not in another. The earlier form
+  -- read the sale, then the lines, then the history as three statements: a return committing
+  -- between them produced a listing whose refundable quantities came from a different instant
+  -- than its return history, and a merchant could be shown a returnable quantity that was never
+  -- true at any moment. Not fixed with FOR UPDATE: this is a read path, and a write lock here
+  -- buys contention to solve a snapshot problem. A single statement has nothing to interleave.
+  SELECT s.id, s.status, s.total_amount, s.created_at, s.payment_method,
+         ln.lines, COALESCE(h.returns, '[]'::jsonb), COALESCE(h.returned_total, 0)
+    INTO v_sale_id, v_sale_status, v_sale_total, v_sale_created, v_sale_method,
+         v_lines, v_hist, v_returned_total
+    FROM public.pos_sales s
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'return_id', r.id, 'number', r.number, 'kind', r.kind, 'total_refund', r.total_refund,
+               'created_at', r.created_at,
+               'undoable', (r.kind = 'return'
+                            AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)
+                            AND EXISTS (SELECT 1 FROM public.pos_shifts sh WHERE sh.id = r.shift_id AND sh.closed_at IS NULL))
+             ) ORDER BY r.number), '[]'::jsonb) AS returns,
+             sum(r.total_refund) AS returned_total
+        FROM public.pos_returns r WHERE r.sale_id = s.id
+    ) h ON true
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'line_index', t.i - 1,
+               'name', t.l->>'name',
+               'qty', (t.l->>'qty')::numeric,
+               'is_weight_based', COALESCE((t.l->>'is_weight_based')::boolean, false),
+               'net_total', public._pos_line_net(s.items, s.total_amount, (t.i - 1)::int),
+               'returned_qty', COALESCE(rq.q, 0),
+               'refundable_qty', (t.l->>'qty')::numeric - COALESCE(rq.q, 0)
+             ) ORDER BY t.i), '[]'::jsonb) AS lines
+        FROM jsonb_array_elements(s.items) WITH ORDINALITY AS t(l, i)
+        LEFT JOIN LATERAL (
+          SELECT sum(rl.qty) AS q FROM public.pos_return_lines rl
+           WHERE rl.sale_id = s.id AND rl.line_index = t.i - 1
+        ) rq ON true
+    ) ln ON true
+   WHERE s.merchant_id = p_merchant_id
+     AND (s.id::text = p_sale_ref OR s.idempotency_key = p_sale_ref)
+   ORDER BY (s.id::text = p_sale_ref) DESC LIMIT 1;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'SALE_NOT_FOUND'); END IF;
-  SELECT COALESCE(jsonb_agg(jsonb_build_object(
-           'line_index', t.i - 1,
-           'name', t.l->>'name',
-           'qty', (t.l->>'qty')::numeric,
-           'is_weight_based', COALESCE((t.l->>'is_weight_based')::boolean, false),
-           'net_total', public._pos_line_net(v_sale.items, v_sale.total_amount, (t.i - 1)::int),
-           'returned_qty', COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
-                                      WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0),
-           'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
-                                      WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0)
-         ) ORDER BY t.i), '[]'::jsonb)
-    INTO v_lines
-    FROM jsonb_array_elements(v_sale.items) WITH ORDINALITY AS t(l, i);
-  SELECT COALESCE(jsonb_agg(jsonb_build_object(
-           'return_id', r.id, 'number', r.number, 'kind', r.kind, 'total_refund', r.total_refund,
-           'created_at', r.created_at,
-           'undoable', (r.kind = 'return'
-                        AND NOT EXISTS (SELECT 1 FROM public.pos_returns u WHERE u.undoes_return_id = r.id)
-                        AND EXISTS (SELECT 1 FROM public.pos_shifts s WHERE s.id = r.shift_id AND s.closed_at IS NULL))
-         ) ORDER BY r.number), '[]'::jsonb)
-    INTO v_hist FROM public.pos_returns r WHERE r.sale_id = v_sale.id;
-  RETURN jsonb_build_object('ok', true, 'sale_id', v_sale.id, 'status', v_sale.status,
-    'total_amount', v_sale.total_amount, 'created_at', v_sale.created_at,
-    'payment_method', v_sale.payment_method,
-    'returned_total', COALESCE((SELECT sum(r.total_refund) FROM public.pos_returns r WHERE r.sale_id = v_sale.id), 0),
+  RETURN jsonb_build_object('ok', true, 'sale_id', v_sale_id, 'status', v_sale_status,
+    'total_amount', v_sale_total, 'created_at', v_sale_created,
+    'payment_method', v_sale_method,
+    'returned_total', COALESCE(v_returned_total, 0),
     'lines', v_lines, 'returns', v_hist);
 END;
 $function$;
@@ -747,15 +770,98 @@ END;
 $function$;
 
 
--- Exactly one close. The five-argument close is 631's body; production has it, and 837's
--- six-argument one never ran there. Left in place, two closes with different arithmetic would
--- coexist on production and the POS's close-without-float path (five keys) would keep calling
--- the one that subtracts no returns and writes pos_shifts.totals with no returns keys.
--- Where 837 ran, the five-argument function is already absent and this is a no-op, so the
--- idempotency claim is unchanged. No CASCADE: if anything did depend on it, the drop must fail
--- loudly here rather than silently take the dependent with it.
-DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
+-- Exactly one close, and a marker that says what was here before it.
+--
+-- The five-argument close is 631's body; production has it, and 837's six-argument one never ran
+-- there. Left in place, two closes with different arithmetic would coexist on production and the
+-- POS's close-without-float path (five keys) would keep calling the one that subtracts no returns
+-- and writes pos_shifts.totals with no returns keys. No CASCADE: if anything did depend on the
+-- five-argument one, the drop must fail loudly here rather than silently take the dependent with it.
+--
+-- The marker is the point. A rollback cannot decide what to restore from the migration ledger: the
+-- carrier deployment path applies these files without writing a schema_migrations row, so a ledger
+-- lookup says "837 never ran" on a database where a six-argument close with the carrier's own body
+-- was already there. That answer was believed, the rollback dropped the function and asserted the
+-- drop was correct, and a till built after 837 lost it with nothing in the output saying so.
+--
+-- So the install records the pre-image itself, before it overwrites it: the md5 and length of the
+-- six-argument body it replaced, or "absent" when there was none, and the same for the
+-- five-argument one. obj_description() reads it back and no body hash moves, because a comment on
+-- the function is not a comment inside prosrc.
+--
+-- The capture is also written to a table, because a marker can be lost and a rerun must not be
+-- allowed to overwrite the record of what the first run saw. The table says what was here before
+-- 984; the marker says 984 installed here; ON CONFLICT DO NOTHING is what makes the first capture
+-- final.
+CREATE TABLE IF NOT EXISTS public.migration_preimages (
+  migration text NOT NULL,
+  object_name text NOT NULL,
+  md5 text NOT NULL,
+  body_length integer,
+  captured_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (migration, object_name)
+);
 
+-- Nothing outside this migration reads this table, and it must stay that way. On Supabase, default
+-- privileges grant anon and authenticated ALL on a new table in public, so a table left at the
+-- default is reachable through PostgREST with the anon key: the contents are hashes and lengths, but
+-- write access to this table is write access to the guard - a row deleted or replaced here changes
+-- what the rollback believes was here, which is the whole thing this file exists to make impossible.
+-- RLS with no policies and no grants, both: either alone would do, and the cost of both is one line.
+ALTER TABLE public.migration_preimages ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.migration_preimages FROM PUBLIC, anon, authenticated;
+
+DO $install_close$
+DECLARE
+  v_prev6 text;
+  v_prev5 text;
+  v_md5 text;
+  v_len int;
+  v_marker text;
+  v_oid oid;
+BEGIN
+  -- The guard asks the rollback's question first: is this file already installed here? If the marker
+  -- is there, it is, so nothing is captured, no marker is written and nothing is installed. Without
+  -- this, a rerun on a partially applied database - the install ran, the marker was lost - captures
+  -- the body this file itself installed, records it as the pre-image, and the rollback then
+  -- "restores" 984's own body and reports success. That is the same defect the marker exists to fix,
+  -- one level up: a rollback that cannot tell what it put there.
+  v_oid := to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+  IF v_oid IS NOT NULL AND obj_description(v_oid, 'pg_proc') LIKE '984:%' THEN
+    RAISE NOTICE '984: already installed here (marker present); nothing captured, nothing installed';
+    RETURN;
+  END IF;
+
+  SELECT prosrc INTO v_prev6 FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
+  SELECT prosrc INTO v_prev5 FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)');
+
+  -- First capture only: a rerun whose marker was lost still records what the FIRST run saw, not the
+  -- body this file installed. A row already there is left exactly as it is.
+  -- 'unknown' is the third answer, and it exists for the one database this cannot capture: a
+  -- database that an earlier 984 already installed on, by a version of this file that predates both
+  -- the marker and this table. There the live six-argument body IS this file's own, and the body it
+  -- replaced is not recoverable here. Recording the live body as its own predecessor is worse than
+  -- recording nothing: the rollback would then "restore" 984's body, report success, and destroy the
+  -- only evidence of what the shape used to be. 'unknown' makes the rollback refuse and say why,
+  -- which an operator can act on. The row is still written, so the marker is still written and a
+  -- rerun still short-circuits here.
+  INSERT INTO public.migration_preimages (migration, object_name, md5, body_length)
+  VALUES ('984', 'cashier_daily_close/6',
+          CASE WHEN v_prev6 IS NULL THEN 'absent'
+               WHEN md5(v_prev6) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_prev6) = 6462 THEN 'unknown'
+               ELSE md5(v_prev6) END,
+          CASE WHEN v_prev6 IS NULL
+                 OR (md5(v_prev6) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_prev6) = 6462)
+               THEN NULL ELSE length(v_prev6) END),
+         ('984', 'cashier_daily_close/5',
+          CASE WHEN v_prev5 IS NULL THEN 'absent' ELSE md5(v_prev5) END, length(v_prev5))
+  ON CONFLICT (migration, object_name) DO NOTHING;
+
+  DROP FUNCTION IF EXISTS public.cashier_daily_close(uuid, uuid, numeric, uuid, text);
+
+  EXECUTE $ddl$
 CREATE OR REPLACE FUNCTION public.cashier_daily_close(p_merchant_id uuid, p_shift_id uuid, p_closing_cash numeric, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text, p_opening_float numeric DEFAULT NULL::numeric)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -870,6 +976,39 @@ BEGIN
                             'quarantined_count', v_q, 'quarantined', v_q_list);
 END;
 $function$;
+$ddl$;
+
+  -- The marker is written from the stored capture, never from the current prosrc. On a rerun those
+  -- are two different things, and the one the rollback must act on is the stored one.
+  SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
+   WHERE migration = '984' AND object_name = 'cashier_daily_close/6';
+  -- NOT FOUND is not 'absent'. SELECT INTO leaves both variables NULL when no row comes back, and
+  -- the CASE below maps NULL to 'absent' - the one value that tells the rollback to drop a function
+  -- without restoring anything. "No record at all" and "verified nothing was there" are different
+  -- answers and only one of them is safe to act on, so the missing row raises here instead.
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '984: no pre-image row for cashier_daily_close/6 - the capture did not run, so this install cannot say what it replaced and the rollback would read that as a verified absence';
+  END IF;
+  -- 'unknown' carries no length, and an 'absent' row has no length either, so a CASE that
+  -- concatenates first and coalesces after is the only shape that keeps the marker non-null:
+  -- 'unknown' || ':' || NULL is NULL, and a null v_marker turns the COMMENT below into "IS NULL",
+  -- which writes no marker at all and makes the rollback refuse a database that is perfectly fine.
+  -- The coalesce is the one this line always had; the CASE adds the third answer to it.
+  v_marker := '984:replaced6=' || CASE WHEN v_md5 IS NULL THEN 'absent'
+                                       WHEN v_md5 = 'unknown' THEN 'unknown'
+                                       ELSE coalesce(v_md5 || ':' || v_len, 'absent') END;
+  SELECT md5, body_length INTO v_md5, v_len FROM public.migration_preimages
+   WHERE migration = '984' AND object_name = 'cashier_daily_close/5';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION '984: no pre-image row for cashier_daily_close/5 - the capture did not run, so this install cannot say what it replaced and the rollback would read that as a verified absence';
+  END IF;
+  v_marker := v_marker || ';replaced5=' || CASE WHEN v_md5 IS NULL THEN 'absent'
+                                                WHEN v_md5 = 'unknown' THEN 'unknown'
+                                                ELSE coalesce(v_md5 || ':' || v_len, 'absent') END;
+  EXECUTE format('COMMENT ON FUNCTION public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) IS %L', v_marker);
+END
+$install_close$;
+
 
 
 REVOKE ALL ON FUNCTION public.cashier_daily_close(uuid, uuid, numeric, uuid, text, numeric) FROM PUBLIC, anon;
@@ -883,6 +1022,9 @@ GRANT EXECUTE ON FUNCTION public.cashier_return_undo(uuid, uuid, uuid) TO authen
 REVOKE ALL ON FUNCTION public.cashier_returns_list(uuid, int) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cashier_returns_list(uuid, int) TO authenticated;
 
+-- RAISE, never ASSERT, in everything below: plpgsql.check_asserts is a session setting an applier
+-- can switch off, and a guard that depends on a default is documentation, not a check. 1000 and 1001
+-- are written this way; the ASSERTs in the rest of this repo are not a style to copy.
 DO $post$
 DECLARE
   v_src text;
@@ -891,33 +1033,92 @@ BEGIN
   -- A post-check that verifies only the body it was written for reports success on the ones it
   -- did not look at: this file installs nine functions, and a CREATE OR REPLACE that did not take,
   -- or a body moved by a later edit, is invisible to a check that names one of them.
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_block_void_returned()');
-  ASSERT md5(v_src) = 'c0790825c19b7008bf3abc6bb9783c20' AND length(v_src) = 183, '984 post: public._pos_block_void_returned() body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public._pos_block_void_returned is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected c0790825c19b7008bf3abc6bb9783c20 / 183)';
+  END IF;
+  IF NOT (md5(v_src) = 'c0790825c19b7008bf3abc6bb9783c20' AND length(v_src) = 183) THEN
+    RAISE EXCEPTION '984 post: public._pos_block_void_returned() body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_line_value(jsonb)');
-  ASSERT md5(v_src) = '0e119f69cee5d813bb1128d4e5e6df44' AND length(v_src) = 223, '984 post: public._pos_line_value(jsonb) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public._pos_line_value is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 0e119f69cee5d813bb1128d4e5e6df44 / 223)';
+  END IF;
+  IF NOT (md5(v_src) = '0e119f69cee5d813bb1128d4e5e6df44' AND length(v_src) = 223) THEN
+    RAISE EXCEPTION '984 post: public._pos_line_value(jsonb) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_line_net(jsonb,numeric,int)');
-  ASSERT md5(v_src) = 'c176212979dfc9bea46124aab2aef7fc' AND length(v_src) = 582, '984 post: public._pos_line_net(jsonb,numeric,int) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public._pos_line_net is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected c176212979dfc9bea46124aab2aef7fc / 582)';
+  END IF;
+  IF NOT (md5(v_src) = 'c176212979dfc9bea46124aab2aef7fc' AND length(v_src) = 582) THEN
+    RAISE EXCEPTION '984 post: public._pos_line_net(jsonb,numeric,int) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)');
-  ASSERT md5(v_src) = '0a7a2fc55230ff4e663e6af23d1f11d3' AND length(v_src) = 989, '984 post: public._pos_return_commission(uuid,numeric,numeric,numeric) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public._pos_return_commission is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 0a7a2fc55230ff4e663e6af23d1f11d3 / 989)';
+  END IF;
+  IF NOT (md5(v_src) = '0a7a2fc55230ff4e663e6af23d1f11d3' AND length(v_src) = 989) THEN
+    RAISE EXCEPTION '984 post: public._pos_return_commission(uuid,numeric,numeric,numeric) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sale_returnable(uuid,text)');
-  ASSERT md5(v_src) = 'e567bc57829cbaa5e0159171dfc23cd4' AND length(v_src) = 2705, '984 post: public.cashier_sale_returnable(uuid,text) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public.cashier_sale_returnable is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 9e2d9e2dcf845028e62883ffd03e2df5 / 4096)';
+  END IF;
+  IF NOT (md5(v_src) = '9e2d9e2dcf845028e62883ffd03e2df5' AND length(v_src) = 4096) THEN
+    RAISE EXCEPTION '984 post: public.cashier_sale_returnable(uuid,text) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT md5(v_src) = '69514320c9eb40db3c47fb4db2f9cc1a' AND length(v_src) = 13525, '984 post: public.cashier_return_sale(uuid,text,jsonb,text,uuid) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public.cashier_return_sale is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 69514320c9eb40db3c47fb4db2f9cc1a / 13525)';
+  END IF;
+  IF NOT (md5(v_src) = '69514320c9eb40db3c47fb4db2f9cc1a' AND length(v_src) = 13525) THEN
+    RAISE EXCEPTION '984 post: public.cashier_return_sale(uuid,text,jsonb,text,uuid) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
-  ASSERT md5(v_src) = '6a571b0f3530730fa27fabfd83e5ba1d' AND length(v_src) = 7533, '984 post: public.cashier_return_undo(uuid,uuid,uuid) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public.cashier_return_undo is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 6a571b0f3530730fa27fabfd83e5ba1d / 7533)';
+  END IF;
+  IF NOT (md5(v_src) = '6a571b0f3530730fa27fabfd83e5ba1d' AND length(v_src) = 7533) THEN
+    RAISE EXCEPTION '984 post: public.cashier_return_undo(uuid,uuid,uuid) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_returns_list(uuid,int)');
-  ASSERT md5(v_src) = '5a171b7f30340f8a48535072480e64e4' AND length(v_src) = 1927, '984 post: public.cashier_returns_list(uuid,int) body';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public.cashier_returns_list is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 5a171b7f30340f8a48535072480e64e4 / 1927)';
+  END IF;
+  IF NOT (md5(v_src) = '5a171b7f30340f8a48535072480e64e4' AND length(v_src) = 1927) THEN
+    RAISE EXCEPTION '984 post: public.cashier_returns_list(uuid,int) body';
+  END IF;
+  v_src := NULL;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462, '984 post: public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) body';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-    '984 post: the five-argument close survived - two closes with different arithmetic';
-  ASSERT NOT has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
-    '984 post: anon can return sales';
-  ASSERT has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
-    '984 post: authenticated cannot return sales';
-  ASSERT NOT has_function_privilege('authenticated', 'public._pos_return_commission(uuid,numeric,numeric,numeric)', 'EXECUTE'),
-    '984 post: the commission helper is callable by authenticated';
-  ASSERT NOT has_table_privilege('authenticated', 'public.pos_returns', 'INSERT'),
-    '984 post: authenticated can write pos_returns directly';
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '984: public.cashier_daily_close is ABSENT after this step - nothing is installed there, so the body check has nothing to compare and must not pass by default (expected 103f581a16fb5ae132d9fa9e38b5abda / 6462)';
+  END IF;
+  IF NOT (md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462) THEN
+    RAISE EXCEPTION '984 post: public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) body';
+  END IF;
+  IF to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL THEN
+    RAISE EXCEPTION '984 post: the five-argument close survived - two closes with different arithmetic';
+  END IF;
+  IF has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '984 post: anon can return sales';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '984 post: authenticated cannot return sales';
+  END IF;
+  IF has_function_privilege('authenticated', 'public._pos_return_commission(uuid,numeric,numeric,numeric)', 'EXECUTE') THEN
+    RAISE EXCEPTION '984 post: the commission helper is callable by authenticated';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.pos_returns', 'INSERT') THEN
+    RAISE EXCEPTION '984 post: authenticated can write pos_returns directly';
+  END IF;
 END
 $post$;

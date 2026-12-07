@@ -215,4 +215,104 @@ BEGIN
   ASSERT v_shelf = 5, 'undo: the fourth return must restore the one unit, shelf is ' || coalesce(v_shelf::text,'null');
 END $$;
 
+-- ─── the pre-image table is locked at creation, and the lock is proved through the role ───
+-- migration_preimages records what a function body was before 984 replaced it, so write access to
+-- it is write access to the guard: a row rewritten or deleted here changes what the rollback
+-- believes was there, and a rollback that restores a body which never existed reports success.
+-- 984 creates the table and locks it down before the first INSERT, which is the right order; what
+-- was missing was a test that runs, so the control was proved by reading the file rather than by
+-- running it.
+--
+-- Two claims, because they are not the same claim. The catalog says the grants are gone. The role
+-- switch further down says the role an attacker would actually be is refused - a role that is a
+-- member of another role still holding the grant reads as revoked in has_table_privilege and is not.
+DO $$
+BEGIN
+  ASSERT NOT has_table_privilege('anon', 'public.migration_preimages', 'SELECT'),
+    'anon must hold no SELECT on migration_preimages';
+  ASSERT NOT has_table_privilege('authenticated', 'public.migration_preimages', 'SELECT'),
+    'authenticated must hold no SELECT on migration_preimages';
+  ASSERT NOT has_table_privilege('anon', 'public.migration_preimages', 'INSERT'),
+    'anon must hold no INSERT on migration_preimages';
+  ASSERT NOT has_table_privilege('authenticated', 'public.migration_preimages', 'INSERT'),
+    'authenticated must hold no INSERT on migration_preimages';
+  ASSERT NOT has_table_privilege('authenticated', 'public.migration_preimages', 'UPDATE'),
+    'authenticated must hold no UPDATE on migration_preimages';
+  ASSERT NOT has_table_privilege('authenticated', 'public.migration_preimages', 'DELETE'),
+    'authenticated must hold no DELETE on migration_preimages';
+  -- Grants and RLS are both set on purpose; either alone would do, and the migration says so.
+  ASSERT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.migration_preimages'::regclass),
+    'RLS must be enabled on migration_preimages, not only the grants revoked';
+END $$;
+
+-- ─── the rows are the guard too: the first capture is the only capture ───
+-- The block above stops a stranger writing to the table. This one is about what the table holds,
+-- which is the other half: the rows say what each body was before 984 replaced it, and a rerun
+-- that overwrote them would leave the rollback "restoring" 984's own body and reporting success.
+--
+-- The property, not the population. Nothing below names an object 984 replaced: a hand-written
+-- list of object names goes stale the first time the migration changes, and it goes stale
+-- silently, because the test then checks the list against itself.
+CREATE TEMP TABLE zz984_preimages_before AS
+  SELECT migration, object_name, md5, body_length FROM public.migration_preimages;
+
+DO $$
+BEGIN
+  ASSERT (SELECT count(*) FROM zz984_preimages_before) > 0,
+    'the forward install captured no pre-image at all: migration_preimages is empty';
+  ASSERT (SELECT count(*) FROM public.migration_preimages)
+       = (SELECT count(*) FROM (SELECT DISTINCT migration, object_name FROM public.migration_preimages) d),
+    'one object has two pre-image rows, which is what ON CONFLICT DO NOTHING exists to prevent';
+END $$;
+
+-- The install, run a second time, which is what an operator does when they are not sure whether it
+-- ran. 984 is idempotent DDL and its capture is guarded by the marker it writes, so this must
+-- change nothing. \ir resolves against this file rather than the working directory.
+\ir ../migrations/984_cashier_returns_gap_restore.sql
+
+DO $$
+BEGIN
+  ASSERT NOT EXISTS (
+    SELECT migration, object_name, md5, body_length FROM zz984_preimages_before
+    EXCEPT
+    SELECT migration, object_name, md5, body_length FROM public.migration_preimages),
+    'a second install removed a pre-image row the first install captured';
+  ASSERT NOT EXISTS (
+    SELECT migration, object_name, md5, body_length FROM public.migration_preimages
+    EXCEPT
+    SELECT migration, object_name, md5, body_length FROM zz984_preimages_before),
+    'a second install wrote a pre-image row the first install did not: the first capture must be final';
+END $$;
+
+-- The read as anon, which is the role the PostgREST anon key carries.
+SET LOCAL ROLE anon;
+DO $$
+BEGIN
+  BEGIN
+    PERFORM 1 FROM public.migration_preimages LIMIT 1;
+    RAISE EXCEPTION 'anon read of migration_preimages succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- A write that changes nothing if it is allowed, because the row is not there: a refusal here is
+  -- the grant being absent, and anything else stays loud rather than being swallowed as a pass.
+  BEGIN
+    UPDATE public.migration_preimages SET md5 = 'zz984' WHERE migration = 'zz984';
+    RAISE EXCEPTION 'anon write to migration_preimages succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+
+-- The same read as authenticated, which is the role a merchant session carries.
+SET LOCAL ROLE authenticated;
+DO $$
+BEGIN
+  BEGIN
+    PERFORM 1 FROM public.migration_preimages LIMIT 1;
+    RAISE EXCEPTION 'authenticated read of migration_preimages succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+
 ROLLBACK;

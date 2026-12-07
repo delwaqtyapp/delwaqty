@@ -155,3 +155,17 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# ─── 1122 needs 533, 489 and 907, and it names all three ─────────────────────────────────────
+#
+# 533: 1122 adds direct_handoffs.complaint_side to the table 533 creates (:104-118) and
+# re-creates driver_file_handoff_complaint, which 533 creates at :504.
+# 907: 907 is the body 1122 narrows (:664-697, the guard at :676) and the trigger it re-creates
+# (:605-637). A target without 907 would get older bodies than the ones in the tree, which is
+# the 1115/#1069 trap in reverse: a patch must sit above the file that installs what it patches.
+# 489: the sweep notifies through _notify_user (:2-22), whose idempotency key and ON CONFLICT are
+# what make a repeat sweep a no-op rather than a second notice.
+#
+# 1122 pins no body by md5 or length, so there is no dependency it could hide in a guard: the
+# three edges above are the whole of it.
+1122 requires 533 489 907

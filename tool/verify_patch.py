@@ -55,6 +55,8 @@ def _header_pair(lines, i):
         return False
     def ok(t):
         t = t[4:].split('\t')[0].strip()
+        if t == '/dev/null':
+            return True          # a new or deleted file names no path here
         return bool(t) and ' ' not in t and '.' in t
     return ok(lines[i]) and ok(lines[i + 1])
 
@@ -81,10 +83,18 @@ def parse(patch):
         if _header_pair(lines, i):
             if skip_headers:
                 skip_headers = False; continue
-            cur = {'path': _path_of(lines[i + 1]), 'hunks': 0, 'add': 0, 'rem': 0,
-                   'new': lines[i][4:].split('\t')[0].strip() == '/dev/null',
-                   'del': _path_of(lines[i + 1]) == '/dev/null'}
-            files.append(cur); in_hunk = False; continue
+            path = _path_of(lines[i + 1])
+            if files and files[-1]['path'] == path and files[-1]['hunks'] == 0:
+                # trap 6: a header pair repeated for the same file before its
+                # first hunk (a doubled `--- /dev/null` / `+++ b/x`). It names
+                # one file, not two, and the second pair is the one with hunks.
+                cur = files[-1]
+            else:
+                cur = {'path': path, 'hunks': 0, 'add': 0, 'rem': 0,
+                       'new': lines[i][4:].split('\t')[0].strip() == '/dev/null',
+                       'del': path == '/dev/null'}
+                files.append(cur)
+            in_hunk = False; continue
         if in_hunk:
             if line.startswith('@@'):
                 cur['hunks'] += 1; continue

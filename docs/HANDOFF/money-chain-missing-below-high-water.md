@@ -34,7 +34,12 @@ Two further limits, both learned the hard way on the same day:
 Only a live `to_regprocedure` and `pg_get_functiondef` on production settle existence and body
 together. Where the live catalog disagrees with the dump, the dump is what loses.
 
-## The ten files
+## The files
+
+Twelve in total: the **ten** whose every created object is absent from the dump (721, 788, 796,
+851, 854, 855, 861, 864, 875, 876), plus **two** that read as partials and survived a second
+pass - 856 (three of twelve absent, and the three are its tables) and 865 (two of three absent,
+one of them the four-argument `cashier_sync_pull`).
 
 Each row names the object that decides it: a table or view for the seven that create one,
 because the dump declares every `public` table and view, and a function name for the five that
@@ -83,11 +88,11 @@ Two of the ten overlap a later file, and in both cases numeric order resolves it
 - **`875` must land before `876`.** Both define `_default_admin_permissions_for`; `876` is
   above `875`, so `876`'s body wins.
 
-No other file among the ten is re-created or altered by any file above it.
+No other file among the twelve is re-created or altered by any file above it.
 
 ## What this document does not claim
 
-- It does not claim these ten are the only gaps at or below 877. It claims that these ten files
+- It does not claim these twelve are the only gaps at or below 877. It claims that these ten files
   create objects production does not have. A file that only alters objects, or whose objects
   are all named by an earlier file, cannot be classified this way.
 - It does not claim the chain above 877 is complete. It claims the chain above 877 cannot apply

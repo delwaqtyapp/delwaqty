@@ -225,8 +225,14 @@ CREATE TEMP TABLE _t1055b AS
   SELECT gen_random_uuid() AS m4u, gen_random_uuid() AS m4, gen_random_uuid() AS r3;
 GRANT SELECT ON _t1055b TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m4u, m4u::text||'@example.invalid' FROM _t1055b;
+-- ON CONFLICT is not redundant and must not be removed: auth.users carries
+-- on_auth_user_created, an AFTER INSERT trigger running handle_new_user(), which writes the
+-- public.users row itself. This insert carries the profile's real values, so the conflict arm
+-- is what makes it an upsert rather than the duplicate key the pgTAP job reported here. The
+-- first fixture in this file has the same arm at its own insert, for the same reason.
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m4u, m4u::text||'@example.invalid', 'Shop Four Owner', 'merchant' FROM _t1055b;
+  SELECT m4u, m4u::text||'@example.invalid', 'Shop Four Owner', 'merchant' FROM _t1055b
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m4, m4u, 'Payout Shop Four', 15, 20, 'active', true FROM _t1055b;
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)

@@ -164,6 +164,84 @@ def strip_sql(text):
     return "".join(out)
 
 
+RECORD_TABLE = "supabase_migrations.rollback_records"
+
+
+def without_comments(text):
+    """The file with comments blanked and strings kept.
+
+    strip_sql() blanks strings too, which is right for a keyword scan and wrong
+    here: the version a rollback records is a string literal, and the whole point
+    of checking it is that it is the file's own version.
+    """
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j == -1 else j
+            out.append("\n")
+            continue
+        if text.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if text.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            out.append(_blanked(text[i:j]))
+            i = j
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
+def record_problems(name, text):
+    """What a rollback file must carry so that it records that it ran.
+
+    A rollback keeps its migration's registry row, because deleting the row would
+    not make the file applicable again and would discard the record that it ran.
+    So the registry cannot say a fix is gone, and supabase_migrations.rollback_records
+    is the only place that can. The record has to be written by the rollback
+    itself: an operator step is the advice this replaces.
+
+    Required, and each requirement is here because of a way it can be wrong:
+      * an INSERT into the table, or the rollback is invisible;
+      * guarded by to_regclass(), or the rollback fails on a database that
+        predates the table, which is every database until 1015 is applied;
+      * naming this file's own version, or a copy from another rollback records
+        the wrong migration as rolled back.
+    """
+    body = without_comments(text)
+    lowered = body.lower()
+    match = re.match(r"^(\d+[A-Za-z]*)", name)
+    if not match:
+        return ["the file name carries no version, so a rollback record cannot "
+                "name it"]
+    version = match.group(1)
+    if "insert into %s" % RECORD_TABLE not in lowered:
+        return ["no rollback record: there is no INSERT INTO %s. The registry row "
+                "stays after a rollback, so this table is the only place that says "
+                "the fix is gone" % RECORD_TABLE]
+    problems = []
+    if "to_regclass('%s')" % RECORD_TABLE not in lowered:
+        problems.append("the INSERT INTO %s is not guarded by to_regclass('%s'), so "
+                        "the rollback fails on a database that predates the table"
+                        % (RECORD_TABLE, RECORD_TABLE))
+    if "'%s'" % version not in body:
+        problems.append("the record does not name this file's version '%s', so it "
+                        "would record a different migration as rolled back" % version)
+    return problems
+
+
+def drops_record_table(text):
+    """Whether this rollback drops the record table, which is its own exception."""
+    return ("drop table" in without_comments(text).lower()
+            and RECORD_TABLE in without_comments(text).lower())
+
+
 def meta_commands(text):
     """Every psql meta-command line in the file, outside strings and comments."""
     found = []
@@ -222,10 +300,16 @@ def problems_for(name, text):
     return problems
 
 
-def check(path, out=sys.stdout):
+def check(path, out=sys.stdout, require_record=False):
     p = Path(path)
     text = p.read_text(encoding="utf-8")
     problems = problems_for(p.name, text)
+    if require_record:
+        if drops_record_table(text):
+            print("%s: named exception, it drops the record table and so cannot "
+                  "write a record into it" % p.name, file=out)
+        else:
+            problems = problems + record_problems(p.name, text)
     stem = p.name[: -len("_rollback.sql")] if p.name.endswith("_rollback.sql") else p.name
     if stem in BEGIN_EXCEPTIONS and not problems:
         print("%s: named exception, runs as its own transaction: %s"
@@ -289,29 +373,65 @@ def self_test():
             failures += 1
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
+    record_cases = [
+        ("a rollback with a guarded record naming its own version is fine",
+         "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version, reason) "
+         "VALUES ('892', 'why'); END IF; END $r$;\n", 0),
+        ("no record at all is a problem", "892_x_rollback.sql", "DROP TABLE u;\n", 1),
+        ("an unguarded record is a problem", "892_x_rollback.sql",
+         "INSERT INTO supabase_migrations.rollback_records (version) VALUES ('892');\n", 1),
+        ("a record naming another version is a problem", "892_x_rollback.sql",
+         "DO $r$ BEGIN IF to_regclass('supabase_migrations.rollback_records') IS NOT "
+         "NULL THEN INSERT INTO supabase_migrations.rollback_records (version) VALUES "
+         "('984'); END IF; END $r$;\n", 1),
+        ("a record mentioned only in a comment does not count", "892_x_rollback.sql",
+         "-- INSERT INTO supabase_migrations.rollback_records VALUES ('892');\n"
+         "DROP TABLE u;\n", 1),
+        ("the file that drops the record table is its own exception",
+         "1015_x_rollback.sql",
+         "DO $r$ BEGIN DROP TABLE supabase_migrations.rollback_records; END $r$;\n", 0),
+    ]
+    for label, name, text, expected in record_cases:
+        got = len(record_problems(name, text))
+        if expected == 0 and drops_record_table(text):
+            got = 0
+        ok = (got == expected)
+        if not ok:
+            failures += 1
+        print("self-test %s: %s (expected %d problem(s), got %d)"
+              % ("ok" if ok else "FAIL", label, expected, got))
     if failures:
-        print("self-test: %d of %d cases wrong" % (failures, len(cases)))
+        print("self-test: %d of %d cases wrong" % (failures, len(cases) + len(record_cases)))
         return 1
-    print("self-test: %d cases ok" % len(cases))
+    print("self-test: %d cases ok" % (len(cases) + len(record_cases)))
     return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", nargs="?")
+    parser.add_argument("--require-record", action="store_true",
+                        help="also require the rollback to write its own record "
+                             "into supabase_migrations.rollback_records. This is "
+                             "the CI mode; it is not the run-time check, because "
+                             "the 205 rollbacks written before the table existed "
+                             "would all be refused and a refused rollback during "
+                             "an incident is worse than an unrecorded one")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     if args.file:
-        return check(args.file)
+        return check(args.file, require_record=args.require_record)
     paths = sorted(ROLLBACK_DIR.glob("*.sql"))
     if not paths:
         print("::error::no rollback files found under %s" % ROLLBACK_DIR)
         return 1
     failed = 0
     for path in paths:
-        if check(path):
+        if check(path, require_record=args.require_record):
             failed += 1
     if failed:
         print("::error::%d of %d rollback files would defeat the runner's transaction"

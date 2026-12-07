@@ -190,6 +190,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "supabase" / "migrations"
 LEDGER = "supabase_migrations.schema_migrations"
+ROLLBACK_RECORDS = "supabase_migrations.rollback_records"
 API_BASE = "https://api.supabase.com/v1"
 
 # The CLI's own pattern (tool/check_migration_filenames.py pins the same string
@@ -828,6 +829,54 @@ def recorded(transport, versions, read_only=False):
         read_only=read_only,
     )
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
+
+
+def rollback_records(transport):
+    """{version: (rolled_back_at, reason, operator)} from the rollback record table.
+
+    A rollback keeps its registry row, so the row cannot say that the fix is no
+    longer in the database. This table is the only place that can, and it is read
+    on every run rather than only when the rolled-back version happens to be in
+    the file list, because the run that follows a rollback usually applies files
+    that have nothing to do with it.
+
+    A database without the table has recorded no rollbacks. That is not an error:
+    refusing there would block every database that predates the table, including
+    every CI replay.
+    """
+    present = read(transport, "SELECT to_regclass(%s) IS NOT NULL"
+                   % sql_literal(ROLLBACK_RECORDS), read_only=True)
+    if not present or str(present[0][0]).strip().lower() not in ("t", "true"):
+        return {}
+    rows = read(transport,
+                "SELECT version, rolled_back_at::text, reason, operator FROM %s "
+                "ORDER BY rolled_back_at" % ROLLBACK_RECORDS, read_only=True)
+    out = {}
+    for row in rows:
+        if len(row) < 4:
+            raise Refused(
+                "the rollback record table replied with %d column(s) for a row, so "
+                "nothing about that rollback can be reported from it" % len(row))
+        out[row[0]] = (row[1], row[2], row[3])
+    return out
+
+
+def render_rollback_records(records, limit=20):
+    """Lines for the rollback report. Pure, so the self-test can drive every case."""
+    if records is None:
+        return []
+    if not records:
+        return ["rollback records on this database: none"]
+    lines = ["rollback records on this database: %d. A rolled-back fix is NOT in "
+             "this database, even though its registry row is:" % len(records)]
+    for version in sorted(records, key=lambda v: (len(v), v))[:limit]:
+        when, reason, operator = records[version]
+        lines.append("  %s rolled back %s by %s: %s"
+                     % (version, when, operator or "unknown",
+                        reason or "no reason recorded"))
+    if len(records) > limit:
+        lines.append("  ... and %d more" % (len(records) - limit))
+    return lines
 
 
 def sql_literal(value):
@@ -1771,6 +1820,23 @@ def self_test():
          verdict_for("794", "abc", {}, [], {}) == (V_PENDING_NO_PROBE, False))
 
     # --verify cannot reach the write path, whatever a caller passes it.
+    # The rollback report, every case, without a database.
+    case("no rollback table yet reports nothing rather than failing",
+         render_rollback_records(None) == [])
+    case("an empty rollback table says so",
+         render_rollback_records({}) == ["rollback records on this database: none"])
+    case("a rollback record names the version, the time, who and why",
+         render_rollback_records(
+             {"892": ("2026-12-07 10:00:00+00", "restore the grants", "postgres")})
+         == ["rollback records on this database: 1. A rolled-back fix is NOT in this "
+             "database, even though its registry row is:",
+             "  892 rolled back 2026-12-07 10:00:00+00 by postgres: restore the grants"])
+    case("a record with no operator or reason still prints",
+         render_rollback_records({"984": ("t", None, "")})[1]
+         == "  984 rolled back t by unknown: no reason recorded")
+    case("the report caps at the limit and counts the rest",
+         len(render_rollback_records({str(i): ("t", "r", "o") for i in range(30)},
+                                     limit=5)) == 7)
     case("verify has no path to execute_batch",
          "execute_batch" not in inspect.getsource(verify))
     case("--verify with --apply is refused",
@@ -1977,6 +2043,11 @@ def main(argv):
         hw, decisions = plan(transport, migrations)
         print("%s -> %s" % (attribution(), transport.target))
         print("registry high-water: %d" % hw)
+        # Printed before the decisions and regardless of which files are being
+        # applied, because the registry cannot say a fix is gone and this is the
+        # only place that can.
+        for line in render_rollback_records(rollback_records(transport)):
+            print(line)
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)

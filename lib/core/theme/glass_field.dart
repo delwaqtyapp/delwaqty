@@ -1,114 +1,186 @@
 import 'package:flutter/material.dart';
 
-/// The surface the whole app sits on: one value that decides what the
-/// background field is, what a glass panel is tinted with, how much it blurs,
-/// and what colour content has to be to read on it.
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+
+/// How a glass panel's fill is painted.
 ///
-/// Why this exists: the app's surface was flat white, and white is what the
-/// owner rejected on Dec 8 01:25. Two candidate fields were put in front of him
-/// the same night - a deep saturated field and a soft light one - and until he
-/// picks, every panel drawn against either one is provisional. Rather than
-/// paint each screen twice, the field is data here and every panel reads it, so
-/// the choice is one value and not a redraw per screen.
+/// The owner named the login screen as the reference on Dec 8 01:37, and the
+/// login's fields are white at 0.93 with no blur at all (auth_kit.dart:420-421,
+/// and no BackdropFilter anywhere in that file). He also said twice that the
+/// glass is not transparent enough. Those two point in different directions, so
+/// the choice is a token with two values and nothing else different between
+/// them: the reference's fill, or the translucent blurred panel GlassCard
+/// shipped with. Picking one is one constant.
+enum GlassPanelFill {
+  /// What the login paints: near-opaque white, no blur.
+  reference(alpha: 0.93, blur: 0),
+
+  /// What GlassCard painted before this: 40% fill behind a 16 px blur.
+  blurred(alpha: 0.4, blur: 16);
+
+  const GlassPanelFill({required this.alpha, required this.blur});
+
+  final double alpha;
+  final double blur;
+
+  bool get usesBlur => blur > 0;
+}
+
+/// The surface the app sits on: a scene, a scrim over it, and the fill its
+/// panels are painted with.
 ///
-/// The rule for a screen: it does not name a colour for its surface or for its
-/// glass. It asks for [GlassFieldData.of] and paints with what it gets. A
-/// literal colour for a surface in a screen is the bug this file removes.
+/// Why this exists: the surface was flat white, and white is what the owner
+/// rejected on Dec 8 01:25. The structure is the login's, read from
+/// lib/shared/widgets/auth/auth_kit.dart:129-206 — a photographic scene, a
+/// white scrim gradient over it, and panels floating on that. The field is data
+/// here, so a screen never names a surface colour and the choice is one value.
 @immutable
 class GlassFieldData {
   const GlassFieldData({
     required this.kind,
-    required this.background,
-    required this.panelTint,
+    required this.sceneAsset,
+    required this.scrim,
+    required this.baseColor,
+    required this.panelFill,
+    required this.panelFillColor,
     required this.panelBorder,
-    required this.blur,
     required this.contentPrimary,
     required this.contentSecondary,
-    required this.scrim,
+    required this.scrimOverBarrier,
   });
 
   final GlassFieldKind kind;
 
-  /// Painted once, behind every route. Replaces the scaffold's flat colour.
-  final Gradient background;
+  /// The scene painted behind everything. Null keeps the app's own colour.
+  final String? sceneAsset;
 
-  /// What a glass panel's fill is, before any per-panel override.
-  /// Null means "keep the panel's historical default", which is how this file
-  /// can land without moving a single pixel until the owner picks a field.
-  final Color? panelTint;
+  /// The gradient laid over the scene, top to bottom. The login's scrim, values
+  /// and stops included (auth_kit.dart:178-197).
+  final Gradient? scrim;
 
-  /// The hairline a glass panel is outlined with.
+  /// Painted under the scene: the login's own scaffold colours (143-144).
+  final Color baseColor;
+
+  /// Which fill the panels use. The one value the owner's taste decides.
+  final GlassPanelFill panelFill;
+
+  /// The colour a panel's fill is drawn in, before [panelFill]'s alpha.
+  final Color panelFillColor;
+
   final Color? panelBorder;
 
-  /// Backdrop blur in logical pixels. Null means the panel's own default.
-  final double? blur;
-
-  /// Text and icons on the field itself (not on a panel).
+  /// Text and icons directly on the field.
   final Color contentPrimary;
 
-  /// Supporting text on the field: captions, timestamps, hints.
+  /// Supporting text on the field.
   final Color contentSecondary;
 
-  /// The wash behind a sheet or dialog so the live page reads through it.
-  final Color scrim;
-
-  /// Deep and saturated: a violet field with light text and white-tinted glass.
-  static const GlassFieldData deep = GlassFieldData(
-    kind: GlassFieldKind.deep,
-    background: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: <Color>[Color(0xFF1B1033), Color(0xFF2B1558), Color(0xFF130A26)],
-      stops: <double>[0.0, 0.55, 1.0],
-    ),
-    panelTint: Color(0x2EFFFFFF),
-    panelBorder: Color(0x38FFFFFF),
-    blur: 22,
-    contentPrimary: Color(0xFFF7F3FF),
-    contentSecondary: Color(0xFFC7BCE6),
-    scrim: Color(0x660B0616),
-  );
-
-  /// Soft light: the same structure on a pale lilac field with dark content.
-  /// Kept as the alternative the owner has not ruled out yet.
-  static const GlassFieldData softLight = GlassFieldData(
-    kind: GlassFieldKind.softLight,
-    background: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: <Color>[Color(0xFFF6F1FF), Color(0xFFE9E1FA), Color(0xFFF9F6FF)],
-      stops: <double>[0.0, 0.5, 1.0],
-    ),
-    panelTint: Color(0xB8FFFFFF),
-    panelBorder: Color(0x1F2B1558),
-    blur: 16,
-    contentPrimary: Color(0xFF1B1033),
-    contentSecondary: Color(0xFF5B5470),
-    scrim: Color(0x33130A26),
-  );
+  /// The wash behind a sheet or dialog.
+  final Color scrimOverBarrier;
 
   /// The app as it stands today: the scaffold's own surface, panels on the
   /// color scheme's default tint. Landing this file with [current] set here
-  /// changes no pixels anywhere; picking a field is then one value.
+  /// changes no pixels; picking a field is one value.
   static const GlassFieldData flatWhite = GlassFieldData(
     kind: GlassFieldKind.flatWhite,
-    background: LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: <Color>[Color(0xFFFFFBFE), Color(0xFFFFFBFE)],
-    ),
-    panelTint: null,
+    sceneAsset: null,
+    scrim: null,
+    baseColor: Color(0xFFFFFBFE),
+    panelFill: GlassPanelFill.blurred,
+    panelFillColor: Color(0xFFFFFFFF),
     panelBorder: null,
-    blur: null,
     contentPrimary: Color(0xFF1B1033),
     contentSecondary: Color(0xFF5B5470),
-    scrim: Color(0x33130A26),
+    scrimOverBarrier: Color(0x33130A26),
+  );
+
+  /// The login's structure on its dark scene: scrim 0x1A12062E → 0x8C12062E →
+  /// 0xB312062E at stops 0, 0.45, 1, over the scene and the 0xFF1A0B3D base.
+  static const GlassFieldData deep = GlassFieldData(
+    kind: GlassFieldKind.deep,
+    sceneAsset: null,
+    scrim: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: <Color>[Color(0x1A12062E), Color(0x8C12062E), Color(0xB312062E)],
+      stops: <double>[0.0, 0.45, 1.0],
+    ),
+    baseColor: Color(0xFF1A0B3D),
+    panelFill: GlassPanelFill.reference,
+    panelFillColor: Color(0xFFFFFFFF),
+    panelBorder: Color(0x38FFFFFF),
+    contentPrimary: Color(0xFFF7F3FF),
+    contentSecondary: Color(0xFFC7BCE6),
+    scrimOverBarrier: Color(0x660B0616),
+  );
+
+  /// The same structure on the light scene: scrim 0x66FFFFFF → 0xB3FFFFFF →
+  /// 0xC7FFFFFF over the 0xFFF1EBFF base.
+  static const GlassFieldData softLight = GlassFieldData(
+    kind: GlassFieldKind.softLight,
+    sceneAsset: null,
+    scrim: LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: <Color>[Color(0x66FFFFFF), Color(0xB3FFFFFF), Color(0xC7FFFFFF)],
+    ),
+    baseColor: Color(0xFFF1EBFF),
+    panelFill: GlassPanelFill.reference,
+    panelFillColor: Color(0xFFFFFFFF),
+    panelBorder: Color(0x1F2B1558),
+    contentPrimary: Color(0xFF1B1033),
+    contentSecondary: Color(0xFF5B5470),
+    scrimOverBarrier: Color(0x33130A26),
   );
 
   /// The field in force. Until the owner picks, this is the app as it stands
-  /// today, so the structure lands without moving pixels; swapping it to
-  /// [deep] or [softLight] is the whole change.
+  /// today, so the structure lands without moving pixels.
   static const GlassFieldData current = flatWhite;
+
+  /// The same field with the other panel fill: one value, nothing else moved.
+  GlassFieldData withPanelFill(GlassPanelFill fill) => GlassFieldData(
+    kind: kind,
+    sceneAsset: sceneAsset,
+    scrim: scrim,
+    baseColor: baseColor,
+    panelFill: fill,
+    panelFillColor: panelFillColor,
+    panelBorder: panelBorder,
+    contentPrimary: contentPrimary,
+    contentSecondary: contentSecondary,
+    scrimOverBarrier: scrimOverBarrier,
+  );
+
+  /// The scene the login would show for this brightness. The field does not
+  /// carry its own art: the approved scenes are the login's.
+  String sceneFor(Brightness brightness) => AuthKit.sceneFor(brightness);
+
+  /// A theme whose chrome stops painting its own surface, so the field shows
+  /// through the app bar and the bottom bar. A scene behind a white bar reads
+  /// as a bug, not a style.
+  ThemeData applyTo(ThemeData base) {
+    if (kind == GlassFieldKind.flatWhite) return base;
+    return base.copyWith(
+      scaffoldBackgroundColor: Colors.transparent,
+      canvasColor: Colors.transparent,
+      appBarTheme: base.appBarTheme.copyWith(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        foregroundColor: contentPrimary,
+      ),
+      bottomAppBarTheme: const BottomAppBarThemeData(
+        color: Colors.transparent,
+        elevation: 0,
+      ),
+      navigationBarTheme: base.navigationBarTheme.copyWith(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      ),
+    );
+  }
 
   static GlassFieldData of(BuildContext context) {
     final GlassFieldScope? scope = context
@@ -130,9 +202,9 @@ class GlassFieldScope extends InheritedWidget {
   bool updateShouldNotify(GlassFieldScope oldWidget) => oldWidget.data != data;
 }
 
-/// Paints the field behind its child. A screen puts this around its content
-/// instead of giving its Scaffold a colour, so the field shows through the
-/// page's own transparent glass.
+/// Paints the field behind its child: base colour, the login's scene, then the
+/// scrim. A screen puts this around its content instead of giving its Scaffold
+/// a colour.
 class GlassFieldBackground extends StatelessWidget {
   const GlassFieldBackground({required this.child, this.data, super.key});
 
@@ -142,9 +214,30 @@ class GlassFieldBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final GlassFieldData field = data ?? GlassFieldData.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(gradient: field.background),
-      child: child,
+    if (field.kind == GlassFieldKind.flatWhite) return child;
+    final Brightness brightness = Theme.of(context).brightness;
+    return ColoredBox(
+      color: field.baseColor,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Image.asset(
+            field.sceneFor(brightness),
+            cacheWidth:
+                (MediaQuery.sizeOf(context).width *
+                        MediaQuery.devicePixelRatioOf(context))
+                    .round()
+                    .clamp(480, 900),
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => ColoredBox(color: field.baseColor),
+          ),
+          if (field.scrim case final Gradient scrim)
+            DecoratedBox(decoration: BoxDecoration(gradient: scrim)),
+          child,
+        ],
+      ),
     );
   }
 }

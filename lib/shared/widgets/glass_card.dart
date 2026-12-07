@@ -29,24 +29,38 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The panel takes its fill, hairline and blur from the field in force, so
-    // a screen never names a glass colour and the owner's field choice is one
-    // value rather than a redraw. An explicit colour still wins for the few
-    // panels that need to stand out (the gold totals bar, for one).
+    // The panel takes its fill and blur from the field in force, so a screen
+    // never names a glass colour and the owner's choice is one value rather
+    // than a redraw. An explicit colour still wins for the panels that need to
+    // stand out (the gold totals bar, for one).
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final GlassFieldData field = GlassFieldData.of(context);
+    final GlassPanelFill fill = field.panelFill;
     final Color effectiveBg =
         backgroundColor ??
-        field.panelTint ??
-        colorScheme.surfaceContainerHighest.withValues(alpha: 0.4);
+        (field.kind == GlassFieldKind.flatWhite
+            ? colorScheme.surfaceContainerHighest.withValues(alpha: fill.alpha)
+            : field.panelFillColor.withValues(alpha: fill.alpha));
     final Color effectiveBorder =
         borderColor ??
         field.panelBorder ??
         colorScheme.outline.withValues(alpha: 0.15);
-    final double effectiveBlur = blurAmount ?? field.blur ?? 16;
+    // Blur is the fill's business: the login reference has none, so a panel on
+    // that fill must not pay for a BackdropFilter it does not use.
+    final double effectiveBlur = blurAmount ?? fill.blur;
 
-    // The shadow lives on the outer container: the inner ClipRRect would
-    // clip a shadow painted inside it, so it has to sit outside the clip.
+    final Widget panel = Container(
+      decoration: BoxDecoration(
+        color: effectiveBg,
+        borderRadius: BorderRadius.circular(borderRadius),
+        border: Border.all(color: effectiveBorder, width: borderWidth),
+      ),
+      padding: padding,
+      child: child,
+    );
+
+    // The shadow lives on the outer container: the inner ClipRRect would clip a
+    // shadow painted inside it, so it has to sit outside the clip.
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
@@ -54,21 +68,15 @@ class GlassCard extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: effectiveBlur,
-            sigmaY: effectiveBlur,
-          ),
-          child: Container(
-            decoration: BoxDecoration(
-              color: effectiveBg,
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: Border.all(color: effectiveBorder, width: borderWidth),
-            ),
-            padding: padding,
-            child: child,
-          ),
-        ),
+        child: fill.usesBlur
+            ? BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: effectiveBlur,
+                  sigmaY: effectiveBlur,
+                ),
+                child: panel,
+              )
+            : panel,
       ),
     );
   }

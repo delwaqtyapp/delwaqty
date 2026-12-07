@@ -322,6 +322,23 @@ BEGIN
   IF v_row.revoked_at IS NOT NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REVOKED');
   END IF;
+  -- Authority is re-established under the lock. The check above ran before this
+  -- caller waited for the row, and a grant removed, or the inviter's region
+  -- changed, while it waited would not have stopped the revocation. A check that
+  -- ran before a wait is a check about a different moment, and revocation is
+  -- irreversible: re-granting is a different operation from never having revoked.
+  -- So the check that counts is this one. The earlier check stays because it is
+  -- what keeps a refusal from holding a lock that redemptions need.
+  IF NOT v_is_owner THEN
+    v_region := public._member_region_id(v_row.user_id);
+    IF v_region IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
+    END IF;
+    IF NOT public.has_permission('REFERRAL_REVOKE', v_region)
+       OR NOT public._region_in_scope(auth.uid(), v_region) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
+    END IF;
+  END IF;
   UPDATE public.referral_codes
      SET revoked_at = now(), revoked_by = auth.uid(),
          revocation_reason = btrim(p_reason)

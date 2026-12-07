@@ -97,6 +97,15 @@ $function$;
 -- while REFERRAL_REVOKE is out of the vocabulary, and the next apply of 1025 is
 -- what would make it live - which is why the delete is re-checked rather than
 -- assumed.
+-- WHAT THIS FILE GUARANTEES, in the words it can actually keep: when it
+-- commits, the table holds no REFERRAL_REVOKE grant as of the moment the DELETE
+-- ran. It does not promise the table holds none a moment later. A transaction
+-- that passed vocabulary validation before this file committed can insert one
+-- after it, because a lock excludes writers that are running, not writers that
+-- have not started. That row is inert while REFERRAL_REVOKE is out of the
+-- vocabulary, and applying 1025 again is what would make it live. This is stated
+-- rather than closed: no lock can exclude a writer that has not begun, and a
+-- comment that implies otherwise is how the next person comes to trust it.
 LOCK TABLE public.admin_permission_grants IN EXCLUSIVE MODE;
 
 -- The removal is audited, the way 553 audits the grants its role change

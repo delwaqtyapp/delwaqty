@@ -14,6 +14,14 @@
 -- refused with the 70.00 that is actually left, the settle of 70.00 closes the invoice, and the
 -- cancel path returns the remainder instead of the invoice again.
 --
+-- THE COMBINATION IS PART 13, AND IT IS WHY THIS FILE EXISTS. Parts 1-12 pin one writer at a
+-- time. Part 13 walks the writers against one invoice - {paid, partly paid, insurance-settled,
+-- refused, cancelled} - and then asserts, over every order in the file, that the money returned
+-- to the customer never exceeds the invoice and that refundable_remaining agrees with it. It
+-- found the fourth writer on its first run: settle 50.00 of a 100.00 invoice, then the captain
+-- reports the refusal, and 849's body credited another 90.00. 140.00 returned on a 100.00
+-- invoice, from a function this file did not touch. That is why 1024 replaces 849's body.
+--
 -- THE CREDIT ROWS ARE INSERTED DIRECTLY IN PARTS 1-5, ON PURPOSE. That is how the arithmetic is
 -- pinned one shape at a time: a 'refund' credit keyed by the order (what _finalize_order_cancel
 -- writes), a 'refund_request' credit keyed by the request id (what admin_review_refund writes),
@@ -41,6 +49,16 @@ DECLARE
   v_o2 uuid := gen_random_uuid();   -- credited in every shape at once
   v_o3 uuid := gen_random_uuid();   -- cancelled after a partial refund
   v_o4 uuid := gen_random_uuid();   -- untouched, cancelled with a refund
+  v_oD uuid := gen_random_uuid();   -- settled, then refused by the captain
+  v_oE uuid := gen_random_uuid();   -- settled, then approved for the rest
+  v_oF uuid := gen_random_uuid();   -- refused with nothing else returned
+  v_cap uuid := gen_random_uuid();
+  v_driver uuid := gen_random_uuid();
+  v_ride uuid := gen_random_uuid();
+  v_credited numeric;
+  v_settled numeric;
+  v_received numeric;
+  v_rec record;
   v_req uuid := gen_random_uuid();
   v_b jsonb;
   v_bal numeric;
@@ -184,17 +202,25 @@ BEGIN
   DECLARE
     v_src text;
     v_sig text;
+    v_lock text;
   BEGIN
+    -- Anchored on the ORDER lock, not on the first FOR UPDATE in the body: admin_review_refund
+    -- locks the refund_requests row first, so 'for update' anywhere would pass with the order
+    -- lock removed entirely.
     FOREACH v_sig IN ARRAY ARRAY[
       'public.admin_review_refund(uuid,boolean,text,numeric)',
       'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)',
-      'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)']
+      'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)',
+      'public.captain_report_customer_refused(uuid,text)']
     LOOP
       SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_sig);
-      ASSERT position('for update' IN lower(v_src)) > 0,
-        '1024 test: ' || v_sig || ' no longer takes the order row lock, so its cap is a read-then-act';
-      ASSERT position('refundable_remaining' IN lower(v_src)) > position('for update' IN lower(v_src)),
-        '1024 test: ' || v_sig || ' reads refundable_remaining before it takes the row lock';
+      v_lock := CASE WHEN v_sig LIKE 'public.admin_review_refund%'
+                     THEN 'from public.orders where id = v_req.order_id for update'
+                     ELSE 'from public.orders where id = p_order_id for update' END;
+      ASSERT position(v_lock IN lower(v_src)) > 0,
+        '1024 test: ' || v_sig || ' does not take the ORDER row lock - a lock on another row does not make its cap safe';
+      ASSERT position('refundable_remaining' IN lower(v_src)) > position(v_lock IN lower(v_src)),
+        '1024 test: ' || v_sig || ' reads refundable_remaining before it takes the order row lock';
     END LOOP;
   END;
 
@@ -203,5 +229,85 @@ BEGIN
     '1024 test: anon holds EXECUTE on refundable_remaining';
   ASSERT NOT has_function_privilege('authenticated','public.refundable_remaining(uuid)','EXECUTE'),
     '1024 test: authenticated holds EXECUTE on refundable_remaining, which reports any order''s refund state to any signed-in user';
+
+  -- ── 13. the combination: every writer against one invoice ─────────────────
+  -- Three fresh 100.00 invoices, paid and delivering, each with a 10.00 delivery fee. Before
+  -- 1024 the refusal writer credits the invoice less the fee without asking what is left, so D
+  -- returns 140.00 on a 100.00 invoice. The invariant at the end of this part runs over every
+  -- order this file touched, so a new writer that overpays fails here without a new case.
+  INSERT INTO public.users(id,email) VALUES (v_cap, v_cap::text||'@example.invalid');
+  INSERT INTO public.drivers(id, user_id, full_name) VALUES (v_driver, v_cap, 'zz-1024 captain');
+  INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,subtotal,delivery_fee,total_amount)
+  VALUES (v_oD, v_cust, v_merchant, v_driver, 'delivering','paid',90,10,100),
+         (v_oE, v_cust, v_merchant, null,     'delivering','paid',90,10,100),
+         (v_oF, v_cust, v_merchant, v_driver, 'delivering','paid',90,10,100);
+  INSERT INTO public.rides(id, order_id, status)
+  VALUES (v_ride, v_oD, 'inProgress'), (gen_random_uuid(), v_oF, 'inProgress');
+
+  -- D. settle 50.00, then the captain reports that the customer refused
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  v_b := public.admin_settle_customer_refund_from_merchant_insurance(v_oD, 50, 'partial settle before the refusal');
+  ASSERT coalesce((v_b->>'ok')::boolean,false),
+    '1024 test: the 50.00 settle must go through, got ' || v_b::text;
+  PERFORM set_config('request.jwt.claim.sub', v_cap::text, true);
+  v_b := public.captain_report_customer_refused(v_oD, 'the customer would not take it');
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  ASSERT coalesce((v_b->>'ok')::boolean,false),
+    '1024 test: the refusal must go through, got ' || v_b::text;
+  ASSERT (v_b->>'refunded')::numeric = 50.00,
+    '1024 test: after a 50.00 settle the refusal may credit only the 50.00 that is left, not the 90.00 goods price; got ' || v_b::text;
+  ASSERT public.refundable_remaining(v_oD) = 0.00,
+    '1024 test: 50.00 settled plus 50.00 refused is the whole invoice, got ' || public.refundable_remaining(v_oD)::text;
+  ASSERT (SELECT coalesce(sum(amount),0) FROM public.driver_earnings
+           WHERE order_id = v_oD AND type = 'cancellation_compensation') = 10.00,
+    '1024 test: the refusal must still pay the captain the 10.00 fee';
+
+  -- E. settle 50.00, then approve the other 50.00: the invoice is fully back, once
+  v_b := public.admin_settle_customer_refund_from_merchant_insurance(v_oE, 50, 'partial settle then an approval');
+  ASSERT coalesce((v_b->>'ok')::boolean,false), '1024 test: the 50.00 settle on E must go through, got ' || v_b::text;
+  PERFORM set_config('request.jwt.claim.sub', v_cust::text, true);
+  v_b := public.request_refund(v_oE,'quality','1024 fixture: the rest of it',50);
+  ASSERT coalesce((v_b->>'ok')::boolean,false), '1024 test: the customer could not ask for the other 50.00: ' || v_b::text;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  v_b := public.admin_review_refund(
+    (SELECT id FROM public.refund_requests WHERE order_id=v_oE AND status='pending' LIMIT 1), true, 'the rest', null);
+  ASSERT coalesce((v_b->>'ok')::boolean,false), '1024 test: the 50.00 approval on E must go through, got ' || v_b::text;
+  ASSERT public.refundable_remaining(v_oE) = 0.00,
+    '1024 test: 50.00 settled plus 50.00 approved is the whole invoice, got ' || public.refundable_remaining(v_oE)::text;
+
+  -- F. the refusal alone: the goods price comes back and the fee stays behind
+  PERFORM set_config('request.jwt.claim.sub', v_cap::text, true);
+  v_b := public.captain_report_customer_refused(v_oF, 'the customer would not take it');
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  ASSERT coalesce((v_b->>'ok')::boolean,false), '1024 test: the refusal on F must go through, got ' || v_b::text;
+  ASSERT (v_b->>'refunded')::numeric = 90.00,
+    '1024 test: with nothing else returned the refusal still credits the invoice less the fee, got ' || v_b::text;
+  ASSERT public.refundable_remaining(v_oF) = 10.00,
+    '1024 test: after a refusal the 10.00 fee is the only money left, got ' || public.refundable_remaining(v_oF)::text;
+
+  -- THE INVARIANT, over every order in this file.
+  -- Money returned = the wallet credits that count as refunds of this order (both writers' keys)
+  -- plus the merchant-insurance payouts booked against it. That money reached the customer too;
+  -- under A17 the settle is the funding leg and the customer's own payment is a separate step,
+  -- so this is a bound on the books, not a receipt.
+  FOR v_rec IN SELECT id, total_amount FROM public.orders WHERE user_id = v_cust LOOP
+    SELECT coalesce(sum(wt.amount),0) INTO v_credited
+      FROM public.wallet_transactions wt JOIN public.wallets w ON w.id = wt.wallet_id
+     WHERE w.user_id = v_cust AND wt.type = 'credit'
+       AND ( (wt.reference_type = 'refund' AND wt.reference_id = v_rec.id)
+          OR (wt.reference_type = 'refund_request'
+              AND wt.reference_id IN (SELECT r.id FROM public.refund_requests r WHERE r.order_id = v_rec.id)) );
+    SELECT coalesce(-sum(l.amount),0) INTO v_settled
+      FROM public.merchant_insurance_ledger l
+     WHERE l.order_id = v_rec.id AND l.kind = 'refund_payout';
+    v_received := v_credited + v_settled;
+    ASSERT v_received <= v_rec.total_amount,
+      '1024 test INVARIANT: ' || v_received::text || ' was returned to the customer on a '
+      || v_rec.total_amount::text || ' invoice (order ' || v_rec.id::text || ')';
+    ASSERT public.refundable_remaining(v_rec.id) = v_rec.total_amount - v_received,
+      '1024 test INVARIANT: refundable_remaining says ' || public.refundable_remaining(v_rec.id)::text
+      || ' but the customer has received ' || v_received::text || ' of a ' || v_rec.total_amount::text
+      || ' invoice (order ' || v_rec.id::text || ')';
+  END LOOP;
 END $test$;
 ROLLBACK;

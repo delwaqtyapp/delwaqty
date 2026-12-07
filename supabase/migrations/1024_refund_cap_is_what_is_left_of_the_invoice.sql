@@ -4,13 +4,15 @@
 -- readable on a ref. Nothing in this file depends on the number.
 --
 -- WHAT WAS WRONG
---   Three writers hand customer money back against an order, and all three bound the payout
---   by the INVOICE TOTAL rather than by what is left of it:
+--   Four writers hand customer money back against an order, and every one of them bounds the
+--   payout by the INVOICE TOTAL rather than by what is left of it:
 --
 --     admin_review_refund (601)          IF v_amount > v_order.total_amount -> INVALID_AMOUNT
 --     _finalize_order_cancel (601)       credits v_order.total_amount outright
 --     admin_settle_customer_refund_from_merchant_insurance (749)
 --                                        IF round(p_amount,2) > o.total_amount -> refuse
+--     captain_report_customer_refused (849)
+--                                        credits total_amount - delivery_fee outright
 --
 --   So the invoice is a bound on each payout separately and on nothing together. Two of those
 --   writers on one order refund more than the customer ever paid.
@@ -45,7 +47,7 @@
 --   wallet_transactions_credit_ref_uniq makes each credit key single and the ledger's unique
 --   (order_id, kind) makes the payout single, so neither record can count one writer's money twice.
 --
---   All three writers call it:
+--   All four writers call it:
 --     admin_review_refund   caps the approval at what is left, and flips the order to
 --                           'refunded' when what is left reaches zero rather than when one
 --                           approval happens to equal the total.
@@ -53,6 +55,10 @@
 --                           partial refund returns the remainder and not the invoice again.
 --     admin_settle_...      refuses an amount larger than what is left of the invoice, and
 --                           closes the order only when this settle is the last of it.
+--     captain_report_customer_refused (849)
+--                           credits the invoice less the fee only as far as what is left, so a
+--                           refusal after a partial settle returns the remainder instead of the
+--                           invoice again, and the fee policy is untouched.
 --
 --   The settle is bounded by the remainder like the other two writers, and its existing
 --   AMOUNT_EXCEEDS_ORDER_TOTAL ceiling stays exactly where it was. It is not a fourth refund
@@ -60,6 +66,22 @@
 --   credit follows the existing refund flow, so what it authorises has to fit inside what the
 --   invoice has left. That is what stops the 130.00: an approval that already gave back 30.00
 --   leaves 70.00, and a 100.00 settle is refused with that number in the message.
+--
+--   WHY 849 IS IN THIS FILE. The first cut of 1024 replaced the three bodies it named and missed
+--   the fourth writer. 849's captain_report_customer_refused credits total_amount less the
+--   delivery fee whenever the order is paid, and it calls _finalize_order_cancel with
+--   p_refund := false, so the capped cancel body never sees that money. Measured at 6842b230 on
+--   PostgreSQL 16.2: settle 50.00 of a 100.00 invoice, then the captain reports the refusal, and
+--   the customer holds 140.00 against a 100.00 invoice - a case neither the review's prose nor
+--   the first cut named, and the one the combination test found. A rule enforced in three writers
+--   of four is not enforced, and this file owns the rule, so the refusal body is replaced here
+--   rather than in a second migration: a rule split across two files is how the fourth writer was
+--   missed. DEPENDENCIES.txt carries 849 for 1024 for that reason.
+--
+--   THE CANCEL ALSO CLOSES AN ALREADY-EMPTY INVOICE. _finalize_order_cancel flipped the order to
+--   'refunded' only when it had something to credit, so an order whose remainder was already
+--   zero - refunded before this file, or emptied by a settle - stayed 'paid' on a cancelled
+--   order. The flip now follows p_refund and the paid status, which is what 'refunded' means.
 --
 --   ONE SHIPPED ASSERTION CHANGES, AND THIS IS WHY. 749's §4u settles 150.00 against a 165.00
 --   order and asserts the order reads 'refunded'. Under the old body the flip was
@@ -103,11 +125,12 @@
 --
 -- THE LOCK
 --   A cap read and then acted on is only worth having if nothing can commit between the read
---   and the write. All three writers take SELECT ... FOR UPDATE on the orders row before they
+--   and the write. All four writers take SELECT ... FOR UPDATE on the orders row before they
 --   read refundable_remaining:
 --     admin_review_refund  locks the refund_requests row, then the order row, then reads
 --     _finalize_order_cancel  locks the order row first, then reads
 --     admin_settle_...     locks the order row first, then reads
+--     captain_report_customer_refused  locks the order row first, then reads
 --   The verify block below asserts, per body, that the FOR UPDATE on the order appears before
 --   the refundable_remaining call - a positional guard, so moving the read above the lock or
 --   dropping the lock fails this file rather than quietly weakening the cap.
@@ -124,23 +147,28 @@
 --   Pre-pins:  admin_review_refund 4dda54780a7db30eed119e24b20e900e / 3766
 --              _finalize_order_cancel 7fdfe2949adbf9d94669acb21c274e71 / 3151
 --              admin_settle_... 3d3461957e8a21343368b19b98d048fe / 4900
+--              captain_report_customer_refused 39ef09af93cea223ebc1c79889483e7b / 6068
 --   Post-pins (what this file installs, asserted at the end of the file):
 --              refundable_remaining 5d8f4fac9ec90d8902eb17d510d863de / 1918
 --              admin_review_refund 1949be255fdfbebf1f1bb16f3003f909 / 4232
---              _finalize_order_cancel dfab2209579aceb62b7c650b5ad55fbb / 3455
+--              _finalize_order_cancel 88013af49afe0fe203c2ec1fa8dbe82b / 3728
 --              admin_settle_... 2c5fb0d4d39842d4d82f69a840048304 / 6321
+--              captain_report_customer_refused d6cde8f420d1a3ecced8977b94611c69 / 6715
 --
 -- ORDERING: needs 601 (admin_review_refund, _finalize_order_cancel, _wallet_credit), 749 (the
--- insurance settle and its account/ledger tables), 457 (request_refund), 840 (search_path) and
--- the baseline wallet tables. 1024 sorts above all of them.
+-- insurance settle and its account/ledger tables), 849 (captain_report_customer_refused, the
+-- fourth refund writer), 457 (request_refund), 840 (search_path) and the baseline wallet tables.
+-- 1024 sorts above all of them.
 --
 -- ROLLBACK: supabase/rollback/1024_refund_cap_is_what_is_left_of_the_invoice_rollback.sql
--- restores the three pinned bodies and drops refundable_remaining; the test goes red again.
+-- restores the four pinned bodies (601's two, 749's settle, 849's refusal) and drops
+-- refundable_remaining; the test goes red again.
 
 SET lock_timeout = '5s';
 
 DO $guard$
 DECLARE
+  v_refuse constant text := 'public.captain_report_customer_refused(uuid,text)';
   v_settle constant text := 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)';
   v_review constant text := 'public.admin_review_refund(uuid,boolean,text,numeric)';
   v_cancel constant text := 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)';
@@ -154,6 +182,9 @@ BEGIN
   END IF;
   IF to_regprocedure(v_cancel) IS NULL THEN
     RAISE EXCEPTION '1024 aborted: _finalize_order_cancel is not installed, so 601 has not been applied here';
+  END IF;
+  IF to_regprocedure(v_refuse) IS NULL THEN
+    RAISE EXCEPTION '1024 aborted: captain_report_customer_refused is not installed, so 849 has not been applied here - and without that body this file would cap three of the four writers that return money';
   END IF;
   IF to_regprocedure('public._wallet_credit(uuid,numeric,text,text,uuid)') IS NULL THEN
     RAISE EXCEPTION '1024 aborted: _wallet_credit is missing, so the customer-credit record this file reads cannot be written and every order would read as fully refundable';
@@ -184,6 +215,12 @@ BEGIN
   IF md5(v_src) IS DISTINCT FROM '7fdfe2949adbf9d94669acb21c274e71' OR length(v_src) <> 3151 THEN
     RAISE EXCEPTION '1024 aborted: _finalize_order_cancel is not the body this file was written against (live md5 %, length %; this file expects % / %)',
       md5(v_src), length(v_src), '7fdfe2949adbf9d94669acb21c274e71', 3151;
+  END IF;
+
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_refuse);
+  IF md5(v_src) IS DISTINCT FROM '39ef09af93cea223ebc1c79889483e7b' OR length(v_src) <> 6068 THEN
+    RAISE EXCEPTION '1024 aborted: captain_report_customer_refused is not the body this file was written against (live md5 %, length %; this file expects % / %)',
+      md5(v_src), length(v_src), '39ef09af93cea223ebc1c79889483e7b', 6068;
   END IF;
 END
 $guard$;
@@ -385,7 +422,11 @@ begin
          cancelled_reason = p_reason,
          cancelled_by = p_actor,
          cancelled_at = now(),
-         payment_status = case when p_refund and payment_status = 'paid' and v_remaining > 0 then 'refunded' else payment_status end,
+         -- 1024: 'refunded' is about the invoice being fully back, not about this call having
+         -- something to credit. An order whose remainder is already zero - a refund approved
+         -- before this file, or a settle that took the last of it - must still close as refunded
+         -- here, or a cancelled order sits there reading 'paid' forever.
+         payment_status = case when p_refund and payment_status = 'paid' then 'refunded' else payment_status end,
          stock_decremented = false,
          driver_id = null,
          updated_at = now()
@@ -412,6 +453,176 @@ begin
    where order_id = p_order_id
      and status not in ('completed', 'cancelled');
 end;
+$function$;
+
+-- ── captain_report_customer_refused (849): the fourth refund writer ──────────
+-- The refusal path keeps the delivery fee and returns the goods price, and it did that without
+-- asking what the invoice had left. This is 849's body with the bound added: the credit is the
+-- smaller of (invoice less fee) and what is left of the invoice, read under the order row lock
+-- the function already takes. Everything else - who may report, the idempotency by incident, the
+-- DELIVERY_PROVEN check, the fee paid to the captain as compensation - is unchanged, and the
+-- REVOKE/GRANT 849 wrote are untouched because this is a CREATE OR REPLACE of the same signature.
+CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
+  p_order_id uuid,
+  p_note text DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_order public.orders%rowtype;
+  v_ride uuid;
+  v_driver uuid;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_fee numeric := 0;
+  v_refund numeric := 0;
+  v_paid boolean := false;
+  v_incident uuid;
+  v_credit jsonb;
+  v_existing uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  IF p_order_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
+  END IF;
+  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+
+  -- Only the captain carrying this order may report it. The shared finalizer
+  -- clears orders.driver_id when it closes the order, so a second tap from the
+  -- same captain arrives with no driver left on the order: the incident's own
+  -- reporter is what authorizes that repeat, and nobody else gets it.
+  v_driver := v_order.driver_id;
+  IF v_driver IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.drivers d
+        WHERE d.user_id = v_uid AND d.id = v_driver) THEN
+    SELECT i.id INTO v_existing
+      FROM public.delivery_incidents i
+     WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+       AND i.reporter_user_id = v_uid
+     LIMIT 1;
+    IF v_existing IS NOT NULL THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                                'duplicate', true, 'incident_id', v_existing,
+                                'status', v_order.status);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+
+  SELECT r.id INTO v_ride
+    FROM public.rides r
+   WHERE r.order_id = p_order_id
+   ORDER BY r.created_at DESC
+   LIMIT 1;
+  IF v_ride IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_RIDE');
+  END IF;
+
+  -- Idempotent: a second tap answers the first report instead of paying twice.
+  SELECT i.id INTO v_existing
+    FROM public.delivery_incidents i
+   WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+   LIMIT 1;
+  IF v_existing IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                              'duplicate', true, 'incident_id', v_existing,
+                              'status', v_order.status);
+  END IF;
+
+  IF v_order.status IN ('delivered', 'cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUSABLE', 'status', v_order.status);
+  END IF;
+  IF v_order.status <> 'delivering' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', v_order.status);
+  END IF;
+
+  -- The customer's scan is the only proof of delivery. If it already happened,
+  -- the delivery happened: this path must not close the order as a refusal.
+  IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c
+              WHERE c.ride_id = v_ride AND c.stage = 'dropoff'
+                AND c.verified_at IS NOT NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DELIVERY_PROVEN',
+                              'status', v_order.status);
+  END IF;
+
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  -- 1024: this path is a refund writer, and it was the writer the cap did not cover: it credited
+  -- the invoice less the fee without asking what the invoice had left. Measured on PostgreSQL
+  -- 16.2 at 6842b230: settle 50.00 of a 100.00 invoice, then report the refusal, and the customer
+  -- holds 140.00 against a 100.00 invoice. The bound is what is left of the invoice, read under
+  -- the order row lock taken at the top of this function. The fee policy is unchanged: the fee
+  -- still stays behind, and the credit is still the invoice less the fee whenever that fits.
+  v_refund := least(greatest(coalesce(v_order.total_amount, 0) - v_fee, 0),
+                    public.refundable_remaining(p_order_id));
+  v_paid := v_order.payment_status = 'paid';
+
+  INSERT INTO public.delivery_incidents
+    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status)
+  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
+          coalesce(v_note, 'Customer did not take the delivery'), 'open')
+  RETURNING id INTO v_incident;
+
+  -- The goods do not come back to the shop's shelf: they left with the captain.
+  -- So no restock, and no automatic refund: the delivery fee stays behind.
+  -- The return of the goods to the shop is not modelled yet (no return trip, no
+  -- restock, no shop credit): that absence is a known gap, not an oversight.
+  --
+  -- Both sides record the cause as the customer, the ride included: a report
+  -- that counts a captain's cancellation rate must not charge him for a
+  -- customer's refusal, and he is the one person in this flow who did nothing
+  -- wrong.
+  PERFORM public._finalize_order_cancel(
+    p_order_id, 'customer',
+    coalesce(v_note, 'Customer did not take the delivery'),
+    false, false, true, 'customer');
+
+  IF v_paid AND v_refund > 0 THEN
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    v_credit := public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_refund,
+      p_description := 'Refund for order ' || p_order_id::text
+                       || ' not taken (delivery fee ' || v_fee::text || ' kept)',
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
+    END IF;
+    UPDATE public.orders
+       SET payment_status = 'refunded', updated_at = now()
+     WHERE id = p_order_id;
+  END IF;
+
+  -- The captain is paid the fee by the platform, and it is a ledger row so the
+  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
+  IF v_fee > 0 THEN
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
+            'Platform-borne trip compensation: the customer did not take the delivery (order '
+            || left(p_order_id::text, 8) || ')');
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true, 'code', 'OK', 'status', 'cancelled',
+    'incident_id', v_incident,
+    'fee_collected', v_paid,
+    'refunded', case when v_paid then v_refund else 0 end,
+    'delivery_fee_kept', case when v_paid then v_fee else 0 end,
+    'captain_compensation', v_fee,
+    'driver_id', v_driver);
+END;
 $function$;
 
 -- ── the insurance settle: fund a refund, not more than the refund ────────────
@@ -507,6 +718,7 @@ $function$;
 
 DO $verify$
 DECLARE
+  v_refuse constant text := 'public.captain_report_customer_refused(uuid,text)';
   v_settle constant text := 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)';
   v_review constant text := 'public.admin_review_refund(uuid,boolean,text,numeric)';
   v_cancel constant text := 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)';
@@ -524,33 +736,60 @@ BEGIN
 
   -- each writer: the order row lock must come before the bound is read
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_review);
-  IF position('for update' IN lower(v_src)) = 0 THEN
-    RAISE EXCEPTION '1024: admin_review_refund does not take the order row lock, so its cap is a read-then-act that a concurrent approval can defeat';
+  IF position('from public.orders where id = v_req.order_id for update' IN lower(v_src)) = 0 THEN
+    RAISE EXCEPTION '1024: admin_review_refund does not take the ORDER row lock - the refund_requests lock is a different row - so its cap is a read-then-act a concurrent approval can defeat';
   END IF;
-  IF position('refundable_remaining' IN lower(v_src)) < position('for update' IN lower(v_src)) THEN
-    RAISE EXCEPTION '1024: admin_review_refund reads refundable_remaining before it takes the row lock';
+  IF position('refundable_remaining' IN lower(v_src)) < position('from public.orders where id = v_req.order_id for update' IN lower(v_src)) THEN
+    RAISE EXCEPTION '1024: admin_review_refund reads refundable_remaining before it takes the order row lock';
   END IF;
   IF position('v_amount > v_remaining' IN v_src) = 0 THEN
     RAISE EXCEPTION '1024: admin_review_refund no longer caps the approval at what is left';
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_cancel);
-  IF position('refundable_remaining' IN lower(v_src)) < position('for update' IN lower(v_src)) THEN
-    RAISE EXCEPTION '1024: _finalize_order_cancel reads refundable_remaining before it takes the row lock';
+  IF position('from public.orders where id = p_order_id for update' IN lower(v_src)) = 0 THEN
+    RAISE EXCEPTION '1024: _finalize_order_cancel does not take the order row lock, so its cap is a read-then-act';
+  END IF;
+  IF position('refundable_remaining' IN lower(v_src)) < position('from public.orders where id = p_order_id for update' IN lower(v_src)) THEN
+    RAISE EXCEPTION '1024: _finalize_order_cancel reads refundable_remaining before it takes the order row lock';
   END IF;
   IF position('p_amount := v_remaining' IN v_src) = 0 THEN
     RAISE EXCEPTION '1024: _finalize_order_cancel no longer credits what is left of the invoice';
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_settle);
-  IF position('refundable_remaining' IN lower(v_src)) < position('for update' IN lower(v_src)) THEN
-    RAISE EXCEPTION '1024: the insurance settle reads refundable_remaining before it takes the row lock';
+  IF position('from public.orders where id = p_order_id for update' IN lower(v_src)) = 0 THEN
+    RAISE EXCEPTION '1024: the insurance settle does not take the order row lock, so its cap is a read-then-act';
   END IF;
+  IF position('refundable_remaining' IN lower(v_src)) < position('from public.orders where id = p_order_id for update' IN lower(v_src)) THEN
+    RAISE EXCEPTION '1024: the insurance settle reads refundable_remaining before it takes the order row lock';
+  END IF;
+
   IF position('AMOUNT_EXCEEDS_REFUNDABLE_REMAINING' IN v_src) = 0 THEN
     RAISE EXCEPTION '1024: the insurance settle no longer bounds the debit by what is left of the invoice';
   END IF;
   IF position('AND public.refundable_remaining(p_order_id) = 0' IN v_src) = 0 THEN
     RAISE EXCEPTION '1024: the insurance settle flips the order to refunded without checking that this settle is the last of the invoice';
+  END IF;
+
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_refuse);
+  IF position('v_refund := least(' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1024: captain_report_customer_refused does not bound its credit by what is left of the invoice - this is the writer that returned 140.00 on a 100.00 invoice, and 849''s body is the one it replaces';
+  END IF;
+  IF position('from public.orders where id = p_order_id for update' IN lower(v_src)) = 0 THEN
+    RAISE EXCEPTION '1024: captain_report_customer_refused does not take the order row lock, so its cap is a read-then-act';
+  END IF;
+  IF position('refundable_remaining' IN lower(v_src)) < position('from public.orders where id = p_order_id for update' IN lower(v_src)) THEN
+    RAISE EXCEPTION '1024: captain_report_customer_refused reads refundable_remaining before it takes the order row lock, or does not read it at all';
+  END IF;
+  IF position('false, false, true' IN lower(v_src)) = 0 THEN
+    RAISE EXCEPTION '1024: captain_report_customer_refused no longer calls the finalizer with the refund disabled, so it may credit twice';
+  END IF;
+  IF NOT has_function_privilege('authenticated', v_refuse, 'EXECUTE') THEN
+    RAISE EXCEPTION '1024: authenticated lost EXECUTE on captain_report_customer_refused, so no captain can report a refusal';
+  END IF;
+  IF has_function_privilege('anon', v_refuse, 'EXECUTE') THEN
+    RAISE EXCEPTION '1024: anon holds EXECUTE on captain_report_customer_refused';
   END IF;
 
   IF NOT has_function_privilege('authenticated', v_review, 'EXECUTE') THEN
@@ -568,6 +807,7 @@ $verify$;
 -- here.
 DO $pins$
 DECLARE
+  v_refuse constant text := 'public.captain_report_customer_refused(uuid,text)';
   v_remaining constant text := 'public.refundable_remaining(uuid)';
   v_review constant text := 'public.admin_review_refund(uuid,boolean,text,numeric)';
   v_cancel constant text := 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)';
@@ -585,9 +825,14 @@ BEGIN
       md5(v_src), length(v_src), '1949be255fdfbebf1f1bb16f3003f909', 4232;
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_cancel);
-  IF md5(v_src) IS DISTINCT FROM 'dfab2209579aceb62b7c650b5ad55fbb' OR length(v_src) <> 3455 THEN
+  IF md5(v_src) IS DISTINCT FROM '88013af49afe0fe203c2ec1fa8dbe82b' OR length(v_src) <> 3728 THEN
     RAISE EXCEPTION '1024: _finalize_order_cancel is not the body this file installs (live md5 %, length %; expected % / %)',
-      md5(v_src), length(v_src), 'dfab2209579aceb62b7c650b5ad55fbb', 3455;
+      md5(v_src), length(v_src), '88013af49afe0fe203c2ec1fa8dbe82b', 3728;
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_refuse);
+  IF md5(v_src) IS DISTINCT FROM 'd6cde8f420d1a3ecced8977b94611c69' OR length(v_src) <> 6715 THEN
+    RAISE EXCEPTION '1024: captain_report_customer_refused is not the body this file installs (live md5 %, length %; expected % / %)',
+      md5(v_src), length(v_src), 'd6cde8f420d1a3ecced8977b94611c69', 6715;
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_settle);
   IF md5(v_src) IS DISTINCT FROM '2c5fb0d4d39842d4d82f69a840048304' OR length(v_src) <> 6321 THEN

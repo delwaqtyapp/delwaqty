@@ -424,7 +424,7 @@ namespace Delwaqty.Pos.Wpf
                 () => cache.Load(),
                 new Delwaqty.Pos.Core.Staff.OfflineStaffStore(
                     Delwaqty.Pos.Core.Staff.OfflineStaffStore.PathFor(scopeDir),
-                    LocalProtector.ForPurpose("staff-offline")));
+                    Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("staff-offline")));
             return new StaffSwitch(manager, cache,
                 () => accounts.RefreshStaffRosterAsync(shop.Id, DeviceNameForThisPc(), null, scopeDir),
                 () => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null),

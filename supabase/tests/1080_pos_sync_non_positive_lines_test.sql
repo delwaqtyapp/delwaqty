@@ -1,0 +1,157 @@
+-- Run after 837 and 1080. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
+--
+-- 1080: a pushed sale refuses a line that is not a sale. Proves:
+--   A. a sale whose lines include qty -1 is refused as NON_POSITIVE_QTY, names the
+--      product, and writes nothing at all: no sale, no payment, no stock move, stock
+--      untouched. Before 1080 the same sale was accepted, the negative line's
+--      line_total was 0 and the stock went UP;
+--   D. the client-priced fallback still sells at a POSITIVE price. An offline-only drug
+--      with no product row is accepted, records 100, and the sale counts one
+--      client-priced line. This case runs before the refusal cases on purpose: a fix
+--      that refuses every client-priced line must fail here and nowhere else, and a
+--      case that fails for the wrong reason proves nothing;
+--   B. a client-priced line (no product row) with unit_price -100 is refused as
+--      NEGATIVE_CLIENT_PRICE and writes nothing. Before 1080 that line recorded a sale
+--      total of 0 on a sale that never existed as far as the money was concerned;
+--   C. qty 0 is refused the same way as qty -1: the boundary is <= 0, not < 0;
+--   F. the pair that moved money (qty -1 with unit_price -100 on a client-priced line)
+--      is refused on the qty before the price is looked at, so no sale can exist with
+--      a negative line in it;
+--   E. a normal sale is untouched: qty 2 at the server price records 200 and takes 2
+--      off the shelf.
+--
+-- Each refusal is an op that failed: the handler answers ok false with a reason, and
+-- the op rolls back, so it stays queued on the till. That is what "writes nothing"
+-- below means, and it is why every refusal case counts rows instead of trusting the
+-- reason alone.
+BEGIN;
+SET LOCAL plpgsql.check_asserts = on;
+DO $$
+DECLARE
+  v_owner uuid := gen_random_uuid();
+  v_m uuid := gen_random_uuid();
+  v_p uuid := gen_random_uuid();
+  v_shift uuid := gen_random_uuid();
+  v_r jsonb;
+  v_reason text;
+  v_n int;
+  v_stock int;
+  v_total numeric;
+  v_cp int;
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (v_owner, 'z1080.owner@example.invalid');
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+    VALUES (v_m, 'z1080-shop', v_owner, 'food', 'active');
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
+    VALUES (v_m, '1080-K1', 'core_monthly', true, 'active', 3);
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity)
+    VALUES (v_p, v_m, 'widget', 100, 10);
+  INSERT INTO public.pos_shifts(id, merchant_id, opened_at, opening_float)
+    VALUES (v_shift, v_m, now(), 0);
+  PERFORM set_config('request.jwt.claims',
+    json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+
+  -- A: a normal line beside a negative one
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(
+        jsonb_build_object('product_id',v_p,'qty',2,'unit_price',100),
+        jsonb_build_object('product_id',v_p,'qty',-1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 A: a sale with a qty -1 line was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT v_reason LIKE 'NON_POSITIVE_QTY:%',
+    '1080 A: the refusal must be named, got ' || COALESCE(v_reason,'null');
+  ASSERT v_reason LIKE '%' || v_p::text,
+    '1080 A: the refusal must name the product, got ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 0, '1080 A: a refused sale wrote ' || v_n || ' sale row(s)';
+  SELECT count(*) INTO v_n FROM public.pos_stock_moves WHERE merchant_id = v_m;
+  ASSERT v_n = 0, '1080 A: a refused sale wrote ' || v_n || ' stock move(s)';
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  ASSERT v_stock = 10, '1080 A: a refused sale left stock at ' || v_stock || ', expected 10';
+
+  -- D: the fallback still earns at a positive price
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('name','offline-drug','qty',1,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1080 D: a client-priced line at +100 must still sell: ' || v_r::text;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 1, '1080 D: the accepted client-priced sale must be the only row, found ' || v_n;
+  SELECT total_amount, client_priced_lines INTO v_total, v_cp
+    FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_total = 100, '1080 D: the client-priced sale must record 100, got ' || v_total;
+  ASSERT v_cp = 1, '1080 D: the sale must count one client-priced line, got ' || v_cp;
+
+  -- B: a client-priced line with a negative price
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('name','ghost','qty',1,'unit_price',-100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 B: a client-priced line at -100 was accepted: ' || v_r::text;
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT v_reason LIKE 'NEGATIVE_CLIENT_PRICE:%',
+    '1080 B: the refusal must be named, got ' || COALESCE(v_reason,'null');
+  ASSERT v_reason LIKE '%ghost%', '1080 B: the refusal must name the line, got ' || v_reason;
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 1, '1080 B: a refused sale wrote a row, found ' || v_n;
+  SELECT count(*) INTO v_n FROM public.platform_commissions WHERE member_id = v_owner;
+  ASSERT v_n = 1, '1080 B: only the one accepted sale may carry commission, found ' || v_n || ' row(s)';
+
+  -- C: qty 0, the boundary
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',0,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',0))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 C: a qty 0 line was accepted: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'reason') LIKE 'NON_POSITIVE_QTY:%',
+    '1080 C: qty 0 must be refused by the same check, got ' || COALESCE(v_r->'results'->0->>'reason','null');
+  SELECT count(*) INTO v_n FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 1, '1080 C: a refused sale wrote a row, found ' || v_n;
+
+  -- F: the pair that moved money, refused on the qty first
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('name','ghost','qty',-1,'unit_price',-100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    '1080 F: the qty -1 / price -100 pair was accepted: ' || v_r::text;
+  ASSERT (v_r->'results'->0->>'reason') LIKE 'NON_POSITIVE_QTY:%',
+    '1080 F: the qty is refused first, got ' || COALESCE(v_r->'results'->0->>'reason','null');
+  SELECT count(*), COALESCE(sum(total_amount), 0) INTO v_n, v_total
+    FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 1, '1080 F: the money pair wrote a sale row, found ' || v_n;
+  ASSERT v_total = 100, '1080 F: the accepted total must still be 100, got ' || v_total;
+
+  -- E: a normal sale is untouched
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',2,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',200))))));
+  ASSERT (v_r->'results'->0->>'ok')::boolean,
+    '1080 E: a normal sale was refused: ' || v_r::text;
+  SELECT count(*), COALESCE(sum(total_amount), 0) INTO v_n, v_total
+    FROM public.pos_sales WHERE merchant_id = v_m;
+  ASSERT v_n = 2, '1080 E: expected the two accepted sales, found ' || v_n;
+  ASSERT v_total = 300, '1080 E: the accepted sales must total 300 (100 + 200), got ' || v_total;
+  SELECT stock_quantity INTO v_stock FROM public.products WHERE id = v_p;
+  ASSERT v_stock = 8, '1080 E: stock must be 8 after selling 2, got ' || v_stock;
+END $$;
+ROLLBACK;

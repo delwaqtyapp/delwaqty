@@ -290,7 +290,7 @@ BEGIN
   IF v_def IS NULL THEN
     RAISE EXCEPTION '1097: admin_review_withdrawal(uuid,boolean,text) is absent - this file patches it and cannot run without it';
   END IF;
-  IF position('1097: the approver is the financial admin' in v_def) > 0 THEN
+  IF position('1097: one predicate decides who may decide' in v_def) > 0 THEN
     RAISE NOTICE '1097: admin_review_withdrawal gate already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN

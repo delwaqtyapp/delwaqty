@@ -91,7 +91,7 @@ Business app, not the Cloud API. Meta only delivers webhook events for
 numbers onboarded to the Cloud API, so no real message should ever have
 reached this webhook. Consistent with that: an inspection of
 `whatsapp_webhook_messages` on Nov 24, 2026 found only synthetic
-`wamid.demoNNN` test posts and no real inbound delivery. The webhook
+`wamid.HBgMVEVTVC1BQ0NPVU5ULTAwMDE=` test posts and no real inbound delivery. The webhook
 function, secrets, and challenge flow were deployed, but because Meta
 never delivered an event, the end-to-end path has never been observed
 working in production.

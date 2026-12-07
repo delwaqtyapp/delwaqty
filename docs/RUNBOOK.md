@@ -61,3 +61,39 @@ Reverse a chain by number and it breaks at 894. 894 inserted a block that 896 an
 Descending-number order is wrong for a reason worth stating once: a migration's rollback has to run *after* the rollbacks of every later migration that edited what it inserted. Any plan that reverses a chain by descending number will silently undo two security fixes and say it worked.
 
 Before running any chain rollback: for each file, ask whether a later migration spliced into or replaced text this one inserted. If it did, that later file's rollback goes first, whatever its number.
+
+## The deploy is two steps, and the second one is the chain
+
+`supabase/migrations/DEPENDENCIES.txt` is a gate in `tool/apply_migration.py`, never an
+ordering. The chain (`tool/apply_migration_chain.py`, `chain_files()`) sorts by number and then
+by name, and nothing else. A declaration that points upward is refused when the dependent is
+the file being applied - "A dependency has to be a lower number, or the chain cannot be applied
+in order at all" - so a file that has to take effect before a lower-numbered one cannot be
+declared into place. The deploy is permanently two steps: the restore pass, then the chain.
+
+The restore pass is 1089, 1090, 1091, 1092, 1093, applied by name, in that order. Each is a
+carrier for a file production never got, each re-reads `prosrc` and decides for itself, and each
+leaves alone a database where a later file already owns the object. On a database the chain
+built, all five are no-ops.
+
+Five refusals in the chain that follows are expected, not failures: 906, 985, 999, 1000 and
+1001. They are instrument limits on a dump-built load - a dump gap, a missing `INSERT` and its
+cascades - and none of them is about the restore set.
+
+The rule for any refusal, and it is the one thing to get right at three in the morning: **a
+refusal naming a missing object is never resolved by rerunning the file.** It is resolved by
+applying the file that owes the object, and the guard names it. Rerunning is the one action that
+can turn a clean stop into a half-applied database.
+
+## A registry that records nothing is not evidence that nothing happened
+
+Production has no 837 row. That is silence, not proof: a registry that records nothing says
+nothing. The proof is the body. `cashier_sync_push(uuid,jsonb,uuid,text)` reads `badfe8fa` /
+31984, which is 837's pre-image, and the five-argument `cashier_daily_close` is still there at
+`cdf65031` / 4504. A database where 837 had run would carry `9eefe3f5` / 32534 and the
+six-argument close, because 881 installs both. Measure the body first, and let the registry
+confirm it.
+
+The same reading applies to a gap with no missing name. 858's gap on production is not an absent
+function: the two-argument `cashier_sync_pull` is there, carrying `9eaddd7d` / 1318, which is the
+body 858 replaces. Nothing is missing by name and the fix has never run.

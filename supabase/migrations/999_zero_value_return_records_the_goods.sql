@@ -54,6 +54,16 @@
 -- touched here: cashier_return_undo refuses ALREADY_UNDONE before it writes, and
 -- pos_returns_one_undo still stops a second undo at the index.
 --
+-- The rule this file is the second instance of, written down so it is not rediscovered a third time:
+-- a value that leaves a function as jsonb text and comes back as an int must be integral where it is
+-- BUILT, not where it is read. trunc() at the producer is the fix. A subtraction between a whole
+-- number and a sum over numeric(12,3) is not whole - the result keeps the larger scale, jsonb carries
+-- that scale into the text, and "1.000" reaches the caller's ::int and raises 22P02, which is the
+-- same abort as before wearing a different number. And the test has to travel the caller's path:
+-- read the value back the way the caller reads it, or assert on the effect the caller sees, which
+-- here is the shelf. An assertion on the numeric inside the function cannot catch this, because
+-- 1.000 and 1 are the same number to every assertion made there.
+--
 -- The weighed case is closed by the column, not here: the restore travels as jsonb text and is cast
 -- with ::int, which parses rather than rounds, so a restore carrying three decimals raises 22P02 on
 -- every return that puts stock back - a refusal, not a wrong number. 1009 makes that column

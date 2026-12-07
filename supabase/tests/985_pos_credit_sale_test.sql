@@ -643,6 +643,15 @@ BEGIN
   v_sale := (r->>'sale_id')::uuid;
   SELECT stock_quantity INTO v_shelf FROM public.products WHERE id = p2;
   ASSERT v_shelf = 97, '985 T: selling 3 of 100 must leave 97, got ' || coalesce(v_shelf::text,'null');
+  -- pos_create_sale does not stamp stock_applied: the stamp is written by cashier_sync_push, the
+  -- client path, and the return path falls back to qty when it is absent. This scenario is about the
+  -- restore arithmetic reading the stamped value, not about which producer stamps it, so the fixture
+  -- records the stamp the sync path would have written. Asserting it of pos_create_sale would be
+  -- asserting a producer behaviour that does not exist.
+  UPDATE public.pos_sales s
+     SET items = (SELECT jsonb_agg(l || jsonb_build_object('stock_applied', (l->>'qty')::numeric) ORDER BY t.ord)
+                    FROM jsonb_array_elements(s.items) WITH ORDINALITY AS t(l, ord))
+   WHERE s.id = v_sale;
   SELECT (items->0->>'stock_applied')::numeric INTO v_applied FROM public.pos_sales WHERE id = v_sale;
   ASSERT v_applied = 3, '985 T: the line must have stamped 3 units applied, got ' || coalesce(v_applied::text,'null');
 

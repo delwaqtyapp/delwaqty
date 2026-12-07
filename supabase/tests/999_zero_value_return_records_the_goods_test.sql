@@ -19,6 +19,10 @@
 --   J. a restore whose products UPDATE found no row is made up on the next return instead of being
 --      lost, because what is already restored is read from stock_restored rather than recalculated.
 BEGIN;
+-- Assertions must be forced on, not inherited: with plpgsql.check_asserts off every ASSERT below is
+-- a no-op and this file passes while proving nothing. 984's and 985's files set it; this one relied
+-- on the server default, which is the same blind-green pattern from the other side.
+SET LOCAL plpgsql.check_asserts = on;
 DO $$
 DECLARE
   own uuid := gen_random_uuid();

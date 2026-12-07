@@ -104,12 +104,19 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     }
 
     final amountStr = amount.toStringAsFixed(0);
+    final canSpend = ref.read(walletSpendEnabledProvider);
     final confirmed = await showDialog<bool>(
       context: context,
       barrierColor: kGlassBarrierColor,
       builder: (ctx) => GlassDialog(
-        title: Text(l10n.confirmTopUp),
-        content: Text(l10n.confirmTopUpMessage(amountStr, l10n.currencySymbol)),
+        // With the gate closed this records a transfer already sent, so the
+        // dialog must not read as an invitation to send one now.
+        title: Text(canSpend ? l10n.confirmTopUp : l10n.claimTransfer),
+        content: Text(
+          canSpend
+              ? l10n.confirmTopUpMessage(amountStr, l10n.currencySymbol)
+              : l10n.claimTransferMessage(amountStr, l10n.currencySymbol),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -162,8 +169,25 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
 
+    // A top-up takes real money: the customer transfers it to the platform's
+    // receiving account and then asks for it to be credited. While nothing in
+    // the app can spend the balance (walletSpendEnabledProvider) this page
+    // must not invite a new transfer, whichever route or notification brought
+    // the customer here - so where to send the money is not built at all.
+    //
+    // The claim stays open. A customer who transferred before the switch
+    // closed still has to be able to record that transfer, or the money sits
+    // with the platform and the app offers no way to say so.
+    final canSpend = ref.watch(walletSpendEnabledProvider);
+
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.topUp)),
+      appBar: AppBar(
+        title: Text(
+          ref.watch(walletSpendEnabledProvider)
+              ? l10n.topUp
+              : l10n.walletRecordTransfer,
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -174,29 +198,42 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
             ),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _presetAmounts.map((amount) {
-              final isSelected =
-                  _amountController.text == amount.toStringAsFixed(0);
-              return ChoiceChip(
-                label: Text(
-                  l10n.amountWithCurrency(
-                    amount.toStringAsFixed(0),
-                    l10n.currencySymbol,
+          if (!canSpend) ...[
+            Text(
+              l10n.walletTopupHelpNoDestination,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          // Claim-only mode: the amount is free entry. A customer recording a
+          // transfer sent last week sent whatever they sent, and a chip row
+          // invites them to pick the nearest one instead.
+          if (canSpend)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _presetAmounts.map((amount) {
+                final isSelected =
+                    _amountController.text == amount.toStringAsFixed(0);
+                return ChoiceChip(
+                  label: Text(
+                    l10n.amountWithCurrency(
+                      amount.toStringAsFixed(0),
+                      l10n.currencySymbol,
+                    ),
                   ),
-                ),
-                selected: isSelected,
-                onSelected: (_) {
-                  setState(() {
-                    _amountController.text = amount.toStringAsFixed(0);
-                    _pendingIdempotencyKey = null;
-                  });
-                },
-              );
-            }).toList(),
-          ),
+                  selected: isSelected,
+                  onSelected: (_) {
+                    setState(() {
+                      _amountController.text = amount.toStringAsFixed(0);
+                      _pendingIdempotencyKey = null;
+                    });
+                  },
+                );
+              }).toList(),
+            ),
           const SizedBox(height: 16),
           TextField(
             controller: _amountController,
@@ -212,7 +249,9 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
           ),
           const SizedBox(height: 24),
           Text(
-            l10n.paymentMethod,
+            // "Payment method" describes an intent to pay; this screen is a
+            // record of something already sent.
+            canSpend ? l10n.paymentMethod : l10n.claimHowSent,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.bold,
             ),
@@ -234,11 +273,14 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
           const SizedBox(height: 8),
           _PaymentMethodTile(
             icon: Icons.payments_outlined,
-            title: l10n.cashOnDelivery,
+            // The value stays 'cash'; the label says what happens on this
+            // screen. "Cash on Delivery" is a checkout phrase and reads as
+            // nonsense on a wallet.
+            title: l10n.walletMethodCashHandedOver,
             isSelected: _selectedMethod == 'cash',
             onTap: () => setState(() => _selectedMethod = 'cash'),
           ),
-          _receiverCard(l10n),
+          if (canSpend) _receiverCard(l10n),
           if (_selectedMethod != 'cash') ...[
             const SizedBox(height: 16),
             TextField(
@@ -282,7 +324,7 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
             onPressed: _handleTopUp,
             isLoading: _loading,
             isExpanded: true,
-            child: Text(l10n.confirmTopUp),
+            child: Text(canSpend ? l10n.confirmTopUp : l10n.claimTransfer),
           ),
         ],
       ),

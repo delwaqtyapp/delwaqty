@@ -2017,6 +2017,23 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmTopUp => 'تأكيد الشحن';
 
   @override
+  String get claimTransfer => 'سجّل التحويل ده';
+
+  @override
+  String get claimHowSent => 'إزاي حوّلت الفلوس؟';
+
+  @override
+  String get walletMethodCashHandedOver => 'كاش مسلّم';
+
+  @override
+  String get walletRecordTransfer => 'سجّل تحويل';
+
+  @override
+  String claimTransferMessage(Object amount, Object currency) {
+    return 'تسجّل تحويل بمبلغ $amount $currency إنك حوّلته قبل كده؟ المنصة بتراجعه وتضيفه لمحفظتك.';
+  }
+
+  @override
   String get loginToViewWallet => 'سجل الدخول لعرض محفظتك';
 
   @override
@@ -11232,6 +11249,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get walletTopupRejected => 'مرفوض';
+
+  @override
+  String get walletTopupUnavailable => 'شحن الرصيد مش متاح دلوقتي.';
 
   @override
   String get commissionTopupsTitle => 'شحن رصيد العمولة';

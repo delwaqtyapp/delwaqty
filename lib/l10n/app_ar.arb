@@ -665,6 +665,15 @@
   "selectAmount": "اختر المبلغ",
   "bankTransfer": "تحويل بنكي",
   "confirmTopUp": "تأكيد الشحن",
+  "claimTransfer": "سجّل التحويل ده",
+  "claimHowSent": "إزاي حوّلت الفلوس؟",
+  "walletMethodCashHandedOver": "كاش مسلّم",
+  "walletRecordTransfer": "سجّل تحويل",
+
+
+
+  "claimTransferMessage": "تسجّل تحويل بمبلغ {amount} {currency} إنك حوّلته قبل كده؟ المنصة بتراجعه وتضيفه لمحفظتك.",
+
   "loginToViewWallet": "سجل الدخول لعرض محفظتك",
   "driverDashboard": "لوحة التحكم",
   "deliveryAccess": "صلاحياتك",
@@ -4066,6 +4075,7 @@
   "walletTopupPending": "في انتظار المراجعة",
   "walletTopupApproved": "اتضاف",
   "walletTopupRejected": "مرفوض",
+  "walletTopupUnavailable": "شحن الرصيد مش متاح دلوقتي.",
   "commissionTopupsTitle": "شحن رصيد العمولة",
   "commissionTopupsEmpty": "مفيش طلبات شحن هنا",
   "commissionTopupApproveTitle": "قبول طلب الشحن",

@@ -3920,6 +3920,36 @@ abstract class AppLocalizations {
   /// **'Confirm Top Up'**
   String get confirmTopUp;
 
+  /// No description provided for @claimTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Record this transfer'**
+  String get claimTransfer;
+
+  /// No description provided for @claimHowSent.
+  ///
+  /// In en, this message translates to:
+  /// **'How did you send it?'**
+  String get claimHowSent;
+
+  /// No description provided for @walletMethodCashHandedOver.
+  ///
+  /// In en, this message translates to:
+  /// **'Cash handed over'**
+  String get walletMethodCashHandedOver;
+
+  /// No description provided for @walletRecordTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Record a transfer'**
+  String get walletRecordTransfer;
+
+  /// No description provided for @claimTransferMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Record a transfer of {amount} {currency} that you already sent? The platform checks it and credits your wallet.'**
+  String claimTransferMessage(Object amount, Object currency);
+
   /// No description provided for @loginToViewWallet.
   ///
   /// In en, this message translates to:
@@ -21091,6 +21121,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rejected'**
   String get walletTopupRejected;
+
+  /// No description provided for @walletTopupUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallet top-up isn\'t available right now.'**
+  String get walletTopupUnavailable;
 
   /// No description provided for @commissionTopupsTitle.
   ///

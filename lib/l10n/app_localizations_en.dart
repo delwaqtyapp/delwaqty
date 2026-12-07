@@ -2027,6 +2027,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get confirmTopUp => 'Confirm Top Up';
 
   @override
+  String get claimTransfer => 'Record this transfer';
+
+  @override
+  String get claimHowSent => 'How did you send it?';
+
+  @override
+  String get walletMethodCashHandedOver => 'Cash handed over';
+
+  @override
+  String get walletRecordTransfer => 'Record a transfer';
+
+  @override
+  String claimTransferMessage(Object amount, Object currency) {
+    return 'Record a transfer of $amount $currency that you already sent? The platform checks it and credits your wallet.';
+  }
+
+  @override
   String get loginToViewWallet => 'Please log in to view your wallet';
 
   @override
@@ -11343,6 +11360,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get walletTopupRejected => 'Rejected';
+
+  @override
+  String get walletTopupUnavailable =>
+      'Wallet top-up isn\'t available right now.';
 
   @override
   String get commissionTopupsTitle => 'Commission top-ups';

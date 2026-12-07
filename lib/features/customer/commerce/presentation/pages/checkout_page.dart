@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
+import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1087,11 +1088,15 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           SnackBar(
             content: Text(l10n.walletPaymentFailed),
             backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
-            ),
+            // The action is an offer, so it follows the wallet page's gate:
+            // no invitation to add money while the balance cannot be spent.
+            action: ref.read(walletSpendEnabledProvider)
+                ? SnackBarAction(
+                    label: l10n.topUp,
+                    textColor: AppColors.surfaceLight,
+                    onPressed: () => context.push('/wallet/topup'),
+                  )
+                : null,
           ),
         );
         return;

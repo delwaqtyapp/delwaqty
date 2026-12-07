@@ -7,7 +7,13 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 Widget _app(List<Map<String, dynamic>> receivers, {String loc = 'en'}) =>
     ProviderScope(
-      overrides: [topupReceiversProvider.overrideWith((_) async => receivers)],
+      overrides: [
+        // This suite is about the form itself, so it states the state the
+        // form exists in: the balance can be spent, so a top-up may be
+        // offered (walletSpendEnabledProvider).
+        walletSpendEnabledProvider.overrideWithValue(true),
+        topupReceiversProvider.overrideWith((_) async => receivers),
+      ],
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -57,7 +63,9 @@ void main() {
     addTearDown(t.view.resetDevicePixelRatio);
     await t.pumpWidget(_app([_insta]));
     await t.pumpAndSettle();
-    await t.tap(find.text('Cash on Delivery'));
+    // The label changed on this screen to "Cash handed over"; the value the
+    // request carries is still 'cash'.
+    await t.tap(find.text('Cash handed over'));
     await t.pumpAndSettle();
     expect(find.text('delwaqty@instapay'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);

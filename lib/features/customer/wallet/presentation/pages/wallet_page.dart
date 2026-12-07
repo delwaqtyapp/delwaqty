@@ -55,6 +55,10 @@ class WalletPage extends ConsumerWidget {
 
     final balanceAsync = ref.watch(walletBalanceProvider(userId));
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
+    // The top-up entry points below are offers, and an offer to add money is
+    // only honest while the balance can be spent. See
+    // walletSpendEnabledProvider.
+    final canSpend = ref.watch(walletSpendEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.wallet)),
@@ -62,6 +66,10 @@ class WalletPage extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(walletBalanceProvider(userId));
           ref.invalidate(walletTransactionsProvider(userId));
+          // The switch is a server read, and a read that failed leaves it
+          // closed until something asks again. Pull-to-refresh asks again
+          // rather than making the customer restart the app.
+          ref.invalidate(walletCheckoutEnabledProvider);
         },
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.d16),
@@ -142,12 +150,22 @@ class WalletPage extends ConsumerWidget {
               delay: const Duration(milliseconds: 100),
               child: Row(
                 children: [
+                  // The tile keeps its place, and it stays live: with the
+                  // gate closed it is the ONLY way into the claim form, and
+                  // the claim form is the whole reason the gate is not a wall.
+                  // A customer whose transfer left their phone before the gate
+                  // closed has to be able to say so - an inert tile here makes
+                  // claim-only mode unreachable for the one case it exists for.
+                  // What changes is what it promises, not whether it works.
                   Expanded(
                     child: _QuickAction(
-                      icon: Icons.add_rounded,
-                      label: l10n.topUp,
-                      subtitle:
-                          '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
+                      icon: canSpend
+                          ? Icons.add_rounded
+                          : Icons.upload_file_rounded,
+                      label: canSpend ? l10n.topUp : l10n.walletRecordTransfer,
+                      subtitle: canSpend
+                          ? '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}'
+                          : l10n.walletTopupUnavailable,
                       onTap: () => context.push('/wallet/topup'),
                     ),
                   ),
@@ -179,13 +197,20 @@ class WalletPage extends ConsumerWidget {
                 skipLoadingOnRefresh: true,
                 data: (transactions) {
                   if (transactions.isEmpty) {
+                    // Same gate as the tile above: with nothing able to spend
+                    // the balance, the empty state says what is true and
+                    // invites nothing.
                     return AppEmptyState(
                       art: GenieKind.emptyWallet,
                       icon: Icons.receipt_long_outlined,
                       title: l10n.noTransactions,
-                      message: l10n.topUpToGetStarted,
-                      actionLabel: l10n.topUp,
-                      onAction: () => context.push('/wallet/topup'),
+                      message: canSpend
+                          ? l10n.topUpToGetStarted
+                          : l10n.walletTopupUnavailable,
+                      actionLabel: canSpend ? l10n.topUp : null,
+                      onAction: canSpend
+                          ? () => context.push('/wallet/topup')
+                          : null,
                     );
                   }
                   return Column(
@@ -229,7 +254,7 @@ class _QuickAction extends StatelessWidget {
     required this.icon,
     required this.label,
     this.subtitle,
-    required this.onTap,
+    this.onTap,
   });
 
   final IconData icon;
@@ -237,56 +262,65 @@ class _QuickAction extends StatelessWidget {
 
   /// Small hint under the label, e.g. the top-up methods.
   final String? subtitle;
-  final VoidCallback onTap;
+
+  /// Null disables the tile: it keeps its place and its label, and says why in
+  /// the subtitle, instead of vanishing and leaving the row to rearrange.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final enabled = onTap != null;
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.d16),
-        decoration: BoxDecoration(
-          color: isDark
-              ? AppColors.brandPurpleDeep.withValues(alpha: 0.22)
-              : AppColors.brandLavenderSoft,
-          borderRadius: AppSpacing.borderRadiusLg,
-          border: Border.all(
+      child: Opacity(
+        opacity: enabled ? 1 : 0.55,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.d16),
+          decoration: BoxDecoration(
             color: isDark
-                ? AppColors.brandViolet.withValues(alpha: 0.35)
-                : AppColors.brandPurple.withValues(alpha: 0.15),
+                ? AppColors.brandPurpleDeep.withValues(alpha: 0.22)
+                : AppColors.brandLavenderSoft,
+            borderRadius: AppSpacing.borderRadiusLg,
+            border: Border.all(
+              color: isDark
+                  ? AppColors.brandViolet.withValues(alpha: 0.35)
+                  : AppColors.brandPurple.withValues(alpha: 0.15),
+            ),
           ),
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: isDark ? AppColors.brandViolet : AppColors.brandPurple,
-              size: 28,
-            ),
-            const SizedBox(height: AppSpacing.d4),
-            Text(
-              label,
-              style: AppTextStyles.labelLarge.copyWith(
-                fontWeight: FontWeight.w600,
-                color: _primaryText(context),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                color: isDark ? AppColors.brandViolet : AppColors.brandPurple,
+                size: 28,
               ),
-              textAlign: TextAlign.center,
-            ),
-            if (subtitle != null) ...[
               const SizedBox(height: AppSpacing.d4),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d8),
-                child: Text(
-                  subtitle!,
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: _mutedText(context),
-                  ),
-                  textAlign: TextAlign.center,
+              Text(
+                label,
+                style: AppTextStyles.labelLarge.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: _primaryText(context),
                 ),
+                textAlign: TextAlign.center,
               ),
+              if (subtitle != null) ...[
+                const SizedBox(height: AppSpacing.d4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.d8,
+                  ),
+                  child: Text(
+                    subtitle!,
+                    style: AppTextStyles.labelSmall.copyWith(
+                      color: _mutedText(context),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

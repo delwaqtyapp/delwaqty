@@ -40,6 +40,20 @@ Map<String, Object>? parseDeliveryPolicy({
   return out.isEmpty ? null : out;
 }
 
+/// The store's fulfillment type as the admin list row carries it.
+/// admin_list_merchants returns SETOF public.merchants, so fulfillment_type
+/// arrives with the row. Null when the row has no usable value (pre-673
+/// server), which hides the selector.
+///
+/// Reading it from the row is deliberate: the dialog used to re-read it with
+/// a direct select on public.merchants, which 556 refuses for authenticated
+/// (only the id column is granted there), so that read always failed, the
+/// catch swallowed it and no admin could flip a store's type.
+String? fulfillmentTypeFromMerchant(Map<String, dynamic> merchant) {
+  final v = merchant['fulfillment_type'];
+  return v == 'delivery' || v == 'shipping' ? v as String : null;
+}
+
 /// Which of the three fields hold a value that the RPC would refuse. Blank is
 /// fine (unchanged). At least one field must be filled: that is checked by the
 /// caller through [parseDeliveryPolicy].
@@ -77,9 +91,10 @@ class _PolicyDialog extends StatefulWidget {
   const _PolicyDialog({required this.merchant, this.fulfillmentType});
   final Map<String, dynamic> merchant;
 
-  /// The store's current fulfillment type (672), or null when it could not
-  /// be read (pre-672 server): the selector stays hidden then, there is
-  /// nothing to flip.
+  /// The store's current fulfillment type, taken from the merchant row the
+  /// admin list already returned (admin_list_merchants is SETOF merchants).
+  /// Null when the row carries no usable value, i.e. a pre-673 server: the
+  /// selector stays hidden then, there is nothing to flip.
   final String? fulfillmentType;
 
   @override
@@ -260,19 +275,9 @@ Future<void> showMerchantDeliveryPolicyDialog(
 ) async {
   final l10n = AppLocalizations.of(context);
   final client = ref.read(supabaseClientProvider);
-  // 672: the store's fulfillment type feeds the dialog's selector. A
-  // server without the column answers an error; the selector stays hidden
-  // then, there is nothing to flip.
-  String? fulfillmentType;
-  try {
-    final row = await client
-        .from('merchants')
-        .select('fulfillment_type')
-        .eq('id', merchant['id'] as String)
-        .maybeSingle();
-    fulfillmentType = (row?['fulfillment_type'] as String?) ?? 'delivery';
-  } catch (_) {}
-  if (!context.mounted) return;
+  // 672/969: the store's fulfillment type comes from the row this dialog was
+  // handed, not from a second read (see fulfillmentTypeFromMerchant).
+  final fulfillmentType = fulfillmentTypeFromMerchant(merchant);
   final params = await showDialog<Map<String, Object>>(
     context: context,
     builder: (_) =>

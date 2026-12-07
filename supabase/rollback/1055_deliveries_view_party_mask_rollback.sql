@@ -23,7 +23,14 @@ BEGIN
     'A0: 577 is not applied (run 577 first)';
   ASSERT position('_admin_write_scope' in v_def) > 0,
     'A0: 653 is not applied (run 653 first)';
-  ASSERT position('IS NOT TRUE OR' in v_def) > 0,
+  -- Counted on 'IS NOT TRUE', not on 'IS NOT TRUE OR'. pg_get_viewdef is a
+  -- deparser: it parenthesises a BooleanTest inside an OR, so the contiguous
+  -- phrase 'IS NOT TRUE OR' never appears in deparsed text. As written this
+  -- refusal could never fire, so it would have blocked every rollback. 1055
+  -- writes the five party conditions as IS NOT TRUE and the 653 pre-image writes
+  -- no BooleanTest at all, so 5 is 1055 applied and 0 is 653. Do not restore the
+  -- readable phrase: it does not survive deparsing.
+  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
     'A0: 1055 is not applied - nothing to roll back';
   ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
            WHERE oid = 'public.deliveries'::regclass) = 'postgres',
@@ -34,9 +41,14 @@ BEGIN
        AND a.attacl IS NOT NULL),
     'A0: explicit column grants on deliveries - refusing';
   -- The pre-image ACL, replayed verbatim after the view is recreated.
+  -- Captured with the grant option: a rebuild that replays only the privilege
+  -- drops WITH GRANT OPTION silently, and the equality assertions at the end of
+  -- this file compare these same columns. Measured on both targets: every grant
+  -- on deliveries today has is_grantable = false.
   CREATE TEMP TABLE acl_1055_rb AS
   SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS grantee,
-         a.privilege_type
+         a.privilege_type,
+         a.is_grantable
     FROM pg_class c, aclexplode(c.relacl) a
    WHERE c.oid = 'public.deliveries'::regclass
      AND a.grantee <> c.relowner;
@@ -132,17 +144,27 @@ COMMENT ON VIEW public.deliveries IS
 
 -- Replay the pre-image ACL exactly, so the rollback does not also change who
 -- may read the view (966 and prod disagree on UPDATE; neither is this file's).
+-- Conditions this replay does not carry, same as the forward file: grantor
+-- becomes the executor (measured: every grant on deliveries already has
+-- grantor = postgres = the view owner, so nothing changes today); and
+-- default-ACL residue survives the REVOKE, which clears only PUBLIC, anon and
+-- authenticated. Measured default for relations in public: prod
+-- {postgres=arwdDxtm, authenticated=rxtm, service_role=arwdDxtm, backup=r,
+-- backup_ro=r}, staging the same without the two backup roles. A default grant to
+-- service_role therefore survives the rebuild without being replayed - to exactly
+-- what the pre-image held - and a future divergence fails the set-equality
+-- assertion at the end of this file. That assertion, not the REVOKE, is the guard.
 REVOKE ALL ON public.deliveries FROM PUBLIC, anon, authenticated;
 DO $acl$
 DECLARE
   r record;
 BEGIN
-  FOR r IN SELECT grantee, privilege_type FROM acl_1055_rb ORDER BY grantee, privilege_type LOOP
-    IF r.grantee = 'PUBLIC' THEN
-      EXECUTE format('GRANT %s ON public.deliveries TO PUBLIC', r.privilege_type);
-    ELSE
-      EXECUTE format('GRANT %s ON public.deliveries TO %I', r.privilege_type, r.grantee);
-    END IF;
+  FOR r IN SELECT grantee, privilege_type, is_grantable FROM acl_1055_rb ORDER BY grantee, privilege_type LOOP
+    -- %s, not %I: grantee is the keyword PUBLIC or regrole::text, which is already
+    -- a correctly quoted identifier; %I would quote it a second time.
+    EXECUTE format('GRANT %s ON public.deliveries TO %s%s',
+                   r.privilege_type, r.grantee,
+                   CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
   END LOOP;
 END $acl$;
 
@@ -153,8 +175,10 @@ DO $do$
 DECLARE
   v_def text := pg_get_viewdef('public.deliveries'::regclass);
 BEGIN
-  ASSERT position('IS NOT TRUE OR' in v_def) = 0,
-    'rollback 1055: the party mask is still in the viewdef';
+  -- Same measure as the preflight, and as the forward file: count IS NOT TRUE, not
+  -- the contiguous phrase, which deparsing never produces (see the preflight).
+  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0,
+  'rollback 1055: the party mask is still in the viewdef';
   ASSERT position('_admin_write_scope' in v_def) > 0,
     'rollback 1055: the 653 phone branch is missing';
   ASSERT position('_offer_area_only' in v_def) > 0,
@@ -162,16 +186,16 @@ BEGIN
   ASSERT has_table_privilege('authenticated', 'public.deliveries', 'SELECT'),
     'rollback 1055: authenticated lost SELECT on deliveries';
   ASSERT NOT EXISTS (
-    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
        FROM pg_class c, aclexplode(c.relacl) a
       WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)
     EXCEPT
-    (SELECT grantee, privilege_type FROM acl_1055_rb)),
+    (SELECT grantee, privilege_type, is_grantable FROM acl_1055_rb)),
     'rollback 1055: the rebuilt view granted something the pre-image did not';
   ASSERT NOT EXISTS (
-    (SELECT grantee, privilege_type FROM acl_1055_rb)
+    (SELECT grantee, privilege_type, is_grantable FROM acl_1055_rb)
     EXCEPT
-    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
        FROM pg_class c, aclexplode(c.relacl) a
       WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)),
     'rollback 1055: the rebuilt view lost a grant the pre-image had';

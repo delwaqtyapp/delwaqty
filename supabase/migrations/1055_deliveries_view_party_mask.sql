@@ -77,9 +77,16 @@ DECLARE
   v_def text := pg_get_viewdef('public.deliveries'::regclass);
 BEGIN
   -- The pre-image ACL, replayed verbatim after the view is recreated.
+  -- Captured with the grant option: a rebuild that replays only the privilege
+  -- drops WITH GRANT OPTION silently, and the equality assertions at the end of
+  -- this file compare these same columns, so without it they could not notice.
+  -- Measured on both targets: every grant on deliveries today has
+  -- is_grantable = false, so this is a no-op there and matters on the first grant
+  -- that carries the option.
   CREATE TEMP TABLE acl_1055 AS
   SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS grantee,
-         a.privilege_type
+         a.privilege_type,
+         a.is_grantable
     FROM pg_class c, aclexplode(c.relacl) a
    WHERE c.oid = 'public.deliveries'::regclass
      AND a.grantee <> c.relowner;
@@ -250,17 +257,36 @@ COMMENT ON VIEW public.deliveries IS
   identity mask. Defence in depth: this holds even if rides RLS widens.';
 
 -- Replay the pre-image ACL exactly (see the header: 966 and prod disagree).
+-- What this replay does not carry, stated as conditions rather than assured:
+--   * grantor. Each grant is issued by the executor, so grantor becomes the
+--     executor rather than whoever issued it originally. Measured on both targets:
+--     every grant on deliveries has grantor = postgres = the view owner, so a
+--     replay executed by postgres rewrites no grantor today.
+--   * the owner's own rights, which CREATE VIEW re-establishes; the capture
+--     excludes them on purpose.
+--   * default-ACL residue. CREATE VIEW grants per the default ACL for the view
+--     owner in public, and the REVOKE below clears only PUBLIC, anon and
+--     authenticated. Measured: prod's default for relations in public is
+--     {postgres=arwdDxtm, authenticated=rxtm, service_role=arwdDxtm, backup=r,
+--     backup_ro=r}; staging's is the same without the two backup roles. So a
+--     default grant to service_role (and on prod to backup and backup_ro)
+--     survives the rebuild without being replayed. Today it survives to exactly
+--     what the pre-image already held, so the replay is a no-op for those rows,
+--     and a future divergence fails the set-equality assertion at the end of this
+--     file. That assertion, not this REVOKE list, is what makes the rebuild safe:
+--     do not read the REVOKE as a complete clear.
 REVOKE ALL ON public.deliveries FROM PUBLIC, anon, authenticated;
 DO $acl$
 DECLARE
   r record;
 BEGIN
-  FOR r IN SELECT grantee, privilege_type FROM acl_1055 ORDER BY grantee, privilege_type LOOP
-    IF r.grantee = 'PUBLIC' THEN
-      EXECUTE format('GRANT %s ON public.deliveries TO PUBLIC', r.privilege_type);
-    ELSE
-      EXECUTE format('GRANT %s ON public.deliveries TO %I', r.privilege_type, r.grantee);
-    END IF;
+  FOR r IN SELECT grantee, privilege_type, is_grantable FROM acl_1055 ORDER BY grantee, privilege_type LOOP
+    -- %s, not %I: grantee is either the keyword PUBLIC or regrole::text, which is
+    -- already a correctly quoted SQL identifier. %I would quote it a second time
+    -- and turn a role name that needed quoting into a literal containing quotes.
+    EXECUTE format('GRANT %s ON public.deliveries TO %s%s',
+                   r.privilege_type, r.grantee,
+                   CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
   END LOOP;
 END $acl$;
 
@@ -274,27 +300,46 @@ DECLARE
   v_norm_guard text;
   v_norm_def text;
   n_party int;
-  n_guard int;
+  n_masked int;
+  v_chunk text;
 BEGIN
   -- The party predicate, 653's, in every one of the five columns plus the
   -- phone's own branch: six occurrences, no more and no fewer.
   n_party := (length(v_def) - length(replace(v_def, '_merchant_region_id', '')))
              / length('_merchant_region_id');
   ASSERT n_party = 6, '1055: expected 6 row-scoped admin branches, found ' || n_party;
-  -- 577's guard, five times: the party columns only. Counted on normalised text,
-  -- not on the source string: pg_get_viewdef is a deparser, it never reproduces the
-  -- source's whitespace and it parenthesises each AND operand, so a verbatim count
-  -- of the string above is 0 on every server, production included. Measured, not
-  -- reasoned: pgTAP job 146636933548 printed '1055: expected 5 kept status guards,
-  -- found 0'. Stripping whitespace and parentheses from both sides cannot create a
-  -- false match across a boundary, because the neighbouring tokens join into the
-  -- string and break it - a view that kept the status test and dropped the rider
-  -- test normalises to something this guard string does not occur in.
+  -- 577's guard, asserted as a property rather than counted to a fixed number.
+  -- It has to be a property, because the guard belongs in every CASE that scopes
+  -- on auth.uid() and there are six of those, not five: the five party columns and
+  -- 653's customer_phone branch, which keeps the same status guard. A pin of 5
+  -- aborts this migration after the view has already been rebuilt (measured on
+  -- staging: '1055: expected 5 kept status guards, found 6'), and a pin of 6 would
+  -- abort the first time a masked column is added. So: split the normalised
+  -- viewdef on 'CASEWHEN' and require the guard in every chunk that calls
+  -- auth.uid(). A bare CASE (the status mapping) deparses as 'CASE <expr> WHEN',
+  -- which normalises to 'CASE<expr>WHEN' and is not a boundary, so it stays in the
+  -- chunk it belongs to. Parentheses are stripped before the search, so the probe
+  -- is 'auth.uid' without them.
+  -- Counted on normalised text, not on the source string: pg_get_viewdef is a
+  -- deparser, it never reproduces the source's whitespace and it parenthesises each
+  -- AND operand, so a verbatim count of the string above is 0 on every server,
+  -- production included (pgTAP job 146636933548 printed exactly that). Stripping
+  -- whitespace and parentheses from both sides cannot create a false match across a
+  -- boundary, because the neighbouring tokens join into the string and break it.
+  -- What the property cannot see: a masked column whose mask never mentions
+  -- auth.uid(). That is a new masking rule, not a lost guard, and the assertions on
+  -- the unmasked expressions below still hold. The >= 6 floor is there so the loop
+  -- cannot pass vacuously if the identity-scoped CASEs disappear.
   v_norm_guard := regexp_replace(v_guard, '[[:space:]()]', '', 'g');
   v_norm_def := regexp_replace(v_def, '[[:space:]()]', '', 'g');
-  n_guard := (length(v_norm_def) - length(replace(v_norm_def, v_norm_guard, '')))
-             / length(v_norm_guard);
-  ASSERT n_guard = 5, '1055: expected 5 kept status guards, found ' || n_guard;
+  n_masked := 0;
+  FOREACH v_chunk IN ARRAY regexp_split_to_array(v_norm_def, 'CASEWHEN') LOOP
+    CONTINUE WHEN position('auth.uid' in v_chunk) = 0;
+    n_masked := n_masked + 1;
+    ASSERT position(v_norm_guard in v_chunk) > 0,
+      '1055: a CASE scoped on auth.uid() lost the 577 status guard: ' || left(v_chunk, 120);
+  END LOOP;
+  ASSERT n_masked >= 6, '1055: expected at least 6 identity-scoped CASEs, found ' || n_masked;
   -- The fail-closed condition itself.
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
     '1055: the five party conditions are not written as IS NOT TRUE';
@@ -315,16 +360,16 @@ BEGIN
     '1055: the unmasked customer_phone expression changed';
   -- The ACL must be exactly the pre-image set: nothing added, nothing dropped.
   ASSERT NOT EXISTS (
-    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
        FROM pg_class c, aclexplode(c.relacl) a
       WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)
     EXCEPT
-    (SELECT grantee, privilege_type FROM acl_1055)),
+    (SELECT grantee, privilege_type, is_grantable FROM acl_1055)),
     '1055: the rebuilt view granted something the pre-image did not';
   ASSERT NOT EXISTS (
-    (SELECT grantee, privilege_type FROM acl_1055)
+    (SELECT grantee, privilege_type, is_grantable FROM acl_1055)
     EXCEPT
-    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type
+    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
        FROM pg_class c, aclexplode(c.relacl) a
       WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)),
     '1055: the rebuilt view lost a grant the pre-image had';

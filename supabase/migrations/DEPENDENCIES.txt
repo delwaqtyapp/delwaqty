@@ -118,3 +118,11 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# 1056 requires 1001 and 986: it pins 1001's cashier_return_sale and cashier_return_undo and
+# re-emits both with the ledger declaration 983 gave them and four later files dropped. 986 is
+# declared because the tripwire reads the note the accounting trigger writes ('legacy writer'),
+# which 986 is the last file to spell; on a target without 986 the tripwire still installs and
+# stays quiet, so the line records what the file was written against. 984 and 999 are transitive
+# through 1001 and are not declared here.
+1056 requires 1001 986

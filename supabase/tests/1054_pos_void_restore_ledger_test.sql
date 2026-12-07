@@ -29,6 +29,7 @@ DECLARE
   v_owner uuid := gen_random_uuid();
   v_mer   uuid := gen_random_uuid();
   v_p     uuid := gen_random_uuid();
+  v_p2    uuid := gen_random_uuid();
   v_sale  uuid := gen_random_uuid();
   v_res   jsonb;
 BEGIN
@@ -133,6 +134,52 @@ BEGIN
     '987: a second void wrote a second restore row';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 10,
     '987: a second void restored the stock again';
+  -- 5. the tripwire: the double is refused at commit instead of counted
+  -- The accounting trigger writes its own row when a writer has not declared ownership, and the
+  -- writer writes one too. Nothing can catch that at the UPDATE, because the writer's row does
+  -- not exist yet; the check is deferred, so this case inserts the pair and then forces the
+  -- deferred check to run. A fresh product keeps the pair unambiguous.
+  INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
+    VALUES (v_p2, v_mer, 'zz987 lentils', 20, true, 5);
+  v_err := NULL; v_state := NULL;
+  BEGIN
+    PERFORM set_config('pos.stock_kind', 'return', true);
+    -- deliberately NOT setting pos.stock_ledger: this is the writer that forgot
+    UPDATE public.products SET stock_quantity = 6, updated_at = now() WHERE id = v_p2;
+    PERFORM set_config('pos.stock_kind', '', true);
+    INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty, created_by)
+      VALUES (v_mer, v_p2, 'return', 1, v_owner);
+    EXECUTE 'SET CONSTRAINTS trg_pos_stock_moves_no_double IMMEDIATE';
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE; v_err := SQLERRM;
+  END;
+  ASSERT v_state = 'PS001' AND v_err LIKE 'STOCK_LEDGER_DOUBLE:%',
+    format('987: a writer that updated stock without setting pos.stock_ledger and then inserted its own movement must be refused with STOCK_LEDGER_DOUBLE (PS001), got state %s, error %s',
+           coalesce(v_state,'-'), coalesce(v_err,'none'));
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = 5,
+    '987: the refused transaction must leave the stock alone';
+
+  -- 5b. the negative: two movements of the same product and the same quantity, each recorded by
+  -- its own writer, are two real changes and must survive. A check that refused this would
+  -- refuse every transaction that moves the same quantity twice.
+  PERFORM set_config('pos.stock_kind', 'return', true);
+  PERFORM set_config('pos.stock_ledger', 'caller', true);
+  UPDATE public.products SET stock_quantity = 11, updated_at = now() WHERE id = v_p;
+  PERFORM set_config('pos.stock_kind', '', true);
+  PERFORM set_config('pos.stock_ledger', '', true);
+  INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty, created_by)
+    VALUES (v_mer, v_p, 'return', 1, v_owner);
+  PERFORM set_config('pos.stock_kind', 'return', true);
+  PERFORM set_config('pos.stock_ledger', 'caller', true);
+  UPDATE public.products SET stock_quantity = 12, updated_at = now() WHERE id = v_p;
+  PERFORM set_config('pos.stock_kind', '', true);
+  PERFORM set_config('pos.stock_ledger', '', true);
+  INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty, created_by)
+    VALUES (v_mer, v_p, 'return', 1, v_owner);
+  EXECUTE 'SET CONSTRAINTS trg_pos_stock_moves_no_double IMMEDIATE';
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'return') = 2,
+    format('987: two writer-recorded movements of the same product and quantity must both survive, got %s',
+           (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'return'));
 END $$;
 
 ROLLBACK;

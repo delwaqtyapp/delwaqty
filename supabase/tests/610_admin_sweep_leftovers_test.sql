@@ -242,40 +242,30 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION '610 L10: a non-owner non-self admin must see no row, got %', n; END IF;
   RESET ROLE;
 
-  -- ===================== E. M2: payout region scope =====================
-  PERFORM pg_temp.as_user(a9);
+  -- ============ E. the owner's approve, pay and reverse path ============
+  -- 1022 (2026-12-07): payouts are the owner's alone. The guarantee this
+  -- section used to carry - a delegated country admin's region scope decides
+  -- which payouts it can see and act on, REGION_FORBIDDEN out of scope and
+  -- REGION_UNKNOWN without a region - was replaced, not lost: it is asserted in
+  -- supabase/tests/1022_admin_payout_owner_only_test.sql. Out-of-scope refusals
+  -- for delegated admins went with the rule, deliberately.
+  -- What survives here is the owner's own path, which nothing else in this file
+  -- covers: approve posts exactly one debit, pay flips the row, reverse needs a
+  -- reason and lands as 'reversed'.
+  PERFORM pg_temp.as_user(o);
   j := public.admin_review_payout(req1, true, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: in-scope review must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner review must succeed, got %', j; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger
     WHERE merchant_id = merch1 AND entry_type = 'debit' AND amount = 10;
-  IF n <> 1 THEN RAISE EXCEPTION '610 M2: the approve must debit the merchant ledger'; END IF;
+  IF n <> 1 THEN RAISE EXCEPTION '610 E: the approve must post exactly one debit, got %', n; END IF;
   j := public.admin_review_payout(req2, true, NULL);
-  IF j->>'code' <> 'REGION_FORBIDDEN' THEN RAISE EXCEPTION '610 M2: out-of-scope review must be REGION_FORBIDDEN, got %', j; END IF;
-  j := public.admin_review_payout(req3, true, NULL);
-  IF j->>'code' <> 'REGION_UNKNOWN' THEN RAISE EXCEPTION '610 M2: unresolvable-region review must be REGION_UNKNOWN, got %', j; END IF;
-  -- the owner bypasses the gate.
-  PERFORM pg_temp.as_user(o);
-  j := public.admin_review_payout(req2, true, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner review must succeed, got %', j; END IF;
-  -- the list agrees with the actions: a9 sees only the r1 merchant's request.
-  PERFORM pg_temp.as_user(a9);
-  j := public.admin_list_payout_requests('all', 50);
-  SELECT count(*) INTO n FROM jsonb_array_elements(j->'requests') x
-    WHERE (x->>'merchant_id')::uuid = merch1;
-  IF n <> 1 THEN RAISE EXCEPTION '610 M2: the list must show the r1 request, got %', j; END IF;
-  SELECT count(*) INTO n FROM jsonb_array_elements(j->'requests') x
-    WHERE (x->>'merchant_id')::uuid IN (merch2, merch3);
-  IF n <> 0 THEN RAISE EXCEPTION '610 M2: the list must hide out-of-scope / region-less requests'; END IF;
-  -- mark-paid is gated the same way (req2 is approved, by the owner above).
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner review of the second request must succeed, got %', j; END IF;
   j := public.admin_mark_payout_paid(req2, NULL);
-  IF j->>'code' <> 'REGION_FORBIDDEN' THEN RAISE EXCEPTION '610 M2: out-of-scope mark-paid must be REGION_FORBIDDEN, got %', j; END IF;
-  PERFORM pg_temp.as_user(o);
-  j := public.admin_mark_payout_paid(req2, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner mark-paid must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner mark-paid must succeed, got %', j; END IF;
   j := public.admin_reverse_payout(req2, '610 test');
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner reverse must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner reverse must succeed, got %', j; END IF;
   SELECT status INTO v_text FROM public.merchant_payout_requests WHERE id = req2;
-  IF v_text <> 'reversed' THEN RAISE EXCEPTION '610 M2: reverse must set status reversed, got %', v_text; END IF;
+  IF v_text <> 'reversed' THEN RAISE EXCEPTION '610 E: reverse must set status reversed, got %', v_text; END IF;
 
   -- ===================== F. M4/M7: _wallet_credit carries user_id =====================
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);

@@ -546,7 +546,7 @@
   "fixedAmount": "مبلغ ثابت",
   "discountValue": "قيمة الخصم",
   "enterDiscountValue": "أدخل قيمة الخصم",
-  "minimumOrder": "الحد الأدنى للطلب",
+  "minimumOrder": "أقل طلب",
   "enterMinimumOrder": "أدخل الحد الأدنى لمبلغ الطلب",
   "maximumDiscount": "الحد الأقصى للخصم (اختياري)",
   "enterMaximumDiscount": "أدخل الحد الأقصى للخصم",
@@ -2997,7 +2997,7 @@
   "@barcodeFieldLabel": {
     "description": "Product form: barcodeFieldLabel"
   },
-  "barcodeFieldHint": "اكتب أو امسح باركود المنتج",
+  "barcodeFieldHint": "كود المنتج",
   "@barcodeFieldHint": {
     "description": "Product form: barcodeFieldHint"
   },

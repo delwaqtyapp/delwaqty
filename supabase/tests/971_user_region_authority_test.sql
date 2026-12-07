@@ -556,9 +556,9 @@ BEGIN
   -- THIS IS THE ONE PLACE THE MERGE CHANGES WHAT A CASE ASSERTS, and the reason is not
   -- the merge. Master's version of this block deleted the debit and expected
   -- LEDGER_NOT_RECONCILED. 1013 removes that path: the code does not exist in
-  -- 1013_payout_debit_on_paid.sql, and with no debit mark-paid takes its normal route -
+  -- 1055_payout_debit_on_paid.sql, and with no debit mark-paid takes its normal route -
   -- it works out the split, writes the debit and pays. That state is asserted positively
-  -- in 1013_payout_debit_on_paid_test.sql, so the input is still covered; what is gone is
+  -- in 1055_payout_debit_on_paid_test.sql, so the input is still covered; what is gone is
   -- the refusal master pinned, and 1013 removes it deliberately. Asserting
   -- LEDGER_NOT_RECONCILED here would be asserting an error no code can return.
   --
@@ -568,6 +568,7 @@ BEGIN
   INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description)
   SELECT v_m4, 'debit', 20, r.currency, 'Payout request ' || v_req5::text
     FROM public.merchant_payout_requests r WHERE r.id = v_req5;
+
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req5, '971 short debit', 'TRX-971-C');

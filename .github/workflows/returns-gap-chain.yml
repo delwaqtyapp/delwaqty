@@ -109,6 +109,10 @@ jobs:
         # the hold-out order, not about the migration. 1001 is held for the same reason
         # one step further on: it refuses unless cashier_return_sale is 999's body and
         # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
+        # 1015 is held for the same reason again: it rebuilds _pos_return_commission
+        # from the body 985 installed and re-points the two callers 984 and 999 define,
+        # and it refuses by name when that function is absent - which it is in the
+        # startup set, because the chain that creates it is held back.
         # Anything else that depends on a held file belongs in this glob for the same
         # reason.
         run: |
@@ -116,7 +120,7 @@ jobs:
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql; do
+          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1015_*.sql; do
             mv "$f" .chain-held/
             n=$((n+1))
           done
@@ -167,7 +171,7 @@ jobs:
             mv .chain-held/*.sql supabase/migrations/
             echo "restored the held chain into supabase/migrations"
           fi
-          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql)
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql supabase/migrations/1015_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
             echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
             exit 0

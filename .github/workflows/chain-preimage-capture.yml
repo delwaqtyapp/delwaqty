@@ -1,0 +1,133 @@
+name: Chain pre-image capture
+
+# WHY THIS JOB EXISTS
+#
+# A rollback has to restore the state immediately before its own file, and the only
+# trustworthy source for that state is a database where every file below it has
+# actually run. Writing those bodies out by transformation - take an older body,
+# apply the later patches to it by hand - produces a body nobody has ever executed.
+# That is exactly how 1055's rollback came to carry pre-971 bodies: 1022's own patch
+# refuses them with "1022: admin_review_payout lost 971's approval-region recording",
+# which is the proof that they are older than the file the rollback is supposed to
+# undo.
+#
+# So this job builds the database up to a named mark and dumps what is in it. Two
+# inputs, both required:
+#
+#   mark       the highest migration number to apply, e.g. 1023
+#   functions  comma-separated signatures, e.g.
+#              public.admin_review_payout(uuid,boolean,text),
+#              public.merchant_request_payout(numeric,uuid,text)
+#
+# It writes two things per function into the artifact: the pg_get_functiondef text,
+# which is what a rollback should embed as a literal, and a pins line with
+# md5(prosrc) and length(prosrc), which is what the rollback should compare after it
+# restores. A function that does not exist at the mark fails the job rather than
+# producing an empty file, because an empty capture that uploads cleanly is worse
+# than a red run.
+#
+# WHAT IT DOES NOT DO
+#
+# It does not decide what the pre-image is, and it does not write the rollback. The
+# capture is evidence; choosing the mark and the function list is the judgement the
+# person asking for it has to make, and the pins belong in the file that restores.
+#
+# HOW IT BUILDS THE DATABASE
+#
+# tool/start_local_db.sh boots the stack with supabase/migrations staged away and
+# then applies the chain with tool/apply_migration_chain.py, which orders by number
+# rather than by filename. This job hides every file numbered above the mark before
+# that runs, so the chain it applies stops at the mark. Nothing else about the
+# database changes: same stack, same roles, same extensions as CI.
+#
+# Manual only. It is not on pull_request because it costs a full stack start and
+# nothing in a pull request needs it on every push.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mark:
+        description: 'Highest migration number to apply, e.g. 1023'
+        required: true
+      functions:
+        description: 'Comma-separated function signatures to capture'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: capture at ${{ inputs.mark }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Hide every migration above the mark
+        env:
+          MARK: ${{ inputs.mark }}
+        run: |
+          set -euo pipefail
+          case "$MARK" in
+            ''|*[!0-9]*) echo "::error::mark must be a migration number, got '$MARK'"; exit 1;;
+          esac
+          mark=$((10#$MARK))
+          mkdir -p "$RUNNER_TEMP/above"
+          moved=0
+          for f in supabase/migrations/[0-9]*_*.sql; do
+            [ -e "$f" ] || continue
+            num=${f##*/}; num=${num%%_*}
+            case "$num" in ''|*[!0-9]*) continue;; esac
+            if [ "$((10#$num))" -gt "$mark" ]; then
+              mv "$f" "$RUNNER_TEMP/above/"
+              moved=$((moved + 1))
+            fi
+          done
+          echo "hid $moved migration file(s) numbered above $mark"
+          if [ "$moved" -gt 0 ]; then ls "$RUNNER_TEMP/above" | head -20; fi
+
+      - name: Start the stack and apply the chain up to the mark
+        run: tool/start_local_db.sh --debug
+
+      - name: Capture the functions
+        env:
+          FUNCTIONS: ${{ inputs.functions }}
+          MARK: ${{ inputs.mark }}
+        run: |
+          set -euo pipefail
+          DB=postgresql://postgres:postgres@localhost:54322/postgres
+          out="$RUNNER_TEMP/capture"
+          mkdir -p "$out"
+          : > "$out/pins.txt"
+          n=0
+          IFS=',' read -ra list <<< "$FUNCTIONS"
+          for raw in "${list[@]}"; do
+            sig="$(printf '%s' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+            [ -n "$sig" ] || continue
+            n=$((n + 1))
+            name="$(printf '%s' "$sig" | sed -e 's/^public\.//' -e 's/(.*//')"
+            if [ -z "$(psql "$DB" -tA -v ON_ERROR_STOP=1 -v sig="$sig" -c "select to_regprocedure(:'sig')")" ]; then
+              echo "::error::no function $sig exists at migration mark $MARK; nothing was captured for it"
+              exit 1
+            fi
+            psql "$DB" -tA -v ON_ERROR_STOP=1 -v sig="$sig" \
+              -c "select pg_get_functiondef(:'sig'::regprocedure)" > "$out/$name.sql"
+            psql "$DB" -tA -v ON_ERROR_STOP=1 -v sig="$sig" \
+              -c "select :'sig' || '|' || md5(prosrc) || '|' || length(prosrc) from pg_proc where oid = :'sig'::regprocedure" \
+              >> "$out/pins.txt"
+          done
+          if [ "$n" -eq 0 ]; then echo "::error::no functions were requested"; exit 1; fi
+          echo "captured $n function(s) at mark $MARK"
+          echo "signature|md5(prosrc)|length(prosrc)"
+          cat "$out/pins.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preimage-at-${{ inputs.mark }}-${{ github.sha }}
+          path: ${{ runner.temp }}/capture
+          if-no-files-found: error

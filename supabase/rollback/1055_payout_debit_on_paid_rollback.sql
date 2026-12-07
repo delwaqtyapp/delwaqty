@@ -1,5 +1,27 @@
 -- 1055 rollback: the payout debit goes back to approval, and the cash door reopens.
 --
+-- ─────────────────────────────────────────────────────────────────────────────
+-- DO NOT RUN THIS FILE. It is incomplete, and running it would make the database
+-- worse than leaving 1055 applied.
+--
+-- The bodies it restores are the ones this file was first written against: 610's,
+-- before 971 recorded the region that approved a payout, before 1022 made the four
+-- admin doors owner-only, and before 1023 capped merchant_request_payout. Restoring
+-- them does not return the database to the state immediately before 1055 - it
+-- returns it to a state several migrations earlier, and it does that silently:
+--   * all four admin payout doors go back to any country admin, from owner only;
+--   * merchant_request_payout loses 1023's request and daily caps;
+--   * admin_review_payout stops recording the region that approved the payout, which
+--     is what 971 added and what 971's test asserts.
+-- 1022's own patch refuses these bodies with "admin_review_payout lost 971's
+-- approval-region recording", which is the proof that they are pre-971.
+--
+-- What belongs here is what the chain holds immediately before 1055: the bodies that
+-- 417, 610, 971, 1022 and 1023 install, captured with pg_get_functiondef and embedded
+-- as literals with their hashes, compared after the restore. That capture is owed.
+-- The guard below refuses until it is here, so this file cannot be run by accident.
+-- ─────────────────────────────────────────────────────────────────────────────
+--
 -- Written for a database at 1055. Restores, exactly as their own migrations write
 -- them: 417's merchant_request_payout, 749's merchant_request_cash_payout, 610's
 -- admin_review_payout, admin_mark_payout_paid, admin_reverse_payout and
@@ -89,6 +111,14 @@ BEGIN
   END IF;
 END
 $reconcile$;
+
+-- The refusal, before anything is dropped. It has no override: an acknowledgement
+-- cannot repair a body, so there is nothing an operator could be asked to confirm.
+DO $unusable$
+BEGIN
+  RAISE EXCEPTION '1055 rollback: this file is not usable yet. It restores the bodies from before 971 and 1022, so running it would re-widen the four admin payout doors from owner-only to any country admin and drop 1023''s caps from merchant_request_payout. The pre-image captured from a target at the 1023 mark has not been embedded. Do not bypass this: replace the restored bodies with that capture and pin their hashes.';
+END
+$unusable$;
 
 DROP FUNCTION IF EXISTS public.admin_mark_payout_paid(uuid, text, text);
 DROP FUNCTION IF EXISTS public._payout_rollback_refusal();

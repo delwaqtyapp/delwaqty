@@ -1,5 +1,10 @@
 -- Run after 1016. Fixtures roll back.
 --
+-- The filename carries the migration's own number because this is that migration's canonical
+-- test, which is the case tool/test_number_collisions.txt's header carves out: a file that is
+-- NOT a migration's canonical test is the one that takes a different number and names the
+-- migration it covers. 1016 is free on every ref, so nothing has to move.
+--
 -- The switch exists so the checkout wallet tile and every top-up entry read one answer instead of
 -- two constants that drift. What the test proves: it is off out of the box, the key is recorded as
 -- false rather than left to its absence, flipping the key flips the answer, an absent key reads

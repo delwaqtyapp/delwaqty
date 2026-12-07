@@ -25,11 +25,13 @@ union all select admin_uid, '1048-admin@example.test' from _1048_fx
 union all select cap_uid, '1048-captain@example.test' from _1048_fx
 on conflict (id) do nothing;
 
-insert into public.users (id, full_name)
-select owner_uid, '1048 owner' from _1048_fx
-union all select admin_uid, '1048 admin' from _1048_fx
-union all select cap_uid, '1048 captain' from _1048_fx
-on conflict (id) do update set full_name = excluded.full_name;
+-- public.users.email is NOT NULL in the baseline, so it has to be supplied here; auth.users
+-- already carries the address for each of these ids, and this is the profile row beside it.
+insert into public.users (id, email, full_name)
+select owner_uid, '1048-owner@example.test', '1048 owner' from _1048_fx
+union all select admin_uid, '1048-admin@example.test', '1048 admin' from _1048_fx
+union all select cap_uid, '1048-captain@example.test', '1048 captain' from _1048_fx
+on conflict (id) do update set email = excluded.email, full_name = excluded.full_name;
 
 insert into public.drivers (id, user_id, full_name, earnings_balance)
 select driver_id, cap_uid, '1048 captain', 0 from _1048_fx

@@ -385,28 +385,29 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_return_undo already states its kind, skipped';
   ELSE
-    -- DELIBERATELY LEFT ON THE OLD BODY. 984 rewrote cashier_return_undo to derive the shelf
-    -- adjustment from the live returns instead of mirroring the undone line, and the anchor
-    -- this block replaces is gone from that body. Re-pinning here would make the surgery a
-    -- no-op that reports success, which is the 967 broken-door failure. This raises at apply
-    -- until the surgery is re-derived against 984's body; that is the intended state, not a
-    -- forgotten pin.
-    IF md5(v_src) <> '611ac17971ce3c33c3221457ed8afa64' OR length(v_src) <> 5011 THEN
+    -- Re-derived against the body the chain supplies at this point: 1001's, which rewrote the
+    -- undo to derive the shelf adjustment from the live returns and to check ROW_COUNT into
+    -- v_rows instead of FOUND. The statement this block used to replace (the one that mirrored
+    -- v_line.stock_restored) no longer exists, so the anchor moved to the one that does. The
+    -- resets go AFTER the GET DIAGNOSTICS and before the IF, which is safe here for the reason
+    -- the rule in AGENTS.md gives: the check reads a variable, not FOUND.
+    IF md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
       RAISE EXCEPTION '1134: cashier_return_undo is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
-    ASSERT position($o$      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity - v_line.stock_restored::int), updated_at = now()
-       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL
-         AND p.id = NULLIF(v_sale.items -> v_line.line_index ->> 'product_id', '')::uuid;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_return_undo';
-    v_def := replace(v_def, $o$      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity - v_line.stock_restored::int), updated_at = now()
-       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL
-         AND p.id = NULLIF(v_sale.items -> v_line.line_index ->> 'product_id', '')::uuid;$o$, $n$      PERFORM set_config('pos.stock_kind', 'return_undo', true);
+    ASSERT position($o$      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
+       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_return_undo';
+    v_def := replace(v_def, $o$      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
+       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$, $n$      PERFORM set_config('pos.stock_kind', 'return_undo', true);
       PERFORM set_config('pos.stock_ledger', 'caller', true);
-      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity - v_line.stock_restored::int), updated_at = now()
-       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL
-         AND p.id = NULLIF(v_sale.items -> v_line.line_index ->> 'product_id', '')::uuid;
+      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
+       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
       PERFORM set_config('pos.stock_kind', '', true);
       PERFORM set_config('pos.stock_ledger', '', true);$n$);
+    ASSERT position($o$'return_undo', true);$o$ IN v_def) > 0, '1134: the kind was not installed in cashier_return_undo';
     EXECUTE v_def;
   END IF;
 END

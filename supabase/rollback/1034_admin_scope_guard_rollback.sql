@@ -1,9 +1,11 @@
 -- 1034_admin_scope_guard_rollback.sql
 --
--- Restores the five policy expressions verbatim and drops the guard. "Verbatim" here
--- means the exact text that was stored before the migration, which the migration's
--- preflight pinned by md5; the restored expressions are the same text, not a
--- re-derivation from the intent.
+-- Restores the five policy expressions and drops the guard. "Verbatim" here means
+-- the exact rendered expression: the migration's preflight pins md5(pg_get_expr(...)),
+-- which is the stored parse tree re-rendered by Postgres, not the literal text in
+-- pg_policy. The restored expressions render to the same md5s the preflight pinned,
+-- which is what makes them the same expression and not a re-derivation from intent;
+-- the round trip is proved by reading those md5s back after this file runs.
 --
 -- Re-runnable: ALTER POLICY to the same expression twice is a no-op, and DROP
 -- FUNCTION IF EXISTS is one too. If the guard is already gone the restore still runs,
@@ -47,6 +49,6 @@ DROP FUNCTION IF EXISTS public._admin_scope_guard(uuid);
 
 DO $pre1034notice$
 BEGIN
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the five policy expressions and did NOT touch supabase_migrations.schema_migrations. If the 1034 row is still there, the next pending-only deployment WILL NOT re-apply 1034, so a merchant with no coordinates is readable again by nobody until it does - the old shape returns with the raise. Remove the 1034 row before the next deployment if you want the fix back, and confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the old expressions installed while the ledger says 1034 is applied. This file is re-runnable, so re-run it rather than guessing.';
+  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the five policy expressions and did NOT touch supabase_migrations.schema_migrations. The ledger row still says 1034 was applied, so a pending-only deployment will not re-apply it, and a merchant with no coordinates is unreadable again until the fix is back. KEEP THE ROW. Do not delete it: deleting it does not make this file applicable again (the applier refuses any version at or below its high-water mark, which rolling back never lowers), so the file would be neither recorded nor applicable, and the delete destroys the only record of what actually ran. A rolled-back fix comes back as a new migration number, reviewed with its own pre-image guard, not by re-selecting this file.';
 END
 $pre1034notice$;

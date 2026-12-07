@@ -43,6 +43,14 @@
 -- any policy: the merchant owner, the driver and the participant see exactly what
 -- they saw before, and the test proves that by row count.
 --
+-- EXECUTE ON THIS HELPER STAYS PUBLIC-GRANTED, ON PURPOSE. Every other helper in
+-- this repo is revoked from PUBLIC, anon and authenticated, and this one is not, and
+-- that difference is load-bearing: an RLS policy calls the function as the querying
+-- role, so revoking EXECUTE from authenticated would make all five policies error
+-- for every real user - the merchant reading his own ledger included. Do not "fix"
+-- this for consistency with 1007, 1013 or 356. A later reader will find it precisely
+-- because it looks like an oversight, and the repair would break five policies.
+--
 -- ORDERING. 1034 is above every number on master and above 1007, and it changes no
 -- function that 1007 defines, so the two can apply in either order. It does not call
 -- _ops_scope_region from a SQL-language function body of its own: the call sits inside
@@ -71,7 +79,13 @@ BEGIN
       FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace ns ON ns.oid=c.relnamespace
      WHERE ns.nspname='public' AND c.relname=r.tbl AND p.polname=r.pol;
 
-    IF v_q IS NULL THEN
+    -- NOT FOUND is the case this branch exists for: a dropped or renamed policy
+    -- returns no row, so both variables come back NULL and the pin below would
+    -- otherwise report "not the expression this file was cut against" when the
+    -- truth is "this policy is not here". v_q IS NULL is kept alongside it because
+    -- the two are the same condition stated twice, and a reader should not have to
+    -- know which one PL/pgSQL guarantees.
+    IF NOT FOUND OR v_q IS NULL THEN
       RAISE EXCEPTION '1034 preflight: policy %.% does not exist. Refusing to guess what to replace.', r.tbl, r.pol
         USING ERRCODE='raise_exception';
     END IF;

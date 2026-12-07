@@ -181,9 +181,7 @@ class _AdminMerchantsPageState extends ConsumerState<AdminMerchantsPage> {
                           // RETURNING check (see the PR body).
                           if (!ok && context.mounted) {
                             ScaffoldMessenger.of(context).showTrackedSnackBar(
-                              SnackBar(
-                                content: Text(l10n.somethingWentWrong),
-                              ),
+                              SnackBar(content: Text(l10n.somethingWentWrong)),
                             );
                           }
                         },

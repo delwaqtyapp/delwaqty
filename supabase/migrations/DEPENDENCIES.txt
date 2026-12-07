@@ -1,0 +1,6 @@
+
+# 1012 requires 788: it rebuilds create_order from the 11-argument body 788 installed by surgery
+# and refuses when that body is not there. 673 and 623 are older definitions of the same function,
+# carried forward inside that body. 1013 (the contract that drops the default) is the next number
+# above this one and is not written yet.
+1012 requires 788

@@ -988,6 +988,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 checkoutGroupId: groupId,
                 recipientName: _recipientName,
                 recipientPhone: _recipientPhone,
+                // 1012: the number this store's card showed. A grouped checkout's
+                // figure carries the server's +5 surcharge, so that path sends
+                // nothing and keeps the old behaviour until the mirror is exact.
+                expectedTotal: grouped ? null : cart.total,
               );
               placedOrderIds.add(order.id);
               if (!groupPersisted && groupId != null) {

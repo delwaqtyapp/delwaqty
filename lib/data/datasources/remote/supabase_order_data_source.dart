@@ -252,6 +252,10 @@ class SupabaseOrderDataSource {
     // server without 788 never sees an unknown parameter.
     String? recipientName,
     String? recipientPhone,
+    // 1012: the total the checkout screen showed for this store. Sent only when
+    // the client can state it exactly; the server refuses the order when its own
+    // total disagrees, before anything is charged.
+    double? expectedTotal,
   }) async {
     try {
       if (_userId == null) throw Exception('User not authenticated');
@@ -285,6 +289,9 @@ class SupabaseOrderDataSource {
           if (checkoutGroupId != null) 'p_checkout_group_id': checkoutGroupId,
           if (recipientName != null) 'p_recipient_name': recipientName,
           if (recipientPhone != null) 'p_recipient_phone': recipientPhone,
+          // 1012: the number the customer saw. A pre-1012 server knows no such
+          // parameter, so this is only sent when the client has one to state.
+          if (expectedTotal != null) 'p_expected_total': expectedTotal,
         },
       );
       final map = Map<String, dynamic>.from(res as Map);

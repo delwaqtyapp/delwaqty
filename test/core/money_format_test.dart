@@ -4,11 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:delwaqty/core/utils/money_format.dart';
 
-/// The figures that are not money and may keep zero decimals. Keyed by the
-/// file that holds them; every entry is the exact text of the line, so a line
-/// that moves or changes shape comes back for review instead of being
-/// grandfathered. The reason is on the entry.
-const Map<String, List<String>> _permittedZeroDecimals = {
+/// The figures that are not money and may keep fewer decimals than a currency
+/// has, or be truncated. Keyed by the file that holds them; every entry is the
+/// exact text of the line, so a line that moves or changes shape comes back for
+/// review instead of being grandfathered. The reason is on the entry.
+const Map<String, List<String>> _permittedFewerDecimals = {
   // Percentages: a rate reads as a whole number, it is not a figure charged.
   'lib/features/driver/presentation/pages/driver_dashboard_page.dart': [
     'performance.acceptanceRate.toStringAsFixed(0)',
@@ -40,24 +40,62 @@ const Map<String, List<String>> _permittedZeroDecimals = {
     '_maxDistance.toStringAsFixed(0)',
     '_maxWeight.toStringAsFixed(0)',
   ],
-  // The top-up screen's preset amounts are whole pounds by construction, and
-  // they seed the field the customer types in.
+  // The top-up screen's preset amounts seed and read back the field the
+  // customer types in. The chip that shows them goes through formatMoney.
   'lib/features/customer/wallet/presentation/pages/wallet_topup_page.dart': [
-    'amount.toStringAsFixed(0)',
+    '_amountController.text == amount.toStringAsFixed(0)',
+    '_amountController.text = amount.toStringAsFixed(0)',
   ],
+  // Money arithmetic, not display: it rounds a value to whole piastres before
+  // it is summed. What a person reads still goes through formatMoney.
+  'lib/core/units/selling_units.dart': ['(value * 100).round() / 100'],
 };
 
-/// Every line in [sources] that formats a figure with zero decimals without
-/// being on the permitted list, as `path:line: text`.
-List<String> zeroDecimalOffenders(Map<String, String> sources) {
+/// Formats that show a figure with fewer decimals than its currency has, or cut
+/// its fraction off.
+final RegExp _fewerDecimalsOrTruncated = RegExp(
+  r'toStringAsFixed\((?:0|1)\)|\.round\(\)|\.truncate\(\)|~/',
+);
+
+/// What makes a figure money rather than a count, a rate or a distance.
+final RegExp _currencyInContext = RegExp(
+  r'currencySymbol|amountWithCurrency|formatMoney\(|ج\.م|جنيه|EGP',
+);
+
+/// How many lines each way a currency marker still counts as the same figure.
+/// Money expressions wrap across two or three lines, so two each way covers
+/// them. An expression split further apart than that can slip past, and so can
+/// a figure built with `toInt`, `floor` or `ceil`: this guard is a floor under
+/// the rule, not a proof of it.
+const int _contextLines = 2;
+
+/// Every line in [sources] that formats money with fewer decimals than its
+/// currency has, or truncates it, without being on the permitted list, as
+/// `path:line: text`.
+///
+/// `toStringAsFixed(0)` is refused wherever it appears, because that is the
+/// format every screen used for money before this helper existed. The other
+/// forms are refused where a currency marker sits within [_contextLines] lines,
+/// so a `.round()` working out a page count is left alone while
+/// `'${total.round()} EGP'` is not.
+List<String> moneyFormatOffenders(Map<String, String> sources) {
   final offenders = <String>[];
   sources.forEach((path, source) {
-    final permitted = _permittedZeroDecimals[path] ?? const <String>[];
+    final permitted = _permittedFewerDecimals[path] ?? const <String>[];
     final lines = source.split('\n');
     for (var i = 0; i < lines.length; i++) {
-      if (!lines[i].contains('.toStringAsFixed(0)')) continue;
-      if (permitted.any(lines[i].contains)) continue;
-      offenders.add('$path:${i + 1}: ${lines[i].trim()}');
+      final line = lines[i];
+      if (!_fewerDecimalsOrTruncated.hasMatch(line)) continue;
+      final from = i - _contextLines < 0 ? 0 : i - _contextLines;
+      final to = i + _contextLines + 1 > lines.length
+          ? lines.length
+          : i + _contextLines + 1;
+      final money =
+          line.contains('.toStringAsFixed(0)') ||
+          _currencyInContext.hasMatch(lines.sublist(from, to).join('\n'));
+      if (!money) continue;
+      if (permitted.any(line.contains)) continue;
+      offenders.add('$path:${i + 1}: ${line.trim()}');
     }
   });
   return offenders;
@@ -92,6 +130,24 @@ void main() {
 
     test('a negative figure keeps its sign', () {
       expect(formatMoney(-2.5), '-2.50');
+    });
+
+    test('a half piastre rounds away from zero, never under the server', () {
+      // The double nearest 1.005 is a hair under it, so toStringAsFixed gives
+      // 1.00 and the customer reads one piastre less than he is charged. That
+      // is the shape of #1054's total-changed dialog.
+      expect(formatMoney(1.005), '1.01');
+      expect(formatMoney(2.675), '2.68');
+      expect(formatMoney(0.125), '0.13');
+      expect(formatMoney(0.005), '0.01');
+      expect(formatMoney(9.999), '10.00');
+      expect(formatMoney(-1.005), '-1.01');
+    });
+
+    test('a hair under a half still rounds down', () {
+      expect(formatMoney(1.0049), '1.00');
+      expect(formatMoney(0.0049), '0.00');
+      expect(formatMoney(-0.0049), '0.00');
     });
 
     test('a missing figure never becomes a made-up zero', () {
@@ -136,37 +192,64 @@ void main() {
     });
   });
 
-  group('the zero-decimal guard', () {
-    test('no figure in lib is formatted with zero decimals', () {
-      expect(
-        zeroDecimalOffenders(_libSources()),
-        isEmpty,
-        reason:
-            'A money figure formatted with zero decimals charges more than '
-            'the customer read. Use formatMoney from '
-            'lib/core/utils/money_format.dart; if the figure is not money, '
-            'add it to _permittedZeroDecimals with its reason.',
-      );
+  group('the fewer-decimals guard', () {
+    test(
+      'no money figure in lib is formatted with fewer decimals, or cut off',
+      () {
+        expect(
+          moneyFormatOffenders(_libSources()),
+          isEmpty,
+          reason:
+              'A money figure with fewer decimals than its currency has reads '
+              'less than the server charges. Use formatMoney from '
+              'lib/core/utils/money_format.dart; if the figure is not money, '
+              'add it to _permittedFewerDecimals with its reason.',
+        );
+      },
+    );
+
+    test('every way of dropping a money fraction is caught', () {
+      for (final source in <String>[
+        r"Text('${total.toStringAsFixed(0)} ${l10n.currencySymbol}')",
+        r"Text('${total.toStringAsFixed(1)} ${l10n.currencySymbol}')",
+        r"Text('${total.round()} ${l10n.currencySymbol}')",
+        r"Text('${total.truncate()} ${l10n.currencySymbol}')",
+        r"Text('${total ~/ 100} ${l10n.currencySymbol}')",
+      ]) {
+        expect(
+          moneyFormatOffenders({'lib/sample.dart': source}),
+          isNotEmpty,
+          reason: source,
+        );
+      }
     });
 
-    test('a money figure with zero decimals is caught', () {
+    test('a figure with its decimals, and arithmetic that is not display, are '
+        'left alone', () {
       expect(
-        zeroDecimalOffenders({
-          'lib/sample.dart': r"Text('${total.toStringAsFixed(0)} EGP')",
-        }),
-        isNotEmpty,
-      );
-      expect(
-        zeroDecimalOffenders({
+        moneyFormatOffenders({
           'lib/sample.dart': r"Text('${total.toStringAsFixed(2)} EGP')",
         }),
         isEmpty,
+      );
+      expect(
+        moneyFormatOffenders({
+          'lib/sample.dart': 'final pages = (count / 20).ceil();',
+        }),
+        isEmpty,
+      );
+      expect(
+        moneyFormatOffenders({
+          'lib/sample.dart': r"Text('${p.toStringAsFixed(1)}%')",
+        }),
+        isEmpty,
+        reason: 'a percentage away from any currency marker is not money',
       );
     });
 
     test('every permitted line still exists, so the list cannot rot', () {
       final sources = _libSources();
-      _permittedZeroDecimals.forEach((path, snippets) {
+      _permittedFewerDecimals.forEach((path, snippets) {
         final source = sources[path];
         expect(source, isNotNull, reason: '$path is gone');
         for (final snippet in snippets) {

@@ -7,6 +7,20 @@
 /// of formatting money themselves.
 ///
 /// Display only. Never send the result back to the server as a value.
+///
+/// Halves round away from zero: `1.005` renders `1.01`. `toStringAsFixed`
+/// rounds the binary value underneath the number, and the double nearest 1.005
+/// is a hair under it, so it renders `1.00`; a figure half a piastre short
+/// reads one piastre under what the server charges, which is the shape of the
+/// total-changed dialog (#1054). So the rounding here is done on the decimal
+/// the number prints as, not on the binary under it.
+///
+/// Thousands are not grouped: `1234567` renders `1234567.00`. The one grouped
+/// money formatter in the app is `financeMoney` in the admin finance tables,
+/// where columns of large figures are scanned rather than read one at a time.
+/// Grouping here would lengthen every customer figure by a character per
+/// thousand on screens measured at 320dp, so it is a separate change with its
+/// own before/after rather than a difference two formatters keep by accident.
 library;
 
 /// Decimals each currency renders. EGP is pounds and piastres, so two.
@@ -32,5 +46,35 @@ String formatMoney(
       moneyDecimalsByCurrency[currency.toUpperCase()] ?? _fallbackMoneyDecimals;
   // A negative zero is a rounding artefact, not a figure anyone reads.
   if (value == 0) return 0.0.toStringAsFixed(decimals);
-  return value.toStringAsFixed(decimals);
+  return _fixedHalfAwayFromZero(value, decimals);
+}
+
+/// [value] at [decimals] places, halves away from zero, rounded on the decimal
+/// the number prints as rather than on the binary under it.
+String _fixedHalfAwayFromZero(double value, int decimals) {
+  final String text = value.toString();
+  if (text.contains('e') || text.contains('E')) {
+    // Beyond the range money lives in. The platform's own rounding is the
+    // honest answer there rather than a number invented here.
+    return value.toStringAsFixed(decimals);
+  }
+  final bool negative = text.startsWith('-');
+  final String unsigned = negative ? text.substring(1) : text;
+  final int dot = unsigned.indexOf('.');
+  final String whole = dot < 0 ? unsigned : unsigned.substring(0, dot);
+  final String fraction = dot < 0 ? '' : unsigned.substring(dot + 1);
+  final String kept = fraction.padRight(decimals, '0').substring(0, decimals);
+  final String dropped = fraction.length > decimals
+      ? fraction.substring(decimals)
+      : '';
+  var digits = BigInt.parse(whole + kept);
+  if (dropped.isNotEmpty &&
+      dropped.compareTo('5'.padRight(dropped.length, '0')) >= 0) {
+    digits += BigInt.one;
+  }
+  final String padded = digits.toString().padLeft(whole.length + decimals, '0');
+  final String pounds = padded.substring(0, padded.length - decimals);
+  final String piastres = padded.substring(padded.length - decimals);
+  final String sign = negative && digits != BigInt.zero ? '-' : '';
+  return decimals == 0 ? '$sign$pounds' : '$sign$pounds.$piastres';
 }

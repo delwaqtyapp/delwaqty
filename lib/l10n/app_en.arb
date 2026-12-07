@@ -3077,7 +3077,7 @@
   "@barcodeFieldLabel": {
     "description": "Product form: barcodeFieldLabel"
   },
-  "barcodeFieldHint": "Scan barcode",
+  "barcodeFieldHint": "Product ID",
   "@barcodeFieldHint": {
     "description": "Product form: barcodeFieldHint"
   },

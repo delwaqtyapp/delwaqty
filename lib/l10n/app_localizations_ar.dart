@@ -8521,7 +8521,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get barcodeFieldLabel => 'الباركود';
 
   @override
-  String get barcodeFieldHint => 'امسح الباركود';
+  String get barcodeFieldHint => 'كود المنتج';
 
   @override
   String get barcodeUniqueHint => 'باركود واحد لكل منتج في هذا المحل';

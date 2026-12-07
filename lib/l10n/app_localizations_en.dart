@@ -8598,7 +8598,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get barcodeFieldLabel => 'Barcode';
 
   @override
-  String get barcodeFieldHint => 'Scan barcode';
+  String get barcodeFieldHint => 'Product ID';
 
   @override
   String get barcodeUniqueHint => 'One barcode per product in this store';

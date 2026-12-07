@@ -2997,7 +2997,7 @@
   "@barcodeFieldLabel": {
     "description": "Product form: barcodeFieldLabel"
   },
-  "barcodeFieldHint": "امسح الباركود",
+  "barcodeFieldHint": "كود المنتج",
   "@barcodeFieldHint": {
     "description": "Product form: barcodeFieldHint"
   },

@@ -168,8 +168,19 @@ evidence that the chain works, and every number in this document is from the tra
 ## The restore set: five files
 
 With the five applied in order under the same discipline, on a load repaired as described
-below, the chain goes to **28 applied and 7 refused**, and every one of the seven is an
-instrument limit rather than a gap.
+below, the chain goes to **30 applied and 5 refused**, and every one of the five is an
+instrument limit rather than a gap:
+
+```
+906       the dump carries no extension-owned objects for its residue to measure
+985       the dump carries zero INSERT statements, so the re-pinned row is NULL
+999, 1000, 1001   cascades of 985
+```
+
+Repairing the tables without their constraints gives 28 applied and 7 refused instead: the
+extra two are `971`'s missing primary key on `regions` and `1022`'s cascade of it. A repaired
+load that produces a new false refusal is worse than an unrepaired one, because it looks
+faithful.
 
 | file | resolves |
 | --- | --- |
@@ -185,13 +196,15 @@ fails there because its defaults call functions the dump defines later. The refu
 `875 aborted: 651 objects missing` - names a file rather than the object, which is worth fixing.
 With `regions` present, 875 applies and `885` applies straight after it.
 
-**The repair, and its limits.** The dump declares 235 tables and the load creates 229. Six are
-missing: `_cashier_keys`, `chat_rooms`, `drug_catalog`, `geo_admin_boundaries`, `geo_places`,
-`regions`. Re-running their own `CREATE TABLE` statements after the load - they fail only
-because the functions they default to do not exist yet - creates three of them. The other three
-need `pgcrypto` and PostGIS, which the harness does not have. That is a named limitation of the
-instrument, not a finding about production, and the same is true of the 222 missing policies and
-186 missing triggers.
+**The repair, and its limits.** `tool/repair_shape_dump_load.py` reads the dump, asks the
+database which declared tables are absent, and re-emits exactly the statements the dump carries
+for them - `CREATE TABLE`, then `ALTER TABLE ... ADD CONSTRAINT`, `CREATE INDEX`,
+`CREATE POLICY`, `CREATE TRIGGER`. The dump declares 235 tables and the load creates 229; of the
+six missing, three are repairable (`chat_rooms`, `drug_catalog`, `regions`) and three are not on
+this harness: `_cashier_keys` needs `pgcrypto` (`extensions.gen_random_bytes` in a column
+default), and `geo_admin_boundaries` and `geo_places` need PostGIS (`geometry` columns). That is
+a named limitation of the instrument, not a finding about production, and the same is true of
+the missing policies and triggers.
 
 **The seven remaining absent files do not block the chain.** `721`, `796`, `854`, `855`, `861`,
 `864` and `876` appear in none of the 35 refusals, and `969`, which might be expected to need

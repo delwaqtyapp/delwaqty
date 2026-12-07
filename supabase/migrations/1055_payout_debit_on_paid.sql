@@ -230,13 +230,20 @@ $paid_split$;
 -- which strips spaces only, so such a value passed the table as well as the RPC. The
 -- expression is restated with a regex that requires one non-whitespace character; the
 -- constraint is replaced in place, NOT VALID as before, so existing rows are untouched.
+-- "Is the regex version already here" is asked with position(), not LIKE. In LIKE the
+-- backslash is the ESCAPE character, so the pattern '%\S%' means "contains the letter S",
+-- and the btrim definition this block exists to replace contains an S in IS NOT NULL. The
+-- test therefore matched the OLD constraint, the block concluded the new one was already
+-- installed, and the regex constraint was never created - on a fresh database included,
+-- because the block above had just made the btrim version. position('\S' in ...) > 0 asks
+-- for those two characters literally and cannot be satisfied by the definition it rejects.
 DO $ref_ws$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
      WHERE conrelid = 'public.merchant_payout_requests'::regclass
        AND conname = 'merchant_payout_requests_paid_reference_check'
-       AND pg_get_constraintdef(oid) LIKE '%\S%'
+       AND position('\S' in pg_get_constraintdef(oid)) > 0
   ) THEN
     ALTER TABLE public.merchant_payout_requests
       DROP CONSTRAINT IF EXISTS merchant_payout_requests_paid_reference_check;

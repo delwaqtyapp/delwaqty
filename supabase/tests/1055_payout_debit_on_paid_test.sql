@@ -635,6 +635,16 @@ SELECT pg_temp.must_fail($t$
     SELECT m8, 10, m8u, 'paid', 'platform', 'TRX-8', 10 FROM _t1055f
 $t$, 'paid row with a missing split component');
 
+-- The table boundary is a different claim from the door's, and it is the one the regex
+-- reference constraint makes: a direct write - psql, service_role, a later migration -
+-- must not be able to store a tab as a reference either. This is the case that was red
+-- while 1055's replacement guard used LIKE '%\S%' and never installed the regex version.
+SELECT pg_temp.must_fail($t$
+  INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, authority_level,
+                                              reference, paid_earnings_part, paid_cash_part)
+    SELECT m8, 10, m8u, 'paid', 'platform', E'\t', 10, 0 FROM _t1055f
+$t$, 'paid row whose reference is a tab, written directly at the table');
+
 -- ── a legacy debit for less than its request is refused, not topped up ──────
 -- The alternative is to take the difference from compensations, which spends a second
 -- ledger nobody decided to spend, or to mark the row paid against a ledger that does not

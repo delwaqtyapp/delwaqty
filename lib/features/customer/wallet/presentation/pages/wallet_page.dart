@@ -30,6 +30,27 @@ Color _mutedText(BuildContext context) =>
 class WalletPage extends ConsumerWidget {
   const WalletPage({super.key});
 
+  Widget _quickActionTopUp(BuildContext context, AppLocalizations l10n) =>
+      _QuickAction(
+        icon: Icons.add_rounded,
+        label: l10n.topUp,
+        // The bullet is glued to the word before it with a non-breaking
+        // space: allowed to break, it started the next line and read as a
+        // stray dot.
+        subtitle:
+            '${l10n.paymentInstapay}\u00A0• ${l10n.paymentVodafoneCash}',
+        onTap: () => context.push('/wallet/topup'),
+      );
+
+  Widget _quickActionTransactions(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) => _QuickAction(
+    icon: Icons.receipt_long_rounded,
+    label: l10n.transactions,
+    onTap: () => context.push('/wallet/transactions'),
+  );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
@@ -53,6 +74,7 @@ class WalletPage extends ConsumerWidget {
       );
     }
 
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final balanceAsync = ref.watch(walletBalanceProvider(userId));
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
 
@@ -140,27 +162,28 @@ class WalletPage extends ConsumerWidget {
             const SizedBox(height: AppSpacing.d20),
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 100),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.add_rounded,
-                      label: l10n.topUp,
-                      subtitle:
-                          '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
-                      onTap: () => context.push('/wallet/topup'),
+              // Two half-width tiles at 2x leave the labels narrower than the
+              // words in them ("المعاملات" was clipped at both edges) and make
+              // the top-up tile three lines taller than its neighbour. Above
+              // 1.3x text the two actions take a full-width line each, the
+              // same breakpoint the one-column grids use.
+              child: largeText
+                  ? Column(
+                      children: [
+                        _quickActionTopUp(context, l10n),
+                        const SizedBox(height: AppSpacing.d12),
+                        _quickActionTransactions(context, l10n),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: _quickActionTopUp(context, l10n)),
+                        const SizedBox(width: AppSpacing.d12),
+                        Expanded(
+                          child: _quickActionTransactions(context, l10n),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.d12),
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.receipt_long_rounded,
-                      label: l10n.transactions,
-                      onTap: () => context.push('/wallet/transactions'),
-                    ),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(height: AppSpacing.d24),
             AnimatedFadeIn(

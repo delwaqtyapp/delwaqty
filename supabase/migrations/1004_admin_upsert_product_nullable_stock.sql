@@ -8,29 +8,57 @@
 -- Derived from the post-982 body (982_pos_stock_drop_second_writer.sql:26-90),
 -- which is the body 989 leaves behind: 982 removes the product_inventory upsert
 -- from this function, and 989 then refuses to drop the table while any function
--- still names it. Three changes only, everything else verbatim:
---   1. p_stock_quantity integer DEFAULT 0  ->  numeric(12,3) DEFAULT NULL
---      (the numeric(12,3) is 1002's widening of the column and this parameter)
+-- still names it. Two changes only, everything else verbatim:
+--   1. p_stock_quantity integer DEFAULT 0  ->  integer DEFAULT NULL
 --   2. UPDATE ... stock_quantity = COALESCE(p_stock_quantity, stock_quantity)
 --   3. nothing else: the INSERT keeps COALESCE(p_stock_quantity, 0), because a
 --      brand new product with no stock argument does start at zero.
 --
--- If 1002 changes anything about this function besides the type, cut 1004 against
--- 1002's file instead of this one, or it reverts that change.
+-- The parameter type does NOT change here, and the numeric(12,3) widening is not
+-- a prerequisite of this file. The widening was planned as 1002; 1002 is below
+-- production's high-water and would have been skipped, so it is 1018 - which
+-- sorts AFTER 1004. A lower-numbered migration cannot depend on a higher-numbered
+-- one: tool/apply_migration.py's resolve_all refuses it ("A dependency has to be
+-- a lower number, or the chain cannot be applied in order at all"), and both the
+-- applier's integer order and the CLI's name order put 1004 first. So this file
+-- delivers the NULL semantics on the integer parameter by itself, and 1018, when
+-- it lands, has to carry this body forward instead of this file waiting for it.
 --
 -- Lands BEFORE #998. With the client half alone, an omitted argument falls back to
 -- DEFAULT 0 and every untouched-stock rename zeroes the product.
 
 -- Preflight: CREATE OR REPLACE cannot change a parameter's type, it silently adds
--- an overload and leaves the old one in place. 1002 must have widened this
--- parameter first, or this file would ship a second function nobody calls.
-DO $mig1004$
+-- an overload and leaves the old one in place. This file replaces the integer
+-- parameter, so the single function it finds has to still BE that integer version.
+-- If a widening has already applied (1018 sorts after this file, so that means the
+-- chain ran out of order), this refuses instead of shipping a second
+-- admin_upsert_product that nothing calls.
+--
+-- The argument type is read from the catalog, not from the arguments string.
+-- PostgreSQL stores no typmod on a function argument: pg_proc.proargtypes holds
+-- type OIDs and nothing else, so pg_get_function_arguments can never render
+-- "numeric(12,3)". An earlier version of this preflight asserted that string, which
+-- means it raised on every database, including one where the widening had applied
+-- perfectly: it did not check the precondition, it guaranteed failure.
+-- The argument is located by NAME, p_stock_quantity, and its type is read with
+-- format_type on the stored OID, so the check follows the argument rather than a
+-- position in the list: an ordinal would silently point at a different argument the
+-- day someone reorders the parameters.
+--
+-- The check is a function rather than a DO block so the test can drive both states:
+-- it has to pass against the integer function and raise against a namesake whose
+-- tenth argument is not integer. A guard nothing can exercise is a guard that ships
+-- broken, which is exactly what the string version did.
+CREATE OR REPLACE FUNCTION public._admin_upsert_product_preflight_1004()
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $pf$
 DECLARE
   v_count int;
-  v_args  text;
+  v_stock text;
 BEGIN
-  SELECT count(*), min(pg_get_function_arguments(p.oid))
-    INTO v_count, v_args
+  SELECT count(*) INTO v_count
     FROM pg_proc p
    WHERE p.pronamespace = 'public'::regnamespace
      AND p.proname = 'admin_upsert_product';
@@ -39,13 +67,29 @@ BEGIN
     RAISE EXCEPTION '1004: expected exactly one public.admin_upsert_product, found %', v_count;
   END IF;
 
-  IF v_args NOT LIKE '%p_stock_quantity numeric(12,3)%' THEN
-    RAISE EXCEPTION '1004: p_stock_quantity is not numeric(12,3) yet, so 1002 has not applied: %', v_args;
+  -- By name, not by position. proargnames is a 1-based text[] and proargtypes is a
+  -- 0-based oidvector, so the name at position i belongs to the type at i - 1.
+  -- Finding the argument by name means a reordered parameter list moves the check
+  -- with it instead of pointing it at the wrong argument.
+  SELECT format_type(p.proargtypes[i - 1], NULL) INTO v_stock
+    FROM pg_proc p
+    CROSS JOIN LATERAL generate_subscripts(p.proargnames, 1) AS s(i)
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND p.proname = 'admin_upsert_product'
+     AND p.proargnames[i] = 'p_stock_quantity';
+
+  IF v_stock IS DISTINCT FROM 'integer' THEN
+    RAISE EXCEPTION '1004: expected the integer p_stock_quantity this file replaces, found %', coalesce(v_stock, 'no argument named p_stock_quantity');
   END IF;
 END;
-$mig1004$;
+$pf$;
 
-CREATE OR REPLACE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid, p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0, p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text, p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT true, p_stock_quantity numeric(12,3) DEFAULT NULL)
+-- nothing but this migration and its test may call it
+REVOKE ALL ON FUNCTION public._admin_upsert_product_preflight_1004() FROM PUBLIC;
+
+SELECT public._admin_upsert_product_preflight_1004();
+
+CREATE OR REPLACE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid, p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0, p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text, p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT true, p_stock_quantity integer DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER

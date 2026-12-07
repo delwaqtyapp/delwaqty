@@ -10,9 +10,9 @@
 -- WHEN THIS IS RED AND WHEN IT IS GREEN
 --   - red on master: the RPC defaults the parameter to 0, so assertions 1 and 3
 --     fail with stock 0 where 5 and NULL are expected.
---   - red on a branch with 989 and 1002 but not 1004: same assertions, same
---     reason. 989 only removes the product_inventory write; 1002 only widens the
---     type.
+--   - red on a branch with 989 and the widening but not 1004: same assertions,
+--     same reason. 989 only removes the product_inventory write; the widening
+--     (1018) only changes the type.
 --   - green only once 1004_admin_upsert_product_nullable_stock.sql has applied,
 --     because that is the file that changes the default and the UPDATE.
 -- It is not a test that was always broken. It describes a live defect and goes
@@ -90,6 +90,51 @@ BEGIN
     FROM public.products WHERE merchant_id = v_merchant AND name = 'zz-1004-new';
   ASSERT v_stock = 0,
     '1004: a new product with no stock argument should be 0, it is ' || coalesce(v_stock::text, 'NULL');
+
+  -- 5. the preflight passes against the function this file replaces
+  PERFORM public._admin_upsert_product_preflight_1004();
+
+  -- 6. and it REFUSES a namesake whose tenth argument is not integer. This is the
+  --    case the earlier string-based check could not tell apart from the passing
+  --    one: it raised in both, so nothing distinguished "widened" from "not
+  --    widened" and a preflight that always failed looked like a preflight.
+  --    The real function is renamed aside so exactly one namesake remains.
+  ALTER FUNCTION public.admin_upsert_product(uuid, uuid, text, text, numeric,
+    numeric, text, text, boolean, integer)
+    RENAME TO admin_upsert_product_1004_real;
+
+  CREATE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid,
+    p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0,
+    p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text,
+    p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT true,
+    p_stock_quantity numeric DEFAULT NULL)
+  RETURNS jsonb LANGUAGE sql AS $stub$ SELECT '{}'::jsonb $stub$;
+
+  BEGIN
+    PERFORM public._admin_upsert_product_preflight_1004();
+    ASSERT false,
+      '1004: the preflight accepted a numeric p_stock_quantity, so it cannot tell a widened function from the one this file replaces';
+  EXCEPTION WHEN raise_exception THEN
+    ASSERT SQLERRM LIKE '1004: expected the integer p_stock_quantity%',
+      '1004: the preflight refused for the wrong reason: ' || SQLERRM;
+  END;
+
+  -- 7. and it refuses a second function of the same name, which is what
+  --    CREATE OR REPLACE leaves behind when it is handed a new parameter type.
+  CREATE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid,
+    p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0,
+    p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text,
+    p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT true,
+    p_stock_quantity text DEFAULT NULL)
+  RETURNS jsonb LANGUAGE sql AS $stub2$ SELECT '{}'::jsonb $stub2$;
+
+  BEGIN
+    PERFORM public._admin_upsert_product_preflight_1004();
+    ASSERT false, '1004: the preflight accepted two admin_upsert_product overloads';
+  EXCEPTION WHEN raise_exception THEN
+    ASSERT SQLERRM LIKE '1004: expected exactly one%',
+      '1004: the overload guard refused for the wrong reason: ' || SQLERRM;
+  END;
 END $$;
 
 ROLLBACK;

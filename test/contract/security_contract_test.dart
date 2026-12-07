@@ -185,23 +185,25 @@ void main() {
       expect(names.any((n) => n.startsWith('112_')), isTrue);
     });
 
-    test('migration filenames are zero padded so lexical order is real order', () {
-      // Sorting by name is how the migration history reads, so the number must
-      // be fixed width. (Duplicate numbers already exist in 002/003/032 from
-      // earlier sprints; renumbering applied migrations is out of scope, but a
-      // NEW migration must never introduce one.)
+    test('migration numbers are integers, and the applier orders by the integer', () {
+      // Until 999 the number was three digits, so "the name sorts like the
+      // number" happened to be true and this suite asserted the padding.
+      // It stopped being true at 1000: "1004_x" sorts before "999_x" by name.
+      // The property that has to hold is not the width. It is that nothing
+      // orders migrations by the filename string, and the only consumer in this
+      // tree that orders them compares the integer prefix.
       final names = sqlFiles()
           .map((f) => f.path.split('/').last.split('_').first)
           .toList();
       for (final n in names) {
         // A version may carry a single-letter split suffix (424a/424b); the
-        // numeric prefix must still be fixed-width.
+        // numeric prefix must still parse as an integer.
         final m = RegExp(r'^(\d+)([a-z]?)$').firstMatch(n);
         expect(m, isNotNull, reason: 'migration version $n is malformed');
         expect(
-          m!.group(1)!.length,
-          3,
-          reason: 'migration number $n is not zero padded',
+          int.tryParse(m!.group(1)!),
+          isNotNull,
+          reason: 'migration number $n is not an integer',
         );
       }
       final counts = <String, int>{};
@@ -223,5 +225,32 @@ void main() {
         reason: 'migrations 100+ must be uniquely numbered',
       );
     });
+
+    test(
+      'the applier orders migrations by the integer, not by the name',
+      () {
+        // tool/apply_migration.py is the only thing in this tree that orders
+        // migrations. resolve_all compares the version list against
+        // sorted(versions, key=... int(...)) and refuses a run that is not in
+        // ascending order. Pin the int() in that key: a bare sorted(versions) is
+        // a string sort, which puts "1004_x" before "999_x", and it is one edit
+        // away at any time.
+        final applier = File('tool/apply_migration.py');
+        final src = applier.readAsStringSync();
+        final ordersByInteger = RegExp(
+          r'sorted\(\s*versions\s*,\s*key=[^)]*int\(',
+        ).hasMatch(src);
+        expect(
+          ordersByInteger,
+          isTrue,
+          reason:
+              'tool/apply_migration.py must order versions by their integer '
+              'prefix; a string sort puts 1004 before 999',
+        );
+      },
+      skip: File('tool/apply_migration.py').existsSync()
+          ? false
+          : 'tool/apply_migration.py is on master and not in this branch',
+    );
   });
 }

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Windows;
+using Delwaqty.Pos.Core.Accounts;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Sales;
@@ -138,23 +139,58 @@ namespace Delwaqty.Pos.Wpf
                         }
                     }
                 }
+                // The server named a real shop, so a local record for this account is claimed
+                // as of now - a later offline launch must not resurrect an unclaimed shop
+                // over a claimed one.
+                if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
+                    accounts.MarkLocalShopClaimed(shop.Id);
+                // A shop this PC registered with no network. It IS the shop until it is
+                // claimed: the till shows the name and type the owner chose, and its sales
+                // keep queueing in the local scope that record owns. Read before the prompt
+                // so an unclaimed shop is never asked for its name a second time.
+                if (shop == null)
+                {
+                    bool unreadableLocal;
+                    var local = accounts.RegisteredLocalShop(out unreadableLocal);
+                    if (local != null)
+                    {
+                        shop = LocalShopProfile(local);
+                        shopError = null;
+                    }
+                    else if (unreadableLocal)
+                    {
+                        // Unreadable is not absent. Registering a second shop over the
+                        // first one's sales is the one thing this must not do.
+                        shopError = "ملف المتجر المحلي غير مقروء";
+                    }
+                }
                 if (shop == null && shopError == null && resolution != null && resolution.NoShop)
                 {
                     var createShop = new CreateShopWindow(accounts);
                     if (createShop.ShowDialog() == true)
                     {
-                        // The id the server answered with, not a second resolve:
-                        // resolve_my_merchant returns nothing for a provider-role
-                        // account, and a shop that exists but cannot be resolved is
-                        // a till that runs local-only with no message.
-                        var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
-                        if (again == null)
-                            shopError = "انتهت مهلة قراءة بيانات المتجر";
+                        if (createShop.CreatedLocalShop != null)
+                        {
+                            // Registered here because nothing answered. There is nothing to
+                            // resolve: the platform has not heard of this shop yet.
+                            shop = LocalShopProfile(createShop.CreatedLocalShop);
+                            shopError = null;
+                        }
                         else
                         {
-                            shop = again.Shop;
-                            shopError = again.Error;
-                            if (shop != null) accounts.RememberCreatedShop(shop.Id);
+                            // The id the server answered with, not a second resolve:
+                            // resolve_my_merchant returns nothing for a provider-role
+                            // account, and a shop that exists but cannot be resolved is
+                            // a till that runs local-only with no message.
+                            var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
+                            if (again == null)
+                                shopError = "انتهت مهلة قراءة بيانات المتجر";
+                            else
+                            {
+                                shop = again.Shop;
+                                shopError = again.Error;
+                                if (shop != null) accounts.RememberCreatedShop(shop.Id);
+                            }
                         }
                     }
                 }
@@ -230,7 +266,10 @@ namespace Delwaqty.Pos.Wpf
             main.Accounts = accounts;
             // "Switch staff" and the customer QR screen both need the account context and
             // the till's device; the till owns them here, not inside the window.
-            if (shop != null)
+            // No staff switch for a shop the platform has not heard of: there is no roster to
+            // pull and no merchant to register a device against, so the till runs as the
+            // owner until the shop is claimed. Offline staff sign-in is the next item.
+            if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
                 main.AttachStaff(BuildStaffSwitch(accounts, shop, activation.ScopeDirFor(shop.Id)));
             MainWindow = main;
             main.Show();
@@ -310,6 +349,21 @@ namespace Delwaqty.Pos.Wpf
             {
                 return 0; // the items stay local and sellable; retry next launch
             }
+        }
+
+        /// <summary>
+        /// A shop registered on this PC, in the shape the rest of startup already reads.
+        /// Its id is local, so everything downstream treats it as local-only: nothing is
+        /// pushed or pulled until the claim gives it a platform id.
+        /// </summary>
+        private static AccountContext.ShopProfile LocalShopProfile(LocalShop local)
+        {
+            return new AccountContext.ShopProfile
+            {
+                Id = local.Id,
+                Name = local.Name,
+                Type = local.Type,
+            };
         }
 
         private static string AdoptionBlockerText(string blocker)
@@ -411,7 +465,11 @@ namespace Delwaqty.Pos.Wpf
                 DeviceId = activation.LocalDeviceId,
                 ValidatedAtUtc = DateTimeOffset.UtcNow,
                 Flavor = PosConfig.BuildFlavor,
-                LocalOnly = shop == null,
+                // A shop registered on this PC is not a linked shop: its id is local, the
+                // platform has never heard of it, and nothing may be pushed or pulled until
+                // the claim gives it a real id. Same meaning as the standalone buyer, and
+                // the same queue: sales stay on the device and are adopted on the claim.
+                LocalOnly = shop == null || LocalShopStore.IsLocalId(shop.Id),
                 ShopLinkError = shop == null ? shopLinkError : null,
             };
         }

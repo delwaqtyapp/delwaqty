@@ -90,6 +90,42 @@ namespace Delwaqty.Pos.Wpf
             CreatedShopStore.Forget(_dataDir);
         }
 
+        /// <summary>
+        /// The shop this PC registered with no network, or null when there is none for
+        /// this account. <paramref name="unreadable"/> separates "there is none" from
+        /// "there is one and it will not parse": the second must stop the caller, because
+        /// registering a second shop over the first one's sales is the failure to avoid.
+        /// </summary>
+        public LocalShop RegisteredLocalShop(out bool unreadable)
+        {
+            unreadable = false;
+            return SignedIn ? LocalShopStore.Load(_dataDir, Session.UserId, out unreadable) : null;
+        }
+
+        /// <summary>
+        /// The server named a real shop for this account, so a local record left over from
+        /// offline registration is claimed as of now. Without this, a later launch that
+        /// cannot reach the server would resurrect the unclaimed shop over the claimed one.
+        /// Harmless when there is no local record, or when it already names this shop.
+        /// </summary>
+        public void MarkLocalShopClaimed(string merchantId)
+        {
+            if (!SignedIn || string.IsNullOrWhiteSpace(merchantId)) return;
+            string ignored;
+            LocalShopStore.TryClaim(_dataDir, Session.UserId, merchantId, out ignored);
+        }
+
+        /// <summary>
+        /// Register the shop on this PC because the server could not be reached. Nothing
+        /// is bound by it: the platform learns about this shop only through the claim,
+        /// which carries the device credential and is decided by the server.
+        /// </summary>
+        public LocalShop RegisterShopLocally(string name, string type)
+        {
+            if (!SignedIn) throw new InvalidOperationException("NOT_SIGNED_IN");
+            return LocalShopStore.Create(_dataDir, Session.UserId, name, type, DateTimeOffset.UtcNow);
+        }
+
         /// <summary>Take a fresh session and persist its refresh token.</summary>
         public void Adopt(AuthSession session)
         {
@@ -417,6 +453,13 @@ namespace Delwaqty.Pos.Wpf
             public string ShopId;
             /// <summary>Null on success, else the server's reason or the transport error.</summary>
             public string Error;
+            /// <summary>
+            /// True when nothing answered (no route, a timeout, a refused socket) rather
+            /// than the server answering and saying no. Only this case may register the
+            /// shop on this PC: a refusal is final, and a shop registered against one would
+            /// queue its sales for a claim that can never succeed.
+            /// </summary>
+            public bool Unreachable;
         }
 
         /// <summary>
@@ -437,7 +480,13 @@ namespace Delwaqty.Pos.Wpf
             }
             catch (Exception ex)
             {
-                return new CreateShopResult { Error = ex.Message };
+                // No answer is not a refusal, and the caller has to be able to tell:
+                // only "nothing came back" may fall back to registering the shop here.
+                return new CreateShopResult
+                {
+                    Error = ex.Message,
+                    Unreachable = TransportFailure.IsNoAnswer(ex),
+                };
             }
             try
             {

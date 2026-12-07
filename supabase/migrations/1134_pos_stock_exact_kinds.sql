@@ -144,7 +144,7 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: _pos_void_core already states its kind, skipped';
   ELSE
-    IF md5(v_src) <> 'ff0ca9cb7f3fbde427116313569082b5' OR length(v_src) <> 3229 THEN
+    IF md5(v_src) <> '5d9080e5148a635e2c859d9ef54b385e' OR length(v_src) <> 4959 THEN
       RAISE EXCEPTION '1134: _pos_void_core is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
@@ -307,7 +307,7 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_sync_push already states its kind, skipped';
   ELSE
-    IF md5(v_src) <> '9eefe3f5d4983c5801d31aaa22a4a7f1' OR length(v_src) <> 32534 THEN
+    IF md5(v_src) <> '96bd192dcf027a7e07e33eb1ffd9032c' OR length(v_src) <> 39744 THEN
       RAISE EXCEPTION '1134: cashier_sync_push is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
@@ -349,7 +349,7 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_return_sale already states its kind, skipped';
   ELSE
-    IF md5(v_src) <> '1730a88e5df0f21454a623acc9864d73' OR length(v_src) <> 10936 THEN
+    IF md5(v_src) <> 'd5f5a9abe587dbba8a10fc1816d8b4dd' OR length(v_src) <> 16855 THEN
       RAISE EXCEPTION '1134: cashier_return_sale is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
@@ -379,6 +379,12 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_return_undo already states its kind, skipped';
   ELSE
+    -- DELIBERATELY LEFT ON THE OLD BODY. 984 rewrote cashier_return_undo to derive the shelf
+    -- adjustment from the live returns instead of mirroring the undone line, and the anchor
+    -- this block replaces is gone from that body. Re-pinning here would make the surgery a
+    -- no-op that reports success, which is the 967 broken-door failure. This raises at apply
+    -- until the surgery is re-derived against 984's body; that is the intended state, not a
+    -- forgotten pin.
     IF md5(v_src) <> '611ac17971ce3c33c3221457ed8afa64' OR length(v_src) <> 5011 THEN
       RAISE EXCEPTION '1134: cashier_return_undo is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;

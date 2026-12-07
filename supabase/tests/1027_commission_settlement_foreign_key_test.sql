@@ -1,0 +1,67 @@
+-- Run after 1027. Fixtures roll back.
+--
+-- What it proves: the foreign key exists, is validated, is ON DELETE RESTRICT, refuses a commission
+-- row that names a settlement which does not exist, and refuses the deletion of a settlement that a
+-- commission row names. The last one is the whole point: before 1027 the delete succeeded and left
+-- the commission row pointing at nothing.
+BEGIN;
+DO $$
+DECLARE
+  v_admin uuid := gen_random_uuid();
+  v_member uuid := gen_random_uuid();
+  v_settlement uuid;
+  v_commission uuid;
+  v_validated boolean;
+  v_del "char";
+  v_refused boolean := false;
+  v_delete_refused boolean := false;
+BEGIN
+  SELECT convalidated, confdeltype INTO v_validated, v_del
+    FROM pg_constraint
+   WHERE conname = 'platform_commissions_settlement_id_fkey'
+     AND conrelid = 'public.platform_commissions'::regclass;
+  IF v_validated IS NULL THEN
+    RAISE EXCEPTION '1027 test: platform_commissions_settlement_id_fkey is missing';
+  END IF;
+  IF NOT v_validated THEN
+    RAISE EXCEPTION '1027 test: the foreign key is not validated, so it constrains new rows only';
+  END IF;
+  IF v_del <> 'r' THEN
+    RAISE EXCEPTION '1027 test: delete behaviour is %, expected r (RESTRICT)', v_del;
+  END IF;
+
+  INSERT INTO public.platform_settlements (admin_id, member_id, amount, currency, status)
+  VALUES (v_admin, v_member, 10.00, 'EGP', 'pending')
+  RETURNING id INTO v_settlement;
+
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate, commission_amount, net_amount, currency, status, settlement_id)
+  VALUES
+    (v_member, 'order_driver', gen_random_uuid(), 100, 7, 7, 93, 'EGP', 'settled', v_settlement)
+  RETURNING id INTO v_commission;
+
+  -- a commission row naming a settlement that does not exist
+  BEGIN
+    INSERT INTO public.platform_commissions
+      (member_id, reference_type, reference_id, gross_amount, commission_rate, commission_amount, net_amount, currency, status, settlement_id)
+    VALUES
+      (v_member, 'order_driver', gen_random_uuid(), 100, 7, 7, 93, 'EGP', 'settled', gen_random_uuid());
+  EXCEPTION WHEN foreign_key_violation THEN
+    v_refused := true;
+  END;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION '1027 test: a commission row naming a settlement that does not exist was accepted';
+  END IF;
+
+  -- deleting the settlement a commission row names
+  BEGIN
+    DELETE FROM public.platform_settlements WHERE id = v_settlement;
+  EXCEPTION WHEN foreign_key_violation THEN
+    v_delete_refused := true;
+  END;
+  IF NOT v_delete_refused THEN
+    RAISE EXCEPTION '1027 test: a settlement that a commission row names was deleted, leaving the commission row pointing at nothing';
+  END IF;
+END
+$$;
+ROLLBACK;

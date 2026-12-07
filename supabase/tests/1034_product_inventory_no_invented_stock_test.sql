@@ -72,6 +72,19 @@ BEGIN
   ASSERT v_in_stock,
     'C: hiding the product must not clear the badge - the 25 units are still on the shelf';
 
+  -- C-count: three products, two inventory rows. C above proves p_counted's row carries
+  -- 25; it cannot prove the mapping is per-product, because a writer that wrote a row for
+  -- every product, or reused one row, would satisfy it just as well. p_none is the product
+  -- with no row, so the two counts have to differ.
+  -- RULED 2026-12-07: the count assertion is corrected deliberately, not weakened to get a
+  -- suite green - C previously asserted only on p_counted's own row.
+  SELECT count(*) INTO v_rows FROM public.products WHERE merchant_id = mer;
+  ASSERT v_rows = 3, 'C-count: the fixture has three products, got ' || v_rows;
+  SELECT count(*) INTO v_rows FROM public.product_inventory WHERE merchant_id = mer;
+  ASSERT v_rows = 2,
+    'C-count: three products, two inventory rows - the uncounted product has none, got '
+    || v_rows || ' row(s)';
+
   -- D: the threshold is the schema's, not the trigger's.
   SELECT low_stock_threshold INTO v_threshold
     FROM public.product_inventory WHERE product_id = p_counted;

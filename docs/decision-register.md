@@ -13,6 +13,20 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 7 Dec 18:03. After delivery and the QR code there is no return in the app; returns are support-only
+- **Decision:** once the customer has the order and has given the QR code, the customer app offers no return at all. A return from that point is a support exception handled by talking to the shop, not a screen.
+- **Scope:** the return a customer starts from the app after delivery. This entry decides that path and no other surface.
+- **Decided by:** the owner, by voice, delivered through Main. Not a team decision, and a later reader should be able to tell the two apart.
+- **Rests on:** the app's only customer refund entry point is the refund request, which is post-delivery by construction; and delivery is marked separately from the QR being given, so the boundary is the QR having been given or the order being delivered, not the word delivered alone.
+- **Cost if wrong:** a customer who is owed goods back has no route in the app, and the route becomes a phone call the shop can refuse.
+
+## 7 Dec 10:44. Returns do not go in until the two worst defects are fixed. Not ship-then-fix
+- **Decision:** both defects are closed before returns ships at all. Fixing after release was considered and refused.
+- **The two, named separately:** (1) a return booked as debt forgiveness instead of cash back, where a payment that found no open sale stayed unallocated and a later return against a sale was recorded as debt relief while the customer's cash sat as credit. (2) the insurance refund debit, where the platform credits the customer part of the invoice and debits the merchant's insurance the whole of it, and the debit runs before a ledger insert that can drop on conflict, so two concurrent calls double-debit against one ledger row.
+- **Decided by:** the owner, approving the batch of open items at 10:44. Recorded by the decision team.
+- **Rests on:** the two defects as found in the return and refund paths, and his refusal of ship-then-fix.
+- **Cost if wrong:** returns ships paying the wrong pocket, or refusing a refund that is owed, on a money surface with no undo.
+
 ## 7 Dec 00:20. CI runs every test under supabase/tests by discovery. This supersedes the 5 Dec rule
 - **Decision:** `ci.yml` runs every `.sql` file under `supabase/tests` because the file exists. A new test needs no CI entry. The 5 Dec rule in the standing-rules entry ("a test not named in `ci.yml` does not run") is superseded: it was true on 5 Dec, when the workflow carried a hand-written `files=(` array, and it stopped being true when master moved to discovery. The 5 Dec entry is left as written, because that is what the rule was then.
 - **What discovery skips:** two directories, `supabase/tests/quarantine/*` and `supabase/tests/vendor/*`, so a test placed in either does not run. Then the step's own exclusion list, one entry per line as `<path>|<reason>`, with `EXCLUSION_CEILING` as a hard cap and a reason enforced for every line. Then the quarantine list, for files that run on purpose and still fail for a known reason, with `QUARANTINE_CEILING` pinned to its line count.

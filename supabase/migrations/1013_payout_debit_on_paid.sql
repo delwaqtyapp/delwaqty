@@ -62,7 +62,13 @@
 -- DEPENDS ON: 417 (this signature of merchant_request_payout), 557/601/610 (the
 --   review, mark-paid and reverse doors), 749 (merchant_cash_ledger,
 --   merchant_cash_balances, _merchant_cash_credit), 851 (account_wallet_balances).
--- ROLLBACK: supabase/rollback/1013_payout_debit_on_paid_rollback.sql
+-- ROLLBACK: supabase/rollback/1013_payout_debit_on_paid_rollback.sql - it restores
+--   the approve-time debit, and therefore REFUSES on a database that holds an
+--   approved or paid request with no ledger row behind it, naming the count and the
+--   total. Approval stops writing that row here, so rolling back over one would
+--   overstate that merchant's balance by exactly the requests that were approved
+--   while this file was live. The rollback's header states what it does not
+--   reconcile and the statement an operator would run if the debits should be written.
 -- Re-runnable: every DDL is guarded, every function is CREATE OR REPLACE (the
 --   two-argument admin_mark_payout_paid is dropped once, behind a guard).
 
@@ -160,7 +166,7 @@ BEGIN
     FROM public.account_wallet_balances w
    WHERE w.account_type = 'merchant' AND w.account_id = p_merchant_id;
   v_found := FOUND;
-  IF NOT COALESCE(v_found, false) THEN
+  IF NOT v_found THEN
     -- No figures is not "no money": fail closed, the same way an unknown due does.
     RETURN jsonb_build_object('ok', false, 'code', 'FIGURES_UNAVAILABLE');
   END IF;

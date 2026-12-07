@@ -11,6 +11,22 @@
 -- puts the ledger debit back on the approve click. Both are known defects 1013
 -- exists to close; roll back only to a database that is being rebuilt forward.
 -- Re-runnable.
+--
+-- WHAT IT RESTORES, AND WHAT IT DOES NOT RECONCILE. 1013 moved the debit from
+-- approval to payment, so a request approved while 1013 was live holds no ledger
+-- row at all: 1013's own test asserts exactly that, at
+-- 1013_payout_debit_on_paid_test.sql:125-127, where approval leaves the merchant
+-- balance at 100 and the assertion reads "approval writes no ledger row - the
+-- balance is untouched". The admin_review_payout restored below reads every
+-- approved request as already debited, because on the code it was written for,
+-- approval is what debited. Rolling back over such a row therefore overstates that
+-- merchant's balance by the request's amount, and the restored request door, the
+-- restored cap and the restored admin list all read that overstated figure: money
+-- already committed becomes withdrawable a second time. The guard below refuses
+-- instead of writing the missing debits, because a rollback that inserts money rows
+-- is a data migration nobody reviews, and if its arithmetic is wrong nothing
+-- afterwards can tell. This paragraph and the guard are the whole of the
+-- reconciliation: nothing else in this file reads a row.
 
 DO $guard$
 BEGIN
@@ -19,6 +35,53 @@ BEGIN
   END IF;
 END
 $guard$;
+
+-- The refusal, in the shape the file already opens with. A request is reconciled
+-- when a ledger debit names it: by payout_request_id on the rows 1013 wrote, or by
+-- the description prose on the rows written before it - the same two-way match
+-- admin_reverse_payout makes, bounded to payout_request_id IS NULL for the same
+-- reason it is bounded there. A paid request whose earnings part was zero was paid
+-- entirely from compensations and its money left through merchant_cash_ledger, so it
+-- needs no ledger debit; that is the one exemption, and it is the shape the
+-- reversal's own assertion uses. Everything else in approved or paid status must
+-- already carry its debit.
+--
+-- The statement in the message is valid while merchant_ledger.payout_request_id
+-- still exists, which it does until this file drops it below. The file applies as
+-- one transaction, so a refusal leaves that column and every row exactly as they
+-- were: the operator can run the statement and re-run this file unchanged.
+DO $reconcile$
+DECLARE
+  v_unreconciled integer;
+  v_amount numeric;
+BEGIN
+  SELECT count(*), COALESCE(sum(r.amount), 0)
+    INTO v_unreconciled, v_amount
+    FROM public.merchant_payout_requests r
+   WHERE r.status IN ('approved', 'paid')
+     AND NOT (r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0)
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.merchant_ledger l
+        WHERE l.merchant_id = r.merchant_id
+          AND l.entry_type = 'debit'
+          AND (l.payout_request_id = r.id
+               OR (l.payout_request_id IS NULL
+                   AND l.description = 'Payout request ' || r.id::text)));
+  IF v_unreconciled > 0 THEN
+    RAISE EXCEPTION
+      '1013 rollback: % approved or paid payout request(s), % in total, carry no '
+      'ledger debit. 1013 stopped writing the debit at approval, so these were never '
+      'debited, and the admin_review_payout this rollback restores reads every '
+      'approved request as already debited: rolling back now would overstate those '
+      'merchants by that amount. If you have decided the debits should be written, '
+      'run this first, while merchant_ledger.payout_request_id still exists, then '
+      're-run the rollback: '
+      'INSERT INTO public.merchant_ledger (merchant_id, entry_type, amount, currency, description) SELECT r.merchant_id, ''debit'', r.amount, r.currency, ''Payout request '' || r.id::text FROM public.merchant_payout_requests r WHERE r.status IN (''approved'', ''paid'') AND NOT (r.status = ''paid'' AND COALESCE(r.paid_cash_part, 0) > 0) AND NOT EXISTS (SELECT 1 FROM public.merchant_ledger l WHERE l.merchant_id = r.merchant_id AND l.entry_type = ''debit'' AND (l.payout_request_id = r.id OR (l.payout_request_id IS NULL AND l.description = ''Payout request '' || r.id::text)))',
+      v_unreconciled, v_amount;
+  END IF;
+END
+$reconcile$;
 
 DROP FUNCTION IF EXISTS public.admin_mark_payout_paid(uuid, text, text);
 DROP FUNCTION IF EXISTS public._merchant_payout_cap(uuid);

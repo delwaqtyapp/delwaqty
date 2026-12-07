@@ -254,3 +254,20 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+### Before an apply: the preflight
+
+`tool/check_apply_preflight.py` fails an apply that would strand work. It reads production's
+registry high-water through a read-only session, lists every master migration numbered at or
+below that mark with no registry row, and exits non-zero with the list. It also fails when a
+migration named with `--require` (971 by default) is not in the checkout, so an apply cannot
+run before the file it is waiting for has merged.
+
+    PREFLIGHT_DSN="<read-only dsn>" python3 tool/check_apply_preflight.py
+
+It never writes: the session is opened read-only and it sends one SELECT. Files that are not
+registry-tracked by design - `000_baseline.sql`, the 301-326 geo seeds, `588_sweep_grants_destructive.sql`
+- are never reported. The 28 migrations already known to be below the mark unrecorded on
+2026-12-07 are listed in `tool/preflight_known_below_mark.txt` and are reported as known
+rather than as failures; that list may only shrink, and an entry that becomes recorded or
+whose file disappears is itself a finding.

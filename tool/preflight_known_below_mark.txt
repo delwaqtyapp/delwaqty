@@ -1,0 +1,36 @@
+# Migrations numbered at or below production's registry high-water (877 on
+# 2026-12-07) with no registry row. The preflight reports these as known and does
+# not fail on them; it fails on any new one. This list may only shrink - a number
+# here that becomes recorded, or whose file disappears, is itself a finding.
+#
+# Resolving one means either recording the row for work that is already on
+# production, or applying it as a new migration at the top (docs/migration-
+# deployment.md, section What it refuses).
+721 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+788 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+790 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+791 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+794 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+796 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+797 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+798 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+803 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+830 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+835 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+837 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+840 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+851 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+854 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+855 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+856 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+858 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+860 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+861 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+863 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+864 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+865 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+872 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+873 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+874 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+875 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+876 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count

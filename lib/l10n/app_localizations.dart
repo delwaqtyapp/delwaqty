@@ -8867,7 +8867,7 @@ abstract class AppLocalizations {
   /// No description provided for @minimumOrderLabel.
   ///
   /// In en, this message translates to:
-  /// **'Minimum order'**
+  /// **'Min. order'**
   String get minimumOrderLabel;
 
   /// No description provided for @estimatedDelivery.
@@ -16223,7 +16223,7 @@ abstract class AppLocalizations {
   /// Product form: barcodeFieldHint
   ///
   /// In en, this message translates to:
-  /// **'Type or scan the product barcode'**
+  /// **'Product ID'**
   String get barcodeFieldHint;
 
   /// Product form: barcodeUniqueHint

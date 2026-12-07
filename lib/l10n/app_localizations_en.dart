@@ -4627,7 +4627,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deliveryFeeLabel => 'Delivery fee';
 
   @override
-  String get minimumOrderLabel => 'Minimum order';
+  String get minimumOrderLabel => 'Min. order';
 
   @override
   String get estimatedDelivery => 'Estimated delivery';

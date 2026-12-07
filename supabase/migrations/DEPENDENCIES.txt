@@ -155,3 +155,8 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+# 1002 requires 442, 471 and 563: it replaces dine_in_tables_read and
+# merchant_staff_events_owner_read, both created in 442, replaces
+# inventory_select_merchant from 563, and re-pins product_inventory in
+# cashier_policy_pins, which 471 creates together with _cashier_policy_set_md5.
+1002 requires 442 471 563

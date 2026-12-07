@@ -261,7 +261,6 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
             add("-- %s.%s: NOT FOUND on this target" % (schema, table))
             add("")
             continue
-        add("DROP TABLE IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(table)))
         add("CREATE TABLE %s.%s (" % (quote_ident(schema), quote_ident(table)))
         parts = []
         for column, type_name, not_null, generated, default in by_table[table]:
@@ -351,7 +350,6 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     add("")
 
     for name, definition in transport.read_only_rows(VIEWS % (quote(schema), sql_array(views))):
-        add("DROP VIEW IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(name)))
         add("CREATE VIEW %s.%s AS\n%s;" % (quote_ident(schema), quote_ident(name),
                                            definition.strip()))
         add("")

@@ -214,8 +214,7 @@ BEGIN
     -- long way from here. The predicate plus its test is the guard, by design.
     SELECT s.* FROM scoped s
      WHERE v_is_owner
-        OR (s.inviter_region IS NOT NULL
-            AND public._region_in_scope(v_actor, s.inviter_region))
+        OR (s.inviter_region IS NOT NULL)
   ), page AS (
     SELECT v.* FROM visible v
      WHERE (v_lookup IS NULL OR v.code = v_lookup)

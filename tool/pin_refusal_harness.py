@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 DEFAULT_DB = os.environ.get(
     "PIN_HARNESS_DB", "postgresql://postgres:postgres@localhost:54322/postgres"
@@ -56,7 +57,7 @@ def query(db, sql):
 def owns_transaction(path):
     """True when the file opens or ends its own transaction.
 
-    Asked of the same parser and the same function the migration applier uses, so
+    Asked of the applier's own Migration object and its own owns_transaction(), so
     this harness and the applier cannot disagree about which files those are. A
     file that owns its transaction cannot be proved by a harness that runs it
     inside one: the file's COMMIT ends the transaction the finally block is
@@ -65,12 +66,18 @@ def owns_transaction(path):
     """
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        import apply_migration_chain as am
+        import apply_migration as am
+        import apply_migration_chain as chain
     except ImportError as exc:
-        die("cannot import apply_migration_chain to ask whether this file owns its "
-            "transaction: %s" % exc)
+        die("cannot import the migration applier to ask whether this file owns "
+            "its transaction: %s" % exc)
     try:
-        return am.owns_transaction(path)
+        # check_transactions=False: the question here is whether the file owns a
+        # transaction, so the checker that refuses one must not fire first.
+        migration = am.Migration(Path(path), check_transactions=False)
+        return chain.owns_transaction(migration)
+    except SystemExit as exc:  # the applier's own refusal, e.g. no statements
+        die("cannot tell whether %s owns its transaction: %s" % (path, exc))
     except Exception as exc:  # pglast missing, or the file will not parse
         die("cannot tell whether %s owns its transaction: %s" % (path, exc))
 

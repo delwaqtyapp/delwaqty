@@ -86,14 +86,41 @@ namespace Delwaqty.Pos.Core.Tests
         [Fact]
         public void A_column_the_till_cannot_store_is_reported_and_not_dropped()
         {
-            // Today's local table has nowhere to put a category, so the preview says so.
-            // A value that disappears without a word is worse than one that is refused.
-            var preview = Preview("barcode,name_ar,price,category\r\n6221,سكر,26,بقالة\r\n", new CatalogImportContext());
+            // The mechanism, with a till that cannot store a category: the value is named in
+            // the preview rather than dropped. Today every contract column is stored, so the
+            // set is passed in explicitly - the day a column arrives that the cashier has
+            // nowhere to put, this is the line that reports it.
+            var plan = CatalogImportValidator.Validate(
+                CatalogImportParser.ParseText("barcode,name_ar,price,category\r\n6221,سكر,26,بقالة\r\n"),
+                new CatalogImportContext());
+            var stored = CatalogImportPreview.StoredByLocalModel();
+            stored.Remove("category");
+
+            var preview = CatalogImportPreview.Build(plan, stored);
 
             var row = preview.Rows[0];
             Assert.DoesNotContain(row.Changes, c => c.Column == "category");
             Assert.Contains("التصنيف (category)", row.NotStored);
             Assert.Contains("التصنيف (category)", preview.NotStoredColumns);
+        }
+
+        [Fact]
+        public void Nothing_the_contract_defines_is_left_over_with_the_local_extension()
+        {
+            // The other half of the same rule: with the extended local table, a full pharmacy
+            // row has nothing read-but-not-stored. If this ever fails, a column the contract
+            // defines has stopped being stored and the preview is the only place that says so.
+            var csv = "barcode,name_ar,name_en,category,unit,price,compare_at_price,stock,image,image_url,sku,available," +
+                      "scientific_name,form,concentration,pack_size,prescription\r\n" +
+                      "6221,بانادول,Panadol,مسكنات,pack,45.00,50.00,60,panadol.jpg,https://example.test/p.jpg,SKU-9,1," +
+                      "Paracetamol,tablet,500mg,24 tablets,1\r\n";
+            var context = new CatalogImportContext();
+            context.ImageFileNames.Add("panadol.jpg");
+            var preview = Preview(csv, context);
+
+            Assert.Empty(preview.NotStoredColumns);
+            Assert.Empty(preview.Rows[0].NotStored);
+            Assert.Contains(preview.Rows[0].Changes, c => c.Column == "scientific_name");
         }
 
         [Fact]

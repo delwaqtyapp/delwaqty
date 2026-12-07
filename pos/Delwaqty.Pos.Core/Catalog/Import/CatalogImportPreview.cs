@@ -131,9 +131,13 @@ namespace Delwaqty.Pos.Core.Catalog.Import
         }
 
         /// <summary>
-        /// The columns the till's own products table holds today: id, name, name_ar, price,
-        /// stock, barcode, search_norm, updated_at, unit. name_en is stored in the name column
-        /// the way ProductCreator writes it.
+        /// Every column the till's own products table holds, which since the local extension is
+        /// every column the contract defines. name_en is stored in the name column the way
+        /// ProductCreator writes it; image is the file name of the picture copied into the
+        /// shop's own folder. The mechanism stays even though nothing is currently left over:
+        /// a column that the till cannot store yet - one the server has and the cashier does
+        /// not, or a new contract column - has to be reported rather than dropped, and that is
+        /// what this set is for.
         /// </summary>
         public static HashSet<string> StoredByLocalModel()
         {
@@ -144,6 +148,17 @@ namespace Delwaqty.Pos.Core.Catalog.Import
             set.Add("price");
             set.Add("stock");
             set.Add("unit");
+            set.Add("category");
+            set.Add("image");
+            set.Add("image_url");
+            set.Add("compare_at_price");
+            set.Add("sku");
+            set.Add("available");
+            set.Add("scientific_name");
+            set.Add("form");
+            set.Add("concentration");
+            set.Add("pack_size");
+            set.Add("prescription");
             return set;
         }
 

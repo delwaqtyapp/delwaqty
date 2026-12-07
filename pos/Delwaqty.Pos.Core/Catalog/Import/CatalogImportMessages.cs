@@ -21,6 +21,8 @@ namespace Delwaqty.Pos.Core.Catalog.Import
 
         public const string NoHeader = "الملف مالوش سطر عناوين، فمش عارفين كل عمود فيه إيه.";
 
+        public const string NoCatalogue = "مفيش كتالوج محلي مفتوح على الجهاز، فمش ممكن نحفظ الأصناف.";
+
         public const string SemicolonSeparated =
             "الملف مفصول بفاصلة منقوطة (;) مش بفاصلة عادية. احفظه CSV بفواصل عادية واستورده تاني.";
 

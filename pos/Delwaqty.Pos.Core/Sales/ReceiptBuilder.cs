@@ -113,7 +113,12 @@ namespace Delwaqty.Pos.Core.Sales
 
         private static string Fmt(decimal v)
         {
-            return MoneyText.Money(v);
+            // MUTATION (throwaway, reverted in the next commit): format with the machine
+            // culture. If the receipt test does not go red on this, it does not bite.
+            var r = decimal.Round(v, 2, MidpointRounding.AwayFromZero);
+            return r == decimal.Truncate(r)
+                ? r.ToString("0", CultureInfo.CurrentCulture)
+                : r.ToString("0.00", CultureInfo.CurrentCulture);
         }
 
         private static string RowTotal(string label, decimal amount)

@@ -99,18 +99,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Generate code
-        run: dart run build_runner build --delete-conflicting-outputs
-      - name: Check formatting
-        run: dart format --set-exit-if-changed .
 
       - name: Generated l10n order
+        # This runs before `flutter pub get`, and it has to: pub get runs gen-l10n and
+        # rewrites these three files into the template's order, so a check placed after it
+        # reads files that were just regenerated and passes whatever was committed.
         # gen-l10n emits one getter per message, in the order the template ARB
         # lists them, and `flutter pub get` runs it. A generated file in any
         # other order compiles, the format step reports no change on it, and the
@@ -123,6 +116,18 @@ jobs:
         run: |
           python3 tool/check_l10n_order.py --self-test
           python3 tool/check_l10n_order.py
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+      - name: Check formatting
+        run: dart format --set-exit-if-changed .
+
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 

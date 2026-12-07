@@ -105,3 +105,8 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+# 1019 requires 971: it replaces set_my_region(), which 971 installs. It does not restate 971's own
+# 410/361/408/610 requirement, which comes through 971. The body tolerates a target without 971
+# by creating the function instead of replacing it, but that is a tolerance, not the dependency:
+# the file it was written against is the one where 971 has run.
+1019 requires 971

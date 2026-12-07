@@ -150,19 +150,23 @@ class WalletPage extends ConsumerWidget {
               delay: const Duration(milliseconds: 100),
               child: Row(
                 children: [
-                  // The tile stays and disables rather than disappearing: a
-                  // customer who knows this page reads one wide banner where a
-                  // control used to be as a layout bug, not as a policy.
+                  // The tile keeps its place, and it stays live: with the
+                  // gate closed it is the ONLY way into the claim form, and
+                  // the claim form is the whole reason the gate is not a wall.
+                  // A customer whose transfer left their phone before the gate
+                  // closed has to be able to say so - an inert tile here makes
+                  // claim-only mode unreachable for the one case it exists for.
+                  // What changes is what it promises, not whether it works.
                   Expanded(
                     child: _QuickAction(
-                      icon: Icons.add_rounded,
-                      label: l10n.topUp,
+                      icon: canSpend
+                          ? Icons.add_rounded
+                          : Icons.upload_file_rounded,
+                      label: canSpend ? l10n.topUp : l10n.walletRecordTransfer,
                       subtitle: canSpend
                           ? '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}'
                           : l10n.walletTopupUnavailable,
-                      onTap: canSpend
-                          ? () => context.push('/wallet/topup')
-                          : null,
+                      onTap: () => context.push('/wallet/topup'),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.d12),

@@ -181,7 +181,13 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
     final canSpend = ref.watch(walletSpendEnabledProvider);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.topUp)),
+      appBar: AppBar(
+        title: Text(
+          ref.watch(walletSpendEnabledProvider)
+              ? l10n.topUp
+              : l10n.walletRecordTransfer,
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

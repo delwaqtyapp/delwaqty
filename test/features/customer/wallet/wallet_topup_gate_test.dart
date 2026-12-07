@@ -94,16 +94,50 @@ void main() {
     await t.pumpWidget(_app(const WalletPage(), canSpend: false));
     await _settle(t);
 
-    // The tile stays and disables rather than vanishing: a customer who knows
-    // this page reads one wide banner where a control used to be as a layout
-    // bug, not as a policy. The subtitle is what says why.
-    expect(find.text(l10n.topUp), findsOneWidget);
+    // The tile keeps its place and stays live. It is the only way into the
+    // claim form, so an inert tile here would make claim-only mode unreachable
+    // for the exact customer it exists for: one whose transfer already left
+    // their phone before the gate closed.
+    expect(find.text(l10n.topUp), findsNothing);
+    expect(find.text(l10n.walletRecordTransfer), findsOneWidget);
     expect(find.text(l10n.topUpToGetStarted), findsNothing);
     expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
+
+    // Looks-live is not live: pin the callback itself, not the styling.
+    final tile = t.widget<GestureDetector>(
+      find
+          .ancestor(
+            of: find.text(l10n.walletRecordTransfer),
+            matching: find.byType(GestureDetector),
+          )
+          .first,
+    );
+    expect(
+      tile.onTap,
+      isNotNull,
+      reason: 'the claim entry must stay tappable while the gate is closed',
+    );
 
     // The page still does its real job: the balance and the history stay.
     expect(find.text(l10n.availableBalance), findsOneWidget);
     expect(find.text(l10n.transactions), findsOneWidget);
+
+    // The mirror case: with the gate open the same tile promises a top-up and
+    // still carries a callback, so the two modes differ in what they say and
+    // never in whether they work.
+    await t.pumpWidget(_app(const WalletPage(), canSpend: true));
+    await _settle(t);
+    // Two "Top Up" labels when open: the quick action and the empty state.
+    expect(find.text(l10n.topUp), findsWidgets);
+    final openTile = t.widget<GestureDetector>(
+      find
+          .ancestor(
+            of: find.text(l10n.topUp).first,
+            matching: find.byType(GestureDetector),
+          )
+          .first,
+    );
+    expect(openTile.onTap, isNotNull);
   });
 
   testWidgets('the gate is live: turning spending on brings the top-up back', (
@@ -155,7 +189,7 @@ void main() {
     await t.pumpWidget(_app(const WalletPage(), serverSays: false));
     await _settle(t);
 
-    expect(find.text(l10n.topUp), findsOneWidget);
+    expect(find.text(l10n.walletRecordTransfer), findsOneWidget);
     expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
   });
 
@@ -165,7 +199,7 @@ void main() {
     await t.pumpWidget(_app(const WalletPage()));
     await _settle(t);
 
-    expect(find.text(l10n.topUp), findsOneWidget);
+    expect(find.text(l10n.walletRecordTransfer), findsOneWidget);
     expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
   });
 

@@ -2026,6 +2026,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletMethodCashHandedOver => 'كاش مسلّم';
 
   @override
+  String get walletRecordTransfer => 'سجّل تحويل';
+
+  @override
   String claimTransferMessage(Object amount, Object currency) {
     return 'تسجّل تحويل بمبلغ $amount $currency إنك حوّلته قبل كده؟ المنصة بتراجعه وتضيفه لمحفظتك.';
   }

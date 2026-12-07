@@ -686,6 +686,8 @@
   "claimTransfer": "Record this transfer",
   "claimHowSent": "How did you send it?",
   "walletMethodCashHandedOver": "Cash handed over",
+  "walletRecordTransfer": "Record a transfer",
+
 
 
   "claimTransferMessage": "Record a transfer of {amount} {currency} that you already sent? The platform checks it and credits your wallet.",

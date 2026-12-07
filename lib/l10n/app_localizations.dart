@@ -3938,6 +3938,12 @@ abstract class AppLocalizations {
   /// **'Cash handed over'**
   String get walletMethodCashHandedOver;
 
+  /// No description provided for @walletRecordTransfer.
+  ///
+  /// In en, this message translates to:
+  /// **'Record a transfer'**
+  String get walletRecordTransfer;
+
   /// No description provided for @claimTransferMessage.
   ///
   /// In en, this message translates to:

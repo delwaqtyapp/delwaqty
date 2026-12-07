@@ -2036,6 +2036,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletMethodCashHandedOver => 'Cash handed over';
 
   @override
+  String get walletRecordTransfer => 'Record a transfer';
+
+  @override
   String claimTransferMessage(Object amount, Object currency) {
     return 'Record a transfer of $amount $currency that you already sent? The platform checks it and credits your wallet.';
   }

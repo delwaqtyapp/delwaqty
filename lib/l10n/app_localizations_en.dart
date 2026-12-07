@@ -9436,8 +9436,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adminPayoutNone => 'No pending payout requests';
 
   @override
-  String get adminPayoutApproveBody =>
-      'Approve and debit the merchant ledger by:';
+  String get adminPayoutApproveBody => 'Approve this payout request:';
 
   @override
   String get adminPayoutApproved => 'Payout approved';
@@ -9451,7 +9450,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminPayoutManualNote =>
-      'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.';
+      'Approving does not debit the merchant ledger. The debit is recorded when you mark the payout paid with its transfer reference. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.';
 
   @override
   String get adminWithdrawalApproveBody =>

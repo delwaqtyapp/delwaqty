@@ -41,6 +41,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -132,10 +133,10 @@ def record_statement(migration):
 
 
 def script_for(migrations):
-    """(the one script psql runs, how many files carry their own transaction)."""
+    """(the one script psql runs, the files that carry their own transaction)."""
     parts = [LEDGER_BOOTSTRAP]
     total = len(migrations)
-    own = 0
+    own = []
     for index, migration in enumerate(migrations, 1):
         # \\warn, not \\echo: psql -q swallows \\echo, and without -q psql prints a
         # command tag for every statement in the chain, which is tens of thousands of
@@ -143,12 +144,54 @@ def script_for(migrations):
         parts.append("\\warn chain: applying %d/%d %s\n"
                      % (index, total, migration.name))
         if owns_transaction(migration):
-            own += 1
+            own.append(migration)
             parts.append(migration.text.rstrip("\n") + "\n\n"
                          + record_statement(migration))
         else:
             parts.append(am.build_batch(migration))
     return "".join(parts), own
+
+
+# A local stack is the only target this tool can establish as disposable: start_local_db.sh
+# builds it to run this chain and nothing else reads it. Anything else is a database
+# somebody means to keep, and the files that own their transaction are where that matters.
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+
+def disposable_target(target):
+    """(bool, why) - can this target be thrown away if the run goes wrong?"""
+    if target.startswith("project:"):
+        return False, "the management API route, where this tool cannot run psql at all"
+    parts = urllib.parse.urlsplit(target)
+    socket_dir = (urllib.parse.parse_qs(parts.query).get("host") or [""])[0]
+    if socket_dir.startswith("/"):
+        return True, "a unix socket directory (%s)" % socket_dir
+    host = parts.hostname or ""
+    if host in LOCAL_HOSTS:
+        return True, "a local host (%s)" % host
+    return False, "host %s, which is not this machine" % (host or "(none)")
+
+
+def own_transaction_refusal(own, total, target, why):
+    """The sentence a target that owns its transaction has to be refused with."""
+    return (
+        "chain: refused: %(n)d file(s) on this chain own their transaction: %(names)s.\n"
+        "The registry row for those files is written after the file commits, in a second\n"
+        "transaction, so a failure between the two leaves the schema applied and no row\n"
+        "written, and the next run sees a number above the high-water and applies the file\n"
+        "again. That is safe on a database that will be discarded and not safe on one that\n"
+        "will not. This target is %(target)s - %(why)s - which this tool cannot establish as\n"
+        "disposable.\n"
+        "If you mean it, pass --allow-own-transaction: it accepts that window for those\n"
+        "%(n)d file(s), and prints this sentence again when it is used. The per-file\n"
+        "guarantee rests on psql running the whole script in one session with\n"
+        "ON_ERROR_STOP=1, which this tool does in one process; where an apply goes through\n"
+        "the management API instead, the applier's assertion that a request runs in one\n"
+        "session is unverified, and the two cases are not equally proven. This tool's own\n"
+        "header counts 58 files in the tree that carry their own BEGIN/COMMIT, and %(n)d of\n"
+        "this chain's %(t)d files are among them."
+        % {"n": len(own), "names": ", ".join(m.path.name for m in own), "target": target,
+           "why": why, "t": total})
 
 
 def main(argv):
@@ -161,6 +204,11 @@ def main(argv):
                         help="print the order and apply nothing")
     parser.add_argument("--check", action="store_true",
                         help="build the script and report it, connecting to nothing")
+    parser.add_argument("--allow-own-transaction", action="store_true",
+                        help="apply a chain that contains files opening and closing their "
+                             "own transaction, accepting that their registry row is written "
+                             "after the file commits. No environment variable sets this and "
+                             "nothing defaults it on")
     args = parser.parse_args(argv)
     make_stdout_blocking()
 
@@ -182,10 +230,18 @@ def main(argv):
                                 allow_uncommitted=True, check_transactions=False)
     script, own = script_for(migrations)
     print("chain: %d file(s) wrapped with their registry row, %d carrying their own "
-          "transaction" % (len(migrations) - own, own))
+          "transaction" % (len(migrations) - len(own), len(own)))
     if args.check:
+        for migration in own:
+            print("chain: owns its transaction: %s" % migration.name)
         print("chain: script is %d bytes, nothing connected" % len(script))
         return 0
+
+    established, why = disposable_target(args.target)
+    if own and not established and not args.allow_own_transaction:
+        raise SystemExit(own_transaction_refusal(own, len(migrations), args.target, why))
+    if own and args.allow_own_transaction:
+        print(own_transaction_refusal(own, len(migrations), args.target, why))
 
     transport = am.transport_for(args.target)
     database, _server, _user = am.prove_target(transport)

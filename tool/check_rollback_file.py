@@ -12,6 +12,15 @@ refuses them before psql connects:
     end, just moved inside the file.
   * a top-level BEGIN, for the same reason: psql already opened a transaction,
     and the file's own COMMIT closes that one.
+  * a statement that removes rows from the migration ledger. That row records
+    that the version ran, and when an apply's outcome is unknown it is the only
+    evidence of whether the work landed. Deleting it never made the file
+    applicable again either - the applier refuses a version at or below the
+    high-water - so the row stays, a change that has to go back on goes forward
+    as a new migration numbered above the high-water, and the rollback is
+    recorded in supabase_migrations.rollback_records. Prose is not a statement:
+    the same words in a comment, or in a quoted notice that tells an operator
+    what to run, pass this check.
   * a psql meta-command. psql ends a meta-command at the end of its line, not at
     a semicolon, so `\\set ON_ERROR_STOP off` turns off the stop the runner set,
     and a COMMIT on the next line is never checked because it sits in the same
@@ -184,6 +193,140 @@ def top_level_words(text):
     return words
 
 
+def _walk_strings(text, keep_literals):
+    """Walk SQL, blanking comments, and collecting single-quoted literals.
+
+    Returns (blanked, literals). Comments are always blanked. Single-quoted
+    literals are replaced by their line breaks unless keep_literals is set;
+    literals are always collected, as (prefix, content), where prefix is the
+    text before the opening quote with comments already blanked. Dollar-quoted
+    bodies are kept as text, because a statement inside a DO block's body is a
+    statement.
+    """
+    out = []
+    literals = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            i = n if j == -1 else j
+            out.append("\n")
+            continue
+        if text.startswith("/*", i):
+            start = i + 2
+            depth = 1
+            i = start
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(_blanked(text[start:i]))
+            continue
+        if text[i] == "'":
+            escapes = False
+            k = len(out) - 1
+            while k >= 0 and out[k].strip() == "":
+                k -= 1
+            if k >= 0:
+                before = "".join(out[k])[-1:]
+                if before in ("e", "E"):
+                    kk = k
+                    prior = "".join(out[kk])[:-1][-1:]
+                    if not (prior.isalnum() or prior == "_"):
+                        escapes = True
+            start = i
+            i += 1
+            while i < n:
+                if text[i] == "\\" and escapes:
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    if i + 1 < n and text[i + 1] == "'":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            content = text[start + 1:i - 1]
+            literals.append(("".join(out), content))
+            out.append(content if keep_literals else _blanked(text[start:i]))
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out), literals
+
+
+def without_comments_and_strings(text):
+    """Blank comments and single-quoted literals, keeping dollar-quoted bodies.
+
+    A quoted literal is prose: a RAISE NOTICE that spells out a statement is
+    telling a person what to run, not running it. Prose is not what this guard
+    refuses. What it refuses is the file doing it, and a statement inside a DO
+    block's body is still the file doing it - unless the body hands it to
+    EXECUTE as a literal, which dynamic_ledger_writes() reads separately.
+    """
+    return _walk_strings(text, keep_literals=False)[0]
+
+
+EXECUTE_BEFORE = re.compile(r"\bexecute\s*(?:immediate\s*)?$", re.IGNORECASE)
+
+
+def dynamic_ledger_writes(text):
+    """The ledger writes this file hands to EXECUTE as a quoted literal.
+
+    EXECUTE 'DELETE FROM ...' is the file doing it through one layer of
+    indirection. Not covered: a statement built at run time from parts, such as
+    EXECUTE format('DELETE FROM %I.%I', a, b), where the literal does not
+    contain the table's name.
+    """
+    hits = []
+    for prefix, content in _walk_strings(text, keep_literals=True)[1]:
+        if not EXECUTE_BEFORE.search(prefix.rstrip()):
+            continue
+        hits.extend(_ledger_hits(content))
+    return hits
+
+
+LEDGER_WRITES = re.compile(
+    r'\b(delete\s+from|truncate(?:\s+table)?)\s+'
+    r'(?:([A-Za-z_][\w$]*|"[^"]+")\s*\.\s*)?'
+    r'([A-Za-z_][\w$]*|"[^"]+")',
+    re.IGNORECASE)
+
+
+def _ledger_hits(text):
+    """The ledger writes visible in already-blanked SQL text."""
+    hits = []
+    for match in LEDGER_WRITES.finditer(text):
+        verb = match.group(1).split()[0].lower()
+        schema = (match.group(2) or "").strip().strip('"').lower()
+        table = match.group(3).strip('"').lower()
+        if table == "schema_migrations" and schema in ("", "supabase_migrations"):
+            hits.append("%s %s.%s" % (verb.upper(),
+                                      schema or "supabase_migrations", table))
+    return hits
+
+
+def ledger_writes(text):
+    """The statements in this file that remove rows from the migration ledger.
+
+    A rollback that deletes its own registry row destroys the record that the
+    version ran, and when an apply's outcome is unknown that row is the only
+    evidence of whether the work landed. The applier also refuses a file at or
+    below the high-water, so the deletion never made the file applicable again -
+    it only removed the record. Reported as a statement, not as prose.
+    """
+    hits = _ledger_hits(without_comments_and_strings(text))
+    hits.extend(dynamic_ledger_writes(text))
+    return hits
+
+
 def problems_for(name, text):
     """Return the reasons this file must not go through the runner."""
     stem = name[: -len("_rollback.sql")] if name.endswith("_rollback.sql") else name
@@ -210,6 +353,16 @@ def problems_for(name, text):
             "transaction, so this file's own COMMIT would close it early. If this "
             "rollback is meant to be applied by hand as its own transaction, add "
             "it to BEGIN_EXCEPTIONS in tool/check_rollback_file.py with the reason"
+        )
+    for statement in sorted(set(ledger_writes(text))):
+        problems.append(
+            "it contains %s, which removes rows from the migration ledger. The "
+            "row is the record that this version ran, and it is the only evidence "
+            "of whether the work landed when an apply's outcome is unknown. The "
+            "row stays; a change that has to go back on is re-applied forward as a "
+            "new migration numbered above the high-water, and the rollback is "
+            "recorded in supabase_migrations.rollback_records"
+            % statement
         )
     for command in sorted(set(meta_commands(text))):
         problems.append(
@@ -278,6 +431,32 @@ def self_test():
         ("a comment-only file is empty", "999_x_rollback.sql",
          "-- nothing to do\n", 2),
         ("an empty file is refused", "999_x_rollback.sql", "", 2),
+        # The registry row is not a rollback's to remove. This guard exists
+        # because three places told an operator to delete it and no checker
+        # could see an instruction as opposed to a structure.
+        ("deleting the version row is refused", "999_x_rollback.sql",
+         "DELETE FROM supabase_migrations.schema_migrations WHERE version = '999';\n", 2),
+        ("deleting the version row without a schema is refused", "999_x_rollback.sql",
+         "DROP TABLE u;\ndelete from schema_migrations where version = '999';\n", 2),
+        ("truncating the ledger is refused", "999_x_rollback.sql",
+         "TRUNCATE supabase_migrations.schema_migrations;\n", 2),
+        ("a delete inside a DO block body is a statement too", "999_x_rollback.sql",
+         "DO $b$ BEGIN EXECUTE 'DELETE FROM supabase_migrations.schema_migrations'; END $b$;\n", 2),
+        ("the same words in a comment are prose, not a statement",
+         "999_x_rollback.sql",
+         "-- never run DELETE FROM supabase_migrations.schema_migrations here\n"
+         "DROP TABLE u;\n", 0),
+        ("the same words in a block comment are prose", "999_x_rollback.sql",
+         "/* TRUNCATE supabase_migrations.schema_migrations; */\nDROP TABLE u;\n", 0),
+        ("deleting from another table is not the ledger", "999_x_rollback.sql",
+         "DELETE FROM public.pos_stock_moves WHERE sale_id = 1;\n", 0),
+        ("the same statement inside a quoted notice is prose, not a statement",
+         "984_cashier_returns_gap_restore_rollback.sql",
+         "DO $b$ BEGIN RAISE NOTICE 'it did NOT touch supabase_migrations."
+         "schema_migrations. Remove it: DELETE FROM supabase_migrations."
+         "schema_migrations WHERE version = ''984'';'; END $b$;\n", 0),
+        ("a statement handed to EXECUTE is the file doing it", "999_x_rollback.sql",
+         "DO $b$ BEGIN EXECUTE 'TRUNCATE supabase_migrations.schema_migrations'; END $b$;\n", 2),
     ]
     failures = 0
     for label, name, text, expected in cases:

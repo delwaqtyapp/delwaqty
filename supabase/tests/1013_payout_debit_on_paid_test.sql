@@ -7,9 +7,9 @@
 -- The plan counts the pgTAP assertions below and only those. pg_temp.must_fail is a
 -- local helper that raises on a wrong or missing error rather than emitting a TAP
 -- line, so a must_fail call is a check that aborts the file and does not add to the
--- plan; the five of them here are outside the 74 on purpose.
+-- plan; the 5 of them here are outside the 75 on purpose.
 BEGIN;
-SELECT plan(74);
+SELECT plan(75);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -530,9 +530,15 @@ SELECT is((SELECT count(*) FROM public.merchant_ledger
 -- The reversal side of the same defect: a paid row whose only debit is in another
 -- currency must stop, not credit EGP against a USD debit.
 INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
-                                            reference, paid_earnings_part, reviewed_by, reviewed_at)
-  SELECT r10, m10, 100, m10u, 'paid', 'platform', 'TRX-11', 100, (SELECT o FROM _t1013), now()
+                                            reference, paid_earnings_part, paid_cash_part,
+                                            reviewed_by, reviewed_at)
+  SELECT r10, m10, 100, m10u, 'paid', 'platform', 'TRX-11', 100, 0, (SELECT o FROM _t1013), now()
   FROM _t1013h;
+-- The debit this row actually has, in the wrong currency, naming THIS request: without
+-- it the reversal would refuse because no debit matches r10 at all, and the assertion
+-- would pass for a reason that has nothing to do with currency.
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m10, 'debit', 100, 'USD', 'Payout request ' || r10::text, (SELECT o FROM _t1013) FROM _t1013h;
 SELECT pg_temp.must_fail(format($t$
   SELECT public.admin_reverse_payout(%L, 'wrong currency')
 $t$, (SELECT r10 FROM _t1013h)), 'foreign-currency debit: reversal refuses to credit EGP', 'P0001');
@@ -568,13 +574,15 @@ SELECT is((SELECT count(*) FROM public.merchant_ledger
 
 -- ── the guard's exemption is an exact match, and its failure direction ───────
 -- The exemption covers only a row paid WHOLLY from compensations: no earnings part and
--- a cash part equal to the payout. An exemption that requires an exact match is only
--- as safe as what happens when the match fails, so the failure direction is asserted:
--- a split that is one piastre short is counted, and a split that does not add up is
--- refused by the table before the guard ever sees it.
+-- a cash part equal to the payout. The refusal has two clauses and a row with a cash
+-- part always feeds the split one, so each clause is asserted on its own - comparing
+-- the whole message would pass or fail for a reason that is not the one under test.
 CREATE TEMP TABLE _t1013j AS
   SELECT gen_random_uuid() AS m12u, gen_random_uuid() AS m12,
-         public._payout_rollback_refusal() AS v0;
+         COALESCE((regexp_match(public._payout_rollback_refusal(),
+                    '(\d+) paid request\(s\), ([0-9.]+) in total, carry no earnings'))[1]::int, 0) AS paid_n,
+         COALESCE((regexp_match(public._payout_rollback_refusal(),
+                    '(\d+) paid request\(s\), ([0-9.]+) in total, were paid partly'))[2]::numeric, 0) AS split_total;
 GRANT SELECT ON _t1013j TO anon, authenticated;
 INSERT INTO auth.users(id, email) SELECT m12u, m12u::text||'@example.invalid' FROM _t1013j;
 INSERT INTO public.users(id, email, full_name, role)
@@ -582,20 +590,33 @@ INSERT INTO public.users(id, email, full_name, role)
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
   SELECT m12, m12u, 'Payout Shop Twelve', 15, 20, 'active', true FROM _t1013j;
 
--- One piastre short of the payout: earnings part NULL (the legacy shape the split
--- check lets through) and a cash part that is not the whole amount.
+-- A piastre of earnings and 99.99 of compensations: the parts add up, so the table
+-- takes the row, and the earnings part is not zero, so the earnings clause counts it.
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
                                             paid_earnings_part, paid_cash_part)
-  SELECT m12, 100, m12u, 'paid', 'TRX-13', NULL, 99.99 FROM _t1013j;
-SELECT is(public._payout_rollback_refusal() <> (SELECT v0 FROM _t1013j), true,
-  'guard amount: a split one piastre short of the payout is counted, not exempted');
+  SELECT m12, 100, m12u, 'paid', 'TRX-13', 0.01, 99.99 FROM _t1013j;
+SELECT is((COALESCE((regexp_match(public._payout_rollback_refusal(),
+              '(\d+) paid request\(s\), ([0-9.]+) in total, carry no earnings'))[1]::int, 0)
+           - (SELECT paid_n FROM _t1013j)), 1,
+  'guard amount: a payout with a piastre of earnings is counted, not exempted');
+SELECT is((COALESCE((regexp_match(public._payout_rollback_refusal(),
+              '(\d+) paid request\(s\), ([0-9.]+) in total, were paid partly'))[2]::numeric, 0)
+           - (SELECT split_total FROM _t1013j)), 99.99::numeric,
+  'guard amount: and the split clause names the compensations it cannot return');
 
--- Exactly the whole amount, no earnings part: the one shape the exemption is for.
+-- Wholly from compensations: exempt from the earnings clause, still refused by the
+-- split clause, which is the hazard the rollback cannot undo once the columns are gone.
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
                                             paid_earnings_part, paid_cash_part)
-  SELECT m12, 100, m12u, 'paid', 'TRX-14', NULL, 100 FROM _t1013j;
-SELECT is(public._payout_rollback_refusal() = (SELECT v0 FROM _t1013j), true,
-  'guard amount: a payout paid wholly from compensations is exempt, exactly as it was before');
+  SELECT m12, 100, m12u, 'paid', 'TRX-14', 0, 100 FROM _t1013j;
+SELECT is((COALESCE((regexp_match(public._payout_rollback_refusal(),
+              '(\d+) paid request\(s\), ([0-9.]+) in total, carry no earnings'))[1]::int, 0)
+           - (SELECT paid_n FROM _t1013j)), 1,
+  'guard amount: a payout paid wholly from compensations adds nothing to the earnings count');
+SELECT is((COALESCE((regexp_match(public._payout_rollback_refusal(),
+              '(\d+) paid request\(s\), ([0-9.]+) in total, were paid partly'))[2]::numeric, 0)
+           - (SELECT split_total FROM _t1013j)), 199.99::numeric,
+  'guard amount: and it is still counted by the split clause, because that part never comes back');
 
 -- The shape a double credit takes: parts that add up to more than the payout. It cannot
 -- reach the guard, because the split-completeness check refuses the row at the table.

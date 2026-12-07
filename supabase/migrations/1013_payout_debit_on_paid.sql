@@ -279,6 +279,8 @@ DECLARE
   v_paid_amount numeric;
   v_split integer;
   v_split_amount numeric;
+  v_mismatch integer;
+  v_mismatch_example text;
   v_message text := '';
 BEGIN
   SELECT count(*) FILTER (WHERE r.status = 'approved'),
@@ -306,7 +308,34 @@ BEGIN
           -- rows 1013 wrote, by description prose on the rows before it.
           AND (l.payout_request_id = r.id
                OR (l.payout_request_id IS NULL
-                   AND l.description = 'Payout request ' || r.id::text)));
+                   AND l.description = 'Payout request ' || r.id::text))
+          -- Reconciled means this payout's debit: its currency and its whole amount.
+          -- A short debit or a foreign-currency one does not make the restored
+          -- approval's assumption true, it only makes it look true, and the reversal
+          -- the rollback restores then credits the full request against it. Mixed
+          -- rows are owned by the split branch below and keep the looser match here,
+          -- because their earnings debit is a part, not the whole.
+          AND (COALESCE(r.paid_cash_part, 0) > 0
+               OR (l.currency = r.currency AND l.amount = r.amount)));
+
+  -- The rows that have a debit which is NOT this payout's: same request, wrong money.
+  -- Counted apart so the message can name them, because "no debit" and "a debit that
+  -- is not this one" are different situations and only one of them is true.
+  SELECT count(*), min(format('%s %s', l.amount, l.currency))
+    INTO v_mismatch, v_mismatch_example
+    FROM public.merchant_payout_requests r
+    JOIN public.merchant_ledger l
+      ON l.merchant_id = r.merchant_id
+     AND l.entry_type = 'debit'
+     AND (l.payout_request_id = r.id
+          OR (l.payout_request_id IS NULL
+              AND l.description = 'Payout request ' || r.id::text))
+   WHERE r.status IN ('approved', 'paid')
+     AND COALESCE(r.paid_cash_part, 0) = 0
+     AND NOT (r.status = 'paid'
+              AND COALESCE(r.paid_earnings_part, 0) = 0
+              AND COALESCE(r.paid_cash_part, 0) = r.amount)
+     AND (l.currency <> r.currency OR l.amount <> r.amount);
 
   IF v_approved > 0 THEN
     v_message := format(
@@ -316,9 +345,21 @@ BEGIN
       'as already debited: rolling back now would overstate those merchants by that '
       'amount. Reverse those requests through the app''s payout reversal while 1013 '
       'is live: an approved request that was never debited cancels without writing a '
-      'ledger row, and the row leaves this count. Then re-run this rollback. Nothing '
-      'here asks anyone to run SQL against production to make this file apply.',
+      'ledger row, and the row leaves this count. Do that only when the transfer was '
+      'not sent, or was confirmed failed or returned: a transfer that settled and was '
+      'then cancelled leaves the payout unrecorded and the same money requestable '
+      'again. Then re-run this rollback. Nothing here asks anyone to run SQL against '
+      'production to make this file apply.',
       v_approved, v_approved_amount);
+    IF v_mismatch > 0 THEN
+      v_message := v_message || format(
+        ' %s of those rows do have a debit, and it is not this payout''s own: the '
+        'smallest is %s where the request asks for its own currency and its whole '
+        'amount. A debit of another amount or another currency is not reconciliation - '
+        'the restored approval reads it as one and the restored reversal credits the '
+        'full request against it. Bring each of those rows to a debit that matches '
+        'before rolling back.', v_mismatch, v_mismatch_example);
+    END IF;
   END IF;
 
   -- A row paid partly from compensations is not counted above (the exemption is
@@ -676,6 +717,7 @@ DECLARE
   v_debit_amount numeric;
   v_ambiguous_id uuid;
   v_ambiguous_desc text;
+  v_matching integer;
   v_ref text;
   v_earnings numeric;
   v_cash numeric;
@@ -739,6 +781,31 @@ BEGIN
   -- been reduced by the first debit, so a merchant with other money passes the check
   -- and is debited a second time. Found the two ways the reversal finds it - by
   -- column on the rows 1013 wrote, by description prose on the rows before it.
+  -- How many debits claim this payout? Two can: one written with the request id and
+  -- one written before 1013 with the prose. LIMIT 1 below would adopt the first and
+  -- report paid, and the reversal would then see both rows and credit the sum. A
+  -- second match is not a detail to sort out later, it is a state this function
+  -- refuses by name.
+  SELECT count(*)
+    INTO v_matching
+    FROM public.merchant_ledger l
+   WHERE l.merchant_id = v_req.merchant_id
+     AND l.entry_type = 'debit'
+     AND l.currency = v_req.currency
+     AND (l.payout_request_id = v_req.id
+          OR (l.payout_request_id IS NULL
+              AND l.description = 'Payout request ' || v_req.id::text));
+  IF v_matching > 1 THEN
+    -- Two situations share this code and they send an operator to different places:
+    -- several candidates means decide which debit is this payout's, and a debit that
+    -- matches neither key means a debit exists that is not tied to this payout at all.
+    -- The code is shared, the reason is not.
+    RETURN jsonb_build_object('ok', false, 'code', 'PAYOUT_DEBIT_AMBIGUOUS',
+                              'reason', 'MULTIPLE_MATCHING_DEBITS',
+                              'matching_debits', v_matching,
+                              'amount', v_req.amount, 'currency', v_req.currency);
+  END IF;
+
   SELECT l.id, l.amount
     INTO v_debit_id, v_debit_amount
     FROM public.merchant_ledger l
@@ -777,9 +844,10 @@ BEGIN
      LIMIT 1;
     IF v_ambiguous_id IS NOT NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'PAYOUT_DEBIT_AMBIGUOUS',
+                                'reason', 'DEBIT_MATCHES_NO_KEY',
                                 'debit_id', v_ambiguous_id,
                                 'description', v_ambiguous_desc,
-                                'amount', v_req.amount);
+                                'amount', v_req.amount, 'currency', v_req.currency);
     END IF;
   END IF;
 
@@ -843,9 +911,14 @@ BEGIN
   ELSE
     -- Earnings first, compensations for the remainder: the money comes out of the
     -- ledger that gave it, and neither ledger is renamed to mean something else.
+    -- In the payout's currency only. A merchant holding 100 EGP and an unrelated
+    -- 50 USD debit was paid 50 from earnings and 50 from compensations, when the EGP
+    -- earnings covered the whole payout: the USD row was being subtracted from EGP.
     SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
       INTO v_earnings
-      FROM public.merchant_ledger WHERE merchant_id = v_req.merchant_id;
+      FROM public.merchant_ledger
+     WHERE merchant_id = v_req.merchant_id
+       AND currency = v_req.currency;
     v_earnings := GREATEST(COALESCE(v_earnings, 0), 0);
     v_from_earnings := LEAST(v_req.amount, v_earnings);
     v_from_cash := v_req.amount - v_from_earnings;
@@ -1089,9 +1162,11 @@ BEGIN
         JOIN public.merchants m ON m.id = r.merchant_id
        WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
          -- 610 M2: the list shows only requests the caller can review, and it reads
-         -- the same region the action reads: the verified region for a row nobody has
-         -- paid yet, the region the approval recorded for one that is paid or
-         -- reversed. Built on the member's editable preference it showed an admin rows
+         -- the same region the action reads: the region the approval recorded, and the
+         -- verified region only where no approval has been recorded yet. An approved
+         -- row carries its record; falling back to verified would move it out of the
+         -- queue of the region that approved it the moment the merchant changed
+         -- region, and into the queue of a region that cannot pay it. Built on the member's editable preference it showed an admin rows
          -- they could not review and hid rows they could.
          --
          -- On a single-root platform this cannot hide a row from anyone who can call
@@ -1100,7 +1175,7 @@ BEGIN
          -- not leak - the owner verified in root B whose own choice is root A is
          -- listed by discovery and hidden by authority.
          AND (public._is_owner_uid(auth.uid())
-              OR (CASE WHEN r.status IN ('paid', 'reversed')
+              OR (CASE WHEN r.status IN ('approved', 'paid', 'reversed')
                        THEN r.region_authority_id IS NOT NULL
                             AND public._region_in_scope(auth.uid(), r.region_authority_id)
                        ELSE public._member_verified_region_id(m.owner_user_id) IS NOT NULL

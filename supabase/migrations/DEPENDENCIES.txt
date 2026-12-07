@@ -114,8 +114,11 @@
 # 610 as one set because a target that skipped either would be a target whose registry cannot say
 # which review behaviour 1013 replaced. 749 is merchant_cash_ledger, merchant_cash_balances and
 # _merchant_cash_credit, which 1013 reads and one of whose doors it closes. 851 is
-# account_wallet_balances, which the cap reads at 1013:160.
-1013 requires 417 557 601 610 749 851
+# account_wallet_balances, which the cap reads at 1013:160. 971 is the region
+# authority this file replaces the bodies of and reads: _member_verified_region_id and
+# the region_authority_id / authority_level columns are 971's, so a target that skipped
+# it would apply a review body that calls a helper it does not have.
+1013 requires 417 557 601 610 749 851 971
 
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #

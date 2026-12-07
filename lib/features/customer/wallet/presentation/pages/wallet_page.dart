@@ -122,13 +122,24 @@ class WalletPage extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d8),
-                      Text(
-                        l10n.amountWithCurrency(
-                          balance.balance.toStringAsFixed(2),
-                          l10n.currencySymbol,
-                        ),
-                        style: AppTextStyles.priceHero.copyWith(
-                          color: AppColors.surfaceLight,
+                      // The amount and its currency are one figure, so they
+                      // are painted on one line: at text scale 2 on a 320dp
+                      // phone the pair broke into "0.00 EG" over "P", which
+                      // reads as a broken screen and makes the customer doubt
+                      // the number too. Scale the pair down to fit rather than
+                      // break it, and never below the base size, because
+                      // FittedBox only shrinks what would otherwise overflow.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          l10n.amountWithCurrency(
+                            balance.balance.toStringAsFixed(2),
+                            l10n.currencySymbol,
+                          ),
+                          maxLines: 1,
+                          style: AppTextStyles.priceHero.copyWith(
+                            color: AppColors.surfaceLight,
+                          ),
                         ),
                       ),
                     ],
@@ -148,36 +159,51 @@ class WalletPage extends ConsumerWidget {
             const SizedBox(height: AppSpacing.d20),
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 100),
-              child: Row(
-                children: [
-                  // The tile keeps its place, and it stays live: with the
-                  // gate closed it is the ONLY way into the claim form, and
-                  // the claim form is the whole reason the gate is not a wall.
-                  // A customer whose transfer left their phone before the gate
-                  // closed has to be able to say so - an inert tile here makes
-                  // claim-only mode unreachable for the one case it exists for.
-                  // What changes is what it promises, not whether it works.
-                  Expanded(
-                    child: _QuickAction(
-                      icon: canSpend
-                          ? Icons.add_rounded
-                          : Icons.upload_file_rounded,
-                      label: canSpend ? l10n.topUp : l10n.walletRecordTransfer,
-                      subtitle: canSpend
-                          ? '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}'
-                          : l10n.walletTopupUnavailable,
-                      onTap: () => context.push('/wallet/topup'),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.d12),
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.receipt_long_rounded,
-                      label: l10n.transactions,
-                      onTap: () => context.push('/wallet/transactions'),
-                    ),
-                  ),
-                ],
+              // Two cards side by side only while each still has room for its
+              // word. At text scale 1.5 and above, on a 320dp phone, "Record a
+              // transfer" and "Transactions" cannot both sit in half the width
+              // without breaking mid-word, so they stack and take the full
+              // width instead. Stacking keeps the customer's text size; scaling
+              // the labels down to fit a half-width card would render them
+              // smaller than the size they asked for, on the two tiles that
+              // hold the money.
+              child: Builder(
+                builder: (context) {
+                  final topUpTile = _QuickAction(
+                    icon: canSpend
+                        ? Icons.add_rounded
+                        : Icons.upload_file_rounded,
+                    label: canSpend ? l10n.topUp : l10n.walletRecordTransfer,
+                    subtitle: canSpend
+                        ? '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}'
+                        : l10n.walletTopupUnavailable,
+                    onTap: () => context.push('/wallet/topup'),
+                  );
+                  final historyTile = _QuickAction(
+                    icon: Icons.receipt_long_rounded,
+                    label: l10n.transactions,
+                    onTap: () => context.push('/wallet/transactions'),
+                  );
+                  final stacked =
+                      MediaQuery.textScalerOf(context).scale(1) >= 1.5;
+                  if (stacked) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        topUpTile,
+                        const SizedBox(height: AppSpacing.d12),
+                        historyTile,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: topUpTile),
+                      const SizedBox(width: AppSpacing.d12),
+                      Expanded(child: historyTile),
+                    ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: AppSpacing.d24),
@@ -296,13 +322,26 @@ class _QuickAction extends StatelessWidget {
                 size: 28,
               ),
               const SizedBox(height: AppSpacing.d4),
-              Text(
-                label,
-                style: AppTextStyles.labelLarge.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: _primaryText(context),
+              // One word on one line: "Transactions" broke into "Transactio"
+              // over "ns" at text scale 2 on a 320dp phone, in the two-card
+              // row, and a mid-word break reads as a broken screen rather than
+              // a small one. The label scales down to fit its card instead of
+              // being shortened, because the word is a product decision and
+              // the width was the defect.
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.d4),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: AppTextStyles.labelLarge.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: _primaryText(context),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-                textAlign: TextAlign.center,
               ),
               if (subtitle != null) ...[
                 const SizedBox(height: AppSpacing.d4),

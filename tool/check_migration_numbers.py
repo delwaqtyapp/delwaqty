@@ -39,6 +39,15 @@ applies the chain through tool/apply_migration_chain.py, which orders by number.
 a four-digit migration is no longer a hazard, and the rule that replaces the old one
 checks that the walk has not come back - a workflow running `supabase db start`
 itself, or a start script that stopped calling the chain tool, fails here.
+
+Third rule: a declared dependency on a higher-numbered file. supabase/migrations/
+DEPENDENCIES.txt is documentation - tool/apply_migration_chain.py does not read it,
+and tool/apply_migration.py only refuses a migration whose declared dependency is not
+recorded, which is a different question. A line saying 100 requires 200 can never be
+satisfied by a chain that applies in number order: 100 runs first and fails on its own
+guard, or worse, runs and does the wrong thing. That is detectable without a database,
+so it is detected here. What this cannot catch is an undeclared dependency, which is
+how 856 came to require 837 without saying so.
 """
 
 import argparse
@@ -152,6 +161,32 @@ def build_path_findings(root=Path(".")):
     return findings
 
 
+def dependency_order_findings(directory):
+    """Findings for declared dependencies on a higher-numbered file."""
+    path = Path(directory) / "DEPENDENCIES.txt"
+    if not path.exists():
+        return []
+    findings = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        code = line.split("#", 1)[0].strip()
+        if not code:
+            continue
+        match = re.match(r"^(\d+)\s+requires\s+(.*)$", code)
+        if not match:
+            continue
+        version = int(match.group(1))
+        for token in match.group(2).split():
+            if not re.match(r"^\d+$", token):
+                continue
+            dependency = int(token)
+            if dependency > version:
+                findings.append(
+                    "%s:%d declares that %d requires %d, which is numbered higher: a "
+                    "chain applies %d first, so the dependency can never be satisfied"
+                    % (path.as_posix(), number, version, dependency, version))
+    return findings
+
+
 def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
@@ -166,6 +201,7 @@ def check(directory, out=sys.stdout, root=None):
             file=out,
         )
     findings = build_path_findings(root) if root is not None else []
+    findings += dependency_order_findings(directory)
     if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, and the "
@@ -246,6 +282,24 @@ def self_test():
             print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
         else:
             print("self-test ok: a start script without the chain tool is reported")
+    # A declared dependency on a higher-numbered file cannot be satisfied by a chain
+    # that applies in number order, and it is visible without a database.
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "100_a.sql").write_text("-- a\n", encoding="utf-8")
+        (Path(tmp) / "200_b.sql").write_text("-- b\n", encoding="utf-8")
+        manifest = Path(tmp) / "DEPENDENCIES.txt"
+        manifest.write_text("100 requires 200\n", encoding="utf-8")
+        if not dependency_order_findings(tmp):
+            failures += 1
+            print("self-test FAIL: a dependency on a higher-numbered file was not reported")
+        else:
+            print("self-test ok: a dependency on a higher-numbered file is reported")
+        manifest.write_text("200 requires 100\n", encoding="utf-8")
+        if dependency_order_findings(tmp):
+            failures += 1
+            print("self-test FAIL: a dependency on a lower-numbered file was reported")
+        else:
+            print("self-test ok: a dependency on a lower-numbered file is clean")
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

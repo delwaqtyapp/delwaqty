@@ -38,19 +38,23 @@ ALTER TABLE public.merchants ADD CONSTRAINT merchants_type_check CHECK ((type = 
   'clinic'::text, 'advertising'::text, 'juice_shop'::text, 'other'::text
 ])));
 
--- 2. The eligibility gate, 444's body with pharmacy added.
+-- 2. The eligibility gate. 483's body - the LAST definition of this function - with
+--    pharmacy added. 444 created it and 483 redefined it to admit advertising, so a body
+--    copied from 444 drops advertising and 483's own test says so ("advertising is a goods
+--    (cashier) type"). That is the same mistake as reading a constraint out of a baseline:
+--    the first draft of this file did exactly that and the test caught it.
 CREATE OR REPLACE FUNCTION public.is_cashier_type(p_type text)
  RETURNS boolean
  LANGUAGE sql
  IMMUTABLE
- SECURITY INVOKER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   SELECT coalesce(p_type = ANY (ARRAY[
-    'restaurant','cafe','juice_shop','bakery','sweets','grocery','supermarket',
-    'fruits','vegetables','butcher','meat','seafood','dairy','spices','general',
-    'electronics','mobile','fashion','clothing','shoes','accessories','perfumes',
-    'flowers','petShop','furniture','home','pharmacy'
+    'food','restaurant','cafe','juice_shop','bakery','sweets','grocery',
+    'supermarket','fruits','vegetables','butcher','meat','seafood','dairy',
+    'spices','general','electronics','mobile','fashion','clothing','shoes',
+    'accessories','perfumes','flowers','petShop','furniture','home',
+    'advertising','pharmacy'
   ]), false);
 $function$;
 

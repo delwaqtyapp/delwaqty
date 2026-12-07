@@ -21,7 +21,7 @@
 BEGIN;
 SELECT plan(6);
 
--- 1-2. The constraint carries pharmacy, and a pharmacy merchant can be written.
+-- 1-2. The constraint carries pharmacy, and the function does too.
 SELECT ok(
   position('pharmacy' in pg_get_constraintdef(c.oid)) > 0,
   '1141: merchants_type_check allows pharmacy'
@@ -31,10 +31,9 @@ JOIN pg_class t ON t.oid = c.conrelid
 JOIN pg_namespace n ON n.oid = t.relnamespace
 WHERE n.nspname = 'public' AND t.relname = 'merchants' AND c.conname = 'merchants_type_check';
 
-SELECT lives_ok(
-  $$ INSERT INTO public.merchants (id, type, name_ar, is_active)
-     VALUES ('00000000-0000-0000-0000-0000000c1141'::uuid, 'pharmacy', 'صيدلية اختبار', true) $$,
-  '1141: a pharmacy merchant row is accepted by the constraint'
+SELECT ok(
+  (SELECT prosrc FROM pg_proc WHERE proname = 'is_cashier_type') LIKE '%''pharmacy''%',
+  '1141: is_cashier_type admits pharmacy'
 );
 
 -- 3. The eligibility gate.

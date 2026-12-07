@@ -43,13 +43,13 @@ CREATE OR REPLACE FUNCTION public.is_cashier_type(p_type text)
  RETURNS boolean
  LANGUAGE sql
  IMMUTABLE
- SECURITY INVOKER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
   SELECT coalesce(p_type = ANY (ARRAY[
-    'restaurant','cafe','juice_shop','bakery','sweets','grocery','supermarket',
-    'fruits','vegetables','butcher','meat','seafood','dairy','spices','general',
-    'electronics','mobile','fashion','clothing','shoes','accessories','perfumes',
-    'flowers','petShop','furniture','home'
+    'food','restaurant','cafe','juice_shop','bakery','sweets','grocery',
+    'supermarket','fruits','vegetables','butcher','meat','seafood','dairy',
+    'spices','general','electronics','mobile','fashion','clothing','shoes',
+    'accessories','perfumes','flowers','petShop','furniture','home',
+    'advertising'
   ]), false);
 $function$;

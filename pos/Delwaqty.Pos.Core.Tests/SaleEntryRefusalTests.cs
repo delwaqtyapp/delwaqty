@@ -88,11 +88,12 @@ namespace Delwaqty.Pos.Core.Tests
             AssertShopLanguage(ex);
         }
 
+        // Assert.IsType<T> returns the typed value, which keeps this inside C# 7.3:
+        // the project does not enable nullable reference types, so the null-forgiving
+        // operator is a compile error here (CS8370) rather than a style choice.
         private static SaleEntryRefused Capture(Action act)
         {
-            var ex = Record.Exception(act) as SaleEntryRefused;
-            Assert.NotNull(ex);
-            return ex!;
+            return Assert.IsType<SaleEntryRefused>(Record.Exception(act));
         }
 
         /// <summary>

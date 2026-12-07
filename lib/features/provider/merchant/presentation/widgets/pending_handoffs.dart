@@ -23,8 +23,22 @@ String handoffErrorText(AppLocalizations l, Object? error) => switch (error) {
 /// are shown, so one shop's page never implies another shop's obligation;
 /// otherwise every handoff is labeled with its shop when the server names it.
 class PendingHandoffsSection extends ConsumerStatefulWidget {
-  const PendingHandoffsSection({super.key, this.merchantId});
+  const PendingHandoffsSection({super.key, this.merchantId, this.pendingTotal});
   final String? merchantId;
+
+  /// The server's sum for the money still held with the captain, when the page
+  /// already has it. Read, never recomputed: the rows below are one endpoint's
+  /// list and this figure is the server's answer, so if the two ever disagree
+  /// the screen shows the server's number and does not add anything up itself.
+  /// Null (server did not send it, or the page has no such response) renders
+  /// no sum line at all - unknown is never drawn as 0.
+  ///
+  /// The rows and this figure describe the same money from two calls
+  /// (`my_pending_handoffs` and the receipts response), so a disagreement is a
+  /// bug in one of the two endpoints. It is logged with both numbers and the
+  /// order ids rather than designed around, and the displayed number stays the
+  /// server's either way: nothing here is added up for the merchant to see.
+  final double? pendingTotal;
   @override
   ConsumerState<PendingHandoffsSection> createState() =>
       PendingHandoffsSectionState();
@@ -93,6 +107,27 @@ class PendingHandoffsSectionState
         scope.isNotEmpty &&
         _items.isNotEmpty &&
         _items.every((e) => e.merchantId == null);
+  }
+
+  /// Debug-only consistency check between the two endpoints that describe the
+  /// same money. It never throws and never changes what is painted: a mismatch
+  /// is a server bug, and a merchant should not lose the number because two
+  /// responses landed a moment apart. The numbers and the order ids go to the
+  /// log so the bug can be found instead of guessed at.
+  void _checkPendingTotal(List<PendingHandoff> shown) {
+    final total = widget.pendingTotal;
+    if (total == null) return;
+    var rows = 0.0;
+    for (final h in shown) {
+      rows += h.amount;
+    }
+    if ((rows - total).abs() < 0.005) return;
+    final ids = shown.map((h) => h.orderId).join(',');
+    final msg = 'pending_total mismatch: server=$total rows=$rows ids=$ids';
+    assert(() {
+      debugPrint(msg);
+      return true;
+    }());
   }
 
   Future<void> _run(Future<void> Function() action, String done) async {
@@ -165,13 +200,84 @@ class PendingHandoffsSectionState
     }
     final shown = _shown;
     if (shown.isEmpty) return const SizedBox.shrink();
+    _checkPendingTotal(shown);
     final theme = Theme.of(context);
     final warn = theme.brightness == Brightness.dark
         ? AppColors.warningDark
         : AppColors.warningLight;
-    return Column(
+    // The amber treatment from the approved mockup. This money is not in the
+    // total above, and the heading plus the sentence are the two things that
+    // stop a merchant adding the figures and believing he is short. One list,
+    // one place: the receipts card deliberately renders no block of its own.
+    // The amber framing is the shop's: it says this money is not in the total
+    // above, and the heading speaks of money the captain still holds. On the
+    // driver's own list there is no total above and the captain is the reader,
+    // so those two lines would both be false; the plain list is what that page
+    // shows, exactly as before this block existed.
+    final shopScope =
+        widget.merchantId != null && widget.merchantId!.isNotEmpty;
+    final amberBg = theme.brightness == Brightness.dark
+        ? const Color(0xFF3A2E12)
+        : const Color(0xFFFFF7E0);
+    final amberLine = theme.brightness == Brightness.dark
+        ? const Color(0xFF8A6A1F)
+        : const Color(0xFFE9B949);
+    final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Text(
+          shopScope
+              ? l.supplyReceiptsWithCaptain
+              : l.supplyReceiptsDriverHeading,
+          textAlign: TextAlign.start,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          shopScope
+              ? l.supplyReceiptsWithCaptainNote
+              : l.supplyReceiptsDriverNote,
+          textAlign: TextAlign.start,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        if (widget.pendingTotal != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          // Label first, amount after it, read as one phrase: "still with
+          // the captain: 65.50". A merchant reads one sentence about one
+          // number, not a column to add up. The label takes the start edge,
+          // where the heading and the sentence above it already sit.
+          Row(
+            children: [
+              Text(
+                l.supplyReceiptsCaptainTotal,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                isolateLtr(
+                  l.amountWithCurrency(
+                    widget.pendingTotal!.toStringAsFixed(2),
+                    l.currencySymbol,
+                  ),
+                ),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontFamily: theme.textTheme.bodyMedium?.fontFamily,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
         for (final h in shown)
           Card(
             margin: const EdgeInsetsDirectional.only(bottom: AppSpacing.md),
@@ -269,6 +375,16 @@ class PendingHandoffsSectionState
           ),
         const SizedBox(height: AppSpacing.sm),
       ],
+    );
+    if (!shopScope) return body;
+    return Container(
+      padding: const EdgeInsetsDirectional.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: amberBg,
+        border: Border.all(color: amberLine),
+        borderRadius: BorderRadius.circular(AppSpacing.md),
+      ),
+      child: body,
     );
   }
 }

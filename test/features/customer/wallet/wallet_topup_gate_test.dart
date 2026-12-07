@@ -46,11 +46,14 @@ Future<void> _settle(WidgetTester t) async {
   await t.pump(const Duration(milliseconds: 400));
 }
 
-/// The switch, stubbed on or off: every test states which state it is about
-/// rather than relying on a default.
-List<Override> _overrides({required bool canSpend}) => [
+/// Either the switch is stubbed ([canSpend]) or only the server's answer is
+/// ([serverSays]); with neither, the real switch runs against a test process
+/// that has no Supabase, which is the "server has not shipped it" case.
+List<Override> _overrides({bool? canSpend, bool? serverSays}) => [
   authStateProvider.overrideWith(_SignedIn.new),
-  walletSpendEnabledProvider.overrideWithValue(canSpend),
+  if (canSpend != null) walletSpendEnabledProvider.overrideWithValue(canSpend),
+  if (serverSays != null)
+    walletCheckoutEnabledProvider.overrideWith((_) async => serverSays == true),
   topupReceiversProvider.overrideWith(
     (_) async => const <Map<String, dynamic>>[],
   ),
@@ -67,8 +70,8 @@ List<Override> _overrides({required bool canSpend}) => [
   ),
 ];
 
-Widget _app(Widget home, {required bool canSpend}) => ProviderScope(
-  overrides: _overrides(canSpend: canSpend),
+Widget _app(Widget home, {bool? canSpend, bool? serverSays}) => ProviderScope(
+  overrides: _overrides(canSpend: canSpend, serverSays: serverSays),
   child: MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -116,9 +119,8 @@ void main() {
     await t.pumpWidget(_app(const WalletTopUpPage(), canSpend: false));
     await _settle(t);
 
-    // Nothing says where to send money and the preset amounts that invite a
-    // new top-up are gone. The fields stay: a customer who transferred before
-    // the switch closed still has to be able to record it.
+    // Nothing says where to send money. The fields stay: a customer who
+    // transferred before the switch closed still has to be able to record it.
     expect(find.text(l10n.topupNoReceiver), findsNothing);
     expect(find.text(l10n.walletTopupHelpNoDestination), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(2));
@@ -133,6 +135,34 @@ void main() {
     // The receivers provider answers with an empty list in this test, so the
     // page says there is no receiving account rather than showing one.
     expect(find.text(l10n.topupNoReceiver), findsOneWidget);
+  });
+
+  testWidgets('the switch follows the server answer, not a constant', (
+    t,
+  ) async {
+    await t.pumpWidget(_app(const WalletPage(), serverSays: true));
+    await _settle(t);
+
+    expect(find.text(l10n.topUp), findsWidgets);
+    expect(find.text(l10n.walletTopupUnavailable), findsNothing);
+  });
+
+  testWidgets('a server that answers no keeps every offer closed', (t) async {
+    await t.pumpWidget(_app(const WalletPage(), serverSays: false));
+    await _settle(t);
+
+    expect(find.text(l10n.topUp), findsNothing);
+    expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
+  });
+
+  testWidgets('with no server answer at all the switch stays off', (t) async {
+    // No Supabase in the test process: the RPC throws, the switch reads false,
+    // and nothing is offered. Off is the direction that cannot take money.
+    await t.pumpWidget(_app(const WalletPage()));
+    await _settle(t);
+
+    expect(find.text(l10n.topUp), findsNothing);
+    expect(find.text(l10n.walletTopupUnavailable), findsWidgets);
   });
 
   test('every top-up entry point reads the one flag', () {

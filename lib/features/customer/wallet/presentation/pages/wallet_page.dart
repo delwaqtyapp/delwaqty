@@ -66,6 +66,10 @@ class WalletPage extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(walletBalanceProvider(userId));
           ref.invalidate(walletTransactionsProvider(userId));
+          // The switch is a server read, and a read that failed leaves it
+          // closed until something asks again. Pull-to-refresh asks again
+          // rather than making the customer restart the app.
+          ref.invalidate(walletCheckoutEnabledProvider);
         },
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.d16),

@@ -178,7 +178,12 @@ namespace Delwaqty.Pos.Core.Sales
             if (_lines.Count == 0) throw new InvalidOperationException("sale has no lines");
             var remainder = DeferredAmount;
             var declaredDeferred = _payments.Where(p => p.Method == "deferred").Sum(p => p.Amount);
-            if (declaredDeferred > remainder + 0.001m)
+            // Only a sale that actually declares a deferred part can have too much of
+            // it. Without this guard an overpayment - cash 150 on a 100 bill, no
+            // deferred part at all - took remainder negative and fired this branch,
+            // telling the owner his deferred amount was too large when he had not
+            // deferred anything.
+            if (declaredDeferred > 0 && declaredDeferred > remainder + 0.001m)
                 throw new SaleEntryRefused(SaleEntryCodes.DeferredAboveTotal,
                     "المبلغ الآجل أكبر من الباقي على الفاتورة. قلّل المبلغ الآجل أو سجّل الفرق كاش.");
             if (remainder > 0)

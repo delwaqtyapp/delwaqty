@@ -141,4 +141,71 @@ void main() {
       expect(payload['stock_quantity'], 0);
     });
   });
+  group('adminProductStockError', () {
+    test('accepts what numeric(12,3) accepts', () {
+      expect(adminProductStockError(''), isNull);
+      expect(adminProductStockError('0'), isNull);
+      expect(adminProductStockError('12'), isNull);
+      expect(adminProductStockError('1.5'), isNull);
+      expect(adminProductStockError('1.234'), isNull);
+      expect(adminProductStockError('999999999.999'), isNull);
+    });
+
+    test('refuses more precision than the column keeps', () {
+      expect(adminProductStockError('1.2345'), 'too_precise');
+      expect(adminProductStockError('0.0001'), 'too_precise');
+    });
+
+    test('refuses what is not a number', () {
+      expect(adminProductStockError('abc'), 'not_a_number');
+      expect(adminProductStockError('1,5'), 'not_a_number');
+      expect(adminProductStockError('-1'), 'not_a_number');
+      expect(adminProductStockError('1e3'), 'not_a_number');
+    });
+
+    test('refuses more than nine integer digits', () {
+      expect(adminProductStockError('1000000000'), 'too_large');
+      expect(adminProductStockError('0000000001'), isNull);
+    });
+  });
+
+  group('a fractional stock', () {
+    test('is sent as typed instead of being turned into zero', () {
+      expect(
+        adminProductStockToSend(
+          stockText: '1.5',
+          originalStock: 1,
+          isNew: false,
+        ),
+        1.5,
+      );
+      expect(
+        adminProductStockToSend(
+          stockText: '1.5',
+          originalStock: null,
+          isNew: true,
+        ),
+        1.5,
+      );
+    });
+
+    test('unusable text sends nothing rather than zero', () {
+      expect(
+        adminProductStockToSend(
+          stockText: 'abc',
+          originalStock: 1,
+          isNew: false,
+        ),
+        isNull,
+      );
+      expect(
+        adminProductStockToSend(
+          stockText: '1.2345',
+          originalStock: 1,
+          isNew: false,
+        ),
+        isNull,
+      );
+    });
+  });
 }

@@ -29,6 +29,10 @@ class _AdminProductEditorDialogState extends State<AdminProductEditorDialog> {
   late final TextEditingController _descriptionController;
   late bool _isAvailable;
 
+  /// Set when the stock box holds something the column cannot take. It is the
+  /// only message this dialog shows, and it clears as soon as the admin types.
+  String? _stockError;
+
   bool get _isEditing => widget.product != null;
 
   @override
@@ -75,8 +79,24 @@ class _AdminProductEditorDialogState extends State<AdminProductEditorDialog> {
   }
 
   void _save() {
+    final l10n = AppLocalizations.of(context);
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
+
+    // The column is numeric(12,3). `int.tryParse` used to turn 1.5 and any
+    // unparseable text into 0 and send that, so a typo wiped the stock instead
+    // of being refused. Refuse here, where the admin can see it, and say which
+    // rule they broke.
+    final stockProblem = adminProductStockError(_stockController.text);
+    if (stockProblem != null) {
+      setState(() {
+        _stockError = stockProblem == 'too_large'
+            ? l10n.stockQuantityTooLarge
+            : l10n.invalidStockQuantity;
+      });
+      return;
+    }
+    if (_stockError != null) setState(() => _stockError = null);
 
     final price = double.tryParse(_priceController.text.trim()) ?? 0;
     final compare = double.tryParse(_compareController.text.trim());
@@ -158,8 +178,14 @@ class _AdminProductEditorDialogState extends State<AdminProductEditorDialog> {
               decoration: InputDecoration(
                 labelText: l10n.productStock,
                 border: const OutlineInputBorder(),
+                errorText: _stockError,
               ),
-              keyboardType: TextInputType.number,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              onChanged: (_) {
+                if (_stockError != null) setState(() => _stockError = null);
+              },
             ),
             const SizedBox(height: 12),
             TextField(

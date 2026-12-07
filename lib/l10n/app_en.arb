@@ -57,7 +57,16 @@
   "merchantDeliveryPolicySaved": "Delivery terms updated",
   "merchantDeliveryPolicyFailed": "Could not update delivery terms",
   "merchantDeliveryPolicyRange": "Enter {min} to {max}",
-  "@merchantDeliveryPolicyRange": {"placeholders": {"min": {"type": "String"}, "max": {"type": "String"}}},
+  "@merchantDeliveryPolicyRange": {
+    "placeholders": {
+      "min": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
   "merchantDeliveryPolicyMinutes": "min",
   "merchantDeliveryPolicyReasonOptional": "Optional",
   "cancel": "Cancel",
@@ -1715,7 +1724,16 @@
   "commissionRateFailed": "Failed to update commission rate",
   "commissionEffectiveFrom": "Effective from",
   "commissionScheduled": "Scheduled: {rate}% from {date}",
-  "@commissionScheduled": {"placeholders": {"rate": {"type": "String"}, "date": {"type": "String"}}},
+  "@commissionScheduled": {
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "commissionNoExpiry": "No expiry",
   "commissionActive": "Active",
   "commissionHistory": "History",
@@ -1836,13 +1854,21 @@
   "earningsCommissionsSection": "Earnings & Commissions",
   "noEarningsData": "No earnings data",
   "driverNetEarningsRecent": "Net earnings (recent trips)",
-  "@driverNetEarningsRecent": {"description": "Driver financial center: net of the most recent trip earnings (last 30 rows)"},
+  "@driverNetEarningsRecent": {
+    "description": "Driver financial center: net of the most recent trip earnings (last 30 rows)"
+  },
   "driverTripNetEarnings": "Trip earnings (net)",
-  "@driverTripNetEarnings": {"description": "Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure"},
+  "@driverTripNetEarnings": {
+    "description": "Driver financial center: trip rows only, net of commission (excludes bonus, tips and adjustments); the total card is the honest net figure"
+  },
   "driverEarningsAdjustments": "Adjustments (corrections)",
-  "@driverEarningsAdjustments": {"description": "Driver financial center: correction rows (type 'adjustment', migration 617); shown only when non-zero"},
+  "@driverEarningsAdjustments": {
+    "description": "Driver financial center: correction rows (type 'adjustment', migration 617); shown only when non-zero"
+  },
   "driverTotalEarnings": "Total earnings",
-  "@driverTotalEarnings": {"description": "Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)"},
+  "@driverTotalEarnings": {
+    "description": "Driver financial center: trip + bonus + tips + adjustments over all rows (migration 617)"
+  },
   "grossEarnings": "Gross Earnings",
   "commissionRate": "Commission rate",
   "netEarnings": "Net Earnings",
@@ -2228,7 +2254,9 @@
   "accountType": "Account Type",
   "provider": "Merchant",
   "providerAdminLabel": "Merchant (services)",
-  "@providerAdminLabel": {"description": "Admin-only label for the service provider role, distinct from merchant."},
+  "@providerAdminLabel": {
+    "description": "Admin-only label for the service provider role, distinct from merchant."
+  },
   "note": "Note",
   "directTopupSuccess": "Account funded successfully",
   "directTopupFailed": "Top-up failed: {reason}",
@@ -2592,17 +2620,41 @@
   "uploadProductPhoto": "Upload Product Photo",
   "productImagesTitle": "Product photos",
   "productImagesCount": "{count} of {max}",
-  "@productImagesCount": {"placeholders": {"count": {"type": "String"}, "max": {"type": "String"}}},
+  "@productImagesCount": {
+    "placeholders": {
+      "count": {
+        "type": "String"
+      },
+      "max": {
+        "type": "String"
+      }
+    }
+  },
   "productImagesHint": "Long-press and drag to reorder. The first photo is the main one.",
   "productImagesLoadFailed": "We couldn't load this product's photos. Retry before editing them.",
   "productImagesAdd": "Add photos",
   "productImagesMainBadge": "Main",
   "productImagesRemove": "Remove photo",
   "productImagesLimit": "You can add up to {max} photos per product.",
-  "@productImagesLimit": {"placeholders": {"max": {"type": "String"}}},
+  "@productImagesLimit": {
+    "placeholders": {
+      "max": {
+        "type": "String"
+      }
+    }
+  },
   "productImagesFormats": "JPG, PNG or WebP, up to 5 MB each. Photos are resized automatically so they load fast on older phones.",
   "productGalleryPhotoLabel": "Photo {n} of {total}",
-  "@productGalleryPhotoLabel": {"placeholders": {"n": {"type": "String"}, "total": {"type": "String"}}},
+  "@productGalleryPhotoLabel": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
   "toggleProductAvailability": "Toggle Availability",
   "startOrderDelivery": "Out for Delivery",
   "orderCustomerPhone": "Customer Phone",
@@ -3089,11 +3141,27 @@
     "description": "Merchant product form: what the price includes"
   },
   "merchantPriceHelperLive": "This is the price the customer pays. The commission is {rate}%, deducted after delivery: for a price of 100 you receive {net}.",
-  "@merchantPriceHelperLive": {"description": "Merchant product form: price helper with the live commission rate and a net example for 100", "placeholders": {"rate": {"type": "String"}, "net": {"type": "String"}}},
+  "@merchantPriceHelperLive": {
+    "description": "Merchant product form: price helper with the live commission rate and a net example for 100",
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      },
+      "net": {
+        "type": "String"
+      }
+    }
+  },
   "merchantOrderGoods": "Goods",
   "merchantOrderCommission": "Commission ({rate}%)",
   "merchantOrderNet": "You receive",
-  "@merchantOrderCommission": {"placeholders": {"rate": {"type": "String"}}},
+  "@merchantOrderCommission": {
+    "placeholders": {
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
   "merchantDeliveryFeeHelper": "The delivery fee is added to the customer bill.",
   "@merchantDeliveryFeeHelper": {
     "description": "Merchant storefront: delivery fee helper"
@@ -3433,8 +3501,12 @@
   "returnCashBackHint": "Goods price: {goods} EGP. The original delivery ({delivery} EGP) is not refunded; the return delivery is deducted from the refund.",
   "@returnCashBackHint": {
     "placeholders": {
-      "goods": {"type": "String"},
-      "delivery": {"type": "String"}
+      "goods": {
+        "type": "String"
+      },
+      "delivery": {
+        "type": "String"
+      }
     }
   },
   "returnFoodNotAllowed": "Food and drink can't be returned.",
@@ -4534,49 +4606,93 @@
     "description": "Shown to a captain whose account is suspended or deactivated when a delivery-lifecycle RPC returns driver_not_operational."
   },
   "rolesMatrixTitle": "Roles and permissions",
-  "@rolesMatrixTitle": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixTitle": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixIntro": "The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.",
-  "@rolesMatrixIntro": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixIntro": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixColPermission": "Permission",
-  "@rolesMatrixColPermission": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixColPermission": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixColOwner": "Owner",
-  "@rolesMatrixColOwner": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixColOwner": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixColAdmin": "Admin (default)",
-  "@rolesMatrixColAdmin": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixColAdmin": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixColGrant": "Who can grant it",
-  "@rolesMatrixColGrant": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixColGrant": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixYes": "Yes",
-  "@rolesMatrixYes": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixYes": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixIfGranted": "Only if granted",
-  "@rolesMatrixIfGranted": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixIfGranted": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixOwnerOnly": "Owner only",
-  "@rolesMatrixOwnerOnly": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixOwnerOnly": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixOwnerOrSupervisor": "Owner or supervisor",
-  "@rolesMatrixOwnerOrSupervisor": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixOwnerOrSupervisor": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "rolesMatrixLoadFailed": "Could not load the permissions table. Try again.",
-  "@rolesMatrixLoadFailed": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@rolesMatrixLoadFailed": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRolesTitle": "Extra app roles",
-  "@extraRolesTitle": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRolesTitle": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleMerchant": "Merchant",
-  "@extraRoleMerchant": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleMerchant": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleDriver": "Driver",
-  "@extraRoleDriver": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleDriver": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleDelivery": "Delivery captain",
-  "@extraRoleDelivery": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleDelivery": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleProvider": "Merchant (services)",
-  "@extraRoleProvider": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleProvider": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleRemoveTitle": "Remove this role?",
-  "@extraRoleRemoveTitle": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleRemoveTitle": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleRemoveBody": "The member will no longer be able to switch to this app.",
-  "@extraRoleRemoveBody": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleRemoveBody": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleAdded": "Role added",
-  "@extraRoleAdded": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleAdded": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleRemoved": "Role removed",
-  "@extraRoleRemoved": {"description": "Admin web roles and permissions page / extra roles card."},
+  "@extraRoleRemoved": {
+    "description": "Admin web roles and permissions page / extra roles card."
+  },
   "extraRoleRemoveConfirm": "Remove",
-  "@extraRoleRemoveConfirm": {"description": "Confirm button when removing an extra app role."},
+  "@extraRoleRemoveConfirm": {
+    "description": "Confirm button when removing an extra app role."
+  },
   "permAdminCreateNotGranted": "You need the owner to give you the permission to create admins first.",
-  "@permAdminCreateNotGranted": {"description": "Shown when creating or promoting an admin is refused because ADMIN_CREATE was not granted (649)."},
+  "@permAdminCreateNotGranted": {
+    "description": "Shown when creating or promoting an admin is refused because ADMIN_CREATE was not granted (649)."
+  },
   "capEditorOpen": "Roles and capabilities",
   "capEditorTitle": "Roles and capabilities",
   "capEditorRolesTitle": "Roles",
@@ -4587,17 +4703,44 @@
   "capEditorLoadFailedTitle": "Couldn't load capabilities",
   "capEditorLoadFailedBody": "Check your connection and try again.",
   "capEditorScopeArea": "Changes apply to: {area}",
-  "@capEditorScopeArea": {"placeholders": {"area": {"type": "String"}}},
+  "@capEditorScopeArea": {
+    "placeholders": {
+      "area": {
+        "type": "String"
+      }
+    }
+  },
   "capEditorScopeAll": "Changes apply everywhere",
   "capEditorSave": "Save changes ({count})",
-  "@capEditorSave": {"placeholders": {"count": {"type": "int"}}},
+  "@capEditorSave": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "capEditorSaveNone": "No changes",
   "capEditorDiscard": "Discard",
   "capEditorSaved": "Capabilities updated",
   "capEditorPartial": "{failed} of {total} changes were refused. The rest were saved.",
-  "@capEditorPartial": {"placeholders": {"failed": {"type": "int"}, "total": {"type": "int"}}},
+  "@capEditorPartial": {
+    "placeholders": {
+      "failed": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "capEditorPending": "{count} unsaved",
-  "@capEditorPending": {"placeholders": {"count": {"type": "int"}}},
+  "@capEditorPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "capEditorLeaveTitle": "Leave without saving?",
   "capEditorLeaveBody": "Your unsaved changes will be lost.",
   "capEditorLeaveYes": "Leave",
@@ -5452,7 +5595,13 @@
   "denialLift": "Lift",
   "denialLiftTitle": "Lift a denial",
   "denialLiftBody": "The denial of {permission} for this admin will be lifted. Continue?",
-  "@denialLiftBody": {"placeholders": {"permission": {"type": "String"}}},
+  "@denialLiftBody": {
+    "placeholders": {
+      "permission": {
+        "type": "String"
+      }
+    }
+  },
   "denialLifted": "Denial lifted.",
   "denialReasonLabel": "Reason",
   "denialReasonHelper": "Write why, so the decision can be understood later",
@@ -5470,7 +5619,16 @@
   "appointmentRevoke": "Revoke",
   "appointmentRevokeTitle": "Revoke an appointment right",
   "appointmentRevokeBody": "The right to {permission} for {region} will be revoked from this admin. Continue?",
-  "@appointmentRevokeBody": {"placeholders": {"permission": {"type": "String"}, "region": {"type": "String"}}},
+  "@appointmentRevokeBody": {
+    "placeholders": {
+      "permission": {
+        "type": "String"
+      },
+      "region": {
+        "type": "String"
+      }
+    }
+  },
   "appointmentRevoked": "Right revoked.",
   "appointmentAllRegions": "Every region",
   "appointmentUnknownRegion": "Unknown region",
@@ -5494,5 +5652,7 @@
   "posCustomerErrorGeneric": "Could not load the customers. Try again.",
   "posCustomerErrorSave": "Could not save the customer. Try again.",
   "posCustomerErrorNoShop": "No shop is linked to your account.",
-  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner."
+  "posCustomerErrorForbidden": "The customers and debts screen is for the shop owner.",
+  "invalidStockQuantity": "Use up to 3 decimals",
+  "stockQuantityTooLarge": "Too large"
 }

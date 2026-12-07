@@ -17689,22 +17689,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The amount is more than your available balance.'**
   String get payoutErrorBalance;
-  String get posCustomersTitle;
-  String get posCustomersEmpty;
-  String get posCustomersSearchHint;
-  String get posCustomerNew;
-  String get posCustomerSaved;
-  String get posCustomerOwes;
-  String get posCustomerTotalOutstanding;
-  String get posDebtLedgerTitle;
-  String get posDebtEmpty;
-  String get posDebtCharge;
-  String get posDebtPayment;
-  String get posDebtReversal;
-  String get posCustomerErrorGeneric;
-  String get posCustomerErrorSave;
-  String get posCustomerErrorNoShop;
-  String get posCustomerErrorForbidden;
 
   /// No description provided for @payoutErrorPending.
   ///
@@ -23997,6 +23981,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'That right is already gone.'**
   String get appointmentNoSuchRight;
+
+  /// No description provided for @posCustomersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Customers and debts'**
+  String get posCustomersTitle;
+
+  /// No description provided for @posCustomersEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No customers yet. Add the first one below.'**
+  String get posCustomersEmpty;
+
+  /// No description provided for @posCustomersSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or phone'**
+  String get posCustomersSearchHint;
+
+  /// No description provided for @posCustomerNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New customer'**
+  String get posCustomerNew;
+
+  /// No description provided for @posCustomerSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer saved'**
+  String get posCustomerSaved;
+
+  /// No description provided for @posCustomerOwes.
+  ///
+  /// In en, this message translates to:
+  /// **'Owes'**
+  String get posCustomerOwes;
+
+  /// No description provided for @posCustomerTotalOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Total outstanding'**
+  String get posCustomerTotalOutstanding;
+
+  /// No description provided for @posDebtLedgerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account activity'**
+  String get posDebtLedgerTitle;
+
+  /// No description provided for @posDebtEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No activity on this account yet'**
+  String get posDebtEmpty;
+
+  /// No description provided for @posDebtCharge.
+  ///
+  /// In en, this message translates to:
+  /// **'On credit'**
+  String get posDebtCharge;
+
+  /// No description provided for @posDebtPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment'**
+  String get posDebtPayment;
+
+  /// No description provided for @posDebtReversal.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversal'**
+  String get posDebtReversal;
+
+  /// No description provided for @posCustomerErrorGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the customers. Try again.'**
+  String get posCustomerErrorGeneric;
+
+  /// No description provided for @posCustomerErrorSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the customer. Try again.'**
+  String get posCustomerErrorSave;
+
+  /// No description provided for @posCustomerErrorNoShop.
+  ///
+  /// In en, this message translates to:
+  /// **'No shop is linked to your account.'**
+  String get posCustomerErrorNoShop;
+
+  /// No description provided for @posCustomerErrorForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'The customers and debts screen is for the shop owner.'**
+  String get posCustomerErrorForbidden;
+
+  /// No description provided for @invalidStockQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Use up to 3 decimals'**
+  String get invalidStockQuantity;
+
+  /// No description provided for @stockQuantityTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Too large'**
+  String get stockQuantityTooLarge;
 }
 
 class _AppLocalizationsDelegate

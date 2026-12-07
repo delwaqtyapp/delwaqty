@@ -187,4 +187,65 @@ void main() {
     final popped = await _openAndSave(tester, _untracked, typeIntoStock: '3');
     expect(popped!['stock_quantity'], 3);
   });
+  testWidgets('a fractional stock is sent as typed', (tester) async {
+    final popped = await _openAndSave(tester, _tracked, typeIntoStock: '1.5');
+    expect(popped!['stock_quantity'], 1.5);
+  });
+
+  testWidgets('unusable stock is refused, and the dialog stays open', (
+    tester,
+  ) async {
+    Map<String, dynamic>? captured;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  captured = await showDialog<Map<String, dynamic>>(
+                    context: context,
+                    builder: (_) => AdminProductEditorDialog(
+                      product: _tracked,
+                      merchantId: 'm1',
+                      l10n: AppLocalizations.of(context),
+                    ),
+                  );
+                },
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Stock quantity'),
+      '1.2345',
+    );
+    await tester.tap(find.text('Save Product'));
+    await tester.pumpAndSettle();
+
+    expect(
+      captured,
+      isNull,
+      reason: 'a refused save must not close the dialog',
+    );
+    expect(find.text('Save Product'), findsOneWidget);
+    expect(find.text('Use up to 3 decimals'), findsOneWidget);
+
+    // Typing clears the message rather than leaving it up.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Stock quantity'),
+      '2',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Use up to 3 decimals'), findsNothing);
+  });
 }

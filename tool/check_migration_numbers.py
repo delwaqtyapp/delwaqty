@@ -29,13 +29,16 @@ If a test-number check ever comes back, it has to allow many suites per
 migration number and catch only a genuine duplicate. tool/test_number_collisions.txt
 is kept, emptied, with that note in it.
 
-What this DOES report, second rule: a file whose position in the CLI's walk differs
-from its numeric position. `supabase db start` applies migrations by walking the
-directory in filename order, and that walk is text, not arithmetic - so `1000_x.sql`
-sorts between `000_baseline.sql` and `215_y.sql` and runs before every three-digit
-migration. That is not a duplicate and it is not a merge-time number question; it is
-a file that would be applied in the wrong place, and the failure it produces names a
-precondition deep inside whichever migration it should have followed.
+What this DOES report, second rule: whether the build path it depends on is still in
+place. This guard used to refuse a four-digit filename, because `supabase db start`
+walks the directory in filename order - `1000_x.sql` sorts between `000_baseline.sql`
+and `215_y.sql`, a file applied in the wrong place, whose failure names a
+precondition deep inside whichever migration it should have followed. That walk is
+gone: tool/start_local_db.sh boots the stack with the directory staged away and
+applies the chain through tool/apply_migration_chain.py, which orders by number. So
+a four-digit migration is no longer a hazard, and the rule that replaces the old one
+checks that the walk has not come back - a workflow running `supabase db start`
+itself, or a start script that stopped calling the chain tool, fails here.
 """
 
 import argparse
@@ -86,49 +89,50 @@ def scan(directory):
     return duplicates, skipped
 
 
-WALL = """
-There is no safe number at or above 1000 while CI builds its database with
-`supabase db start`: that command orders migrations by filename, so a four-digit
-number is applied immediately after `000_baseline.sql`. A number below 999 is not a
-workaround either - it would be applied before 984, 985 and 999. The cap lifts when
-the CI database is built by an applier we control instead of the CLI's directory
-walk; until then the highest usable number is 999.
+BUILD_PATH_NOTE = """
+The database is built by tool/start_local_db.sh, which boots the stack with
+supabase/migrations staged away and then applies the chain through
+tool/apply_migration_chain.py in numeric order. That is what makes a four-digit
+migration safe, and this guard now checks that it is still true instead of refusing
+the number. A workflow that runs `supabase db start` itself, or a start script that
+stopped calling the chain tool, puts the filename walk back and this fails on it.
 """
 
-# What `supabase db start` will actually apply: <digits>_<name>.sql. A letter
-# suffix (424a, 424b) does not match its pattern, so those files are skipped and
-# cannot be mis-ordered - including them here would report a hazard on a tree the
-# CLI handles correctly.
-CLI_APPLIED_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
+BUILD_SCRIPT = Path("tool") / "start_local_db.sh"
+WORKFLOWS_DIR = Path(".github") / "workflows"
+CHAIN_TOOL = "apply_migration_chain.py"
 
 
-def cli_order_hazards(directory):
-    """Adjacent pairs the CLI's filename walk applies in the wrong numeric order.
+def build_path_findings(root=Path(".")):
+    """The build path this guard's second rule depends on, read as text.
 
-    Returns [(name_applied_first, name_applied_second)]. Empty means the CLI applies
-    this directory in numeric order, which is the only thing the walk has to get right.
-
-    The pairs are the actual reversals, not displaced positions: two files, named, in
-    the order the walk puts them, so the message can say "this one is applied before
-    that one although its number is higher". A displaced-position report names files
-    that are in the right relative order and leaves the reader to find the wrong pair.
+    Two ways it can stop being true, and both are silent without this: the start
+    script stops calling the chain tool, or a workflow calls `supabase db start`
+    directly and gets the CLI's walk back. Comments are skipped - the workflows talk
+    about the walk in prose, and prose is not a build path.
     """
-    applied = []
-    for path in Path(directory).iterdir():
-        if not path.is_file():
-            continue
-        match = CLI_APPLIED_RE.match(path.name)
-        if not match:
-            continue
-        applied.append((path.name, int(match.group(1))))
-    by_name = sorted(applied)
-    reversals = []
-    for index in range(len(by_name) - 1):
-        first, first_number = by_name[index]
-        second, second_number = by_name[index + 1]
-        if first_number > second_number:
-            reversals.append((first, second))
-    return reversals
+    findings = []
+    script = Path(root) / BUILD_SCRIPT
+    if not script.exists():
+        findings.append("%s is gone, so nothing here can see what applies migrations"
+                        % BUILD_SCRIPT)
+    elif CHAIN_TOOL not in script.read_text(encoding="utf-8"):
+        findings.append(
+            "%s does not call %s, so migrations would be applied by whatever else it "
+            "runs, and nothing here checks that order" % (BUILD_SCRIPT, CHAIN_TOOL))
+    workflows = Path(root) / WORKFLOWS_DIR
+    if workflows.is_dir():
+        for path in sorted(workflows.glob("*.yml")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if "supabase db start" in line:
+                    findings.append(
+                        "%s:%d runs `supabase db start` directly; the database is "
+                        "built by %s, which applies the chain in numeric order"
+                        % (path, number, BUILD_SCRIPT))
+    return findings
 
 
 def render(key):
@@ -136,7 +140,7 @@ def render(key):
     return f"{number}{letters}" if letters else str(number)
 
 
-def check(directory, out=sys.stdout):
+def check(directory, out=sys.stdout, root=None):
     duplicates, skipped = scan(directory)
     if skipped:
         print(
@@ -144,11 +148,12 @@ def check(directory, out=sys.stdout):
             % (len(skipped), ", ".join(skipped)),
             file=out,
         )
-    hazards = cli_order_hazards(directory)
-    if not duplicates and not hazards:
+    findings = build_path_findings(root) if root is not None else []
+    if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, and the "
-            "CLI's filename walk applies this directory in numeric order",
+            "database is built by tool/apply_migration_chain.py, which orders "
+            "migrations by number",
             file=out,
         )
         return 0
@@ -161,17 +166,10 @@ def check(directory, out=sys.stdout):
         )
     if duplicates:
         print(MERGE_RULE, file=out)
-    for first, second in hazards:
-        print(
-            "migration number guard: %s is applied before %s by `supabase db start`, "
-            "which walks the directory by filename - and %s has the higher number. "
-            "The migration that should have run first is the one whose precondition "
-            "the other file will fail on."
-            % (first, second, first),
-            file=out,
-        )
-    if hazards:
-        print(WALL, file=out)
+    for finding in findings:
+        print("migration number guard: %s" % finding, file=out)
+    if findings:
+        print(BUILD_PATH_NOTE, file=out)
     return 1
 
 
@@ -185,8 +183,8 @@ def self_test():
         ("non-sql files are skipped", ["SUPERSEDED.txt", "100_a.sql"], 0),
         ("a suffix after the number does not make it unique", ["100_a.sql", "100_a_v2.sql"], 1),
         ("three-digit numbers the CLI applies in numeric order", ["215_a.sql", "999_b.sql"], 0),
-        ("a four-digit number sorts before every three-digit one", ["215_a.sql", "999_b.sql", "1000_c.sql"], 1),
-        ("leading zeros sort before the number they mean", ["0863_a.sql", "215_b.sql"], 1),
+        ("a four-digit number is no longer a hazard", ["215_a.sql", "999_b.sql", "1000_c.sql"], 0),
+        ("leading zeros are ordered by the number they mean", ["0863_a.sql", "215_b.sql"], 0),
         ("a letter-suffixed file the CLI skips is not a hazard", ["424a_x.sql", "425_y.sql"], 0),
     ]
     failures = 0
@@ -199,25 +197,38 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
-    # The message has to name the pair, not describe a position: a guard that says
-    # "this file would be applied where that one belongs" leaves the reader to find
-    # the reversal. This asserts both filenames appear in the output.
-    import io as _io
+    # The build path the second rule depends on. A workflow that runs the CLI's walk
+    # itself, or a start script that stopped calling the chain tool, is how this guard
+    # would quietly stop protecting anything - so both are planted here, and the
+    # comment case is planted too, because the workflows describe the walk in prose.
     with tempfile.TemporaryDirectory() as tmp:
-        for name in ["215_a.sql", "999_b.sql", "1000_c.sql"]:
-            (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
-        buffer = _io.StringIO()
-        check(tmp, out=buffer)
-        text = buffer.getvalue()
-        for name in ("1000_c.sql", "215_a.sql"):
-            if name not in text:
-                failures += 1
-                print("self-test FAIL: the reversal message does not name %s" % name)
-        if "is applied before" not in text:
+        root = Path(tmp)
+        (root / "tool").mkdir()
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / "tool" / "start_local_db.sh").write_text(
+            "python3 tool/apply_migration_chain.py\n", encoding="utf-8")
+        workflow = root / ".github" / "workflows" / "ci.yml"
+        workflow.write_text(
+            "# `supabase db start` used to apply migrations here\n"
+            "run: tool/start_local_db.sh --debug\n", encoding="utf-8")
+        if build_path_findings(root):
             failures += 1
-            print("self-test FAIL: the reversal message does not say which is applied first")
+            print("self-test FAIL: a comment mentioning the CLI's walk was reported")
         else:
-            print("self-test ok: the reversal message names both files")
+            print("self-test ok: a build path that applies through the chain tool is clean")
+        workflow.write_text("run: supabase db start --debug\n", encoding="utf-8")
+        if not build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a workflow running `supabase db start` was not reported")
+        else:
+            print("self-test ok: a workflow running the CLI's walk is reported")
+        workflow.write_text("run: tool/start_local_db.sh\n", encoding="utf-8")
+        (root / "tool" / "start_local_db.sh").write_text("supabase db start\n", encoding="utf-8")
+        if not build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
+        else:
+            print("self-test ok: a start script without the chain tool is reported")
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
@@ -232,7 +243,7 @@ def main():
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    return check(args.dir)
+    return check(args.dir, root=Path("."))
 
 
 if __name__ == "__main__":

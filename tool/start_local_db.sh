@@ -30,6 +30,13 @@
 # The runner is a fresh VM per job (ubuntu-latest), so nothing here belongs to
 # another job: the only containers that can match are this job's own leftovers.
 #
+# Migrations are not applied by the CLI. `supabase db start` walks the directory in
+# filename order, and that walk is text: a four-digit migration sorts between
+# 000_baseline.sql and 215_*.sql and is applied before every three-digit one. So the
+# files are staged out of the way for the start, put back, and applied by
+# tool/apply_migration_chain.py, which orders by number. The database is otherwise the
+# one the CLI builds - same stack, same extensions, same roles.
+#
 # Usage: tool/start_local_db.sh [args passed to `supabase db start`]
 
 set -uo pipefail
@@ -73,6 +80,40 @@ reclaim() {
   echo "reclaim: networks pruned"
 }
 
+MIGRATIONS_DIR="supabase/migrations"
+DB_URL="${CHAIN_TARGET:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+stage_dir=""
+
+stage_migrations() {
+  local f count=0
+  stage_dir="$(mktemp -d)"
+  for f in "$MIGRATIONS_DIR"/*.sql; do
+    [ -e "$f" ] || continue
+    mv "$f" "$stage_dir"/
+    count=$((count + 1))
+  done
+  echo "stage: held $count migration file(s) out of the CLI's filename walk"
+}
+
+restore_migrations() {
+  local f
+  [ -n "$stage_dir" ] || return 0
+  for f in "$stage_dir"/*.sql; do
+    [ -e "$f" ] || continue
+    mv "$f" "$MIGRATIONS_DIR"/
+  done
+  rmdir "$stage_dir" 2>/dev/null || true
+  stage_dir=""
+  echo "stage: put the migration files back"
+}
+
+apply_chain() {
+  # Numeric order, one transaction per file, the same batch the production applier
+  # writes. It refuses to run without pglast, because the transaction-control check
+  # is a parse of each file rather than a scan of its text.
+  python3 tool/apply_migration_chain.py --target "$DB_URL"
+}
+
 main() {
   if ! probe; then
     echo "::error::the port probe cannot tell what holds 54320-54323, so a retry would be a guess about a state nobody measured. Failing instead of guessing."
@@ -80,6 +121,11 @@ main() {
   fi
 
   local attempt started=0
+  # The trap is what makes a failed start leave the tree whole: the files are the
+  # repository's, not a scratch copy, and a job that ends with them in /tmp is a job
+  # whose next step reads a tree that is missing a migration.
+  stage_migrations
+  trap restore_migrations EXIT
   for attempt in 1 2 3; do
     reclaim
     if supabase db start "$@"; then
@@ -90,7 +136,10 @@ main() {
     probe || echo "::warning::the probe could not run after attempt $attempt, so this failure has no diagnosis"
     sleep 5
   done
-  [ "$started" = 1 ]
+  restore_migrations
+  trap - EXIT
+  [ "$started" = 1 ] || return 1
+  apply_chain
 }
 
 main "$@"

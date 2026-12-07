@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Apply the whole migration directory in numeric order, one transaction per file.
+
+`supabase db start` applies migrations by walking supabase/migrations in filename
+order, and that walk is text, not arithmetic: `1000_x.sql` sorts between
+`000_baseline.sql` and `215_y.sql`, so a four-digit number is applied before every
+three-digit one. The failure that produces names a precondition deep inside
+whichever migration it should have followed - job 146305204308 applied
+000_baseline.sql, then 1004_admin_upsert_product_nullable_stock.sql, then
+215_accept_order_ride_propagation.sql, and stopped at 967 on a policy pin that
+1004 had moved.
+
+This is the other half of that. tool/start_local_db.sh boots the stack with the
+directory staged away, puts it back, and calls this. The order here is the number,
+then the name, never the filename.
+
+Each file gets the batch tool/apply_migration.py writes for production - the
+advisory lock, the in-transaction re-check of the registry, the file, the registry
+row, COMMIT - because the database CI tests has to be the database the applier
+builds, or the tests are evidence about a different database. The registry table is
+created here when the CLI did not get to create it, in production's shape
+(version text primary key, statements text[], name text).
+
+One psql process for the whole chain: psql runs each file's transaction as it
+reaches it, and prints one `chain: applying n/total <file>` line first, so the run's
+log is the order that ran.
+"""
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import apply_migration as am
+
+# The CLI's own pattern, the same string tool/check_migration_filenames.py mirrors
+# from CLI 3.2.0. 424a and 424b do not match it and the CLI never applied them, so
+# this applies exactly the set the CLI applied - the ordering is the only thing
+# that changes here, and a change of set would be a second change hiding in this one.
+CLI_APPLIED_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
+
+DEFAULT_TARGET = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+
+LEDGER_BOOTSTRAP = (
+    "CREATE SCHEMA IF NOT EXISTS supabase_migrations;\n"
+    "CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (\n"
+    "  version text NOT NULL PRIMARY KEY,\n"
+    "  statements text[],\n"
+    "  name text\n"
+    ");\n"
+)
+
+
+def chain_files(directory):
+    """(applied, skipped): [(number, name, path)] in the order this applies them."""
+    directory = Path(directory)
+    applied, skipped = [], []
+    for path in sorted(directory.glob("*.sql")):
+        match = CLI_APPLIED_RE.match(path.name)
+        if match:
+            applied.append((int(match.group(1)), path.name, path))
+        else:
+            skipped.append(path.name)
+    applied.sort(key=lambda row: (row[0], row[1]))
+    numbers = [row[0] for row in applied]
+    duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
+    if duplicates:
+        raise SystemExit(
+            "chain: two files claim number(s) %s; tool/check_migration_numbers.py "
+            "names them, and no order between two files of one number is a fix"
+            % duplicates)
+    if not applied or numbers != sorted(numbers):
+        raise SystemExit(
+            "chain: refusing an empty chain or one that is not ascending by number: %s"
+            % numbers)
+    return applied, skipped
+
+
+def script_for(migrations):
+    """The one script psql runs: the registry, then each file's own transaction."""
+    parts = [LEDGER_BOOTSTRAP]
+    total = len(migrations)
+    for index, migration in enumerate(migrations, 1):
+        parts.append("\\echo chain: applying %d/%d %s\n"
+                     % (index, total, migration.name))
+        parts.append(am.build_batch(migration))
+    return "".join(parts)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target",
+                        default=os.environ.get("CHAIN_TARGET", DEFAULT_TARGET),
+                        help="postgresql://user@host:5432/db; the local stack by default")
+    parser.add_argument("--dir", default=str(am.MIGRATIONS_DIR))
+    parser.add_argument("--print-order", action="store_true",
+                        help="print the order and apply nothing")
+    args = parser.parse_args(argv)
+
+    applied, skipped = chain_files(args.dir)
+    print("chain: %d migration(s) in numeric order, %s .. %s"
+          % (len(applied), applied[0][1], applied[-1][1]))
+    if skipped:
+        print("chain: %d file(s) the CLI pattern does not apply, left unapplied: %s"
+              % (len(skipped), ", ".join(skipped)))
+    if args.print_order:
+        for index, (_number, name, _path) in enumerate(applied, 1):
+            print("  %4d/%4d %s" % (index, len(applied), name))
+        return 0
+
+    # resolve_all refuses a list that is not ascending by number, refuses the same
+    # version twice, and parses every file for transaction control - so a file that
+    # opens its own BEGIN cannot silently break the per-file transaction. It runs
+    # before anything connects, and it needs pglast; a missing parser is a refusal,
+    # not a degraded mode.
+    migrations = am.resolve_all([str(row[2]) for row in applied],
+                                allow_uncommitted=True)
+    transport = am.transport_for(args.target)
+    database, _server, _user = am.prove_target(transport)
+
+    with tempfile.NamedTemporaryFile("w", suffix=".sql", delete=False,
+                                     encoding="utf-8") as handle:
+        handle.write(script_for(migrations))
+        path = handle.name
+    try:
+        proc = subprocess.run(
+            ["psql", transport.url, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", path],
+            capture_output=True, text=True, timeout=7200)
+    finally:
+        os.unlink(path)
+
+    printed = [line for line in (proc.stdout or "").splitlines() if line.strip()]
+    for line in printed[-3:]:
+        print(line)
+    if proc.returncode != 0:
+        reached = next((line for line in reversed(printed)
+                        if line.startswith("chain: applying")),
+                       "chain: the failure came before the first file")
+        print("chain: FAILED at %s" % reached, file=sys.stderr)
+        print((proc.stderr or "").strip()[:4000], file=sys.stderr)
+        return 1
+    print("chain: applied %d migration(s) to database %s" % (len(migrations), database))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

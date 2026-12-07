@@ -1,0 +1,104 @@
+name: Build path parity (temporary)
+
+# Deleted before this PR merges. It is evidence for one decision, not a check that
+# belongs on master.
+#
+# The claim this change turns on is that the CI database is the same database, built
+# in a different order. So this builds it both ways on one commit - master's own
+# tool/start_local_db.sh, which lets the CLI apply the migrations, and this PR's
+# start_local_db.sh, which applies them through tool/apply_migration_chain.py - and
+# diffs the two schemas. An empty diff is the claim.
+#
+# The four-digit proof file is removed from both jobs on purpose. With it in the tree
+# the CLI's walk misorders it, and the two builds would differ for exactly the reason
+# this PR exists; showing that is the acceptance run's job, not this one's.
+
+on:
+  pull_request:
+    paths:
+      - 'tool/start_local_db.sh'
+      - 'tool/apply_migration_chain.py'
+      - '.github/workflows/proof-build-path-parity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cli-way:
+    name: Dump built by master's start script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Build the database the way master builds it
+        run: |
+          set -euo pipefail
+          rm -f supabase/migrations/1004_proof_chain_order.sql
+          # Master's script, not a paraphrase of it: the CLI applies the migrations.
+          git fetch --depth=1 origin master
+          git show FETCH_HEAD:tool/start_local_db.sh > /tmp/start_master.sh
+          bash /tmp/start_master.sh --debug
+          bash tool/dump_schema.sh cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dump-cli
+          path: |
+            schema-cli.trimmed.sql
+            schema-cli.lines
+            registry-cli.count
+          retention-days: 3
+
+  chain-way:
+    name: Dump built by the chain tool
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Install the SQL parser
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+      - name: Build the database the way this PR builds it
+        run: |
+          set -euo pipefail
+          rm -f supabase/migrations/1004_proof_chain_order.sql
+          tool/start_local_db.sh --debug
+          bash tool/dump_schema.sh chain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dump-chain
+          path: |
+            schema-chain.trimmed.sql
+            schema-chain.lines
+            registry-chain.count
+          retention-days: 3
+
+  parity:
+    name: The two schemas are the same schema
+    needs: [cli-way, chain-way]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dump-*
+          merge-multiple: true
+      - name: Diff them
+        run: |
+          set -euo pipefail
+          echo "schema lines: cli=$(cat schema-cli.lines) chain=$(cat schema-chain.lines)"
+          echo "registry rows: cli=$(cat registry-cli.count) chain=$(cat registry-chain.count)"
+          if ! diff -u schema-cli.trimmed.sql schema-chain.trimmed.sql > schema.diff; then
+            echo "::error::the two schemas differ. That is the finding this change turns on."
+            cat schema.diff
+            exit 1
+          fi
+          echo "::notice::the two schemas are identical: $(cat schema-cli.lines) lines each, empty diff"
+          if [ "$(cat registry-cli.count)" != "$(cat registry-chain.count)" ]; then
+            echo "::error::the registries hold different row counts"
+            exit 1
+          fi
+          echo "registry row counts match"

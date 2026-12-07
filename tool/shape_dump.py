@@ -291,6 +291,14 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     add("")
 
     for table, enabled, forced in transport.read_only_rows(RLS % (quote(schema), sql_array(tables))):
+        # psql returns booleans as the text 't'/'f', and the string 'f' is
+        # truthy. Read as Python truthiness, every table came out as both
+        # enabled and forced: the 2026-12-06 dump emitted FORCE ROW LEVEL
+        # SECURITY 236 times for a database that has it on 7 tables, and the
+        # restore built from it ran every write under a stricter model than
+        # production's. The flags are compared, not coerced.
+        enabled = enabled in (True, "t", "true")
+        forced = forced in (True, "t", "true")
         if enabled:
             add("ALTER TABLE %s.%s ENABLE ROW LEVEL SECURITY;"
                 % (quote_ident(schema), quote_ident(table)))
@@ -330,6 +338,47 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):
         add(definition.strip().rstrip(";") + ";")
         add("")
+
+    # Privileges last, after every object they name exists. Each object with an
+    # explicit ACL is stripped back to nothing for PUBLIC first, because the
+    # restoring session's own default privileges (EXECUTE to PUBLIC on every
+    # function) would otherwise survive and read as a grant the source does not
+    # have.
+    acl_lines = {}
+    for relkind, name, grantee, privilege, grantable in \
+            transport.read_only_rows(ACLS % (quote(schema), sql_array(tables + views))):
+        keyword = RELKIND_KEYWORD.get(relkind, "TABLE")
+        key = (keyword, name, grantee, grantable in (True, "t", "true"))
+        acl_lines.setdefault(key, []).append(privilege)
+    for (keyword, name, grantee, grantable), privileges in sorted(acl_lines.items()):
+        if grantee == "PUBLIC":
+            continue
+        add("GRANT %s ON %s %s.%s TO %s%s;"
+            % (", ".join(sorted(set(privileges))), keyword, quote_ident(schema),
+               quote_ident(name), quote_ident(grantee),
+               " WITH GRANT OPTION" if grantable else ""))
+    if acl_lines:
+        for name in sorted({k[1] for k in acl_lines}):
+            keyword = next(k[0] for k in acl_lines if k[1] == name)
+            add("REVOKE ALL ON %s %s.%s FROM PUBLIC;"
+                % (keyword, quote_ident(schema), quote_ident(name)))
+    add("")
+
+    func_acl_lines = {}
+    for signature, grantee, privilege, grantable in \
+            transport.read_only_rows(FUNC_ACLS % (quote(schema), sql_array(functions))):
+        func_acl_lines.setdefault((signature, grantee, grantable in (True, "t", "true")), []).append(privilege)
+    for (signature, grantee, grantable), privileges in sorted(func_acl_lines.items()):
+        if grantee == "PUBLIC":
+            continue
+        add("GRANT %s ON FUNCTION %s.%s TO %s%s;"
+            % (", ".join(sorted(set(privileges))), quote_ident(schema), signature,
+               quote_ident(grantee), " WITH GRANT OPTION" if grantable else ""))
+    if func_acl_lines:
+        for signature in sorted({k[0] for k in func_acl_lines}):
+            add("REVOKE ALL ON FUNCTION %s.%s FROM PUBLIC;"
+                % (quote_ident(schema), signature))
+    add("")
 
     if not with_rows:
         add("-- rows are not copied in a full schema dump; this is structure only")
@@ -392,6 +441,42 @@ SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid)
  WHERE n.nspname = %s AND NOT t.tgisinternal
  ORDER BY c.relname, t.tgname
 """
+
+# Privileges are dumped as they are, not re-derived from a template. A restore
+# that recreates "what the grants should be" cannot prove what they were: the
+# 2026-12-06 dump carried no GRANT at all, and the database restored from it had
+# explicit ACLs on 3 relations and 0 functions against production's 281 and
+# 1,756. Every grant-changing migration run against that restore would have been
+# testing a database with no grants.
+ACLS = """
+SELECT c.relkind,
+       c.relname,
+       coalesce(r.rolname, 'PUBLIC') AS grantee,
+       x.privilege_type,
+       x.is_grantable
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(c.relacl) x
+  LEFT JOIN pg_roles r ON r.oid = x.grantee
+ WHERE n.nspname = %s AND c.relname = ANY(%s) AND c.relacl IS NOT NULL
+ ORDER BY c.relname, 3, 4
+"""
+
+FUNC_ACLS = """
+SELECT quote_ident(p.proname) || '(' || pg_get_function_identity_arguments(p.oid) || ')',
+       coalesce(r.rolname, 'PUBLIC') AS grantee,
+       x.privilege_type,
+       x.is_grantable
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  CROSS JOIN LATERAL aclexplode(p.proacl) x
+  LEFT JOIN pg_roles r ON r.oid = x.grantee
+ WHERE n.nspname = %s AND p.proname = ANY(%s) AND p.proacl IS NOT NULL
+ ORDER BY 1, 2, 3
+"""
+
+RELKIND_KEYWORD = {"r": "TABLE", "p": "TABLE", "v": "TABLE", "m": "TABLE",
+                   "S": "SEQUENCE", "f": "FOREIGN TABLE"}
 
 
 def main(argv):

@@ -78,6 +78,132 @@ def tap_counts(output):
     return plan, ok, not_ok
 
 
+def _is_continuation(source, gap_start, gap_end):
+    """True when two literals are one constant: whitespace between them, with a newline.
+
+    PostgreSQL concatenates two string constants separated only by whitespace
+    containing at least one newline, and an escape string constant keeps its
+    backslash escapes across the join - the docs say to write E only before the
+    first opening quote. So a fragment after a newline gap that follows an
+    E-string is still an E-string. Read as a plain string, its escaped apostrophe
+    closed the literal early and the text after it was masked.
+    """
+    if gap_start < 0 or gap_end <= gap_start:
+        return False
+    gap = source[gap_start:gap_end]
+    return "\n" in gap and gap.strip() == ""
+
+
+def _scan(source):
+    """(masked text, the construct still open at end of input, or '').
+
+    The second value is what lets a nested dollar-quoted region be decided
+    rather than guessed. Walking the region as code is right when it is really
+    code - a DO block inside a $test$ body, where comments and strings have to be
+    stripped as usual. It is wrong when the region is a literal: an apostrophe in
+    it then opens a string that runs to the next quote in the file and hides
+    every assert after it. So the region is walked on its own, and if that walk
+    ends with a string still open, the region is a literal and is kept whole.
+    Keeping it whole also keeps its text countable, which is the standing
+    decision for the ambiguous case: over-count rather than lose.
+    """
+    out = []
+    i = 0
+    n = len(source)
+    stack = []
+    open_kind = ""
+    esc_chain = False
+    esc_end = -1
+    while i < n:
+        ch = source[i]
+        if ch == "-" and source.startswith("--", i):
+            j = source.find("\n", i)
+            i = n if j == -1 else j
+            out.append(" ")
+            esc_chain = False
+            continue
+        if ch == "/" and source.startswith("/*", i):
+            # PostgreSQL block comments nest.
+            depth = 1
+            i += 2
+            while i < n and depth:
+                if source.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif source.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+            if depth:
+                open_kind = "comment"
+            esc_chain = False
+            continue
+        if ch == "$" and (i == 0 or not _ident_char(source[i - 1])):
+            m = DOLLAR_TAG.match(source, i)
+            if m:
+                delim = m.group(0)
+                out.append(" ")
+                i = m.end()
+                esc_chain = False
+                if not stack:
+                    stack.append(delim)
+                elif stack[-1] == delim:
+                    stack.pop()
+                else:
+                    close = source.find(delim, i)
+                    if close == -1:
+                        stack.append(delim)
+                    else:
+                        region = source[i:close]
+                        sub, open_sub = _scan(region)
+                        if open_sub == "string":
+                            out.append(region)
+                        elif open_sub:
+                            out.append(" ")
+                        else:
+                            out.append(sub)
+                        out.append(" ")
+                        i = close + len(delim)
+                continue
+        if ch in ("'", '"'):
+            quote = ch
+            escapes = quote == "'" and (
+                (
+                    i >= 1
+                    and source[i - 1] in "Ee"
+                    and (i == 1 or not _ident_char(source[i - 2]))
+                )
+                or (esc_chain and _is_continuation(source, esc_end, i))
+            )
+            i += 1
+            closed = False
+            while i < n:
+                if escapes and source[i] == "\\":
+                    i += 2
+                    continue
+                if source[i] == quote:
+                    if source.startswith(quote * 2, i):
+                        i += 2
+                        continue
+                    i += 1
+                    closed = True
+                    break
+                i += 1
+            out.append(" ")
+            if not closed:
+                open_kind = "string"
+            esc_chain = bool(escapes and closed and quote == "'")
+            esc_end = i if closed else -1
+            continue
+        out.append(ch)
+        if not ch.isspace():
+            esc_chain = False
+        i += 1
+    return "".join(out), open_kind
+
+
 def code_only(source):
     """The file with comments and quoted literals replaced by a space.
 
@@ -109,7 +235,10 @@ def code_only(source):
         reports a smaller number. Only E-prefixed literals get backslash
         handling. Standard strings use doubled quotes, which is what
         standard_conforming_strings=on means, and no file under supabase/tests
-        sets it otherwise.
+        sets it otherwise. A constant continued across a newline is still one
+        literal and keeps its escape mode: the docs say to write E only before
+        the first opening quote, so the fragment after the gap is an E-string too
+        and its escaped apostrophe does not close it.
 
       * a `U&'...'` literal needs no backslash handling here: its escape
         character may be any single character other than a hexadecimal digit,
@@ -139,70 +268,23 @@ def code_only(source):
         this tool exists to prevent. So the ambiguous case is counted, and the
         self-test locks that answer with the reason.
 
+        Counting it is not the same as walking it blind, though. A nested region
+        is walked on its own first, and if that walk ends with a string still
+        open, the region was a literal: it is kept whole, so an apostrophe inside
+        it cannot open a string that runs to the next quote and hides every
+        assert after it. If the walk ends clean, the region was code - a DO block
+        inside a $test$ body - and its comments and strings are stripped as
+        usual. That decision is what keeps 985_pos_credit_sale_test.sql's 94
+        asserts while closing the masking bug; a fix that treats every nested
+        region as opaque is wrong in the other direction, and the control case in
+        the self-test reads 3 instead of 1 if anyone tries it.
+
     Every one of these was found by running this tool against a file whose count
     was known by hand, which is why the self-test set exists and why it keeps
     growing: the tool has been wrong five times, and each case in it was written
     to fail on the version before it. Do not add a case that passes on both.
     """
-    out = []
-    i = 0
-    n = len(source)
-    while i < n:
-        ch = source[i]
-        if ch == "-" and source.startswith("--", i):
-            j = source.find("\n", i)
-            i = n if j == -1 else j
-            out.append(" ")
-            continue
-        if ch == "/" and source.startswith("/*", i):
-            # PostgreSQL block comments nest.
-            depth = 1
-            i += 2
-            while i < n and depth:
-                if source.startswith("/*", i):
-                    depth += 1
-                    i += 2
-                elif source.startswith("*/", i):
-                    depth -= 1
-                    i += 2
-                else:
-                    i += 1
-            out.append(" ")
-            continue
-        if ch == "$" and (i == 0 or not _ident_char(source[i - 1])):
-            m = DOLLAR_TAG.match(source, i)
-            if m:
-                out.append(" ")
-                i = m.end()
-                continue
-        if ch in ("'", '"'):
-            quote = ch
-            # E'...' is the only literal in which a backslash escapes the next
-            # character. The E has to be a token of its own: in `note'x'` the
-            # quote follows an identifier that happens to end in e.
-            escapes = (
-                quote == "'"
-                and i >= 1
-                and source[i - 1] in "Ee"
-                and (i == 1 or not _ident_char(source[i - 2]))
-            )
-            i += 1
-            while i < n:
-                if escapes and source[i] == "\\":
-                    i += 2
-                    continue
-                if source[i] == quote:
-                    if source.startswith(quote * 2, i):
-                        i += 2
-                        continue
-                    i += 1
-                    break
-                i += 1
-            out.append(" ")
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
+    return _scan(source)[0]
 
 
 def assert_count(source):
@@ -418,6 +500,57 @@ def self_test():
                       "end $$;\n")
         cases.append((format_line("u.sql", classify(u_src, empty_out)),
                       "COUNT u.sql mode=assert asserts=1 source=file"))
+
+        # an escape string continued across a newline: the fragment after the gap
+        # is still an E-string (write E only before the first opening quote), so
+        # its escaped apostrophe must not close the literal. Read as a plain
+        # string it closed early, opened a new literal that ran to the next
+        # quote, and the assert below was hidden - mode=none on a file with one.
+        cont_src = write(tmp, "x.sql",
+                         "do $$\nbegin\n"
+                         "  perform note(E'abc\\''\n'def\\'');\n"
+                         "  assert 1 = 1, 'real';\n"
+                         "end $$;\n")
+        cases.append((format_line("x.sql", classify(cont_src, empty_out)),
+                      "COUNT x.sql mode=assert asserts=1 source=file"))
+
+        # a nested dollar literal whose whole content is an apostrophe: walking it
+        # as code opened a string that ran to the next quote in the file and hid
+        # the assert below. The region is a literal, so it is kept whole.
+        nestq_src = write(tmp, "y.sql",
+                          "do $outer$\nbegin\n"
+                          "  perform $i$'$i$;\n"
+                          "  assert 1 = 1, 'real';\n"
+                          "end $outer$;\n")
+        cases.append((format_line("y.sql", classify(nestq_src, empty_out)),
+                      "COUNT y.sql mode=assert asserts=1 source=file"))
+
+        # an E-string-like sequence inside a nested region: its escape state must
+        # not carry past the delimiter and eat the code after it
+        leak_src = write(tmp, "z.sql",
+                         "do $outer$\nbegin\n"
+                         "  perform $i$E'abc\\ $i$;\n"
+                         "  assert 1 = 1, 'real';\n"
+                         "end $outer$;\n")
+        cases.append((format_line("z.sql", classify(leak_src, empty_out)),
+                      "COUNT z.sql mode=assert asserts=1 source=file"))
+
+        # CONTROL for the nested-region fix, and it must keep reading 1: a DO
+        # block inside a $test$ body is code, not a literal, so its comments and
+        # its strings are stripped as usual. A fix that treats a nested region as
+        # opaque reads 3 here and is wrong - 985_pos_credit_sale_test.sql is this
+        # shape, and keeping its 94 asserts is the reason the region is decided
+        # rather than assumed.
+        nested_code_src = write(tmp, "k.sql",
+                                "do $test$\nbegin\n"
+                                "  do $$\n  begin\n"
+                                "    assert 1 = 1, 'real';\n"
+                                "  end $$;\n"
+                                "  -- assert 9 = 9, 'commented out';\n"
+                                "  perform note('assert 2 = 2 in a string');\n"
+                                "end $test$;\n")
+        cases.append((format_line("k.sql", classify(nested_code_src, empty_out)),
+                      "COUNT k.sql mode=assert asserts=1 source=file"))
 
         # nothing to count is reported as none, never as zero assertions
         plain_src = write(tmp, "p.sql", "begin;\nselect 1;\nrollback;\n")

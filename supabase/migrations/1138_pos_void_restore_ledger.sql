@@ -21,7 +21,16 @@
 -- same quantity the UPDATE added. The trigger stays told the caller owns the row.
 --
 -- Pre-image pinned: _pos_void_core as 1137 composes it, md5 8372914b34208fbcc32b4b741a5214a7 / 5435.
--- Post-image asserted: 6292c85db3740dba1d17d34bb8a668fc / 6110.
+-- Post-image asserted: 80a363120c867fdc4721a816684dd33b / 6111.
+--
+-- The post-image is MEASURED, not subtracted. It comes from replaying this file's own two steps
+-- in a script - 985's body, then 1137's two anchor replacements, then this file's single
+-- insertion - and hashing each stage. The instrument was calibrated before its output was
+-- believed: it reproduces 985's body as 5d9080e5 / 4959 and 1137's output as 8372914b / 5435,
+-- both of which the apply chain has since confirmed, and its final stage gives 80a36312 / 6111,
+-- which is exactly what the chain reported live. An earlier cut carried 6292c85d / 6110, which
+-- came from subtracting four characters by hand from 889b4ee3 / 6115 and getting the length
+-- wrong. A number on a deterministic transformation is generated or it is a guess.
 --
 -- The pre-image, and the post-image as it stood before the comment inside the body lost its number,
 -- were measured at 12:19 EET on 2026-12-07 from the file bytes, with no server, and the
@@ -96,7 +105,7 @@ BEGIN
   -- One text expression, not a format string with arguments: ASSERT takes a condition and a
   -- single message expression and substitutes nothing, so a "%, %" message with trailing
   -- arguments would be parsed as one ROW expression and speak only when it had already failed.
-  ASSERT md5(v_src) = '6292c85db3740dba1d17d34bb8a668fc' AND length(v_src) = 6110,
+  ASSERT md5(v_src) = '80a363120c867fdc4721a816684dd33b' AND length(v_src) = 6111,
     '1138: _pos_void_core is not the body this file leaves (md5 ' || md5(v_src)
     || ', length ' || length(v_src) || ')';
 END

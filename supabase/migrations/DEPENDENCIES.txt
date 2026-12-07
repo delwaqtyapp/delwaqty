@@ -166,7 +166,9 @@
 # it came to see 442's _pos_void_core body instead of 985's.
 1134 requires 985 1001 1131 1132
 1135 requires 1131
-1136 requires 1131 1133
+# 1136 reads 1134's snapshot before dropping the copy: its own guard refuses with "1134 must run
+# before the copy is dropped" and checks 1134's row in pos_stock_backfill_log.
+1136 requires 1131 1133 1134
 1137 requires 985 1131
 # 1138 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
 # 1137's edge, so a reader of 1138 can see why it must run after 985.

@@ -116,8 +116,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
         error: (message) {
           final router = GoRouter.of(context);
           if (classifyAuthFailure(message) != AuthFailureKind.other) {
-            context.showAppSnackBar(authFailureText(l10n, message),
-                isError: true);
+            context.showAppSnackBar(
+              authFailureText(l10n, message),
+              isError: true,
+            );
             return;
           }
           final signup = signupErrorText(l10n, message);

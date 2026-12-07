@@ -333,6 +333,13 @@ an anchor replacement, a signature change. Re-apply what you find, then pin the 
 at your own number. A re-creator that cannot say which earlier files touched its functions is
 not ready to land.
 
+A `DEPENDENCIES.txt` line is that claim in machine-readable form, and it claims a body, not a file.
+Needing something a file installs is not the same as needing that file. 1056 declared 986 and then
+withdrew it, and its own comment on the line records why: the string it needs is installed by 967
+and preserved by 986, nothing in 1056 pins 986's body, and a line naming 986 would claim a pin the
+file does not make. Write the number whose effect your file rests on, and say in the comment what
+that effect is.
+
 ## An insertion between a statement and its GET DIAGNOSTICS disarms the capture
 
 `GET DIAGNOSTICS v_rows = ROW_COUNT` reports the row count of the last command that ran in the
@@ -360,6 +367,34 @@ itself.
 Before inserting anything into an existing body: find every `GET DIAGNOSTICS` in it, and place
 the insertion after the capture rather than after the statement it captures. If the insertion has
 to sit between them, capture the row count into a variable of your own first.
+
+### A comment inside a replacement literal is installed body text
+
+A migration that composes a body does it by string replacement, and the replacement text is a
+dollar-quoted literal. Everything inside that literal is installed, comments included. A comment
+there is not documentation about the migration: it is part of `prosrc`, and editing it moves every
+pin that hashes the body the migration produces.
+
+Measured, 2026-12-07, `1054_pos_void_restore_ledger.sql`, in the two states it held within the
+hour. At `f8de70eb` the file was 5,697 bytes: the literal it appends opened at line 59 with `$n$`,
+closed at line 70, and its first line was a comment naming 998, the number the file carried before
+it was renumbered to 1054. The obvious fix for a stale number is to renumber it. That fix would
+have changed `prosrc`, and the file's own post-state assert at line 90 pinned `889b4ee3` / 6115,
+so the file would have refused every install of itself. The repair the lane made, and the one this
+rule asks for, was to drop the number from the sentence rather than correct it: the comment now
+opens "The restore above is this writer's". The file is 6,327 bytes, and the same instrument that
+gave 889b4ee3 now gives `6292c85d` / 6110 for the composed body. That movement is the rule's whole
+point: the documentation change was a pin change, and the pin had to move with it.
+
+The test for the family is one question: is the text inside a literal that becomes `prosrc`? If
+it is, a comment is code and a pin covers it. That is the same failure as the GET DIAGNOSTICS
+trap above and the re-creator rule before it - a change that reads as documentation and lands as
+code - and the same reason a pin has to be computed from an install rather than from file text.
+
+For a reviewer it adds one obligation. A one-character comment edit inside a literal is a pin
+change, and the diff has to say so. Otherwise the next person sees a comment naming a number the
+file no longer uses, renumbers it in good faith, and the file refuses with a hash they cannot
+explain.
 
 ## A test that pins an error code has to prove the code is in the body that answers
 

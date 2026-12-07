@@ -103,10 +103,15 @@ CLI_APPLIED_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
 
 
 def cli_order_hazards(directory):
-    """Files whose place in the CLI's filename walk differs from their numeric place.
+    """Adjacent pairs the CLI's filename walk applies in the wrong numeric order.
 
-    Returns [(name, name_it_wrongly_precedes)]. Empty means the CLI applies this
-    directory in numeric order, which is the only thing the walk has to get right.
+    Returns [(name_applied_first, name_applied_second)]. Empty means the CLI applies
+    this directory in numeric order, which is the only thing the walk has to get right.
+
+    The pairs are the actual reversals, not displaced positions: two files, named, in
+    the order the walk puts them, so the message can say "this one is applied before
+    that one although its number is higher". A displaced-position report names files
+    that are in the right relative order and leaves the reader to find the wrong pair.
     """
     applied = []
     for path in Path(directory).iterdir():
@@ -116,15 +121,14 @@ def cli_order_hazards(directory):
         if not match:
             continue
         applied.append((path.name, int(match.group(1))))
-    by_name = [name for name, _ in sorted(applied)]
-    by_number = [name for name, _ in sorted(applied, key=lambda e: (e[1], e[0]))]
-    if by_name == by_number:
-        return []
-    hazards = []
-    for index, name in enumerate(by_name):
-        if by_number[index] != name:
-            hazards.append((name, by_number[index]))
-    return hazards
+    by_name = sorted(applied)
+    reversals = []
+    for index in range(len(by_name) - 1):
+        first, first_number = by_name[index]
+        second, second_number = by_name[index + 1]
+        if first_number > second_number:
+            reversals.append((first, second))
+    return reversals
 
 
 def render(key):
@@ -157,12 +161,13 @@ def check(directory, out=sys.stdout):
         )
     if duplicates:
         print(MERGE_RULE, file=out)
-    for name, should_be in hazards:
+    for first, second in hazards:
         print(
-            "migration number guard: %s would be applied where %s belongs. "
-            "`supabase db start` walks the directory by filename, so this file sorts "
-            "before every three-digit migration instead of after it."
-            % (name, should_be),
+            "migration number guard: %s is applied before %s by `supabase db start`, "
+            "which walks the directory by filename - and %s has the higher number. "
+            "The migration that should have run first is the one whose precondition "
+            "the other file will fail on."
+            % (first, second, first),
             file=out,
         )
     if hazards:
@@ -194,6 +199,25 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+    # The message has to name the pair, not describe a position: a guard that says
+    # "this file would be applied where that one belongs" leaves the reader to find
+    # the reversal. This asserts both filenames appear in the output.
+    import io as _io
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ["215_a.sql", "999_b.sql", "1000_c.sql"]:
+            (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
+        buffer = _io.StringIO()
+        check(tmp, out=buffer)
+        text = buffer.getvalue()
+        for name in ("1000_c.sql", "215_a.sql"):
+            if name not in text:
+                failures += 1
+                print("self-test FAIL: the reversal message does not name %s" % name)
+        if "is applied before" not in text:
+            failures += 1
+            print("self-test FAIL: the reversal message does not say which is applied first")
+        else:
+            print("self-test ok: the reversal message names both files")
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

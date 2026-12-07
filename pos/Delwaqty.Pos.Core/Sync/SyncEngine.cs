@@ -462,6 +462,10 @@ namespace Delwaqty.Pos.Core.Sync
                 else
                 {
                     _store.BumpAttempts(op.OpId);
+                    // The op stays queued, so its reason has to be kept somewhere the close
+                    // screen can read: otherwise the till knows a total is short and cannot
+                    // say which bill it is short by.
+                    _store.SetLastReason(op.OpId, ReasonsOf(reasons, op.OpId));
                     failedIds.Add(op.OpId);
                     result.Failed++;
                     if (!result.Failures.Any(f => f.OpId == op.OpId))
@@ -597,6 +601,7 @@ namespace Delwaqty.Pos.Core.Sync
         private void Fail(FlushResult result, OutboxOp op, string reason)
         {
             _store.BumpAttempts(op.OpId);
+            _store.SetLastReason(op.OpId, reason);
             result.Failed++;
             result.Failures.Add(new OpFailure { OpId = op.OpId, Type = op.Type, Reason = reason });
         }

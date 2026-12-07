@@ -12043,7 +12043,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.';
+      'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. An owner denial removes a permission even when the default would give it, and a grant does not clear a denial. The server enforces all of this; this page only shows it.';
 
   @override
   String get rolesMatrixColPermission => 'Permission';
@@ -12052,10 +12052,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixColOwner => 'Owner';
 
   @override
-  String get rolesMatrixColAdmin => 'Admin (default)';
+  String get rolesMatrixColAdmin => 'Default for your level';
 
   @override
   String get rolesMatrixColGrant => 'Who can grant it';
+
+  @override
+  String get rolesMatrixColYouHold => 'You hold';
+
+  @override
+  String get rolesMatrixYouHoldYes => 'Yes';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'No';
+
+  @override
+  String get rolesMatrixYouHoldFailed =>
+      'Your own permissions could not be read, so the column showing what you hold is hidden.';
+
+  @override
+  String get permissionReachMemberChanged =>
+      'The member changed while this was open, so nothing was changed. Open it again for the member you meant.';
+
+  @override
+  String get permissionReachReplaceEverywhere =>
+      'This permission currently applies everywhere. Adding a region replaces that: the admin keeps it in that region only, not everywhere.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'The region grant failed, so the everywhere grant was put back. Nothing changed.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'The region grant failed and the everywhere grant could not be put back. This admin has lost the permission; give it again.';
+
+  @override
+  String get permissionReachChanged =>
+      'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.';
 
   @override
   String get rolesMatrixYes => 'Yes';

@@ -22311,7 +22311,7 @@ abstract class AppLocalizations {
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:
-  /// **'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.'**
+  /// **'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. An owner denial removes a permission even when the default would give it, and a grant does not clear a denial. The server enforces all of this; this page only shows it.'**
   String get rolesMatrixIntro;
 
   /// Admin web roles and permissions page / extra roles card.
@@ -22329,7 +22329,7 @@ abstract class AppLocalizations {
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:
-  /// **'Admin (default)'**
+  /// **'Default for your level'**
   String get rolesMatrixColAdmin;
 
   /// Admin web roles and permissions page / extra roles card.
@@ -22337,6 +22337,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Who can grant it'**
   String get rolesMatrixColGrant;
+
+  /// No description provided for @rolesMatrixColYouHold.
+  ///
+  /// In en, this message translates to:
+  /// **'You hold'**
+  String get rolesMatrixColYouHold;
+
+  /// No description provided for @rolesMatrixYouHoldYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get rolesMatrixYouHoldYes;
+
+  /// No description provided for @rolesMatrixYouHoldNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get rolesMatrixYouHoldNo;
+
+  /// Shown on the roles matrix when get_admin_permissions fails for the reader; the table still renders without the You hold column, and this offers a retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own permissions could not be read, so the column showing what you hold is hidden.'**
+  String get rolesMatrixYouHoldFailed;
+
+  /// Shown when the member drawer moved to another admin while a grant or revoke dialog was open; the write is abandoned rather than landing on the wrong member.
+  ///
+  /// In en, this message translates to:
+  /// **'The member changed while this was open, so nothing was changed. Open it again for the member you meant.'**
+  String get permissionReachMemberChanged;
+
+  /// Confirmation before replacing an all-Egypt grant with a region-scoped one; the revoke clears every row of the code (610 L9), so the act is a replacement, not an addition.
+  ///
+  /// In en, this message translates to:
+  /// **'This permission currently applies everywhere. Adding a region replaces that: the admin keeps it in that region only, not everywhere.'**
+  String get permissionReachReplaceEverywhere;
+
+  /// The compensation succeeded after a failed replacement; the admin still holds what they held before.
+  ///
+  /// In en, this message translates to:
+  /// **'The region grant failed, so the everywhere grant was put back. Nothing changed.'**
+  String get permissionReachReplaceFailedRestored;
+
+  /// The compensation also failed: the admin holds nothing for that code and the owner has to act.
+  ///
+  /// In en, this message translates to:
+  /// **'The region grant failed and the everywhere grant could not be put back. This admin has lost the permission; give it again.'**
+  String get permissionReachReplaceFailedLost;
+
+  /// Shown when the grant rows moved between the confirmation being built and the revoke being committed; the write is refused rather than deleting rows the owner never saw.
+  ///
+  /// In en, this message translates to:
+  /// **'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.'**
+  String get permissionReachChanged;
 
   /// Admin web roles and permissions page / extra roles card.
   ///

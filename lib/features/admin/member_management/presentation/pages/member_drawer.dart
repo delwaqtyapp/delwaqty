@@ -19,6 +19,7 @@ import 'package:delwaqty/features/admin/member_management/presentation/widgets/a
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/appointment_rights_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/extra_roles_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_denials_section.dart';
+import 'package:delwaqty/features/admin/member_management/presentation/widgets/permission_reach_section.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/widgets/verified_badge_section.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -115,6 +116,9 @@ class MemberDrawer extends ConsumerWidget {
                 memberId: memberId,
                 profile: adapted,
               ),
+            ),
+            SliverToBoxAdapter(
+              child: PermissionReachSection(memberId: memberId),
             ),
             SliverToBoxAdapter(
               child: PermissionDenialsSection(memberId: memberId),
@@ -3120,6 +3124,11 @@ class MemberAdminRoleAndPermissionsSectionState
       ref.invalidate(adminsListProvider);
       ref.invalidate(adminDetailProvider(widget.memberId));
       ref.invalidate(adminPermissionsProvider(widget.memberId));
+      ref.invalidate(memberPermissionReachesProvider(widget.memberId));
+      // The reach card reads the grant rows directly, so a change made
+      // through the picker has to reach it too; otherwise it keeps the
+      // rows it cached when the drawer opened.
+      ref.invalidate(memberPermissionReachesProvider(widget.memberId));
       showAnimatedSuccessToast(
         context,
         message: '${l10n.roleUpdated}: ${_roleLabel(newRole, l10n)}',

@@ -9,6 +9,10 @@ namespace Delwaqty.Pos.Core.Tests
 {
     public class SyncEngineLocalRpcTests : IDisposable
     {
+        // The sale-state read a requeued void makes before it is sent. "Completed, nothing
+        // returned" is the ordinary case: the reversal is still the right thing to send.
+        private const string VoidReadable = "{\"ok\":true,\"status\":\"completed\",\"returned_total\":0}";
+
         private readonly string _path = Path.Combine(Path.GetTempPath(), "outbox-" + Guid.NewGuid() + ".db");
         public void Dispose() { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); if (File.Exists(_path)) File.Delete(_path); }
 
@@ -51,7 +55,7 @@ namespace Delwaqty.Pos.Core.Tests
             var refused = OutboxPayloads.SaleVoid("sale-1", "سبب");
             var other = OutboxPayloads.BulkPricePct(10);
             var answer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + refused.OpId + "\",\"ok\":true}]}";
-            var stub = new StubHandler().Ok(answer);
+            var stub = new StubHandler().Route("cashier_sale_returnable", VoidReadable).Ok(answer);
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             using (var store = new OutboxStore(_path))
             {
@@ -64,9 +68,9 @@ namespace Delwaqty.Pos.Core.Tests
 
                 Assert.Equal(1, res.Synced);
                 Assert.Equal(0, res.Failed);
-                Assert.Single(stub.Requests);                       // one push, not a flush
-                Assert.Contains(refused.OpId, stub.Requests[0].Body);
-                Assert.DoesNotContain(other.OpId, stub.Requests[0].Body);
+                Assert.Single(stub.Pushes);                         // one push, not a flush
+                Assert.Contains(refused.OpId, stub.Pushes[0].Body);
+                Assert.DoesNotContain(other.OpId, stub.Pushes[0].Body);
                 Assert.Equal(1, store.PendingCount());              // the other op was not swept along
                 Assert.Equal(0, store.RejectedCount());
             }
@@ -91,7 +95,7 @@ namespace Delwaqty.Pos.Core.Tests
                                 "\",\"ok\":false,\"reason\":\"" + PushRejection.SaleHasReturns + "\"}]}";
             var bookedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
                                "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-sale-1\"}]}";
-            var stub = new StubHandler().Ok(refusedAnswer).Ok(bookedAnswer);
+            var stub = new StubHandler().Route("cashier_sale_returnable", VoidReadable).Ok(refusedAnswer).Ok(bookedAnswer);
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             using (var store = new OutboxStore(_path))
             {
@@ -108,14 +112,14 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(0, store.RejectedCount());
 
                 // Both pushes carried the same op id: the server saw one operation, twice.
-                Assert.Equal(2, stub.Requests.Count);
-                Assert.Contains(sale.OpId, stub.Requests[0].Body);
-                Assert.Contains(sale.OpId, stub.Requests[1].Body);
+                Assert.Equal(2, stub.Pushes.Count);
+                Assert.Contains(sale.OpId, stub.Pushes[0].Body);
+                Assert.Contains(sale.OpId, stub.Pushes[1].Body);
 
                 // And a second press has nothing to send: the op is synced, not refused again.
                 var again = await engine.ResendOneAsync(sale.OpId);
                 Assert.Equal(PushRejection.NotRetryable, again.Error);
-                Assert.Equal(2, stub.Requests.Count);
+                Assert.Equal(2, stub.Pushes.Count);
             }
         }
 
@@ -131,7 +135,7 @@ namespace Delwaqty.Pos.Core.Tests
                                 "\",\"ok\":false,\"reason\":\"" + PushRejection.SaleHasReturns + "\"}]}";
             var bookedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + void_.OpId +
                                "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-1\"}]}";
-            var stub = new StubHandler().Ok(refusedAnswer).Ok(bookedAnswer);
+            var stub = new StubHandler().Route("cashier_sale_returnable", VoidReadable).Ok(refusedAnswer).Ok(bookedAnswer);
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             using (var store = new OutboxStore(_path))
             {
@@ -142,7 +146,7 @@ namespace Delwaqty.Pos.Core.Tests
                 int pendingDuringSend = -1, rejectedDuringSend = -1;
                 stub.OnSend = () =>
                 {
-                    if (stub.Requests.Count != 2) return;   // the resend, not the first push
+                    if (stub.Pushes.Count != 2) return;     // the resend, not the first push
                     pendingDuringSend = store.PendingCount();
                     rejectedDuringSend = store.RejectedCount();
                 };
@@ -174,7 +178,7 @@ namespace Delwaqty.Pos.Core.Tests
                                 "\",\"ok\":false,\"reason\":\"" + PushRejection.SaleHasReturns + "\"}]}";
             var okAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + sale.OpId +
                            "\",\"ok\":true}]}";
-            var stub = new StubHandler().Ok(refusedAnswer).Ok(okAnswer);
+            var stub = new StubHandler().Route("cashier_sale_returnable", VoidReadable).Ok(refusedAnswer).Ok(okAnswer);
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             using (var store = new OutboxStore(_path))
             {
@@ -189,9 +193,112 @@ namespace Delwaqty.Pos.Core.Tests
                 var res = await engine.ResendOneAsync(sale.OpId);
 
                 Assert.Equal(1, res.Synced);
-                Assert.Equal(2, stub.Requests.Count);
-                Assert.Contains("srv-shift-1", stub.Requests[1].Body);
-                Assert.DoesNotContain("local-shift-1", stub.Requests[1].Body);
+                Assert.Equal(2, stub.Pushes.Count);
+                Assert.Contains("srv-shift-1", stub.Pushes[1].Body);
+                Assert.DoesNotContain("local-shift-1", stub.Pushes[1].Body);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Of_A_Void_For_A_Sale_Already_Voided_Sends_Nothing()
+        {
+            // The server keys a void by SALE, not by op id: a second void of an already voided
+            // sale answers "replayed, ok" and writes nothing. So a resend here is not a second
+            // cancellation, and the op is RETIRED rather than refused - a refusal the till
+            // cannot clear would count toward the close gate over a cancellation already done.
+            var void_ = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var stub = new StubHandler()
+                .Route("cashier_sale_returnable", "{\"ok\":true,\"status\":\"voided\",\"returned_total\":1}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(void_);
+                store.MarkRejected(void_.OpId, PushRejection.SaleHasReturns, DateTimeOffset.UtcNow);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var res = await engine.ResendOneAsync(void_.OpId);
+
+                Assert.Equal(1, res.Synced);                      // the reversal is in place
+                Assert.Null(res.Error);
+                Assert.Empty(stub.Pushes);                        // nothing went to the server
+                Assert.Equal(0, store.RejectedCount());           // and it is not left refused
+                Assert.Equal(0, store.PendingCount());
+                Assert.Contains("sale-1", stub.Requests[0].Body); // and it asked about THIS sale
+                Assert.Contains("m-1", stub.Requests[0].Body);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Of_A_Void_For_A_Sale_With_Returns_Is_Refused_Without_A_Round_Trip()
+        {
+            // A void cannot stand over money already handed back. The read answers that before
+            // the push, so the cashier gets the same refusal the server would have given, one
+            // round trip earlier and without the op leaving the queue.
+            var void_ = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var stub = new StubHandler()
+                .Route("cashier_sale_returnable", "{\"ok\":true,\"status\":\"completed\",\"returned_total\":40}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(void_);
+                store.MarkRejected(void_.OpId, PushRejection.SaleHasReturns, DateTimeOffset.UtcNow);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var res = await engine.ResendOneAsync(void_.OpId);
+
+                Assert.Equal(PushRejection.SaleHasReturns, res.Error);
+                Assert.Equal(0, res.Synced);
+                Assert.Empty(stub.Pushes);
+                Assert.Equal(1, store.RejectedCount());
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Of_A_Void_For_A_Sale_The_Server_Never_Got_Is_Not_Dressed_Up_As_A_Retry()
+        {
+            // SALE_NOT_FOUND is an answer, not a failure to answer. Retrying cannot make the
+            // sale exist, so it must not come back as "could not check, try again" - that
+            // would send the cashier round the same loop until he gave up on the till.
+            var void_ = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var stub = new StubHandler()
+                .Route("cashier_sale_returnable", "{\"ok\":false,\"code\":\"SALE_NOT_FOUND\"}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(void_);
+                store.MarkRejected(void_.OpId, PushRejection.SaleHasReturns, DateTimeOffset.UtcNow);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var res = await engine.ResendOneAsync(void_.OpId);
+
+                Assert.Equal(PushRejection.VoidSaleNotOnServer, res.Error);
+                Assert.Equal(0, res.Synced);
+                Assert.Empty(stub.Pushes);
+                Assert.Equal(1, store.RejectedCount());
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Of_A_Void_Is_Not_Sent_When_The_Sale_State_Cannot_Be_Read()
+        {
+            // "I could not ask" is not proof that the reversal still stands. A dead read must
+            // not degrade into an ordinary send, or the guard disappears exactly when the
+            // connection is bad - which is when a requeue happens.
+            var void_ = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var stub = new StubHandler().Respond(System.Net.HttpStatusCode.InternalServerError, "{}");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(void_);
+                store.MarkRejected(void_.OpId, PushRejection.SaleHasReturns, DateTimeOffset.UtcNow);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var res = await engine.ResendOneAsync(void_.OpId);
+
+                Assert.Equal(PushRejection.VoidStateUnknown, res.Error);
+                Assert.Equal(0, res.Synced);
+                Assert.Empty(stub.Pushes);
+                Assert.Equal(1, store.RejectedCount());
             }
         }
 

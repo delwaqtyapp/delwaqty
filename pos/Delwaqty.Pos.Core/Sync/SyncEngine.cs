@@ -240,6 +240,73 @@ namespace Delwaqty.Pos.Core.Sync
                     return result;
                 }
             }
+            // A requeued void ships only when the server confirms the prior reversal still
+            // stands. The server is idempotent by SALE, so a double reversal is unreachable
+            // through this path anyway - but sending a void for a sale that is already voided
+            // produces a "replayed" that reads to the cashier as a second cancellation, and a
+            // void for a sale that has returns would be refused after the round trip. One read
+            // in the same call answers both, and a read that fails answers nothing: then the
+            // void is not sent, because "I could not ask" is not proof.
+            if (string.Equals(op.Type, "sale_void", System.StringComparison.Ordinal))
+            {
+                var saleRef = PushRejection.SaleOpIdOf(op.PayloadJson);
+                if (string.IsNullOrEmpty(saleRef))
+                {
+                    result.Error = PushRejection.VoidStateUnknown;
+                    return result;
+                }
+                string state;
+                try
+                {
+                    state = await _client.SaleReturnable(_merchantId, saleRef).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    result.Error = PushRejection.VoidStateUnknown;
+                    return result;
+                }
+                using (var doc = System.Text.Json.JsonDocument.Parse(state))
+                {
+                    var root = doc.RootElement;
+                    var ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                    var status = root.TryGetProperty("status", out var st) && st.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? st.GetString() : null;
+                    decimal returned = 0;
+                    if (root.TryGetProperty("returned_total", out var rt) && rt.ValueKind == System.Text.Json.JsonValueKind.Number)
+                        returned = rt.GetDecimal();
+                    var code = root.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? codeEl.GetString() : null;
+                    if (!ok && string.Equals(code, "SALE_NOT_FOUND", System.StringComparison.Ordinal))
+                    {
+                        // A definite answer, not an unknown one: the sale this void is for is
+                        // not on the server. No retry can make it exist, so it must not be
+                        // dressed up as "try again when the connection is back".
+                        result.Error = PushRejection.VoidSaleNotOnServer;
+                        return result;
+                    }
+                    if (!ok || string.IsNullOrEmpty(status))
+                    {
+                        result.Error = PushRejection.VoidStateUnknown;
+                        return result;
+                    }
+                    if (string.Equals(status, "voided", System.StringComparison.Ordinal))
+                    {
+                        // The sale is already voided, which is the whole of what this op asked
+                        // for. Retire it instead of refusing it: a refusal here is one the till
+                        // cannot clear - there is no dismiss - so it would sit in the refused
+                        // count and hold the shift open over a cancellation that is already
+                        // done. Nothing is sent; the server would only answer "replayed".
+                        _store.MarkSynced(op.OpId);
+                        result.Synced++;
+                        return result;
+                    }
+                    if (returned > 0)
+                    {
+                        result.Error = PushRejection.SaleHasReturns;
+                        return result;
+                    }
+                }
+            }
             await PushBatch(new List<OutboxOp> { op }, result, new HashSet<string>()).ConfigureAwait(false);
             return result;
         }

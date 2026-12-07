@@ -9,10 +9,25 @@ name: Returns chain against the production gap
 # ever worked, because CI is the only place 856 ran.
 #
 # This job builds the other database: every migration in numeric order except the
-# 55 that production never ran (tool/prod_gap_skip_list.txt), so the gap exists,
-# then applies the returns chain on top of it. The chain's own preconditions pin
-# function bodies by md5 and length; if the database is the wrong shape for what
-# they expect, they refuse, and the refusal is the answer.
+# one that production never ran (tool/prod_gap_skip_list.txt - 856 alone, see that
+# file for why the other 54 cannot be hidden), so the gap exists, then applies the
+# returns chain on top of it. The chain's own preconditions pin function bodies by
+# md5 and length; if the database is the wrong shape for what they expect, they
+# refuse, and the refusal is the answer.
+#
+# THE CHAIN IS HELD OUT OF THE STARTUP SET, DELIBERATELY. `supabase db start`
+# applies every migration in the tree, so once 984/985/999 are on master it would
+# apply them too - and "The gap is real" would then assert the absence of objects
+# that were just created, failing on a database that is fine. So the chain files are
+# moved aside before startup, the gap is asserted on a database that has neither
+# 856's content nor the chain, and only then are they restored and applied
+# explicitly. Without this the job would go red within minutes of the chain landing,
+# for the one reason it is not meant to test.
+#
+# What that makes the job prove, in both states:
+#   before the chain lands: the gap database builds, and the chain is absent.
+#   after the chain lands:  the gap database builds, the gap is real, and the chain
+#                           applies to it.
 #
 # WHAT THIS JOB DOES NOT CLAIM
 #
@@ -73,6 +88,27 @@ jobs:
           done < "$list"
           echo "hid $n migrations; $(ls supabase/migrations/*.sql | wc -l) remain"
 
+      - name: Hold the returns chain out of the startup set
+        # `supabase db start` applies every migration in the tree. The chain is the
+        # subject under test, not part of the database this job is trying to build, so
+        # it is held aside until after "The gap is real" has looked at a database that
+        # has never seen it. On a ref without the chain this step finds nothing and
+        # says so, which is the state this branch is in.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p .chain-held
+          n=0
+          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql; do
+            mv "$f" .chain-held/
+            n=$((n+1))
+          done
+          if [ "$n" -eq 0 ]; then
+            echo "::notice::the returns chain (984/985/999) is not on this ref; startup builds the gap with nothing held back"
+          else
+            echo "held $n chain files out of the startup set: $(ls .chain-held | tr '\n' ' ')"
+          fi
+
       - name: Start local database
         run: tool/start_local_db.sh --debug
 
@@ -100,6 +136,10 @@ jobs:
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           shopt -s nullglob
+          if [ -d .chain-held ] && [ -n "$(ls -A .chain-held 2>/dev/null || true)" ]; then
+            mv .chain-held/*.sql supabase/migrations/
+            echo "restored the held chain into supabase/migrations"
+          fi
           chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql)
           if [ ${#chain[@]} -eq 0 ]; then
             echo "::notice::the returns chain (984/985/999) is not on this ref yet; nothing to apply. This job starts testing the moment it lands."

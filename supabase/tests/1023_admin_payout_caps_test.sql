@@ -159,12 +159,20 @@ begin
   select count(*) into v_n from public.merchant_payout_requests where id = v_id and status = 'pending';
   assert v_n = 1, '1023: a refused approval changed the carried-over request';
 
-  -- a request that already exists over the per-request cap cannot be approved either
-  perform set_config('role','postgres',true);
-  insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status)
-    values (m2,6000,u_m,'pending') returning id into v_id;
-  perform set_config('role','authenticated',true);
-  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  -- A request that already exists over the per-request cap cannot be approved
+  -- either, and it is m2's carried-over 7000 rather than a fresh row: the schema
+  -- allows one pending row per merchant (417:91, a partial unique index on
+  -- merchant_id where status = 'pending'), so the second pending fixture this
+  -- assertion used to write could never have coexisted with the first - the two
+  -- were written months apart and this file had never reached both in one run.
+  -- The 7000 row is the same case, an existing request above the cap, and a harder
+  -- one: it was created yesterday, so it also shows the cap is read from the amount
+  -- and not from the day the request was made.
+  select count(*) into v_n from public.merchant_payout_requests
+   where merchant_id = m2 and status = 'pending';
+  assert v_n = 1, '1023: m2 has '||v_n::text||' pending row(s); the schema allows exactly one';
+  select id into v_id from public.merchant_payout_requests
+   where merchant_id = m2 and status = 'pending';
   v_r := public.admin_review_payout(v_id,true);
   assert v_r->>'code' = 'OVER_REQUEST_LIMIT', '1023: review approved over the per-request cap: '||v_r::text;
   select count(*) into v_n from public.merchant_payout_requests where id = v_id and status = 'pending';

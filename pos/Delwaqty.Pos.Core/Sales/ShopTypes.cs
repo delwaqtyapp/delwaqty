@@ -40,7 +40,6 @@ namespace Delwaqty.Pos.Core.Sales
             new Type { Value = "vegetables", Label = "خضار وفاكهة" },
             new Type { Value = "dairy", Label = "ألبان" },
             new Type { Value = "spices", Label = "عطارة" },
-            new Type { Value = "pharmacy", Label = "صيدلية" },
             new Type { Value = "general", Label = "محل عام" },
             new Type { Value = "other", Label = "حاجة تانية" },
         };

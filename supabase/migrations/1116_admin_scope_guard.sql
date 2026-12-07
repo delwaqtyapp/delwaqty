@@ -137,13 +137,14 @@ BEGIN
       FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace ns ON ns.oid=c.relnamespace
      WHERE ns.nspname='public' AND c.relname=r.tbl AND p.polname=r.pol;
 
-    -- NOT FOUND is the case this branch exists for: a dropped or renamed policy
-    -- returns no row, so both variables come back NULL and the pin below would
-    -- otherwise report "not the expression this file was cut against" when the
-    -- truth is "this policy is not here". v_q IS NULL is kept alongside it because
-    -- the two are the same condition stated twice, and a reader should not have to
-    -- know which one PL/pgSQL guarantees.
-    IF NOT FOUND OR v_q IS NULL THEN
+    -- NOT FOUND is the case this branch exists for, and it is the only one that can
+    -- detect it: a dropped or renamed policy returns no row, and the pin below would
+    -- otherwise report "not the expression this file was cut against" when the truth
+    -- is "this policy is not here". The COALESCE above means v_q and v_w are the empty
+    -- string, never NULL, on both paths - a policy with no USING clause and a policy
+    -- that does not exist are indistinguishable through those two variables, which is
+    -- why the row's absence is the condition and not the value.
+    IF NOT FOUND THEN
       RAISE EXCEPTION '1116 preflight: policy %.% does not exist. Refusing to guess what to replace.', r.tbl, r.pol
         USING ERRCODE='raise_exception';
     END IF;

@@ -1840,6 +1840,20 @@ def self_test():
     finally:
         globals()["MIGRATIONS_DIR"] = saved_dir
 
+    # The repository's own manifest, parsed by the real parser against the real
+    # directory. Every case above writes a temp file, so until this one nothing
+    # guarded the file every migration PR edits: a header edit that broke the
+    # parser would be caught only by whoever remembered to re-parse by hand, and
+    # that habit is what stalled this chain at 877.
+    # Refusals only. Known problems are not asserted here: 519 declares 518, which
+    # was added and later removed from the tree, and a case that pinned that would
+    # break on the day 518 comes back for a good reason.
+    real_declared, _real_problems = load_dependencies(DEPENDENCIES_FILE)
+    case("the repository's own DEPENDENCIES.txt parses without a refusal",
+         isinstance(real_declared, dict))
+    case("the repository's own DEPENDENCIES.txt declares at least one dependency",
+         len(real_declared) > 0)
+
     dep_object = ("849", "function", "public", "f", None)
     case("a recorded dependency is satisfied",
          dependency_state("849", {"849": ("x", None)}, set(), [dep_object], {})

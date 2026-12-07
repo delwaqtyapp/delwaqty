@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 
 /// The light dim behind every glass dialog: the page behind must stay
 /// clearly visible, so the barrier only dims slightly.
@@ -56,14 +57,28 @@ class GlassDialog extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
+    // On a glass field the dialog reads the field's panel values so a dialog
+    // and the card under it are the same glass; on the flat white field it
+    // keeps the fill and blur it has always had. The dialog sits behind a
+    // barrier, so the 0.4 panel fill still has a dimmed backdrop under it.
+    final field = GlassFieldData.of(context);
+    final bool onField = field.kind != GlassFieldKind.flatWhite;
+    final double dialogBlur = onField ? field.panelBlur : 28;
+    final Color dialogFill = onField
+        ? field.panelFillColor.withValues(alpha: field.panelFill.alpha)
+        : (isDark
+              ? Colors.black.withValues(alpha: 0.38)
+              : Colors.white.withValues(alpha: 0.55));
+    final Color dialogBorder =
+        (onField ? field.panelBorder : null) ??
+        (isDark
+            ? Colors.white.withValues(alpha: 0.14)
+            : Colors.black.withValues(alpha: 0.06));
+
     final card = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.14)
-              : Colors.black.withValues(alpha: 0.06),
-        ),
+        border: Border.all(color: dialogBorder),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.14),
@@ -75,14 +90,12 @@ class GlassDialog extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(sigmaX: dialogBlur, sigmaY: dialogBlur),
           // The glass tint is painted by the Material itself so ListTiles
           // and TextFields inside the dialog keep their ink splashes and
           // selection handles.
           child: Material(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.38)
-                : Colors.white.withValues(alpha: 0.55),
+            color: dialogFill,
             child: Padding(
               padding: EdgeInsetsDirectional.fromSTEB(
                 AppSpacing.d20,

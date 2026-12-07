@@ -1,21 +1,36 @@
 -- Run after 1028. Fixtures roll back.
 --
--- What it proves: deleting a settlement raises by name, the message tells the operator which of the
--- two situations they are in, truncating the table raises by name, and authenticated no longer holds
--- DELETE or TRUNCATE. The messages are asserted, not just the fact that something failed, because a
--- refusal that sends an operator looking for references that do not exist is the defect this trigger
--- exists to avoid.
+-- What it proves: deleting a settlement raises by name, the message tells the operator which of the two
+-- situations they are in and hands them an override that cannot leave the guard down, truncating the
+-- table raises from the trigger rather than being stopped by a foreign key first, authenticated no
+-- longer holds DELETE or TRUNCATE, and the grants this file found are captured so the rollback can
+-- restore them without guessing.
+--
+-- The fixtures are created in the order the foreign keys require: the users first, because a settlement
+-- names an admin and a member. A test for a guard that inserts rows the schema would reject is testing
+-- nothing.
 BEGIN;
 DO $$
 DECLARE
+  v_admin uuid := gen_random_uuid();
+  v_member uuid := gen_random_uuid();
   v_free uuid;
   v_used uuid;
   v_msg text;
   v_raised boolean;
+  v_state "char";
+  v_snapshot integer;
 BEGIN
+  INSERT INTO auth.users(id,email) VALUES
+    (v_admin,  v_admin::text||'@example.invalid'),
+    (v_member, v_member::text||'@example.invalid');
+  INSERT INTO public.users(id,email) VALUES
+    (v_admin,  v_admin::text||'@example.invalid'),
+    (v_member, v_member::text||'@example.invalid');
+
   -- case 1: nothing references it, so the refusal is a policy
   INSERT INTO public.platform_settlements (admin_id, member_id, amount, currency, status)
-  VALUES (gen_random_uuid(), gen_random_uuid(), 1.00, 'EGP', 'pending')
+  VALUES (v_admin, v_member, 1.00, 'EGP', 'pending')
   RETURNING id INTO v_free;
 
   v_raised := false;
@@ -34,8 +49,10 @@ BEGIN
   IF v_msg LIKE '%commission row(s)%name it%' THEN
     RAISE EXCEPTION '1028 test: the unreferenced refusal tells the operator to fix references that do not exist: %', v_msg;
   END IF;
-  IF v_msg NOT LIKE '%DISABLE TRIGGER%' THEN
-    RAISE EXCEPTION '1028 test: the refusal does not say how to proceed deliberately: %', v_msg;
+  -- The override is a transaction, not a bare DISABLE: a bare one leaves the guard down until somebody
+  -- remembers, and the repair path then becomes a way to switch off the thing this file builds.
+  IF v_msg NOT LIKE '%BEGIN;%' OR v_msg NOT LIKE '%ENABLE TRIGGER%' OR v_msg NOT LIKE '%COMMIT;%' THEN
+    RAISE EXCEPTION '1028 test: the refusal does not hand the operator a self-restoring override: %', v_msg;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.platform_settlements WHERE id = v_free) THEN
     RAISE EXCEPTION '1028 test: the settlement is gone despite the trigger';
@@ -43,12 +60,12 @@ BEGIN
 
   -- case 2: a commission row names it, so the remedy is an adjusting entry on that row
   INSERT INTO public.platform_settlements (admin_id, member_id, amount, currency, status)
-  VALUES (gen_random_uuid(), gen_random_uuid(), 2.00, 'EGP', 'pending')
+  VALUES (v_admin, v_member, 2.00, 'EGP', 'pending')
   RETURNING id INTO v_used;
   INSERT INTO public.platform_commissions
     (member_id, reference_type, reference_id, gross_amount, commission_rate, commission_amount, net_amount, currency, status, settlement_id)
   VALUES
-    (gen_random_uuid(), 'order_driver', gen_random_uuid(), 100, 7, 7, 93, 'EGP', 'settled', v_used);
+    (v_member, 'order_driver', gen_random_uuid(), 100, 7, 7, 93, 'EGP', 'settled', v_used);
 
   v_raised := false;
   BEGIN
@@ -67,13 +84,17 @@ BEGIN
     RAISE EXCEPTION '1028 test: the referenced refusal claims nothing references it: %', v_msg;
   END IF;
 
-  -- truncate
+  -- case 3: TRUNCATE. CASCADE is required, or the foreign key from platform_commissions stops the
+  -- statement before the BEFORE TRUNCATE trigger is ever reached, and the test would be proving that
+  -- the foreign key exists rather than that the trigger refuses.
   v_raised := false;
   BEGIN
-    TRUNCATE public.platform_settlements;
+    TRUNCATE public.platform_settlements CASCADE;
   EXCEPTION WHEN restrict_violation THEN
     v_raised := true;
     v_msg := SQLERRM;
+  WHEN foreign_key_violation THEN
+    RAISE EXCEPTION '1028 test: the truncate was stopped by the foreign key, not by the trigger - the trigger was never reached: %', SQLERRM;
   END;
   IF NOT v_raised THEN
     RAISE EXCEPTION '1028 test: platform_settlements was truncated';
@@ -82,6 +103,33 @@ BEGIN
     RAISE EXCEPTION '1028 test: the truncate refusal does not say what it refused: %', v_msg;
   END IF;
 
+  -- case 4: the override the message prints restores the guard. Run the documented transaction inside a
+  -- subtransaction and roll it back: the delete takes effect, then the whole subtransaction unwinds, so
+  -- the row is back and the guard is enabled. If the override left a trigger down, this is where it
+  -- would show.
+  BEGIN
+    ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete;
+    DELETE FROM public.platform_settlements WHERE id = v_free;
+    ALTER TABLE public.platform_settlements ENABLE TRIGGER platform_settlements_no_delete;
+    RAISE EXCEPTION '1028 test: unwinding the override subtransaction';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE '%unwinding the override subtransaction%' THEN RAISE; END IF;
+  END;
+  SELECT tgenabled INTO v_state FROM pg_trigger
+   WHERE tgname = 'platform_settlements_no_delete' AND tgrelid = 'public.platform_settlements'::regclass;
+  IF v_state IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION '1028 test: the delete trigger is % after the override, expected O', v_state;
+  END IF;
+  SELECT tgenabled INTO v_state FROM pg_trigger
+   WHERE tgname = 'platform_settlements_no_truncate' AND tgrelid = 'public.platform_settlements'::regclass;
+  IF v_state IS DISTINCT FROM 'O' THEN
+    RAISE EXCEPTION '1028 test: the truncate trigger is % after the override, expected O', v_state;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.platform_settlements WHERE id = v_free) THEN
+    RAISE EXCEPTION '1028 test: the rolled-back override lost the settlement';
+  END IF;
+
+  -- case 5: the privileges, and the snapshot the rollback needs to give them back
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     IF has_table_privilege('authenticated', 'public.platform_settlements', 'DELETE') THEN
       RAISE EXCEPTION '1028 test: authenticated still holds DELETE';
@@ -90,6 +138,18 @@ BEGIN
       RAISE EXCEPTION '1028 test: authenticated still holds TRUNCATE';
     END IF;
   END IF;
+
+  SELECT count(*) INTO v_snapshot FROM public.migration_grant_snapshots
+   WHERE migration = '1028' AND object_name = 'public.platform_settlements';
+  IF v_snapshot = 0 THEN
+    RAISE EXCEPTION '1028 test: no grant snapshot was captured, so the rollback would have to guess what to restore';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.migration_grant_snapshots
+              WHERE migration = '1028' AND object_name = 'public.platform_settlements'
+                AND privilege NOT IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER')) THEN
+    RAISE EXCEPTION '1028 test: the snapshot holds a privilege name that cannot be granted back';
+  END IF;
+
   RAISE NOTICE '1028 test: passed';
 END
 $$;

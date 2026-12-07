@@ -48,6 +48,22 @@
 --   forever or works out a harder way to remove it, and a guard that hides its own escape hatch does
 --   not become stronger, it only makes the honest path harder than the dishonest one.
 --
+-- THE OVERRIDE IS A TRANSACTION, NOT A STATEMENT
+--   The message hands the operator a complete transaction - BEGIN, disable, act, enable, COMMIT - and
+--   not the bare DISABLE TRIGGER statement it used to print. A bare disable is a guard left down until
+--   somebody remembers to put it back, and if their session ends first it stays down: the repair path
+--   would then be a way to turn off the thing this file builds, which is worse than no repair path. In
+--   a transaction the disable is never committed without its enable, and a failure in the statement
+--   between them rolls the disable back with it. Only the delete trigger is disabled for a delete; the
+--   truncate guard is untouched, and both are enabled at COMMIT.
+--
+-- THE GRANTS ARE SNAPSHOTTED, SO THE ROLLBACK RESTORES WHAT IT FOUND
+--   Before revoking anything this file records the table's current grants in
+--   public.migration_grant_snapshots under migration '1028'. The rollback reads that snapshot and
+--   refuses if it is absent. The alternative - reconstructing the grant state from the baseline - can
+--   hand a principal a privilege it never had here, and it would do that only on a rollback, which is
+--   exactly when nobody is looking.
+--
 -- WHAT THE OPERATOR IS TOLD
 --   The message names the settlement, says that settlements are records of money that moved, and says
 --   what to do instead: correct the record with an adjusting row rather than removing it, and if the
@@ -68,7 +84,7 @@ DECLARE
   v_refs        bigint := 0;
 BEGIN
   IF TG_OP = 'TRUNCATE' THEN
-    RAISE EXCEPTION 'platform_settlements cannot be truncated: it is the record of money that moved, and a truncate would remove every settlement at once, referenced or not. Nothing in this schema truncates it. If this is a deliberate reset of a database nobody depends on, disable the trigger first: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_truncate;'
+    RAISE EXCEPTION 'platform_settlements cannot be truncated: it is the record of money that moved, and a truncate would remove every settlement at once, referenced or not. Nothing in this schema truncates it. If this is a deliberate reset of a database nobody depends on, do it as one transaction so the guard cannot be left down: BEGIN; ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_truncate; TRUNCATE public.platform_settlements CASCADE; ALTER TABLE public.platform_settlements ENABLE TRIGGER platform_settlements_no_truncate; COMMIT;'
       USING ERRCODE = 'restrict_violation';
   END IF;
 
@@ -86,13 +102,13 @@ BEGIN
   v_refs := v_commissions + v_collections;
 
   IF v_refs > 0 THEN
-    RAISE EXCEPTION 'settlement % cannot be deleted: % commission row(s) and % collection row(s) name it as the settlement that paid them, and deleting it would leave those rows pointing at nothing. Correct those rows with an adjusting entry rather than removing the settlement. If the settlement genuinely must go, resolve those rows first, then disable the trigger deliberately: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete;',
-      v_id, v_commissions, v_collections
+    RAISE EXCEPTION 'settlement % cannot be deleted: % commission row(s) and % collection row(s) name it as the settlement that paid them, and deleting it would leave those rows pointing at nothing. Correct those rows with an adjusting entry rather than removing the settlement. If the settlement genuinely must go, resolve those rows first, then do it as one transaction so the guard cannot be left down: BEGIN; ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete; DELETE FROM public.platform_settlements WHERE id = ''%''; ALTER TABLE public.platform_settlements ENABLE TRIGGER platform_settlements_no_delete; COMMIT;',
+      v_id, v_commissions, v_collections, v_id
       USING ERRCODE = 'restrict_violation';
   END IF;
 
-  RAISE EXCEPTION 'settlement % cannot be deleted. Nothing references it, so nothing depends on it: this refusal is a policy and not a constraint. platform_settlements is the record of money that moved, and a delete is never the right instrument for correcting a money record, even one nothing points at; the right instrument is an adjusting entry. If you have decided this row should never have existed, disable the trigger deliberately first: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete;',
-    v_id
+  RAISE EXCEPTION 'settlement % cannot be deleted. Nothing references it, so nothing depends on it: this refusal is a policy and not a constraint. platform_settlements is the record of money that moved, and a delete is never the right instrument for correcting a money record, even one nothing points at; the right instrument is an adjusting entry. If you have decided this row should never have existed, do it as one transaction so the guard cannot be left down: BEGIN; ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete; DELETE FROM public.platform_settlements WHERE id = ''%''; ALTER TABLE public.platform_settlements ENABLE TRIGGER platform_settlements_no_delete; COMMIT;',
+    v_id, v_id
     USING ERRCODE = 'restrict_violation';
 END;
 $function$;
@@ -127,6 +143,33 @@ BEGIN
   END IF;
 END
 $triggers$;
+
+
+-- The grants this file is about to change are recorded before it changes them. The rollback reads this
+-- snapshot and refuses to guess if it is missing: a rollback that reconstructs the grant state from
+-- the baseline can hand a principal a privilege it never had in this database, and it would do that
+-- only when somebody is rolling back, which is when nobody is checking.
+DO $snapshot$
+BEGIN
+  CREATE TABLE IF NOT EXISTS public.migration_grant_snapshots (
+    id           bigserial PRIMARY KEY,
+    object_name  text NOT NULL,
+    migration    text NOT NULL,
+    grantee      text NOT NULL,
+    privilege    text NOT NULL,
+    captured_at  timestamptz NOT NULL DEFAULT now()
+  );
+  IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
+                  WHERE migration = '1028' AND object_name = 'public.platform_settlements') THEN
+    INSERT INTO public.migration_grant_snapshots (object_name, migration, grantee, privilege)
+    SELECT 'public.platform_settlements', '1028',
+           COALESCE((SELECT rolname FROM pg_roles WHERE oid = a.grantee), 'PUBLIC'),
+           a.privilege_type
+      FROM pg_class c, aclexplode(c.relacl) a
+     WHERE c.oid = 'public.platform_settlements'::regclass;
+  END IF;
+END
+$snapshot$;
 
 DO $revoke_table$
 BEGIN

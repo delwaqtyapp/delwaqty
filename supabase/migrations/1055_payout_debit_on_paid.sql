@@ -1356,8 +1356,13 @@ BEGIN
              -- gives back.
              r.reference, r.paid_at, r.paid_by,
              r.paid_earnings_part, r.paid_cash_part,
+             -- Scoped to the request's currency, like every other ledger read in this
+             -- file: an unscoped sum adds a merchant's EGP rows to an unrelated USD row
+             -- and returns one number that is not money in either. Display only, but a
+             -- figure an admin reads beside an amount has to be the same currency.
              (SELECT COALESCE(sum(CASE WHEN l.entry_type = 'credit' THEN l.amount ELSE -l.amount END), 0)
-                FROM public.merchant_ledger l WHERE l.merchant_id = r.merchant_id) AS merchant_balance
+                FROM public.merchant_ledger l
+               WHERE l.merchant_id = r.merchant_id AND l.currency = r.currency) AS merchant_balance
         FROM public.merchant_payout_requests r
         JOIN public.merchants m ON m.id = r.merchant_id
        WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)

@@ -260,6 +260,8 @@ V_PRESENT_UNRECORDED = "not recorded, objects present"
 V_PENDING = "not recorded"
 V_PENDING_NO_PROBE = "not recorded, no object probe"
 V_EXCUSED = "DIFFERS from the recorded text (excused)"
+V_MATCH_MISSING = ("matches the recorded text, but objects it creates are "
+                   "MISSING")
 EXCEPTIONS_FILE = MIGRATIONS_DIR / "VERIFY_EXCEPTIONS.txt"
 
 FAILING_VERDICTS = (V_DIFFERS, V_TEXT_GONE_MISSING)
@@ -2078,7 +2080,15 @@ def verdict_for(version, text_md5, existing, objects, present):
     if version in existing:
         name, md5 = existing[version]
         if md5:
-            return ((V_MATCH if md5 == text_md5 else V_DIFFERS), md5 != text_md5)
+            if md5 != text_md5:
+                return (V_DIFFERS, True)
+            # A matching text is not evidence that the file is in effect: a
+            # rollback that kept its registry row leaves the row, the recorded
+            # text and the file all agreeing while the objects are gone. The
+            # probe is name-level, so this is reported rather than failed.
+            if objects and any(not present.get(key) for key in objects):
+                return (V_MATCH_MISSING, False)
+            return (V_MATCH, False)
         if not objects:
             return (V_UNCLEAR, False)
         if any(not present.get(key) for key in objects):
@@ -2103,7 +2113,7 @@ def fails(verdict, strict=False):
     if verdict in FAILING_VERDICTS:
         return True
     if strict and verdict in (V_TEXT_GONE, V_UNCLEAR, V_PENDING_NO_PROBE,
-                              V_PRESENT_UNRECORDED):
+                              V_PRESENT_UNRECORDED, V_MATCH_MISSING):
         return True
     return False
 
@@ -2170,7 +2180,8 @@ def verify(transport, migrations, probe=True, strict=False):
         if fails(verdict, strict):
             failures += 1
         line = "%-56s %s" % (migration.name, verdict)
-        if verdict in (V_TEXT_GONE, V_TEXT_GONE_MISSING) and objects[migration.version]:
+        if verdict in (V_TEXT_GONE, V_TEXT_GONE_MISSING, V_MATCH_MISSING) \
+                and objects[migration.version]:
             keys = objects[migration.version]
             line += " (%d/%d probed objects found)" % (
                 sum(1 for key in keys if present.get(key)), len(keys))
@@ -2180,12 +2191,14 @@ def verify(transport, migrations, probe=True, strict=False):
         if verdict in (V_UNCLEAR, V_PENDING_NO_PROBE):
             unchecked.append(migration.name)
 
-    compared = counts.get(V_MATCH, 0) + counts.get(V_DIFFERS, 0)
+    compared = (counts.get(V_MATCH, 0) + counts.get(V_DIFFERS, 0)
+                + counts.get(V_MATCH_MISSING, 0))
     probed = sum(counts.get(v, 0) for v in
                  (V_TEXT_GONE, V_TEXT_GONE_MISSING, V_PRESENT_UNRECORDED, V_PENDING))
     print("")
-    for verdict in (V_MATCH, V_DIFFERS, V_EXCUSED, V_TEXT_GONE, V_TEXT_GONE_MISSING,
-                    V_UNCLEAR, V_PRESENT_UNRECORDED, V_PENDING, V_PENDING_NO_PROBE):
+    for verdict in (V_MATCH, V_MATCH_MISSING, V_DIFFERS, V_EXCUSED, V_TEXT_GONE,
+                    V_TEXT_GONE_MISSING, V_UNCLEAR, V_PRESENT_UNRECORDED, V_PENDING,
+                    V_PENDING_NO_PROBE):
         if counts.get(verdict):
             print("  %-46s %d" % (verdict, counts[verdict]))
     print("")
@@ -2215,6 +2228,13 @@ def verify(transport, migrations, probe=True, strict=False):
             print("  %s on %s: %s" % (migration.name, transport.target, excuse))
         if strict:
             failures += len(stale)
+    if counts.get(V_MATCH_MISSING):
+        print("")
+        print("RECORDED, TEXT MATCHES, OBJECTS MISSING (%d): the registry row and the "
+              "file agree, and an object the file creates is not in the database. A "
+              "rollback that kept its row looks exactly like this, and so does a later "
+              "migration that dropped or replaced the object. Read the file before "
+              "deciding which." % counts[V_MATCH_MISSING])
     if counts.get(V_PRESENT_UNRECORDED):
         print("")
         print("RECORDED NOWHERE BUT PRESENT (%d): no registry row, and at least one "
@@ -2236,9 +2256,14 @@ def verify(transport, migrations, probe=True, strict=False):
                  if strict else "disagree with the database"))
         return 1
     print("")
-    print("no disagreement found in what could be checked%s."
-          % ("" if not excused else
-             ", and %d named disagreement(s) excused above" % len(excused)))
+    if counts.get(V_MATCH_MISSING):
+        print("no text disagreement found in what could be checked, and %d file(s) "
+              "match their recorded text while objects they create are missing."
+              % counts[V_MATCH_MISSING])
+    else:
+        print("no disagreement found in what could be checked%s."
+              % ("" if not excused else
+                 ", and %d named disagreement(s) excused above" % len(excused)))
     return 0
 
 
@@ -2451,8 +2476,10 @@ def self_test():
 
     # The verdicts, every branch, without a database.
     key = ("794", "table", "public", "x", None)
+    # Was [key], {} - a match with nothing probed present. That is now the
+    # reported state below, so the clean match has to name its objects present.
     case("recorded text that matches is a match",
-         verdict_for("794", "abc", {"794": ("794_x", "abc")}, [key], {})
+         verdict_for("794", "abc", {"794": ("794_x", "abc")}, [key], {key: True})
          == (V_MATCH, False))
     case("recorded text that differs is a failure",
          verdict_for("794", "abc", {"794": ("794_x", "def")}, [key], {})
@@ -2472,6 +2499,14 @@ def self_test():
     case("unrecorded with the object absent is pending",
          verdict_for("794", "abc", {}, [key], {key: False})
          == (V_PENDING, False))
+    case("a matching text with a missing object is reported, not passed",
+         verdict_for("794", "abc", {"794": ("794_x", "abc")}, [key], {key: False})
+         == (V_MATCH_MISSING, False))
+    case("a matching text with every object present still matches",
+         verdict_for("794", "abc", {"794": ("794_x", "abc")}, [key], {key: True})
+         == (V_MATCH, False))
+    case("a matching text with a missing object fails only under strict",
+         not fails(V_MATCH_MISSING) and fails(V_MATCH_MISSING, strict=True))
     case("unrecorded with no probeable object is reported as unchecked",
          verdict_for("794", "abc", {}, [], {}) == (V_PENDING_NO_PROBE, False))
 

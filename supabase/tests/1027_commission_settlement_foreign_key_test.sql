@@ -36,9 +36,14 @@ BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (v_admin,  v_admin::text||'@example.invalid'),
     (v_member, v_member::text||'@example.invalid');
-  INSERT INTO public.users(id,email) VALUES
-    (v_admin,  v_admin::text||'@example.invalid'),
-    (v_member, v_member::text||'@example.invalid');
+  -- Not inserted by hand. auth.users fires handle_new_user, which creates the public.users row for
+  -- the same id; inserting it here as well collides on the primary key and the fixture fails before
+  -- the guard under test is ever reached. The app never writes public.users directly, so neither does
+  -- this test, and the assertion below is what proves the trigger fired rather than the fixture
+  -- assuming it did.
+  IF (SELECT count(*) FROM public.users WHERE id IN (v_admin, v_member)) <> 2 THEN
+    RAISE EXCEPTION 'handle_new_user did not create both public.users rows, so this fixture is not the shape the app produces';
+  END IF;
 
   INSERT INTO public.platform_settlements (admin_id, member_id, amount, currency, status)
   VALUES (v_admin, v_member, 10.00, 'EGP', 'pending')

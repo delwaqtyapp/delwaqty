@@ -210,7 +210,7 @@ DECLARE v_def text; v_new text;
   -- The route is snapshotted HERE, before the decision, and the record below reads the snapshot
   -- rather than asking again: coverage can change between this statement and the UPDATE, and a
   -- record that re-read it could name a route that was not the one taken.
-  PERFORM set_config('1097.approval_state',
+  PERFORM set_config('delwaqty.approval_state',
                      public._captain_withdrawal_approval_state(p_request_id)->>'state', true);
   -- 1097: approve needs coverage - the region's financial admin, or the owner while there is
   -- none. Reject does not: the gate exists to stop money leaving without someone accountable
@@ -244,13 +244,13 @@ DO $p2$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$           reviewed_by = auth.uid(), rejection_reason = NULL$q$;
   v_r constant text := $q$           reviewed_by = auth.uid(), rejection_reason = NULL,
-           approval_source = current_setting('1097.approval_state', true)$q$;
+           approval_source = current_setting('delwaqty.approval_state', true)$q$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
   IF v_def IS NULL THEN
     RAISE EXCEPTION '1097: admin_review_withdrawal(uuid,boolean,text) is absent - this file patches it and cannot run without it';
   END IF;
-  IF position('approval_source = current_setting(''1097.approval_state'', true)' in v_def) > 0 THEN
+  IF position('approval_source = current_setting(''delwaqty.approval_state'', true)' in v_def) > 0 THEN
     RAISE NOTICE '1097: admin_review_withdrawal approval record already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
@@ -359,13 +359,13 @@ BEGIN
   IF position('_is_country_admin_uid(auth.uid())' in v_def) > 0 THEN
     RAISE EXCEPTION '1097 postcheck: the door still gates on _is_country_admin_uid';
   END IF;
-  IF position('approval_source = current_setting(''1097.approval_state'', true)' in v_def) = 0 THEN
+  IF position('approval_source = current_setting(''delwaqty.approval_state'', true)' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the approval does not record the snapshotted route';
   END IF;
   IF position('owner_rejection' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: a rejection does not record who rejected it and on what authority';
   END IF;
-  IF position('set_config(''1097.approval_state''' in v_def) = 0 THEN
+  IF position('set_config(''delwaqty.approval_state''' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the door does not snapshot the route before deciding';
   END IF;
   IF position('FINANCIAL_SETTLEMENT_APPROVE' in v_def) = 0 THEN

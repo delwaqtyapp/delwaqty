@@ -184,6 +184,37 @@ disables silently, against the rule four other files state in words (`1001:52`, 
 only at `851:502`. `919:136` re-creates `my_day_movement` but refuses without it. So production
 has the five ledgers and no view or RPC over them.
 
+## A thirteenth gap the name comparison could not see: 837
+
+`837_shift_float_correction.sql` is below the high-water, and every object it creates is
+present on production - which is why it is not in the table above and why this method
+classifies it as applied. It is not.
+
+`881_carries_837_shift_float_correction.sql` refused during the replay with
+
+```
+881 post: cashier_sync_push is not 837's body (live md5 badfe8fa8e90dfea559463a0ea6e0e07, length 31984)
+```
+
+and the md5 of the text between the dollar quotes, computed for every definition of that
+function in the tree and for the dump's own body:
+
+```
+631_cashier_sync_per_op_flags.sql:92             len=31984  md5=badfe8fa8e90dfea559463a0ea6e0e07
+837_shift_float_correction.sql:53                len=32534  md5=9eefe3f5d4983c5801d31aaa22a4a7f1
+881_carries_837_shift_float_correction.sql:120   len=32534  md5=9eefe3f5d4983c5801d31aaa22a4a7f1
+dump:22410                                       len=31984  md5=badfe8fa8e90dfea559463a0ea6e0e07
+```
+
+Production's `cashier_sync_push` is byte for byte **631's** body, and 837's is a different
+text, so **837 never applied on production**. This is the "a name present is not a body
+present" case with an instance attached, and it is the first gap in this document found by body
+rather than by name.
+
+Two limits on it: it rests on the dump carrying production's real function bodies (it is
+`pg_get_functiondef` output, so it should), and it says nothing about the rest of 837's
+statements - one function is what the comparison covers.
+
 ## What this document does not claim
 
 - It does not claim these twelve are the only gaps at or below 877. It claims that these twelve

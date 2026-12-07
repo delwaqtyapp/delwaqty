@@ -8,8 +8,21 @@ Three things must be true before anyone runs a single statement from this plan, 
 them is true today:
 
 1. Production has a backup that has been restored once, and the restore has been checked.
-   Today there is no restore path at all, and a half-applied database is the most expensive
-   state to reason about.
+   As of 2026-12-07 that is half true and must not be stated either way round. A restore has
+   been executed and verified for data and registry: `delwaqty_restore_v9`, loaded from a
+   hand-made 2026-12-06 dump, ends with 236 public tables against production's 236, and with
+   production's 557 registry rows and high-water 877 rather than staging's 263. It was not
+   verified for privileges, and the dump's privilege emission was defective: it emitted
+   FORCE ROW LEVEL SECURITY on all 236 tables against production's 7, and no GRANT statements
+   at all, so a restored database carried explicit ACLs on 3 relations and 0 functions against
+   production's 281 and 1,756 - psql returns booleans as `t`/`f`, and the string `f` is truthy
+   in Python, so "if forced" was true for every table and would have stamped WITH GRANT OPTION
+   on all 7,702 grants. The dump is fixed (`f787f584`: 7 FORCE lines, 7,702 GRANTs, 1,991
+   REVOKEs, 0 grant options) and the proof run against a rebuilt database is in progress, not
+   finished. And nothing runs it: it was one dump taken by hand, `BACKUP_ENABLED` is not true
+   so the nightly workflow has skipped every run, and nothing verifies a dump until someone
+   tries to use one. So the precondition is not met, and "there is no restore path at all" is
+   false in the first sense and true in the sense that matters.
 2. The absent set is known from a catalog read, not inferred from the tree. The read on
    2026-12-07 covers the objects of 856, 851 and 875 only; it says nothing about the rest of
    the below-mark backlog.
@@ -21,6 +34,58 @@ Until all three hold, this is a plan under review.
 The pass starts at 878 because production's registry high-water is 877. Everything below it
 that never ran is dead at its own number - the applier refuses at or below the mark and
 writes nothing - so the fix for a below-mark file is a new file above it, never a re-run.
+
+## What the registry can and cannot tell you
+
+This section exists because the rest of the plan was written as if production's registry were
+a list of files that ran. It is not. Read on production on 2026-12-07, raw rows:
+
+- **557 rows, 242 with statements.** 315 carry none.
+- **The text is banded, not continuous.** Nothing below 387 kept text; 387 through 675 did;
+  from 676 upward every row is null again, including 877. Three rows inside the band are null
+  anyway: 430, 431 and 471.
+- **Three writers, at least.** Of the 242 text-bearing rows, 222 are file text; 5 are file text
+  from files that carry their own top-level `BEGIN` (406, 409, 410, 411, 413), which the
+  single-file applier refuses outright - so the chain has run against production; and 15 are
+  not file text at all, reading `applied via Management API <date>; sha256 <hash>` (429 and 435
+  on 2026-11-24, 438-449 and 451 on 2026-11-26).
+- **The tree and the database disagree 28 times.** Of the 227 file-text rows, 197 are
+  byte-identical to master and 2 match after stripping a trailing newline. The other 28 differ
+  because the file was edited after it ran: 18 by a single blank line, 3 by one comment line
+  (545, 546 and 547 lost "owner direction " from their header), and 7 substantively - 392,
+  393, 395, 397, 398, 399, 400. For those seven every function defined in both texts has an
+  identical body once whitespace is normalised, and what changed is additive: functions that
+  exist only in master's file, and grant counts that moved (392 goes from 3 grants to 7, 399
+  from 1 to 0). Re-running 392 would grant seven times where the recorded run granted three;
+  re-running 399 would grant nothing where the run granted one.
+
+**The rule that follows, and the one this plan was missing:** where a pre-image question turns
+on which body is live, the answer comes from the catalog, never from the tree. The 28 rows are
+the proof that the two disagree, and the 5 `BEGIN` rows are the proof that the chain, not the
+applier, is what advanced production.
+
+**How this rule was made to fail.** Two guards were written against it and both were broken on
+purpose before they were trusted: a gate that treated a null `statements` column as "not
+applied" refused 315 of 557 rows and was rewritten to treat a row as the record; and a gate
+that treated a differing recorded text as a refusal aborted a chain on the 28 rows that are
+correctly applied. A guarantee in this document that has not been broken on purpose is a hope,
+not a check.
+
+### The three review findings, as applications of that rule
+
+- **Cap the re-emission number.** Yes, and the reason is the registry rather than tidiness:
+  the tree's top (1014) is not the database's mark (877), and a file's number decides whether
+  it can be applied at all on a target whose registry has moved. A re-emit that sorts below a
+  number already recorded on the target is skipped there and says so in one line.
+- **Include 881 in the close pre-image.** 881 is above the mark, so it has not run on
+  production - but it re-emits `cashier_sync_push` with the body 837 installed, and 837 is
+  below the mark and did run. So the pre-image for anything touching that function is the
+  live body, which today is 837's; after 881 runs it is 881's. The plan must state which of the
+  two a guard expects, by hash, and refuse on the other.
+- **Plan the 984 rollback for the state 881 leaves behind.** 984's rollback restores the close
+  it replaced. If 881 has run first, the body to restore is 881's `b5a02ce2` / 5315, not
+  production's current `cdf65031` / 4504. A rollback that restores the older body puts the
+  shift-float defect back while reporting success.
 
 ## What production actually has
 

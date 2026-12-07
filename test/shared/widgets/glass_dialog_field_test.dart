@@ -68,7 +68,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pump(tester, GlassFieldData.deep);
-    expect(fillOf(tester).a, closeTo(0.4, 0.001));
+    expect(fillOf(tester).a, closeTo(GlassFieldData.deep.panelAlpha, 0.001));
     expect(blurOf(tester), contains('16.0'));
     final Iterable<DecoratedBox> boxes = tester.widgetList<DecoratedBox>(
       find.byType(DecoratedBox),
@@ -89,7 +89,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pump(tester, GlassFieldData.softLight);
-    expect(fillOf(tester).a, closeTo(0.4, 0.001));
+    expect(fillOf(tester).a, closeTo(GlassFieldData.softLight.panelAlpha, 0.001));
     expect(blurOf(tester), contains('20.0'));
   });
 }

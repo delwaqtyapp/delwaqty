@@ -40,7 +40,7 @@ void main() {
   ) async {
     final GlassChrome? chrome = await chromeUnder(tester, GlassFieldData.deep);
     expect(chrome, isNotNull);
-    expect(chrome!.fill.a, closeTo(0.4, 0.001));
+    expect(chrome!.fill.a, closeTo(0.50, 0.001));
     expect(chrome.blur, 16);
     expect(chrome.border, GlassFieldData.deep.panelBorder);
   });
@@ -52,7 +52,7 @@ void main() {
       tester,
       GlassFieldData.softLight,
     );
-    expect(chrome!.fill.a, closeTo(0.4, 0.001));
+    expect(chrome!.fill.a, closeTo(0.24, 0.001));
     expect(chrome.blur, 20);
     expect(chrome.border, const Color(0x992B1558));
   });

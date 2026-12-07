@@ -52,7 +52,7 @@ class PremiumCard extends StatelessWidget {
         color == null &&
         gradient == null;
     final Color? effectiveColor = glass
-        ? field.panelFillColor.withValues(alpha: field.panelFill.alpha)
+        ? field.panelFillColor.withValues(alpha: field.panelAlpha)
         : (color ??
               (gradient != null ? null : colorScheme.surfaceContainerLowest));
     final Color? effectiveBorder = glass

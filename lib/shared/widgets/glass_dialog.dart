@@ -65,7 +65,7 @@ class GlassDialog extends StatelessWidget {
     final bool onField = field.kind != GlassFieldKind.flatWhite;
     final double dialogBlur = onField ? field.panelBlur : 28;
     final Color dialogFill = onField
-        ? field.panelFillColor.withValues(alpha: field.panelFill.alpha)
+        ? field.panelFillColor.withValues(alpha: field.panelAlpha)
         : (isDark
               ? Colors.black.withValues(alpha: 0.38)
               : Colors.white.withValues(alpha: 0.55));

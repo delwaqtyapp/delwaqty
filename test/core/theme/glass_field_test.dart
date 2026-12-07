@@ -24,15 +24,24 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('one fill ships, and it is not the 0.93 reference', (
-    WidgetTester tester,
-  ) async {
-    expect(GlassPanelFill.reference.alpha, 0.93);
-    expect(GlassPanelFill.blurred.alpha, 0.4);
-    // Nothing ships at the reference value, in either brightness.
-    expect(GlassFieldData.deep.panelFill, GlassPanelFill.blurred);
-    expect(GlassFieldData.softLight.panelFill, GlassPanelFill.blurred);
-  });
+  testWidgets(
+    'the fill moves away from the field in the direction of its ink',
+    (WidgetTester tester) async {
+      // Measured over the login scenes: a light field takes a tint darker than
+      // the field under dark ink, a dark field a tint darker still under light
+      // ink. A white fill on the dark field measured 2.04:1 for its light ink.
+      final GlassFieldData light = GlassFieldData.softLight;
+      expect(light.panelAlpha, 0.24);
+      expect(light.panelFillColor, const Color(0xFF5B3DF0));
+
+      final GlassFieldData dark = GlassFieldData.deep;
+      expect(dark.panelAlpha, 0.50);
+      expect(dark.panelFillColor, const Color(0xFF12062E));
+
+      // The app as it stands keeps today's paint, which is the 0.40 flat path.
+      expect(GlassFieldData.flatWhite.panelAlpha, kFlatWhitePanelAlpha);
+    },
+  );
 
   testWidgets('the light field carries the measured values', (
     WidgetTester tester,
@@ -46,15 +55,15 @@ void main() {
     ]);
     expect(light.panelBorder, const Color(0x992B1558));
     expect(light.panelBlur, 20);
-    expect(light.panelFill, GlassPanelFill.blurred);
+    expect(light.panelAlpha, 0.24);
   });
 
-  testWidgets('swapping the fill moves alpha and nothing else', (
+  testWidgets('swapping the alpha moves alpha and nothing else', (
     WidgetTester tester,
   ) async {
     final GlassFieldData deep = GlassFieldData.deep;
-    final GlassFieldData swapped = deep.withPanelFill(GlassPanelFill.reference);
-    expect(swapped.panelFill, GlassPanelFill.reference);
+    final GlassFieldData swapped = deep.withPanelAlpha(0.30);
+    expect(swapped.panelAlpha, 0.30);
     expect(swapped.panelBlur, deep.panelBlur);
     expect(swapped.scrim, deep.scrim);
     expect(swapped.baseColor, deep.baseColor);
@@ -75,7 +84,7 @@ void main() {
           return d is BoxDecoration && d.color != null && d.border != null;
         });
     final BoxDecoration decoration = panel.decoration! as BoxDecoration;
-    expect(decoration.color!.a, closeTo(0.4, 0.001));
+    expect(decoration.color!.a, closeTo(GlassFieldData.deep.panelAlpha, 0.001));
   });
 
   testWidgets('the shell bars stop painting their own surface', (

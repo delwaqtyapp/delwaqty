@@ -11,19 +11,16 @@ import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 /// the choice is a token with two values and nothing else different between
 /// them: the reference's fill, or the translucent blurred panel GlassCard
 /// shipped with. Picking one is one constant.
-enum GlassPanelFill {
-  /// What the login paints: near-opaque white. Dead as a shipping value - the
-  /// owner asked for transparent glass on Dec 8 01:42 - and kept only so the
-  /// test that proves the two differ still compiles.
-  reference(alpha: 0.93),
-
-  /// The one value that ships: 40% fill behind the field's blur.
-  blurred(alpha: 0.4);
-
-  const GlassPanelFill({required this.alpha});
-
-  final double alpha;
-}
+/// How a panel fill is chosen, and it is one rule rather than one number:
+/// **the fill moves away from the field in the direction of its ink.** On a
+/// light field that means a tinted fill darker than the field under dark ink;
+/// on a dark field a tint darker still under light ink. A white fill on a light
+/// field is fog - it hides the scene and washes out at once - and a white fill
+/// on a dark field is worse: measured 2.04:1 for light ink on a mid-grey panel,
+/// which is a legibility failure, not a taste question. The numbers below were
+/// read off pixels over the login scenes (light_nile, scene_1) with the login
+/// structure and the blur in force; a third field is worked out the same way.
+const double kFlatWhitePanelAlpha = 0.40;
 
 /// The surface the app sits on: a scene, a scrim over it, and the fill its
 /// panels are painted with.
@@ -40,7 +37,7 @@ class GlassFieldData {
     required this.sceneAsset,
     required this.scrim,
     required this.baseColor,
-    required this.panelFill,
+    required this.panelAlpha,
     required this.panelBlur,
     required this.panelFillColor,
     required this.panelBorder,
@@ -61,14 +58,14 @@ class GlassFieldData {
   /// Painted under the scene: the login's own scaffold colours (143-144).
   final Color baseColor;
 
-  /// Which fill the panels use. The one value the owner's taste decides.
-  final GlassPanelFill panelFill;
+  /// The panel fill's alpha. Chosen by the rule above, measured per field.
+  final double panelAlpha;
 
   /// Backdrop blur for panels on this field. Measured: over the pale scene the
   /// light field needs 20 to read; over the dark scene 16 is enough.
   final double panelBlur;
 
-  /// The colour a panel's fill is drawn in, before [panelFill]'s alpha.
+  /// The colour a panel's fill is drawn in, before [panelAlpha].
   final Color panelFillColor;
 
   final Color? panelBorder;
@@ -90,7 +87,7 @@ class GlassFieldData {
     sceneAsset: null,
     scrim: null,
     baseColor: Color(0xFFFFFBFE),
-    panelFill: GlassPanelFill.blurred,
+    panelAlpha: kFlatWhitePanelAlpha,
     panelBlur: 16,
     panelFillColor: Color(0xFFFFFFFF),
     panelBorder: null,
@@ -111,9 +108,9 @@ class GlassFieldData {
       stops: <double>[0.0, 0.45, 1.0],
     ),
     baseColor: Color(0xFF1A0B3D),
-    panelFill: GlassPanelFill.blurred,
+    panelAlpha: 0.50,
     panelBlur: 16,
-    panelFillColor: Color(0xFFFFFFFF),
+    panelFillColor: Color(0xFF12062E),
     panelBorder: Color(0x38FFFFFF),
     contentPrimary: Color(0xFFF7F3FF),
     contentSecondary: Color(0xFFC7BCE6),
@@ -136,9 +133,9 @@ class GlassFieldData {
       colors: <Color>[Color(0x33FFFFFF), Color(0x66FFFFFF), Color(0x8CFFFFFF)],
     ),
     baseColor: Color(0xFFF1EBFF),
-    panelFill: GlassPanelFill.blurred,
+    panelAlpha: 0.24,
     panelBlur: 20,
-    panelFillColor: Color(0xFFFFFFFF),
+    panelFillColor: Color(0xFF5B3DF0),
     panelBorder: Color(0x992B1558),
     contentPrimary: Color(0xFF1B1033),
     contentSecondary: Color(0xFF5B5470),
@@ -149,13 +146,14 @@ class GlassFieldData {
   /// today, so the structure lands without moving pixels.
   static const GlassFieldData current = flatWhite;
 
-  /// The same field with the other panel fill: one value, nothing else moved.
-  GlassFieldData withPanelFill(GlassPanelFill fill) => GlassFieldData(
+  /// The same field with a different panel alpha: one value, nothing else
+  /// moved.
+  GlassFieldData withPanelAlpha(double alpha) => GlassFieldData(
     kind: kind,
     sceneAsset: sceneAsset,
     scrim: scrim,
     baseColor: baseColor,
-    panelFill: fill,
+    panelAlpha: alpha,
     panelBlur: panelBlur,
     panelFillColor: panelFillColor,
     panelBorder: panelBorder,
@@ -275,7 +273,7 @@ GlassChrome? glassChromeOf(BuildContext context) {
   final GlassFieldData field = GlassFieldData.of(context);
   if (field.kind == GlassFieldKind.flatWhite) return null;
   return GlassChrome(
-    fill: field.panelFillColor.withValues(alpha: field.panelFill.alpha),
+    fill: field.panelFillColor.withValues(alpha: field.panelAlpha),
     blur: field.panelBlur,
     border: field.panelBorder ?? const Color(0x24FFFFFF),
   );

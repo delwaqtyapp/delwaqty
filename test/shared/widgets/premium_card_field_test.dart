@@ -57,7 +57,7 @@ void main() {
   ) async {
     await pump(tester, field: GlassFieldData.deep);
     final BoxDecoration d = panel(tester);
-    expect(d.color!.a, closeTo(0.4, 0.001));
+    expect(d.color!.a, closeTo(GlassFieldData.deep.panelAlpha, 0.001));
     expect(find.byType(BackdropFilter), findsOneWidget);
     expect((d.border! as Border).top.color, GlassFieldData.deep.panelBorder);
   });

@@ -35,12 +35,12 @@ class GlassCard extends StatelessWidget {
     // stand out (the gold totals bar, for one).
     final ColorScheme colorScheme = Theme.of(context).colorScheme;
     final GlassFieldData field = GlassFieldData.of(context);
-    final GlassPanelFill fill = field.panelFill;
+    final double fillAlpha = field.panelAlpha;
     final Color effectiveBg =
         backgroundColor ??
         (field.kind == GlassFieldKind.flatWhite
-            ? colorScheme.surfaceContainerHighest.withValues(alpha: fill.alpha)
-            : field.panelFillColor.withValues(alpha: fill.alpha));
+            ? colorScheme.surfaceContainerHighest.withValues(alpha: fillAlpha)
+            : field.panelFillColor.withValues(alpha: fillAlpha));
     final Color effectiveBorder =
         borderColor ??
         field.panelBorder ??

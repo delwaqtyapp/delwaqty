@@ -1,4 +1,4 @@
--- 978: a cancelled paid order leaves the money it owes written down.
+-- 1120: a cancelled paid order leaves the money it owes written down.
 --
 -- It must: keep the answer _wallet_credit gave instead of throwing it away; when
 -- that answer is ok=false, leave the order at payment_status 'paid' (the money
@@ -15,16 +15,16 @@
 -- refusal takes the same branch - the code branches on ok=false, never on a
 -- string - so this proves the branch without waiting for 968.
 --
--- Run after migration 978.
+-- Run after migration 1120.
 BEGIN;
 SELECT plan(34);
 
-CREATE TEMP TABLE _t978 (cu uuid, cu2 uuid, mow uuid, own uuid, m1 uuid,
+CREATE TEMP TABLE _t1120 (cu uuid, cu2 uuid, mow uuid, own uuid, m1 uuid,
                          o_a uuid, o_b uuid, o_c uuid, o_d uuid, o_e uuid, o_f uuid,
                          o_h uuid, o_k uuid);
-GRANT SELECT ON _t978 TO anon, authenticated;
-CREATE TEMP TABLE _t978_fxerr (step text, msg text);
-CREATE TEMP TABLE _t978_out (k text PRIMARY KEY, v jsonb);
+GRANT SELECT ON _t1120 TO anon, authenticated;
+CREATE TEMP TABLE _t1120_fxerr (step text, msg text);
+CREATE TEMP TABLE _t1120_out (k text PRIMARY KEY, v jsonb);
 
 DO $fx$
 DECLARE
@@ -89,9 +89,9 @@ BEGIN
     VALUES (public._ensure_wallet(cu), 'credit', 20, 'refund', o_k, 'earlier partial credit');
 
   v_step := 'fixture table';
-  INSERT INTO _t978 VALUES (cu, cu2, mow, own, m1, o_a, o_b, o_c, o_d, o_e, o_f, o_h, o_k);
+  INSERT INTO _t1120 VALUES (cu, cu2, mow, own, m1, o_a, o_b, o_c, o_d, o_e, o_f, o_h, o_k);
 EXCEPTION WHEN OTHERS THEN
-  INSERT INTO _t978_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
+  INSERT INTO _t1120_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
 END
 $fx$;
 
@@ -102,12 +102,12 @@ DECLARE
   og uuid := gen_random_uuid(); rg uuid := gen_random_uuid();
   m1 uuid; cu uuid; v_step text := 'declare';
 BEGIN
-  SELECT t.m1, t.cu INTO m1, cu FROM _t978 t;
+  SELECT t.m1, t.cu INTO m1, cu FROM _t1120 t;
   v_step := 'captain';
   INSERT INTO auth.users(id, email) VALUES (du, du::text || '@example.invalid');
   INSERT INTO public.users(id, email, full_name, role)
-    VALUES (du, du::text || '@example.invalid', 'Captain 978', 'driver');
-  INSERT INTO public.drivers(id, user_id, full_name) VALUES (d1, du, 'Captain 978');
+    VALUES (du, du::text || '@example.invalid', 'Captain 1120', 'driver');
+  INSERT INTO public.drivers(id, user_id, full_name) VALUES (d1, du, 'Captain 1120');
   v_step := 'order and ride';
   INSERT INTO public.orders(id, user_id, merchant_id, status, subtotal, delivery_fee,
                             total_amount, payment_status, driver_id)
@@ -120,71 +120,71 @@ BEGIN
     VALUES (public._ensure_wallet(cu), 'credit', 10, 'refund', og, 'earlier partial credit');
   INSERT INTO _t978b VALUES (du, d1, og, rg);
 EXCEPTION WHEN OTHERS THEN
-  INSERT INTO _t978_fxerr VALUES ('captain fixture: ' || v_step, SQLSTATE || ' ' || SQLERRM);
+  INSERT INTO _t1120_fxerr VALUES ('captain fixture: ' || v_step, SQLSTATE || ' ' || SQLERRM);
 END
 $fx2$;
 
-SELECT ok(NOT EXISTS (SELECT 1 FROM _t978_fxerr),
+SELECT ok(NOT EXISTS (SELECT 1 FROM _t1120_fxerr),
   'fixture: ' || COALESCE((SELECT 'died at ' || step || ': ' || left(msg, 70)
-                             FROM _t978_fxerr LIMIT 1),
+                             FROM _t1120_fxerr LIMIT 1),
                           'two customers, a shop, six orders, three earlier partial credits'));
 
 -- ── the credit is refused: the order stays paid and the money is written down ──
 SELECT lives_ok($t$
 DO $f$
-DECLARE t _t978%ROWTYPE;
+DECLARE t _t1120%ROWTYPE;
 BEGIN
-  SELECT * INTO t FROM _t978;
+  SELECT * INTO t FROM _t1120;
   PERFORM public._finalize_order_cancel(t.o_a, 'system', 'customer changed mind', true, true, true, 'system');
 END
 $f$;
 $t$, 'a paid order still cancels when the credit is refused');
 
-SELECT is((SELECT o.status FROM public.orders o, _t978 t WHERE o.id = t.o_a),
+SELECT is((SELECT o.status FROM public.orders o, _t1120 t WHERE o.id = t.o_a),
   'cancelled', 'the order is cancelled');
 
-SELECT is((SELECT o.payment_status FROM public.orders o, _t978 t WHERE o.id = t.o_a),
+SELECT is((SELECT o.payment_status FROM public.orders o, _t1120 t WHERE o.id = t.o_a),
   'paid', 'payment_status is not flipped to refunded when nothing was credited');
 
-SELECT is((SELECT count(*) FROM public.refund_requests r, _t978 t
+SELECT is((SELECT count(*) FROM public.refund_requests r, _t1120 t
             WHERE r.order_id = t.o_a AND r.status = 'pending'),
   1::bigint, 'the obligation is a pending refund request the admin review can see');
 
-SELECT is((SELECT r.amount::text || '/' || r.reason_code FROM public.refund_requests r, _t978 t
+SELECT is((SELECT r.amount::text || '/' || r.reason_code FROM public.refund_requests r, _t1120 t
             WHERE r.order_id = t.o_a),
   '1.00/other', 'IDEMPOTENCY_CONFLICT owes the shortfall (40 - 39 already credited), never the whole total again');
 
 SELECT is((SELECT (r.details LIKE '%IDEMPOTENCY_CONFLICT%')::text
-             FROM public.refund_requests r, _t978 t WHERE r.order_id = t.o_a),
+             FROM public.refund_requests r, _t1120 t WHERE r.order_id = t.o_a),
   'true', 'the failing credit code is in the details, so the reviewer knows why');
 
-SELECT is((SELECT count(*) FROM public.activity_logs a, _t978 t
+SELECT is((SELECT count(*) FROM public.activity_logs a, _t1120 t
             WHERE a.action = 'REFUND_OBLIGATION_RECORDED' AND a.resource_id = t.o_a::text),
   1::bigint, 'the record is in the audit log as well');
 
 -- ── the credit lands: the order is refunded and no row is written ────────────
 SELECT lives_ok($t$
 DO $f$
-DECLARE t _t978%ROWTYPE;
+DECLARE t _t1120%ROWTYPE;
 BEGIN
-  SELECT * INTO t FROM _t978;
+  SELECT * INTO t FROM _t1120;
   PERFORM public._finalize_order_cancel(t.o_b, 'system', 'shop closed', true, true, true, 'system');
 END
 $f$;
 $t$, 'a paid order cancels when the credit lands');
 
-SELECT is((SELECT o.payment_status FROM public.orders o, _t978 t WHERE o.id = t.o_b),
+SELECT is((SELECT o.payment_status FROM public.orders o, _t1120 t WHERE o.id = t.o_b),
   'refunded', 'payment_status says refunded only because the money moved');
 
-SELECT is((SELECT count(*) FROM public.refund_requests r, _t978 t WHERE r.order_id = t.o_b),
+SELECT is((SELECT count(*) FROM public.refund_requests r, _t1120 t WHERE r.order_id = t.o_b),
   0::bigint, 'a refund that landed leaves no payable row behind');
 
 -- ── an unpaid order has nothing to refund ───────────────────────────────────
 SELECT lives_ok($t$
 DO $f$
-DECLARE t _t978%ROWTYPE;
+DECLARE t _t1120%ROWTYPE;
 BEGIN
-  SELECT * INTO t FROM _t978;
+  SELECT * INTO t FROM _t1120;
   PERFORM public._finalize_order_cancel(t.o_c, 'system', 'never paid', true, true, true, 'system');
 END
 $f$;
@@ -192,11 +192,11 @@ $t$, 'an unpaid order cancels');
 
 SELECT is((SELECT o.payment_status || '/' ||
                   (SELECT count(*) FROM public.refund_requests r WHERE r.order_id = t.o_c)::text
-             FROM public.orders o, _t978 t WHERE o.id = t.o_c),
+             FROM public.orders o, _t1120 t WHERE o.id = t.o_c),
   'pending/0', 'an unpaid order keeps its payment status and owes nothing');
 
 -- ── what the customer is told, and what the merchant is told ────────────────
-CREATE OR REPLACE FUNCTION pg_temp.t978_as(p_uid uuid, p_order uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1120_as(p_uid uuid, p_order uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -208,7 +208,7 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t978_reject(p_uid uuid, p_order uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1120_reject(p_uid uuid, p_order uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -220,42 +220,42 @@ BEGIN
 END
 $fn$;
 
-INSERT INTO _t978_out SELECT 'cancel_pending', pg_temp.t978_as((SELECT cu2 FROM _t978), (SELECT o_d FROM _t978));
-INSERT INTO _t978_out SELECT 'cancel_clean',   pg_temp.t978_as((SELECT cu FROM _t978),  (SELECT o_e FROM _t978));
+INSERT INTO _t1120_out SELECT 'cancel_pending', pg_temp.t1120_as((SELECT cu2 FROM _t1120), (SELECT o_d FROM _t1120));
+INSERT INTO _t1120_out SELECT 'cancel_clean',   pg_temp.t1120_as((SELECT cu FROM _t1120),  (SELECT o_e FROM _t1120));
 
-SELECT is((SELECT v ->> 'refunded' FROM _t978_out WHERE k = 'cancel_pending'),
+SELECT is((SELECT v ->> 'refunded' FROM _t1120_out WHERE k = 'cancel_pending'),
   'false', 'a cancel whose refund was refused no longer answers refunded: true');
 
-SELECT is((SELECT v ->> 'refund' FROM _t978_out WHERE k = 'cancel_pending'),
+SELECT is((SELECT v ->> 'refund' FROM _t1120_out WHERE k = 'cancel_pending'),
   'pending', 'it answers that the refund is pending');
 
-SELECT is((SELECT (v ->> 'refunded') || '/' || (v ->> 'refund') FROM _t978_out WHERE k = 'cancel_clean'),
+SELECT is((SELECT (v ->> 'refunded') || '/' || (v ->> 'refund') FROM _t1120_out WHERE k = 'cancel_clean'),
   'true/refunded', 'a cancel whose refund landed answers refunded and refunded');
 
-SELECT is((pg_temp.t978_reject((SELECT mow FROM _t978), (SELECT o_f FROM _t978)) ->> 'refund'),
+SELECT is((pg_temp.t1120_reject((SELECT mow FROM _t1120), (SELECT o_f FROM _t1120)) ->> 'refund'),
   'pending', 'a merchant rejection whose refund was refused answers refund pending');
 
 SELECT is((SELECT (n.body LIKE '%مستحق%')::text || '/' || (n.body LIKE '%محفظتك%')::text
-             FROM public.notifications n, _t978 t
+             FROM public.notifications n, _t1120 t
             WHERE n.user_id = t.cu2 AND n.data ->> 'order_id' = t.o_f::text),
   'true/false', 'the customer is told the amount is owed, and is not pointed at a wallet');
 
 SELECT is(has_function_privilege('anon', 'public.cancel_order(uuid,text)', 'EXECUTE'),
   false, 'anon cannot cancel an order');
 
-CREATE OR REPLACE FUNCTION pg_temp.t978_review(p_uid uuid, p_request uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1120_review(p_uid uuid, p_request uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', p_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_review_refund(p_request, true, 't978 review');
+  v := public.admin_review_refund(p_request, true, 't1120 review');
   PERFORM set_config('role', 'postgres', true);
   RETURN v;
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t978_captain(p_uid uuid, p_order uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1120_captain(p_uid uuid, p_order uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -268,14 +268,14 @@ END
 $fn$;
 
 -- ── the admin door cannot pay the same order twice ──────────────────────────
-INSERT INTO _t978_out SELECT 'review_a', pg_temp.t978_review(
-  (SELECT own FROM _t978),
-  (SELECT r.id FROM public.refund_requests r, _t978 t WHERE r.order_id = t.o_a));
+INSERT INTO _t1120_out SELECT 'review_a', pg_temp.t1120_review(
+  (SELECT own FROM _t1120),
+  (SELECT r.id FROM public.refund_requests r, _t1120 t WHERE r.order_id = t.o_a));
 
-SELECT is((SELECT v ->> 'code' FROM _t978_out WHERE k = 'review_a'),
+SELECT is((SELECT v ->> 'code' FROM _t1120_out WHERE k = 'review_a'),
   'SETTLE_IN_CASH', 'approving an obligation whose order already has a refund credited refuses instead of paying twice');
 
-SELECT is((SELECT sum(w.balance)::text FROM public.wallets w, _t978 t WHERE w.user_id = t.cu),
+SELECT is((SELECT sum(w.balance)::text FROM public.wallets w, _t1120 t WHERE w.user_id = t.cu),
   '39.00', 'and the customer is not credited a second time');
 
 -- ── 849: a refused refund no longer takes the captain report down with it ───
@@ -284,7 +284,7 @@ DO $f$
 DECLARE t _t978b%ROWTYPE;
 BEGIN
   SELECT * INTO t FROM _t978b;
-  PERFORM pg_temp.t978_captain(t.du, t.o_g);
+  PERFORM pg_temp.t1120_captain(t.du, t.o_g);
 END
 $f$;
 $t$, '849: the captain report survives a refused refund instead of raising REFUND_CREDIT_FAILED');
@@ -296,10 +296,10 @@ SELECT is((SELECT r.amount::text || '/' || coalesce(r.obligation_kind, 'null')
              FROM public.refund_requests r, _t978b t WHERE r.order_id = t.o_g),
   '45.00/cancel_refund', '849: the delivery-fee-kept refund is recorded as a platform obligation, shortfall only');
 
-SELECT is(pg_temp.t978_captain((SELECT du FROM _t978b), (SELECT o_g FROM _t978b)) ->> 'code',
+SELECT is(pg_temp.t1120_captain((SELECT du FROM _t978b), (SELECT o_g FROM _t978b)) ->> 'code',
   'ALREADY_REPORTED', '849: a second tap answers the first report rather than recording a second obligation');
 
-CREATE OR REPLACE FUNCTION pg_temp.t978_audits(p_uid uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1120_audits(p_uid uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -311,7 +311,7 @@ BEGIN
 END
 $fn$;
 
-CREATE OR REPLACE FUNCTION pg_temp.t978_list(p_uid uuid)
+CREATE OR REPLACE FUNCTION pg_temp.t1120_list(p_uid uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $fn$
 DECLARE v jsonb;
 BEGIN
@@ -326,12 +326,12 @@ $fn$;
 -- ── a customer-initiated refund: refused, named, never an exception ─────────
 SELECT lives_ok($t$
 DO $f$
-DECLARE t _t978%ROWTYPE; v jsonb;
+DECLARE t _t1120%ROWTYPE; v jsonb;
 BEGIN
-  SELECT * INTO t FROM _t978;
-  v := pg_temp.t978_review(t.own,
-    (SELECT r.id FROM public.refund_requests r, _t978 t2 WHERE r.order_id = t2.o_h));
-  INSERT INTO _t978_out VALUES ('review_cust', v);
+  SELECT * INTO t FROM _t1120;
+  v := pg_temp.t1120_review(t.own,
+    (SELECT r.id FROM public.refund_requests r, _t1120 t2 WHERE r.order_id = t2.o_h));
+  INSERT INTO _t1120_out VALUES ('review_cust', v);
 END
 $f$;
 $t$, 'admin_review_refund: a customer-initiated refund no longer raises when the credit is refused');
@@ -339,29 +339,29 @@ $t$, 'admin_review_refund: a customer-initiated refund no longer raises when the
 SELECT ok(
   (SELECT (r.status = 'approved')
       OR (r.status = 'pending' AND (o.v ->> 'code') IS NOT NULL)
-     FROM public.refund_requests r, _t978_out o, _t978 t
+     FROM public.refund_requests r, _t1120_out o, _t1120 t
     WHERE r.order_id = t.o_h AND o.k = 'review_cust'),
   'admin_review_refund: the request is either settled or still pending with a named code, never stuck behind an exception');
 
 -- ── the audit-only rows are readable and counted where the reviewer looks ───
-SELECT is(pg_temp.t978_audits((SELECT cu FROM _t978)) ->> 'code', 'FORBIDDEN',
+SELECT is(pg_temp.t1120_audits((SELECT cu FROM _t1120)) ->> 'code', 'FORBIDDEN',
   'the audit list is refused to a user without review_refund');
 
-SELECT is(pg_temp.t978_audits((SELECT own FROM _t978)) ->> 'ok', 'true',
+SELECT is(pg_temp.t1120_audits((SELECT own FROM _t1120)) ->> 'ok', 'true',
   'the reviewer can read the audit-only rows');
 
-SELECT is(pg_temp.t978_list((SELECT own FROM _t978)) ->> 'obligation_audit_count',
-         pg_temp.t978_audits((SELECT own FROM _t978)) ->> 'count',
+SELECT is(pg_temp.t1120_list((SELECT own FROM _t1120)) ->> 'obligation_audit_count',
+         pg_temp.t1120_audits((SELECT own FROM _t1120)) ->> 'count',
   'the refunds list carries the audit-only count, so the fallback is seen where the rows are reviewed');
 
 -- ── an approved row is not "on the queue" ───────────────────────────────────
-INSERT INTO _t978_out SELECT 'approved_live', public._refund_obligation_record(
-  (SELECT o_k FROM _t978), (SELECT cu FROM _t978), 55, 't978 approved live');
+INSERT INTO _t1120_out SELECT 'approved_live', public._refund_obligation_record(
+  (SELECT o_k FROM _t1120), (SELECT cu FROM _t1120), 55, 't1120 approved live');
 
-SELECT is((SELECT (v ->> 'recorded')::boolean::text FROM _t978_out WHERE k = 'approved_live'),
+SELECT is((SELECT (v ->> 'recorded')::boolean::text FROM _t1120_out WHERE k = 'approved_live'),
   'false', 'an approved refund row is not counted as the obligation being on the queue');
 
-SELECT is((SELECT a.action FROM public.activity_logs a, _t978 t
+SELECT is((SELECT a.action FROM public.activity_logs a, _t1120 t
             WHERE a.resource_id = t.o_k::text
             ORDER BY a."timestamp" DESC LIMIT 1),
   'REFUND_OBLIGATION_UNRECORDED_SHORTFALL',
@@ -369,7 +369,7 @@ SELECT is((SELECT a.action FROM public.activity_logs a, _t978 t
 
 SELECT is((SELECT (a.details ->> 'live_request_id') IS NOT NULL
                   AND (a.details ->> 'unrecorded_owed')::numeric > 0
-             FROM public.activity_logs a, _t978 t
+             FROM public.activity_logs a, _t1120 t
             WHERE a.resource_id = t.o_k::text
             ORDER BY a."timestamp" DESC LIMIT 1)::text,
   'true', 'and that audit line names the approved row and the amount left unrecorded');

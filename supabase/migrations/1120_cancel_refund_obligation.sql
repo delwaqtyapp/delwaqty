@@ -1,4 +1,4 @@
--- 978: cancelling a paid order records the money it owes, instead of losing it.
+-- 1120: cancelling a paid order records the money it owes, instead of losing it.
 --
 -- WHAT WAS WRONG
 --   _finalize_order_cancel credited the refund with PERFORM, so the answer from
@@ -90,7 +90,7 @@
 --   (captain_report_customer_refused).
 --   Nothing here rewrites what 968 does; it branches on ok=false, so it does not
 --   care which refusal code 968 ends up returning.
--- ROLLBACK: supabase/rollback/978_cancel_refund_obligation_rollback.sql restores
+-- ROLLBACK: supabase/rollback/1120_cancel_refund_obligation_rollback.sql restores
 --   the six bodies this file replaces, exactly as the migrations that own them
 --   write them (601 _finalize_order_cancel - 840 only ALTERs its search_path and
 --   carries no body - 503 cancel_order, 613
@@ -104,7 +104,7 @@
 -- SEE ALSO: 977 (the insurance payout, admin_settle_customer_refund_from_
 --   merchant_insurance) is its own change. It shares refund_requests with this
 --   one and needs nothing from it, so either order works.
--- NEVER EXECUTED: 978_cancel_refund_obligation_test.sql has not run anywhere.
+-- NEVER EXECUTED: 1120_cancel_refund_obligation_test.sql has not run anywhere.
 --   There is no PostgreSQL server on the machine it was written on, only the
 --   client; it is checked by parsing and by the repo's linters. CI is its first
 --   real run, and the fixture is the first thing to look at if it fails.
@@ -112,20 +112,20 @@
 DO $a0$
 BEGIN
   IF to_regclass('public.refund_requests') IS NULL THEN
-    RAISE EXCEPTION '978 A0: refund_requests is missing; 457 must land first';
+    RAISE EXCEPTION '1120 A0: refund_requests is missing; 457 must land first';
   END IF;
   IF to_regprocedure('public._wallet_credit(uuid,numeric,text,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '978 A0: _wallet_credit is missing; 601 must land first';
+    RAISE EXCEPTION '1120 A0: _wallet_credit is missing; 601 must land first';
   END IF;
   IF to_regprocedure('public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)') IS NULL
      OR to_regprocedure('public.cancel_order(uuid,text)') IS NULL
      OR to_regprocedure('public.merchant_reject_order(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '978 A0: a function this migration replaces is missing';
+    RAISE EXCEPTION '1120 A0: a function this migration replaces is missing';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'refund_requests'
                     AND column_name = 'reason_code') THEN
-    RAISE EXCEPTION '978 A0: refund_requests.reason_code is missing; 457 must land first';
+    RAISE EXCEPTION '1120 A0: refund_requests.reason_code is missing; 457 must land first';
   END IF;
 END
 $a0$;
@@ -147,7 +147,7 @@ BEGIN
 END
 $kind$;
 COMMENT ON COLUMN public.refund_requests.obligation_kind IS
-  '978: non-null only when the platform owes this money. The only value today is cancel_refund: a cancelled paid order whose refund credit was refused. Such a row credits under the order''s own refund reference, so the cancellation and the admin approval can never pay the same order twice. NULL for a customer-initiated request, which keeps its own reference and its own behaviour.';
+  '1120: non-null only when the platform owes this money. The only value today is cancel_refund: a cancelled paid order whose refund credit was refused. Such a row credits under the order''s own refund reference, so the cancellation and the admin approval can never pay the same order twice. NULL for a customer-initiated request, which keeps its own reference and its own behaviour.';
 
 CREATE OR REPLACE FUNCTION public._refund_obligation_record(
   p_order_id uuid, p_user_id uuid, p_amount numeric, p_context text DEFAULT NULL)
@@ -189,7 +189,7 @@ begin
 
   v_code := coalesce(v_credit ->> 'code', 'NO_ANSWER');
 
-  -- 978: IDEMPOTENCY_CONFLICT means money already moved for this order under
+  -- 1120: IDEMPOTENCY_CONFLICT means money already moved for this order under
   -- this reference, at a different amount. What is still owed is the shortfall,
   -- never the whole total again.
   if v_code = 'IDEMPOTENCY_CONFLICT' then
@@ -221,7 +221,7 @@ begin
     end;
   end if;
 
-  -- 978 review: what makes the obligation "on the queue" is a PENDING row, not
+  -- 1120 review: what makes the obligation "on the queue" is a PENDING row, not
   -- any live row. An APPROVED row means the customer was already paid, so
   -- counting it as queued would report work that is not there - and an audit line
   -- saying REFUND_OBLIGATION_RECORDED when nothing was written is the exact
@@ -311,7 +311,7 @@ begin
   end if;
 
   if p_refund and v_order.payment_status = 'paid' then
-    -- 978: one helper credits, or records what is owed, and returns what
+    -- 1120: one helper credits, or records what is owed, and returns what
     -- happened. The answer is never thrown away again, and it is the same
     -- helper 849 uses, so a second caller cannot grow a second behaviour.
     v_res := public._refund_obligation_record(
@@ -409,7 +409,7 @@ begin
     true, true, true,
     case when v_uid is distinct from v_order.user_id then 'system' else 'rider' end);
 
-  -- 978: report what actually happened to the money. Until now 'refunded' was
+  -- 1120: report what actually happened to the money. Until now 'refunded' was
   -- the order's status before the attempt, so a refused credit still answered
   -- refunded: true and the client told the customer the money was back.
   select (o.payment_status = 'refunded') into v_refunded
@@ -500,7 +500,7 @@ begin
     coalesce(nullif(btrim(p_reason), ''), 'رفض المتجر الطلب'),
     true, true, true, 'system');
 
-  -- 978: whether the money actually went back, not whether the order had been
+  -- 1120: whether the money actually went back, not whether the order had been
   -- paid before the attempt.
   select (o.payment_status = 'refunded') into v_refunded
     from public.orders o where o.id = p_order_id;
@@ -575,7 +575,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT', 'max', v_order.total_amount);
   END IF;
 
-  -- 978: one double-payment guard for both kinds of request, then the credit
+  -- 1120: one double-payment guard for both kinds of request, then the credit
   -- under the right reference. A platform obligation uses the order's own refund
   -- reference - the key the cancellation used - so the two doors cannot pay one
   -- order twice. A customer request keeps its own reference, so partial refunds
@@ -585,7 +585,7 @@ BEGIN
     JOIN public.wallets w ON w.id = t.wallet_id
    WHERE w.user_id = v_req.user_id AND t.type = 'credit'
      AND t.reference_type = 'refund' AND t.reference_id = v_req.order_id;
-  -- 978 review, the cross-door invariant, written down because nothing enforces
+  -- 1120 review, the cross-door invariant, written down because nothing enforces
   -- it with a guard: a customer-initiated request needs a DELIVERED order
   -- (request_refund, 457), and _finalize_order_cancel returns early on a delivered
   -- order, so a cancel obligation and a customer request can never both exist for
@@ -606,7 +606,7 @@ BEGIN
       'Refund for order ' || v_req.order_id::text, 'refund_request', p_request_id);
   END IF;
   IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
-    -- 978: no raise, for either kind. Under 968 every customer credit is
+    -- 1120: no raise, for either kind. Under 968 every customer credit is
     -- refused, so an exception here is a review screen nobody can use and a
     -- request nobody can close. The request stays pending, the code is named,
     -- and the way out is cash.
@@ -620,7 +620,7 @@ BEGIN
      SET status = 'approved', approved_amount = v_amount, review_note = nullif(btrim(p_note), ''),
          reviewed_by = v_uid, reviewed_at = now()
    WHERE id = p_request_id;
-  -- 978: for a platform obligation, the order is whole when what was already
+  -- 1120: for a platform obligation, the order is whole when what was already
   -- credited plus this credit covers the total, not only when this one credit
   -- equals it on its own.
   IF v_amount + v_already >= v_order.total_amount THEN
@@ -754,7 +754,7 @@ BEGIN
     coalesce(v_note, 'Customer did not take the delivery'),
     false, false, true, 'customer');
 
-  -- 978: the refund goes through the same helper the cancellation uses, so a
+  -- 1120: the refund goes through the same helper the cancellation uses, so a
   -- refused credit becomes a recorded obligation instead of an exception. Until
   -- now this RAISEd REFUND_CREDIT_FAILED, which under 968 rolled the whole
   -- report back: a captain could not report "customer refused" on a paid order
@@ -862,26 +862,26 @@ BEGIN
   IF to_regprocedure('public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)') IS NULL
      OR to_regprocedure('public.cancel_order(uuid,text)') IS NULL
      OR to_regprocedure('public.merchant_reject_order(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '978 postcheck: a function was not replaced';
+    RAISE EXCEPTION '1120 postcheck: a function was not replaced';
   END IF;
   IF has_function_privilege('anon', 'public.cancel_order(uuid,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '978 postcheck: anon can cancel an order';
+    RAISE EXCEPTION '1120 postcheck: anon can cancel an order';
   END IF;
   IF to_regprocedure('public._refund_obligation_record(uuid,uuid,numeric,text)') IS NULL THEN
-    RAISE EXCEPTION '978 postcheck: the obligation helper is missing';
+    RAISE EXCEPTION '1120 postcheck: the obligation helper is missing';
   END IF;
   IF has_function_privilege('anon', 'public._refund_obligation_record(uuid,uuid,numeric,text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._refund_obligation_record(uuid,uuid,numeric,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '978 postcheck: an API role can write an obligation directly';
+    RAISE EXCEPTION '1120 postcheck: an API role can write an obligation directly';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'refund_requests'
                     AND column_name = 'obligation_kind') THEN
-    RAISE EXCEPTION '978 postcheck: refund_requests.obligation_kind was not added';
+    RAISE EXCEPTION '1120 postcheck: refund_requests.obligation_kind was not added';
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '978 postcheck: the captain report was not replaced';
+    RAISE EXCEPTION '1120 postcheck: the captain report was not replaced';
   END IF;
-  RAISE NOTICE '978 postcheck: a refused refund leaves a reviewable row, and payment_status stops lying';
+  RAISE NOTICE '1120 postcheck: a refused refund leaves a reviewable row, and payment_status stops lying';
 END
 $post$;

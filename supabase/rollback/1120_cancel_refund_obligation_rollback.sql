@@ -1,4 +1,4 @@
--- Rollback for 978: put back the six function bodies this migration replaced,
+-- Rollback for 1120: put back the six function bodies this migration replaced,
 -- and drop what it added.
 --
 -- WHICH DATABASE THIS IS WRITTEN FOR. Every body below is copied verbatim from
@@ -10,11 +10,11 @@
 -- _finalize_order_cancel's search_path and carries no body, so 601 is the body
 -- it hardens.
 --
--- WHAT IT REOPENS. These bodies are the hole 978 closes: _finalize_order_cancel
+-- WHAT IT REOPENS. These bodies are the hole 1120 closes: _finalize_order_cancel
 -- throws away the answer _wallet_credit gives, so a refused credit still flips
 -- orders.payment_status to 'refunded' with nothing written down, and
 -- captain_report_customer_refused raises REFUND_CREDIT_FAILED for a paid order.
--- Run this only to escape a bad deploy of 978, and expect cancelled paid orders
+-- Run this only to escape a bad deploy of 1120, and expect cancelled paid orders
 -- to go unrecorded while it is in place.
 --
 -- Order matters: the replaced bodies go back first, so nothing is left calling a
@@ -518,19 +518,19 @@ BEGIN
 END;
 $function$;
 
--- ─────────── and now remove what 978 added ───────────
+-- ─────────── and now remove what 1120 added ───────────
 DROP FUNCTION IF EXISTS public.admin_list_refund_obligation_audits(integer);
 
 DO $rb_drop_helper$
 BEGIN
   -- Anything still naming the helper would break silently, because pg_proc
   -- records no dependency. The six bodies above do not, but a body deployed
-  -- between 978 and this rollback might.
+  -- between 1120 and this rollback might.
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
               WHERE n.nspname = 'public'
                 AND p.proname <> '_refund_obligation_record'
                 AND p.prosrc ILIKE '%_refund_obligation_record%') THEN
-    RAISE EXCEPTION 'rollback 978 abort: a function still calls _refund_obligation_record; revert it first';
+    RAISE EXCEPTION 'rollback 1120 abort: a function still calls _refund_obligation_record; revert it first';
   END IF;
   DROP FUNCTION IF EXISTS public._refund_obligation_record(uuid, uuid, numeric, text);
 END

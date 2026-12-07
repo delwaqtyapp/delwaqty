@@ -174,14 +174,22 @@ REVOKE ALL ON FUNCTION public._may_approve_captain_withdrawal(uuid,uuid) FROM PU
 
 -- ─── 4. the record says which approver it was ───────────────────────────────────────────
 ALTER TABLE public.withdrawal_requests ADD COLUMN IF NOT EXISTS approval_source text;
+-- The column records the route a decision was taken on, for approvals and for rejections.
+-- An approval names who was entitled to approve it; a rejection names who rejected it, because
+-- the owner may always reject while an approval needs coverage. One column with four values
+-- keeps "who decided, and on what authority" a query rather than an inference.
 DO $ck$
+DECLARE v_def text;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                  WHERE conrelid = 'public.withdrawal_requests'::regclass
-                    AND conname = 'withdrawal_requests_approval_source_check') THEN
+  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
+   WHERE conrelid = 'public.withdrawal_requests'::regclass
+     AND conname = 'withdrawal_requests_approval_source_check';
+  IF v_def IS NULL OR position('owner_rejection' in v_def) = 0 THEN
+    ALTER TABLE public.withdrawal_requests DROP CONSTRAINT IF EXISTS withdrawal_requests_approval_source_check;
     ALTER TABLE public.withdrawal_requests ADD CONSTRAINT withdrawal_requests_approval_source_check
       CHECK (approval_source IS NULL
-             OR approval_source IN ('financial_admin', 'owner_no_financial_admin'));
+             OR approval_source IN ('financial_admin', 'owner_no_financial_admin',
+                                    'owner_rejection', 'financial_admin_rejection'));
   END IF;
 END
 $ck$;
@@ -198,7 +206,14 @@ DECLARE v_def text; v_new text;
   -- record that re-read it could name a route that was not the one taken.
   PERFORM set_config('1097.approval_state',
                      public._captain_withdrawal_approval_state(p_request_id)->>'state', true);
-  IF auth.uid() IS NULL OR NOT public._may_approve_captain_withdrawal(auth.uid(), p_request_id) THEN$q$;
+  -- 1097: approve needs coverage - the region's financial admin, or the owner while there is
+  -- none. Reject does not: the gate exists to stop money leaving without someone accountable
+  -- saying yes, and a rejection stops it leaving. Requiring coverage to reject would leave a
+  -- withdrawal pending that the owner has decided must not go out, so the owner may always
+  -- reject, and a covering financial admin may reject. The route is snapshotted for both.
+  IF auth.uid() IS NULL
+     OR NOT (public._may_approve_captain_withdrawal(auth.uid(), p_request_id)
+             OR (coalesce(p_approve, true) = false AND public._is_owner_uid(auth.uid()))) THEN$q$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
   -- A NULL body means the function this file patches is not installed. That is a missing
@@ -240,6 +255,35 @@ BEGIN
   END IF;
 END
 $p2$;
+
+-- ─── 5c. the rejection records who rejected it and on what authority ──────────────────────
+-- Same discipline as the approval: the route is written, not inferred later. The owner may
+-- reject while a financial admin covers the region, so the recorded route is the rejecter's
+-- authority and not the region's coverage - otherwise the row would name a financial admin for
+-- a decision the owner took.
+DO $p3$
+DECLARE v_def text; v_new text;
+  v_a constant text := $q$           reviewed_by = auth.uid(), rejection_reason = btrim(p_reason)$q$;
+  v_r constant text := $q$           reviewed_by = auth.uid(), rejection_reason = btrim(p_reason),
+           -- 1097: who rejected it and on what authority.
+           approval_source = CASE WHEN public._is_owner_uid(auth.uid())
+                                  THEN 'owner_rejection' ELSE 'financial_admin_rejection' END$q$;
+BEGIN
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1097: admin_review_withdrawal(uuid,boolean,text) is absent - this file patches it and cannot run without it';
+  END IF;
+  IF position('owner_rejection' in v_def) > 0 THEN
+    RAISE NOTICE '1097: admin_review_withdrawal rejection record already patched';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
+      RAISE EXCEPTION '1097: admin_review_withdrawal anchor (the rejection UPDATE) not found exactly once - review by hand';
+    END IF;
+    v_new := replace(v_def, v_a, v_r);
+    EXECUTE v_new;
+  END IF;
+END
+$p3$;
 
 -- ─── 5b. the queue the reviewer can act on ─────────────────────────────────────────────
 -- 605's list gated on _is_country_admin_uid and its row query had no region predicate, so a
@@ -311,6 +355,9 @@ BEGIN
   END IF;
   IF position('approval_source = current_setting(''1097.approval_state'', true)' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the approval does not record the snapshotted route';
+  END IF;
+  IF position('owner_rejection' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: a rejection does not record who rejected it and on what authority';
   END IF;
   IF position('set_config(''1097.approval_state''' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the door does not snapshot the route before deciding';

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -31,9 +32,15 @@ namespace Delwaqty.Pos.Wpf
             var text = Ask(owner, title, prompt, initial);
             if (text == null) return null;
             decimal v;
-            if (!decimal.TryParse(text.Trim(), out v) || v < 0)
+            // The till's own parser: invariant, and it refuses a comma, a currency mark,
+            // Arabic-Indic digits or two dots instead of guessing what they mean. A bare
+            // decimal.TryParse here read the "12.50" this app prints as 1250 on any Windows
+            // whose decimal separator is a comma - a 100x price change on the merchant's
+            // catalog, and the same 100x on a quantity, a discount or a drawer count.
+            if (!MoneyText.TryParse(text, out v) || v < 0)
             {
-                MessageBox.Show(owner, "أدخل رقماً صحيحاً", title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(owner, "اكتب الرقم بأرقام إنجليزية وبالنقطة للكسور، مثال 12.50",
+                    title, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;
             }
             return v;

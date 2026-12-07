@@ -1,9 +1,11 @@
 using System;
+using System.Globalization;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Sales;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -31,13 +33,14 @@ namespace Delwaqty.Pos.Wpf
         {
             decimal price;
             int stock;
-            if (!decimal.TryParse(PriceBox.Text, out price) || price < 0)
+            if (!MoneyText.TryParse(PriceBox.Text, out price) || price < 0)
             {
-                MessageBox.Show(this, "أدخل سعراً صحيحاً", "إضافة صنف",
+                MessageBox.Show(this, "اكتب السعر بأرقام إنجليزية وبالنقطة للكسور، مثال 12.50", "إضافة صنف",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (!int.TryParse(StockBox.Text, out stock) || stock < 0) stock = 0;
+            if (!int.TryParse(StockBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out stock)
+                || stock < 0) stock = 0;
             try
             {
                 // The token is only loaded by sync; load/refresh it here too,

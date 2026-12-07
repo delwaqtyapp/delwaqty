@@ -42,5 +42,44 @@ namespace Delwaqty.Pos.Core.Text
         {
             return Money(v) + " ج.م";
         }
+
+        /// <summary>
+        /// The one way this app reads money. Explicit culture, explicit character set, and
+        /// ambiguous input REFUSED rather than interpreted.
+        ///
+        /// Why it exists: every money prompt in the till used to parse with a bare
+        /// decimal.TryParse(text, out v), which is NumberStyles.Number in the MACHINE's
+        /// culture, while this class formats with InvariantCulture. On a till whose Windows
+        /// uses a comma decimal separator, the "12.50" this class wrote was read back as
+        /// 1250 - a 100x price change queued to the merchant's catalog, a 100x quantity on a
+        /// weight sale, a 2.5% bulk price rise applied as 25%, and, in PullApplier, a price
+        /// PULLED FROM THE SERVER arriving 100x wrong.
+        ///
+        /// AllowLeadingSign | AllowDecimalPoint only: no thousands separators, no exponent,
+        /// no currency mark, no spaces. A comma is refused by name rather than guessed at,
+        /// because "12,50" is 12.5 on one machine and 1250 on another and the till cannot
+        /// know which the cashier meant. Arabic-Indic digits are refused too, since the
+        /// parse is invariant and accepting them by some other route would be a second
+        /// number format in the app. The caller shows one Arabic sentence saying what to
+        /// type, and that sentence is the whole remedy - never a guess.
+        /// </summary>
+        public static bool TryParse(string text, out decimal value)
+        {
+            value = 0m;
+            if (text == null) return false;
+            var s = text.Trim();
+            if (s.Length == 0) return false;
+            var dots = 0;
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                if (c == '.') { dots++; if (dots > 1) return false; continue; }
+                if (c >= '0' && c <= '9') continue;
+                if ((c == '-' || c == '+') && i == 0) continue;
+                return false;
+            }
+            return decimal.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out value);
+        }
     }
 }

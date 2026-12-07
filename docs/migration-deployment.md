@@ -187,6 +187,17 @@ which is what a rollback leaves behind. That verdict arrives with #1075. Until i
 lands, `--verify` compares text only, so a rolled-back row with recorded text reads
 as a match.
 
+The other obvious design is to have the applier verify the database rather than
+trust the row, so a rolled-back migration shows up as pending because its objects
+are gone. It is the wrong direction, and the reason is worth keeping: object
+presence is not a function of the migration. Later migrations legitimately drop and
+replace objects, so a migration whose object is gone has not necessarily been
+rolled back, and the applier would read a superseded migration as pending and re-run
+a file written for a pre-state the database no longer has. Failing toward
+re-application is the wrong direction for a file that can drop a guard or rewrite a
+policy. The registry row is the record of what ran; what the database holds right
+now is a separate question, and `--verify` is where it is asked.
+
 If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
 file.

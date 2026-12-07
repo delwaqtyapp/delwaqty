@@ -19,6 +19,11 @@
 /// merchant who wants Arabic-Indic numerals switches that on for his own
 /// receipts, and that setting lives above this function rather than inside it.
 ///
+/// The two shapes coexist on one receipt on purpose. Padding a whole amount to
+/// `25.00` teaches the eye to skip the decimals, and then the one figure that
+/// has a fraction is the one nobody reads. Mixed precision is the point, not a
+/// defect: do not unify it.
+///
 /// Display only. Never send the result back to the server as a value.
 ///
 /// Halves round away from zero: `1.005` renders `1.01`. `toStringAsFixed`

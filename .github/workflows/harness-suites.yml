@@ -194,7 +194,15 @@ jobs:
           # own stubs, so the template's hold-back at 430 does not matter. Its arm 0 is an assertion
           # that the leak exists on the pre-907 state, so the cases after it cannot pass for a reason
           # that has nothing to do with the fix.
-          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness 907_insurance_reassign_harness; do
+          # Guards must be RAISE, not ASSERT. plpgsql.check_asserts is a session setting, and
+          # with it off an ASSERT is skipped and the file runs on past its own guard: 900 and
+          # 903 APPLIED on an empty database that way, creating the four-argument
+          # cashier_sync_pull where 865's tables do not exist. The suite creates its own empty
+          # database, so the 430 hold-back does not matter - on an empty database the objects
+          # each guard is about are absent by construction. Its case 1 is the red arm: an
+          # ASSERT under check_asserts=off does not fire, proved on the same server in the same
+          # run, so a green suite is not just "the files pass".
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness 907_insurance_reassign_harness guards_raise_not_assert_harness; do
             echo "== harness $suite"
             bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

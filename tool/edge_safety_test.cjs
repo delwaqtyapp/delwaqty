@@ -5,6 +5,27 @@ const vm = require('node:vm');
 const { stripTypeScriptTypes } = require('node:module');
 const { webcrypto } = require('node:crypto');
 
+// Timing assertions in this file answer one question: did the wait happen at all?
+// They are not a measurement of how long it took. A timer is not required to be
+// late - setTimeout(fn, 120) can fire at 119.6ms, and Date.now() only has 1ms
+// resolution - so a correct 120ms wait can measure as 119 and fail an assertion
+// written as `elapsed >= 120`. These thresholds therefore sit one tick below the
+// delay they guard, and the duration is measured with performance.now(), which is
+// monotonic and sub-millisecond. That keeps the assertion as close to the real
+// intent as it can be while still failing when a wait is skipped entirely or cut
+// short: a threshold of zero would pass on a call that never waited.
+const TIMER_SLACK_MS = 1;
+
+// The delay also has to dominate the call's own cost, or no threshold can separate
+// a call that waited from one that did not. Measured on an idle machine, these
+// handlers cost about 25-33ms before any padding, so a 40ms floor leaves roughly
+// 8ms of signal under 25ms of noise and fails on a loaded runner no matter where
+// the threshold sits. The timing tests below therefore configure a delay several
+// times that cost - the no-delay case stays near 30ms and the delayed case is
+// above 500ms - and then assert one tick below the delay they configured. The
+// extra half-second per call is the price of a test that cannot flake.
+const TIMING_DELAY_MS = 500;
+
 function loadHandler(file, { verified = false, revokeError = false, calls = [] } = {}) {
   let handler;
   const source = fs.readFileSync(file, 'utf8').replace(
@@ -400,6 +421,7 @@ const loginFile = 'supabase/functions/auth-login-identifier/index.ts';
 
 function loadLoginHandler({ beginId = 7, beginError = false, resolveEmail = null,
     resolveError = false, signInError = null, signInDelayMs = 0, signInThrow = false,
+    minResponseMs = 40,
     finishOk = true, finishError = false, calls = [], rpcArgs = [] } = {}) {
   let handler;
   const source = fs.readFileSync(loginFile, 'utf8').replace(
@@ -414,7 +436,7 @@ function loadLoginHandler({ beginId = 7, beginError = false, resolveEmail = null
         SUPABASE_URL: 'https://example.invalid',
         SUPABASE_SERVICE_ROLE_KEY: 'test-only-key',
         SUPABASE_ANON_KEY: 'test-anon-key',
-        AUTH_LOGIN_MIN_RESPONSE_MS: '40',
+        AUTH_LOGIN_MIN_RESPONSE_MS: String(minResponseMs),
       })[key] },
       serve: (callback) => { handler = callback; },
     },
@@ -505,15 +527,15 @@ test('auth-login rejects malformed input before any backend call', async () => {
 test('unknown identifier and wrong password are identical, padded, and email-free', async () => {
   const credError = { message: 'invalid', status: 400 }; // GoTrue credential rejection
   const unknownCalls = [];
-  const unknown = loadLoginHandler({ resolveEmail: null, signInError: credError, calls: unknownCalls });
-  const t1 = Date.now();
+  const unknown = loadLoginHandler({ resolveEmail: null, signInError: credError, calls: unknownCalls, minResponseMs: TIMING_DELAY_MS });
+  const t1 = performance.now();
   const r1 = await unknown(loginRequest('no_such_user'));
-  const e1 = Date.now() - t1;
+  const e1 = performance.now() - t1;
   const wrongCalls = [];
-  const wrong = loadLoginHandler({ resolveEmail: 'real@example.com', signInError: credError, calls: wrongCalls });
-  const t2 = Date.now();
+  const wrong = loadLoginHandler({ resolveEmail: 'real@example.com', signInError: credError, calls: wrongCalls, minResponseMs: TIMING_DELAY_MS });
+  const t2 = performance.now();
   const r2 = await wrong(loginRequest('some_user'));
-  const e2 = Date.now() - t2;
+  const e2 = performance.now() - t2;
   assert.equal(r1.status, 401);
   assert.equal(r2.status, 401);
   const t1Text = await r1.text();
@@ -522,8 +544,8 @@ test('unknown identifier and wrong password are identical, padded, and email-fre
   assert.equal(JSON.parse(t2Text).error, 'invalid_credentials');
   assert.ok(!EMAIL_RE.test(t1Text));
   assert.ok(!EMAIL_RE.test(t2Text));
-  assert.ok(e1 >= 40, `unknown-identifier path not padded (${e1}ms)`);
-  assert.ok(e2 >= 40, `wrong-password path not padded (${e2}ms)`);
+  assert.ok(e1 >= TIMING_DELAY_MS - TIMER_SLACK_MS, `unknown-identifier path not padded (${e1.toFixed(1)}ms)`);
+  assert.ok(e2 >= TIMING_DELAY_MS - TIMER_SLACK_MS, `wrong-password path not padded (${e2.toFixed(1)}ms)`);
   // unknown identifier still ran the dummy GoTrue password check
   assert.ok(unknownCalls.some(c => c.startsWith('signIn:missing-')), `no dummy signIn: ${unknownCalls}`);
   // both attempts recorded as failures
@@ -643,12 +665,12 @@ test('explicit credential rejections (400/401/422) are the only 401s, identical 
 test('delayed GoTrue on the unknown-identifier dummy path still answers identically', async () => {
   const credError = { message: 'invalid', status: 400 };
   const calls = [];
-  const handler = loadLoginHandler({ resolveEmail: null, signInError: credError, signInDelayMs: 120, calls });
-  const t = Date.now();
+  const handler = loadLoginHandler({ resolveEmail: null, signInError: credError, signInDelayMs: TIMING_DELAY_MS, calls });
+  const t = performance.now();
   const response = await handler(loginRequest('ghost_user'));
-  const elapsed = Date.now() - t;
+  const elapsed = performance.now() - t;
   assert.equal(response.status, 401);
-  assert.ok(elapsed >= 120, `dummy path did not wait for GoTrue (${elapsed}ms)`);
+  assert.ok(elapsed >= TIMING_DELAY_MS - TIMER_SLACK_MS, `dummy path did not wait for GoTrue (${elapsed.toFixed(1)}ms)`);
   assert.ok(calls.some(c => c.startsWith('signIn:missing-')));
 });
 
@@ -666,7 +688,7 @@ const STAFF_MERCHANT = '11111111-2222-4333-8444-555555555555';
 const STAFF_ID = '99999999-2222-4333-8444-555555555555';
 
 function loadStaffLoginHandler({ beginId = 7, beginError = false, resolved = null,
-    resolveError = false, signInError = null, signInThrow = false,
+    resolveError = false, signInError = null, signInThrow = false, minResponseMs = 40,
     finishOk = true, finishError = false, calls = [], rpcArgs = [] } = {}) {
   let handler;
   const source = fs.readFileSync(staffLoginFile, 'utf8').replace(
@@ -681,7 +703,7 @@ function loadStaffLoginHandler({ beginId = 7, beginError = false, resolved = nul
         SUPABASE_URL: 'https://example.invalid',
         SUPABASE_SERVICE_ROLE_KEY: 'test-only-key',
         SUPABASE_ANON_KEY: 'test-anon-key',
-        AUTH_LOGIN_MIN_RESPONSE_MS: '40',
+        AUTH_LOGIN_MIN_RESPONSE_MS: String(minResponseMs),
       })[key] },
       serve: (callback) => { handler = callback; },
     },
@@ -773,17 +795,17 @@ test('staff-login: unknown user, disabled user and wrong password are identical,
     { label: 'wrong password', resolved: KNOWN_STAFF },
   ]) {
     const calls = [];
-    const handler = loadStaffLoginHandler({ resolved: branch.resolved, signInError: credError, calls });
-    const t = Date.now();
+    const handler = loadStaffLoginHandler({ resolved: branch.resolved, signInError: credError, calls, minResponseMs: TIMING_DELAY_MS });
+    const t = performance.now();
     const r = await handler(staffRequest(goodStaffBody));
-    const elapsed = Date.now() - t;
+    const elapsed = performance.now() - t;
     assert.equal(r.status, 401, branch.label);
     const text = await r.text();
     bodies.push(text);
     assert.equal(JSON.parse(text).error, 'invalid_credentials');
     assert.ok(!EMAIL_RE.test(text), 'email leaked');
     assert.ok(!text.includes(STAFF_ID), 'staff id leaked on failure');
-    assert.ok(elapsed >= 40, `${branch.label} not padded (${elapsed}ms)`);
+    assert.ok(elapsed >= TIMING_DELAY_MS - TIMER_SLACK_MS, `${branch.label} not padded (${elapsed.toFixed(1)}ms)`);
     assert.ok(calls.includes('auth_login_finish'));
     if (!branch.resolved) {
       assert.ok(calls.some(c => c.startsWith('signIn:missing-')), `no dummy signIn: ${calls}`);

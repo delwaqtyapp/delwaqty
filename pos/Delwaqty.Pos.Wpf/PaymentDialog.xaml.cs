@@ -127,6 +127,12 @@ namespace Delwaqty.Pos.Wpf
                 return;
             }
             try { _sale.AddPayment(method, tendered); }
+            catch (SaleEntryRefused ex)
+            {
+                // The refusal already speaks the shop's language and names the next
+                // step, so it is shown as it is - no wrapper, no prefix.
+                MessageBox.Show(this, ex.Message, "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             catch (ArgumentException ex)
             {
                 MessageBox.Show(this, ex.Message, "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -213,6 +219,15 @@ namespace Delwaqty.Pos.Wpf
             }
             if (transfer != null && droppedRef != null) _sale.NoteDroppedTransferRef(transfer, droppedRef);
             try { _sale.Close(); }
+            catch (SaleEntryRefused ex)
+            {
+                // A named refusal is the whole message: what is wrong and what to do
+                // next, in Arabic. It used to arrive as "لا يمكن إتمام البيع: payments
+                // do not cover total" - English inside an Arabic wrapper.
+                MessageBox.Show(this, ex.Message, "الدفع",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             catch (InvalidOperationException ex)
             {
                 MessageBox.Show(this, "لا يمكن إتمام البيع: " + ex.Message, "الدفع",

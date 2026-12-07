@@ -17,7 +17,7 @@ namespace Delwaqty.Pos.Core.Sales
     /// terminal set: that set is enumerated from PushRejection, and this type says
     /// nothing about what the server will refuse after the fact.
     /// </summary>
-    public sealed class SaleEntryRefused : Exception
+    public sealed class SaleEntryRefused : InvalidOperationException
     {
         public string Code { get; }
 
@@ -35,5 +35,6 @@ namespace Delwaqty.Pos.Core.Sales
         public const string DeferredAboveTotal = "DEFERRED_ABOVE_TOTAL";
         public const string PaymentZeroRow = "PAYMENT_ZERO_ROW";
         public const string UnknownMethod = "UNKNOWN_PAYMENT_METHOD";
+        public const string CustomerRequired = "CUSTOMER_REQUIRED";
     }
 }

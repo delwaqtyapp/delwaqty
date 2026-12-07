@@ -447,23 +447,34 @@ BEGIN
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
   ASSERT v_src IS NOT NULL, '999 post-check: cashier_return_sale is missing after this migration';
   ASSERT md5(v_src) = 'd5f5a9abe587dbba8a10fc1816d8b4dd' AND length(v_src) = 16855,
-    '999 post-check: cashier_return_sale is not the body this file installs';
-  -- THIS FILE INSTALLS TWO BODIES, SO IT VERIFIES TWO. The block-void trigger is not decoration:
-  -- it stops reading the money and asks whether a live return exists, because a goods-only return
-  -- followed by a void would otherwise put the goods back twice. A post-check that asserts only the
-  -- body it was written for reports success on the one it did not look at, which is how a file can
-  -- install something nobody verified. Every body this file creates is asserted here, counted from
-  -- the file rather than from memory.
+    '999 post-check: cashier_return_sale is not the body this file installs (md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>') || ')';
+  -- THESE TWO SHAPE CHECKS READ THE BODY SELECTED ABOVE, AND NOTHING MAY RE-SELECT BEFORE THEY RUN.
+  -- The first cut of this block put the second function's assertion here, which overwrote v_src, so
+  -- these measured the 582-character trigger instead of the 16855-character return path and the
+  -- post-check failed on a body it had already proved correct. A check that measures the wrong
+  -- object is not a weaker check: its result means nothing, in either direction.
+  -- The md5 above is the proof; these two exist only so that a repin made without reading the body
+  -- still trips on the regression it would be hiding. Each reports what it measured.
+  ASSERT position('v_target := trunc(v_applied * (v_cprev + v_qty) / v_q)' IN v_src) > 0,
+    '999 post-check: the restore is not the truncated cumulative target - measured cashier_return_sale md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  ASSERT position('round(v_applied * (v_cprev + v_qty) / v_q, 0)' IN v_src) = 0,
+    '999 post-check: the body still carries the per-step rounding this file replaces - measured md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  ASSERT position('sum(rl.stock_restored)' IN v_src) > 0,
+    '999 post-check: the restore does not read what is already back on the shelf - measured md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  -- THIS FILE INSTALLS TWO BODIES, SO IT VERIFIES TWO, and the second is asserted LAST because it
+  -- re-selects v_src. The block-void trigger is not decoration: it stops reading the money and asks
+  -- whether a live return exists, because a goods-only return followed by a void would otherwise put
+  -- the goods back twice. A post-check that asserts only the body it was written for reports success
+  -- on the one it did not look at.
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public._pos_block_void_returned()');
   ASSERT v_src IS NOT NULL, '999 post-check: _pos_block_void_returned is missing after this migration';
   ASSERT md5(v_src) = '55c3d19468dbc191658bcb7f8aa98745' AND length(v_src) = 582,
-    '999 post-check: _pos_block_void_returned is not the body this file installs';
-  ASSERT position('v_target := trunc(v_applied * (v_cprev + v_qty) / v_q)' IN v_src) > 0,
-    '999 post-check: the restore is not the truncated cumulative target';
-  ASSERT position('round(v_applied * (v_cprev + v_qty) / v_q, 0)' IN v_src) = 0,
-    '999 post-check: the body still carries the per-step rounding this file replaces';
-  ASSERT position('sum(rl.stock_restored)' IN v_src) > 0,
-    '999 post-check: the restore does not read what is already back on the shelf';
+    '999 post-check: _pos_block_void_returned is not the body this file installs (md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>') || ')';
 END
 $postcheck$;

@@ -174,8 +174,10 @@ Access Tokens.
 """
 
 import argparse
+import csv
 import hashlib
 import inspect
+import io
 import json
 import os
 import re
@@ -584,25 +586,22 @@ class PsqlTransport:
             env = dict(os.environ)
             env["PGOPTIONS"] = (opts + " -c default_transaction_read_only=on").strip()
         try:
-            proc = subprocess.run(cmd, input=sql, capture_output=True, text=True,
+            proc = subprocess.run(cmd, input=sql, capture_output=True,
                                   timeout=1800, env=env)
         except FileNotFoundError:
             raise Refused("psql is not installed. Use --target project:<ref> with "
                           "SUPABASE_ACCESS_TOKEN, or install the postgres client")
         except subprocess.SubprocessError as exc:
             return None, "", str(exc)
-        return proc.returncode, proc.stdout, proc.stderr
+        return (proc.returncode,
+                proc.stdout.decode("utf-8", "replace") if proc.stdout is not None else "",
+                proc.stderr.decode("utf-8", "replace") if proc.stderr is not None else "")
 
     def _rows(self, sql, read_only=False):
-        rc, out, err = self._run(["-t", "-A", "-F", "\x1f", "-c", sql],
-                                 read_only=read_only)
+        rc, out, err = self._run(["-t", "-A", "--csv", "-c", sql], read_only=read_only)
         if rc != 0:
             raise Refused("registry read failed: %s" % (err or out).strip()[:400])
-        result = []
-        for line in out.splitlines():
-            if line.strip():
-                result.append(line.split("\x1f"))
-        return result
+        return [row for row in csv.reader(io.StringIO(out)) if row]
 
     def rows(self, sql):
         return self._rows(sql)

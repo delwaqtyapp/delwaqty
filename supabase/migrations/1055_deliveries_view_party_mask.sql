@@ -92,7 +92,14 @@ BEGIN
     'A0: 577 is not applied (run 577 first)';
   ASSERT position('_admin_write_scope' in v_def) > 0,
     'A0: 653 is not applied (run 653 first)';
-  ASSERT position('IS NOT TRUE OR' in v_def) = 0,
+  -- The already-applied test, counted on a node-level phrase and not on a string
+  -- containing OR: pg_get_viewdef parenthesises a BooleanTest inside an OR, so
+  -- 'IS NOT TRUE OR' never appears in deparsed text and this refusal could never
+  -- have fired. 'IS NOT TRUE' is what the deparser prints contiguously for the five
+  -- party conditions; the pre-image writes the mask as a bare CASE with no
+  -- BooleanTest (0 occurrences in 577 and 653), so 0 is the pre-image and 5 is this
+  -- file already applied.
+  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0,
     '1055: already applied';
   ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
            WHERE oid = 'public.deliveries'::regclass) = 'postgres',

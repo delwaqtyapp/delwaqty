@@ -357,6 +357,12 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1134: cashier_return_sale already states its kind, skipped';
   ELSE
+    -- The anchor carries the GET DIAGNOSTICS line, not just the UPDATE. An earlier cut wrapped
+    -- only the UPDATE, which left the two set_config PERFORMs between the UPDATE and its
+    -- ROW_COUNT: each PERFORM is a statement, so v_rows came back 1 every time and the
+    -- zero-rows branch below - the one that decides an untracked product is fine and a
+    -- tracked one that did not move is a bug - was dead. The undo block always had it right;
+    -- this one now matches it, and the composed body is byte-identical to the body 1139 emits.
     -- From the chain, not the tree: at the point 1134 applies this body is
     -- b17ac9a0d521c736189fa8ee90e27a05 / 17878, which the apply chain reported on its own
     -- error line. The 1730a88e/10936 that stood here is 856's body and no longer what the
@@ -366,12 +372,15 @@ BEGIN
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
-       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_return_sale';
+       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_return_sale';
     v_def := replace(v_def, $o$      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
-       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;$o$, $n$      PERFORM set_config('pos.stock_kind', 'return', true);
+       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$, $n$      PERFORM set_config('pos.stock_kind', 'return', true);
       PERFORM set_config('pos.stock_ledger', 'caller', true);
       UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
        WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+      GET DIAGNOSTICS v_rows = ROW_COUNT;
       PERFORM set_config('pos.stock_kind', '', true);
       PERFORM set_config('pos.stock_ledger', '', true);$n$);
     EXECUTE v_def;

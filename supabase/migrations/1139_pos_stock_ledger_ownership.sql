@@ -67,7 +67,13 @@
 --
 -- No top-level BEGIN/COMMIT. DDL is top-level.
 
--- Precondition: this file replaces the bodies 1001 installs, and refuses if either has moved.
+-- Precondition: this file emits both return bodies itself, and refuses unless the body in front of
+-- it is one it knows: either the body it emits or the body 1001 installs. It has to accept two
+-- shapes because 1134 rewrites both functions first, and 1134's composed bodies are byte-identical
+-- to the ones here - 46df094b / 18110 for the sale, a194bbeb / 8366 for the undo - so on the chain
+-- the normal path is the skip branch, and nothing is skipped that this file would have changed.
+-- 1001's own bodies, b17ac9a0 / 17878 and 4d062d63 / 8129, stay accepted so the file still stands
+-- on its own if it is ever applied without 1134.
 -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting an applier can switch off,
 -- and a precondition that can be silenced is not a precondition. 1001 does the same.
 DO $precondition$
@@ -82,7 +88,7 @@ BEGIN
   IF md5(v_src) = '46df094bfdfe4aa77b816a4ddb408d08' AND length(v_src) = 18110 THEN
     RAISE NOTICE '1139: cashier_return_sale already declares ledger ownership, skipped';
   ELSIF md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
-    RAISE EXCEPTION '1139 precondition failed: cashier_return_sale is not 1001''s body (md5 %, length %; expected b17ac9a0d521c736189fa8ee90e27a05 / 17878), so 1001 has not run or its body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1139 precondition failed: cashier_return_sale is neither the body 1134 composes and this file emits (46df094bfdfe4aa77b816a4ddb408d08 / 18110) nor 1001''s body (b17ac9a0d521c736189fa8ee90e27a05 / 17878) - live md5 %, length % - so 1001 or 1134 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
@@ -93,7 +99,7 @@ BEGIN
   IF md5(v_src) = 'a194bbebc8e7dd08f2041647005d01a7' AND length(v_src) = 8366 THEN
     RAISE NOTICE '1139: cashier_return_undo already declares ledger ownership, skipped';
   ELSIF md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
-    RAISE EXCEPTION '1139 precondition failed: cashier_return_undo is not 1001''s body (md5 %, length %; expected 4d062d63966b8371263b147ce264124c / 8129), so 1001 has not run or its body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1139 precondition failed: cashier_return_undo is neither the body 1134 composes and this file emits (a194bbebc8e7dd08f2041647005d01a7 / 8366) nor 1001''s body (4d062d63966b8371263b147ce264124c / 8129) - live md5 %, length % - so 1001 or 1134 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 END
 $precondition$;

@@ -252,17 +252,29 @@ BEGIN
 
   -- A state assertion does not prove the state does any work. In replica mode a default-state trigger
   -- does not fire, so a delete that still raises is the only evidence that ENABLE ALWAYS is load-bearing.
-  PERFORM set_config('session_replication_role', 'replica', true);
-  v_raised := false;
-  BEGIN
-    DELETE FROM public.platform_settlements WHERE id = v_free;
-  EXCEPTION WHEN restrict_violation THEN
-    v_raised := true; v_msg := SQLERRM;
-  END;
-  IF NOT v_raised THEN
-    RAISE EXCEPTION '1028 test: a settlement was deleted with session_replication_role = replica, so the trigger is not ENABLE ALWAYS and replica mode bypasses the guard';
+  --
+  -- 1028 test: this arm needs a role that may set session_replication_role, and that is superuser-only.
+  -- CI connects as a role that is not superuser and gets `permission denied to set parameter
+  -- "session_replication_role"`, so the arm announces its own skip instead of failing there - and instead
+  -- of passing without doing anything, which is worse. The invariant above (tgenabled = 'A') is asserted
+  -- on every role, because it holds everywhere. CI therefore proves the trigger is ENABLE ALWAYS, not
+  -- that it fires; the behaviour is proved where the role can set the GUC. A green CI run must not be
+  -- read as more than that, which is why the skip names itself and where the arm does run.
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE NOTICE 'SKIP: behavioural arm needs a superuser role; runs in the local harness';
+  ELSE
+    PERFORM set_config('session_replication_role', 'replica', true);
+    v_raised := false;
+    BEGIN
+      DELETE FROM public.platform_settlements WHERE id = v_free;
+    EXCEPTION WHEN restrict_violation THEN
+      v_raised := true; v_msg := SQLERRM;
+    END;
+    IF NOT v_raised THEN
+      RAISE EXCEPTION '1028 test: a settlement was deleted with session_replication_role = replica, so the trigger is not ENABLE ALWAYS and replica mode bypasses the guard';
+    END IF;
+    PERFORM set_config('session_replication_role', 'origin', true);
   END IF;
-  PERFORM set_config('session_replication_role', 'origin', true);
 
 
   RAISE NOTICE '1028 test: passed';

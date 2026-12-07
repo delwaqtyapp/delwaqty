@@ -100,6 +100,49 @@ BEGIN
   END IF;
 END
 $guard__commission_bucket_amount$;
+-- ─── preflight: what the partition rests on, before anything is replaced ─────────────────────
+-- reference_type admitting exactly five kinds of money, and refusing to be null. Both live in the
+-- baseline (000_baseline:122 and :344) and neither is written by this file, so the partition held by
+-- inheritance: it stays true only while nobody drops or widens that constraint, and if someone does,
+-- every assertion in the postcheck stays green while the buckets stop adding up to the total.
+-- Asserted here, before the first replacement, so a database that has lost the constraint fails
+-- before this file changes anything rather than after it has changed four bodies.
+-- By shape, not by name: a constraint with the right name and the wrong columns is the same failure
+-- as a dropped one, and only the definition tells you.
+DO $reference_type_preflight$
+DECLARE
+  v_conname  text;
+  v_def      text;
+  v_values   text[];
+  v_notnull  boolean;
+  v_expected text[] := ARRAY['order', 'order_driver', 'pos_sale', 'ride', 'service_booking'];
+BEGIN
+  SELECT c.conname, pg_get_constraintdef(c.oid)
+    INTO v_conname, v_def
+    FROM pg_constraint c
+   WHERE c.conrelid = 'public.platform_commissions'::regclass
+     AND c.contype = 'c'
+     AND pg_get_constraintdef(c.oid) ILIKE '%reference_type%';
+  IF v_conname IS NULL THEN
+    RAISE EXCEPTION '1031: platform_commissions carries no CHECK on reference_type - the partition by reference_type has nothing left to stand on';
+  END IF;
+  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO v_values
+    FROM regexp_matches(v_def, '''([^'']+)''', 'g') AS m;
+  IF v_values IS DISTINCT FROM v_expected THEN
+    RAISE EXCEPTION '1031: the CHECK on reference_type (%) admits %, not the five the partition assumes (%): %',
+      v_conname, v_values, v_expected, v_def;
+  END IF;
+  SELECT a.attnotnull INTO v_notnull
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.platform_commissions'::regclass
+     AND a.attname  = 'reference_type'
+     AND NOT a.attisdropped;
+  IF v_notnull IS NOT TRUE THEN
+    RAISE EXCEPTION '1031: platform_commissions.reference_type is nullable - a commission row with no type falls into no bucket and out of the total: %', v_def;
+  END IF;
+END
+$reference_type_preflight$;
+
 CREATE OR REPLACE FUNCTION public._commission_bucket_amount(p_from timestamp with time zone, p_to timestamp with time zone, p_bucket text)
  RETURNS numeric
  LANGUAGE plpgsql
@@ -433,48 +476,13 @@ BEGIN
 END
 $postcheck$;
 
--- ─── the partition rests on two things this file never writes ────────────────────────────────
--- reference_type admitting exactly five kinds of money, and refusing to be null. Both live in the
--- baseline (000_baseline:122 and :344). Neither was asserted anywhere, so the partition held by
--- inheritance: it stays true only while nobody drops or widens that constraint, and if someone
--- does, every assertion above stays green while the buckets stop adding up to the total. A check
--- that runs at apply time answers "did my change land"; this one asks whether what the change
--- rests on is still there.
-DO $partition_rests_on$
-DECLARE
-  v_conname  text;
-  v_def      text;
-  v_values   text[];
-  v_notnull  boolean;
-  v_expected text[] := ARRAY['order', 'order_driver', 'pos_sale', 'ride', 'service_booking'];
+-- ─── the helper's guard, called rather than read ─────────────────────────────────────────────
+-- The md5 in the postcheck above proves the body is the body this file wrote. This proves the body
+-- still raises: a helper that returned 0 for an unknown bucket would pass every number in the test
+-- file on the fixtures it uses, and the money would leave the screens silently. It runs after the
+-- replacement, because before it there is no guard to call.
+DO $bucket_guard_called$
 BEGIN
-  SELECT c.conname, pg_get_constraintdef(c.oid)
-    INTO v_conname, v_def
-    FROM pg_constraint c
-   WHERE c.conrelid = 'public.platform_commissions'::regclass
-     AND c.contype = 'c'
-     AND pg_get_constraintdef(c.oid) ILIKE '%reference_type%';
-  IF v_conname IS NULL THEN
-    RAISE EXCEPTION '1031: platform_commissions carries no CHECK on reference_type - the partition by reference_type has nothing left to stand on';
-  END IF;
-  SELECT array_agg(DISTINCT m[1] ORDER BY m[1]) INTO v_values
-    FROM regexp_matches(v_def, '''([^'']+)''', 'g') AS m;
-  IF v_values IS DISTINCT FROM v_expected THEN
-    RAISE EXCEPTION '1031: the CHECK on reference_type (%) admits %, not the five the partition assumes (%): %',
-      v_conname, v_values, v_expected, v_def;
-  END IF;
-  SELECT a.attnotnull INTO v_notnull
-    FROM pg_attribute a
-   WHERE a.attrelid = 'public.platform_commissions'::regclass
-     AND a.attname  = 'reference_type'
-     AND NOT a.attisdropped;
-  IF v_notnull IS NOT TRUE THEN
-    RAISE EXCEPTION '1031: platform_commissions.reference_type is nullable - a commission row with no type falls into no bucket and out of the total: %', v_def;
-  END IF;
-
-  -- The helper's own guard, called rather than read: the md5 above proves the text is the text,
-  -- and this proves the text still raises. A helper that returned 0 for an unknown bucket would
-  -- pass every number in the test file on the fixtures it uses.
   BEGIN
     PERFORM public._commission_bucket_amount('2001-03-05 00:00+00'::timestamptz, '2001-03-06 00:00+00'::timestamptz, '1031_unknown_bucket_probe');
     RAISE EXCEPTION '1031: the bucket helper accepted an unknown bucket name instead of raising - money that is not provider, merchant or service would leave every screen silently';
@@ -486,7 +494,7 @@ BEGIN
       RAISE EXCEPTION '1031: the bucket helper raised on an unknown bucket, but not with its guard: %', SQLERRM;
     END IF;
   END;
-
-  RAISE NOTICE '1031: reference_type still admits exactly % and is NOT NULL (%), and the helper still refuses an unknown bucket', array_to_string(v_expected, ', '), v_conname;
+  RAISE NOTICE '1031: the helper still refuses an unknown bucket';
 END
-$partition_rests_on$;
+$bucket_guard_called$;
+

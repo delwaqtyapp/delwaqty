@@ -84,6 +84,31 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Queueing_The_Same_Close_Again_Does_Not_Move_The_Line()
+        {
+            // The close is enqueued with INSERT OR IGNORE, and the order value is taken only when
+            // the row was really inserted. A retry of the same close must not raise the line and
+            // hide the refusals recorded after the first one.
+            var path = NewDbPath();
+            try
+            {
+                using (var store = new OutboxStore(path))
+                {
+                    var close = Close();
+                    store.Enqueue(close);
+                    var after = Sale();
+                    store.Enqueue(after);
+                    store.MarkRejected(after.OpId, "NON_POSITIVE_QTY", DateTimeOffset.UtcNow);
+                    Assert.Equal(1, store.RefusedSinceLastClose());
+
+                    store.Enqueue(close);
+                    Assert.Equal(1, store.RefusedSinceLastClose());
+                }
+            }
+            finally { File.Delete(path); }
+        }
+
+        [Fact]
         public void A_Refusal_With_No_Order_Value_Counts_Until_A_Close_Has_One()
         {
             // Rows written before rejected_seq existed carry NULL. They must not be mistaken for

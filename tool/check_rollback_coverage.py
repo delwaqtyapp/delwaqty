@@ -41,6 +41,19 @@ MIG = ROOT / 'supabase' / 'migrations'
 RB = ROOT / 'supabase' / 'rollback'
 
 # Migrations whose rollback must be complete. Extend as rollbacks are written.
+# WHAT THIS LIST MEANS, AND WHAT IT DOES NOT.
+# The checker sweeps nothing: it checks the names below and no others. A migration that is
+# not on this list has not been checked, and silence about it is not a pass. The list is a
+# standing hazard until it is replaced by a directory sweep, and the sweep is its own piece
+# of work because making every migration answer to this checker will find failures that
+# nobody has looked at yet.
+#
+# WHAT "COVERS EVERY CREATED OBJECT" MEANS. It means the object's name appears in the
+# rollback, with comments stripped first. It does NOT mean the rollback restores what the
+# migration replaced. For a migration that does CREATE OR REPLACE, a rollback that names the
+# function and DROPs it satisfies this checker while leaving the database without a function
+# that was there before. Read a green line from this file as "the rollback mentions every
+# object this migration creates", never as "the rollback undoes this migration".
 ENFORCED = [
     '984_cashier_returns_gap_restore',
     '749_settlement_fix',

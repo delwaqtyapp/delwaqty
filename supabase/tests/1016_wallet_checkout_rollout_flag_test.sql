@@ -70,13 +70,15 @@ BEGIN
   -- 7. the close direction refuses while a customer holds money, and names the total.
   --    Fixtures seed balances the way every other wallet test does, under 410's ledger flag;
   --    the whole file rolls back, so none of this survives the run.
+  -- EGP only: 606's wallets_currency_egp_check allows nothing else. The guard groups by the
+  -- row's own currency so the refusal stays honest if that constraint is ever widened; today
+  -- that means one group.
   PERFORM set_config('delwaqty.ledger_write', 'on', true);
   INSERT INTO public.wallets (user_id, balance, currency) VALUES
-    (gen_random_uuid(), 250.00, 'SAR'),
-    (gen_random_uuid(),  12.50, 'SAR'),
-    (gen_random_uuid(),  40.00, 'EGP'),
-    (gen_random_uuid(),   0.00, 'SAR'),
-    (gen_random_uuid(),  -5.00, 'SAR');
+    (gen_random_uuid(), 250.00, 'EGP'),
+    (gen_random_uuid(),  12.50, 'EGP'),
+    (gen_random_uuid(),   0.00, 'EGP'),
+    (gen_random_uuid(),  -5.00, 'EGP');
   PERFORM set_config('delwaqty.ledger_write', 'off', true);
 
   UPDATE public.platform_settings
@@ -92,13 +94,13 @@ BEGIN
     v_blocked := true; v_err := SQLERRM;
   END;
   IF NOT v_blocked THEN
-    RAISE EXCEPTION '1016: the switch was closed while 302.50 sat in customer wallets';
+    RAISE EXCEPTION '1016: the switch was closed while 262.50 sat in customer wallets';
   END IF;
-  IF position('3 customer wallet' in v_err) = 0 THEN
+  IF position('2 customer wallet' in v_err) = 0 THEN
     RAISE EXCEPTION '1016: the refusal does not say how many wallets hold money (zero and negative balances are not money): %', v_err;
   END IF;
-  IF position('262.50 SAR' in v_err) = 0 OR position('40.00 EGP' in v_err) = 0 THEN
-    RAISE EXCEPTION '1016: the refusal does not name the outstanding totals per currency: %', v_err;
+  IF position('262.50 EGP' in v_err) = 0 THEN
+    RAISE EXCEPTION '1016: the refusal does not name the outstanding total in the currency the wallet row carries: %', v_err;
   END IF;
   SELECT public.wallet_checkout_enabled() INTO v_val;
   IF v_val IS NOT TRUE THEN
@@ -117,7 +119,7 @@ BEGIN
   IF NOT v_blocked THEN
     RAISE EXCEPTION '1016: the switch was closed by deleting the key while customers held money';
   END IF;
-  IF position('262.50 SAR' in v_err) = 0 THEN
+  IF position('262.50 EGP' in v_err) = 0 THEN
     RAISE EXCEPTION '1016: the refused key deletion does not name the outstanding total: %', v_err;
   END IF;
 

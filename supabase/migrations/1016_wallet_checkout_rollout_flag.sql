@@ -94,6 +94,10 @@ GRANT EXECUTE ON FUNCTION public.wallet_checkout_enabled() TO authenticated;
 --   Every other update to the row, including one that sets a different column or a different
 --   flag, passes through untouched.
 --
+--   The total it names is grouped by the currency on the wallet row, and 606 makes EGP the only
+--   currency a wallet can hold today (wallets_currency_egp_check), so in practice there is one
+--   group. The grouping is there for the day that constraint is widened, not for today.
+--
 --   What it does not do: it does not refund, transfer or move a piastre. Settling a balance is the
 --   owner's manual transfer back plus an admin debit on the wallet, exactly what a refund is
 --   today. A customer-initiated withdrawal is a feature of its own and is not built here.

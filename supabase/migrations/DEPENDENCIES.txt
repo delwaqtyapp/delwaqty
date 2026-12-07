@@ -119,13 +119,13 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 
-# 1056 requires 1001 and 986: it pins 1001's cashier_return_sale and cashier_return_undo and
-# re-emits both with the ledger declaration 983 gave them and four later files dropped. 986 is
-# declared because the tripwire reads the note the accounting trigger writes ('legacy writer'),
-# which 986 is the last file to spell; on a target without 986 the tripwire still installs and
-# stays quiet, so the line records what the file was written against. 984 and 999 are transitive
-# through 1001 and are not declared here.
-1056 requires 1001 986
+# 1056 requires 1001: its precondition pins 1001's cashier_return_sale and cashier_return_undo by
+# md5 and length, and re-emits both with the ledger declaration 983 gave them and four later files
+# dropped. 984 and 999 are transitive through 1001 and are not declared here. 986 is not declared:
+# the tripwire reads the note string the accounting trigger writes ('legacy writer'), and that
+# literal is installed by 967 and preserved by 986, so the file needs the string and not that file.
+# Nothing in 1056 pins 986's body, and a line naming it would claim a pin this file does not make.
+1056 requires 1001
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

@@ -20,14 +20,22 @@
 -- same quantity the UPDATE added. The trigger stays told the caller owns the row.
 --
 -- Pre-image pinned: _pos_void_core as 1053 composes it, md5 8372914b34208fbcc32b4b741a5214a7 / 5435.
--- Post-image asserted: 889b4ee3a13792e75ad802f8697dcdc7 / 6115.
+-- Post-image asserted: 6292c85db3740dba1d17d34bb8a668fc / 6110.
 --
--- Both numbers were measured at 12:19 EET on 2026-12-07 from the file bytes, with no server, and the
+-- The pre-image, and the post-image as it stood before the comment inside the body lost its number,
+-- were measured at 12:19 EET on 2026-12-07 from the file bytes, with no server, and the
 -- instrument was checked before its output was trusted: the _pos_void_core body literal was taken out
 -- of 985 at master and hashed on its own first, giving 5d9080e5 / 4959, which is the pre-image 1053
 -- declares - so the extractor reproduces the bytes Postgres stores rather than a copy of them. 1053's
 -- two anchor replacements then gave 8372914b / 5435, and this file's single insertion into that body
 -- gave 889b4ee3 / 6115.
+--
+-- The comment this file inserts says nothing about which file it is. It used to open with the
+-- number 998, and 998 is not a file in this chain any more; the reason it cannot simply be
+-- corrected in passing is that a comment inside the $n$ literal is part of the function body
+-- Postgres stores, so changing it changes prosrc and the pin with it. Removing the number rather
+-- than renumbering it is the fix that does not go stale again: the same instrument, run again after
+-- the deletion, gives 6292c85db3740dba1d17d34bb8a668fc / 6110.
 --
 -- An earlier cut pinned 983's output, fc2cf5f5 / 3705, and no database in this chain holds it: 985
 -- recreates _pos_void_core after 983 from production's body and drops the stock kinds, which is the
@@ -57,7 +65,7 @@ BEGIN
     v_def := pg_get_functiondef(v_oid);
     ASSERT position(v_anchor IN v_def) > 0, '1054: the legacy restore anchor is not in the body';
     v_new := replace(v_def, v_anchor, v_anchor || $n$
-      -- 998: the restore above is this writer's, so this writer records it. 983 told the
+      -- The restore above is this writer's, so this writer records it. 983 told the
       -- trigger the caller owns the ledger row on this arm; before this INSERT nobody did.
       INSERT INTO public.pos_stock_moves
         (merchant_id, product_id, kind, qty, note, created_by, sale_id)
@@ -87,7 +95,7 @@ BEGIN
   -- One text expression, not a format string with arguments: ASSERT takes a condition and a
   -- single message expression and substitutes nothing, so a "%, %" message with trailing
   -- arguments would be parsed as one ROW expression and speak only when it had already failed.
-  ASSERT md5(v_src) = '889b4ee3a13792e75ad802f8697dcdc7' AND length(v_src) = 6115,
+  ASSERT md5(v_src) = '6292c85db3740dba1d17d34bb8a668fc' AND length(v_src) = 6110,
     '1054: _pos_void_core is not the body this file leaves (md5 ' || md5(v_src)
     || ', length ' || length(v_src) || ')';
 END

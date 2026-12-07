@@ -413,9 +413,23 @@ BEGIN
   PERFORM 1 FROM public.merchant_payout_requests
    WHERE id=v_payout AND authority_level='platform' AND region_authority_id IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION '971: the platform approval did not record platform authority'; END IF;
+  -- 1055: the debit belongs at mark-paid, not at approval. A ledger records money that
+  -- moved; at approval the owner has said yes and nothing has left the shop, so a debit
+  -- written here would tell the merchant money left when it had not. Asserted in both
+  -- directions below: nothing at approval, the row at mark-paid. Proving only the second
+  -- half would not prove the debit stopped happening at the earlier moment.
   PERFORM 1 FROM public.merchant_ledger
    WHERE merchant_id=m AND entry_type='debit' AND amount=50;
-  IF NOT FOUND THEN RAISE EXCEPTION 'payout debit missing'; END IF;
+  IF FOUND THEN RAISE EXCEPTION '1055: approval wrote the payout debit'; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  PERFORM set_config('role','authenticated',true);
+  a := public.admin_mark_payout_paid(v_payout, 'settlement regression', 'TRX-SR');
+  PERFORM set_config('role','none',true);
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'mark-paid failed: %', a; END IF;
+  PERFORM 1 FROM public.merchant_ledger
+   WHERE merchant_id=m AND entry_type='debit' AND amount=50;
+  IF NOT FOUND THEN RAISE EXCEPTION 'payout debit missing after mark-paid'; END IF;
 
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);

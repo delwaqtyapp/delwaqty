@@ -312,29 +312,29 @@ SELECT is((SELECT earnings FROM public.account_wallet_balances
 -- matches neither, and concluding "no debit" would write the second one. Every writer
 -- in the repository writes 'Payout request ' || id, so this shape comes from a person,
 -- not from code - and the rollback's own message asks a person to write one.
-CREATE TEMP TABLE _t1055c AS
+CREATE TEMP TABLE _t1055c2 AS
   SELECT gen_random_uuid() AS m5u, gen_random_uuid() AS m5, gen_random_uuid() AS r4;
-GRANT SELECT ON _t1055c TO anon, authenticated;
-INSERT INTO auth.users(id, email) SELECT m5u, m5u::text||'@example.invalid' FROM _t1055c;
+GRANT SELECT ON _t1055c2 TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m5u, m5u::text||'@example.invalid' FROM _t1055c2;
 INSERT INTO public.users(id, email, full_name, role)
-  SELECT m5u, m5u::text||'@example.invalid', 'Shop Five Owner', 'merchant' FROM _t1055c;
+  SELECT m5u, m5u::text||'@example.invalid', 'Shop Five Owner', 'merchant' FROM _t1055c2;
 INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
-  SELECT m5, m5u, 'Payout Shop Five', 15, 20, 'active', true FROM _t1055c;
+  SELECT m5, m5u, 'Payout Shop Five', 15, 20, 'active', true FROM _t1055c2;
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
-  SELECT m5, 'credit', 100, 'EGP', 'order earnings', (SELECT o FROM _t1055) FROM _t1055c;
+  SELECT m5, 'credit', 100, 'EGP', 'order earnings', (SELECT o FROM _t1055) FROM _t1055c2;
 -- Same amount, same currency, no request id, prose this file does not recognise.
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
-  SELECT m5, 'debit', 40, 'EGP', 'Correction for payout, May statement', (SELECT o FROM _t1055) FROM _t1055c;
+  SELECT m5, 'debit', 40, 'EGP', 'Correction for payout, May statement', (SELECT o FROM _t1055) FROM _t1055c2;
 INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
                                             reviewed_by, reviewed_at)
-  SELECT r4, m5, 40, m5u, 'approved', 'platform', (SELECT o FROM _t1055), now() FROM _t1055c;
+  SELECT r4, m5, 40, m5u, 'approved', 'platform', (SELECT o FROM _t1055), now() FROM _t1055c2;
 
 SELECT pg_temp.as_user((SELECT o FROM _t1055));
-SELECT is(public.admin_mark_payout_paid((SELECT r4 FROM _t1055c), 'transfer sent', 'TRX-5')->>'code',
+SELECT is(public.admin_mark_payout_paid((SELECT r4 FROM _t1055c2), 'transfer sent', 'TRX-5')->>'code',
   'PAYOUT_DEBIT_AMBIGUOUS',
   'ambiguous debit: an unmatched debit of the same amount stops the payment by name');
 SELECT is((SELECT count(*) FROM public.merchant_ledger
-            WHERE merchant_id = (SELECT m5 FROM _t1055c) AND entry_type = 'debit'), 1::bigint,
+            WHERE merchant_id = (SELECT m5 FROM _t1055c2) AND entry_type = 'debit'), 1::bigint,
   'ambiguous debit: and no second debit is written while the question is open');
 
 -- ── a row paid partly from compensations is refused on the way back ─────────

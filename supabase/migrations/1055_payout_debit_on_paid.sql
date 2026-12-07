@@ -132,6 +132,13 @@
 -- presence of the work it must not lose: 1022's marker in the four doors it patched,
 -- and 1023's cap calls in the request door. A database that skipped either file has
 -- none of those, and this refuses by name before it writes anything.
+-- Which of the objects below exist when this file runs, and which it creates:
+-- pre-existing are merchant_request_payout, admin_review_payout, admin_mark_payout_paid
+-- (two-argument), admin_reverse_payout and admin_list_payout_requests, all created by
+-- 417 and 610 and patched by 971 and 1022. This file creates admin_mark_payout_paid
+-- (uuid,text,text) itself, after dropping the two-argument overload, so a guard asking
+-- the catalog for the three-argument form would refuse every chain - correct ones
+-- included. A pre-image guard can only ask about what exists before the file runs.
 DO $pre1055$
 DECLARE
   v_fn text;

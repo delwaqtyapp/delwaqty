@@ -419,7 +419,16 @@ BEGIN
     RAISE EXCEPTION '601: admin_review_withdrawal missing'; END IF;
   IF to_regprocedure('public.admin_mark_withdrawal_paid(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_mark_withdrawal_paid missing'; END IF;
-  IF to_regprocedure('public.admin_mark_payout_paid(uuid,text)') IS NULL THEN
+  -- The door exists at both marks this test has to hold on, under different
+  -- signatures: on a target that stops at 601 it is the two-argument form 610 creates,
+  -- and on a target that includes 1055 the two-argument overload has been replaced by
+  -- the three-argument form that carries the transfer reference. A single-signature
+  -- assertion cannot be true at both marks, so "either exists" is the only form of
+  -- this check that is correct across the chain - not a weakened one.
+  -- Dropping the explicit overload strands no caller: both trailing parameters of the
+  -- three-argument form have defaults, so every two-argument call still resolves to it.
+  IF to_regprocedure('public.admin_mark_payout_paid(uuid,text)') IS NULL
+     AND to_regprocedure('public.admin_mark_payout_paid(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_mark_payout_paid missing'; END IF;
   IF to_regprocedure('public.admin_reverse_payout(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_reverse_payout missing'; END IF;

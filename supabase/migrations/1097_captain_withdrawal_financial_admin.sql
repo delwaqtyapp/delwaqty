@@ -193,6 +193,11 @@ DECLARE v_def text; v_new text;
   v_r constant text := $q$  -- 1097: the approver is the financial admin of the region that covers the
   -- captain. While no such admin exists the owner approves, and the row records which of the two
   -- it was, so the two approvals never look identical in the ledger.
+  -- The route is snapshotted HERE, before the decision, and the record below reads the snapshot
+  -- rather than asking again: coverage can change between this statement and the UPDATE, and a
+  -- record that re-read it could name a route that was not the one taken.
+  PERFORM set_config('1097.approval_state',
+                     public._captain_withdrawal_approval_state(p_request_id)->>'state', true);
   IF auth.uid() IS NULL OR NOT public._may_approve_captain_withdrawal(auth.uid(), p_request_id) THEN$q$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
@@ -218,13 +223,13 @@ DO $p2$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$           reviewed_by = auth.uid(), rejection_reason = NULL$q$;
   v_r constant text := $q$           reviewed_by = auth.uid(), rejection_reason = NULL,
-           approval_source = public._captain_withdrawal_approval_state(p_request_id)->>'state'$q$;
+           approval_source = current_setting('1097.approval_state', true)$q$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.admin_review_withdrawal(uuid,boolean,text)'));
   IF v_def IS NULL THEN
     RAISE EXCEPTION '1097: admin_review_withdrawal(uuid,boolean,text) is absent - this file patches it and cannot run without it';
   END IF;
-  IF position('approval_source = public._captain_withdrawal_approval_state' in v_def) > 0 THEN
+  IF position('approval_source = current_setting(''1097.approval_state'', true)' in v_def) > 0 THEN
     RAISE NOTICE '1097: admin_review_withdrawal approval record already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
@@ -304,14 +309,20 @@ BEGIN
   IF position('_is_country_admin_uid(auth.uid())' in v_def) > 0 THEN
     RAISE EXCEPTION '1097 postcheck: the door still gates on _is_country_admin_uid';
   END IF;
-  IF position('approval_source = public._captain_withdrawal_approval_state' in v_def) = 0 THEN
-    RAISE EXCEPTION '1097 postcheck: the approval does not record which approver it was';
+  IF position('approval_source = current_setting(''1097.approval_state'', true)' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the approval does not record the snapshotted route';
+  END IF;
+  IF position('set_config(''1097.approval_state''' in v_def) = 0 THEN
+    RAISE EXCEPTION '1097 postcheck: the door does not snapshot the route before deciding';
   END IF;
   IF position('FINANCIAL_SETTLEMENT_APPROVE' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the permission check left the door; it must stay as the server''s own statement of what the action needs';
   END IF;
 
-  v_def := pg_get_functiondef('public.admin_list_withdrawal_requests(text,integer)'::regprocedure);
+  v_def := pg_get_functiondef(to_regprocedure('public.admin_list_withdrawal_requests(text,integer)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1097: admin_list_withdrawal_requests(text,integer) is absent - this file rebuilds it and cannot run without it';
+  END IF;
   IF position('_may_approve_captain_withdrawal(v_uid, r.id)' in v_def) = 0 THEN
     RAISE EXCEPTION '1097 postcheck: the withdrawal queue is not filtered by the door predicate, so a covering financial admin cannot reach the request he may approve';
   END IF;

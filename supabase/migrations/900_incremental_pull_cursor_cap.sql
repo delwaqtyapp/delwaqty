@@ -24,8 +24,13 @@
 
 DO $guard$
 BEGIN
-  ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL,
-    '900: cashier_sync_pull is missing, so there is nothing to cap';
+  -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting, and an applier that
+  -- switches it off would skip an ASSERT and run the rest of this file against a database
+  -- that is missing what the guard is about. 1001:52, 881:51, 985:68 and 999:155 state the
+  -- same rule for the same reason.
+  IF NOT (to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL) THEN
+    RAISE EXCEPTION '900: cashier_sync_pull is missing, so there is nothing to cap';
+  END IF;
 END
 $guard$;
 
@@ -201,9 +206,10 @@ COMMENT ON FUNCTION public.cashier_sync_pull(uuid, timestamptz, timestamptz, big
 
 DO $chk$
 BEGIN
-  ASSERT EXISTS (SELECT 1 FROM pg_proc p
-                  WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
-                    AND pg_get_functiondef(p.oid) LIKE '%v_products_since := LEAST(v_products_since, now())%'),
-    '900 post: the cursor cap is not in the installed body';
+  IF NOT (EXISTS (SELECT 1 FROM pg_proc p
+    WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
+    AND pg_get_functiondef(p.oid) LIKE '%v_products_since := LEAST(v_products_since, now())%')) THEN
+    RAISE EXCEPTION '900 post: the cursor cap is not in the installed body';
+  END IF;
 END
 $chk$;

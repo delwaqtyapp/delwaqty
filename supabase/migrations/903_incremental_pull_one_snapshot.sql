@@ -20,8 +20,13 @@
 
 DO $guard$
 BEGIN
-  ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL,
-    '903: cashier_sync_pull is missing, so there is nothing to read in one snapshot';
+  -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting, and an applier that
+  -- switches it off would skip an ASSERT and run the rest of this file against a database
+  -- that is missing what the guard is about. 1001:52, 881:51, 985:68 and 999:155 state the
+  -- same rule for the same reason.
+  IF NOT (to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL) THEN
+    RAISE EXCEPTION '903: cashier_sync_pull is missing, so there is nothing to read in one snapshot';
+  END IF;
 END
 $guard$;
 
@@ -205,13 +210,15 @@ COMMENT ON FUNCTION public.cashier_sync_pull(uuid, timestamptz, timestamptz, big
 
 DO $chk$
 BEGIN
-  ASSERT EXISTS (SELECT 1 FROM pg_proc p
-                  WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
-                    AND pg_get_functiondef(p.oid) LIKE '%INTO v_products, v_products_max, v_products_deleted, v_gone_max%'),
-    'cashier_sync_pull must read products and removals in one statement, or a product that returns is invisible for the reset window (903 post)';
-  ASSERT NOT EXISTS (SELECT 1 FROM pg_proc p
-                  WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
-                    AND pg_get_functiondef(p.oid) LIKE '%INTO v_products_deleted, v_gone_max%'),
-    '903 post: the removal list is still read by its own statement, so the two lists are back on two snapshots';
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p
+    WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
+    AND pg_get_functiondef(p.oid) LIKE '%INTO v_products, v_products_max, v_products_deleted, v_gone_max%') THEN
+    RAISE EXCEPTION 'cashier_sync_pull must read products and removals in one statement, or a product that returns is invisible for the reset window (903 post)';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_proc p
+    WHERE p.oid = 'public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)'::regprocedure
+    AND pg_get_functiondef(p.oid) LIKE '%INTO v_products_deleted, v_gone_max%') THEN
+    RAISE EXCEPTION '903 post: the removal list is still read by its own statement, so the two lists are back on two snapshots';
+  END IF;
 END
 $chk$;

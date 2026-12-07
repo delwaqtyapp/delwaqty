@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# Guards must be RAISE, not ASSERT.
+#
+# plpgsql.check_asserts is a session setting. With it off, an ASSERT is skipped and the
+# migration runs on past its own guard - a cap applied to a function that is not there, a
+# postcheck that checks nothing. Four files in this repository state the rule in words
+# (1001:52, 881:51, 985:68, 999:155); 900, 903 and 929 used ASSERT anyway.
+#
+# This harness proves the property the rule is about, not the text of the rule:
+#
+#   case 1  an ASSERT under check_asserts=off does NOT fire        (the class, demonstrated)
+#   case 2  900 refuses with check_asserts=off, exact message      (and creates nothing)
+#   case 3  903 refuses with check_asserts=off, exact message      (and creates nothing)
+#   case 4  929 refuses with check_asserts=off, exact message      (and creates nothing)
+#   case 5  900 refuses with check_asserts=on, the SAME message    (the control)
+#
+# Case 1 is the red arm: it shows that the defect this change removes is real, on this
+# server, in this run. Without it the other four could be green for any reason.
+#
+# SAFETY: disposable databases only. The URL host must parse as localhost, 127.0.0.1 or
+# ::1, or be a unix socket; the production and staging project refs are refused anywhere in
+# the URL; HARNESS_CONFIRM_DISPOSABLE=yes is required. The database is CREATE-first with a
+# random name and only a database this run created is dropped.
+#
+# Usage: HARNESS_CONFIRM_DISPOSABLE=yes ./guards_raise_not_assert_harness.sh "<url>" [--selfcheck]
+# Exit: 0 pass, 1 safety refusal, 2 a case failed, 3 output drifted from expected.txt.
+
+set -uo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+MIG_DIR="$HERE/../migrations"
+
+refuse() { echo "REFUSED: $*" >&2; exit 1; }
+
+[ "${HARNESS_CONFIRM_DISPOSABLE:-}" = "yes" ] || refuse "set HARNESS_CONFIRM_DISPOSABLE=yes to run this against a disposable database"
+
+URL="${1:-}"
+[ -n "$URL" ] || refuse "usage: $0 <postgres url> [--selfcheck]"
+SELFCHECK="${2:-}"
+
+case "$URL" in
+  *bttnlkmwhorjamzemwda*|*adcgqoccrgauqdoplsgg*) refuse "the production or staging project ref appears in the URL" ;;
+esac
+
+# host parse: unix socket (empty host) or exactly localhost / 127.0.0.1 / [::1]
+hostpart="${URL#*://}"
+hostpart="${hostpart#*@}"
+hostpart="${hostpart%%/*}"
+hostpart="${hostpart%%\?*}"
+hostport="$hostpart"
+host="${hostport%%:*}"
+case "$host" in
+  ""|"localhost"|"127.0.0.1"|"[::1]") : ;;
+  *) refuse "host must be localhost, 127.0.0.1, ::1 or a unix socket; got '$host'" ;;
+esac
+
+for v in PGHOST PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGOPTIONS; do unset "$v"; done
+
+psql_q() { psql "$URL" -X -q -v ON_ERROR_STOP=1 -tAc "$1" 2>&1; }
+
+DB="guards_harness_$$_$RANDOM"
+psql "$URL" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DB" >/dev/null 2>&1 \
+  || refuse "could not create the throwaway database"
+case "$URL" in
+  *\?*) BASE="${URL%%\?*}"; QS="${URL#*\?}" ;;
+  *)    BASE="$URL"; QS="" ;;
+esac
+DBURL="${BASE%/*}/$DB"
+[ -n "$QS" ] && DBURL="$DBURL?$QS"
+cleanup() { psql "$URL" -X -q -c "DROP DATABASE IF EXISTS $DB" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+out=""
+ok()  { out+="$1: OK"$'\n'; }
+bad() { out+="$1: FAILED - $2"$'\n'; }
+
+# case 1: the class. An ASSERT under check_asserts=off does not fire.
+if psql "$DBURL" -X -q -v ON_ERROR_STOP=1 \
+     -c "SET plpgsql.check_asserts = off" \
+     -c "DO \$x\$ BEGIN ASSERT false, 'this must not fire'; END \$x\$;" >/dev/null 2>&1; then
+  ok "case1-assert-skipped-when-off"
+else
+  bad "case1-assert-skipped-when-off" "the ASSERT fired with check_asserts off, so this server does not demonstrate the class"
+fi
+
+# cases 2-4: each file refuses on an empty database with check_asserts off.
+run_refusal() { # <case> <file> <expected message>
+  local case="$1" file="$2" msg="$3" err rc
+  err=$(PGOPTIONS='-c plpgsql.check_asserts=off' psql "$DBURL" -X -q -v ON_ERROR_STOP=1 \
+          -f "$MIG_DIR/$file" 2>&1); rc=$?
+  if [ $rc -eq 0 ]; then bad "$case" "$file applied with check_asserts off"; return; fi
+  case "$err" in
+    *"$msg"*) ok "$case" ;;
+    *) bad "$case" "refused, but not with the expected message: $(printf '%s' "$err" | head -2 | tr '\n' ' ')" ;;
+  esac
+}
+
+run_refusal "case2-900-refuses-when-off" "900_incremental_pull_cursor_cap.sql" \
+  "900: cashier_sync_pull is missing, so there is nothing to cap"
+run_refusal "case3-903-refuses-when-off" "903_incremental_pull_one_snapshot.sql" \
+  "903: cashier_sync_pull is missing, so there is nothing to read in one snapshot"
+run_refusal "case4-929-refuses-when-off" "929_pos_customer_balances.sql" \
+  "929 precondition failed: pos_customers is missing"
+
+# nothing was created by any of the three
+if [ "$(psql_q "SELECT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NULL")" = "t" ]; then
+  ok "case4b-nothing-created"
+else
+  bad "case4b-nothing-created" "the four-argument cashier_sync_pull exists, so a refusal let DDL through"
+fi
+
+# case 5: control. Same refusal with check_asserts at its default.
+err=$(psql "$DBURL" -X -q -v ON_ERROR_STOP=1 -f "$MIG_DIR/900_incremental_pull_cursor_cap.sql" 2>&1); rc=$?
+if [ $rc -ne 0 ] && case "$err" in *"900: cashier_sync_pull is missing, so there is nothing to cap"*) true ;; *) false ;; esac; then
+  ok "case5-900-refuses-when-on"
+else
+  bad "case5-900-refuses-when-on" "the same message did not come back with check_asserts on"
+fi
+
+printf '%s' "$out"
+
+if [ "$SELFCHECK" = "--selfcheck" ]; then
+  if diff -q <(printf '%s' "$out") "$HERE/guards_raise_not_assert_harness.expected.txt" >/dev/null; then
+    echo "selfcheck: output matches expected.txt"
+    exit 0
+  fi
+  echo "selfcheck: output drifted from expected.txt" >&2
+  diff <(printf '%s' "$out") "$HERE/guards_raise_not_assert_harness.expected.txt" >&2
+  exit 3
+fi
+
+case "$out" in
+  *FAILED*) exit 2 ;;
+esac
+exit 0

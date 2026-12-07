@@ -24153,7 +24153,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutCapsLine.
   ///
   /// In en, this message translates to:
-  /// **'Limit: {perRequest} per request, {perDay} per Cairo day.'**
+  /// **'Limit: {perRequest} per request, {perDay} per day.'**
   String adminPayoutCapsLine(String perRequest, String perDay);
 }
 

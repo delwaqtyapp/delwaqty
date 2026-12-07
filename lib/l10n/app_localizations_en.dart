@@ -13113,6 +13113,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String adminPayoutCapsLine(String perRequest, String perDay) {
-    return 'Limit: $perRequest per request, $perDay per Cairo day.';
+    return 'Limit: $perRequest per request, $perDay per day.';
   }
 }

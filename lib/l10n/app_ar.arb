@@ -5240,6 +5240,6 @@
   "posCustomerErrorNoShop": "لا يوجد متجر مرتبط بحسابك.",
   "posCustomerErrorForbidden": "شاشة العملاء والديون للمالك فقط.",
   "payoutErrorOverRequestLimit": "أقصى مبلغ لطلب السحب الواحد {amount}.",
-  "payoutErrorOverDailyLimit": "إجمالي طلبات السحب اليوم سيتجاوز {limit}. المتبقي لك اليوم {remaining}.",
-  "adminPayoutCapsLine": "الحد: {perRequest} للطلب الواحد، و{perDay} في اليوم بتوقيت القاهرة."
+  "payoutErrorOverDailyLimit": "الحد اليومي للسحب {limit}. المتبقي لك اليوم {remaining}.",
+  "adminPayoutCapsLine": "الحد: {perRequest} للطلب الواحد، و{perDay} في اليوم."
 }

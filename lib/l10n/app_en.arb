@@ -5515,6 +5515,6 @@
   "@payoutErrorOverRequestLimit": {"placeholders": {"amount": {"type": "String"}}},
   "payoutErrorOverDailyLimit": "Today's payouts would pass {limit}. You have {remaining} left today.",
   "@payoutErrorOverDailyLimit": {"placeholders": {"limit": {"type": "String"}, "remaining": {"type": "String"}}},
-  "adminPayoutCapsLine": "Limit: {perRequest} per request, {perDay} per Cairo day.",
+  "adminPayoutCapsLine": "Limit: {perRequest} per request, {perDay} per day.",
   "@adminPayoutCapsLine": {"placeholders": {"perRequest": {"type": "String"}, "perDay": {"type": "String"}}}
 }

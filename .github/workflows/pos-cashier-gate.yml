@@ -45,10 +45,23 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          files="$(git diff --name-only "$BASE...$HEAD")"
+          # --no-renames on purpose: with rename detection on, a file moved out of pos/ is
+          # listed only at its destination, so deleting cashier code would read as "no pos/
+          # change" and the gate would go green without building anything. With it off, a
+          # move is a delete plus an add and the pos/ side is listed.
+          files="$(git diff --name-only --no-renames "$BASE...$HEAD")"
           echo "changed files:"
           printf '%s\n' "$files" | sed -n '1,40p'
-          if printf '%s\n' "$files" | grep -qE '^pos/|^\.github/workflows/pos-windows\.yml$|^tool/publish_cashier\.py$|^tool/test_publish_cashier\.py$'; then
+          # No pipeline for the match: under `set -o pipefail`, `grep -q` exiting early
+          # sends SIGPIPE to the writer and the pipeline returns 141, so a successful match
+          # can fail the job. A case statement has no such failure mode.
+          touched=false
+          while IFS= read -r f; do
+            case "$f" in
+              pos/*|.github/workflows/pos-windows.yml|tool/publish_cashier.py|tool/test_publish_cashier.py) touched=true; break ;;
+            esac
+          done <<< "$files"
+          if [ "$touched" = "true" ]; then
             echo "pos=true" >> "$GITHUB_OUTPUT"
             echo "this PR touches the cashier"
           else

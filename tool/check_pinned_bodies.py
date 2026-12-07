@@ -6,6 +6,16 @@ A pin is a migration's claim about a function body it is about to rewrite:
     IF md5(v_src) <> '1730a88e...' OR length(v_src) <> 10936 THEN
       RAISE EXCEPTION '... is not the body this migration was written against ...'
 
+WHAT THIS IS, AND WHAT IT IS NOT
+
+This is a fast approximation of the chain, not a replacement for it. It reads the bodies
+the migration files supply; the database sees the bodies the chain produces, and those
+differ wherever a later migration patches a body by string surgery or a file defines a
+function more than once. On cashier_return_sale it agreed with the live apply to the
+character. On _pos_void_core it did not: the tree resolves to 5d9080e5, the chain at that
+point has ff0ca9cb, and the pin was right. A disagreement means "go and read the chain",
+never "the pin is stale".
+
 The claim is checked at apply time, which is the worst moment to discover it is stale:
 the migration refuses, on production or weeks later, and the person who wrote the pin is
 not there. This script makes the same check against the tree, before anything runs.

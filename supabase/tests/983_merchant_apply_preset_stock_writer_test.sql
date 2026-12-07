@@ -70,7 +70,7 @@ BEGIN
   ASSERT (v_state = '42501' AND v_err LIKE 'STOCK_WRITE_REFUSED:%')
       OR (v_state IS NULL
           AND (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1)) = v_stock_before),
-    format('983 merchant_apply_preset: a direct client write to products.stock_quantity was neither refused by the guard nor left the number alone (state %, error %)',
+    format('983 merchant_apply_preset: a direct client write to products.stock_quantity was neither refused by the guard nor left the number alone (state %s, error %s)',
            coalesce(v_state,'-'), coalesce(v_err,'none'));
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1)) = v_stock_before,
     '983 merchant_apply_preset: the refused write moved the number anyway';

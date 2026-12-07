@@ -46,23 +46,23 @@ BEGIN
   -- ── adjust_stock: a decrement is a sale-shaped movement on a batch ─────────
   SELECT count(*) INTO v_n0 FROM public.pos_stock_moves WHERE product_id = v_p;
   v_res := public.adjust_stock(v_p, -2, NULL);
-  ASSERT (v_res->>'ok')::boolean, format('967p: adjust_stock refused: %', v_res);
-  ASSERT (v_res->>'stock_quantity')::int = 3, format('967p: adjust_stock reported % not 3', v_res->>'stock_quantity');
+  ASSERT (v_res->>'ok')::boolean, format('967p: adjust_stock refused: %s', v_res);
+  ASSERT (v_res->>'stock_quantity')::int = 3, format('967p: adjust_stock reported %s not 3', v_res->>'stock_quantity');
   SELECT count(*) INTO v_n1 FROM public.pos_stock_moves WHERE product_id = v_p;
-  ASSERT v_n1 = v_n0 + 1, format('967p: adjust_stock wrote % ledger rows, expected 1', v_n1 - v_n0);
+  ASSERT v_n1 = v_n0 + 1, format('967p: adjust_stock wrote %s ledger rows, expected 1', v_n1 - v_n0);
   SELECT batch_id, qty INTO v_batch, v_qty FROM public.pos_stock_moves
    WHERE product_id = v_p ORDER BY id DESC LIMIT 1;
   ASSERT v_batch IS NOT NULL, '967p: adjust_stock left a ledger row with no batch';
-  ASSERT v_qty = -2, format('967p: adjust_stock ledger qty is % not -2', v_qty);
+  ASSERT v_qty = -2, format('967p: adjust_stock ledger qty is %s not -2', v_qty);
 
   -- ── set_stock_absolute: an absolute count, booked as a count correction ────
   SELECT count(*) INTO v_n0 FROM public.pos_stock_moves WHERE product_id = v_p;
   v_res := public.set_stock_absolute(v_p, 9, NULL);
-  ASSERT (v_res->>'ok')::boolean, format('967p: set_stock_absolute refused: %', v_res);
-  ASSERT (v_res->>'stock_quantity')::int = 9, format('967p: set_stock_absolute reported % not 9', v_res->>'stock_quantity');
+  ASSERT (v_res->>'ok')::boolean, format('967p: set_stock_absolute refused: %s', v_res);
+  ASSERT (v_res->>'stock_quantity')::int = 9, format('967p: set_stock_absolute reported %s not 9', v_res->>'stock_quantity');
   SELECT count(*) INTO v_n1 FROM public.pos_stock_moves
    WHERE product_id = v_p AND kind = 'count_adjustment';
-  ASSERT v_n1 = 1, format('967p: set_stock_absolute must book exactly one count_adjustment, got %', v_n1);
+  ASSERT v_n1 = 1, format('967p: set_stock_absolute must book exactly one count_adjustment, got %%', v_n1);
   ASSERT (SELECT batch_id FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'count_adjustment' ORDER BY id DESC LIMIT 1) IS NOT NULL,
     '967p: the count correction has no batch';
@@ -71,7 +71,7 @@ BEGIN
   v_res := public.cashier_add_product(
     jsonb_build_object('merchant_id', v_mer, 'name', 'zz967p tea',
                        'price', 30, 'stock_quantity', 4));
-  ASSERT COALESCE((v_res->>'ok')::boolean, false), format('967p: cashier_add_product refused: %', v_res);
+  ASSERT COALESCE((v_res->>'ok')::boolean, false), format('967p: cashier_add_product refused: %%', v_res);
   ASSERT (SELECT count(*) FROM public.pos_stock_batches b
             JOIN public.products p ON p.id = b.product_id
            WHERE p.merchant_id = v_mer AND p.name = 'zz967p tea' AND b.is_opening) = 1,

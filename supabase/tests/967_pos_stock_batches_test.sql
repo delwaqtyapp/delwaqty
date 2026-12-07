@@ -65,14 +65,14 @@ BEGIN
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
     p_place => 'store', p_expiry_date => DATE '2027-01-31', p_unit_cost => 12,
     p_batch_no => 'L-2027');
-  ASSERT (v_res->>'ok')::boolean, format('967: receive failed: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('967: receive failed: %s', v_res);
   v_b1 := (v_res->>'batch_id')::bigint;
 
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
     p_place => 'store', p_expiry_date => DATE '2026-09-30', p_unit_cost => 11,
     p_batch_no => 'L-2026');
-  ASSERT (v_res->>'ok')::boolean, format('967: second receive failed: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('967: second receive failed: %s', v_res);
   v_b2 := (v_res->>'batch_id')::bigint;
 
   ASSERT (SELECT tracks_expiry FROM public.products WHERE id = v_p),
@@ -98,7 +98,7 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'move', p_qty => 2,
     p_batch_id => v_b1, p_from_place => 'store', p_place => 'shelf');
-  ASSERT (v_res->>'ok')::boolean, format('967: move failed: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('967: move failed: %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b1 AND place = 'shelf') = 2,
     '967: moved units must appear on the shelf in the same batch';
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b1 AND place = 'store') = 3,
@@ -127,7 +127,7 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'count', p_qty => 12,
     p_reason => 'جرد: فرق 3', p_note => 'اتعدل بعد الجرد');
-  ASSERT (v_res->>'ok')::boolean, format('967: count with a reason failed: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('967: count with a reason failed: %s', v_res);
   ASSERT (SELECT count(*) FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'count_adjustment' AND qty = 3
              AND reason = 'جرد: فرق 3' AND created_by = v_owner) = 1,
@@ -139,7 +139,7 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'write_off', p_qty => 2,
     p_reason => 'تلف');
-  ASSERT (v_res->>'ok')::boolean, format('967: write_off failed: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('967: write_off failed: %s', v_res);
   ASSERT (SELECT count(*) FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'write_off' AND qty = -2 AND reason = 'تلف') = 1,
     '967: a write-off must be recorded as a write-off, with its reason';
@@ -234,7 +234,7 @@ BEGIN
                        'adjust_stock','set_stock_absolute','admin_upsert_product',
                        'cashier_add_product','cashier_return_sale','cashier_return_undo',
                        'cashier_sync_push','staff_create_walk_in_sale','merchant_apply_preset');
-  ASSERT v_n = 12, format('967: expected 12 remaining stock writers, found %', v_n);
+  ASSERT v_n = 12, format('967: expected 12 remaining stock writers, found %%', v_n);
 END $$;
 
 ROLLBACK;

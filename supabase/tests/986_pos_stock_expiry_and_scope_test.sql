@@ -90,7 +90,7 @@ BEGIN
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'move', p_qty => 1,
     p_batch_id => v_other_batch, p_from_place => 'shelf', p_place => 'store');
   ASSERT (v_res->>'code') = 'BATCH_NOT_IN_SCOPE',
-    format('986: another shop''s batch was accepted, got %', v_res);
+    format('986: another shop''s batch was accepted, got %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels
            WHERE batch_id = v_other_batch AND place = 'shelf') = 5,
     '986: the other shop''s shelf must be untouched';
@@ -103,7 +103,7 @@ BEGIN
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 1,
     p_place => 'store', p_receipt_id => v_other_receipt, p_expiry_date => current_date + 200);
   ASSERT (v_res->>'code') = 'RECEIPT_NOT_IN_SCOPE',
-    format('986: another shop''s receipt was accepted, got %', v_res);
+    format('986: another shop''s receipt was accepted, got %s', v_res);
   ASSERT (SELECT count(*) FROM public.pos_stock_batches WHERE receipt_id = v_other_receipt) = 0,
     '986: no batch may hang off another shop''s receipt';
 
@@ -120,7 +120,7 @@ BEGIN
     v_err := SQLERRM;
   END;
   ASSERT v_err LIKE 'EXPIRED_ONLY%',
-    format('986: selling out of a dead batch must refuse, got %', coalesce(v_err, 'no exception'));
+    format('986: selling out of a dead batch must refuse, got %s', coalesce(v_err, 'no exception'));
   ASSERT v_err LIKE '%Withdraw the expired batch%',
     '986: the refusal has to say what to do, not only that it failed';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = v_before,
@@ -139,7 +139,7 @@ BEGIN
 
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'sale', p_qty => 2);
-  ASSERT (v_res->>'ok')::boolean, format('986: the sale was refused: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('986: the sale was refused: %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead AND place = 'shelf') = 4,
     '986: the sale must not touch the dead batch';
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b0 AND place = 'shelf') = 8,
@@ -180,7 +180,7 @@ BEGIN
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'write_off', p_qty => 4,
     p_reason => 'expired');
-  ASSERT (v_res->>'ok')::boolean, format('986: the write-off was refused: %', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('986: the write-off was refused: %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead AND place = 'shelf') = 0,
     '986: the write-off must empty the dead batch';
   ASSERT (SELECT count(*) FROM public.pos_stock_flags
@@ -205,21 +205,21 @@ BEGIN
 
   SELECT i INTO v_item FROM jsonb_array_elements(v_board->'items') i WHERE i->>'id' = v_p3::text;
   ASSERT (v_item->>'sellable')::numeric = 10,
-    format('986: sellable should be 10, got %', v_item->>'sellable');
+    format('986: sellable should be 10, got %s', v_item->>'sellable');
   ASSERT (v_item->>'total')::numeric = 15,
-    format('986: total should still be 15, got %', v_item->>'total');
+    format('986: total should still be 15, got %s', v_item->>'total');
   ASSERT (v_item->>'days_left')::numeric = 30,
-    format('986: days_left must divide the sellable 10 (30 days), got %', v_item->>'days_left');
+    format('986: days_left must divide the sellable 10 (30 days), got %s', v_item->>'days_left');
 
   SELECT i INTO v_item FROM jsonb_array_elements(v_board->'items') i WHERE i->>'id' = v_p2::text;
   ASSERT (v_item->>'stock_state') = 'expired_only',
-    format('986: an expired-only product must say so, got %', v_item->>'stock_state');
+    format('986: an expired-only product must say so, got %s', v_item->>'stock_state');
   ASSERT (v_item->>'days_left') IS NULL,
-    '986: an expired-only product must carry no forecast at all');
+    '986: an expired-only product must carry no forecast at all';
   ASSERT (v_item->>'needs_order')::boolean,
     '986: an expired-only product always needs an order';
   ASSERT (v_item->>'expired_sold_units')::numeric = 1,
-    format('986: the flagged sale must be on the card, got %', v_item->>'expired_sold_units');
+    format('986: the flagged sale must be on the card, got %%', v_item->>'expired_sold_units');
 
   ASSERT (v_board->'counters'->>'expired_only')::int >= 1,
     '986: the board must count the expired-only products';

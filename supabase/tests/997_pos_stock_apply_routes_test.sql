@@ -98,8 +98,15 @@ BEGIN
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 12,
     format('986: the sale must take three, stock is %s',
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
-  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'sale' AND qty = -3) = 1,
-    '986: the sale must write one sale movement';
+  -- One movement per batch taken, not one per sale: the ledger names the batch each unit
+  -- came out of, so a sale that spans two batches writes two rows. Asserting a single -3
+  -- row was the old model, and it is what made this test fail on a correct sale.
+  ASSERT (SELECT COALESCE(sum(qty), 0) FROM public.pos_stock_moves
+           WHERE product_id = v_p AND kind = 'sale') = -3,
+    '986: the sale movements must total three taken, no more and no less';
+  ASSERT (SELECT qty FROM public.pos_stock_moves
+           WHERE product_id = v_p AND kind = 'sale' AND batch_id = v_batch) = -2,
+    '986: the sale must take the dated shelf batch first and name it in its movement';
 
   -- ── 1d. replay: the same client op moves nothing ─────────────────────────
   v_res := public.pos_stock_apply(

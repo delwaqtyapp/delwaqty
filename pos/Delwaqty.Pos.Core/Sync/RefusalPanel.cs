@@ -117,6 +117,48 @@ namespace Delwaqty.Pos.Core.Sync
         }
 
         /// <summary>
+        /// What the last flush's failures mean. Two causes, two different actions, and a
+        /// single "the flush failed" line would leave the cashier to guess which - he will
+        /// guess wrong in whichever direction costs the shop a sale.
+        /// </summary>
+        public enum FlushState
+        {
+            /// <summary>Nothing failed.</summary>
+            Reached,
+            /// <summary>Nothing came back: the till could not reach the server. Try again.</summary>
+            Unreachable,
+            /// <summary>The server answered and refused the batch. Retrying will not fix it.</summary>
+            RefusedByServer,
+        }
+
+        /// <summary>
+        /// The codes the server itself returns. A failure carrying one of these means the
+        /// batch reached the server and was refused; anything else (NO_RESULT, a socket
+        /// exception's message) means it did not.
+        /// </summary>
+        private static readonly string[] ServerCodes =
+        {
+            "DEVICE_REQUIRED", "CUSTOMER_UNRESOLVED", "FOREIGN_PRODUCT", "SALE_NOT_FOUND",
+            "SALE_STATE_UNSUPPORTED", "COMMISSION_MISSING", "INSURANCE_SHARE_MISMATCH",
+            "PRO_REQUIRED", "UNKNOWN_OP", "SHIFT_NOT_OPEN", "SALE_HAS_RETURNS",
+        };
+
+        public static FlushState ClassifyFlush(IEnumerable<string> failureReasons)
+        {
+            if (failureReasons == null) return FlushState.Reached;
+            var any = false;
+            foreach (var reason in failureReasons)
+            {
+                any = true;
+                var code = CodeOf(reason);
+                foreach (var server in ServerCodes)
+                    if (string.Equals(code, server, StringComparison.Ordinal))
+                        return FlushState.RefusedByServer;
+            }
+            return any ? FlushState.Unreachable : FlushState.Reached;
+        }
+
+        /// <summary>
         /// The sale-line refusals the cashier can clear by re-entering the invoice. Listed
         /// here rather than read off PushRejection.IsTerminal: the two lists answer
         /// different questions (one is "will the server ever accept this", this one is "who

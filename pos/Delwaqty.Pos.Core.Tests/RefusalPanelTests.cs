@@ -131,5 +131,37 @@ namespace Delwaqty.Pos.Core.Tests
             var rows = RefusalPanel.Build(new List<RejectedOp> { noTime });
             Assert.Single(rows);
         }
+
+        [Fact]
+        public void No_failures_is_reached()
+        {
+            Assert.Equal(RefusalPanel.FlushState.Reached, RefusalPanel.ClassifyFlush(new List<string>()));
+        }
+
+        [Fact]
+        public void A_failure_with_no_answer_is_unreachable()
+        {
+            // SyncEngine records NO_RESULT when the flush produced nothing for the op.
+            Assert.Equal(RefusalPanel.FlushState.Unreachable, RefusalPanel.ClassifyFlush(new[] { "NO_RESULT" }));
+            Assert.Equal(RefusalPanel.FlushState.Unreachable,
+                         RefusalPanel.ClassifyFlush(new[] { "No such host is known" }));
+        }
+
+        [Theory]
+        [InlineData("DEVICE_REQUIRED")]
+        [InlineData("CUSTOMER_UNRESOLVED")]
+        [InlineData("FOREIGN_PRODUCT")]
+        public void A_code_the_server_returns_is_a_refusal_of_the_batch(string code)
+        {
+            Assert.Equal(RefusalPanel.FlushState.RefusedByServer, RefusalPanel.ClassifyFlush(new[] { code }));
+        }
+
+        [Fact]
+        public void A_server_answer_wins_over_a_network_failure_in_the_same_flush()
+        {
+            // Both happened; the server did answer, so retrying alone will not clear it.
+            Assert.Equal(RefusalPanel.FlushState.RefusedByServer,
+                         RefusalPanel.ClassifyFlush(new[] { "NO_RESULT", "CUSTOMER_UNRESOLVED" }));
+        }
     }
 }

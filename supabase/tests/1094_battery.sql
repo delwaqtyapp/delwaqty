@@ -1,6 +1,6 @@
--- 461 equal-behavior battery: run by harness/1093_harness.sh on BOTH the
+-- 461 equal-behavior battery: run by harness/1094_harness.sh on BOTH the
 -- pre DB (439..451) and the post DB (439..451+461) AFTER
--- tests/449_seed.sql + tests/1093_seed.sql. The two outputs are diffed;
+-- tests/449_seed.sql + tests/1094_seed.sql. The two outputs are diffed;
 -- they must be IDENTICAL (461 must not change any read or write path
 -- the shipped build uses).
 --

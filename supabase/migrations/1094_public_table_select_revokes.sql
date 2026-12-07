@@ -1,6 +1,6 @@
--- 1093: DB hardening phase 2b — public table SELECT revokes, BREAKING
+-- 1094: DB hardening phase 2b — public table SELECT revokes, BREAKING
 -- half of the staged 448/449 plan. (Planned as "450"; held as "452"; then
--- numbered 461 because 451 landed first; renumbered to 1093 on 2026-12-07
+-- numbered 461 because 451 landed first; renumbered to 1094 on 2026-12-07
 -- because 461 is at or below the tree's highest migration number, so no route
 -- would ever apply it - the applier refuses at or below the registry
 -- high-water, the chain runner refuses it, and db push skips it.)
@@ -18,7 +18,7 @@
 --   451 (applied): owner-surface follow-ups for the #80 app switch
 --     (profile overload, exact counts, bounded by-ids fetch, scoped
 --     admin merchant count).
---   1093 (THIS FILE, formerly 461):
+--   1094 (THIS FILE, formerly 461):
 --     1. Rebuilds the security_invoker `deliveries` view so its merchant
 --        name/address come from a postgres-owned security_barrier
 --        subview restricted to the caller's visible delivery rows
@@ -81,7 +81,7 @@
 --   * no PUBLIC (grantee 0) SELECT on the three tables, and no SELECT
 --     granted to any role anon/authenticated inherit from.
 --
--- Rollback: rollback/1093_public_table_select_revokes_rollback.sql
+-- Rollback: rollback/1094_public_table_select_revokes_rollback.sql
 -- restores the deliveries pre-image, replays the _461_revoked_grants
 -- snapshot exactly (grantor + grant-option) and removes the keep-lists.
 

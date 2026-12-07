@@ -1,4 +1,4 @@
--- Rollback for 1093_public_table_select_revokes.sql (phase 2b, breaking).
+-- Rollback for 1094_public_table_select_revokes.sql (phase 2b, breaking).
 -- Restores the pre-461 posture:
 --   * restores the deliveries view to its pre-461 definition (md5
 --     228af4e1fa465baf165751e3f84fb7a3, verified after restore) and

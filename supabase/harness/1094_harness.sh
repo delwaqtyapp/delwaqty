@@ -6,7 +6,7 @@
 #   post-461 surfaces, plus the write paths) prints IDENTICAL output on
 #   the pre DB (439..451) and the post DB (439..451+461).
 #
-#   461 suite: tests/1093_public_table_select_revokes_test.sql (keep-list
+#   461 suite: tests/1094_public_table_select_revokes_test.sql (keep-list
 #   positives; negative anon/authenticated coverage of every revoked
 #   table and column class; owner/admin write paths; deliveries labels).
 #
@@ -21,7 +21,7 @@
 #   pre-461 contract (anon base-table reads), which 461 intentionally
 #   breaks.
 #
-#   rollback: rollback/1093_public_table_select_revokes_rollback.sql
+#   rollback: rollback/1094_public_table_select_revokes_rollback.sql
 #   applied after 461 restores the exact pre-461 grants (its own strict
 #   postconditions), the 451 signatures survive, and the 461 battery
 #   matches the pre-461 output afterwards.
@@ -32,7 +32,7 @@
 # unset).
 #
 # Usage:
-#   HARNESS_CONFIRM_DISPOSABLE=yes ./1093_harness.sh \
+#   HARNESS_CONFIRM_DISPOSABLE=yes ./1094_harness.sh \
 #       "postgres://postgres@localhost:54322/postgres"
 #
 # Exit codes: 0 pass; 1 safety refusal; 2 a case failed.
@@ -45,7 +45,7 @@ TESTS="$HERE/../tests"
 RB="$HERE/../rollback"
 TEMPLATE="h435_template"
 
-ADMIN_URL="${1:?usage: 1093_harness.sh <admin-db-url>}"
+ADMIN_URL="${1:?usage: 1094_harness.sh <admin-db-url>}"
 
 fail_safety() { echo "SAFETY REFUSAL: $1" >&2; exit 1; }
 fail_case() { echo "CASE FAILURE: $1" >&2; exit 2; }
@@ -129,22 +129,22 @@ apply_chain_451 "$URLPRE"
 apply_chain_451 "$URLPOST"
 
 echo "== apply 461 to DB_POST"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null \
-  || fail_case "apply failed: 1093_public_table_select_revokes.sql"
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null \
+  || fail_case "apply failed: 1094_public_table_select_revokes.sql"
 echo "461 OK"
 
 echo "== seed + equal-behavior proof (461 battery identical pre vs post)"
 psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_seed.sql" >/dev/null \
   || fail_case "seed failed on pre DB"
-psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1093_seed.sql" >/dev/null \
+psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1094_seed.sql" >/dev/null \
   || fail_case "461 seed failed on pre DB"
 psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/449_seed.sql" >/dev/null \
   || fail_case "seed failed on post DB"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1093_seed.sql" >/dev/null \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1094_seed.sql" >/dev/null \
   || fail_case "461 seed failed on post DB"
-psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1093_battery.sql" >/tmp/zz461_bat_pre.out 2>/tmp/zz461_bat_pre.err \
+psql "$URLPRE"  -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1094_battery.sql" >/tmp/zz461_bat_pre.out 2>/tmp/zz461_bat_pre.err \
   || { cat /tmp/zz461_bat_pre.err;  fail_case "461 battery failed on pre DB"; }
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1093_battery.sql" >/tmp/zz461_bat_post.out 2>/tmp/zz461_bat_post.err \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1094_battery.sql" >/tmp/zz461_bat_post.out 2>/tmp/zz461_bat_post.err \
   || { cat /tmp/zz461_bat_post.err; fail_case "461 battery failed on post DB"; }
 diff /tmp/zz461_bat_pre.out /tmp/zz461_bat_post.out >/dev/null \
   || { diff /tmp/zz461_bat_pre.out /tmp/zz461_bat_post.out | head -30; fail_case "461 battery differs after 461 (not equal behavior)"; }
@@ -153,7 +153,7 @@ diff /tmp/zz461_bat_pre.err /tmp/zz461_bat_post.err >/dev/null \
 echo "equal-behavior proof OK"
 
 echo "== 461 suite (keep-list positives + negatives)"
-OUT="$(psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1093_public_table_select_revokes_test.sql" 2>&1)" \
+OUT="$(psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1094_public_table_select_revokes_test.sql" 2>&1)" \
   || { printf '%s\n' "$OUT"; fail_case "461 suite failed"; }
 echo "461 suite OK"
 
@@ -171,7 +171,7 @@ URLPUB="$(printf '%s' "$ADMIN_URL" | sed -E "s#/[a-zA-Z0-9_\"'-]+\$#/$DBPUB#")"
 apply_chain_451 "$URLPUB"
 psql "$URLPUB" -X -q -v ON_ERROR_STOP=1 -c "GRANT SELECT ON public.merchants TO PUBLIC" \
   || fail_case "could not seed PUBLIC SELECT"
-if psql "$URLPUB" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null 2>&1; then
+if psql "$URLPUB" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null 2>&1; then
   fail_case "461 applied despite a seeded PUBLIC SELECT"
 fi
 # the abort must leave the posture untouched (single transaction)
@@ -196,7 +196,7 @@ psql "$URLROLE" -X -q -v ON_ERROR_STOP=1 \
   -c "GRANT zz461_parent TO authenticated" \
   -c "GRANT SELECT ON public.products TO zz461_parent" \
   || fail_case "could not seed inherited SELECT"
-if psql "$URLROLE" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null 2>&1; then
+if psql "$URLROLE" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null 2>&1; then
   fail_case "461 applied despite an inherited SELECT grant"
 fi
 [ "$(psql "$URLROLE" -X -q -A -t -c "SELECT md5(pg_get_viewdef('public.deliveries'::regclass))")" = "228af4e1fa465baf165751e3f84fb7a3" ] \
@@ -213,7 +213,7 @@ apply_chain_451 "$URLCOL"
 psql "$URLCOL" -X -q -v ON_ERROR_STOP=1 \
   -c "GRANT SELECT (merchant_name) ON public.deliveries TO authenticated" \
   || fail_case "could not seed a deliveries column grant"
-if psql "$URLCOL" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null 2>&1; then
+if psql "$URLCOL" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null 2>&1; then
   fail_case "461 applied despite an explicit deliveries column grant"
 fi
 [ "$(psql "$URLCOL" -X -q -A -t -c "SELECT md5(pg_get_viewdef('public.deliveries'::regclass))")" = "228af4e1fa465baf165751e3f84fb7a3" ] \
@@ -232,7 +232,7 @@ psql "$URLOWN" -X -q -v ON_ERROR_STOP=1 \
   -c "CREATE ROLE zz461_notpg NOLOGIN" \
   -c "ALTER VIEW public.deliveries OWNER TO zz461_notpg" \
   || fail_case "could not re-owner the deliveries view"
-if psql "$URLOWN" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null 2>&1; then
+if psql "$URLOWN" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null 2>&1; then
   fail_case "461 applied with deliveries owned by a non-postgres role"
 fi
 [ "$(psql "$URLOWN" -X -q -A -t -c "SELECT md5(pg_get_viewdef('public.deliveries'::regclass))")" = "228af4e1fa465baf165751e3f84fb7a3" ] \
@@ -250,9 +250,9 @@ if [ "$(psql "$ADMIN_URL" -X -q -A -t -c "SELECT current_setting('server_version
   psql "$URLMNT" -X -q -v ON_ERROR_STOP=1 \
     -c "GRANT MAINTAIN ON public.deliveries TO authenticated" \
     || fail_case "could not seed a MAINTAIN grant"
-  psql "$URLMNT" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null \
+  psql "$URLMNT" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null \
     || fail_case "461 apply failed on the MAINTAIN DB"
-  psql "$URLMNT" -X -q -v ON_ERROR_STOP=1 -f "$RB/1093_public_table_select_revokes_rollback.sql" >/dev/null \
+  psql "$URLMNT" -X -q -v ON_ERROR_STOP=1 -f "$RB/1094_public_table_select_revokes_rollback.sql" >/dev/null \
     || fail_case "461 rollback failed on the MAINTAIN DB"
   [ "$(psql "$URLMNT" -X -q -A -t -c "SELECT count(*) FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) x WHERE c.oid='public.deliveries'::regclass AND x.grantee='authenticated'::regrole AND x.privilege_type='MAINTAIN'")" = "1" ] \
     || fail_case "MAINTAIN grant not restored by the rollback"
@@ -268,11 +268,11 @@ psql "$ADMIN_URL" -X -q -c "CREATE DATABASE \"$DBMISS\" TEMPLATE \"$TEMPLATE\"" 
 CREATED+=("$DBMISS")
 URLMISS="$(printf '%s' "$ADMIN_URL" | sed -E "s#/[a-zA-Z0-9_\"'-]+\$#/$DBMISS#")"
 apply_chain_451 "$URLMISS"
-psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1093_public_table_select_revokes.sql" >/dev/null \
+psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -f "$MIG/1094_public_table_select_revokes.sql" >/dev/null \
   || fail_case "461 apply failed on the atomicity DB"
 psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -c "DROP TABLE public._461_revoked_grants" \
   || fail_case "could not drop the snapshot for the atomicity case"
-if psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -f "$RB/1093_public_table_select_revokes_rollback.sql" >/dev/null 2>&1; then
+if psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -f "$RB/1094_public_table_select_revokes_rollback.sql" >/dev/null 2>&1; then
   fail_case "rollback ran without a snapshot"
 fi
 # nothing may have mutated: keep-lists still present, no table-level
@@ -290,7 +290,7 @@ psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -c \
   "CREATE TABLE public._461_revoked_grants(tbl text NOT NULL, grantee text NOT NULL, privilege text NOT NULL, grantor text NOT NULL, grantable boolean NOT NULL)" \
   -c "INSERT INTO public._461_revoked_grants VALUES ('merchants','anon','SELECT','zz461_no_such_role',false),('merchants','authenticated','SELECT','zz461_no_such_role',false)" \
   || fail_case "could not seed the unrestorable snapshot"
-if psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -f "$RB/1093_public_table_select_revokes_rollback.sql" >/dev/null 2>&1; then
+if psql "$URLMISS" -X -q -v ON_ERROR_STOP=1 -f "$RB/1094_public_table_select_revokes_rollback.sql" >/dev/null 2>&1; then
   fail_case "rollback ran with an unrestorable snapshot row"
 fi
 [ "$(psql "$URLMISS" -X -q -A -t -c "SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(a.attacl) x WHERE n.nspname='public' AND c.relname IN ('merchants','products') AND a.attname='id' AND x.grantee='authenticated'::regrole AND x.privilege_type='SELECT'")" = "2" ] \
@@ -300,7 +300,7 @@ fi
 echo "restore-failure atomicity OK"
 
 echo "== rollback 461"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$RB/1093_public_table_select_revokes_rollback.sql" >/dev/null \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$RB/1094_public_table_select_revokes_rollback.sql" >/dev/null \
   || fail_case "461 rollback failed"
 [ "$(psql "$URLPOST" -X -q -A -t -c "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND (p.proname IN ('get_my_products_count','get_my_products_by_ids','admin_get_merchants_count') OR (p.proname='get_my_merchant_profile' AND p.pronargs=1))")" = "4" ] \
   || fail_case "rollback dropped a 451 signature"
@@ -313,7 +313,7 @@ echo "== deliveries view restored to the exact pre-image after rollback"
   || fail_case "rollback did not restore the deliveries pre-image"
 
 echo "== 461 battery still matches after the rollback"
-psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1093_battery.sql" >/tmp/zz461_bat_rb.out 2>/tmp/zz461_bat_rb.err \
+psql "$URLPOST" -X -q -v ON_ERROR_STOP=1 -f "$TESTS/1094_battery.sql" >/tmp/zz461_bat_rb.out 2>/tmp/zz461_bat_rb.err \
   || { cat /tmp/zz461_bat_rb.err; fail_case "461 battery failed after rollback"; }
 diff /tmp/zz461_bat_pre.out /tmp/zz461_bat_rb.out >/dev/null \
   || { diff /tmp/zz461_bat_pre.out /tmp/zz461_bat_rb.out | head -30; fail_case "461 battery differs after rollback"; }

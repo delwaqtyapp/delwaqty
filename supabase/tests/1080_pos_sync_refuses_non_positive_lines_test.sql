@@ -24,6 +24,10 @@
 --   E. a normal sale is untouched: qty 2 at the server price records 200 and takes 2
 --      off the shelf.
 --
+-- The commission assertions here are count-only, and deliberately so: the commission helpers
+-- are stubbed in the fixture that runs this file, so a seeded commission rule would be inert
+-- and would only make a green look wider than the evidence behind it.
+--
 -- Each refusal is an op that failed: the handler answers ok false with a reason, and
 -- the op rolls back, so it stays queued on the till. That is what "writes nothing"
 -- below means, and it is why every refusal case counts rows instead of trusting the

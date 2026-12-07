@@ -19,7 +19,7 @@
 --   drop the column comment                                             -> 14
 BEGIN;
 
-SELECT plan(14);
+SELECT plan(15);
 
 -- the merchant the RPC resolves, and the identity it resolves it for
 DO $fx$
@@ -48,6 +48,13 @@ SELECT is(public.merchant_request_commission_topup(10.005, '1052 ref', NULL, '00
 SELECT is(public.merchant_request_commission_topup(10.0055, '1052 ref', NULL, '00000000-0000-4000-8000-0000000b1052', NULL) ->> 'code',
   'AMOUNT_NOT_TWO_DECIMALS',
   'a top-up of 10.0055 is refused by name rather than rounded');
+
+-- The code alone is not an answer. 1032 refuses the same figure from
+-- merchant_request_payout with this code and a sentence, so the two must not differ in
+-- whether the caller is told what is wrong.
+SELECT is(public.merchant_request_commission_topup(10.005, '1052 ref', NULL, '00000000-0000-4000-8000-0000000b1052', NULL) ->> 'message',
+  'Amounts are in piastres: the amount must have at most two decimal places.',
+  'the refusal carries the sentence 1032 uses, not the code alone');
 
 -- ─── what still passes ────────────────────────────────────────────────────
 SELECT ok((public.merchant_request_commission_topup(10.00, '1052 ref', NULL, '00000000-0000-4000-8000-0000000b1052', NULL) ->> 'ok')::boolean,

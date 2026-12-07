@@ -125,7 +125,12 @@ BEGIN
   -- caller's value; merchant_commission_topups.amount cannot, because it is
   -- numeric(12,2) and the type rounds before any constraint on it is evaluated.
   IF p_amount <> round(p_amount, 2) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_NOT_TWO_DECIMALS');
+    -- The code travels with the sentence. 1032 refuses the same figure from
+    -- merchant_request_payout with the same code and a message, and a screen that gets the
+    -- code alone has nothing to show but a generic failure. Two shapes of one refusal is how
+    -- the next person copies the wrong one.
+    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_NOT_TWO_DECIMALS',
+      'message', 'Amounts are in piastres: the amount must have at most two decimal places.');
   END IF;
   IF p_proof_path IS NOT NULL AND p_proof_path <> '' AND split_part(p_proof_path, '/', 1) IS DISTINCT FROM auth.uid()::text THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PROOF');
@@ -155,6 +160,11 @@ BEGIN
   SELECT pg_get_functiondef('public.merchant_request_commission_topup(numeric,text,text,uuid,text)'::regprocedure) INTO v_def;
   IF position('AMOUNT_NOT_TWO_DECIMALS' in v_def) = 0 THEN
     RAISE EXCEPTION '1052 postcheck: the refusal is not in the installed body';
+  END IF;
+  -- The code alone leaves a screen with nothing to show, and 1032 answers the same figure
+  -- with the same code and a sentence. A body that returns the code bare is the older shape.
+  IF position('the amount must have at most two decimal places' in v_def) = 0 THEN
+    RAISE EXCEPTION '1052 postcheck: the amount refusal returns a code with no message; 1032 returns the same code with a sentence and a screen showing this one has nothing to display';
   END IF;
   IF position('VALUES (v_m, round(p_amount, 2)' in v_def) > 0 THEN
     RAISE EXCEPTION '1052 postcheck: the installed body still rounds the amount on insert';

@@ -109,11 +109,13 @@ namespace Delwaqty.Pos.Core.Tests
                     var op = OutboxPayloads.BulkPricePct(5);
                     store.Enqueue(op);
                     store.MarkRejected(op.OpId, reason, DateTimeOffset.UtcNow);
-                    Assert.False(store.IsPending(op.OpId),
-                        opType + "/" + reason + " left the op pending, so this case never reaches the clearing path");
+                    // Not IsPending: that answers "not synced", and a refused op is still
+                    // unsynced - which is exactly why the bill sits on the device. What has
+                    // to be true is that the op has left the RETRY queue, which is Pending().
+                    Assert.DoesNotContain(store.Pending(50), o => o.OpId == op.OpId);
                     Assert.True((bool)requeue.Invoke(store, new object[] { op.OpId }),
                         opType + "/" + reason + " has no clearing path: the bill is on the till and cannot be sent again");
-                    Assert.True(store.IsPending(op.OpId));
+                    Assert.Contains(store.Pending(50), o => o.OpId == op.OpId);
                 }
             }
         }

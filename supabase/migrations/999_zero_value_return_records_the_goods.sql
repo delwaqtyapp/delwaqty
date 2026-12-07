@@ -359,3 +359,25 @@ BEGIN
     'returned_total', v_rnew, 'sale_total', v_t);
 END;
 $function$;
+
+-- The pin, and the shape a pin alone cannot hold. A hash proves the text is the text; it does not
+-- prove the text says what this file is for, and a body of the same length with one line swapped
+-- would satisfy it. Both run at apply time, so a drift is caught here rather than when someone tries
+-- to roll back - the worst moment to find out.
+DO $postcheck$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
+  ASSERT v_src IS NOT NULL, '999 post-check: cashier_return_sale is missing after this migration';
+  ASSERT md5(v_src) = 'b00f5792e068d5e69e46f5fd0b5f68d0' AND length(v_src) = 13869,
+    '999 post-check: cashier_return_sale is not the body this file installs';
+  ASSERT position('v_target := trunc(v_applied * (v_cprev + v_qty) / v_q)' IN v_src) > 0,
+    '999 post-check: the restore is not the truncated cumulative target';
+  ASSERT position('round(v_applied * (v_cprev + v_qty) / v_q, 0)' IN v_src) = 0,
+    '999 post-check: the body still carries the per-step rounding this file replaces';
+  ASSERT position('sum(rl.stock_restored)' IN v_src) > 0,
+    '999 post-check: the restore does not read what is already back on the shelf';
+END
+$postcheck$;

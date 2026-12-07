@@ -78,6 +78,39 @@ BEGIN
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
 
+  -- MUTATION PROOF (never merge, never ships): with NEGATIVE_CLIENT_PRICE removed,
+  -- what does the clamp do to a negative CLIENT-priced line? Control cart and mixed
+  -- cart, both dumped in one assertion so both numbers come back in the same run.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(jsonb_build_object('name','ghost','qty',1,'unit_price',200)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',200))))));
+  v_reason := 'CONTROL ghost +200 only: ' || v_r::text;
+  IF (v_r->'results'->0->>'ok')::boolean THEN
+    SELECT v_reason || ' | row subtotal=' || subtotal || ' discount=' || discount
+        || ' total=' || total_amount
+      INTO v_reason FROM public.pos_sales
+     WHERE id = (v_r->'results'->0->>'sale_id')::uuid;
+  END IF;
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),
+    'payload', jsonb_build_object(
+      'shift_id', v_shift,
+      'items', jsonb_build_array(
+        jsonb_build_object('name','ghost','qty',1,'unit_price',200),
+        jsonb_build_object('name','ghost-neg','qty',1,'unit_price',-100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',200))))));
+  v_reason := v_reason || ' || MIXED ghost +200 and ghost-neg -100: ' || v_r::text;
+  IF (v_r->'results'->0->>'ok')::boolean THEN
+    SELECT v_reason || ' | row subtotal=' || subtotal || ' discount=' || discount
+        || ' total=' || total_amount
+      INTO v_reason FROM public.pos_sales
+     WHERE id = (v_r->'results'->0->>'sale_id')::uuid;
+  END IF;
+  ASSERT false, '1080 H (measurement, not a case): ' || v_reason;
+
   -- A: a normal line beside a negative one
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','sale','op_id',gen_random_uuid(),'created_offline_at',now(),

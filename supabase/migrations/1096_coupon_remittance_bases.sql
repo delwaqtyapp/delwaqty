@@ -49,9 +49,12 @@ $function$;
 REVOKE ALL ON FUNCTION public._order_platform_coupon(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── 2. the shop's cash ledger learns a coupon kind ──────────────────────────────────────
--- The installed CHECK also allows 'gift_cover' (395). The replacement carries every kind the
--- current constraint has plus 'platform_coupon': a rewrite that drops a kind silently rejects
--- rows another file writes.
+-- The installed CHECK also allows 'gift_cover', and the file that adds it is 851, not 395:
+-- 851_wallet_accounting.sql:159-176 reads the live CHECK, appends 'gift_cover' and re-adds the
+-- constraint, which is why the list is read rather than retyped here too. 395 writes kind sets on
+-- the credit and apology ledgers ('grant'/'spend'/'restore', 'delay_apology_credit') and never
+-- writes merchant_cash_ledger at all. The replacement carries every kind the current constraint
+-- has plus 'platform_coupon': a rewrite that drops a kind silently rejects rows another file writes.
 DO $ck$
 DECLARE c RECORD; v_def text;
 BEGIN
@@ -266,7 +269,7 @@ BEGIN
     RAISE EXCEPTION '1096 postcheck: merchant_cash_ledger does not accept a platform_coupon row';
   END IF;
   IF position('gift_cover' in v_kinds) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the kind check lost gift_cover, which 395 writes';
+    RAISE EXCEPTION '1096 postcheck: the kind check lost gift_cover, which 851 adds (851_wallet_accounting.sql:159-176)';
   END IF;
   SELECT count(*) INTO v_n FROM pg_constraint
    WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'

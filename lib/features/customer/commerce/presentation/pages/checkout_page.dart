@@ -423,6 +423,18 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   delay: const Duration(milliseconds: 100),
                   child: TextField(
                     controller: _addressController,
+                    // Multi-line on purpose. A single-line field keeps its
+                    // scroll at the end of a long value, so a customer
+                    // confirming the delivery address read the city and
+                    // never saw the street: "شارع عباس العقاد، مدينة نصر،
+                    // القاهرة، الدور الرابع شقة ١٢" rendered as
+                    // "ن العقاد، مدينة نصر، القاهرة". Wrapping shows the
+                    // address from its start. The field grows to fit the
+                    // whole address at any text scale rather than scrolling
+                    // inside itself; minLines keeps a short address one line
+                    // tall.
+                    minLines: 1,
+                    maxLines: null,
                     onChanged: (v) {
                       if (_deliveryLocation != null &&
                           addressEditDropsPin(_pinText, v)) {

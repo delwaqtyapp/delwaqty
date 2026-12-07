@@ -106,6 +106,15 @@
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
 
+# 1024 requires 457, 601 and 749: it replaces the three refund writers whole, and it pins the body of
+# each one it replaces - 601's admin_review_refund and _finalize_order_cancel, and 749's
+# admin_settle_customer_refund_from_merchant_insurance. It reads the wallet tables 601's _wallet_credit
+# writes and the merchant_insurance_ledger 749 creates. On a target without 749 the new sum would read
+# an absent table, and every invoice would look untouched - a money-safety dependency, not a tidy one.
+# 457 is declared because request_refund's ALREADY_REQUESTED guard is what the header names when it says
+# the remainder of a partly-refunded order is bounded outside this file.
+1024 requires 457 601 749
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

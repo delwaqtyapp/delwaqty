@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Text;
 using Delwaqty.Pos.Core.Sales;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Returns
 {
@@ -58,7 +59,7 @@ namespace Delwaqty.Pos.Core.Returns
 
         private static string Fmt(decimal v)
         {
-            return v.ToString("0.##", CultureInfo.InvariantCulture);
+            return MoneyText.Money(v);
         }
 
         private static string Row(string label, decimal amount)

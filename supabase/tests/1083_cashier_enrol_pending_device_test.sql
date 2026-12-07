@@ -28,6 +28,29 @@ SELECT set_config('z1083.active', active_user::text, true),
        set_config('z1083.suspended', suspended_user::text, true)
   FROM t1083;
 
+-- 0: the premise - the pending table stores the hash in the same type as the device table
+--
+-- A text column here would accept the bytea hash through an assignment cast and keep the
+-- hex form. That passes on a plain database and dies on one with PostGIS, because the
+-- implicit bytea -> geometry cast turns the later comparison into a geometry parse. CI
+-- caught exactly that. Comparing the two column types is the check that fails without
+-- needing PostGIS to be present.
+DO $$
+DECLARE
+  v_pending text;
+  v_device text;
+BEGIN
+  SELECT format_type(a.atttypid, a.atttypmod) INTO v_pending
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.cashier_pending_devices'::regclass AND a.attname = 'secret_hash';
+  SELECT format_type(a.atttypid, a.atttypmod) INTO v_device
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.cashier_devices'::regclass AND a.attname = 'secret_hash';
+  ASSERT v_pending = v_device,
+    '1083 z1: the pending hash is ' || coalesce(v_pending, '?') || ' but the device hash is ' || coalesce(v_device, '?') || ': one secret, one type';
+  ASSERT v_pending = 'bytea', '1083 z2: the pending hash is ' || coalesce(v_pending, '?') || ', not bytea';
+END $$;
+
 -- 1-4: the happy path, the retry, and the secret at rest
 SET LOCAL ROLE authenticated;
 DO $$
@@ -54,7 +77,7 @@ RESET ROLE;
 DO $$
 DECLARE
   v_salt bytea;
-  v_hash text;
+  v_hash bytea;
   v_secret text := current_setting('z1083.secret');
   v_rows integer;
 BEGIN
@@ -64,7 +87,7 @@ BEGIN
 
   SELECT secret_salt, secret_hash INTO v_salt, v_hash
     FROM public.cashier_pending_devices WHERE id = current_setting('z1083.pending')::uuid;
-  ASSERT v_hash <> v_secret, '1083 g: the secret is stored in the clear';
+  ASSERT v_hash <> convert_to(v_secret, 'UTF8'), '1083 g: the secret is stored in the clear';
   ASSERT v_hash = public._cashier_device_secret_hash(v_salt, v_secret),
     '1083 h: the stored hash is not the one the claim will recompute';
 

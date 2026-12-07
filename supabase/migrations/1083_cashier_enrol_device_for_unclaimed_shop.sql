@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.cashier_pending_devices (
   local_shop_id text NOT NULL CHECK (local_shop_id LIKE 'local-%'),
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
   secret_salt bytea NOT NULL,
-  secret_hash text NOT NULL,
+  secret_hash bytea NOT NULL,   -- bytea, like cashier_devices.secret_hash (471:237)
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   claimed_device_id uuid NULL,

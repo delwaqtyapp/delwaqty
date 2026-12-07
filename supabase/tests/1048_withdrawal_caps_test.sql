@@ -164,4 +164,39 @@ begin
 end;
 $c5$;
 
+-- ─── case 6: the captain can see the cap before he taps ────────────────────
+do $c6$
+declare v_r jsonb; v_used numeric;
+begin
+  delete from public.withdrawal_requests;
+  perform set_config('request.jwt.claim.sub', (select cap_uid::text from _1048_fx), true);
+
+  v_r := public.withdrawal_limits();
+  if not (v_r->>'ok')::boolean then
+    raise exception 'CASE 6 (limits): the captain was refused his own limits: %', v_r;
+  end if;
+  if (v_r->>'per_request')::numeric <> 5000 or (v_r->>'per_day')::numeric <> 10000 then
+    raise exception 'CASE 6 (limits): the numbers do not match what the RPC enforces: %', v_r;
+  end if;
+  if (v_r->>'used_today')::numeric <> 0 or (v_r->>'remaining_today')::numeric <> 10000 then
+    raise exception 'CASE 6 (limits): an empty day should read used 0, remaining 10000, got %', v_r;
+  end if;
+
+  insert into public.withdrawal_requests (driver_id, amount, status, method)
+  select driver_id, 4000, 'pending', 'bank' from _1048_fx;
+
+  v_r := public.withdrawal_limits();
+  v_used := (v_r->>'used_today')::numeric;
+  if v_used <> 4000 or (v_r->>'remaining_today')::numeric <> 6000 then
+    raise exception 'CASE 6 (limits): after one 4000 request the app must read used 4000 and remaining 6000, got %', v_r;
+  end if;
+
+  perform set_config('request.jwt.claim.sub', (select admin_uid::text from _1048_fx), true);
+  v_r := public.withdrawal_limits();
+  if (v_r->>'ok')::boolean or v_r->>'code' <> 'NO_DRIVER' then
+    raise exception 'CASE 6 (limits): a caller who is not a captain got %.', v_r;
+  end if;
+end;
+$c6$;
+
 rollback;

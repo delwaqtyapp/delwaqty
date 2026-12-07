@@ -1,4 +1,6 @@
 -- 1088 rollback: restore 749's list-subtotal goods obligation.
+-- The 886: markers below are a sentinel agreed with the migration file, not a copy of
+-- this filename: the number in them is not a live migration and must not be renumbered.
 --
 -- This puts the bug back. It exists so the change can be undone in one
 -- statement, and it is the reason 886's tests name what the captain remits

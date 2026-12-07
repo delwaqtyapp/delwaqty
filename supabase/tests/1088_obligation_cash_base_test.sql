@@ -1,5 +1,7 @@
 -- 1088: the captain remits the cash he is holding.
 -- Run after 1088. Fixtures rolled back.
+-- The 886: markers below are a sentinel agreed with the migration and its rollback, not a copy of
+-- this filename: the number in them is not a live migration and must not be renumbered.
 --
 -- Every case asserts the same sentence: the goods obligation equals what the
 -- customer paid minus the captain's own delivery fee. The coupon is the

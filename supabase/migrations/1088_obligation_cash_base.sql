@@ -1,4 +1,6 @@
 -- 1088: the captain remits the cash he is holding.
+-- The 886: markers below are a sentinel agreed with the rollback file, not a copy of
+-- this filename: the number in them is not a live migration and must not be renumbered.
 --
 -- THE BUG. 749 set the cash goods obligation to the order's list subtotal:
 --

@@ -26,6 +26,17 @@ pre-existing tables are deliberately not compared: their rollback is a DROP
 COLUMN in a table that stays, and the noise from inherited defaults would hide
 the real gaps.
 
+A rollback that refuses unconditionally is not coverage. It has the shape of a
+rollback and none of the effect: every name it mentions is a name it never
+touches, because the first statement stops the file. Counting its names would
+report a batch as complete while one of its files cannot run at all, which is
+the same defect as asking has_function_privilege and reading the answer as a
+grant. So a file whose DO block is a bare RAISE EXCEPTION is reported as
+"rollback present but refuses", is not counted as complete, and fails the gate
+until the thing it is waiting for lands. It is deliberately not excusable
+through BASELINE: an excuse is for a gap someone decided to live with, and this
+is a file that does nothing.
+
 Usage:
     python3 tool/check_rollback_coverage.py [migration...]
 Exit 1 on the first migration with a gap.
@@ -193,6 +204,103 @@ def strip_comments(sql: str) -> str:
     return ''.join(out)
 
 
+DO_BLOCK = re.compile(r'\bDO\s+(\$[A-Za-z_0-9]*\$)([\s\S]*?)\1', re.I)
+RAISE_MSG = re.compile(r"RAISE\s+EXCEPTION\s+'((?:[^']|'')*)'", re.I)
+
+
+def words(body: str):
+    """The keywords of a PL/pgSQL body with their offsets, skipping quoted text.
+
+    Quoted text is skipped because it is not code: a message that says RAISE EXCEPTION is a
+    message, and a dynamic statement is a string until it runs."""
+    out = []
+    i, n = 0, len(body)
+    while i < n:
+        ch = body[i]
+        if ch == "'":
+            j = i + 1
+            while j < n:
+                if body[j] == "'" and j + 1 < n and body[j + 1] == "'":
+                    j += 2
+                    continue
+                if body[j] == "'":
+                    break
+                j += 1
+            i = j + 1
+            continue
+        if ch == '$':
+            m = re.match(r'\$[A-Za-z_0-9]*\$', body[i:])
+            if m:
+                tag = m.group(0)
+                j = body.find(tag, i + len(tag))
+                i = n if j < 0 else j + len(tag)
+                continue
+        m = re.match(r'[A-Za-z_][A-Za-z_0-9]*', body[i:])
+        if m:
+            out.append((m.group(0).upper(), i))
+            i += m.end()
+            continue
+        i += 1
+    return out
+
+
+def unconditional_refusals(sql: str) -> list:
+    """Every RAISE EXCEPTION in this rollback that nothing guards.
+
+    A raise is guarded when it sits inside an IF, LOOP or CASE block, or inside an
+    EXCEPTION WHEN handler - the handler only runs after an error, so it is a failure path,
+    not a refusal. Everything else is a file that stops before its first real statement, and
+    every name below the raise is a name the file never reaches.
+
+    The detector errs toward silence on purpose. A CASE expression opens without a matching
+    END CASE, which can only make a block look deeper than it is, and a false "refuses" would
+    teach whoever hits it to delete the guard instead of fixing what it guards."""
+    found = []
+    for m in DO_BLOCK.finditer(sql):
+        body = m.group(2)
+        toks = words(body)
+        if not any(w == 'BEGIN' for w, _ in toks):
+            continue
+        i = next(k for k, (w, _) in enumerate(toks) if w == 'BEGIN') + 1
+        stack = ['BLOCK']
+        handler = False
+        while i < len(toks):
+            w, pos = toks[i]
+            nxt = toks[i + 1][0] if i + 1 < len(toks) else ''
+            if w == 'END' and nxt in ('IF', 'LOOP', 'CASE'):
+                if stack and stack[-1] == nxt:
+                    stack.pop()
+                i += 2
+                continue
+            if w == 'END':
+                # A bare END closes whatever is open: a compound block, or a CASE expression,
+                # which has no END CASE and would otherwise leave the detector believing it is
+                # still inside a guard.
+                if len(stack) > 1:
+                    stack.pop()
+            elif w == 'BEGIN':
+                stack.append('BLOCK')
+            elif w in ('IF', 'LOOP', 'CASE'):
+                stack.append(w)
+            elif w == 'EXCEPTION' and nxt == 'WHEN':
+                handler = True
+            elif w == 'RAISE' and nxt == 'EXCEPTION' and len(stack) == 1 and not handler:
+                msg = RAISE_MSG.search(body[pos:pos + 600])
+                found.append(msg.group(1).replace("''", "'") if msg
+                             else 'RAISE EXCEPTION % (message in a variable)')
+            i += 1
+    return found
+
+
+def rollback_refusal(stem: str):
+    """The refusal message when this migration's rollback refuses unconditionally, else None."""
+    rb_path = RB / f'{stem}_rollback.sql'
+    if not rb_path.exists():
+        return None
+    found = unconditional_refusals(strip_comments(rb_path.read_text()))
+    return found[0] if found else None
+
+
 def check(stem: str) -> list:
     mig_path = MIG / f'{stem}.sql'
     rb_path = RB / f'{stem}_rollback.sql'
@@ -297,7 +405,42 @@ def self_test() -> int:
         ok = got == want
         failures += 0 if ok else 1
         print('self-test %s: gap key %r -> %s' % ('ok' if ok else 'FAIL', line[:40], got))
-    total = len(cases) + len(key_cases)
+    refusal_cases = [
+        # A DO block whose body is one RAISE EXCEPTION refuses the file: every name below it
+        # is dead, so the file must not be counted as coverage.
+        ('bare DO raise refuses',
+         "DO $u$ BEGIN RAISE EXCEPTION '1055 rollback: not usable yet'; END $u$;", True),
+        # The same raise inside an IF is a condition, not a refusal: the file runs whenever the
+        # condition holds, which is what a guarded rollback is for.
+        ('IF-guarded raise is not a refusal',
+         "DO $u$ BEGIN IF v_x <> 1 THEN RAISE EXCEPTION 'nope'; END IF; END $u$;", False),
+        # Nested IFs: the first END IF closes the inner one, and the raise was never unguarded.
+        ('nested IF guard is not a refusal',
+         "DO $u$ BEGIN IF a THEN IF b THEN RAISE EXCEPTION 'x'; END IF; END IF; END $u$;", False),
+        # A raise in a string is text, and a checker that reads text as code invents refusals.
+        ("raise in a string is not a raise",
+         "SELECT 'RAISE EXCEPTION ''nope''';", False),
+        # A handler raise runs only after an error. 449 and 556 both raise this way inside a
+        # loop, and calling that a refusal would have failed two correct rollbacks.
+        ('raise in an EXCEPTION handler is not a refusal',
+         "DO $u$ BEGIN BEGIN EXECUTE 'x'; EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'failed: %', SQLERRM; END; END $u$;",
+         False),
+        # The raise after the guard's END IF is not guarded by it.
+        ('raise after END IF refuses',
+         "DO $u$ BEGIN IF v_x = 1 THEN NULL; END IF; RAISE EXCEPTION 'not usable'; END $u$;", True),
+        # Nor is one after a loop.
+        ('raise after END LOOP refuses',
+         "DO $u$ BEGIN FOR r IN SELECT 1 LOOP NULL; END LOOP; RAISE EXCEPTION 'not usable'; END $u$;", True),
+        # A CASE expression has no END CASE, so the detector must not read it as a block.
+        ('raise after a CASE expression refuses',
+         "DO $u$ BEGIN PERFORM CASE WHEN a THEN 1 ELSE 2 END; RAISE EXCEPTION 'nope'; END $u$;", True),
+    ]
+    for label, sql, want in refusal_cases:
+        got = bool(unconditional_refusals(sql))
+        ok = got == want
+        failures += 0 if ok else 1
+        print('self-test %s: %s (want refuses=%r)' % ('ok' if ok else 'FAIL', label, want))
+    total = len(cases) + len(key_cases) + len(refusal_cases)
     print('self-test: %d of %d cases ok' % (total - failures, total))
     return 1 if failures else 0
 
@@ -318,6 +461,11 @@ def main(argv):
     deliberate = []
     open_gaps = []
     for stem in targets:
+        refusal = rollback_refusal(stem)
+        if refusal is not None:
+            print(f'{stem}: rollback present but refuses - {refusal}')
+            failures.append(f'{stem}: rollback present but refuses: {refusal}')
+            continue
         gaps = check(stem)
         if not gaps:
             print(f'{stem}: rollback covers every created object')
@@ -342,8 +490,11 @@ def main(argv):
     for line in failures:
         print('GAP ' + line, file=sys.stderr)
     checked = len(targets)
-    summary = (f'rollback coverage: {checked - len(deliberate) - len(open_gaps)} complete, '
+    refusing = sum(1 for f in failures if 'rollback present but refuses' in f)
+    summary = (f'rollback coverage: {checked - len(deliberate) - len(open_gaps) - refusing} complete, '
                f'{len(deliberate)} deliberate, {len(open_gaps)} open gap(s)')
+    if refusing:
+        summary += f', {refusing} refusing'
     if open_gaps:
         summary += ' - open: ' + ', '.join(stem for stem, _, _ in open_gaps)
     print(summary, file=sys.stderr)

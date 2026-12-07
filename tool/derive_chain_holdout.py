@@ -7,6 +7,21 @@ that requires a held file cannot be applied while that file is hidden, so it is 
 with it. The hardcoded glob this replaces held 984/985/999/1000/1001 and missed 1057,
 which declares `1057 requires 528 749 984`.
 
+WHY 1057 BELONGS IN THE SET, because this is the sentence that stops a later reader
+"tidying" the declaration by dropping 984. 1057's merchant_receipts() reads
+public.pos_returns in a LEFT JOIN LATERAL inside its receipts CTE. That table is created
+by 856, which tool/prod_gap_skip_list.txt hides, and restored by 984, which this job
+holds. So at startup 1057 is applied into a database where the table does not exist, and
+it succeeds only because PostgreSQL does not resolve a plpgsql body at CREATE time; 984
+then arrives later in the same job. End state correct, order wrong. Holding 1057 out
+applies it after 984, which is the order production needs. 1057 is in the closure for
+that production-ordering reason, not because the chain build needs it.
+
+NOTE ON SCOPE: the dependency check below is GLOBAL - it refuses if any `requires` line
+in DEPENDENCIES.txt names a migration with no file in the tree, whether or not that file
+is in the closure. That is fail-closed on purpose, but it means an unrelated renumbering
+anywhere in the tree reds this job with a message about the hold-out set.
+
 Fails loudly, and refuses to print a set, when:
   * a declared dependency names a migration with no file in the tree;
   * the requires graph has a cycle (a defect in the declaration, not something to
@@ -78,6 +93,8 @@ def main():
     ap.add_argument("--migrations", default="supabase/migrations")
     ap.add_argument("--dependencies", default="supabase/migrations/DEPENDENCIES.txt")
     ap.add_argument("--roots", default=" ".join(ROOTS))
+    ap.add_argument("--paths-only", action="store_true",
+                    help="print only the file paths to hold out, nothing on stdout for the caller to parse")
     ap.add_argument("--allow-absent-roots", action="store_true",
                     help="on a ref that does not carry the returns chain, print nothing and exit 0")
     args = ap.parse_args()
@@ -94,7 +111,8 @@ def main():
     absent_roots = [r for r in roots if r not in present]
     if absent_roots:
         if args.allow_absent_roots and len(absent_roots) == len(roots):
-            print("# this ref does not carry the returns chain: nothing to hold out")
+            if not args.paths_only:
+                print("# this ref does not carry the returns chain: nothing to hold out")
             return
         sys.exit("refusing: hold-out root(s) with no file in the tree: %s" % ", ".join(absent_roots))
 
@@ -115,6 +133,10 @@ def main():
 
     derived = sorted(held, key=int)
     added = [n for n in derived if n not in roots]
+    if args.paths_only:
+        for n in derived:
+            print(os.path.join(args.migrations, present[n][0]))
+        return
     print("# derived hold-out set: %d file(s)" % len(derived))
     for n in derived:
         print("#   %s %s%s" % (n, present[n][0], "" if n in roots else "   (requires a held file)"))

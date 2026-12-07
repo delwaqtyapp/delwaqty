@@ -497,8 +497,14 @@ SELECT is((SELECT count(*) FROM unnest(ARRAY[
 -- An approved request with no ledger row is exactly what the rollback refuses on,
 -- and it is the state 1055 leaves behind when it is rolled back: approved, never
 -- debited, while the restored code reads every approval as debited.
-INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status)
-  VALUES ((SELECT m1 FROM _t1055), 10, (SELECT m1u FROM _t1055), 'approved');
+-- The row carries authority_level and a reviewed_at for the same reason as the legacy row
+-- above: 971's approved-region check and 1023's approved_reviewed both refuse an approved
+-- row without them, and neither constraint is about the state being imitated here, which is
+-- approved and never debited.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status,
+                                            authority_level, reviewed_at)
+  VALUES ((SELECT m1 FROM _t1055), 10, (SELECT m1u FROM _t1055), 'approved',
+          'platform', now());
 SELECT matches(public._payout_rollback_refusal(), '1 approved request\(s\), 10(\.00)? in total',
   'rollback guard: an approved request with no ledger row is counted, with its money');
 
@@ -526,8 +532,14 @@ SELECT ok(public._payout_rollback_refusal() NOT LIKE '%paid request(s)%',
 -- no row records where it came from. That is a bug rather than a debit waiting to be
 -- written, which is why the guard's message counts it separately from the approved
 -- rows and why no repair statement covers it.
-INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference)
-  VALUES ((SELECT m3 FROM _t1055), 5, (SELECT m3u FROM _t1055), 'paid', 'TRX-GONE');
+-- The split is written even though the row imitates one from before 1055, because
+-- 1055's paid_split_complete_check refuses any new paid row without one and a constraint
+-- cannot be old for a single insert. The split is not what the assertion below reads: the
+-- row still has a reference and no ledger row behind it, which is the "paid, nothing
+-- debited" population the guard counts apart.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
+                                            paid_earnings_part, paid_cash_part)
+  VALUES ((SELECT m3 FROM _t1055), 5, (SELECT m3u FROM _t1055), 'paid', 'TRX-GONE', 5, 0);
 SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 5(\.00)? in total',
   'rollback guard: a paid row with nothing debited is counted apart, with its own total');
 SELECT ok(position('merchant_cash_ledger' in public._payout_rollback_refusal()) > 0,

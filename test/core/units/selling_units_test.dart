@@ -225,6 +225,10 @@ void main() {
       );
     });
     test('money shows the amount', () {
+      // Ruling 17:21 (his voice note) and 17:25 (per amount over uniform
+      // decimals): a whole amount prints with no decimal point, an amount with
+      // any fraction prints exactly two. This expectation encoded the padding
+      // that ruling repeals, so it now asserts the whole form.
       expect(
         defaultUnitLabelAr(
           const SellingUnitConfig(
@@ -233,7 +237,7 @@ void main() {
             amountEgp: 10,
           ),
         ),
-        'بـ 10.00 جنيه',
+        'بـ 10 جنيه',
       );
     });
     test('custom label wins', () {

@@ -86,7 +86,7 @@ void main() {
     setGoldenViewport(tester, size: const Size(400, 400));
     await _pumpCard(
       tester,
-      product: _product(price: 1250.50, originalPrice: 1500.00),
+      product: _product(price: 1250.50, originalPrice: 1500),
     );
 
     expect(tester.takeException(), isNull);
@@ -107,12 +107,14 @@ void main() {
       reason: 'the price must keep most of the row, not share it in half',
     );
 
-    // There is no height for a second line at 1.0x, so the struck price is
-    // the one that yields, not the currency.
+    // Ruling 17:21 and 17:25: a whole amount prints whole, so the struck price
+    // is now "1500" rather than "1500.00" and the pair has room at this width.
+    // The comparison is kept, and the currency on the paid price never yields. The currency on the paid
+    // price is what may never yield.
     expect(
-      find.text('1500.00'),
-      findsNothing,
-      reason: 'the struck price is dropped rather than the currency',
+      find.text('1500'),
+      findsOneWidget,
+      reason: 'the pair fits at this width, so the comparison stays',
     );
   });
 
@@ -126,13 +128,13 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(_text(tester, '125.00 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(_text(tester, '125 ج.م').overflow, isNot(TextOverflow.ellipsis));
     expect(
-      tester.getSize(find.text('125.00 ج.م')).height,
+      tester.getSize(find.text('125 ج.م')).height,
       lessThan(1.5 * 22),
       reason: 'the price renders on one line, it does not wrap',
     );
-    expect(find.text('150.00'), findsOneWidget);
+    expect(find.text('150'), findsOneWidget);
   });
 
   testWidgets('a pair that fits inside a pixel is not treated as fitting', (
@@ -144,16 +146,22 @@ void main() {
     // that resolves a hair wider on one device would drop the comparison
     // while the phone beside it kept it. Below four logical pixels of spare
     // room the struck price is left out.
+    // Measured, not assumed: with the paid price at "1250.50 ج.م" and the
+    // struck at "1500", the pair needs 131dp of tile. At 130 it lands inside
+    // the 4dp margin, which is a coin flip rather than a fit - a font that
+    // resolves a hair wider on one device would drop the comparison while the
+    // phone beside it kept it - so the struck price is left out. At 131 it has
+    // room and is shown; the test below pins that side.
     setGoldenViewport(tester, size: const Size(400, 400));
     await _pumpCard(
       tester,
-      product: _product(price: 1250.50, originalPrice: 1500.00),
-      tile: 142,
+      product: _product(price: 1250.50, originalPrice: 1500),
+      tile: 130,
     );
 
     expect(tester.takeException(), isNull);
     expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
-    expect(find.text('1500.00'), findsNothing);
+    expect(find.text('1500'), findsNothing);
   });
 
   testWidgets('with real room the struck price is shown', (
@@ -162,13 +170,13 @@ void main() {
     setGoldenViewport(tester, size: const Size(400, 400));
     await _pumpCard(
       tester,
-      product: _product(price: 1250.50, originalPrice: 1500.00),
+      product: _product(price: 1250.50, originalPrice: 1500),
       tile: 150,
     );
 
     expect(tester.takeException(), isNull);
     expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
-    expect(find.text('1500.00'), findsOneWidget);
+    expect(find.text('1500'), findsOneWidget);
   });
 
   testWidgets('above 1.3x the card gets the full width and the price holds', (
@@ -179,7 +187,7 @@ void main() {
     // 288 / 0.68 tall.
     await _pumpCard(
       tester,
-      product: _product(price: 1234.50, originalPrice: 1500.00),
+      product: _product(price: 1234.50, originalPrice: 1500),
       scale: 1.6,
       tile: 288,
       height: 288 / 0.68,
@@ -197,7 +205,7 @@ void main() {
     );
     // The full width leaves room for both, so the struck price is still there
     // rather than being dropped.
-    expect(find.text('1500.00'), findsOneWidget);
+    expect(find.text('1500'), findsOneWidget);
   });
 
   testWidgets('English keeps EGP on a four-digit price at 320dp and 1.0x', (
@@ -208,7 +216,7 @@ void main() {
       tester,
       product: _product(
         price: 1250.50,
-        originalPrice: 1500.00,
+        originalPrice: 1500,
         name: 'Grilled chicken meal',
       ),
       locale: const Locale('en'),

@@ -33,8 +33,16 @@ void main() {
     expect(todayEarnings(const [], DateTime(2026, 11, 30)), 0);
   });
 
-  test('formatEgp always carries the piastres', () {
-    expect(formatEgp(120), '120.00');
+  test('a whole amount prints whole, a fraction prints two decimals', () {
+    // This test used to be named "formatEgp always carries the piastres" and
+    // asserted '120.00'. That is the rule the owner repealed at 17:21 and
+    // replaced at 17:25 with per-amount precision: a whole amount prints with
+    // no decimal point, an amount with any fraction prints exactly two, and
+    // the two shapes coexist on one receipt on purpose. The name was the
+    // misleading half - a test whose name says the opposite of what it checks
+    // is worse than a failing one - so it is renamed and inverted, not
+    // refreshed.
+    expect(formatEgp(120), '120');
     expect(formatEgp(120.5), '120.50');
     expect(formatEgp(33.4), '33.40');
   });

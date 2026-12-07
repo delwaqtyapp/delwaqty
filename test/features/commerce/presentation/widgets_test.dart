@@ -134,6 +134,9 @@ void main() {
     });
 
     testWidgets('displays delivery info when delivery available', (
+      // Ruling 17:21 and 17:25: a whole amount prints with no decimal point,
+      // an amount with any fraction prints exactly two. This expectation
+      // encoded the padding that ruling repeals.
       tester,
     ) async {
       await tester.pumpWidget(
@@ -141,7 +144,7 @@ void main() {
       );
 
       expect(find.text('30 min'), findsOneWidget);
-      expect(find.text('10.00 EGP'), findsOneWidget);
+      expect(find.text('10 EGP'), findsOneWidget);
     });
 
     testWidgets('hides delivery info when not available', (tester) async {
@@ -190,7 +193,7 @@ void main() {
         wrapInApp(ProductCard(product: buildProduct(), onTap: () {})),
       );
 
-      expect(find.text('35.00 EGP'), findsOneWidget);
+      expect(find.text('35 EGP'), findsOneWidget);
     });
 
     testWidgets('displays discount badge when discounted', (tester) async {
@@ -295,24 +298,27 @@ void main() {
     testWidgets('displays price with EGP', (tester) async {
       await tester.pumpWidget(wrapInApp(const PriceTag(price: 35.0)));
 
-      expect(find.text('35.00 EGP'), findsOneWidget);
+      expect(find.text('35 EGP'), findsOneWidget);
     });
 
     testWidgets('displays original price with strikethrough when discounted', (
+      // Ruling 17:21 and 17:25: a whole amount prints with no decimal point,
+      // an amount with any fraction prints exactly two. This expectation
+      // encoded the padding that ruling repeals.
       tester,
     ) async {
       await tester.pumpWidget(
         wrapInApp(const PriceTag(price: 35.0, originalPrice: 50.0)),
       );
 
-      expect(find.text('35.00 EGP'), findsOneWidget);
-      expect(find.text('50.00'), findsOneWidget);
+      expect(find.text('35 EGP'), findsOneWidget);
+      expect(find.text('50'), findsOneWidget);
     });
 
     testWidgets('hides original price when no discount', (tester) async {
       await tester.pumpWidget(wrapInApp(const PriceTag(price: 35.0)));
 
-      expect(find.text('35.00 EGP'), findsOneWidget);
+      expect(find.text('35 EGP'), findsOneWidget);
       expect(find.byIcon(Icons.star_border), findsNothing);
     });
 
@@ -323,8 +329,8 @@ void main() {
         wrapInApp(const PriceTag(price: 50.0, originalPrice: 50.0)),
       );
 
-      expect(find.text('50.00 EGP'), findsOneWidget);
-      expect(find.text('50.00'), findsNothing);
+      expect(find.text('50 EGP'), findsOneWidget);
+      expect(find.text('50'), findsNothing);
     });
   });
 
@@ -340,7 +346,7 @@ void main() {
     testWidgets('displays delivery fee', (tester) async {
       await tester.pumpWidget(wrapInApp(const DeliveryInfo(deliveryFee: 15.0)));
 
-      expect(find.text('15.00 EGP'), findsOneWidget);
+      expect(find.text('15 EGP'), findsOneWidget);
     });
 
     testWidgets('displays free delivery when fee is 0', (tester) async {
@@ -354,7 +360,7 @@ void main() {
         wrapInApp(const DeliveryInfo(minimumOrder: 25.0)),
       );
 
-      expect(find.text('Min 25.00 EGP'), findsOneWidget);
+      expect(find.text('Min 25 EGP'), findsOneWidget);
     });
 
     testWidgets('displays all info when all provided', (tester) async {
@@ -369,8 +375,8 @@ void main() {
       );
 
       expect(find.text('30 min'), findsOneWidget);
-      expect(find.text('10.00 EGP'), findsOneWidget);
-      expect(find.text('Min 25.00 EGP'), findsOneWidget);
+      expect(find.text('10 EGP'), findsOneWidget);
+      expect(find.text('Min 25 EGP'), findsOneWidget);
     });
 
     testWidgets('hides sections when null', (tester) async {

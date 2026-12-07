@@ -1231,7 +1231,14 @@ class _HomeDiscoveryListCard extends StatelessWidget {
     // At 320dp the fixed 108pt thumbnail plus the status badge leave the
     // name two characters wide, so the thumbnail yields a little and the
     // header wraps instead of squeezing the name.
-    final compact = MediaQuery.sizeOf(context).width < 360;
+    // Width alone is not the question. The same 360dp screen has a ~182dp
+    // text column, and at text scale 2 the name and the status badge cannot
+    // share it, so the header must wrap there even though the screen is wide
+    // enough at scale 1. Measured on the discovery fixtures at 320, 360, 393
+    // and 412dp across scales 1, 1.5 and 2: the header overflows from 1.5
+    // upward at every one of those widths.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final compact = MediaQuery.sizeOf(context).width < 360 || textScale > 1.3;
     final thumbSize = compact ? 92.0 : 108.0;
     final countFits = !compact;
 
@@ -1276,20 +1283,28 @@ class _HomeDiscoveryListCard extends StatelessWidget {
         children: [
           const Icon(Icons.star_rounded, size: 14, color: AppColors.rating),
           const SizedBox(width: 3),
-          Text(
-            rating.toStringAsFixed(1),
-            style: context.textTheme.bodySmall?.copyWith(
-              fontWeight: FontWeight.w700,
-              fontSize: 11,
+          Flexible(
+            child: Text(
+              rating.toStringAsFixed(1),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: 11,
+              ),
             ),
           ),
           if (ratingCount > 0 && countFits) ...[
             const SizedBox(width: 2),
-            Text(
-              '($ratingCount)',
-              style: context.textTheme.bodySmall?.copyWith(
-                color: context.colorScheme.onSurfaceVariant,
-                fontSize: 10,
+            Flexible(
+              child: Text(
+                '($ratingCount)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: context.colorScheme.onSurfaceVariant,
+                  fontSize: 10,
+                ),
               ),
             ),
           ],
@@ -1363,34 +1378,28 @@ class _HomeDiscoveryListCard extends StatelessWidget {
                   // The type pill and the rating number never shrink; inside a
                   // Wrap the pill keeps its intrinsic width, so it can no
                   // longer collapse to an empty chip.
-                  if (compact)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [typePill, ratingPill],
-                          ),
+                  // Flexible, not a Spacer: the pills sit on one line whenever
+                  // they fit and wrap when they do not, so the row degrades by
+                  // wrapping instead of overflowing. A screen-width threshold
+                  // cannot decide this: the same 360dp screen has a 182dp
+                  // column at scale 1 and needs far more pill at scale 2.
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [typePill, ratingPill],
                         ),
-                        if (favorite != null) ...[
-                          const SizedBox(width: 4),
-                          favorite,
-                        ],
+                      ),
+                      if (favorite != null) ...[
+                        const SizedBox(width: 4),
+                        favorite,
                       ],
-                    )
-                  else
-                    Row(
-                      children: [
-                        typePill,
-                        const SizedBox(width: 8),
-                        ratingPill,
-                        const Spacer(),
-                        if (favorite != null) favorite,
-                      ],
-                    ),
+                    ],
+                  ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 9),
                     Row(
@@ -1451,12 +1460,16 @@ class _StatusBadge extends StatelessWidget {
             decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 4),
-          Text(
+          Flexible(
+            child: Text(
             label,
             style: AppTextStyles.labelSmall.copyWith(
               fontSize: 10,
               color: dotColor,
               fontWeight: FontWeight.w700,
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             ),
           ),
         ],

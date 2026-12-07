@@ -39,6 +39,15 @@
 --   unreferenced case should read that sentence first: the case is not an oversight, it is the case
 --   the trigger exists for once the foreign key has done its part.
 --
+-- WHY THE MESSAGE PRINTS THE BYPASS, WHICH LOOKS WRONG AND IS NOT
+--   The refusal hands the operator the exact ALTER TABLE ... DISABLE TRIGGER statement, which reads
+--   like publishing the way around the guard. It is not: disabling a trigger requires ownership of the
+--   table, and anyone who owns the table can already drop the trigger, so the message tells nobody
+--   anything they could not already do. What it changes is whether an operator who is entitled to fix
+--   a mistake can find out how. The alternative is an operator who either leaves a bad row in place
+--   forever or works out a harder way to remove it, and a guard that hides its own escape hatch does
+--   not become stronger, it only makes the honest path harder than the dishonest one.
+--
 -- WHAT THE OPERATOR IS TOLD
 --   The message names the settlement, says that settlements are records of money that moved, and says
 --   what to do instead: correct the record with an adjusting row rather than removing it, and if the

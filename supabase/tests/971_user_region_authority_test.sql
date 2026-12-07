@@ -255,9 +255,12 @@ $t5$;
 --    (a) approval records the authority region and the row satisfies the
 --        approved-region invariant;
 --    (b) a member write after approval does not move who may pay it;
---    (c) an approval with no authority region is refused, so no row can sit at
---        'approved' with REGION_UNKNOWN - including an owner's approval, which
---        used to bypass the resolution entirely;
+--    (c) a delegated country admin cannot approve at all (1022), and a refusal
+--        leaves the row pending with no debit behind it;
+--    (c2) the platform owner's approval of a merchant with no verified region
+--        records platform authority rather than a region that would say
+--        something false about who decided, and a regional admin still cannot
+--        finish that row;
 --    (d) mark-paid refuses when the approve-time debit is missing.
 DO $t6$
 DECLARE
@@ -311,7 +314,11 @@ BEGIN
   END IF;
   v_req := (v_res->>'id')::uuid;
 
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- 1022: payouts are the owner's alone, so the approver here is v_sup, the
+  -- platform owner. The assertions below still bite: v_sup holds no region, so
+  -- the authority recorded at approval is the merchant's verified region, which
+  -- is exactly what the region_authority_id assertion then reads.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_review_payout(v_req, true);
   PERFORM set_config('role','none',true);
@@ -338,7 +345,10 @@ BEGIN
     RAISE EXCEPTION '971: discovery did not follow the member choice to B';
   END IF;
 
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- 1022: the platform owner marks it paid. Mark-paid still has to find the
+  -- approve-time debit to pass 971's reconciliation check, so that assertion
+  -- keeps its teeth under the owner.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req, '971 paid', 'TRX-971-A');
   PERFORM set_config('role','none',true);
@@ -430,11 +440,23 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_review_payout(v_req2, true);
   PERFORM set_config('role','none',true);
-  IF v_res->>'code' IS DISTINCT FROM 'REGION_UNKNOWN' THEN
-    RAISE EXCEPTION '971: an approval with no authority region was not refused: %', v_res;
+  -- 1022 moved this rule a layer earlier: a country admin is refused before
+  -- the authority region is ever resolved, so the code is FORBIDDEN rather
+  -- than REGION_UNKNOWN. The REGION_UNKNOWN path itself is still asserted in
+  -- (c2) below, which acts as the platform owner. What this case protects is
+  -- that a delegated admin cannot approve and that nothing was written, so it
+  -- asserts both - a refusal that still left a debit behind would pass a
+  -- code-only test.
+  IF v_res->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '971: a country admin approval was not refused: %', v_res;
   END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req2) IS DISTINCT FROM 'pending' THEN
     RAISE EXCEPTION '971: the refused approval changed the row';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_ledger l
+              WHERE l.merchant_id = v_m2 AND l.entry_type = 'debit'
+                AND l.description = 'Payout request ' || v_req2::text) THEN
+    RAISE EXCEPTION '971: the refused approval posted a debit';
   END IF;
 
   -- (c2) A merchant whose owner holds no region, approved by the platform
@@ -477,8 +499,15 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req4, '971 platform', 'TRX-971-B');
   PERFORM set_config('role','none',true);
-  IF v_res->>'code' IS DISTINCT FROM 'REGION_UNKNOWN' THEN
+  -- 1022: refused at the gate now, so the code is FORBIDDEN rather than
+  -- REGION_UNKNOWN. The protection this case exists for - a delegated admin
+  -- cannot finish a platform-authority payout - is asserted as the refusal plus
+  -- the untouched row.
+  IF v_res->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
     RAISE EXCEPTION '971: a regional admin paid a platform-authority row: %', v_res;
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req4) IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION '971: the refused mark-paid changed the platform-authority row';
   END IF;
   -- The platform owner can.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
@@ -509,7 +538,9 @@ BEGIN
   -- Its owner has no authority region either, so give them one directly: this
   -- block is about the ledger guard, not about where authority comes from.
   INSERT INTO public.user_region_preferences(user_id, region_id, source) VALUES (v_noregion2, v_country, 'verified');
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  -- 1022: the owner approves and marks paid here too; the case is about the
+  -- ledger guard, which fires for every caller.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_review_payout(v_req5, true);
   PERFORM set_config('role','none',true);
@@ -521,10 +552,23 @@ BEGIN
   -- see is the row a pre-1013 approval debited for less than the request. Filling the
   -- gap from compensations would spend a second ledger nobody decided to spend, so the
   -- refusal is by name, with both figures, and the row stays approved.
+  --
+  -- THIS IS THE ONE PLACE THE MERGE CHANGES WHAT A CASE ASSERTS, and the reason is not
+  -- the merge. Master's version of this block deleted the debit and expected
+  -- LEDGER_NOT_RECONCILED. 1013 removes that path: the code does not exist in
+  -- 1013_payout_debit_on_paid.sql, and with no debit mark-paid takes its normal route -
+  -- it works out the split, writes the debit and pays. That state is asserted positively
+  -- in 1013_payout_debit_on_paid_test.sql, so the input is still covered; what is gone is
+  -- the refusal master pinned, and 1013 removes it deliberately. Asserting
+  -- LEDGER_NOT_RECONCILED here would be asserting an error no code can return.
+  --
+  -- The caller is master's, not this branch's: the platform owner. A delegate is refused
+  -- one layer earlier with FORBIDDEN and would never reach the ledger guard, which is
+  -- what this case is about.
   INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description)
   SELECT v_m4, 'debit', 20, r.currency, 'Payout request ' || v_req5::text
     FROM public.merchant_payout_requests r WHERE r.id = v_req5;
-  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
   v_res := public.admin_mark_payout_paid(v_req5, '971 short debit', 'TRX-971-C');
   PERFORM set_config('role','none',true);

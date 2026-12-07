@@ -861,7 +861,7 @@ def read(transport, sql, read_only=False, timeout=None):
     return transport.rows(sql, timeout=timeout)
 
 
-def recorded(transport, versions, read_only=False):
+def recorded(transport, versions, read_only=False, timeout=None):
     """{version: (name, md5_of_statements_or_None)} for the versions asked about."""
     if not versions:
         return {}
@@ -875,7 +875,7 @@ def recorded(transport, versions, read_only=False):
         "coalesce(name, '') AS recorded_name, "
         "coalesce(md5(statements[1]), '') AS recorded_md5 "
         "FROM %s WHERE version IN (%s)" % (LEDGER, literal),
-        read_only=read_only,
+        read_only=read_only, timeout=timeout,
     )
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
 
@@ -1093,11 +1093,11 @@ def registry_check(version):
 def render_rollback_aftermath(version, row, unreadable=False):
     """Lines to print after a rollback has run. Empty when there is nothing to say.
 
-    A rollback reverses the schema and leaves the registry row behind, so a row
-    that is still there is the expected state - and the operator has to be told
-    what it means, because the run itself looks clean. A version with no row was
-    never recorded, which is a different situation and says nothing: a rollback
-    of something that was never applied leaves no row to warn about.
+    The expected state after a rollback is a row that is still there - see
+    rollback_records for why - so a row is what the operator is told about, and it
+    is what the run itself cannot show. A version with no row was never recorded,
+    which is a different situation and says nothing: a rollback of something that
+    was never applied leaves no row to warn about.
 
     Pure, so the self-test can drive every case without a database.
     """
@@ -1115,22 +1115,29 @@ def render_rollback_aftermath(version, row, unreadable=False):
         % version,
         "  row: version %s, name %r, md5(statements[1]) %s"
         % (version, name, md5 or "(none kept)"),
-        "  A rollback reverses the schema. It does not delete the registry row, and "
-        "until that row is gone a deployment reads this version as applied and will "
-        "not run the migration again.",
+        "  The row stays. It is the record that this version was applied, and a "
+        "rollback does not change that. Deleting it destroys the only record of what "
+        "ran on this database, and it would not make an older version eligible while "
+        "later versions are still recorded above it. Deleting the row is not a "
+        "recovery step.",
         "  What to look at: whether the rollback restored what the migration created, "
         "by name in the catalog; whether anything written since the migration depends "
         "on the schema the rollback just removed; and whether the rollback finished "
         "clean, because a row with half the objects gone is neither applied nor "
-        "reversed. Then remove the row deliberately, with the statement in "
-        "docs/migration-deployment.md, and say why.",
+        "reversed.",
+        "  What to do next: record the rollback in %s with the reason, so the next run "
+        "can see that it happened; then decide forward. A change that has to go back "
+        "on is re-applied as a new migration numbered above the high-water, not by "
+        "removing this row." % ROLLBACK_RECORDS,
     ]
 
 
 def rollback_aftermath(transport, version):
     """Print the aftermath notice for one version. Never raises for a read failure."""
     try:
-        found = recorded(transport, [version])
+        # Bounded: the notice is advice after a rollback that has already
+        # finished, so it must not hold the run waiting on a slow registry.
+        found = recorded(transport, [version], timeout=HISTORY_READ_TIMEOUT)
     except Refused:
         print("\n".join(render_rollback_aftermath(version, None, unreadable=True)))
         return
@@ -1865,6 +1872,19 @@ def self_test():
     case("the notice says what to look at",
          any("what to look at" in line.lower() for line in notice)
          and any("catalog" in line for line in notice))
+    # The row is the record of what was applied. A notice that told an operator to
+    # delete it would destroy the evidence in exactly the case the notice exists
+    # for, so this asserts the instruction is the opposite one.
+    case("the notice keeps the row and says deleting it is not a recovery step",
+         any("the row stays" in line.lower() for line in notice)
+         and any("not a recovery step" in line for line in notice)
+         and not any("remove the row" in line.lower() for line in notice))
+    case("the notice says what to do next, and it is forward",
+         any("what to do next" in line.lower() for line in notice)
+         and any("above the high-water" in line for line in notice)
+         and any("rollback_records" in line for line in notice))
+    case("the aftermath read is bounded",
+         "timeout=HISTORY_READ_TIMEOUT" in inspect.getsource(rollback_aftermath))
     case("a version with no registry row prints nothing - never recorded, or deleted by the rollback",
          render_rollback_aftermath("449", None) == [])
     case("an unreadable registry says unknown rather than nothing",

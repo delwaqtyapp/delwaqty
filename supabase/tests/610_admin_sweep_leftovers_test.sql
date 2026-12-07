@@ -253,59 +253,30 @@ BEGIN
   IF n <> 0 THEN RAISE EXCEPTION '610 L10: a non-owner non-self admin must see no row, got %', n; END IF;
   RESET ROLE;
 
-  -- ===================== E. M2: payout region scope =====================
-  -- 1007 leaves exactly one root region, so the region gate can no longer be
-  -- reached by a caller who passes the country gate: 'descendants' on the only
-  -- root covers every region, and a caller without it is refused one line earlier
-  -- with FORBIDDEN. What M2 can assert now is the model as it actually is, with
-  -- each refusal named by the fixture state that caused it:
-  --   owner                       passes both gates
-  --   country admin (ac)          passes the country gate; REGION_UNKNOWN still fails closed
-  --   region admin with the grant (a9)  refused by the country gate, which is why he can hold
-  --                               FINANCIAL_SETTLEMENT_APPROVE and still approve nothing
+  -- ============ E. the owner's approve, pay and reverse path ============
+  -- 1022 (2026-12-07): payouts are the owner's alone. The guarantee this
+  -- section used to carry - a delegated country admin's region scope decides
+  -- which payouts it can see and act on, REGION_FORBIDDEN out of scope and
+  -- REGION_UNKNOWN without a region - was replaced, not lost: it is asserted in
+  -- supabase/tests/1022_admin_payout_owner_only_test.sql. Out-of-scope refusals
+  -- for delegated admins went with the rule, deliberately.
+  -- What survives here is the owner's own path, which nothing else in this file
+  -- covers: approve posts exactly one debit, pay flips the row, reverse needs a
+  -- reason and lands as 'reversed'.
   PERFORM pg_temp.as_user(o);
   j := public.admin_review_payout(req1, true, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner review must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner review must succeed, got %', j; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger
     WHERE merchant_id = merch1 AND entry_type = 'debit' AND amount = 10;
-  IF n <> 1 THEN RAISE EXCEPTION '610 M2: the approve must debit the merchant ledger'; END IF;
-  -- a country admin passes the country gate and reviews an in-scope payout
-  PERFORM pg_temp.as_user(ac);
+  IF n <> 1 THEN RAISE EXCEPTION '610 E: the approve must post exactly one debit, got %', n; END IF;
   j := public.admin_review_payout(req2, true, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: a country admin must review an in-scope payout, got %', j; END IF;
-  -- an unresolvable region still fails closed for a country admin
-  j := public.admin_review_payout(req3, true, NULL);
-  IF j->>'code' <> 'REGION_UNKNOWN' THEN RAISE EXCEPTION '610 M2: unresolvable-region review must be REGION_UNKNOWN, got %', j; END IF;
-  -- a region-scoped admin holding the grant is refused by the country gate.
-  -- The refusal code is a bare FORBIDDEN, so the fixture state is asserted with it:
-  -- active admin, grant held, in scope for the merchant's region. Without these
-  -- three the assertion would pass for the wrong reason and the permission would
-  -- look like it does something.
-  PERFORM pg_temp.as_user(a9);
-  j := public.admin_review_payout(req1, true, NULL);
-  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '610 M2: a region-scoped admin must be refused by the country gate, got %', j; END IF;
-  IF NOT public._is_active_admin_uid(a9) THEN
-    RAISE EXCEPTION '610 M2: a9 must be an active admin, or the refusal above is about something else';
-  END IF;
-  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE') THEN
-    RAISE EXCEPTION '610 M2: a9 must hold FINANCIAL_SETTLEMENT_APPROVE, or the refusal above is about the grant and not the country gate';
-  END IF;
-  IF NOT public._region_in_scope(a9, r1) THEN
-    RAISE EXCEPTION '610 M2: a9 must be in scope for r1, or the refusal above is region scope and not the country gate';
-  END IF;
-  -- the same refusal on the list, for the same reason
-  j := public.admin_list_payout_requests('all', 50);
-  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '610 M2: a region-scoped admin must be refused the payout list by the country gate, got %', j; END IF;
-  -- mark-paid and reverse carry the same gate (req2 was approved by ac above).
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner review of the second request must succeed, got %', j; END IF;
   j := public.admin_mark_payout_paid(req2, NULL);
-  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '610 M2: a region-scoped admin must be refused mark-paid by the country gate, got %', j; END IF;
-  PERFORM pg_temp.as_user(o);
-  j := public.admin_mark_payout_paid(req2, NULL);
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner mark-paid must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner mark-paid must succeed, got %', j; END IF;
   j := public.admin_reverse_payout(req2, '610 test');
-  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 M2: owner reverse must succeed, got %', j; END IF;
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner reverse must succeed, got %', j; END IF;
   SELECT status INTO v_text FROM public.merchant_payout_requests WHERE id = req2;
-  IF v_text <> 'reversed' THEN RAISE EXCEPTION '610 M2: reverse must set status reversed, got %', v_text; END IF;
+  IF v_text <> 'reversed' THEN RAISE EXCEPTION '610 E: reverse must set status reversed, got %', v_text; END IF;
 
   -- ===================== F. M4/M7: _wallet_credit carries user_id =====================
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);

@@ -29,6 +29,16 @@
 --   commission row; this file refuses every delete, including one that would orphan nothing, because
 --   an empty settlement is still a record of money that moved.
 --
+-- REFUSING THE UNREFERENCED DELETE IS A POLICY, NOT A CONSTRAINT
+--   1027's foreign key already refuses a delete that commission rows reference. What the trigger adds
+--   on top of that is two things: a TRUNCATE, which no foreign key and no row policy can stop, and the
+--   delete of a settlement nothing references. That second one is a policy decision and this header
+--   says so plainly: platform_settlements is the record of money that moved, a delete is never the
+--   right instrument for correcting a money record even when nothing points at the row, and the right
+--   instrument is an adjusting entry. Anyone later tempted to relax the trigger to allow the
+--   unreferenced case should read that sentence first: the case is not an oversight, it is the case
+--   the trigger exists for once the foreign key has done its part.
+--
 -- WHAT THE OPERATOR IS TOLD
 --   The message names the settlement, says that settlements are records of money that moved, and says
 --   what to do instead: correct the record with an adjusting row rather than removing it, and if the
@@ -43,14 +53,37 @@ SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_id text;
+  v_id          text;
+  v_commissions bigint := 0;
+  v_collections bigint := 0;
+  v_refs        bigint := 0;
 BEGIN
   IF TG_OP = 'TRUNCATE' THEN
-    RAISE EXCEPTION 'platform_settlements cannot be truncated: it is the record of money that moved, and a truncate would remove every settlement at once. Nothing in this schema truncates it. If this is a deliberate reset of a database nobody depends on, disable the trigger first: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_truncate;'
+    RAISE EXCEPTION 'platform_settlements cannot be truncated: it is the record of money that moved, and a truncate would remove every settlement at once, referenced or not. Nothing in this schema truncates it. If this is a deliberate reset of a database nobody depends on, disable the trigger first: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_truncate;'
       USING ERRCODE = 'restrict_violation';
   END IF;
+
   v_id := COALESCE(OLD.id::text, 'unknown');
-  RAISE EXCEPTION 'settlement % cannot be deleted: platform_settlements is the record of money that moved, and a commission row may name it as the settlement that paid it. Correct the record with an adjusting row rather than removing it. If the row genuinely must go, disable the trigger deliberately first: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete;', v_id
+
+  -- What actually points at this settlement decides which situation the operator is in, and the two
+  -- have different remedies. Counting here rather than assuming: a refusal that tells an operator to
+  -- fix references when there are none sends them looking for a problem that does not exist.
+  IF to_regclass('public.platform_commissions') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM public.platform_commissions WHERE settlement_id = $1' INTO v_commissions USING OLD.id;
+  END IF;
+  IF to_regclass('public.regional_collections') IS NOT NULL THEN
+    EXECUTE 'SELECT count(*) FROM public.regional_collections WHERE settlement_id = $1' INTO v_collections USING OLD.id;
+  END IF;
+  v_refs := v_commissions + v_collections;
+
+  IF v_refs > 0 THEN
+    RAISE EXCEPTION 'settlement % cannot be deleted: % commission row(s) and % collection row(s) name it as the settlement that paid them, and deleting it would leave those rows pointing at nothing. Correct those rows with an adjusting entry rather than removing the settlement. If the settlement genuinely must go, resolve those rows first, then disable the trigger deliberately: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete;',
+      v_id, v_commissions, v_collections
+      USING ERRCODE = 'restrict_violation';
+  END IF;
+
+  RAISE EXCEPTION 'settlement % cannot be deleted. Nothing references it, so nothing depends on it: this refusal is a policy and not a constraint. platform_settlements is the record of money that moved, and a delete is never the right instrument for correcting a money record, even one nothing points at; the right instrument is an adjusting entry. If you have decided this row should never have existed, disable the trigger deliberately first: ALTER TABLE public.platform_settlements DISABLE TRIGGER platform_settlements_no_delete;',
+    v_id
     USING ERRCODE = 'restrict_violation';
 END;
 $function$;

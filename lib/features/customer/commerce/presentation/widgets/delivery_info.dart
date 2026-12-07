@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class DeliveryInfo extends StatelessWidget {
   const DeliveryInfo({
@@ -51,7 +52,7 @@ class DeliveryInfo extends StatelessWidget {
               Text(
                 deliveryFee == 0
                     ? l10n.freeDelivery
-                    : '${deliveryFee!.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                    : '${formatMoney(deliveryFee)} ${l10n.currencySymbol}',
                 style: theme.textTheme.bodySmall,
               ),
             ],
@@ -67,7 +68,7 @@ class DeliveryInfo extends StatelessWidget {
               ),
               const SizedBox(width: 4),
               Text(
-                '${l10n.minOrder} ${minimumOrder!.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                '${l10n.minOrder} ${formatMoney(minimumOrder)} ${l10n.currencySymbol}',
                 style: theme.textTheme.bodySmall,
               ),
             ],

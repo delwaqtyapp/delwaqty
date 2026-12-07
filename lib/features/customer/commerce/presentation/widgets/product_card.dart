@@ -5,6 +5,7 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class ProductCard extends StatelessWidget {
   const ProductCard({required this.product, required this.onTap, super.key});
@@ -134,7 +135,7 @@ class ProductCard extends StatelessWidget {
                       children: [
                         Flexible(
                           child: Text(
-                            '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                            '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
                             style: theme.textTheme.bodyMedium?.copyWith(
                               fontWeight: FontWeight.bold,
                               color: Theme.of(context).colorScheme.primary,
@@ -146,7 +147,7 @@ class ProductCard extends StatelessWidget {
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              product.originalPrice!.toStringAsFixed(0),
+                              formatMoney(product.originalPrice),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 decoration: TextDecoration.lineThrough,
                                 color: theme.colorScheme.onSurfaceVariant,

@@ -233,7 +233,7 @@ void main() {
             amountEgp: 10,
           ),
         ),
-        'بـ 10 جنيه',
+        'بـ 10.00 جنيه',
       );
     });
     test('custom label wins', () {

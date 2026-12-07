@@ -42,11 +42,20 @@ final walletTransactionsProvider =
       return repo.getTransactions(userId);
     });
 
-/// Whether the customer can spend from the wallet.
+/// Whether the customer wallet is enabled: top-ups offered, and the balance
+/// spendable at checkout.
 ///
-/// One fact, one place. The checkout offers a wallet tile only when this is
-/// true, and every customer top-up entry point is offered only when it is
-/// true, so the two can never disagree. A top-up offered while nothing can
+/// One capability, one switch, and the name says the capability rather than the
+/// screen that first needed it. A flag named after a screen gets reused by the
+/// next screen and then means two things; two switches for one capability create
+/// the half-enabled state - top-up open with the tile hidden, or the reverse - and
+/// both of those read to a customer as a broken wallet rather than a wallet that
+/// is switched off. If two surfaces ever genuinely need to differ, that is a
+/// different flag describing the difference, not a second copy of this one.
+///
+/// The checkout offers a wallet tile only when this is true, and every customer
+/// top-up entry point is offered only when it is true, so the two can never
+/// disagree. A top-up offered while nothing can
 /// spend the balance takes real money - the customer transfers it to the
 /// platform's receiving account before submitting anything - and gives
 /// nothing usable back.
@@ -66,7 +75,7 @@ final walletTransactionsProvider =
 /// flag, not a local constant. Two switches drift, and the drift that hurts is
 /// the one where a customer can still top up while checkout refuses the
 /// balance.
-final walletSpendEnabledProvider = Provider<bool>(
+final walletTopupEnabledProvider = Provider<bool>(
   (ref) => ref.watch(walletCheckoutEnabledProvider).value ?? false,
 );
 

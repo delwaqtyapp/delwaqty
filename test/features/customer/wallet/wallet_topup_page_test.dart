@@ -10,8 +10,8 @@ Widget _app(List<Map<String, dynamic>> receivers, {String loc = 'en'}) =>
       overrides: [
         // This suite is about the form itself, so it states the state the
         // form exists in: the balance can be spent, so a top-up may be
-        // offered (walletSpendEnabledProvider).
-        walletSpendEnabledProvider.overrideWithValue(true),
+        // offered (walletTopupEnabledProvider).
+        walletTopupEnabledProvider.overrideWithValue(true),
         topupReceiversProvider.overrideWith((_) async => receivers),
       ],
       child: MaterialApp(

@@ -57,8 +57,8 @@ class WalletPage extends ConsumerWidget {
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
     // The top-up entry points below are offers, and an offer to add money is
     // only honest while the balance can be spent. See
-    // walletSpendEnabledProvider.
-    final canSpend = ref.watch(walletSpendEnabledProvider);
+    // walletTopupEnabledProvider.
+    final canTopUp = ref.watch(walletTopupEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.wallet)),
@@ -150,7 +150,7 @@ class WalletPage extends ConsumerWidget {
               delay: const Duration(milliseconds: 100),
               child: Row(
                 children: [
-                  if (canSpend) ...[
+                  if (canTopUp) ...[
                     Expanded(
                       child: _QuickAction(
                         icon: Icons.add_rounded,
@@ -196,11 +196,11 @@ class WalletPage extends ConsumerWidget {
                       art: GenieKind.emptyWallet,
                       icon: Icons.receipt_long_outlined,
                       title: l10n.noTransactions,
-                      message: canSpend
+                      message: canTopUp
                           ? l10n.topUpToGetStarted
                           : l10n.walletTopupUnavailable,
-                      actionLabel: canSpend ? l10n.topUp : null,
-                      onAction: canSpend
+                      actionLabel: canTopUp ? l10n.topUp : null,
+                      onAction: canTopUp
                           ? () => context.push('/wallet/topup')
                           : null,
                     );

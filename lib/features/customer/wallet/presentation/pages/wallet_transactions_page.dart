@@ -39,7 +39,7 @@ class WalletTransactionsPage extends ConsumerWidget {
     }
 
     final transactionsAsync = ref.watch(walletTransactionsProvider(userId));
-    final canSpend = ref.watch(walletSpendEnabledProvider);
+    final canTopUp = ref.watch(walletTopupEnabledProvider);
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.transactions)),
@@ -58,7 +58,7 @@ class WalletTransactionsPage extends ConsumerWidget {
                     art: GenieKind.emptyWallet,
                     icon: Icons.receipt_long_outlined,
                     title: l10n.noTransactions,
-                    message: canSpend
+                    message: canTopUp
                         ? l10n.topUpToGetStarted
                         : l10n.walletTopupUnavailable,
                   ),

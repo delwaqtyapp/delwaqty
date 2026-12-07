@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Offered while nothing in the app can spend the balance, the invitation
 /// takes the money and returns nothing usable. So the wallet page, the
 /// transactions page and the top-up page itself all read one flag,
-/// walletSpendEnabledProvider.
+/// walletTopupEnabledProvider.
 ///
 /// These tests assert the gate in both directions - nothing offered while it
 /// is off, the offer back when it is on - because an absence-only assertion
@@ -47,12 +47,12 @@ Future<void> _settle(WidgetTester t) async {
   await t.pump(const Duration(milliseconds: 400));
 }
 
-/// Either the switch is stubbed ([canSpend]) or only the server's answer is
+/// Either the switch is stubbed ([canTopUp]) or only the server's answer is
 /// ([serverSays]); with neither, the real switch runs against a test process
 /// that has no Supabase, which is the "server has not shipped it" case.
-List<Override> _overrides({bool? canSpend, bool? serverSays}) => [
+List<Override> _overrides({bool? canTopUp, bool? serverSays}) => [
   authStateProvider.overrideWith(_SignedIn.new),
-  if (canSpend != null) walletSpendEnabledProvider.overrideWithValue(canSpend),
+  if (canTopUp != null) walletTopupEnabledProvider.overrideWithValue(canTopUp),
   if (serverSays != null)
     walletCheckoutEnabledProvider.overrideWith((_) async => serverSays == true),
   topupReceiversProvider.overrideWith(
@@ -71,8 +71,8 @@ List<Override> _overrides({bool? canSpend, bool? serverSays}) => [
   ),
 ];
 
-Widget _app(Widget home, {bool? canSpend, bool? serverSays}) => ProviderScope(
-  overrides: _overrides(canSpend: canSpend, serverSays: serverSays),
+Widget _app(Widget home, {bool? canTopUp, bool? serverSays}) => ProviderScope(
+  overrides: _overrides(canTopUp: canTopUp, serverSays: serverSays),
   child: MaterialApp(
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -91,7 +91,7 @@ void main() {
   testWidgets('the wallet offers no top-up while the balance cannot be spent', (
     t,
   ) async {
-    await t.pumpWidget(_app(const WalletPage(), canSpend: false));
+    await t.pumpWidget(_app(const WalletPage(), canTopUp: false));
     await _settle(t);
 
     expect(find.text(l10n.topUp), findsNothing);
@@ -106,7 +106,7 @@ void main() {
   testWidgets('the gate is live: turning spending on brings the top-up back', (
     t,
   ) async {
-    await t.pumpWidget(_app(const WalletPage(), canSpend: true));
+    await t.pumpWidget(_app(const WalletPage(), canTopUp: true));
     await _settle(t);
 
     expect(find.text(l10n.topUp), findsWidgets);
@@ -117,7 +117,7 @@ void main() {
   testWidgets('with spending off the claim stays and the destination goes', (
     t,
   ) async {
-    await t.pumpWidget(_app(const WalletTopUpPage(), canSpend: false));
+    await t.pumpWidget(_app(const WalletTopUpPage(), canTopUp: false));
     await _settle(t);
 
     // Nothing says where to send money. The fields stay: a customer who
@@ -128,7 +128,7 @@ void main() {
   });
 
   testWidgets('with spending on the page offers a top-up again', (t) async {
-    await t.pumpWidget(_app(const WalletTopUpPage(), canSpend: true));
+    await t.pumpWidget(_app(const WalletTopUpPage(), canTopUp: true));
     await _settle(t);
 
     expect(find.text(l10n.walletTopupHelpNoDestination), findsNothing);
@@ -177,7 +177,7 @@ void main() {
     }
 
     // A new entry point is not forbidden - it is a decision. Add it here once
-    // it reads walletSpendEnabledProvider, so the two surfaces cannot drift.
+    // it reads walletTopupEnabledProvider, so the two surfaces cannot drift.
     expect(entryPoints.map((p) => p.split('/').last).toSet(), {
       'wallet_page.dart',
       'checkout_page.dart',
@@ -185,8 +185,8 @@ void main() {
     for (final path in entryPoints) {
       expect(
         File(path).readAsStringSync(),
-        contains('walletSpendEnabledProvider'),
-        reason: '$path offers a top-up without the wallet-spend gate',
+        contains('walletTopupEnabledProvider'),
+        reason: '$path offers a top-up without the wallet top-up gate',
       );
     }
   });

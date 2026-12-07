@@ -143,7 +143,7 @@ void main() {
     WidgetTester tester, {
     String locale = 'en',
     OrderRepository? orderRepo,
-    bool walletSpendEnabled = false,
+    bool walletTopupEnabled = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -154,8 +154,8 @@ void main() {
           if (orderRepo != null)
             orderRepositoryProvider.overrideWithValue(orderRepo),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
-          if (walletSpendEnabled)
-            walletSpendEnabledProvider.overrideWithValue(true),
+          if (walletTopupEnabled)
+            walletTopupEnabledProvider.overrideWithValue(true),
           persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
         ],
         child: MaterialApp(
@@ -212,7 +212,7 @@ void main() {
           tester,
           locale: locale,
           orderRepo: orderRepo,
-          walletSpendEnabled: true,
+          walletTopupEnabled: true,
         );
         final l10n = AppLocalizations.of(
           tester.element(find.byType(CheckoutPage)),

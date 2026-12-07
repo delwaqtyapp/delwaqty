@@ -1090,7 +1090,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
             backgroundColor: cs.error,
             // The action is an offer, so it follows the wallet page's gate:
             // no invitation to add money while the balance cannot be spent.
-            action: ref.read(walletSpendEnabledProvider)
+            action: ref.read(walletTopupEnabledProvider)
                 ? SnackBarAction(
                     label: l10n.topUp,
                     textColor: AppColors.surfaceLight,

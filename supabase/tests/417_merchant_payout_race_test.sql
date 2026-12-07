@@ -112,7 +112,11 @@ BEGIN
   v_r := public.admin_review_payout(v_id, true);
   ASSERT v_r->>'code' = 'FORBIDDEN', '417: merchant could review payouts';
 
-  -- admin: NULL decision, approve happy path with ledger debit
+  -- admin: NULL decision, approve happy path.
+  -- 1055 moved the debit off the approve and onto the mark-paid, because the debit
+  -- belongs where the money moves. So the approve is asserted to post nothing and the
+  -- one debit is asserted where it now lands, in that order: an approve that still
+  -- debited and a mark-paid that did not would each pass a single-sided assertion.
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   v_r := public.admin_review_payout(v_id, NULL);
   ASSERT v_r->>'code' = 'INVALID_DECISION', '417: NULL decision acted on';
@@ -121,10 +125,14 @@ BEGIN
   v_r := public.admin_review_payout(v_id, true);
   ASSERT (v_r->>'ok')::boolean, '417: approve failed: ' || v_r::text;
   ASSERT (SELECT status FROM public.merchant_payout_requests WHERE id=v_id) = 'approved', '417: not approved';
-  ASSERT (SELECT amount FROM public.merchant_ledger WHERE merchant_id=m1 AND entry_type='debit') = 100,
-    '417: approve posted no debit';
+  ASSERT (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id=m1 AND entry_type='debit') = 0,
+    '417: the approve posted a debit - 1055 posts it at mark-paid';
   v_r := public.admin_review_payout(v_id, true);
   ASSERT v_r->>'code' = 'INVALID_STATE', '417: double review allowed';
+  v_r := public.admin_mark_payout_paid(v_id, '417 transfer', '417-TRX-1');
+  ASSERT (v_r->>'ok')::boolean, '417: mark-paid failed: ' || v_r::text;
+  ASSERT (SELECT amount FROM public.merchant_ledger WHERE merchant_id=m1 AND entry_type='debit') = 100,
+    '417: mark-paid posted no debit';
 
   -- U1 one-arg call now that nothing is pending (positional default
   -- resolution; PostgREST proven by worker rig + catalog assertion below)
@@ -162,11 +170,11 @@ BEGIN
   ASSERT (SELECT status FROM public.merchant_payout_requests WHERE id=v_id2) = 'rejected'
      AND (SELECT rejection_reason FROM public.merchant_payout_requests WHERE id=v_id2) = '417 reject test',
     '417: rejection not recorded';
--- m3 has exactly one debit: the earlier approved 80. The rejected 10 must
-  -- not add another.
-  ASSERT (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = 1
-     AND (SELECT sum(amount) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = 80,
-    '417: rejection posted a debit';
+  -- m3's 80 was approved and never marked paid, so under 1055 it has posted no debit
+  -- at all, and the rejected 10 must not post one either. The count is the whole
+  -- assertion: a debit here would be money moved by something other than a mark-paid.
+  ASSERT (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id=m3 AND entry_type='debit') = 0,
+    '417: a debit was posted without a mark-paid';
   PERFORM set_config('role','none',true);
 
   -- catalog: one overload, 3 args, 2 defaulted (old one-arg callers resolve)

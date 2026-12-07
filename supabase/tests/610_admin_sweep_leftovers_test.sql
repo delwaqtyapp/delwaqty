@@ -250,17 +250,25 @@ BEGIN
   -- supabase/tests/1022_admin_payout_owner_only_test.sql. Out-of-scope refusals
   -- for delegated admins went with the rule, deliberately.
   -- What survives here is the owner's own path, which nothing else in this file
-  -- covers: approve posts exactly one debit, pay flips the row, reverse needs a
-  -- reason and lands as 'reversed'.
+  -- covers: approve posts nothing, the mark-paid posts the one debit, reverse needs
+  -- a reason and lands as 'reversed'. 1055 moved the debit from the approve to the
+  -- mark-paid because the debit belongs where the money moves, so the pair is
+  -- asserted in that order - a single-sided assertion passes a chain that debits at
+  -- both marks or at neither.
   PERFORM pg_temp.as_user(o);
   j := public.admin_review_payout(req1, true, NULL);
   IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner review must succeed, got %', j; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger
+    WHERE merchant_id = merch1 AND entry_type = 'debit';
+  IF n <> 0 THEN RAISE EXCEPTION '610 E: the approve must post no debit, got %', n; END IF;
+  j := public.admin_mark_payout_paid(req1, '610 transfer', '610-TRX-1');
+  IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner mark-paid must succeed, got %', j; END IF;
+  SELECT count(*) INTO n FROM public.merchant_ledger
     WHERE merchant_id = merch1 AND entry_type = 'debit' AND amount = 10;
-  IF n <> 1 THEN RAISE EXCEPTION '610 E: the approve must post exactly one debit, got %', n; END IF;
+  IF n <> 1 THEN RAISE EXCEPTION '610 E: the mark-paid must post exactly one debit, got %', n; END IF;
   j := public.admin_review_payout(req2, true, NULL);
   IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner review of the second request must succeed, got %', j; END IF;
-  j := public.admin_mark_payout_paid(req2, NULL);
+  j := public.admin_mark_payout_paid(req2, '610 transfer 2', '610-TRX-2');
   IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner mark-paid must succeed, got %', j; END IF;
   j := public.admin_reverse_payout(req2, '610 test');
   IF j->>'ok' <> 'true' THEN RAISE EXCEPTION '610 E: owner reverse must succeed, got %', j; END IF;

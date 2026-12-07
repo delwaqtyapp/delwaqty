@@ -119,6 +119,15 @@ begin
   assert v_lvl = 'region',
     '1023: the approval recorded authority_level '||coalesce(v_lvl,'NULL');
 
+  -- 1055 moves the debit to the mark-paid and widens the one-live index to cover
+  -- approved rows, so the first 5000 has to be paid before a second request can
+  -- exist at all. Paying it is also what proves the day's sum still counts it: with
+  -- the paid arm in _payout_daily_used the 5000 stays in today's total, and that is
+  -- the only way this cap can be reached through the merchant door at all.
+  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  v_r := public.admin_mark_payout_paid(v_id, '1023 first', '1023-TRX-1');
+  assert (v_r->>'ok')::boolean, '1023: the owner could not mark the first 5000 paid: '||v_r::text;
+
   perform set_config('request.jwt.claim.sub',u_m::text,true);
   v_r := public.merchant_request_payout(5000, m1);
   assert (v_r->>'ok')::boolean, '1023: a second 5000 refused although the day allows 10000: '||v_r::text;
@@ -126,6 +135,8 @@ begin
   perform set_config('request.jwt.claim.sub',u_owner::text,true);
   v_r := public.admin_review_payout(v_id,true);
   assert (v_r->>'ok')::boolean, '1023: the owner could not approve the second 5000: '||v_r::text;
+  v_r := public.admin_mark_payout_paid(v_id, '1023 second', '1023-TRX-2');
+  assert (v_r->>'ok')::boolean, '1023: the owner could not mark the second 5000 paid: '||v_r::text;
 
   -- 10000 spent, so one more unit is over the day
   perform set_config('request.jwt.claim.sub',u_m::text,true);

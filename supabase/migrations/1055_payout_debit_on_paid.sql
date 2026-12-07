@@ -336,6 +336,58 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._merchant_payout_cap(uuid) FROM PUBLIC, anon, authenticated;
 
+-- ── C1b: the day's sum has to count the money that actually left ──────────────
+--
+-- 1023's _payout_daily_used sums approved rows by reviewed_at and pending rows by
+-- created_at. This file moves the debit from the approve to the mark-paid, and a paid
+-- row is in neither arm: it leaves 'approved' at the moment the money moves, so the
+-- payment that actually left the shop drops out of the day it left on.
+--
+-- That makes the 10,000-per-day cap unreachable rather than merely loose. A merchant
+-- can hold one live request at a time - merchant_payout_requests_one_live_uidx covers
+-- pending and approved - so the second request of a day can only be made once the first
+-- is paid, and paying it removes it from the sum. The day never accumulates. A cap that
+-- a completed payment removes from its own sum is not a daily cap: it bounds what is
+-- outstanding, which the one-live index already bounds better, and leaves the total
+-- outflow unbounded.
+--
+-- So the third arm: paid rows, by paid_at, the timestamp that says when the money left.
+-- The sum reads the same rows the cap reads and the same table the debit posts against,
+-- so the transition is continuous: an amount sits in exactly one arm before the debit
+-- and in exactly one arm after it, never in both and never in neither.
+--
+-- The guard refuses a body that is not the 1023 shape, so a re-emit elsewhere cannot
+-- silently drop the arm this file adds; and it is idempotent, because the arms it looks
+-- for are still there after this file has run.
+DO $c1b_guard$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public._payout_daily_used(uuid,uuid)');
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1055 C1b: _payout_daily_used(uuid,uuid) is missing; 1023 must be applied first';
+  END IF;
+  IF position('reviewed_at' in v_src) = 0 OR position('created_at' in v_src) = 0 THEN
+    RAISE EXCEPTION '1055 C1b: _payout_daily_used is not the 1023 body (no reviewed_at/created_at arms); re-measure it before re-emitting';
+  END IF;
+END
+$c1b_guard$;
+
+CREATE OR REPLACE FUNCTION public._payout_daily_used(p_merchant_id uuid, p_exclude uuid DEFAULT NULL)
+RETURNS numeric LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
+  SELECT COALESCE(sum(r.amount), 0)
+    FROM public.merchant_payout_requests r
+   WHERE r.merchant_id = p_merchant_id
+     AND (p_exclude IS NULL OR r.id <> p_exclude)
+     AND (
+          (r.status = 'approved' AND r.reviewed_at >= public._payout_day_start())
+       OR (r.status = 'pending'  AND r.created_at  >= public._payout_day_start())
+       OR (r.status = 'paid'     AND r.paid_at     >= public._payout_day_start())
+     )
+$$;
+REVOKE ALL ON FUNCTION public._payout_daily_used(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
 -- ── C2: the rollback's refusal, as a value a test can read ────────────────────
 
 -- The rollback refuses when a request it would restore the approve-time debit over

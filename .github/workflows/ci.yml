@@ -594,6 +594,10 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The counter that reports the counts below is tested here first: a counter
+          # that silently returns zero would look exactly like a suite that checks
+          # nothing, which is the defect the counts exist to make impossible.
+          python3 tool/count_test_assertions.py --self-test
           # The quarantine directory and the vendor directory are both skipped by
           # discovery and appear on no list, so both are pinned BY NAME, not by a
           # count: replacing the one file keeps a count the same and changes which
@@ -767,6 +771,16 @@ jobs:
             else
               passed=$((passed + 1))
             fi
+            # Green is one bit over 304 invocations, and it hid the count: a file that
+            # ran forty assertions and a file that ran none printed the same thing,
+            # which was nothing but its `psql <-` line. Every file now reports what it
+            # checked. Where the run prints it (a TAP plan and its ok lines) the count
+            # is read from the output; where the run cannot (a plpgsql assert prints
+            # nothing when it holds) the line says source=file and the number is the
+            # file's assert statements, not a claim that they executed. The tool's
+            # --self-test runs in the same step, so a broken counter is a red here and
+            # not a quiet zero in the log.
+            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
@@ -777,10 +791,13 @@ jobs:
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
+          # The same counts on stdout, because the step summary is a page nobody greps.
+          python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true
           {
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then

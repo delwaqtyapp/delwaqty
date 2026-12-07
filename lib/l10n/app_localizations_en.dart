@@ -4972,6 +4972,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get regionSelectionFailed => 'Could not save region';
 
   @override
+  String get regionUnavailable =>
+      'That area is no longer available. Pick another one.';
+
+  @override
   String get selectPlace => 'Select this place';
 
   @override

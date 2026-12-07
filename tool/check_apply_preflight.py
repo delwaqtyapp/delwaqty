@@ -41,6 +41,14 @@ listed below as KNOWN_BELOW_MARK, each with its reason. The list lives in this f
 than in a data file on purpose: it may only shrink, and adding a number to it to quiet a new
 finding has to show up as a change to code that a reviewer can see. An entry that is now
 recorded, or whose file is gone, is itself a finding.
+
+The pass gate. A production apply pass has a top: the highest number it would apply. The
+applier skips by number, so once the registry records that top, a lower number with no file is
+not refused later and not flagged - it is never run, silently. So a pass does not start while
+any allocated number below its top is unlanded. Allocations are read from
+tool/open_allocations.txt, one per line as `1005 | who | why`; an allocation below the pass top
+with no migration in the directory is a finding, and a missing allocation file is a finding
+too, because a gate that runs without its list passes while checking nothing.
 """
 
 import argparse
@@ -51,6 +59,7 @@ from pathlib import Path
 
 MIGRATIONS = Path("supabase/migrations")
 LEDGER = "supabase_migrations.schema_migrations"
+ALLOCATIONS = Path(__file__).resolve().parent / "open_allocations.txt"
 
 # A migration's identity: leading digits plus any letters attached to them.
 NUMBER_RE = re.compile(r"^(\d+)([A-Za-z]*)_")
@@ -73,7 +82,8 @@ KNOWN_BELOW_MARK = {
     (830, ""): "settlement sweep; present by name, body unverified",
     (835, ""): "resolve merchant shop lock; present by name, body unverified",
     (837, ""): "shift float correction; never ran - both pinned pre-images are what production has",
-    (840, ""): "search_path hardening; applied (proconfig on all four functions)",
+    (840, ""): "search_path hardening; never ran - all four functions carry search_path=public, "
+         "not 'public', 'pg_temp' (read from production 2026-12-07)",
     (851, ""): "wallet accounting; absent",
     (854, ""): "captain open obligations; absent",
     (855, ""): "insurance owner adjust; absent",
@@ -240,6 +250,44 @@ def findings(numbers, high_water, recorded, required, known=None, tree=None,
     return out
 
 
+def read_allocations_from_text(text, source="<text>"):
+    """[(identity, note)] from an allocation list: `1005 | who | why`, # comments ignored."""
+    entries = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = [part.strip() for part in line.split("|")]
+        ident = identity(parts[0] if parts[0].endswith(".sql") else parts[0] + "_x.sql")
+        if ident is None:
+            raise SystemExit(
+                "preflight: %s:%d reads %r. One allocation per line: `1005 | who | why`"
+                % (source, lineno, raw))
+        entries.append((ident, " | ".join(p for p in parts[1:] if p)))
+    return entries
+
+
+def read_allocations(path):
+    return read_allocations_from_text(Path(path).read_text(), str(path))
+
+
+def allocation_findings(allocations, top, tree):
+    """Allocations below the pass top that have no migration in the directory."""
+    out = []
+    for ident, note in sorted(allocations):
+        digits = ident[0]
+        if digits > top or ident in tree:
+            continue
+        out.append(
+            "%s is allocated below the top of this pass (%d) and no migration with that "
+            "number is in the directory: the applier skips by number, so once this pass "
+            "records %d, %s is never run and nothing says so. Land it, or renumber it above "
+            "%d, before the pass starts%s"
+            % (render(ident), top, top, render(ident), top,
+               (" (%s)" % note) if note else ""))
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("files", nargs="*",
@@ -252,6 +300,12 @@ def main(argv=None):
                         help="a migration number that must be present (default 971)")
     parser.add_argument("--no-require", action="store_true",
                         help="check the high-water rule only")
+    parser.add_argument("--allocations", default=str(ALLOCATIONS),
+                        help="allocation list for the pass gate (default "
+                             "tool/open_allocations.txt)")
+    parser.add_argument("--no-allocations", action="store_true",
+                        help="skip the pass gate; only for a target with no pass in front "
+                             "of it")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
@@ -278,6 +332,24 @@ def main(argv=None):
     tree = directory_identities(args.dir) if args.files else numbers
     problems = findings(numbers, high_water, recorded, required, tree=tree,
                         named_batch=bool(args.files))
+    top = max(digits for digits, _letters in numbers)
+    if args.no_allocations:
+        print("preflight: pass gate skipped (--no-allocations); the pass top is %d" % top)
+    else:
+        if not Path(args.allocations).exists():
+            raise SystemExit(
+                "preflight: %s is missing, so the pass gate cannot run. A pass whose "
+                "allocations are unknown is the pass this gate exists to stop; create the "
+                "file, or pass --no-allocations if there is no pass in front of this apply"
+                % args.allocations)
+        allocations = read_allocations(args.allocations)
+        below = [(i, n) for i, n in allocations if i[0] <= top]
+        landed = [i for i, _n in below if i in tree]
+        problems = problems + allocation_findings(allocations, top, tree)
+        print("preflight: pass top %d, %d allocation(s) read from %s, %d at or below the "
+              "top, %d of those landed, %d open"
+              % (top, len(allocations), args.allocations, len(below), len(landed),
+                 len(below) - len(landed)))
     at_or_below = [i for i in numbers if i[0] <= high_water]
     known_hit = [i for i in at_or_below if i[0] in KNOWN_BELOW_MARK]
     print("preflight: high-water %d, %d migration(s) checked (%s), %d at or below the "
@@ -355,6 +427,23 @@ def self_test():
                            "supabase/migrations/879_y.sql"]) != [])
     expect("a by-design file is never reported",
            findings({(301, ""): "301_geo_seed_01.sql"}, 877, set(), [], known={}) == [])
+    pass_top_tree = {(1019, ""): "1019_x.sql"}
+    expect("an allocation below the pass top with no file is a finding",
+           len(allocation_findings([((1005, ""), "owner")], 1019, pass_top_tree)) == 1)
+    expect("an allocation below the pass top that has landed is not a finding",
+           allocation_findings([((1005, ""), "owner")], 1019,
+                               {(1005, ""): "1005_x.sql", (1019, ""): "1019_x.sql"}) == [])
+    expect("an allocation above the pass top is not a finding",
+           allocation_findings([((1020, ""), "owner")], 1019, pass_top_tree) == [])
+    open_line = allocation_findings([((1005, ""), "owner")], 1019, pass_top_tree)[0]
+    expect("the finding names the allocation and the pass top",
+           "1005" in open_line and "1019" in open_line)
+    expect("a suffixed allocation is not covered by the plain file",
+           len(allocation_findings([((1005, "a"), "")], 1019,
+                                   {(1005, ""): "1005_x.sql"})) == 1)
+    expect("an allocation line parses its number and note",
+           read_allocations_from_text("1005 | owner | why\n# c\n1007\n") ==
+           [((1005, ""), "owner | why"), ((1007, ""), "")])
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

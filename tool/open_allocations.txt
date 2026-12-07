@@ -1,0 +1,38 @@
+# Open migration-number allocations, read by tool/check_apply_preflight.py's pass gate.
+#
+# One allocation per line: `1005 | who | why`. Everything after # is a comment.
+#
+# WHY THIS FILE EXISTS. The production applier skips by number: a migration at or below the
+# registry high-water is never applied, and nothing says so - not refused later, not flagged,
+# just never run. So a pass that starts at 878 and ends at its highest number must not record
+# a version above an allocated number that has not landed: the moment it records its top, every
+# open allocation below that top is dead. The gate reads this list, takes the highest number the
+# pass would apply, and refuses while any allocation below it has no migration in the tree.
+#
+# WHO OWNS THIS LIST. The coordination table, not the tool: whoever allocates a number adds its
+# line, and the line comes out when the file lands. A landed number needs no line here at all,
+# because the gate reads the tree; a line left behind after the file lands is harmless, but it
+# stops being true, so remove it.
+#
+# Established 2026-12-07: 1002 to 1019 are allocated and none of them is on master (master's
+# highest migration is 1001), so every pass whose top is 1002 or above is blocked until they
+# land or move above that top.
+
+1002 | allocation table | open, no file on master 2026-12-07
+1003 | allocation table | open, no file on master 2026-12-07
+1004 | allocation table | open, no file on master 2026-12-07
+1005 | allocation table | open, no file on master 2026-12-07
+1006 | allocation table | open, no file on master 2026-12-07
+1007 | allocation table | open, no file on master 2026-12-07
+1008 | allocation table | open, no file on master 2026-12-07
+1009 | allocation table | open, no file on master 2026-12-07
+1010 | allocation table | open, no file on master 2026-12-07
+1011 | allocation table | open, no file on master 2026-12-07
+1012 | allocation table | open, no file on master 2026-12-07
+1013 | allocation table | open, no file on master 2026-12-07
+1014 | allocation table | open, no file on master 2026-12-07
+1015 | allocation table | open, no file on master 2026-12-07
+1016 | allocation table | open, no file on master 2026-12-07
+1017 | allocation table | open, no file on master 2026-12-07
+1018 | allocation table | open, no file on master 2026-12-07
+1019 | allocation table | open, no file on master 2026-12-07

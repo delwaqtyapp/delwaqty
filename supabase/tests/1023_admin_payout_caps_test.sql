@@ -140,16 +140,18 @@ begin
   -- The fixture row is written as postgres: INSERT on this table is granted to
   -- postgres and service_role only (000_baseline.sql:21775-21776), so a fixture
   -- inserted after this block switched to authenticated is denied before the
-  -- assertion it exists for ever runs. The role goes straight back, because the
-  -- approval below has to run as the caller it is testing.
+  -- assertion it exists for ever runs.
+  -- The day sum is read as postgres for the same reason: 1023 revokes
+  -- _payout_daily_used from authenticated on purpose, because the sum is the
+  -- panel's arithmetic and not a caller's. The role goes back before the approval,
+  -- which has to run as the caller it is testing.
   perform set_config('role','postgres',true);
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
     values (m1,1,u_m,'pending', v_start - interval '1 day') returning id into v_id;
-  perform set_config('role','authenticated',true);
-  perform set_config('request.jwt.claim.sub',u_m::text,true);
   v_used := public._payout_daily_used(m1);
   assert v_used = 10000,
     '1023: a pending request created yesterday consumed today before it was approved, used='||v_used::text;
+  perform set_config('role','authenticated',true);
   perform set_config('request.jwt.claim.sub',u_owner::text,true);
   v_r := public.admin_review_payout(v_id,true);
   assert v_r->>'code' = 'OVER_DAILY_LIMIT',

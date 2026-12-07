@@ -128,3 +128,29 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# ─── 1023 needs four numbers below it, and it names all four ─────────────────────────────────
+#
+# 417: 1023 re-emits merchant_request_payout on 417's idempotency-key body and pins that body
+# in its preflight, so a target without 417 refuses rather than rebuilding an older door.
+# 610: 1023 patches admin_review_payout's approve branch, and 610 is the door that writes
+# reviewed_at in the same UPDATE that flips the status - the stamp the daily cap now reads.
+# 971: the approve branch must keep recording the approval authority (region_authority_id,
+# authority_level, _member_verified_region_id). 1023's preflight refuses without them, because
+# 971's approved-region check refuses every approval that arrives without them.
+# 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
+# cannot insert caps into a door a delegated country admin can still reach.
+1023 requires 417 610 971 1022
+
+# ─── 1035: the merchant status setter, renumbered off 1017 ────────────────────
+#
+# 1035, not 1017: master's high-water is 1023 (1023_admin_payout_caps.sql, from
+# #1104 at 081bacd3) and 1024-1034 are already carried by open branches, two of
+# them by two different branches claiming 1024. An allocation counts from the
+# moment it is named, not from the moment it appears on a ref.
+#
+# 1035 requires 356 and 655: admin_set_merchant_status calls _admin_write_scope
+# and _merchant_region_id (356) and admin_has_row_permission (655). A plpgsql
+# body is not resolved at CREATE time, so a target missing either would install
+# the function happily and fail only when an admin tried to change a status.
+1035 requires 356 655

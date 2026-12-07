@@ -98,3 +98,49 @@ fix on top of a broken head, with every pin agreeing because the repin travelled
 
 The check: before every commit, not just before every push, read `git branch --show-current` and
 `git log --oneline -3`, and confirm the head is the one the work belongs on.
+
+## A sentence that carries a conclusion gets measured, not recalled
+
+Three databases were described as "chain-built" in a report to the lane that owns the handover. They
+were not. This environment has no `postgis`, so the repository's own builder stops on the baseline at
+`CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public`, and those databases had been built from
+the same tree with the postgis statements removed. The description was recalled rather than measured,
+and the sentence it appeared in carried the report's conclusion: whether a new assertion would be
+green in CI.
+
+The same morning, in another lane: a dump was grepped for `security_invoker`, the grep returned
+nothing, and the conclusion drawn was that any signed-in user could read every customer's address.
+The absence was in the instrument, not in the database.
+
+Two lanes, one morning, one mechanism. The sentence that decides something is the sentence written
+fastest, and it is written from memory.
+
+The check: a sentence that carries a conclusion gets measured, not recalled. When a number or a
+provenance is second-hand, name whose it is in the same sentence - "1024's DEPENDENCIES entry says
+140.00" is a claim a reader can check; "140.00" is not. When a description cannot be measured, say
+what it rests on instead: "built from the tree with postgis removed" was available the whole time
+and cost one query.
+
+## A deparser prints its own layout, and an absence check cannot fail
+
+`pg_get_viewdef`, `pg_get_constraintdef` and `pg_get_functiondef` return a reconstruction, not the
+source. Only `pg_get_functiondef`'s body is verbatim `prosrc`; the view and constraint deparsers
+print their own whitespace and parentheses, so a condition copied out of the file that defines the
+object will not be found in the output even when the object is exactly what that file wrote. 1055's
+post-check counted `r.status = 'searching'::text AND r.rider_id IS DISTINCT FROM auth.uid()` inside
+`pg_get_viewdef` and found 0 on every server, because its own `CREATE VIEW` writes that condition
+across four lines. The migration refused to apply anywhere, and the first time it was executed was
+the first time anyone knew.
+
+The mirror of that check is worse. A present-check fails loudly; an absence check - "this text must
+not be there" - passes silently when the layout differs, so the guard meant to refuse never fires
+and the green run reads as proof. 788:301 looks for `recipient_name, recipient_phone` in a body that
+writes its INSERT column list one column per line; that string cannot occur there, applied or not,
+so the "already applied" refusal is inert.
+
+The check: before pinning a body by counting a string, ask whether the string is one a machine would
+ever print. Single tokens and deparse-produced expressions are safe in a view or constraint
+definition; a body's own source text is safe only for `pg_get_functiondef`, and only in the present
+direction. An absence check must always be paired with a positive check that the replacement
+actually happened, and both must have been seen to fail - a check nobody has watched refuse is a
+claim, not a check.

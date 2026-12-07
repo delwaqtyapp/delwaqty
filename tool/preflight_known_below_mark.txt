@@ -22,7 +22,7 @@
 851 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
 854 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
 855 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
-856 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
+856 carried by 878: its content goes into 878 (minus cashier_daily_close and its two 6-argument grants), and 856 itself stays out of the chain. Main, 2026-12-07.
 858 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
 860 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count
 861 below the mark and unrecorded on 2026-12-07; see the absent-vs-unrecorded count

@@ -56,14 +56,20 @@ class _BigCart extends CartNotifier {
           productId: 'p2',
           productName: 'وجبة عائلية',
           quantity: 12,
-          unitPrice: 102878.5625,
-          totalPrice: 1234542.75,
+          // A price the server could actually hold: numeric(10,2), so the
+          // twelvefold is exact and the screen reconciles line by line.
+          unitPrice: 102878.56,
+          totalPrice: 1234542.72,
         ),
       ],
-      subtotal: 1234567.75,
+      subtotal: 1234567.72,
       deliveryFee: 12.5,
       discount: 5,
-      total: 1234563.25,
+      // 1234567.72 + 12.50 - 5.00. The cart page renders the total the server
+      // sends rather than recomputing it, so a fixture with a made-up total
+      // draws a screen no reader can add up - which is a bad fixture, not a
+      // defect, and it reads as one either way.
+      total: 1234575.22,
       updatedAt: DateTime(2026, 12, 7),
     ),
   ];
@@ -251,7 +257,7 @@ void main() {
     await pump(tester, const CartPage(), cart: _BigCart.new);
     expect(tester.takeException(), isNull);
 
-    final Finder amount = find.textContaining('1234542.75');
+    final Finder amount = find.textContaining('1234542.72');
     expect(amount, findsWidgets);
     final RenderParagraph p = tester.renderObject<RenderParagraph>(
       amount.first,

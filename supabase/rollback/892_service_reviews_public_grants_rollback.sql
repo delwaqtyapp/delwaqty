@@ -288,20 +288,18 @@ BEGIN
 
   -- The migration ledger is the apply tool's, not this file's: no rollback in this
   -- repo writes schema_migrations (179 of them, checked), and
-  -- docs/migration-deployment.md, "Rolling back a migration", says why. But the next
-  -- pending-only deployment will not re-apply 892 while its row is there, so the
-  -- revocation would never come back. That step is the operator's, and it is printed
-  -- loudly rather than taken.
-  -- Conditional on the commit on purpose. This notice is printed inside the rollback's
-  -- own transaction, and a connection lost at COMMIT leaves the operator holding both
-  -- this instruction and an unknown-outcome warning. Removing the 892 row when the
-  -- rollback did not commit leaves the baseline in place, and a pending-only deployment
-  -- then selects 892 and its replay guard refuses.
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the grants and did NOT '
-    'touch supabase_migrations.schema_migrations. The 892 row is still there, so the next pending-only '
-    'deployment WILL NOT re-apply 892 and these grants will stay restored. Remove the 892 row before '
-    'the next deployment if you want the revocation back - but confirm this rollback committed first: '
-    'if the connection died at COMMIT, removing the row now leaves the 892 baseline behind and the '
-    'next deployment will select 892 and refuse to replay it.';
+  -- docs/migration-deployment.md, "Rolling back a migration", says why. The row stays
+  -- after a rollback: it is the record that 892 ran here, and a rollback reverses the
+  -- schema, not the history.
+  --
+  -- The generic wording lives in one place - tool/apply_migration.py's
+  -- --rollback-aftermath notice, which scripts/run_rollback.sh prints after every
+  -- rollback - so this file says only the thing that notice cannot: what this rollback
+  -- left behind, and that the grants it restored are the state now.
+  RAISE NOTICE '892 rollback: the grants are restored and the 892 row is still there, which is expected '
+    '- a rollback reverses the schema, not the registry. Keep the row. Record this rollback in '
+    'supabase_migrations.rollback_records with the reason, and if the revocation has to go back on, '
+    'apply it forward as a new migration numbered above the high-water. Do not delete the 892 row: it '
+    'destroys the record that 892 ran and does not make the file applicable again.';
 END
 $drop$;

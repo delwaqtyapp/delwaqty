@@ -152,33 +152,71 @@ tool, and a rollback that edited it would fight the tool for one migration while
 every other rollback stayed silent.
 
 The consequence is worth stating plainly. After a rollback the environment still
-records the version as applied, so the pending-only procedure above will not
-re-apply it, and the migration's effect never comes back on its own. The operator
-removes the version row before the next deployment. 892's rollback prints that step
-as an `ACTION REQUIRED` notice at the end, because a rollback that restores the
-schema and leaves the ledger saying "applied" looks like success and behaves like
-a silent reversal. The other rollback files print nothing, so their silence is not
-a statement that no ledger action is needed.
+records the version as applied. That is correct and the row stays: it is the record
+that this version ran on this database, and a rollback reverses the schema, not the
+history. A rollback that restores the schema and leaves the ledger saying "applied"
+looks like success and behaves like a silent reversal.
 
-That manual step has an order and a precondition, and both matter:
+Nothing prints that at you today, and an earlier version of this section said it did.
+`scripts/run_rollback.sh` commits the file and its last line is
+`run_rollback: committed <file>`: it does not run `tool/apply_migration.py
+--rollback-aftermath`, so no `ACTION REQUIRED` notice appears after a rollback. Two
+files print their own notice as their last statement, 892's rollback and 984's, and
+the other 205 print nothing - their silence is not a statement that no follow-up is
+needed. Until the wrapper gains the notice, the follow-up below is manual, and that
+change is its own work with its own test, because a notice nobody has watched fire
+is not automation.
 
-1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
-   verifies the state it restored before it ends. A run that raised, or that
-   stopped on a verification, leaves the schema between the two shapes; removing
-   the row then makes the next deployment apply a migration whose effects are
-   partly still there, which is the half-applied state the applier exists to
-   make impossible.
-2. **Only then remove the row, as its own statement, and read the count:**
+Deleting the version row is not a recovery step, and it never did what it claimed.
+Once the row is gone the applier reads the file as pending and then refuses it for
+being at or below the registry high-water, so the deletion left a file that could
+not be applied and a record of what ran that no longer existed. It is worse after an
+unknown outcome, which is the case the notice exists for: the row is the only
+evidence of whether the work landed.
 
-       DELETE FROM supabase_migrations.schema_migrations WHERE version = '892';
+What to do instead, in this order:
 
-   `DELETE 1` is the only answer that means the operator changed something.
-   `DELETE 0` means the row was already gone, and someone should ask why.
-3. **Never remove a row to clear an unknown outcome from an apply.** Unknown
+1. **The rollback must have finished clean.** The wrapper runs the file in one
+   transaction with `ON_ERROR_STOP`, so a file that raises commits nothing and the
+   schema is exactly what it was before the run: a failed rollback costs you the
+   rollback, not half a schema. The exception is a connection that died at COMMIT,
+   which the wrapper reports as an unknown outcome rather than a failure, and that
+   is the case to investigate before running anything else.
+   A file that runs to completion and restores the wrong shape is the other case,
+   and a postcheck is what catches it. 39 of the 207 files under `supabase/rollback/`
+   contain an `ASSERT` or a `$post$` block and 168 contain neither, so for those 168
+   the transaction is the whole guarantee; 530 is one of them. Check the shape by
+   name before deciding what to do next.
+2. **Record the rollback** in `supabase_migrations.rollback_records`, with the
+   version, when it ran, why, and who ran it. That table is how the next run knows
+   a rollback happened at all: the registry row cannot say it, because the row
+   correctly still says applied. `--verify` prints the records it finds.
+3. **Go forward, not back through the ledger.** A change that has to go back on is
+   re-applied as a new migration numbered above the high-water. That is the only
+   route the applier accepts, and it keeps one row per version that ran.
+4. **Never remove a row to clear an unknown outcome from an apply.** Unknown
    means the COMMIT may have landed. The tool prints the query that answers it,
    and the answer is either a row (applied) or no row (not applied). Deleting a
    row an apply wrote separates a schema change from its registry entry in the
    other direction, and the tool cannot detect that from the file.
+
+Where a rollback becomes visible rather than inferred is `--verify`: it probes the
+objects a file creates and reports `matches the recorded text, but objects it
+creates are MISSING` for a row whose text still matches while its objects are gone,
+which is what a rollback leaves behind. That verdict arrives with #1075. Until it
+lands, `--verify` compares text only, so a rolled-back row with recorded text reads
+as a match.
+
+The other obvious design is to have the applier verify the database rather than
+trust the row, so a rolled-back migration shows up as pending because its objects
+are gone. It is the wrong direction, and the reason is worth keeping: object
+presence is not a function of the migration. Later migrations legitimately drop and
+replace objects, so a migration whose object is gone has not necessarily been
+rolled back, and the applier would read a superseded migration as pending and re-run
+a file written for a pre-state the database no longer has. Failing toward
+re-application is the wrong direction for a file that can drop a guard or rewrite a
+policy. The registry row is the record of what ran; what the database holds right
+now is a separate question, and `--verify` is where it is asked.
 
 If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
@@ -254,3 +292,71 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+## A re-creator carries the earlier composition forward
+
+Two rules. The first is enforced today by review; the second is the one that costs nothing
+until it is missing.
+
+**The pin.** A migration that replaces a function body ships a pin of `md5(prosrc)` of the
+body installed at its own number, computed from an install rather than from the file text.
+It names the body its own number sees, not the body in the first file that ever carried the
+function. A migration that replaces a body with no pin does not land.
+
+**Carry the composition forward.** A file that re-creates a function an earlier file had
+already composed onto must re-apply that earlier composition, not overwrite it. If it
+overwrites, the earlier effect is discarded at apply time and silently: the earlier migration
+committed, its postcheck asserted the body it installed, and the later file installs a fresh
+body that nothing compares against the earlier one. Every check is green and the fix is gone.
+
+Worked examples, all measured on 2026-12-07. They name files that are not on master: 983, 984,
+985 and 1053 live on `feat/pos-stock-batches` (head `f36e40cb1` on 2026-12-07), and the numbers
+are cited here because that branch is where the composition problem is visible.
+
+1053 does it right. 983 injects two `set_config` pairs into `_pos_void_core` by anchor
+replacement. 985 then re-creates the same function from production's body, which discards
+them. 1053 does not rebuild the function from scratch: it pins the body 985 installs
+(5d9080e5 / 4959), re-applies 983's two anchors to that text, and pins its own output
+(8372914b / 5435). Those pins were derived by performing the same string operation the
+migration performs, and the result matches a value measured independently on a rehearsal
+database before the file existed. That agreement is what makes the derivation trustworthy
+rather than a second opinion.
+
+985 and 984 do it wrong. 985 re-creates `_pos_void_core` and `cashier_return_sale` from
+bodies it assumes, and its postcheck asserts the body it just installed, so two green checks
+sit over a lost fix. 984 re-creates `cashier_return_sale` and `cashier_return_undo` the same
+way. Neither carries 983's composition forward, and 983's pins do not catch it, because 983
+runs before them and its pins are satisfied at their own position. That is the shape of the
+failure: every file passes, and the effect is gone.
+
+Before writing a re-creator: name every function the file re-creates. For each, find every
+migration between the function's original definition and your own number that touches it, and
+read what each one did - a pin, an anchor replacement, a signature change. Carry them forward in
+order. The highest-numbered one is not the baseline; it is the most recent edit, and starting
+from it drops every edit below it that it did not itself re-apply. Re-apply the composition in
+the order it happened, then pin the body installed at your own number. A re-creator that cannot
+say which earlier files touched its functions is not ready to land.
+
+## An insertion between a statement and its GET DIAGNOSTICS disarms the capture
+
+`GET DIAGNOSTICS v_rows = ROW_COUNT` reports the row count of the last command that ran in the
+block, not of the statement you meant. Insert anything between the two - a PERFORM, a
+`set_config` pair, a log line - and the capture reports your insertion, which is usually zero or
+one, and the branch it feeds goes dead. Nothing raises. The source still reads correctly. A test
+that checks the branch is present still passes.
+
+Worked example, 2026-12-07. The capture lives in `cashier_return_sale` and `cashier_return_undo`:
+`1001_return_stock_rowcount.sql` puts `GET DIAGNOSTICS v_rows = ROW_COUNT` on the line after each
+body's products UPDATE, at :294 and :453. 983 does not touch either of them. It injects its
+`set_config` resets into `_pos_void_core` and `_price_order_line`, and neither of those bodies
+carries a capture, which is the only reason 983 is harmless here. The trap belongs to the next
+file that inserts into one of the two return bodies, or into any body 1001 later re-creates: put
+the reset directly after the products UPDATE and the capture reads the PERFORM instead, the
+zero/non-zero branch it feeds never fires, and nothing raises.
+
+Before inserting anything into an existing body: find every `GET DIAGNOSTICS` in it, and place
+the insertion after the capture rather than after the statement it captures. If the insertion has
+to sit between them, the capture moves with it: the read has to follow the statement whose rows
+it counts, so it goes below the insertion and the assertion that consumes it goes with it. An
+insertion that leaves the old read where it was has not preserved the capture, it has re-pointed
+it at the insertion.

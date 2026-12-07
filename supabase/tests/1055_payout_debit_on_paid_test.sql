@@ -539,23 +539,30 @@ SELECT is(pg_temp.guard_num('[0-9]+ approved request\(s\), ([0-9.]+) in total')
 
 -- A paid request paid from earnings carries a debit that names it by column, so it
 -- is reconciled, and it has no compensations part to exempt it.
-CREATE TEMP TABLE _g67 AS SELECT pg_temp.guard_num('([0-9]+) paid request\(s\)') AS v;
+-- The guard prints two sentences that both begin "N paid request(s), M in total," - the
+-- split branch's first, then the paid branch's - and regexp_match returns the FIRST match.
+-- A pattern without the branch's own trailing words measures the split sentence and reports
+-- a true number about a different branch, so each snapshot below anchors on
+-- "carry no earnings debit" to measure this one. Same family as the LIKE pattern that
+-- tested for the letter S and the line-based splitter that cut function bodies: an
+-- instrument that normalises its input and then reports on itself.
+CREATE TEMP TABLE _g67 AS SELECT pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') AS v;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1055), 10, (SELECT m3u FROM _t1055), 'paid', 'TRX-EARN', 10, 0);
 UPDATE _t1055 SET r2 = (SELECT id FROM public.merchant_payout_requests WHERE reference = 'TRX-EARN');
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
   VALUES ((SELECT m3 FROM _t1055), 'debit', 10, 'EGP',
           'Payout request ' || (SELECT r2 FROM _t1055)::text, (SELECT o FROM _t1055), (SELECT r2 FROM _t1055));
-SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT v FROM _g67), 0::numeric,
+SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') - (SELECT v FROM _g67), 0::numeric,
   'rollback guard: a paid request whose earnings debit names it is not reported');
 
 -- A request paid entirely from compensations writes no merchant_ledger row at all:
 -- the money left through merchant_cash_ledger under kind 'payout'. Counting it would
 -- refuse a database with nothing wrong with it, so the guard exempts it.
-CREATE TEMP TABLE _g68 AS SELECT pg_temp.guard_num('([0-9]+) paid request\(s\)') AS v;
+CREATE TEMP TABLE _g68 AS SELECT pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') AS v;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1055), 10, (SELECT m3u FROM _t1055), 'paid', 'TRX-CASH', 0, 10);
-SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT v FROM _g68), 0::numeric,
+SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') - (SELECT v FROM _g68), 0::numeric,
   'rollback guard: a request paid only from compensations is not reported');
 
 -- The fifth state, and the one the migration's own reversal raises on: PAID with
@@ -569,14 +576,14 @@ SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT v FROM _g68)
 -- row still has a reference and no ledger row behind it, which is the "paid, nothing
 -- debited" population the guard counts apart.
 CREATE TEMP TABLE _g69 AS
-  SELECT pg_temp.guard_num('([0-9]+) paid request\(s\)') AS n,
-         pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total') AS amt;
+  SELECT pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') AS n,
+         pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total, carry no earnings debit') AS amt;
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference,
                                             paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1055), 5, (SELECT m3u FROM _t1055), 'paid', 'TRX-GONE', 5, 0);
-SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\)') - (SELECT n FROM _g69), 1::numeric,
+SELECT is(pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') - (SELECT n FROM _g69), 1::numeric,
   'rollback guard: a paid row with nothing debited is counted apart');
-SELECT is(pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total')
+SELECT is(pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total, carry no earnings debit')
           - (SELECT amt FROM _g69), 5::numeric,
   'rollback guard: and it is counted with its own total');
 SELECT ok(position('merchant_cash_ledger' in public._payout_rollback_refusal()) > 0,
@@ -609,6 +616,11 @@ SELECT pg_temp.as_user((SELECT o FROM _t1055));
 -- paid wholly from compensations now, so a mixed row owes its earnings debit and is
 -- counted by the paid branch; the split branch names it too, for the compensations it
 -- cannot return. Two reasons, two counts, one row - and they agree.
+CREATE TEMP TABLE _g75 AS
+  SELECT pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') AS pn,
+         pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total, carry no earnings debit') AS pa,
+         pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, were paid partly') AS sn,
+         pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total, were paid partly') AS sa;
 CREATE TEMP TABLE _t1055e AS
   SELECT gen_random_uuid() AS m7u, gen_random_uuid() AS m7, gen_random_uuid() AS r6;
 GRANT SELECT ON _t1055e TO anon, authenticated;
@@ -622,10 +634,21 @@ INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_b
                                             reference, paid_earnings_part, paid_cash_part, reviewed_by, reviewed_at)
   SELECT r6, m7, 100, m7u, 'paid', 'platform', 'TRX-7', 40, 60, (SELECT o FROM _t1055), now() FROM _t1055e;
 
-SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 100(\.00)? in total',
-  'mixed row: counted as owing an earnings debit, because its earnings part is unrecorded');
-SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 60(\.00)? in total, were paid partly',
-  'mixed row: and counted by the split branch for the compensations it cannot return');
+-- Two assertions, because the census is whole-table: the mixed row is one row counted by
+-- both branches, so what is asserted is the delta the row adds to each count, not the
+-- total the message happens to print. An absolute total here can only pass while the
+-- table holds exactly the rows this author had in mind, and the earlier fixtures are
+-- still in it.
+SELECT is(
+  (pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, carry no earnings debit') - (SELECT pn FROM _g75))::text || '/' ||
+  (pg_temp.guard_num('([0-9]+) paid request\(s\), [0-9.]+ in total, were paid partly') - (SELECT sn FROM _g75))::text,
+  '1/1',
+  'mixed row: counted once by the paid branch as owing an earnings debit, and once by the split branch for the compensations it cannot return');
+SELECT is(
+  (pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total, carry no earnings debit') - (SELECT pa FROM _g75))::numeric(12,2)::text || '/' ||
+  (pg_temp.guard_num('[0-9]+ paid request\(s\), ([0-9.]+) in total, were paid partly') - (SELECT sa FROM _g75))::numeric(12,2)::text,
+  '100.00/60.00',
+  'mixed row: and each branch counts its own part, 100 owing and 60 it cannot return');
 
 -- ── refusals the door and the table must give ───────────────────────────────
 -- 7: an amount with a third decimal cannot be stored as a numeric(12,2) split, so it is

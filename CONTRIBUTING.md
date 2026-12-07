@@ -20,31 +20,31 @@ Examples:
 
 ## Commit Messages
 
-Follow sprint-based format:
+Use an area-prefixed subject, the form the history already uses:
 
 ```
-sprint N: <description>
+<area>: <description>
 ```
 
-- Use imperative mood ("add" not "added")
-- Keep description under 72 characters
-- Reference issues: `sprint 5: add login (#42)`
+- `<area>` names the part of the product or the migration that moved: `wallet:`, `admin merchant status:`, `docs/LESSONS.md:`.
+- A migration uses its number as the area: `604 rollback: state the true post-state`.
+- Use imperative mood ("add" not "added").
+- Keep the subject under 72 characters.
+- Reference an issue in the subject when there is one: `wallet: show every receiving account (#812)`.
 
-Every commit from any agent must carry an `Agent: <agent-name>` trailer
-in the standard git trailer format, in the footer after a blank line:
+Every commit from an agent carries an `Agent: <lane-name>` trailer, in the standard git trailer format, in the footer after a blank line:
 
 ```
-sprint N: <description>
+wallet: show every receiving account
 
-Agent: <agent-name>
+Agent: <lane-name>
 ```
 
-The trailer names the agent that made the commit, inside the commit
-object, so it survives rebase and merge and the Merge Guard can say who
-made each commit. Human commits do not need the trailer; agent commits
-without one are not merged. The sprint helper takes the agent name as
-its second argument — `scripts/sprint_commit.sh "<description>"
-<agent-name>` — and adds the trailer itself.
+The trailer names the lane that made the commit, inside the commit object, so it survives rebase and merge, and `git log --grep="Agent: <lane-name>"` answers "did this lane touch this" without asking anyone to remember. The lane line in a pull request body is prose and varies in form; the trailer is greppable, which is the whole point of it.
+
+It is a convention checked in review, not a gate. A missing trailer does not fail a merge: a merge that fails for metadata rather than for whether the code is right is the kind of red that teaches lanes to ignore reds. Human commits do not need the trailer.
+
+`sprint N:` subjects are not used, and have not been for at least the last 200 commits on master. A rule that two hundred commits in a row ignore is not a rule, it is a sentence in a file, and leaving it there teaches every lane that this file is decoration. `scripts/sprint_commit.sh` predates this convention: it derives N from a history that never used it, so it would write `sprint 1:` forever, and it prompts interactively. Do not use it.
 
 ## Pull Request Process
 

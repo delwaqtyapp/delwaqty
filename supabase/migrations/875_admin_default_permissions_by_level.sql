@@ -62,15 +62,35 @@
 --
 -- NO top-level BEGIN/COMMIT: the applier owns the transaction.
 
+-- The refusal names the object and the file that owes it. The message this replaced was
+-- '875 aborted: 651 objects missing', which named a file and a number when the true state was
+-- one missing table: a guard whose error describes the check instead of the finding sends the
+-- next reader to the wrong place.
 DO $a0$
+DECLARE
+  v_missing text[] := ARRAY[]::text[];
 BEGIN
-  IF to_regprocedure('public._default_admin_permissions()') IS NULL
-     OR to_regprocedure('public.has_permission(text,uuid,uuid)') IS NULL
-     OR to_regprocedure('public.get_admin_permissions(uuid)') IS NULL
-     OR to_regprocedure('public.get_permission_matrix()') IS NULL
-     OR to_regclass('public.admin_region_assignments') IS NULL
-     OR to_regclass('public.regions') IS NULL THEN
-    RAISE EXCEPTION '875 aborted: 651 objects missing';
+  IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
+    v_missing := array_append(v_missing, 'function public._default_admin_permissions() - created by 651_default_admin_permissions_single_source.sql');
+  END IF;
+  IF to_regprocedure('public.get_permission_matrix()') IS NULL THEN
+    v_missing := array_append(v_missing, 'function public.get_permission_matrix() - created by 651_default_admin_permissions_single_source.sql');
+  END IF;
+  IF to_regprocedure('public.has_permission(text,uuid,uuid)') IS NULL THEN
+    v_missing := array_append(v_missing, 'function public.has_permission(text,uuid,uuid) - created by 000_baseline.sql');
+  END IF;
+  IF to_regprocedure('public.get_admin_permissions(uuid)') IS NULL THEN
+    v_missing := array_append(v_missing, 'function public.get_admin_permissions(uuid) - created by 000_baseline.sql');
+  END IF;
+  IF to_regclass('public.admin_region_assignments') IS NULL THEN
+    v_missing := array_append(v_missing, 'table public.admin_region_assignments - created by 000_baseline.sql');
+  END IF;
+  IF to_regclass('public.regions') IS NULL THEN
+    v_missing := array_append(v_missing, 'table public.regions - created by 000_baseline.sql');
+  END IF;
+  IF cardinality(v_missing) > 0 THEN
+    RAISE EXCEPTION '875 aborted: % prerequisite object(s) missing - %. Each line names the file that creates it; apply that file before 875.',
+      cardinality(v_missing), array_to_string(v_missing, '; ');
   END IF;
 END $a0$;
 

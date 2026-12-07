@@ -53,9 +53,20 @@
 -- Test: supabase/tests/1007_ops_scope_region_single_root_test.sql
 
 -- ---------- preflight: the pre-image is 361's body, or nothing happens ----------
+-- The pin is the md5 of the complete prosrc, not a substring test. A LIKE passes a
+-- body that keeps the shape and changes the meaning, and the point of this
+-- preflight is that 1007 never overwrites a definition it was not written against.
+--   c_361  : 361_lab_f06_f07_f08_regional_isolation.sql's approved body, 259 chars
+--   c_1007 : this file's own body, 1125 chars - a re-run, which is a no-op
+-- Both were read back from the database after the round trip, not copied from the
+-- file text, so a whitespace change on either side fails the pin instead of sliding
+-- through it.
 DO $pre1007$
 DECLARE
   v_body text;
+  c_361  CONSTANT text := '9ca91e55565b7edc7a0b18ab416238f1';
+  c_1007 CONSTANT text := '8cf90cc021370faf0b3b81611d0fcbb6';
+  v_md5  text;
 BEGIN
   SELECT p.prosrc INTO v_body
     FROM pg_proc p
@@ -66,10 +77,13 @@ BEGIN
       USING ERRCODE = 'raise_exception';
   END IF;
 
-  IF v_body LIKE '%root regions exist%' THEN
-    RAISE NOTICE '1007: already applied - the body already carries the multi-root refusal';
-  ELSIF v_body NOT LIKE '%COALESCE(p_region%' OR v_body NOT LIKE '%ORDER BY r.created_at LIMIT 1%' THEN
-    RAISE EXCEPTION '1007 preflight: public._ops_scope_region exists but is neither 361''s body nor this file''s, so this is not the definition 1007 was written against. Refusing to overwrite it. Found: %', left(v_body, 300)
+  v_md5 := md5(v_body);
+
+  IF v_md5 = c_1007 THEN
+    RAISE NOTICE '1007: already applied - the installed body is byte for byte the one this file writes (md5 %, % chars)', c_1007, length(v_body);
+  ELSIF v_md5 <> c_361 THEN
+    RAISE EXCEPTION '1007 preflight: public._ops_scope_region(uuid) is not the definition 1007 was written against: md5 % (% chars) is neither 361''s approved body (md5 %, 259 chars) nor this file''s own (md5 %, 1125 chars). Refusing to overwrite it. Found: %',
+      v_md5, length(v_body), c_361, c_1007, left(v_body, 300)
       USING ERRCODE = 'raise_exception';
   END IF;
 END

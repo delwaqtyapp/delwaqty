@@ -83,14 +83,16 @@ BEGIN
 
   -- C1 and C2 need two different region positions, and the offer's merchant has
   -- no coordinates, so _offer_exec_approve falls back to the root region
-  -- (_ops_scope_region(NULL)). Resolve that value at run time instead of
-  -- assuming which region is the root: r676_root is inserted first, so it is the
-  -- root when the database had none, and v_root is read after it exists.
+  -- (_ops_scope_region(NULL)). 1007 leaves the platform with exactly one root,
+  -- so both fixture regions hang under it and v_root is read at run time rather
+  -- than assumed.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
-    VALUES (r676_root, 'T676-R', 'governorate', 'اختبار ٦٧٦', NULL);
+    VALUES (r676_root, 'T676-R', 'governorate', 'اختبار ٦٧٦',
+            (SELECT id FROM public.regions WHERE parent_region_id IS NULL));
   v_root := public._ops_scope_region(NULL);
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id)
-    VALUES (r676_other, 'T676-O', 'governorate', 'اختبار ٦٧٦ ب', NULL);
+    VALUES (r676_other, 'T676-O', 'governorate', 'اختبار ٦٧٦ ب',
+            (SELECT id FROM public.regions WHERE parent_region_id IS NULL));
   IF v_root IS NULL OR v_root = r676_other THEN
     RAISE EXCEPTION '676: could not separate the offer region from the out-of-region fixture';
   END IF;

@@ -16,7 +16,11 @@ BEGIN
  UPDATE public.users SET role='owner' WHERE id=ow;
  UPDATE public.users SET role='admin' WHERE id IN(a,b);
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(a,ow,true),(b,ow,true);
- INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(rg,rg::text,'area','Fixture','Fixture'),(rg2,rg2::text,'area','Other','Other');
+ -- 1007: one root region only. The two fixture regions hang under it; the test
+ -- needs two distinct regions for two 'self' admins, not two roots.
+ INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES
+  (rg,rg::text,'area','Fixture','Fixture',(SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
+  (rg2,rg2::text,'area','Other','Other',(SELECT id FROM public.regions WHERE parent_region_id IS NULL));
  UPDATE public.users SET region_id=rg WHERE id=c;
  UPDATE public.users SET region_id=rg2 WHERE id=du;
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(a,rg,'self'),(b,rg2,'self');

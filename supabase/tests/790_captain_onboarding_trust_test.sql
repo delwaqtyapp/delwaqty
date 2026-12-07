@@ -386,7 +386,8 @@ BEGIN
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
  UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id=uz;
  UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
- INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790R','city','790R','zz790R');
+ INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES(reg,'ZZ790R','city','790R','zz790R',
+   (SELECT id FROM public.regions WHERE parent_region_id IS NULL)); -- 1007: hangs under the single platform root
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
  INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES(uz,reg,'manual');
@@ -560,7 +561,8 @@ BEGIN
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
  UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (un,ux);
  UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
- INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790S','city','790S','zz790S');
+ INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES(reg,'ZZ790S','city','790S','zz790S',
+   (SELECT id FROM public.regions WHERE parent_region_id IS NULL)); -- 1007: hangs under the single platform root
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
  INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);
@@ -627,7 +629,8 @@ BEGIN
   ON CONFLICT(id) DO UPDATE SET role=excluded.role,role_key=excluded.role_key;
  UPDATE public.users SET user_type='delivery',verification_status='pending',account_status='active',status='active' WHERE id IN (up,uq,ur);
  UPDATE public.users SET user_type='admin',verification_status='approved',account_status='active',status='active' WHERE id=ua;
- INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES(reg,'ZZ790T','city','790T','zz790T');
+ INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES(reg,'ZZ790T','city','790T','zz790T',
+   (SELECT id FROM public.regions WHERE parent_region_id IS NULL)); -- 1007: hangs under the single platform root
  INSERT INTO public.admin_management(admin_id,supervisor_id,is_active) VALUES(ua,uo,true);
  INSERT INTO public.admin_region_assignments(admin_id,region_id,scope) VALUES(ua,reg,'self');
  INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES(ua,'DRIVER_VERIFY',uo);

@@ -44,11 +44,16 @@ BEGIN
   UPDATE public.users SET role = 'admin', account_status = 'active' WHERE id IN (v, g);
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active, created_by)
     VALUES (v, o, true, o), (g, o, true, o);
-  INSERT INTO public.regions(id, code, type, name_ar) VALUES
-    (rg, '876-GOV', 'governorate', 'محافظة ٨٧٦'),
-    (rv, '876-VIL', 'village', 'قرية ٨٧٦');
+  -- 1007: one root region only. The governorate hangs under the platform root
+  -- and the village under the governorate, which is the shape the test
+  -- describes; g keeps country status by holding his 'descendants' assignment
+  -- on the root.
+  INSERT INTO public.regions(id, code, type, name_ar, parent_region_id) VALUES
+    (rg, '876-GOV', 'governorate', 'محافظة ٨٧٦', (SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
+    (rv, '876-VIL', 'village', 'قرية ٨٧٦', rg);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, created_by, scope) VALUES
-    (v, rv, o, 'self'), (g, rg, o, 'descendants');
+    (v, rv, o, 'self'),
+    (g, (SELECT id FROM public.regions WHERE parent_region_id IS NULL), o, 'descendants');
 END $fx$;
 
 -- ---- a village admin given the governorate role ----

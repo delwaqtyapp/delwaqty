@@ -102,14 +102,16 @@ BEGIN
   UPDATE public.users SET role = 'admin' WHERE id IN (a1,a2,a5,a9);
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
     (a1,o,true,o),(a2,a1,true,o),(a5,a1,true,o),(a9,o,true,o);
+  -- 1007: one root region only. r1 and r2 are regions an admin is scoped to,
+  -- not the platform root, so they hang under it; r1c stays a child of r1.
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
-    (r1,'T610-1','city','اختبار ١',NULL),
+    (r1,'T610-1','city','اختبار ١',(SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
     (r1c,'T610-1C','district','اختبار ١ج',r1),
-    (r2,'T610-2','city','اختبار ٢',NULL);
+    (r2,'T610-2','city','اختبار ٢',(SELECT id FROM public.regions WHERE parent_region_id IS NULL));
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (a1,r1,'self',o),(a2,r1,'descendants',o),
     (a5,r1,'descendants',o),(a5,r2,'descendants',o),
-    (a9,r1,'descendants',o);
+    (a9,(SELECT id FROM public.regions WHERE parent_region_id IS NULL),'descendants',o); -- a9 is the country admin: country status is a 'descendants' assignment on the root, which is the platform root now that r1 hangs under it
   -- a1 holds ORDER_VIEW in r1 (the grant L2 lets it delegate from);
   -- a2 holds VERIFICATION_GRANT in r1 (the M3 fail-closed holder);
   -- a9 holds the payout-approval permission in r1.

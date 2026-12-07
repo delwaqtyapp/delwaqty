@@ -5,11 +5,15 @@
 -- sanctions (M3), a provider, a service booking, a ride and a complaint.
 BEGIN;
 
-INSERT INTO public.regions(id, code, type, name_ar, name_en)
-SELECT '80300000-0000-4000-8000-00000000000a', '803A', 'governorate', '803A', '803 Region A'
+-- 1007: the platform root is the only root; the fixture regions hang under it.
+INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+SELECT '80300000-0000-4000-8000-00000000000a', '803A', 'governorate', '803A', '803 Region A',
+       (SELECT id FROM public.regions WHERE parent_region_id IS NULL)
 WHERE NOT EXISTS (SELECT 1 FROM public.regions WHERE id='80300000-0000-4000-8000-00000000000a');
-INSERT INTO public.regions(id, code, type, name_ar, name_en)
-SELECT '80300000-0000-4000-8000-00000000000b', '803B', 'governorate', '803B', '803 Region B'
+-- 1007: the platform root is the only root; the fixture regions hang under it.
+INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+SELECT '80300000-0000-4000-8000-00000000000b', '803B', 'governorate', '803B', '803 Region B',
+       (SELECT id FROM public.regions WHERE parent_region_id IS NULL)
 WHERE NOT EXISTS (SELECT 1 FROM public.regions WHERE id='80300000-0000-4000-8000-00000000000b');
 
 INSERT INTO auth.users(id, email) VALUES

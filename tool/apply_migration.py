@@ -1138,6 +1138,17 @@ def load_dependencies(path=None):
         if not text:
             continue
         parts = text.replace(",", " ").split()
+        if not re.match(r"[0-9]", parts[0]):
+            # A line that does not begin with a version is a note, not a declaration.
+            # Refusing on it means any lane that appends a sentence to this file stops
+            # the applier, which is a worse failure than the one this guard prevents:
+            # the file is shared, and a note is not an attempt to declare anything.
+            # A line that does begin with a version is a declaration, and a malformed
+            # one still refuses below - ignoring those would leave a dependency nobody
+            # enforces, which is the failure this gate exists to prevent.
+            print("  %s:%d is a note, not a declaration, and was skipped: %r"
+                  % (path.name, number, line.strip()))
+            continue
         if len(parts) < 3 or parts[1] != "requires":
             raise Refused(
                 "%s:%d reads %r. One line per migration: `851 requires 849`, or "
@@ -1817,6 +1828,13 @@ def self_test():
              load_dependencies(man)[0] == {})
         man.write_text("851 depends on 849\n", encoding="utf-8")
         case("the manifest refuses an unknown keyword",
+             refused(lambda: load_dependencies(man)))
+        man.write_text("851 requires 849\nA note somebody appended to the file\n",
+                       encoding="utf-8")
+        case("a line that is not a declaration is skipped, not fatal",
+             load_dependencies(man)[0] == {"851": ["849"]})
+        man.write_text("851 is needed before 849\n", encoding="utf-8")
+        case("a malformed line that starts with a version is still a refusal",
              refused(lambda: load_dependencies(man)))
         man.write_text("851 requires 999\n", encoding="utf-8")
         case("a dependency with no file is a problem on its migration, not a "

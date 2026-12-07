@@ -65,9 +65,13 @@ final RegExp _fewerDecimalsOrTruncated = RegExp(
 /// reason.
 final RegExp _printedAndParsed = RegExp(r'\.parse\([^;]*toStringAsFixed\(');
 
-/// What makes a figure money rather than a count, a rate or a distance.
+/// What makes a figure money rather than a count, a rate or a distance. A
+/// declaration that names its currency counts: `roundEgp`, `fixedPriceEgp` and
+/// `unitPriceEgp` carry the marker in their own names, so a money helper cannot
+/// stay outside the window by keeping its currency in its name and its
+/// arithmetic on its own line.
 final RegExp _currencyInContext = RegExp(
-  r'currencySymbol|amountWithCurrency|formatMoney\(|ج\.م|جنيه|EGP',
+  r'currencySymbol|amountWithCurrency|formatMoney\(|ج\.م|جنيه|EGP|Egp',
 );
 
 /// How many lines each way a currency marker still counts as the same figure.

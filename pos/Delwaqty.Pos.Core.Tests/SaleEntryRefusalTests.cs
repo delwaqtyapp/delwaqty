@@ -41,6 +41,50 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Payments_Equal_To_The_Total_Close()
+        {
+            var s = OneLine();
+            s.AddPayment("cash", 100m);
+            s.Close();
+            Assert.Equal(100m, s.PaidAmount);
+        }
+
+        /// <summary>
+        /// One piastre over is a real difference, not arithmetic noise: both sides of
+        /// the comparison are decimals summed from decimals. The till used to accept
+        /// this - the tolerance was 0.011 - and the server's payment-sum guard (1120)
+        /// refuses any excess at all, so a sale the till recorded could not upload.
+        ///
+        /// The short side is not testable here for the reason the class comment gives:
+        /// Close() balances an uncovered remainder to cash, so the till cannot be short
+        /// when it closes. The comparison is exact in both directions all the same.
+        /// </summary>
+        [Fact]
+        public void A_Piastre_Over_The_Total_Is_Refused()
+        {
+            var s = OneLine();
+            s.AddPayment("cash", 100.01m);
+            var ex = Assert.Throws<SaleEntryRefused>(() => s.Close());
+            Assert.Equal(SaleEntryCodes.PaymentOver, ex.Code);
+            Assert.Contains("0.01", ex.Message);
+            AssertShopLanguage(ex);
+        }
+
+        [Fact]
+        public void A_Piastre_Under_The_Total_Is_Refused_When_Nothing_Can_Balance_It()
+        {
+            // A customer is attached and a deferred part declared, so the auto-balance
+            // does not fire: the payments are 0.01 short and Close() has to say so.
+            var s = OneLine();
+            s.CustomerId = "cust-1";
+            s.AddPayment("deferred", 99.99m);
+            var ex = Assert.Throws<SaleEntryRefused>(() => s.Close());
+            Assert.Equal(SaleEntryCodes.PaymentShort, ex.Code);
+            Assert.Contains("0.01", ex.Message);
+            AssertShopLanguage(ex);
+        }
+
+        [Fact]
         public void An_Overpayment_Is_Refused_With_A_Code()
         {
             var s = OneLine();

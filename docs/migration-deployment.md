@@ -155,10 +155,17 @@ The consequence is worth stating plainly. After a rollback the environment still
 records the version as applied. That is correct and the row stays: it is the record
 that this version ran on this database, and a rollback reverses the schema, not the
 history. A rollback that restores the schema and leaves the ledger saying "applied"
-looks like success and behaves like a silent reversal, which is why the tool says
-so out loud - `scripts/run_rollback.sh` runs `tool/apply_migration.py
---rollback-aftermath` after every rollback and prints an `ACTION REQUIRED` notice
-when the row is still there, and nothing when it is not.
+looks like success and behaves like a silent reversal.
+
+Nothing prints that at you today, and an earlier version of this section said it did.
+`scripts/run_rollback.sh` commits the file and its last line is
+`run_rollback: committed <file>`: it does not run `tool/apply_migration.py
+--rollback-aftermath`, so no `ACTION REQUIRED` notice appears after a rollback. Two
+files print their own notice as their last statement, 892's rollback and 984's, and
+the other 205 print nothing - their silence is not a statement that no follow-up is
+needed. Until the wrapper gains the notice, the follow-up below is manual, and that
+change is its own work with its own test, because a notice nobody has watched fire
+is not automation.
 
 Deleting the version row is not a recovery step, and it never did what it claimed.
 Once the row is gone the applier reads the file as pending and then refuses it for
@@ -169,11 +176,17 @@ evidence of whether the work landed.
 
 What to do instead, in this order:
 
-1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
-   verifies the state it restored before it ends. A run that raised, or that
-   stopped on a verification, leaves the schema between the two shapes - and
-   deciding what to do next from a half-reversed schema is how the half-applied
-   state the applier exists to prevent gets made by hand.
+1. **The rollback must have finished clean.** The wrapper runs the file in one
+   transaction with `ON_ERROR_STOP`, so a file that raises commits nothing and the
+   schema is exactly what it was before the run: a failed rollback costs you the
+   rollback, not half a schema. The exception is a connection that died at COMMIT,
+   which the wrapper reports as an unknown outcome rather than a failure, and that
+   is the case to investigate before running anything else.
+   A file that runs to completion and restores the wrong shape is the other case,
+   and a postcheck is what catches it. 39 of the 207 files under `supabase/rollback/`
+   contain an `ASSERT` or a `$post$` block and 168 contain neither, so for those 168
+   the transaction is the whole guarantee; 530 is one of them. Check the shape by
+   name before deciding what to do next.
 2. **Record the rollback** in `supabase_migrations.rollback_records`, with the
    version, when it ran, why, and who ran it. That table is how the next run knows
    a rollback happened at all: the registry row cannot say it, because the row

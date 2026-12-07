@@ -66,6 +66,14 @@ select ok(
 --    inert. It is kept because the dump's list carries it and dropping
 --    a name from an allowlist is a decision, not a tidy-up.
 --
+--    spatial_ref_sys is here because CI measured it: it is the PostGIS
+--    reference table, created by the extension rather than by any
+--    migration of ours, and case 1 already excludes it by name for the
+--    same reason. It was not in the dump's 100 because the dump does not
+--    carry extension-owned grants; CI's schema does, and the first run of
+--    this case found it - which is the case doing its job on its first
+--    outing.
+--
 --    The list is production's, and CI builds its schema from the
 --    migrations, so the two may differ. A failure here names the tables
 --    that are outside the list, which is the fact worth having either
@@ -100,7 +108,7 @@ select is(
      'reservations', 'restaurant_settings', 'retention_policies', 'reviews', 'ride_ratings',
      'ride_requests', 'sanctions', 'saved_places', 'service_audio_logs', 'service_bookings',
      'service_categories', 'service_category_pricing', 'service_providers', 'service_reviews',
-     'service_reviews_public', 'topup_requests', 'trip_events', 'trusted_contacts',
+     'service_reviews_public', 'spatial_ref_sys', 'topup_requests', 'trip_events', 'trusted_contacts',
      'user_addresses', 'users', 'vehicles', 'verification_attempts', 'wallet_funding_requests',
      'wallet_transactions', 'wallets', 'withdrawal_requests', 'working_hours'
         )),

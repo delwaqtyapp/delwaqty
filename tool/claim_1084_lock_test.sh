@@ -27,12 +27,12 @@ CREATE SCHEMA auth;
 CREATE SCHEMA extensions;
 CREATE TABLE public.users (id uuid PRIMARY KEY, account_status text, email text, phone text);
 CREATE TABLE public.cashier_devices (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), merchant_id uuid NOT NULL,
-  name text NOT NULL, branch_id uuid, secret_salt bytea NOT NULL, secret_hash text NOT NULL,
+  name text NOT NULL, branch_id uuid, secret_salt bytea NOT NULL, secret_hash bytea NOT NULL,
   permissions jsonb, registered_by uuid, UNIQUE (merchant_id, name));
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
   $fn$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $fn$;
-CREATE FUNCTION public._cashier_device_secret_hash(p_salt bytea, p_secret text) RETURNS text
-  LANGUAGE sql IMMUTABLE AS $fn$ SELECT md5(coalesce(p_secret,'') || encode(p_salt,'hex')) $fn$;
+CREATE FUNCTION public._cashier_device_secret_hash(p_salt bytea, p_secret text) RETURNS bytea
+  LANGUAGE sql IMMUTABLE AS $fn$ SELECT decode(md5(coalesce(p_secret,'') || encode(p_salt,'hex')), 'hex') $fn$;
 CREATE FUNCTION extensions.gen_random_bytes(n integer) RETURNS bytea LANGUAGE sql VOLATILE AS
   $fn$ SELECT decode(string_agg(lpad(to_hex((random()*255)::int),2,'0'),''),'hex') FROM generate_series(1, n) $fn$;
 -- The shop path is not what this test is about: 796's real body needs the merchant tables.

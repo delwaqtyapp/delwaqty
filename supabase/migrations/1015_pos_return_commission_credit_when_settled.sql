@@ -87,7 +87,7 @@
 --   The credit rows a settled sale carries now always sum to minus the commission the sale
 --   recorded on the part that came back:
 --
---       target = -(f(p_total) - f(remaining)),   remaining = p_total - p_returned_after
+--       target = -(recorded - f(remaining)),   remaining = p_total - p_returned_after
 --
 --   and every call appends the difference between that and what is already on the books. A
 --   return and the undo of a return are the same statement, with the direction carried by
@@ -107,11 +107,16 @@
 --   different answers, and only one of them means the sale has already been credited.
 --
 -- THE PIN IS MEASURED, NOT COMPUTED
---   The five-argument body this file installs is a47cb99d / 8580, read as md5(prosrc) and
+--   The five-argument body this file installs is bb8f12f2 / 9055, read as md5(prosrc) and
 --   length(prosrc) out of pg_proc on PostgreSQL 16.2 after the function was created, not
---   computed from the text of this file. The value it replaced measured 2c300afe / 6525 the
---   same way, which is the number the review's static reconstruction predicted, so the two
---   methods agree on the body that came before this one.
+--   computed from the text of this file. The four-argument body this file replaces measured
+--   2c300afe / 6525 the same way, which is the number the review's static reconstruction
+--   predicted, so the two methods agree on the body that came before this one.
+--
+--   This number moved once, from a47cb99d / 8580, when the settled branch's basis changed
+--   from the commission on the sale's original total to the commission the row recorded.
+--   That move is the body change, not drift: the header, the workflow's cross-check and the
+--   function's prosrc were re-read in the same session as the change.
 --
 -- WHAT THIS FILE DOES
 --   1. adds 'pos_sale_return' and 'pos_sale_return_undo' to
@@ -165,7 +170,7 @@ $r$  IF v_pc.status = 'settled' THEN
     BEGIN
       -- ONE RULE FOR BOTH DIRECTIONS. The credit rows a settled sale carries always
       -- sum to minus the commission the sale recorded on the part that came back:
-      --     target = -(f(p_total) - f(remaining)), remaining = p_total - p_returned_after
+      --     target = -(recorded - f(remaining)), remaining = p_total - p_returned_after
       -- and each call appends the difference between that and what is already on the
       -- books. A return and the undo of a return are therefore the same statement,
       -- with the direction carried by p_returned_after, and the undo never has to
@@ -181,7 +186,13 @@ $r$  IF v_pc.status = 'settled' THEN
       -- happened to say - which is how an undo used to leave the credits disagreeing
       -- with the sale by the rounding difference of every return still active.
       v_remaining := GREATEST(p_total - p_returned_after, 0);
-      v_target := -(public.calculate_commission(p_total, v_pc.commission_rate)
+      -- The basis is the commission the row RECORDED, not the commission on the sale's
+      -- original total. 856 recomputes the row on every pre-settlement return, so a sale
+      -- that was partly returned before it settled carries the commission on what
+      -- remained: 100 at 10% with 20 returned early records 8, and a later return to 50
+      -- of goods owes 8 - 5 = 3, not 10 - 5 = 5. Using the original total would credit 5
+      -- and leave the merchant charged 3 for goods the customer kept.
+      v_target := -(v_pc.commission_amount
                     - public.calculate_commission(v_remaining, v_pc.commission_rate));
       SELECT COALESCE(sum(c.commission_amount), 0) INTO v_credited
         FROM public.platform_commissions c

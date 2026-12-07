@@ -17,6 +17,8 @@ DECLARE
   v_sale_part uuid := gen_random_uuid();
   v_ret_full uuid := gen_random_uuid();
   v_ret_part uuid := gen_random_uuid();
+  v_sale_red uuid := gen_random_uuid();
+  v_ret_red uuid := gen_random_uuid();
   v_b jsonb;
   v_status text;
   v_n integer;
@@ -26,10 +28,11 @@ DECLARE
   v_t text;
   v_settlement uuid;
 BEGIN
-  INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid');
   -- The user comes from auth.users only: that fires handle_new_user, which writes the
   -- public.users row. Writing it here as well would collide on the primary key, and the app
-  -- never inserts public.users directly, so neither does this fixture.
+  -- never inserts public.users directly, so neither does this fixture. One insert, not two:
+  -- a second insert of the same id fails on auth.users' primary key, which would kill the
+  -- fixture before the assertion below and take the whole file with it.
   INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid');
   IF NOT EXISTS (SELECT 1 FROM public.users WHERE id = v_owner) THEN
     RAISE EXCEPTION '1015 test: handle_new_user did not create the public.users row';
@@ -384,6 +387,42 @@ BEGIN
       RAISE EXCEPTION '1015: the missing-header refusal does not name the header: %', v_msg;
     END IF;
   END;
+
+  -- ── A row that was already reduced before it settled ─────────────────────
+  -- 100 at 10% with 20 returned BEFORE the settlement. 856 recomputes the row on every
+  -- pre-settlement return, so what the settlement collected is the commission on the 80
+  -- that remained, which is 8, not the 10 on the sale's original total. A further 30
+  -- returned afterwards leaves 50 of goods, whose commission is 5, so the credit is -3
+  -- and the net commission is 5.
+  --
+  -- This is the case that separates the two possible bases. Against the sale's original
+  -- total the credit would be -(f(100) - f(50)) = -5 and the merchant would be left
+  -- charged 3 for goods the customer kept; against what the row actually recorded it is
+  -- -(8 - 5) = -3 and the books land on 5. A test that only ever settles a row whose
+  -- gross equals the sale total cannot tell those apart, which is why this fixture builds
+  -- the reduced row by hand instead of reusing one of the sales above.
+  INSERT INTO public.pos_sales(id, merchant_id, cashier_user_id, items, subtotal, total_amount)
+  VALUES (v_sale_red, v_merchant, v_owner, '[]'::jsonb, 100, 100);
+  INSERT INTO public.pos_returns(id, merchant_id, number, kind, sale_id, shift_id, client_op_id,
+                                 total_refund, refund_cash, refund_debt, refund_other)
+  VALUES (v_ret_red, v_merchant, 9, 'return', v_sale_red, v_shift, gen_random_uuid(), 50, 50, 0, 0);
+  INSERT INTO public.platform_commissions
+    (member_id,reference_type,reference_id,gross_amount,commission_rate,
+     commission_amount,net_amount,currency,status,created_at)
+  VALUES
+    (v_owner,'pos_sale',v_sale_red,80,10,8,72,'EGP','settled','2001-03-07 12:00:00+00');
+
+  PERFORM public._pos_return_commission(v_sale_red, 100, 20, 50, v_ret_red);
+  SELECT commission_amount INTO v_c FROM public.platform_commissions
+   WHERE reference_type='pos_sale_return' AND reference_id=v_ret_red;
+  IF v_c IS DISTINCT FROM -3 THEN
+    RAISE EXCEPTION '1015: a return against a row reduced at settlement credited %, expected -3: the settled row recorded 8 on the 80 that remained, the commission on the 50 still held is 5, so the difference is 3', v_c;
+  END IF;
+  SELECT sum(commission_amount) INTO v_c FROM public.platform_commissions
+   WHERE reference_id = v_sale_red AND reference_type IN ('pos_sale','pos_sale_return');
+  IF v_c IS DISTINCT FROM 5 THEN
+    RAISE EXCEPTION '1015: the sale''s net commission after the return is %, expected 5 - the commission on the 50 the customer kept', v_c;
+  END IF;
 
   -- The old overload is gone: nothing can reach the behaviour this replaces.
   IF to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)') IS NOT NULL THEN

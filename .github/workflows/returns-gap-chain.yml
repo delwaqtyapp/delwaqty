@@ -235,9 +235,15 @@ jobs:
           #   cashier_return_undo         1015 (re-points it)   fb0164c0 / 8137   - 1001 installed 4d062d63 /
           #                                                                       8129; 1015 rewrites the call
           #                                                                       to pass the return it undoes
-          #   _pos_return_commission      1015 (rebuilds it)   a47cb99d / 8580   - 985 pinned the four-argument
+          #   _pos_return_commission      1015 (rebuilds it)   bb8f12f2 / 9055   - 985 pinned the four-argument
           #                                                                       body at b3ca700f / 3499 and 1015
           #                                                                       drops it for a five-argument one.
+          #                                                                       This number moved from
+          #                                                                       a47cb99d / 8580 when the
+          #                                                                       settled branch's basis changed
+          #                                                                       to the commission the row
+          #                                                                       recorded; re-measured, not
+          #                                                                       recomputed.
           #                                                                       This number was MEASURED, not
           #                                                                       computed: md5(prosrc) and
           #                                                                       length(prosrc) read out of pg_proc
@@ -251,7 +257,7 @@ jobs:
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
           check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'bee7d0df/17884'
           check 'public.cashier_return_undo(uuid,uuid,uuid)' 'fb0164c0/8137'
-          check 'public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)' 'a47cb99d/8580'
+          check 'public._pos_return_commission(uuid,numeric,numeric,numeric,uuid)' 'bb8f12f2/9055'
           check 'public._pos_block_void_returned()' '55c3d194/582'
           if [ "$failed" -ne 0 ]; then
             echo "::error::a body above is not the one its last installer pins. The pins are measured in this job, so read the numbers above and update the file that installs it."

@@ -91,14 +91,17 @@ final merchantStockProvider =
         if (productsList.isNotEmpty) {
           final initialRows = productsList.map((raw) {
             final p = raw as Map<String, dynamic>;
-            final stock = (p['stock_quantity'] as num?)?.toInt() ?? 50;
+            // No figure recorded is not fifty. Zero with is_in_stock false
+            // says "not counted" rather than handing the merchant a number
+            // he can sell against; the fifty came from a column default and
+            // was never his.
+            final stock = (p['stock_quantity'] as num?)?.toInt() ?? 0;
             final available = (p['is_available'] as bool?) ?? true;
             return <String, dynamic>{
               'merchant_id': merchantId,
               'product_id': p['id'] as String,
               'stock_quantity': stock,
               'reserved_quantity': 0,
-              'low_stock_threshold': 5,
               'is_in_stock': available && stock > 0,
             };
           }).toList();
@@ -117,7 +120,8 @@ final merchantStockProvider =
           } catch (_) {
             return productsList.map((raw) {
               final p = raw as Map<String, dynamic>;
-              final stock = (p['stock_quantity'] as num?)?.toInt() ?? 50;
+              // No figure recorded is not fifty; see the seed above.
+              final stock = (p['stock_quantity'] as num?)?.toInt() ?? 0;
               final available = (p['is_available'] as bool?) ?? true;
               return MerchantStockItem(
                 productId: p['id'] as String,
@@ -127,7 +131,11 @@ final merchantStockProvider =
                 imageUrl: p['image_url'] as String?,
                 stockQuantity: stock,
                 reservedQuantity: 0,
-                lowStockThreshold: 5,
+                // The threshold is the merchant's, and it lives on the
+                // inventory row this path failed to write; 0 says "not
+                // known" instead of inventing a policy. isLowStock stays
+                // false here and isOutOfStock still tells the truth.
+                lowStockThreshold: 0,
                 isInStock: available && stock > 0,
               );
             }).toList();

@@ -17,6 +17,8 @@
 --      nothing has ever written to it, which is why 670's proof RPC answers
 --      payment_not_found for every phone sale: it needs the row plus a registered
 --      till device.
+--      Section 0 backfills the sales that are already in that gap, because fixing
+--      the writer alone leaves every sale made before this file unprovable.
 --   3. A credit sale writes the debt (pos_debt_ledger charge) and posts its
 --      commission as 'deferred' rather than 'computed'. The commission is written
 --      at the sale, on the gross, exactly as a cash sale's is - but it is not
@@ -130,6 +132,62 @@ BEGIN
   -- another pull request's merge for no gain.
 END
 $guard$;
+
+-- ─── 0. the sales already in the gap ─────────────────────────────────────────
+--
+-- Everything below makes a sale write its pos_sale_payments row. That repairs
+-- every sale made after this file lands, and none of the ones made before it:
+-- 340 created the table and the online sale path never wrote to it, so a sale
+-- made through pos_create_sale has no payment row at all, and 670's proof RPC
+-- answers payment_not_found for it. That is what a person meets first - they try
+-- to prove a sale that already exists - so this statement repairs the ones
+-- already in the gap instead of leaving them behind.
+--
+-- The row is derived from the sale's own payment_method and total_amount and from
+-- nothing else, and WHERE NOT EXISTS makes a second run write nothing. This is
+-- about the proof, not about refunds: the refund path already falls back to
+-- pos_sales.payment_method when no payment row exists, so an old sale could
+-- already be refunded correctly. Do not read this as belt-and-braces for refunds.
+--
+-- row-assumption: asserts - the DO block after the insert is what this section
+-- exists for, and it stops the file rather than reporting success over a sale
+-- that still has no payment row.
+--
+-- A sale carrying a method pos_sale_payments does not accept stops this before it
+-- writes anything, and names the methods, rather than writing a method the till
+-- never used.
+
+DO $backfill_guard985$
+DECLARE
+  v_bad text;
+BEGIN
+  SELECT string_agg(DISTINCT s.payment_method, ', ' ORDER BY s.payment_method)
+    INTO v_bad
+    FROM public.pos_sales s
+   WHERE s.payment_method NOT IN ('cash','instapay','vodafone_cash','card','deferred');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '985 backfill: pos_sales carries payment method(s) pos_sale_payments does not accept (%); nothing written', v_bad;
+  END IF;
+END
+$backfill_guard985$;
+
+INSERT INTO public.pos_sale_payments (sale_id, method, amount)
+SELECT s.id, s.payment_method, s.total_amount
+  FROM public.pos_sales s
+ WHERE NOT EXISTS (SELECT 1 FROM public.pos_sale_payments p WHERE p.sale_id = s.id);
+
+DO $backfill_check985$
+DECLARE
+  v_left int;
+BEGIN
+  SELECT count(*) INTO v_left
+    FROM public.pos_sales s
+   WHERE NOT EXISTS (SELECT 1 FROM public.pos_sale_payments p WHERE p.sale_id = s.id);
+  IF v_left <> 0 THEN
+    RAISE EXCEPTION '985 backfill: % sale(s) still have no pos_sale_payments row after the backfill; a sale that cannot prove its payment is the defect this file exists to close', v_left;
+  END IF;
+END
+$backfill_check985$;
 
 -- ─── 1. the fourth commission state ──────────────────────────────────────────
 --

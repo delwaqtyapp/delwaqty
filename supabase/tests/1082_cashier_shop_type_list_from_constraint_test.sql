@@ -1,7 +1,7 @@
 -- Run after 1082. Synthetic fixtures, rolled back. DISPOSABLE-DATABASE-ONLY.
 --
 -- 796 gave cashier_create_shop its own hand-written list of fourteen types and rewrote
--- anything else to 'general'. merchants_type_check (435/445) accepts forty-four values, so
+-- anything else to 'general'. merchants_type_check (435, widened by 483) accepts forty-five values, so
 -- 'meat' and 'home' were legal in the database and silently became 'general' at the till -
 -- and merchants.type is the key get_commission_rate('merchant', type) looks up.
 --
@@ -141,6 +141,52 @@ DECLARE
 BEGIN
   SELECT type INTO v_type FROM public.merchants WHERE id = current_setting('z1082.empty_shop')::uuid;
   ASSERT v_type = 'general', '1082 n: an empty type did not become general (stored ' || v_type || ')';
+END $$;
+
+-- 11: the recovery path is reachable for the caller who needs it
+--
+-- A retry that still carries a type this build no longer sends must get its shop back, not a
+-- refusal. Validation runs only on the create path, so a shop that already exists answers
+-- before the type is looked at. With validation first, the recovery path is unreachable for
+-- exactly the callers it exists for: a till holding a stale type is refused forever with a
+-- shop sitting right there, and nobody at the till can clear it.
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE
+  r jsonb;
+  v_meat uuid := current_setting('z1082.meat')::uuid;
+  v_shop uuid := current_setting('z1082.meat_shop')::uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', v_meat::text, true);
+  r := public.cashier_create_shop('ملحمة النور', 'bogus_stale_type');
+  ASSERT (r->>'ok')::boolean, '1082 o: a retry carrying a stale type was refused while the shop already existed: ' || r::text;
+  ASSERT (r->>'created')::boolean = false, '1082 p: the retry created a second shop';
+  ASSERT (r->>'shop_id')::uuid = v_shop, '1082 q: the retry returned a different shop';
+END $$;
+RESET ROLE;
+
+-- 12: the extraction's shape premise, stated rather than assumed
+--
+-- The function reads the list with '''([A-Za-z_]+)''', so a value carrying a digit or a
+-- hyphen would be dropped. Every value the constraint lists today is letters and underscores,
+-- so nothing is dropped today, and the function now counts every quoted literal and refuses
+-- by name if the two counts disagree. This asserts the same fact from the test side, so a
+-- future migration adding such a value fails here with a sentence instead of shipping a list
+-- that is quietly missing a value.
+DO $$
+DECLARE
+  v_def text;
+  v_off text;
+BEGIN
+  SELECT pg_get_constraintdef(c.oid) INTO v_def
+    FROM pg_constraint c
+   WHERE c.conrelid = 'public.merchants'::regclass
+     AND c.conname = 'merchants_type_check';
+
+  SELECT string_agg(m.match[1], ', ') INTO v_off
+    FROM regexp_matches(v_def, '''([^'']*)''', 'g') AS m(match)
+   WHERE m.match[1] !~ '^[A-Za-z_]+$';
+  ASSERT v_off IS NULL, '1082 r: merchants_type_check lists values the extraction cannot read: ' || coalesce(v_off, '');
 END $$;
 
 ROLLBACK;

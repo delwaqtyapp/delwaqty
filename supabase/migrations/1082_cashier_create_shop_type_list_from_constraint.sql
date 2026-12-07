@@ -63,9 +63,10 @@ DECLARE
   v_email text;
   v_phone text;
   v_allowed text[];
+  v_literals integer;
   -- The number of types 796 accepted. The extraction below must never come back smaller
   -- than this: a pg_get_constraintdef formatting change that matched three literals instead
-  -- of forty-four would turn this fix into a shop-creation outage, and it would look like a
+  -- of forty-five would turn this fix into a shop-creation outage, and it would look like a
   -- working function that refuses almost every shop. Refusing loudly at the call is worse
   -- than refusing loudly at apply, but both beat the silent one.
   c_min_types constant integer := 14;
@@ -75,6 +76,23 @@ BEGIN
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.users u WHERE u.id = v_uid AND u.account_status = 'active') THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'ACCOUNT_NOT_ACTIVE');
+  END IF;
+
+  -- The recovery path runs FIRST, before any validation. A caller retrying shop creation -
+  -- because the first answer was lost, or because it is still holding a type this build no
+  -- longer sends - must get its shop back. Validating first makes the recovery path
+  -- unreachable for exactly the callers who need it: a retry carrying a stale type would be
+  -- refused forever with a shop sitting right there, and nobody at the till could clear it.
+  -- So: identity and idempotency first, validation only on the create path.
+  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('cashier_shop:' || v_uid::text)::bigint);
+  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('cashier_user_lic:' || v_uid::text)::bigint);
+  SELECT m.id INTO v_shop
+    FROM public.merchants m
+   WHERE m.owner_user_id = v_uid
+   ORDER BY m.created_at
+   LIMIT 1;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'shop_id', v_shop, 'created', false);
   END IF;
 
   v_name := btrim(COALESCE(p_name, ''));
@@ -105,23 +123,28 @@ BEGIN
       COALESCE(cardinality(v_allowed), 0), c_min_types;
   END IF;
 
+  -- The extraction above matches letters and underscores only. Every value the constraint
+  -- lists today is of that shape, so nothing is dropped today - but a future value carrying a
+  -- digit or a hyphen would be silently truncated by the pattern, and the truncated value
+  -- would be a type nobody can create. So count every quoted literal in the definition and
+  -- compare: they must be the same set. If they are not, refuse by name rather than ship a
+  -- list that is quietly missing a value.
+  SELECT count(*) INTO v_literals
+    FROM pg_constraint c
+    CROSS JOIN LATERAL regexp_matches(pg_get_constraintdef(c.oid), '''([^'']*)''', 'g') AS m(match)
+   WHERE c.conrelid = 'public.merchants'::regclass
+     AND c.conname = 'merchants_type_check';
+  IF v_literals <> cardinality(v_allowed) THEN
+    RAISE EXCEPTION 'TYPE_LIST_UNREADABLE: merchants_type_check lists % values but only % were readable (a value outside [A-Za-z_] would be dropped)',
+      v_literals, cardinality(v_allowed);
+  END IF;
+
   v_type := btrim(COALESCE(p_type, ''));
   IF v_type = '' THEN
     v_type := 'general';
   ELSIF NOT (v_type = ANY (v_allowed)) THEN
     -- Only the value the caller sent; the allowed set stays out of the answer.
     RETURN jsonb_build_object('ok', false, 'reason', 'TYPE_NOT_ALLOWED', 'type', v_type);
-  END IF;
-
-  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('cashier_shop:' || v_uid::text)::bigint);
-  PERFORM pg_catalog.pg_advisory_xact_lock(hashtext('cashier_user_lic:' || v_uid::text)::bigint);
-  SELECT m.id INTO v_shop
-    FROM public.merchants m
-   WHERE m.owner_user_id = v_uid
-   ORDER BY m.created_at
-   LIMIT 1;
-  IF FOUND THEN
-    RETURN jsonb_build_object('ok', true, 'shop_id', v_shop, 'created', false);
   END IF;
 
   SELECT u.email, u.phone INTO v_email, v_phone FROM public.users u WHERE u.id = v_uid;

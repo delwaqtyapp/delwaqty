@@ -38,7 +38,10 @@ BEGIN
       -- recognise, and reporting success on that would be a rollback claiming
       -- a state it never reached.
       IF position(v_original in v_def) = 0 THEN
-        RAISE EXCEPTION '1022 rollback: % carries neither the 1022 gate nor the 610 gate (md5(prosrc)=%), so this file cannot say what it would restore', v_fn, md5(v_def);
+        -- Name both halves of the mismatch. An operator who is told what the
+        -- file looked for and what it found can compare in five minutes; one
+        -- who is told the body is unrecognised opens a ticket.
+        RAISE EXCEPTION E'1022 rollback: % carries neither the 1022 gate nor the 610 gate it would restore.\n  looking for: %\n  found md5(prosrc) = %\nCompare that hash with the body in supabase/migrations/610_admin_sweep_leftovers.sql before choosing a fix.', v_fn, v_original, md5(v_def);
       END IF;
       RAISE NOTICE '1022 rollback: % was never patched', v_fn;
       CONTINUE;
@@ -46,8 +49,8 @@ BEGIN
 
     v_cnt := (length(v_def) - length(replace(v_def, v_patched, ''))) / length(v_patched);
     IF v_cnt <> 1 THEN
-      RAISE EXCEPTION '1022 rollback: the owner gate in % matched % times, expected exactly 1 (md5(prosrc)=%)',
-        v_fn, v_cnt, md5(v_def);
+      RAISE EXCEPTION E'1022 rollback: the owner gate in % matched % times, expected exactly 1.\n  looking for: %\n  found md5(prosrc) = %\nCompare that hash with the body in supabase/migrations/610_admin_sweep_leftovers.sql before choosing a fix.',
+        v_fn, v_cnt, v_patched, md5(v_def);
     END IF;
 
     EXECUTE replace(v_def, v_patched, v_original);

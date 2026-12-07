@@ -94,6 +94,25 @@ Two shapes fix it, and the choice is not this note's:
 
 What must not happen is the third thing: reading the duplicate as agreement.
 
+Two consequences that belong with that paragraph rather than after it.
+
+**The duplicate answer is judged first, so every payload check is a first-send check.** A replay
+is answered at the duplicate lookup, before any line is judged, before the foreign-product scan
+and before anything is written. That is deliberate - the sale is on the server, and re-judging a
+booked sale would refuse something that already exists. It also means a guard that reads the
+payload judges the payload the till sent the first time, and a replayed op carrying something a
+guard would now refuse is answered booked and never sees the guard. Anyone reading a payload
+guard as a promise about every op has read it wrong.
+
+**A refusal the till has no code for is a retry loop, and one of those is live today.** A payment
+row whose method is not one of the five the table allows (`cash`, `instapay`, `vodafone_cash`,
+`card`, `deferred`) is rejected by `pos_sale_payments`' CHECK constraint inside the push, so the
+answer is a raw Postgres error with no `reason` code. The till classifies that as an unclassified
+failure and retries it forever, silently. The sale is not booked, the cashier is not told, and
+the op never leaves the queue. Naming that case in the server's own refusal vocabulary is not a
+tidy-up: it is the difference between a shop that cannot sell a sale with an odd payment method
+and a shop that knows why.
+
 ## 5. What the fixture does not cover, so what this note does not claim
 
 The fixture stands in for `auth.users`, `cashier_licenses`, `_cashier_actor`,

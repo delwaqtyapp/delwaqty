@@ -55,3 +55,25 @@
 
 851 requires 849
 910 requires 471
+
+# 984 installs 856's returns feature above production's high-water mark. It declares NO hard
+# dependency, and that absence is the decision, not an omission: its stock-kind guard reads the
+# live pos_stock_moves kind list and installs the UNION of live and its own list, so it is correct
+# on a database where 967 and 983 have run (eleven and twelve kinds) and on one where they have
+# not (856's seven). A fixed list would narrow a newer database and make receive, move, write_off,
+# return_supplier and opening movements fail the check - a partial apply, which the applier allows.
+# 985 requires 984; that line goes in with 985, because a manifest naming a file that is not in
+# this directory is a refusal on every run.
+
+# 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
+# 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
+# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
+# would be a manifest entry for a file this directory does not contain.
+985 requires 984 945
+
+# 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
+# _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
+# where 985 has not run, which is what stops the credit fix being silently reverted. Three digits on
+# purpose: the deploy path compares versions as strings, so a four-digit number would sort ahead of
+# every migration it depends on.
+999 requires 984 985

@@ -163,11 +163,24 @@ void main() {
       expect(formatMoney(1 / 3), '0.33');
     });
 
-    test('a whole pound still shows its two decimals', () {
-      expect(formatMoney(13), '13.00');
-      expect(formatMoney(0), '0.00');
-      expect(formatMoney(-0.0), '0.00');
-      expect(formatMoney(1234567), '1234567.00');
+    test('a whole pound prints as a whole number', () {
+      // The merchant's rule, in his words: an invoice with no piastres in it
+      // prints the figure whole. No decimal point, no trailing zeros.
+      expect(formatMoney(13), '13');
+      expect(formatMoney(12.00), '12');
+      expect(formatMoney(0), '0');
+      expect(formatMoney(-0.0), '0');
+      expect(formatMoney(1234567), '1234567');
+    });
+
+    test('a pound with any fraction keeps two decimals, never one', () {
+      // The other side of the same rule: a figure that has a fraction shows
+      // the fraction at full decimals, so 1.50 never reads as 1.5.
+      expect(formatMoney(1.5), '1.50');
+      expect(formatMoney(12.05), '12.05');
+      expect(formatMoney(0.5), '0.50');
+      expect(formatMoney(-2.5), '-2.50');
+      expect(formatMoney(1250.5), '1250.50');
     });
 
     test('a negative figure keeps its sign', () {
@@ -182,14 +195,14 @@ void main() {
       expect(formatMoney(2.675), '2.68');
       expect(formatMoney(0.125), '0.13');
       expect(formatMoney(0.005), '0.01');
-      expect(formatMoney(9.999), '10.00');
+      expect(formatMoney(9.999), '10');
       expect(formatMoney(-1.005), '-1.01');
     });
 
     test('a hair under a half still rounds down', () {
-      expect(formatMoney(1.0049), '1.00');
-      expect(formatMoney(0.0049), '0.00');
-      expect(formatMoney(-0.0049), '0.00');
+      expect(formatMoney(1.0049), '1');
+      expect(formatMoney(0.0049), '0');
+      expect(formatMoney(-0.0049), '0');
     });
 
     test('a missing figure never becomes a made-up zero', () {
@@ -205,19 +218,20 @@ void main() {
       expect(formatMoney(12.5, currency: 'USD'), '12.50');
     });
 
-    test('every rendered figure matches pounds and piastres', () {
-      final shape = RegExp(r'^-?\d+\.\d{2}$');
-      for (final value in <num>[
-        0,
-        1,
-        7.5,
-        12.5,
-        33.4,
-        240.5,
-        0.001,
-        99999.99,
-      ]) {
+    test('every rendered figure is whole or carries exactly two decimals', () {
+      // The shape the merchant asked for: a whole amount has no decimal point
+      // at all, and an amount with a fraction carries two decimals, never one.
+      final shape = RegExp(r'^-?\d+(\.\d{2})?$');
+      const whole = <num>[0, 1, 12.00, 1234567];
+      const fractional = <num>[7.5, 12.5, 33.4, 240.5, 99999.99];
+      for (final value in <num>[...whole, ...fractional]) {
         expect(shape.hasMatch(formatMoney(value)), isTrue, reason: '$value');
+      }
+      for (final value in whole) {
+        expect(formatMoney(value).contains('.'), isFalse, reason: '$value');
+      }
+      for (final value in fractional) {
+        expect(formatMoney(value).contains('.'), isTrue, reason: '$value');
       }
     });
 
@@ -228,7 +242,7 @@ void main() {
       const quantity = 2;
       const deliveryFee = 7.5;
       expect(formatMoney(unitPrice), '12.50');
-      expect(formatMoney(unitPrice * quantity), '25.00');
+      expect(formatMoney(unitPrice * quantity), '25');
       expect(formatMoney(deliveryFee), '7.50');
       expect(formatMoney(unitPrice * quantity + deliveryFee), '32.50');
     });

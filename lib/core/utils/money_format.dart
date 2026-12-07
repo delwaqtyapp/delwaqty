@@ -6,6 +6,19 @@
 /// and the customer pays more than he read. Screens call [formatMoney] instead
 /// of formatting money themselves.
 ///
+/// A whole amount prints as a whole number, with no decimal point and no
+/// trailing zeros: `12.00` is `12`. An amount with any fraction prints at the
+/// currency's full decimals, never one and never trimmed: `1.50` is `1.50`,
+/// not `1.5`, and `1.005` is `1.01`. The rule is per amount, and it is the
+/// merchant's own: a cashier printing 12 instead of 12.00 is what he asked for,
+/// and a figure showing one decimal reads as a different number from the one
+/// beside it.
+///
+/// Digits are Latin (`0`-`9`) in both languages, because that is what the
+/// cashier systems in this market print. Nothing here converts them; a
+/// merchant who wants Arabic-Indic numerals switches that on for his own
+/// receipts, and that setting lives above this function rather than inside it.
+///
 /// Display only. Never send the result back to the server as a value.
 ///
 /// Halves round away from zero: `1.005` renders `1.01`. `toStringAsFixed`
@@ -23,7 +36,7 @@
 /// own before/after rather than a difference two formatters keep by accident.
 library;
 
-/// Decimals each currency renders. EGP is pounds and piastres, so two.
+/// How many decimals a currency has: EGP is pounds and piastres, so two.
 const Map<String, int> moneyDecimalsByCurrency = {'EGP': 2};
 
 /// What a currency this file has not learned yet renders.
@@ -45,8 +58,22 @@ String formatMoney(
   final int decimals =
       moneyDecimalsByCurrency[currency.toUpperCase()] ?? _fallbackMoneyDecimals;
   // A negative zero is a rounding artefact, not a figure anyone reads.
-  if (value == 0) return 0.0.toStringAsFixed(decimals);
-  return _fixedHalfAwayFromZero(value, decimals);
+  if (value == 0) return '0';
+  return _wholeAmountsPrintWhole(_fixedHalfAwayFromZero(value, decimals));
+}
+
+/// Drops a fractional part that rounded to nothing: `12.00` becomes `12`, and
+/// `12.50` is left alone. Only trailing zeros go, so `1.50` never becomes
+/// `1.5` and `1.01` never becomes `1.0`.
+String _wholeAmountsPrintWhole(String text) {
+  final int dot = text.indexOf('.');
+  if (dot < 0) return text;
+  final String fraction = text.substring(dot + 1);
+  if (fraction.isEmpty) return text.substring(0, dot);
+  for (final String digit in fraction.split('')) {
+    if (digit != '0') return text;
+  }
+  return text.substring(0, dot);
 }
 
 /// [amount] rounded to its currency's decimals: `32.5` becomes `32.5`, and

@@ -179,7 +179,14 @@ def main():
     ap = argparse.ArgumentParser(
         description='Check that a migration pinning a function body declares the file that '
                     'supplies it, whenever that file is held out of the startup set.',
-        epilog='LIMITATION, read before trusting a green: this reads declared edges and file '
+        epilog='THE RULE, and why it is the direct edge: a pin measures a body that another '
+               'file supplies, so the edge has to be in the file that reads the body. A '
+               'transitive edge is not enough. 1138 requires 1137 and 1137 requires 985 does '
+               'reach 985, and it is true and invisible - nobody reading 1138 could have known '
+               'why its order was what it was. The closure derives the hold-out set for the '
+               'harness; the human reads the file. Do not relax this to a transitive check: the '
+               'line costs one line per dependency, and the cost of invisibility was a night.\n\n'
+               'LIMITATION, read before trusting a green: this reads declared edges and file '
                'text. It cannot see a body produced by a file that is not in the tree, ordering '
                'imposed outside DEPENDENCIES.txt, or a definition built by dynamic SQL the parser '
                'cannot read. Where it cannot see, it fails rather than passing.')

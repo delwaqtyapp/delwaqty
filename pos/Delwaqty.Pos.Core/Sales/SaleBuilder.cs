@@ -88,7 +88,7 @@ namespace Delwaqty.Pos.Core.Sales
             // ArgumentException inside an Arabic wrapper.
             if (!Methods.Contains(method))
                 throw new SaleEntryRefused(SaleEntryCodes.UnknownMethod,
-                    "طريقة الدفع دي مش معروفة للتطبيق. اختار كاش أو إنستاباي أو فودافون كاش أو كارت أو آجل.");
+                    "الدفعة لازم تكون أكبر من صفر. اكتب المبلغ أو امسح الدفعة.");
             if (amount <= 0)
                 throw new SaleEntryRefused(SaleEntryCodes.PaymentZeroRow,
                     "الدفعة لازم تكون أكبر من صفر. اكتب المبلغ أو امسح الدفعة.");

@@ -61,6 +61,9 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
   List<PayoutRequestRow> _requests = [];
   bool _loading = true;
   bool _busy = false;
+
+  /// Which load is the latest. A completion older than this must not write state.
+  int _loadGeneration = 0;
   Object? _error;
 
   @override
@@ -70,6 +73,13 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
   }
 
   Future<void> _load() async {
+    // 1013 review: a load can start while an earlier one is still waiting on the
+    // wallet summary. `mounted` says the widget is alive, not that this load is the
+    // latest, so an older completion could publish its own result over a newer one -
+    // an older summary that failed sets null, and the offer stays disabled until the
+    // next refresh even though the newer load knew the balance. Only the newest load
+    // writes state.
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -90,7 +100,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       try {
         summary = await _walletApi.walletSummary();
       } catch (_) {}
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _ledger = ledger;
           _summary = summary;
@@ -99,7 +109,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _error = e;
           _loading = false;

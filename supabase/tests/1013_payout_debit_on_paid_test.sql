@@ -5,7 +5,7 @@
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
 BEGIN;
-SELECT plan(44);
+SELECT plan(60);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -28,29 +28,12 @@ BEGIN
   RAISE EXCEPTION '% was accepted and should have been refused', label;
 END $f$;
 
--- The rollback's reconciliation count, computed exactly as
--- supabase/rollback/1013_payout_debit_on_paid_rollback.sql computes it. No job
--- applies a rollback, so the guard there never runs in CI, and a refusal that has
--- never fired is a refusal that might never fire: the whole point of the guard is
--- that a rollback can report success while leaving a database the restored code
--- misreads. This is what proves the predicate. Keep the two in step; if the guard
--- changes, this changes.
-CREATE FUNCTION pg_temp.unreconciled_payouts() RETURNS TABLE (unreconciled bigint, total numeric)
-LANGUAGE sql STABLE AS $f$
-  SELECT count(*), COALESCE(sum(r.amount), 0)
-    FROM public.merchant_payout_requests r
-   WHERE r.status IN ('approved', 'paid')
-     AND NOT (r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0)
-     AND NOT EXISTS (
-       SELECT 1
-         FROM public.merchant_ledger l
-        WHERE l.merchant_id = r.merchant_id
-          AND l.entry_type = 'debit'
-          AND (l.payout_request_id = r.id
-               OR (l.payout_request_id IS NULL
-                   AND l.description = 'Payout request ' || r.id::text)))
-$f$;
-
+-- The rollback's refusal is public._payout_rollback_refusal(), created by 1013 and
+-- dropped by the rollback, so these assertions run the guard itself rather than a
+-- copy of its predicate. That is the point of it being a function: no job applies a
+-- rollback, and a refusal that only lives inside one is a refusal nobody has ever
+-- seen fire. It returns '' when there is nothing to refuse, so a clean state is an
+-- assertion and not an exception.
 CREATE TEMP TABLE _t1013 (o uuid, m1u uuid, m2u uuid, m3u uuid, m1 uuid, m2 uuid, m3 uuid, r1 uuid, r2 uuid);
 GRANT SELECT ON _t1013 TO anon, authenticated;
 
@@ -148,6 +131,12 @@ SELECT is(public.admin_review_payout((SELECT r1 FROM _t1013), true, NULL)->>'sta
 SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
              FROM public.merchant_ledger WHERE merchant_id = (SELECT m1 FROM _t1013)), 100::numeric,
   'review: approval writes no ledger row - the balance is untouched');
+-- 971b: the approval records the region that decided it and whose authority that
+-- was. Left to the column default ('region') with no region recorded, every approval
+-- violates merchant_payout_requests_approved_region_check - the platform owner has no
+-- region, so this one is platform authority and must say so.
+SELECT is((SELECT authority_level FROM public.merchant_payout_requests WHERE id = (SELECT r1 FROM _t1013)),
+  'platform', 'review: the approval records whose authority approved it, not the column default');
 
 SELECT pg_temp.as_user((SELECT m1u FROM _t1013));
 SELECT is(public.merchant_request_payout(10, NULL, NULL)->>'code', 'PENDING_EXISTS',
@@ -187,6 +176,97 @@ SELECT is((SELECT count(*) FROM public.merchant_ledger
             WHERE payout_request_id = (SELECT r1 FROM _t1013)
               AND entry_type = 'debit' AND amount = 100), 1::bigint,
   'paid: the earnings debit names its payout in a column, not in a description');
+
+-- ── a request debited at approval is not debited again when it is paid ──────
+-- Before 1013 the debit was written at approval, so an approved row from that time
+-- arrives at mark-paid with its money already out of earnings. Writing a second debit
+-- would take the payout twice, and the cap does not stop it: available is already
+-- reduced by the first debit, so a merchant with other money passes.
+CREATE TEMP TABLE _t1013b AS
+  SELECT gen_random_uuid() AS m4u, gen_random_uuid() AS m4, gen_random_uuid() AS r3;
+GRANT SELECT ON _t1013b TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m4u, m4u::text||'@example.invalid' FROM _t1013b;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m4u, m4u::text||'@example.invalid', 'Shop Four Owner', 'merchant' FROM _t1013b;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m4, m4u, 'Payout Shop Four', 15, 20, 'active', true FROM _t1013b;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m4, 'credit', 100, 'EGP', 'order earnings', (SELECT o FROM _t1013) FROM _t1013b;
+-- The approval-time debit, as pre-1013 code wrote it: prose, no column.
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m4, 'debit', 40, 'EGP', 'Payout request ' || r3::text, (SELECT o FROM _t1013) FROM _t1013b;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reviewed_by, reviewed_at)
+  SELECT r3, m4, 40, m4u, 'approved', 'platform', (SELECT o FROM _t1013), now() FROM _t1013b;
+
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is(public.admin_mark_payout_paid((SELECT r3 FROM _t1013b), 'transfer sent', 'TRX-4')->>'ok', 'true',
+  'paid twice-guard: a request already debited at approval is paid');
+SELECT is((SELECT count(*) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m4 FROM _t1013b) AND entry_type = 'debit'), 1::bigint,
+  'paid twice-guard: exactly one debit for the payout, not two');
+SELECT is((SELECT sum(amount) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m4 FROM _t1013b) AND entry_type = 'debit'), 40::numeric,
+  'paid twice-guard: the payout is debited once, for its amount');
+SELECT is((SELECT payout_request_id FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m4 FROM _t1013b) AND entry_type = 'debit'),
+          (SELECT r3 FROM _t1013b),
+  'paid twice-guard: the pre-1013 debit is stamped, so prose is no longer needed to find it');
+SELECT is((SELECT paid_earnings_part FROM public.merchant_payout_requests WHERE id = (SELECT r3 FROM _t1013b)),
+  40::numeric, 'paid twice-guard: the split records what was debited, not a fresh reading');
+
+-- ── a debit nobody can match is refused, not debited twice ──────────────────
+-- The two keys match by column or by prose. A hand-written debit worded differently
+-- matches neither, and concluding "no debit" would write the second one. Every writer
+-- in the repository writes 'Payout request ' || id, so this shape comes from a person,
+-- not from code - and the rollback's own message asks a person to write one.
+CREATE TEMP TABLE _t1013c AS
+  SELECT gen_random_uuid() AS m5u, gen_random_uuid() AS m5, gen_random_uuid() AS r4;
+GRANT SELECT ON _t1013c TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m5u, m5u::text||'@example.invalid' FROM _t1013c;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m5u, m5u::text||'@example.invalid', 'Shop Five Owner', 'merchant' FROM _t1013c;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m5, m5u, 'Payout Shop Five', 15, 20, 'active', true FROM _t1013c;
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m5, 'credit', 100, 'EGP', 'order earnings', (SELECT o FROM _t1013) FROM _t1013c;
+-- Same amount, same currency, no request id, prose this file does not recognise.
+INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+  SELECT m5, 'debit', 40, 'EGP', 'Correction for payout, May statement', (SELECT o FROM _t1013) FROM _t1013c;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reviewed_by, reviewed_at)
+  SELECT r4, m5, 40, m5u, 'approved', 'platform', (SELECT o FROM _t1013), now() FROM _t1013c;
+
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is(public.admin_mark_payout_paid((SELECT r4 FROM _t1013c), 'transfer sent', 'TRX-5')->>'code',
+  'PAYOUT_DEBIT_AMBIGUOUS',
+  'ambiguous debit: an unmatched debit of the same amount stops the payment by name');
+SELECT is((SELECT count(*) FROM public.merchant_ledger
+            WHERE merchant_id = (SELECT m5 FROM _t1013c) AND entry_type = 'debit'), 1::bigint,
+  'ambiguous debit: and no second debit is written while the question is open');
+
+-- ── a row paid partly from compensations is refused on the way back ─────────
+-- The rollback drops the split columns and the reversal it restores credits the whole
+-- amount to earnings: the compensations part would never be returned, and earnings
+-- would be credited with money they never paid. Counted apart from the paid rows with
+-- no debit, because the money did leave through a ledger - the hazard is the return.
+CREATE TEMP TABLE _t1013d AS
+  SELECT gen_random_uuid() AS m6u, gen_random_uuid() AS m6, gen_random_uuid() AS r5;
+GRANT SELECT ON _t1013d TO anon, authenticated;
+INSERT INTO auth.users(id, email) SELECT m6u, m6u::text||'@example.invalid' FROM _t1013d;
+INSERT INTO public.users(id, email, full_name, role)
+  SELECT m6u, m6u::text||'@example.invalid', 'Shop Six Owner', 'merchant' FROM _t1013d;
+INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  SELECT m6, m6u, 'Payout Shop Six', 15, 20, 'active', true FROM _t1013d;
+INSERT INTO public.merchant_payout_requests(id, merchant_id, amount, requested_by, status, authority_level,
+                                            reference, paid_earnings_part, paid_cash_part, reviewed_by, reviewed_at)
+  SELECT r5, m6, 100, m6u, 'paid', 'platform', 'TRX-6', 40, 60, (SELECT o FROM _t1013), now() FROM _t1013d;
+
+SELECT matches(public._payout_rollback_refusal(),
+  '1 paid request\(s\), 60(\.00)? in total, were paid partly from compensations',
+  'split-paid: the rollback names the compensations part it cannot return');
+SELECT like(public._payout_rollback_refusal(), '%reverse those rows while 1013 is still live%',
+  'split-paid: and gives the exit that zeroes the count');
 
 -- ── the settled state cannot be written without its evidence ────────────────
 SELECT pg_temp.must_fail($t$
@@ -236,7 +316,7 @@ SELECT is((SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE 
 -- The other arm of the rollback guard: a request approved before 1013 is
 -- reconciled by the description prose, because its debit row carries no
 -- payout_request_id. That is the shape the restored code writes.
-SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 0::bigint,
+SELECT is(public._payout_rollback_refusal(), '',
   'rollback guard: a request approved before 1013 is reconciled by its description');
 SELECT is(public.admin_reverse_payout((SELECT id FROM public.merchant_payout_requests
                                         WHERE merchant_id = (SELECT m1 FROM _t1013) AND status = 'approved' AND amount = 40),
@@ -269,10 +349,8 @@ SELECT is((SELECT balance FROM public.merchant_cash_balances WHERE merchant_id =
 -- debited, while the restored code reads every approval as debited.
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status)
   VALUES ((SELECT m1 FROM _t1013), 10, (SELECT m1u FROM _t1013), 'approved');
-SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 1::bigint,
-  'rollback guard: an approved request with no ledger row is counted');
-SELECT is((SELECT total FROM pg_temp.unreconciled_payouts()), 10::numeric,
-  'rollback guard: and it names the money, not only the fact');
+SELECT matches(public._payout_rollback_refusal(), '1 approved request\(s\), 10(\.00)? in total',
+  'rollback guard: an approved request with no ledger row is counted, with its money');
 
 -- A paid request paid from earnings carries a debit that names it by column, so it
 -- is reconciled, and it has no compensations part to exempt it.
@@ -282,16 +360,52 @@ UPDATE _t1013 SET r2 = (SELECT id FROM public.merchant_payout_requests WHERE ref
 INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
   VALUES ((SELECT m3 FROM _t1013), 'debit', 10, 'EGP',
           'Payout request ' || (SELECT r2 FROM _t1013)::text, (SELECT o FROM _t1013), (SELECT r2 FROM _t1013));
-SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 1::bigint,
-  'rollback guard: a paid request whose earnings debit names it is reconciled');
+SELECT ok(public._payout_rollback_refusal() NOT LIKE '%paid request(s)%',
+  'rollback guard: a paid request whose earnings debit names it is not reported');
 
 -- A request paid entirely from compensations writes no merchant_ledger row at all:
 -- the money left through merchant_cash_ledger under kind 'payout'. Counting it would
 -- refuse a database with nothing wrong with it, so the guard exempts it.
 INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference, paid_earnings_part, paid_cash_part)
   VALUES ((SELECT m3 FROM _t1013), 10, (SELECT m3u FROM _t1013), 'paid', 'TRX-CASH', 0, 10);
-SELECT is((SELECT unreconciled FROM pg_temp.unreconciled_payouts()), 1::bigint,
-  'rollback guard: a request paid only from compensations is not counted');
+SELECT ok(public._payout_rollback_refusal() NOT LIKE '%paid request(s)%',
+  'rollback guard: a request paid only from compensations is not reported');
+
+-- The fifth state, and the one the migration's own reversal raises on: PAID with
+-- nothing debited anywhere and no compensations part either. The money has gone and
+-- no row records where it came from. That is a bug rather than a debit waiting to be
+-- written, which is why the guard's message counts it separately from the approved
+-- rows and why no repair statement covers it.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status, reference)
+  VALUES ((SELECT m3 FROM _t1013), 5, (SELECT m3u FROM _t1013), 'paid', 'TRX-GONE');
+SELECT matches(public._payout_rollback_refusal(), '1 paid request\(s\), 5(\.00)? in total',
+  'rollback guard: a paid row with nothing debited is counted apart, with its own total');
+SELECT like(public._payout_rollback_refusal(), '%merchant_cash_ledger%',
+  'rollback guard: says where the money could have left, so a person can go and look');
+SELECT like(public._payout_rollback_refusal(), '%will not touch them%',
+  'rollback guard: says the repair does not cover a paid row');
+SELECT like(public._payout_rollback_refusal(), '%kind ''payout''%',
+  'rollback guard: names the compensations rows to check');
+
+-- ── the admin list shows both figures, and the cap is the door's own ────────
+-- 1748: the list returned the earnings figure under the name merchant_balance,
+-- which an admin reads as the number he can approve. The cap is a different
+-- quantity - it differs from earnings by the dues - so the list now returns both
+-- and the cap is the one the doors apply.
+SELECT pg_temp.as_user((SELECT o FROM _t1013));
+SELECT is((SELECT e ? 'merchant_balance'
+             FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
+            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1013)::text), false,
+  'list: the earnings figure is not returned under a balance name');
+SELECT is((SELECT e ->> 'payout_cap_code'
+             FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
+            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1013)::text), 'OK',
+  'list: the cap is computable for this shop, so the column is a number');
+SELECT is((SELECT (e ->> 'payout_cap')::numeric
+             FROM jsonb_array_elements(public.admin_list_payout_requests('all', 50) -> 'requests') e
+            WHERE e ->> 'merchant_id' = (SELECT m1 FROM _t1013)::text),
+          (public._merchant_payout_cap((SELECT m1 FROM _t1013)) ->> 'cap')::numeric,
+  'list: the cap beside the request is the cap the door applies');
 
 SELECT * FROM finish();
 ROLLBACK;

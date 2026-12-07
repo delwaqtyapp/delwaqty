@@ -53,22 +53,36 @@
 -- doors call it; none of them recomputes a balance. Unknown dues refuse rather than
 -- read as zero: an absent value is never the permissive branch.
 --
--- NOT CHANGED HERE: `admin_review_payout`'s authority. 557 gave it
--- `FINANCIAL_SETTLEMENT_APPROVE`, 610 gave it `_member_region_id` +
--- `_region_in_scope` + REGION_UNKNOWN and a region in the audit log, and 601 gave it
--- SELF_REVIEW_NOT_ALLOWED. All three are kept verbatim below; the only change to
--- that function is the debit leaving it.
+-- 557, 601, 610 AND 971 KEPT. 557 gave `admin_review_payout`
+-- `FINANCIAL_SETTLEMENT_APPROVE`, 610 gave it the region gate + `_region_in_scope` +
+-- REGION_UNKNOWN and a region in the audit log, 601 gave it SELF_REVIEW_NOT_ALLOWED,
+-- and 971 gave it the AUTHORITY region (`_member_verified_region_id`, not the
+-- member's editable discovery preference) and the two columns it records:
+-- `region_authority_id` and `authority_level`. All of it is kept below. This file
+-- replaces three of 971's function bodies, so it re-checks them at the end (section
+-- J): a replacement that dropped those two assignments would fail the approval
+-- constraint for every row, and one that resolved the preference again would decide
+-- authority from a value the member can edit. The change to `admin_review_payout` is
+-- the debit leaving it; the change to `admin_mark_payout_paid` is the debit arriving
+-- there, once, and the region read from what the approval recorded.
 --
 -- DEPENDS ON: 417 (this signature of merchant_request_payout), 557/601/610 (the
 --   review, mark-paid and reverse doors), 749 (merchant_cash_ledger,
 --   merchant_cash_balances, _merchant_cash_credit), 851 (account_wallet_balances).
 -- ROLLBACK: supabase/rollback/1013_payout_debit_on_paid_rollback.sql - it restores
 --   the approve-time debit, and therefore REFUSES on a database that holds an
---   approved or paid request with no ledger row behind it, naming the count and the
---   total. Approval stops writing that row here, so rolling back over one would
---   overstate that merchant's balance by exactly the requests that were approved
---   while this file was live. The rollback's header states what it does not
---   reconcile and the statement an operator would run if the debits should be written.
+--   approved or paid request with no ledger row behind it. Approval stops writing
+--   that row here, so rolling back over one would overstate that merchant's balance
+--   by exactly the requests that were approved while this file was live. The refusal
+--   is `_payout_rollback_refusal()` (section C2), which the rollback calls and the
+--   pgTAP test runs directly: no job applies a rollback, and a guard that only lives
+--   inside one is a refusal nobody has ever seen fire. It counts the two populations
+--   apart. An APPROVED row is money that has not moved, and its message carries the
+--   statement that would write the debit. A PAID row is money that has gone with no
+--   record of which ledger it left from: the repair does not touch it, and the
+--   message says where to look (`merchant_cash_ledger` kind 'payout', or a manual
+--   transfer that never reached a ledger) and that the decision is a hand-made
+--   compensating entry or a knowingly accepted overstatement.
 -- Re-runnable: every DDL is guarded, every function is CREATE OR REPLACE (the
 --   two-argument admin_mark_payout_paid is dropped once, behind a guard).
 
@@ -185,6 +199,128 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._merchant_payout_cap(uuid) FROM PUBLIC, anon, authenticated;
+
+-- ── C2: the rollback's refusal, as a value a test can read ────────────────────
+
+-- The rollback refuses when a request it would restore the approve-time debit over
+-- was never debited, and for a paid row that refusal is the whole of what an
+-- operator gets: no statement in it may write a debit for money whose origin nobody
+-- knows. It lives in a function rather than inside the rollback because no job
+-- applies a rollback - a guard that only exists inside one is a refusal nobody has
+-- ever seen fire, and the wording is the fix. The rollback calls this and re-raises
+-- its message; the pgTAP test asserts the text, so the message is pinned by
+-- something that runs.
+--
+-- Returns '' when there is nothing to refuse, so a caller tests it without catching
+-- an exception.
+--
+-- Two populations, counted apart on purpose. An APPROVED row with no debit is money
+-- that has not moved: the restored code debits at approval, so writing that row is
+-- what the old code would have done. A PAID row with no debit and no compensations
+-- part is money that has gone and nothing records which ledger it left from; a debit
+-- written after the fact would assert it came out of earnings and would reduce the
+-- balance of a payout already made, which is a fabricated row.
+CREATE OR REPLACE FUNCTION public._payout_rollback_refusal()
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_approved integer;
+  v_approved_amount numeric;
+  v_paid integer;
+  v_paid_amount numeric;
+  v_split integer;
+  v_split_amount numeric;
+  v_message text := '';
+BEGIN
+  SELECT count(*) FILTER (WHERE r.status = 'approved'),
+         COALESCE(sum(r.amount) FILTER (WHERE r.status = 'approved'), 0),
+         count(*) FILTER (WHERE r.status = 'paid'),
+         COALESCE(sum(r.amount) FILTER (WHERE r.status = 'paid'), 0)
+    INTO v_approved, v_approved_amount, v_paid, v_paid_amount
+    FROM public.merchant_payout_requests r
+   WHERE r.status IN ('approved', 'paid')
+     -- The one exemption: paid entirely from compensations, where the money left
+     -- through merchant_cash_ledger and no merchant_ledger row is owed.
+     AND NOT (r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0)
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.merchant_ledger l
+        WHERE l.merchant_id = r.merchant_id
+          AND l.entry_type = 'debit'
+          -- The same two-way match admin_reverse_payout makes: by column on the
+          -- rows 1013 wrote, by description prose on the rows before it.
+          AND (l.payout_request_id = r.id
+               OR (l.payout_request_id IS NULL
+                   AND l.description = 'Payout request ' || r.id::text)));
+
+  IF v_approved > 0 THEN
+    v_message := format(
+      '1013 rollback: %s approved request(s), %s in total, carry no ledger debit. '
+      '1013 stopped writing the debit at approval, so they were never debited, and '
+      'the admin_review_payout this rollback restores reads every approved request '
+      'as already debited: rolling back now would overstate those merchants by that '
+      'amount. Reverse those requests through the app''s payout reversal while 1013 '
+      'is live: an approved request that was never debited cancels without writing a '
+      'ledger row, and the row leaves this count. Then re-run this rollback. Nothing '
+      'here asks anyone to run SQL against production to make this file apply.',
+      v_approved, v_approved_amount);
+  END IF;
+
+  -- A row paid partly from compensations is not counted above (the exemption is
+  -- deliberate: the money did leave through a ledger). It is a different hazard on
+  -- the way back: this rollback drops paid_earnings_part and paid_cash_part, and the
+  -- admin_reverse_payout it restores credits the WHOLE amount back to earnings, so
+  -- the compensations part would never be returned to merchant_cash_balances and
+  -- earnings would be credited with money they never paid. Counted apart, with its
+  -- own exit.
+  SELECT count(*), COALESCE(sum(r.paid_cash_part), 0)
+    INTO v_split, v_split_amount
+    FROM public.merchant_payout_requests r
+   WHERE r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0;
+
+  IF v_split > 0 THEN
+    v_message := v_message || format(
+      ' %s paid request(s), %s in total, were paid partly from compensations '
+      '(merchant_cash_ledger kind ''payout''). This rollback drops paid_earnings_part '
+      'and paid_cash_part - the only record of how those rows were split - and the '
+      'admin_reverse_payout it restores credits the whole amount back to earnings, so '
+      'the compensations part would never be returned and earnings would be credited '
+      'with money they never paid. Reverse those rows while 1013 is still live: '
+      'admin_reverse_payout returns each part through the ledger that gave it and '
+      'lands the row ''reversed'', which takes it out of this count. Then re-run this '
+      'rollback.', v_split, v_split_amount);
+  END IF;
+
+  IF v_paid > 0 THEN
+    v_message := v_message || format(
+      ' %s paid request(s), %s in total, have no ledger debit and no compensations '
+      'part. The repair above will not touch them. Their money has left the '
+      'platform and nothing records which ledger it left from, so a merchant_ledger '
+      'debit written now would assert it came out of earnings and would reduce the '
+      'balance of a payout already made: a fabricated row, indistinguishable from a '
+      'real one. Establish where each went first - merchant_cash_ledger rows of '
+      'kind ''payout'' for that merchant and request, or a manual transfer that '
+      'never reached any ledger. If you can say where it went, write one hand-made '
+      'debit per row and word it the way every function in this repository writes '
+      'one: payout_request_id = r.id, and description exactly ''Payout request '' || '
+      'r.id::text. This guard looks for exactly that, so the rollback proceeds once '
+      'every counted row has one. A row worded any other way is not read as a debit '
+      'for this request: admin_mark_payout_paid refuses it by name '
+      '(PAYOUT_DEBIT_AMBIGUOUS) rather than debit the payout twice. If you cannot say '
+      'where the money went, do not write it - the rollback keeps refusing, and that '
+      'refusal is where the row stays until someone can. The count is printed either '
+      'way.',
+      v_paid, v_paid_amount);
+  END IF;
+
+  RETURN v_message;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._payout_rollback_refusal() FROM PUBLIC, anon, authenticated;
 
 -- ── D: the cash door closes to new requests and points at the one door ───────
 
@@ -389,9 +525,14 @@ BEGIN
   IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
-  -- 610 M2: region scope. Owner bypasses; everyone else must be in scope
-  -- for the merchant's region, and an unresolvable region fails closed.
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  -- 610 M2: region scope, and 971b: the AUTHORITY helper, not discovery. The
+  -- region that decides an approval is the one a verification recorded, never the
+  -- member's own editable preference - an authority decision that reads a value the
+  -- member can change is not an authority decision. The guard keeps 610's shape on
+  -- purpose: the platform owner bypasses it because they have no region, and their
+  -- approval is recorded as platform authority below; a regional admin with no
+  -- verified region gets REGION_UNKNOWN, and outside their region REGION_FORBIDDEN.
+  v_region := public._member_verified_region_id(v_merchant.owner_user_id);
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -431,9 +572,17 @@ BEGIN
   -- 1013: no ledger row here. Approval reserves the amount (the one-live rule
   -- keeps it reserved); the debit lands in admin_mark_payout_paid, where the
   -- money actually moves.
+  -- 971b: the region that decided this approval, recorded on the row, and whose
+  -- authority it was. Restated here because this file replaces 971's body: without
+  -- these two assignments an approval leaves region_authority_id NULL under
+  -- authority_level's 'region' default, and
+  -- merchant_payout_requests_approved_region_check rejects the row - every approval
+  -- fails, on rows that have nothing to do with the debit this file moves.
   UPDATE public.merchant_payout_requests
      SET status = CASE WHEN p_approve THEN 'approved' ELSE 'rejected' END,
-         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason
+         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
+         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
+         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END
    WHERE id = p_request_id;
   PERFORM public.log_admin_action(
     CASE WHEN p_approve THEN 'PAYOUT_APPROVED' ELSE 'PAYOUT_REJECTED' END,
@@ -463,6 +612,10 @@ DECLARE
   v_cap jsonb;
   v_cap_amount numeric;
   v_region uuid;
+  v_debit_id uuid;
+  v_debit_amount numeric;
+  v_ambiguous_id uuid;
+  v_ambiguous_desc text;
   v_ref text;
   v_earnings numeric;
   v_cash numeric;
@@ -502,8 +655,10 @@ BEGIN
   IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
-  -- 610 M2: same region gate as the review (paying is the same money).
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  -- 610 M2: same region gate as the review (paying is the same money), and 971b:
+  -- the region the APPROVAL recorded, not the member's rows now. A preference
+  -- written between approval and payment must not move who may finish the payment.
+  v_region := v_req.region_authority_id;
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -513,6 +668,58 @@ BEGIN
     END IF;
   END IF;
 
+  -- 1013: what state does this row arrive in? A request approved BEFORE 1013 was
+  -- already debited at approval - that is what the old admin_review_payout did - so
+  -- its debit exists and is not this function's to write. Writing one anyway debits
+  -- the same payout twice, and the cap does not catch it: `available` has already
+  -- been reduced by the first debit, so a merchant with other money passes the check
+  -- and is debited a second time. Found the two ways the reversal finds it - by
+  -- column on the rows 1013 wrote, by description prose on the rows before it.
+  SELECT l.id, l.amount
+    INTO v_debit_id, v_debit_amount
+    FROM public.merchant_ledger l
+   WHERE l.merchant_id = v_req.merchant_id
+     AND l.entry_type = 'debit'
+     AND (l.payout_request_id = v_req.id
+          OR (l.payout_request_id IS NULL
+              AND l.description = 'Payout request ' || v_req.id::text))
+   ORDER BY l.created_at, l.id
+   LIMIT 1;
+
+  -- Those two keys are sound when the prose matches and silent when it does not: a
+  -- debit written for this payout by hand and worded differently matches neither, and
+  -- this file would conclude there is no debit and write a second one. Every writer
+  -- of that debit in this repository writes 'Payout request ' || id - baseline, 361,
+  -- 417, 557, 601, 610, and the rollbacks that restore those bodies - so the shape is
+  -- not reachable from code. It is reachable from a person at a psql prompt, and the
+  -- 1013 rollback's own message asks a person to write one. So when a debit of this
+  -- request's amount and currency sits there with no request id and prose this file
+  -- does not recognise, the state is ambiguous and this refuses by name: a guess in
+  -- either direction is worse than a stop, because the wrong one debits the payout
+  -- twice, which is the defect this function exists to prevent.
+  IF v_debit_id IS NULL THEN
+    SELECT l.id, l.description INTO v_ambiguous_id, v_ambiguous_desc
+      FROM public.merchant_ledger l
+     WHERE l.merchant_id = v_req.merchant_id
+       AND l.entry_type = 'debit'
+       AND l.payout_request_id IS NULL
+       AND l.amount = v_req.amount
+       AND l.currency = v_req.currency
+     ORDER BY l.created_at, l.id
+     LIMIT 1;
+    IF v_ambiguous_id IS NOT NULL THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'PAYOUT_DEBIT_AMBIGUOUS',
+                                'debit_id', v_ambiguous_id,
+                                'description', v_ambiguous_desc,
+                                'amount', v_req.amount);
+    END IF;
+  END IF;
+
+  -- The cap is this payment's question only when the money has not already left
+  -- earnings. For a row already debited, asking it refuses a merchant whose balance
+  -- is low precisely because this payout was taken out earlier; passing it is what
+  -- let the second debit through.
+  IF v_debit_id IS NULL THEN
   -- 1013: the debit lands here, so the cap is re-read here. Between approval and
   -- payment the balance can have moved; paying past the cap would hand out money
   -- the headline promised elsewhere.
@@ -532,15 +739,28 @@ BEGIN
                               'balance', v_cap_amount,
                               'available', (v_cap ->> 'available')::numeric);
   END IF;
+  END IF;
 
-  -- Earnings first, compensations for the remainder: the money comes out of the
-  -- ledger that gave it, and neither ledger is renamed to mean something else.
-  SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
-    INTO v_earnings
-    FROM public.merchant_ledger WHERE merchant_id = v_req.merchant_id;
-  v_earnings := GREATEST(COALESCE(v_earnings, 0), 0);
-  v_from_earnings := LEAST(v_req.amount, v_earnings);
-  v_from_cash := v_req.amount - v_from_earnings;
+  IF v_debit_id IS NOT NULL THEN
+    -- Already debited, so the split is what that debit says, not a fresh reading of
+    -- a balance this payout has already reduced.
+    IF v_debit_amount > v_req.amount THEN
+      -- A debit larger than its own request is not this function's to interpret.
+      RETURN jsonb_build_object('ok', false, 'code', 'LEDGER_AMOUNT_MISMATCH',
+                                'debited', v_debit_amount, 'amount', v_req.amount);
+    END IF;
+    v_from_earnings := v_debit_amount;
+    v_from_cash := v_req.amount - v_from_earnings;
+  ELSE
+    -- Earnings first, compensations for the remainder: the money comes out of the
+    -- ledger that gave it, and neither ledger is renamed to mean something else.
+    SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
+      INTO v_earnings
+      FROM public.merchant_ledger WHERE merchant_id = v_req.merchant_id;
+    v_earnings := GREATEST(COALESCE(v_earnings, 0), 0);
+    v_from_earnings := LEAST(v_req.amount, v_earnings);
+    v_from_cash := v_req.amount - v_from_earnings;
+  END IF;
   IF v_from_cash > 0 THEN
     SELECT COALESCE(balance, 0) INTO v_cash
       FROM public.merchant_cash_balances WHERE merchant_id = v_req.merchant_id FOR UPDATE;
@@ -553,12 +773,19 @@ BEGIN
     END IF;
   END IF;
 
-  IF v_from_earnings > 0 THEN
+  -- One debit per payout: a row that arrived already debited gets no second row.
+  IF v_from_earnings > 0 AND v_debit_id IS NULL THEN
     INSERT INTO public.merchant_ledger
       (merchant_id, entry_type, amount, currency, description, created_by, payout_request_id)
     VALUES
       (v_req.merchant_id, 'debit', v_from_earnings, v_req.currency,
        'Payout request ' || p_request_id::text, auth.uid(), p_request_id);
+  END IF;
+  IF v_debit_id IS NOT NULL THEN
+    -- Stamp the column on a debit written before it existed, so from here on this
+    -- payout's debit is found by data rather than by matching prose.
+    UPDATE public.merchant_ledger SET payout_request_id = v_req.id
+     WHERE id = v_debit_id AND payout_request_id IS NULL;
   END IF;
   IF v_from_cash > 0 THEN
     PERFORM public._merchant_cash_credit(v_req.merchant_id, -v_from_cash, NULL, 'payout',
@@ -640,8 +867,9 @@ BEGIN
   IF v_req.merchant_id IS DISTINCT FROM v_merchant_id THEN
     RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_RETARGETED');
   END IF;
-  -- 610 M2: same region gate as the review (a reversal moves money back).
-  v_region := public._member_region_id(v_merchant.owner_user_id);
+  -- 610 M2: same region gate as the review (a reversal moves money back), and
+  -- 971b: the region the approval recorded.
+  v_region := v_req.region_authority_id;
   IF NOT public._is_owner_uid(auth.uid()) THEN
     IF v_region IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
@@ -759,3 +987,31 @@ BEGIN
        ORDER BY r.created_at
        LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)) x), '[]'::jsonb));
 END $$;
+
+-- ── J: this file replaces three of 971's functions, so it re-checks them ─────
+-- 971 records the region that decided an approval, reads it back at payment and at
+-- reversal, and asserted all three when it applied. A CREATE OR REPLACE later is a
+-- new body and nothing re-runs 971's check: an approval body that forgets the two
+-- assignments makes every approval violate the region check, on rows that have
+-- nothing to do with the debit this file moves, and a payment body that resolves the
+-- member's preference again decides authority from a value the member can edit.
+DO $check971$
+BEGIN
+  IF position('region_authority_id = CASE WHEN p_approve' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1013: admin_review_payout no longer records the approval region (971)';
+  END IF;
+  IF position('_member_verified_region_id(' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1013: admin_review_payout resolves the discovery region, not the authority one (971)';
+  END IF;
+  IF position('v_region := v_req.region_authority_id;' in
+       pg_get_functiondef('public.admin_mark_payout_paid(uuid,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1013: admin_mark_payout_paid resolves the region now instead of reading the approval (971)';
+  END IF;
+  IF position('v_region := v_req.region_authority_id;' in
+       pg_get_functiondef('public.admin_reverse_payout(uuid,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1013: admin_reverse_payout resolves the region now instead of reading the approval (971)';
+  END IF;
+END
+$check971$;

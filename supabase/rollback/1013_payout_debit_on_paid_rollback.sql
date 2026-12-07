@@ -27,6 +27,31 @@
 -- is a data migration nobody reviews, and if its arithmetic is wrong nothing
 -- afterwards can tell. This paragraph and the guard are the whole of the
 -- reconciliation: nothing else in this file reads a row.
+--
+-- THE SECOND REFUSAL, AND WHY IT IS THE ONE THAT CANNOT BE UNDONE LATER. A row paid
+-- while 1013 was live can have been paid from both ledgers: paid_earnings_part from
+-- merchant_ledger and paid_cash_part from merchant_cash_ledger kind 'payout'. This
+-- file drops both columns, and they are the only record of that split. The
+-- admin_reverse_payout restored below credits the WHOLE amount back to
+-- merchant_ledger, which was right when one request paid from one ledger and is
+-- wrong for a split row: reversing one after this rollback creates earnings money
+-- out of a payout that came out of compensations, and the compensations part never
+-- returns to merchant_cash_balances. Nothing afterwards can tell how the row was
+-- split, so the mistake is not repairable once this file has run. The guard
+-- therefore refuses while any such row is still paid, and the exit is to reverse
+-- them FIRST, while 1013 is live and returns each part through the ledger that gave
+-- it - that lands them 'reversed' and takes them out of the count.
+--
+-- THE APP GOES BACK WITH THE DATABASE. 1013 ships a three-argument
+-- admin_mark_payout_paid and the client calls it with the transfer reference
+-- (lib/features/provider/merchant/data/merchant_payouts_api.dart:177). This file
+-- drops that signature and restores the two-argument one, exactly as 610 wrote it,
+-- because a rollback that returns a differently shaped function is not a rollback.
+-- So from the moment this runs, "mark paid" from the deployed app fails with
+-- function-not-found until the app is rolled back too, and the restored
+-- admin_list_payout_requests returns none of reference, paid_at, paid_earnings_part
+-- or paid_cash_part. Roll the app back with the database; there is no compatibility
+-- wrapper here on purpose.
 
 DO $guard$
 BEGIN
@@ -36,54 +61,34 @@ BEGIN
 END
 $guard$;
 
--- The refusal, in the shape the file already opens with. A request is reconciled
--- when a ledger debit names it: by payout_request_id on the rows 1013 wrote, or by
--- the description prose on the rows written before it - the same two-way match
--- admin_reverse_payout makes, bounded to payout_request_id IS NULL for the same
--- reason it is bounded there. A paid request whose earnings part was zero was paid
--- entirely from compensations and its money left through merchant_cash_ledger, so it
--- needs no ledger debit; that is the one exemption, and it is the shape the
--- reversal's own assertion uses. Everything else in approved or paid status must
--- already carry its debit.
+-- The refusal itself lives in public._payout_rollback_refusal(), which 1013
+-- creates and this file drops below, so that the pgTAP test can read the message
+-- and assert it. No job applies a rollback: a refusal that only exists inside one is
+-- a refusal nobody has ever seen fire, and for a paid row the message is the whole
+-- of what an operator gets.
 --
--- The statement in the message is valid while merchant_ledger.payout_request_id
--- still exists, which it does until this file drops it below. The file applies as
--- one transaction, so a refusal leaves that column and every row exactly as they
--- were: the operator can run the statement and re-run this file unchanged.
+-- It runs before anything is dropped, so merchant_ledger.payout_request_id still
+-- exists when the repair statement in its message would be used, and the file
+-- applies as one transaction: a refusal leaves every row exactly as it was.
 DO $reconcile$
 DECLARE
-  v_unreconciled integer;
-  v_amount numeric;
+  v_message text;
 BEGIN
-  SELECT count(*), COALESCE(sum(r.amount), 0)
-    INTO v_unreconciled, v_amount
-    FROM public.merchant_payout_requests r
-   WHERE r.status IN ('approved', 'paid')
-     AND NOT (r.status = 'paid' AND COALESCE(r.paid_cash_part, 0) > 0)
-     AND NOT EXISTS (
-       SELECT 1
-         FROM public.merchant_ledger l
-        WHERE l.merchant_id = r.merchant_id
-          AND l.entry_type = 'debit'
-          AND (l.payout_request_id = r.id
-               OR (l.payout_request_id IS NULL
-                   AND l.description = 'Payout request ' || r.id::text)));
-  IF v_unreconciled > 0 THEN
-    RAISE EXCEPTION
-      '1013 rollback: % approved or paid payout request(s), % in total, carry no '
-      'ledger debit. 1013 stopped writing the debit at approval, so these were never '
-      'debited, and the admin_review_payout this rollback restores reads every '
-      'approved request as already debited: rolling back now would overstate those '
-      'merchants by that amount. If you have decided the debits should be written, '
-      'run this first, while merchant_ledger.payout_request_id still exists, then '
-      're-run the rollback: '
-      'INSERT INTO public.merchant_ledger (merchant_id, entry_type, amount, currency, description) SELECT r.merchant_id, ''debit'', r.amount, r.currency, ''Payout request '' || r.id::text FROM public.merchant_payout_requests r WHERE r.status IN (''approved'', ''paid'') AND NOT (r.status = ''paid'' AND COALESCE(r.paid_cash_part, 0) > 0) AND NOT EXISTS (SELECT 1 FROM public.merchant_ledger l WHERE l.merchant_id = r.merchant_id AND l.entry_type = ''debit'' AND (l.payout_request_id = r.id OR (l.payout_request_id IS NULL AND l.description = ''Payout request '' || r.id::text)))',
-      v_unreconciled, v_amount;
+  -- The count is read, then acted on. An approval committing between the two would
+  -- land an approved row with no debit after this file has decided there are none -
+  -- exactly the row the refusal exists for. Take the lock the approvals take before
+  -- reading, so nothing can slip in behind the answer; it is held to the end of the
+  -- transaction, which is when the rest of this file has finished.
+  LOCK TABLE public.merchant_payout_requests IN SHARE ROW EXCLUSIVE MODE;
+  v_message := public._payout_rollback_refusal();
+  IF v_message <> '' THEN
+    RAISE EXCEPTION '%', v_message;
   END IF;
 END
 $reconcile$;
 
 DROP FUNCTION IF EXISTS public.admin_mark_payout_paid(uuid, text, text);
+DROP FUNCTION IF EXISTS public._payout_rollback_refusal();
 DROP FUNCTION IF EXISTS public._merchant_payout_cap(uuid);
 DROP INDEX IF EXISTS public.merchant_payout_requests_one_live_uidx;
 ALTER TABLE public.merchant_payout_requests

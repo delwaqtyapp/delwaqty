@@ -47,6 +47,8 @@
 -- server's, so the books can be read on one clock and audited against the other.
 -- Choosing one of the two is what produced the defect this file fixes.
 ALTER TABLE public.pos_shifts ADD COLUMN IF NOT EXISTS pushed_at timestamptz;
+COMMENT ON COLUMN public.pos_shifts.pushed_at IS
+  'When the server received the shift_open op. opened_at is the till''s clock and is what the drawer reconciles against; this is the server''s, and the pair answers "was this till''s clock wrong". Nothing reads this column yet - it is written so the fact exists, because a shift''s arrival time cannot be reconstructed later.';
 
 DO $guard$
 DECLARE
@@ -407,6 +409,9 @@ BEGIN
           END IF;
         END IF;
         -- 1115: the shift is RESOLVED, not trusted. The refusal shape is 1080's:
+        -- The rule every refusal in this branch answers to: a refusal has to be clearable at
+        -- the till. If nobody standing at it can clear the refusal, the refusal is a defect
+        -- however correct the validation is - so each one names the action that clears it.
         -- 'REASON:detail' in one string, so the till parses one thing.
         --
         -- The payload's shift_id is a claim by the till. It is used only if it names a

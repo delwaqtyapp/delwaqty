@@ -21,6 +21,7 @@ void showEmailVerifiedDialog(BuildContext context) {
     context: context,
     barrierDismissible: false,
     builder: (context) => AlertDialog(
+      scrollable: true,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       icon: const GenieArt(kind: GenieKind.orderPlaced, size: 56, artSize: 80),
       title: Center(child: Text(l10n.emailVerifiedTitle)),
@@ -169,6 +170,7 @@ void showLinkExpiredDialog(BuildContext context) {
   showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       icon: const GenieArt(kind: GenieKind.error, size: 56, artSize: 80),
       title: Center(child: Text(l10n.linkExpiredTitle)),

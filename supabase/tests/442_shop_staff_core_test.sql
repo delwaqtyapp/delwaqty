@@ -580,6 +580,15 @@ BEGIN
 END $$;
 
 -- ============ 8) shifts + variance audit incl. debt receipts (S7) ============
+-- 985: a second customer for the shift's debt receipt, created as the owner. A debt
+-- receipt is now attributed to the sale it pays, and 985 refuses to void a credit sale
+-- that has payments against it, so the receipt must not land on the section-7 debt: the
+-- assertions below are about the drawer counting a receipt and about voiding an unpaid
+-- sale, and this keeps each of them testing what it was written to test.
+INSERT INTO public.pos_customers(id, merchant_id, name, phone)
+VALUES ('442cc000-0000-4000-8000-0000000000c2', (SELECT merchant FROM zz442), 'zz442 receipt only', '01000000442')
+ON CONFLICT (id) DO NOTHING;
+
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', (SELECT cashier_b2 FROM zz442))::text, true);
 DO $$
@@ -610,7 +619,13 @@ BEGIN
   PERFORM public.staff_create_walk_in_sale(
     ('[{"product_id":"' || (SELECT product FROM zz442) || '","qty":10}]')::jsonb,
     '[{"method":"cash","amount":250}]', gen_random_uuid());
-  PERFORM public.staff_record_debt_payment((SELECT customer FROM zz442), 70, gen_random_uuid());
+  -- 985: the receipt goes to a customer with no open sale. A debt receipt is now
+  -- attributed to the sale it pays when it is written, and 985 refuses to void a credit
+  -- sale that has payments against it - so a receipt against the section-7 debt would
+  -- make the void below refused, which is the rule working. This customer exists to
+  -- keep the drawer assertion about the receipt, and the void assertion about an
+  -- unpaid sale, testing what each was written to test.
+  PERFORM public.staff_record_debt_payment('442cc000-0000-4000-8000-0000000000c2'::uuid, 70, gen_random_uuid());
   ASSERT (SELECT shift_id FROM public.pos_sales
            WHERE staff_id = (SELECT id FROM public.merchant_staff WHERE user_id = (SELECT cashier_b2 FROM zz442))
            LIMIT 1) = v_shift,

@@ -546,6 +546,6 @@ BEGIN
   IF v_md5 <> '3ca8e20b9e29817d279e4e6ddd2607a3' THEN
     RAISE EXCEPTION '1030: the purge body is %, so the re-emission did not land as written', v_md5;
   END IF;
-  RAISE NOTICE '1030: merchant_ledger refuses delete and truncate; the demo purge announces its merchant in a transaction-local setting and the guard allows only that merchant''s rows, with no table lock; authenticated holds neither privilege; service_role, postgres and supabase_admin keep both and the trigger covers them';
+  RAISE NOTICE '1030: merchant_ledger refuses delete and truncate; the demo purge announces its merchant in a transaction-local setting and the guard allows only that merchant''s rows, with no table lock; authenticated holds neither privilege, and neither does service_role, which the revoke above takes both from; postgres and supabase_admin keep both and the trigger covers them';
 END
 $postcheck$;

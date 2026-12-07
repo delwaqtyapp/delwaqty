@@ -87,10 +87,9 @@ KNOWN_BELOW_MARK = {
     (851, ""): "wallet accounting; absent",
     (854, ""): "captain open obligations; absent",
     (855, ""): "insurance owner adjust; absent",
-    (856, ""): "carried by 878 - content moves there minus cashier_daily_close and its two "
-         "6-argument grants; 856 stays out of the chain (Main, 2026-12-07). The "
-         "six-argument cashier_daily_close therefore arrives from 984, which drops the "
-         "five-argument one and creates it: the applied batch must reach 984",
+    (856, ""): "the six-argument cashier_daily_close arrives from 984, which drops the "
+         "five-argument one and creates it with 856's body byte for byte: the applied "
+         "batch must reach 984. 856 stays out of the chain (Main, 2026-12-07)",
     (858, ""): "cashier pull available only; present by name, body unverified",
     (860, ""): "admin region scope default; production still has 'descendants'",
     (861, ""): "driver block reason; absent",
@@ -103,6 +102,64 @@ KNOWN_BELOW_MARK = {
     (875, ""): "admin default permissions by level; absent",
     (876, ""): "admin multi role and denials; absent",
 }
+
+
+# A carrier claim has to name a file and a line, and this gate resolves both. A claim
+# that does not resolve prints as unresolved rather than as a fact, because a gate that
+# can print a carrier nobody can point to will do it again: KNOWN_BELOW_MARK used to say
+# 856 was "carried by 878", which was false, and nothing in the gate could tell.
+CARRIERS = {
+    (856, ""): ("984_cashier_returns_gap_restore.sql", 759),
+}
+
+
+def resolve_carrier(ident, directory=MIGRATIONS):
+    """(note, problem) for one carrier claim.
+
+    note is what to print beside the entry, and is empty when the identity makes no
+    claim. problem is set when a claim does not resolve: the file is missing, the line
+    is past the end, or the line does not define or drop a function.
+    """
+    claim = CARRIERS.get(ident)
+    if claim is None:
+        return "", None
+    filename, line = claim
+    path = Path(directory) / filename
+    if not path.exists():
+        return "", ("the carrier claim for %s names %s, which is not in %s: a carrier "
+                    "has to be a file that exists" % (render(ident), filename, directory))
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if line < 1 or line > len(lines):
+        return "", ("the carrier claim for %s names %s:%d, and that file has %d lines"
+                    % (render(ident), filename, line, len(lines)))
+    text = lines[line - 1]
+    if "FUNCTION" not in text.upper():
+        return "", ("the carrier claim for %s names %s:%d, which is not a function "
+                    "definition or drop: %r"
+                    % (render(ident), filename, line, text.strip()[:80]))
+    return "carried by %s:%d" % (filename, line), None
+
+
+def carrier_findings(known=None, directory=MIGRATIONS, staleness=True):
+    """A problem for every carrier claim that does not resolve, and for every claim
+    about an identity that is not in KNOWN_BELOW_MARK at all.
+
+    staleness=False drops the second class: a caller passing its own known list is
+    asking about that list, not about whether the real one still needs the claim.
+    """
+    known = KNOWN_BELOW_MARK if known is None else known
+    out = []
+    for ident in sorted(CARRIERS):
+        if staleness and ident not in known:
+            out.append("a carrier claim is recorded for %s, which is not in "
+                       "KNOWN_BELOW_MARK: the claim is stale" % render(ident))
+            continue
+        if ident not in known:
+            continue
+        _note, problem = resolve_carrier(ident, directory)
+        if problem:
+            out.append(problem)
+    return out
 
 
 def identity(name):
@@ -230,6 +287,7 @@ def findings(numbers, high_water, recorded, required, known=None, tree=None,
                 "%s is in KNOWN_BELOW_MARK but no such migration is in the directory: the "
                 "entry is stale and has to come out, because the list may only shrink"
                 % render(ident))
+    out.extend(carrier_findings(known, staleness=(known is KNOWN_BELOW_MARK)))
     for digits in required:
         in_batch = [ident for ident in numbers if ident[0] == digits]
         in_tree = [ident for ident in tree if ident[0] == digits]
@@ -363,6 +421,10 @@ def main(argv=None):
         print("preflight: %d known-below-mark migration(s) reported as known, not as "
               "failures: %s"
               % (len(known_hit), ", ".join(render(i) for i in sorted(known_hit))))
+    claimed = [(i, resolve_carrier(i)[0]) for i in sorted(known_hit) if i in CARRIERS]
+    for ident, note in claimed:
+        if note:
+            print("preflight: %s is %s" % (render(ident), note))
     if problems:
         print("preflight: %d problem(s), so this batch should not be applied:" % len(problems))
         for line in problems:
@@ -444,6 +506,31 @@ def self_test():
     expect("an allocation line parses its number and note",
            read_allocations_from_text("1005 | owner | why\n# c\n1007\n") ==
            [((1005, ""), "owner | why"), ((1007, ""), "")])
+    # A carrier claim has to resolve. The gate used to print "856 carried by 878",
+    # which was false, and nothing in it could tell: a claim nobody can point at is
+    # the failure this resolution exists to prevent.
+    note, problem = resolve_carrier((856, ""))
+    expect("a carrier claim that resolves names the file and the line",
+           note.startswith("carried by 984_") and note.endswith(":759")
+           and problem is None)
+    saved = dict(CARRIERS)
+    try:
+        CARRIERS[(856, "")] = ("999_no_such_file.sql", 1)
+        expect("a carrier claim naming a file that does not exist is a finding",
+               bool(resolve_carrier((856, ""))[1]))
+        CARRIERS[(856, "")] = ("984_cashier_returns_gap_restore.sql", 100000)
+        expect("a carrier claim naming a line past the end is a finding",
+               bool(resolve_carrier((856, ""))[1]))
+        CARRIERS[(856, "")] = ("984_cashier_returns_gap_restore.sql", 1)
+        expect("a carrier claim naming a line that defines nothing is a finding",
+               bool(resolve_carrier((856, ""))[1]))
+    finally:
+        CARRIERS.clear()
+        CARRIERS.update(saved)
+    expect("the real tree has no unresolved carrier claim", carrier_findings() == [])
+    expect("a carrier claim for an identity that is not known-below-mark is a finding",
+           bool(carrier_findings(known={})))
+
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1

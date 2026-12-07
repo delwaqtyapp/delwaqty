@@ -120,9 +120,17 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(all.Length, all.Select(x => x.Code).Distinct().Count());
             Assert.Equal(all.Length, all.Select(x => x.Message).Distinct().Count());
 
+            // PAYMENT_SHORT is declared and unreachable: Close() balances an uncovered
+            // remainder to cash, so the till cannot be short when it closes. Named here
+            // rather than quietly excluded, so a code that becomes unreachable by
+            // accident is not hidden behind the same list as the one that is unreachable
+            // by design.
+            var unreachableByDesign = new[] { SaleEntryCodes.PaymentShort };
+
             var declared = typeof(SaleEntryCodes)
                 .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
                 .Select(f => (string)f.GetValue(null))
+                .Except(unreachableByDesign)
                 .OrderBy(x => x, StringComparer.Ordinal)
                 .ToArray();
             Assert.Equal(declared, all.Select(x => x.Code).OrderBy(x => x, StringComparer.Ordinal).ToArray());

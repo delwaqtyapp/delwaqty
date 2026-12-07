@@ -111,9 +111,12 @@ class AdminService {
     try {
       await _repository.updateMerchantStatus(merchantId, status);
       return null;
+    } on AdminException catch (e) {
+      debugPrint('AdminService.updateMerchantStatus error: $e');
+      return MerchantStatusRefusal.fromFailure(e.message, code: e.code);
     } catch (e) {
       debugPrint('AdminService.updateMerchantStatus error: $e');
-      return MerchantStatusRefusal.fromMessage(e.toString());
+      return MerchantStatusRefusal.fromFailure(e.toString());
     }
   }
 

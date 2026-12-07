@@ -2,46 +2,69 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/admin/domain/entities/merchant_status_refusal.dart';
 
 void main() {
-  group('MerchantStatusRefusal.fromMessage', () {
+  group('MerchantStatusRefusal.fromFailure', () {
     test('maps each refusal the RPC raises', () {
       expect(
-        MerchantStatusRefusal.fromMessage('Not authenticated'),
+        MerchantStatusRefusal.fromFailure('Not authenticated'),
         MerchantStatusRefusal.signedOut,
       );
       expect(
-        MerchantStatusRefusal.fromMessage('Not authorized'),
+        MerchantStatusRefusal.fromFailure('Not authorized'),
         MerchantStatusRefusal.notAuthorized,
       );
       expect(
-        MerchantStatusRefusal.fromMessage('Merchant not found'),
+        MerchantStatusRefusal.fromFailure('Merchant not found'),
         MerchantStatusRefusal.merchantNotFound,
       );
       expect(
-        MerchantStatusRefusal.fromMessage('Outside authorized region'),
+        MerchantStatusRefusal.fromFailure('Outside authorized region'),
         MerchantStatusRefusal.outsideRegion,
       );
       expect(
-        MerchantStatusRefusal.fromMessage('Invalid merchant status: verified'),
+        MerchantStatusRefusal.fromFailure('Invalid merchant status: verified'),
         MerchantStatusRefusal.invalidStatus,
       );
     });
 
-    test('reads the message through the exception wrapper', () {
+    test('reads the SQLSTATE before the wording', () {
       expect(
-        MerchantStatusRefusal.fromMessage(
-          'AdminException: Outside authorized region',
+        MerchantStatusRefusal.fromFailure(
+          'permission denied for function admin_set_merchant_status',
+          code: '42501',
         ),
-        MerchantStatusRefusal.outsideRegion,
+        MerchantStatusRefusal.sessionNotAllowed,
+      );
+      expect(
+        MerchantStatusRefusal.fromFailure('anything at all', code: '28000'),
+        MerchantStatusRefusal.signedOut,
+      );
+    });
+
+    test('compares whole messages, so a longer sentence does not match', () {
+      expect(
+        MerchantStatusRefusal.fromFailure('Merchant not found in cache'),
+        MerchantStatusRefusal.unknown,
+      );
+      expect(
+        MerchantStatusRefusal.fromFailure('Outside authorized region, sorry'),
+        MerchantStatusRefusal.unknown,
+      );
+    });
+
+    test('tolerates case and surrounding whitespace', () {
+      expect(
+        MerchantStatusRefusal.fromFailure('  merchant NOT found  '),
+        MerchantStatusRefusal.merchantNotFound,
       );
     });
 
     test('falls back to unknown for anything it does not recognise', () {
       expect(
-        MerchantStatusRefusal.fromMessage('SocketException: failed'),
+        MerchantStatusRefusal.fromFailure('SocketException: failed'),
         MerchantStatusRefusal.unknown,
       );
       expect(
-        MerchantStatusRefusal.fromMessage(''),
+        MerchantStatusRefusal.fromFailure(''),
         MerchantStatusRefusal.unknown,
       );
     });

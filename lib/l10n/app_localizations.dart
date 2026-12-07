@@ -24186,6 +24186,12 @@ abstract class AppLocalizations {
   /// **'That is not a status a merchant can be set to.'**
   String get merchantStatusInvalid;
 
+  /// No description provided for @merchantStatusSessionNotAllowed.
+  ///
+  /// In en, this message translates to:
+  /// **'Your session is not allowed to change a merchant status. Signing in again is the first thing to try.'**
+  String get merchantStatusSessionNotAllowed;
+
   /// No description provided for @supplyReceiptsTotalLabel.
   ///
   /// In en, this message translates to:

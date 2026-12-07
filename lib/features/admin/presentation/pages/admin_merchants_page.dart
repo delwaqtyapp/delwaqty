@@ -1247,6 +1247,8 @@ String _refusalText(AppLocalizations l10n, MerchantStatusRefusal refusal) {
   switch (refusal) {
     case MerchantStatusRefusal.signedOut:
       return l10n.merchantStatusSignedOut;
+    case MerchantStatusRefusal.sessionNotAllowed:
+      return l10n.merchantStatusSessionNotAllowed;
     case MerchantStatusRefusal.notAuthorized:
       return l10n.merchantStatusNotAuthorized;
     case MerchantStatusRefusal.merchantNotFound:

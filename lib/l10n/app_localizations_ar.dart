@@ -12978,6 +12978,10 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get merchantStatusInvalid => 'هذه ليست حالة يمكن ضبط التاجر عليها.';
 
+  @override
+  String get merchantStatusSessionNotAllowed =>
+      'جلستك غير مسموح لها بتغيير حالة التاجر. جرّب تسجيل الدخول من جديد أولًا.';
+
   String get supplyReceiptsTotalLabel => 'إجمالي المستلم';
 
   @override

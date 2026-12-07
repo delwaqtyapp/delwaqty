@@ -252,9 +252,18 @@ class VerificationDocuments {
 // ─── Exception ─────────────────────────────────────────────
 
 class AdminException implements Exception {
-  const AdminException(this.message);
+  const AdminException(this.message, {this.code});
+
+  /// The server's message, unwrapped.
   final String message;
 
+  /// The SQLSTATE when the server supplied one. Callers that need to tell
+  /// refusals apart read this rather than the wording: a permission denial and
+  /// a raised branch can carry similar text, but never the same code.
+  final String? code;
+
   @override
-  String toString() => 'AdminException: $message';
+  String toString() => code == null
+      ? 'AdminException: $message'
+      : 'AdminException[$code]: $message';
 }

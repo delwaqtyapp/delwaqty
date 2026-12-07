@@ -13136,6 +13136,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get merchantStatusInvalid =>
       'That is not a status a merchant can be set to.';
 
+  @override
+  String get merchantStatusSessionNotAllowed =>
+      'Your session is not allowed to change a merchant status. Signing in again is the first thing to try.';
+
   String get supplyReceiptsTotalLabel => 'Total received';
 
   @override

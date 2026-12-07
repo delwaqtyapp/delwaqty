@@ -5522,6 +5522,7 @@
   "merchantStatusNotFound": "That merchant no longer exists. Refresh the list.",
   "merchantStatusOutsideRegion": "That merchant is outside your region, so you cannot change the status.",
   "merchantStatusInvalid": "That is not a status a merchant can be set to.",
+  "merchantStatusSessionNotAllowed": "Your session is not allowed to change a merchant status. Signing in again is the first thing to try.",
   "supplyReceiptsTotalLabel": "Total received",
   "@supplyReceiptsTotalLabel": {"placeholders": null},
   "supplyReceiptsTotalNote": "Computed from the receipts at read time — not a stored balance",

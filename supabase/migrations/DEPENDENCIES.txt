@@ -105,3 +105,22 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+
+# 1016 requires 442 and 673. 442 installs feature_enabled(text), which is the only thing the switch
+# reads, and 673 is the shape it copies: one boolean RPC, authenticated only, revoked from PUBLIC
+# and anon, so platform_settings stays admin-only. It declares nothing on 623: the switch is about
+# what the client offers, not about what the server can charge, and 623 is exactly why those two
+# questions are different.
+#
+# 1016's close guard reads public.wallets.balance (000_baseline creates the table, 410 guards the
+# writes to it) and declares nothing on either: it patches no object they create and writes no
+# value their checks introduce. It only asks the table one question, whether any customer is
+# holding money, and 410's guard is the reason that question has an honest answer.
+1016 requires 442 673
+
+# ─── Allocations ─────────────────────────────────────────────────────────────────────────────
+#
+# Which number belongs to whom is recorded in tool/open_allocations.txt, not here. This file
+# declares what depends on what; the allocation list records who holds which number, and a
+# program has to read it mechanically, which is a different job from reading a manifest. Read
+# that file before taking a number, and keep this one for dependencies.

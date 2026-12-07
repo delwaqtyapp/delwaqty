@@ -1,8 +1,4 @@
 -- 967: the writer paths still reach the batches.
--- Numbered 990, not 967: 967 already belongs to another suite for migration 967, and a second suite for one migration takes the next free test number. This file covers migration 967.
---
--- The 967 test proves the trigger and the door. This one proves that the functions
--- which write products.stock_quantity themselves are still accounted for - that the
 -- guard did not simply refuse them and that none of them reaches stock by some other
 -- route. Each path asserts three things: the call still succeeds, a new ledger row
 -- appeared carrying a batch_id, and shelf + store still equals the total.

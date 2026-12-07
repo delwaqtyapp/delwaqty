@@ -1,8 +1,4 @@
 -- 983: a preset creates untracked products, so it invents no stock and no ledger row.
--- Numbered 995, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
---
--- Why this file exists: merchant_apply_preset inserts products with stock_quantity NULL.
--- Untracked means the accounting trigger has nothing to account for, and 967's rule is that
 -- a product with no tracked quantity gets no batch and no movement. If a preset ever started
 -- opening batches, every cafe that applied one would show invented stock on the board - the
 -- exact "invented 50" the merchant screen used to seed. Nothing asserted the boundary.

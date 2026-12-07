@@ -1,8 +1,4 @@
 -- 983: the offline sale path writes one movement per line, with the kind the writer states,
--- Numbered 992, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
--- and a replayed op writes none.
---
--- Why this file exists: 983 made every stock writer state its kind and whether it owns the
 -- ledger row. On cashier_sync_push that is the difference between one movement per sale line
 -- and two - the writer's, plus the trigger's guess from the sign of the delta - and the second
 -- row is stock drifting by a whole sale line, silently, on the merchant's profit line. No test

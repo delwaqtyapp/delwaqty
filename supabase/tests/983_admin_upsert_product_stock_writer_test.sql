@@ -1,8 +1,4 @@
 -- 983: an admin stock edit is a count adjustment, once, and a new product opens a batch.
--- Numbered 994, not 983: 983 already belongs to another suite for migration 983, and a second suite for one migration takes the next free test number. This file covers migration 983.
---
--- Why this file exists: admin_upsert_product writes products.stock_quantity and inserts no
--- movement of its own, so the accounting trigger writes the row. 983 stamps the kind as
 -- 'count_adjustment' - an admin typing a corrected number is a count correction, not a sale
 -- and not a restock - and leaves ledger ownership to the trigger. Nothing asserted that, so
 -- an admin edit could have landed in the ledger as an inferred 'sale' without a test failing.

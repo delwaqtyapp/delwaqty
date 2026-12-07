@@ -28,14 +28,12 @@
 --   is the trap from the other side. The server-side refusal belongs with the contract that drops
 --   1012's default, once both surfaces read this switch.
 --
--- THE BUILD CONDITION, next to that caveat because it is the same kind of fact
---   wallet_checkout may be flipped to true only once a build containing the checkout wallet tile
---   is the only build installed. Not once the tile exists in the repository. An older build carries
---   neither the tile nor the top-up gate, so with the flag on it would still offer a top-up into a
---   wallet nothing in that build can spend. The flip is the moment both surfaces open together, and
---   the tile shipping with the flag read at runtime is what makes that instant safe: the client
---   reads this function and stays false on any error, so a build without the migration behind it
---   stays off rather than guessing.
+-- FLIP CONDITION, not a caution: wallet_checkout may be set to true only once a build that
+-- contains the checkout wallet tile is the only build installed. The tile reads this switch, so
+-- in such a build the tile and every top-up entry turn on together in one instant. An older
+-- build has neither the tile nor the client gate, so flipping the key while one is installed
+-- opens top-up with nothing able to spend it - the trap in the worse direction. 'The tile is in
+-- the repo' is not the condition; 'no installed build lacks it' is.
 --
 -- THE MULTI-STORE CAVEAT, for whoever reads this next
 --   The same machinery opens the multi-store cart, and that switch is off in production because

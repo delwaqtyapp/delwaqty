@@ -24,7 +24,9 @@ void main() {
     test('throws a named code rather than null when the server omits one', () {
       expect(
         () => unwrapRefundResult({'ok': false}),
-        throwsA(isA<RefundException>().having((e) => e.code, 'code', 'UNKNOWN')),
+        throwsA(
+          isA<RefundException>().having((e) => e.code, 'code', 'UNKNOWN'),
+        ),
       );
     });
   });

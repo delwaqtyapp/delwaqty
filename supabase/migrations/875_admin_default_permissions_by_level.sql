@@ -66,9 +66,21 @@
 -- '875 aborted: 651 objects missing', which named a file and a number when the true state was
 -- one missing table: a guard whose error describes the check instead of the finding sends the
 -- next reader to the wrong place.
+--
+-- The owing file decides the advice, and the two cases are kept apart because the same words
+-- are right for one and destructive for the other. For an ordinary migration, applying that
+-- file before 875 is the repair. For an object 000_baseline.sql creates, it is not: this guard
+-- runs on an existing database, where the object is missing from the database and not from the
+-- tree, so applying the baseline there would re-run the whole load instead of creating one
+-- table. Production is in exactly that state today - public.regions is absent because the
+-- dump's CREATE TABLE fails on a load whose defaults call functions defined later - and the
+-- repair is to create that table and re-run 875. A message that said 'apply the file that
+-- creates it' for both cases would send a tired operator at the most destructive file in the
+-- tree.
 DO $a0$
 DECLARE
-  v_missing text[] := ARRAY[]::text[];
+  v_missing text[] := ARRAY[]::text[];   -- owed by an ordinary migration: apply that file
+  v_baseline text[] := ARRAY[]::text[];  -- owed by 000_baseline.sql: repair the object instead
 BEGIN
   IF to_regprocedure('public._default_admin_permissions()') IS NULL THEN
     v_missing := array_append(v_missing, 'function public._default_admin_permissions() - created by 651_default_admin_permissions_single_source.sql');
@@ -77,20 +89,29 @@ BEGIN
     v_missing := array_append(v_missing, 'function public.get_permission_matrix() - created by 651_default_admin_permissions_single_source.sql');
   END IF;
   IF to_regprocedure('public.has_permission(text,uuid,uuid)') IS NULL THEN
-    v_missing := array_append(v_missing, 'function public.has_permission(text,uuid,uuid) - created by 000_baseline.sql');
+    v_baseline := array_append(v_baseline, 'function public.has_permission(text,uuid,uuid) - created by 000_baseline.sql');
   END IF;
   IF to_regprocedure('public.get_admin_permissions(uuid)') IS NULL THEN
-    v_missing := array_append(v_missing, 'function public.get_admin_permissions(uuid) - created by 000_baseline.sql');
+    v_baseline := array_append(v_baseline, 'function public.get_admin_permissions(uuid) - created by 000_baseline.sql');
   END IF;
   IF to_regclass('public.admin_region_assignments') IS NULL THEN
-    v_missing := array_append(v_missing, 'table public.admin_region_assignments - created by 000_baseline.sql');
+    v_baseline := array_append(v_baseline, 'table public.admin_region_assignments - created by 000_baseline.sql');
   END IF;
   IF to_regclass('public.regions') IS NULL THEN
-    v_missing := array_append(v_missing, 'table public.regions - created by 000_baseline.sql');
+    v_baseline := array_append(v_baseline, 'table public.regions - created by 000_baseline.sql');
   END IF;
-  IF cardinality(v_missing) > 0 THEN
-    RAISE EXCEPTION '875 aborted: % prerequisite object(s) missing - %. Each line names the file that creates it; apply that file before 875.',
-      cardinality(v_missing), array_to_string(v_missing, '; ');
+  IF cardinality(v_missing) + cardinality(v_baseline) > 0 THEN
+    RAISE EXCEPTION '875 aborted: % prerequisite object(s) missing.%',
+      cardinality(v_missing) + cardinality(v_baseline),
+      CASE WHEN cardinality(v_missing) > 0 THEN
+             E'\n  An ordinary migration owes these - apply that file before 875:\n    '
+             || array_to_string(v_missing, E'\n    ')
+           ELSE '' END
+      || CASE WHEN cardinality(v_baseline) > 0 THEN
+             E'\n  These are created by 000_baseline.sql. Do not apply the baseline to an existing database:'
+             || E'\n  the object is missing from the database, not from the tree, so repair the object itself and re-run 875.\n    '
+             || array_to_string(v_baseline, E'\n    ')
+           ELSE '' END;
   END IF;
 END $a0$;
 

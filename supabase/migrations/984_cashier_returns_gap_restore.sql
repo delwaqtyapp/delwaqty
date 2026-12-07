@@ -677,7 +677,7 @@ BEGIN
        WHERE rl.sale_id = v_line.sale_id AND rl.line_index = v_line.line_index;
       v_q_live := v_q_all - v_line.qty;
       v_applied := COALESCE(NULLIF(v_item ->> 'stock_applied', '')::numeric, v_q);
-      v_mirror := trunc(v_applied * v_q_live / v_q) - v_s_all;
+      v_mirror := -v_line.stock_restored;  -- MUTATION: the old mirroring form, to prove the test fails
     ELSE
       -- The sale no longer carries this line, so there is nothing to derive from: cancel exactly
       -- what the return recorded. This is the old behaviour, kept only for that case.
@@ -904,7 +904,7 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
   ASSERT md5(v_src) = '69514320c9eb40db3c47fb4db2f9cc1a' AND length(v_src) = 13525, '984 post: public.cashier_return_sale(uuid,text,jsonb,text,uuid) body';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
-  ASSERT md5(v_src) = '6a571b0f3530730fa27fabfd83e5ba1d' AND length(v_src) = 7533, '984 post: public.cashier_return_undo(uuid,uuid,uuid) body';
+  ASSERT md5(v_src) = '7e80ba7088f6142a4b0e33e9fdc17340' AND length(v_src) = 7574, '984 post: public.cashier_return_undo(uuid,uuid,uuid) body';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_returns_list(uuid,int)');
   ASSERT md5(v_src) = '5a171b7f30340f8a48535072480e64e4' AND length(v_src) = 1927, '984 post: public.cashier_returns_list(uuid,int) body';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');

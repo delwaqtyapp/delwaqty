@@ -9540,6 +9540,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get checkoutTotalChangedTitle => 'The total has changed';
+
+  @override
+  String checkoutTotalChangedBody(String total) {
+    return 'This order now totals $total EGP. Place it at this price?';
+  }
+
+  @override
   String get checkoutOrdersAlreadyPlaced =>
       'These orders were already placed. You\'ll find them in My Orders.';
 

@@ -35,8 +35,12 @@ BEGIN
     VALUES (mer, o, '1012 Fixture Store', 15, 20, 'active', true);
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)
     VALUES (pr, mer, '1012 Item', 50, true, 10);
+  -- 410 refuses a nonzero wallet row without the ledger-write flag; this is the
+  -- same transaction-local window 623 funds its fixture in.
+  PERFORM set_config('delwaqty.ledger_write','on',true);
   INSERT INTO public.wallets(user_id, balance, currency) VALUES (c, 500, 'EGP')
     ON CONFLICT (user_id) DO UPDATE SET balance = 500;
+  PERFORM set_config('delwaqty.ledger_write','off',true);
 
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -141,7 +145,7 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   SELECT public.create_order(
     p_merchant_id => mer,
-    p_items => jsonb_build_array(jsonb_build_array(jsonb_build_object('product_id', pr, 'quantity', 1))),
+    p_items => jsonb_build_array(jsonb_build_object('product_id', pr, 'quantity', 1)),
     p_delivery_address => 'Test address',
     p_delivery_latitude => 30.0,
     p_delivery_longitude => 31.0,

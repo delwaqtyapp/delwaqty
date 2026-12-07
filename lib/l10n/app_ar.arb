@@ -3396,6 +3396,8 @@
   "cartMultiStoreFeeNote": "كل متجر زيادة عليه +5 ج توصيل",
   "cartOtherStoresLabel": "عربتك فيها حاجات من متاجر تانية",
   "checkoutOrdersPartialFailure": "اتعملت طلبات من {count} متاجر، بس حصلت مشكلة في الباقي. اللي اتعمل هتلاقيه في طلباتي.",
+  "checkoutTotalChangedTitle": "الإجمالي اتغير",
+  "checkoutTotalChangedBody": "الطلب بقى بـ {total} جنيه. تحب تعمله بالسعر ده؟",
   "checkoutOrdersAlreadyPlaced": "الطلبات دي اتعملت قبل كده. هتلاقيها في طلباتي.",
   "fulfillmentTypeLabel": "نوع التوصيل",
   "fulfillmentTypeDelivery": "دليفري",
@@ -3419,6 +3421,13 @@
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "@checkoutTotalChangedBody": {
+    "placeholders": {
+      "total": {
+        "type": "String"
       }
     }
   },

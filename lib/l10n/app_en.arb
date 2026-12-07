@@ -3511,6 +3511,8 @@
   "cartOtherStoresLabel": "Your cart has items from other stores",
   "checkoutOrdersPartialFailure": "Orders from {count} stores went through, but the rest hit a problem. The placed ones are in My Orders.",
   "checkoutOrdersAlreadyPlaced": "These orders were already placed. You'll find them in My Orders.",
+  "checkoutTotalChangedTitle": "The total has changed",
+  "checkoutTotalChangedBody": "This order now totals {total} EGP. Place it at this price?",
   "fulfillmentTypeLabel": "Fulfillment type",
   "fulfillmentTypeDelivery": "Delivery",
   "fulfillmentTypeShipping": "Shipping",
@@ -3533,6 +3535,13 @@
     "placeholders": {
       "count": {
         "type": "int"
+      }
+    }
+  },
+  "@checkoutTotalChangedBody": {
+    "placeholders": {
+      "total": {
+        "type": "String"
       }
     }
   },

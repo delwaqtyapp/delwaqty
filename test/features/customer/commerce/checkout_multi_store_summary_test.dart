@@ -339,6 +339,95 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('TOTAL_MISMATCH: the server total is shown and only an explicit '
+      'yes sends it (1012)', (tester) async {
+    final orderRepo = _ScriptedOrderRepository([
+      Exception(
+        'TOTAL_MISMATCH: this order totals 120.00 but the customer was shown 95.00',
+      ),
+      placedOrder('o1', 'm1', 'Store One'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+
+    // The screen said 95 and the server said 120. Nothing is re-sent yet: the
+    // customer is shown the server's number and asked about it.
+    expect(orderRepo.calls, 1);
+    expect(find.text('The total has changed'), findsOneWidget);
+    expect(find.textContaining('120'), findsWidgets);
+
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    // The retry carries the number the customer just agreed to, not the one
+    // the stale screen computed.
+    expect(orderRepo.calls, 2);
+    expect(orderRepo.sentExpectedTotals[1], 120.0);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('TOTAL_MISMATCH declined: the order is not placed (1012)', (
+    tester,
+  ) async {
+    final orderRepo = _ScriptedOrderRepository([
+      Exception(
+        'TOTAL_MISMATCH: this order totals 120.00 but the customer was shown 95.00',
+      ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.calls, 1);
+    expect(orderRepo.sentExpectedTotals, [95.0]);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('group persisted, carts cleared, one store added: the +5 '
       'disappears (reviewer #1564)', (tester) async {
     final cartRepo = _FakeCartRepository([

@@ -9449,6 +9449,14 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get checkoutTotalChangedTitle => 'الإجمالي اتغير';
+
+  @override
+  String checkoutTotalChangedBody(String total) {
+    return 'الطلب بقى بـ $total جنيه. تحب تعمله بالسعر ده؟';
+  }
+
+  @override
   String get checkoutOrdersAlreadyPlaced =>
       'الطلبات دي اتعملت قبل كده. هتلاقيها في طلباتي.';
 

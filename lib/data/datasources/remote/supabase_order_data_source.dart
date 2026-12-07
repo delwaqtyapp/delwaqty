@@ -262,38 +262,35 @@ class SupabaseOrderDataSource {
 
       // Server-side checkout (migration 157): prices, fee and coupon discount
       // are computed from the database; the client only sends item ids/qtys.
-      final res = await _client.rpc(
-        'create_order',
-        params: {
-          'p_merchant_id': merchantId,
-          'p_items': items
-              .map(
-                (ci) => {
-                  'product_id': ci.productId,
-                  'quantity': ci.quantity,
-                  if (ci.modifierOptionIds.isNotEmpty)
-                    'modifier_option_ids': ci.modifierOptionIds,
-                },
-              )
-              .toList(),
-          'p_delivery_address': deliveryAddress,
-          'p_delivery_latitude': deliveryLatitude,
-          'p_delivery_longitude': deliveryLongitude,
-          'p_payment_method': paymentMethod ?? 'cash',
-          'p_coupon_code': couponCode,
-          'p_special_instructions': specialInstructions,
-          'p_idempotency_key': idempotencyKey,
-          // Only sent when set: a pre-672 server knows no such parameter
-          // and would fail the whole call. It is set only when the flag
-          // RPC answered true, which itself requires 672.
-          if (checkoutGroupId != null) 'p_checkout_group_id': checkoutGroupId,
-          if (recipientName != null) 'p_recipient_name': recipientName,
-          if (recipientPhone != null) 'p_recipient_phone': recipientPhone,
-          // 1012: the number the customer saw. A pre-1012 server knows no such
-          // parameter, so this is only sent when the client has one to state.
-          if (expectedTotal != null) 'p_expected_total': expectedTotal,
-        },
-      );
+      final res = await _rpcCreateOrder({
+        'p_merchant_id': merchantId,
+        'p_items': items
+            .map(
+              (ci) => {
+                'product_id': ci.productId,
+                'quantity': ci.quantity,
+                if (ci.modifierOptionIds.isNotEmpty)
+                  'modifier_option_ids': ci.modifierOptionIds,
+              },
+            )
+            .toList(),
+        'p_delivery_address': deliveryAddress,
+        'p_delivery_latitude': deliveryLatitude,
+        'p_delivery_longitude': deliveryLongitude,
+        'p_payment_method': paymentMethod ?? 'cash',
+        'p_coupon_code': couponCode,
+        'p_special_instructions': specialInstructions,
+        'p_idempotency_key': idempotencyKey,
+        // Only sent when set: a pre-672 server knows no such parameter
+        // and would fail the whole call. It is set only when the flag
+        // RPC answered true, which itself requires 672.
+        if (checkoutGroupId != null) 'p_checkout_group_id': checkoutGroupId,
+        if (recipientName != null) 'p_recipient_name': recipientName,
+        if (recipientPhone != null) 'p_recipient_phone': recipientPhone,
+        // 1012: the number the customer saw. A pre-1012 server knows no such
+        // parameter, so this is only sent when the client has one to state.
+        if (expectedTotal != null) 'p_expected_total': expectedTotal,
+      });
       final map = Map<String, dynamic>.from(res as Map);
       if (map['ok'] != true) {
         throw Exception('create_order failed: ${map['code'] ?? map}');
@@ -306,6 +303,34 @@ class SupabaseOrderDataSource {
     } catch (e, stack) {
       _logger.e('Failed to create order', e, stack);
       rethrow;
+    }
+  }
+
+  /// create_order, with the expected total when the caller has one.
+  ///
+  /// 1012 adds p_expected_total to the function. A database that has not been
+  /// migrated yet has only the eleven-argument form, and PostgREST refuses the
+  /// whole call when it is handed a parameter the function does not take - so
+  /// an app build that sends the total would block checkout on every server
+  /// behind the migration, including after a rollback. The guard is an
+  /// addition, not a dependency: when the server answers that no such function
+  /// exists, the order is placed the way every earlier build placed it. The
+  /// first call never reached the function, so nothing was created twice.
+  Future<dynamic> _rpcCreateOrder(Map<String, dynamic> params) async {
+    try {
+      return await _client.rpc('create_order', params: params);
+    } on PostgrestException catch (e) {
+      final saysNoSuchFunction =
+          e.code == 'PGRST202' ||
+          e.message.contains('Could not find the function');
+      if (!saysNoSuchFunction ||
+          !e.message.contains('create_order') ||
+          !params.containsKey('p_expected_total')) {
+        rethrow;
+      }
+      final retry = Map<String, dynamic>.from(params);
+      retry.remove('p_expected_total');
+      return await _client.rpc('create_order', params: retry);
     }
   }
 

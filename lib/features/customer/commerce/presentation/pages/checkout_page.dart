@@ -56,6 +56,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   }
 
   bool _isPlacing = false;
+  // 1012: the server's own total, once the customer has accepted it after a
+  // TOTAL_MISMATCH refusal. It is used for exactly one retry and cleared when
+  // the attempt ends, so a later checkout starts from what the screen shows
+  // rather than from an old agreement.
+  double? _acceptedTotal;
   bool _addressPrefilled = false;
   // Idempotency key is 'checkout-<cart id>-<sha256 of the order content>':
   // the cart is persisted in SharedPreferences and its id survives a
@@ -787,6 +792,43 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   bool _createOrderErrorHasCode(Object error, String code) =>
       error.toString().contains(code);
 
+  /// The server's own total, read out of its refusal. The wording is pinned by
+  /// supabase/tests/1012_checkout_expected_total_test.sql and this is its only
+  /// reader; anything else returns null, so the caller falls back to the
+  /// ordinary error rather than showing a price this screen made up.
+  double? _serverTotalFromMismatch(Object error) {
+    final match = RegExp(
+      r'totals\s+([0-9]+(?:\.[0-9]+)?)',
+    ).firstMatch(error.toString());
+    return match == null ? null : double.tryParse(match.group(1)!);
+  }
+
+  /// Puts the server's total in front of the customer and answers whether they
+  /// agreed to it.
+  Future<bool> _confirmNewTotal(double serverTotal) async {
+    final l10n = AppLocalizations.of(context);
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.checkoutTotalChangedTitle),
+        content: Text(
+          l10n.checkoutTotalChangedBody(serverTotal.toStringAsFixed(0)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.confirm),
+          ),
+        ],
+      ),
+    );
+    return accepted ?? false;
+  }
+
   /// Validates and applies a coupon to ONE store's cart. The server
   /// reprices the order (create_order -> redeem_coupon) and is
   /// authoritative for the discount; the value here is a display estimate.
@@ -996,7 +1038,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 // such number. A grouped or multi-store checkout shows an
                 // aggregate that no single store's order can be compared
                 // against, so it sends nothing and keeps the old behaviour.
-                expectedTotal: !grouped && carts.length == 1 ? totalDue : null,
+                expectedTotal:
+                    _acceptedTotal ??
+                    (!grouped && carts.length == 1 ? totalDue : null),
               );
               placedOrderIds.add(order.id);
               if (!groupPersisted && groupId != null) {
@@ -1072,6 +1116,27 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       context.go('/market/order-completed/${placedOrderIds.first}');
     } catch (e) {
       if (!mounted) return;
+      // 1012: the server refused because its total is not the one the button
+      // showed - a price, the fee or the credit moved between the screen and
+      // the charge. Retrying with the same number cannot succeed, and retrying
+      // with a number this screen guessed is exactly what the guard exists to
+      // stop, so the server's figure goes in front of the customer and the
+      // order is placed only if they accept it. One acceptance, one retry: a
+      // second mismatch falls through to the ordinary error.
+      if (_acceptedTotal == null &&
+          _createOrderErrorHasCode(e, 'TOTAL_MISMATCH')) {
+        final serverTotal = _serverTotalFromMismatch(e);
+        if (serverTotal != null && mounted) {
+          ref.invalidate(platformCreditProvider);
+          final accepted = await _confirmNewTotal(serverTotal);
+          if (!mounted) return;
+          if (accepted) {
+            _acceptedTotal = serverTotal;
+            await _placeOrder(carts, totalDue);
+          }
+          return;
+        }
+      }
       // 788: a delivery needs a phone the captain can call and a real name.
       // The server says which one is missing; ask for it here and retry the
       // same checkout instead of sending the customer to their profile.
@@ -1115,6 +1180,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
       if (mounted) {
         setState(() => _isPlacing = false);
       }
+      _acceptedTotal = null;
     }
   }
 }

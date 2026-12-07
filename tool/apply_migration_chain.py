@@ -19,13 +19,16 @@ advisory lock, the in-transaction re-check of the registry, the file, the regist
 row, COMMIT - because the database CI tests has to be the database the applier
 builds, or the tests are evidence about a different database.
 
-The exception is the files that carry their own BEGIN/COMMIT: 58 of them, the
-baseline among them, and the applier refuses them by design, because it cannot put
-the registry row inside a transaction the file closes itself. The CLI applied those
-as they are and recorded them after their COMMIT, and this does the same, so the
-database gets the treatment it has always had for them. A failure here fails the
-job and the whole database is discarded, so there is no half-applied state for the
-registry to disagree with.
+The exception is the files that carry their own BEGIN/COMMIT, the baseline among
+them: the applier refuses them by design, because it cannot put the registry row
+inside a transaction the file closes itself. The CLI applied those as they are and
+recorded them after their COMMIT, and this does the same, so the database gets the
+treatment it has always had for them. How many of each there are is deliberately
+not written here: the run prints both counts, the files it wraps with their registry
+row and the files that carry their own transaction, so the number in the log is the
+number the tree produced rather than a number in a sentence that has to be kept true
+by hand. A failure here fails the job and the whole database is discarded, so there
+is no half-applied state for the registry to disagree with.
 
 The registry table is created here when the CLI did not get to create it, in
 production's shape (version text primary key, statements text[], name text). One

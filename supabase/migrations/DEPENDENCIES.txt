@@ -128,3 +128,14 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# Why 1081 requires 1007: 1081 makes a second root region impossible with a UNIQUE
+# constraint on public.regions.root_marker, and 1007 is what makes a second root a
+# refusal rather than a silent scope change. Without 1007 the constraint would be the
+# only thing standing between a second root and every region-less entity resolving to
+# whichever root the tiebreak picked, so 1081's preflight refuses a target whose
+# public._ops_scope_region is not 1007's body - it reads pg_get_functiondef and looks
+# for the SCOPE_UNRESOLVED refusal. The declared dependency is the same fact stated
+# where the applier reads it, so the refusal arrives before the file runs rather than
+# as an abort halfway through it.
+1081 requires 1007

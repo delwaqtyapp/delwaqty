@@ -58,6 +58,16 @@ BEGIN
     'C: an explicit region must be returned unchanged, got ' || coalesce(v_out::text, 'NULL');
 
   -- D. a second root makes the mapping ambiguous and the function must refuse
+  -- 1081 puts a DEFERRABLE single-root constraint on public.regions. Deferring it is
+  -- what lets this case build the two-root state it proves the refusal with; without
+  -- 1081 the constraint is absent and there is nothing to defer, which is why the
+  -- deferral is guarded rather than assumed. It is not a way to keep a second root:
+  -- the check runs at commit, and 1081's own test proves that by forcing it early.
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conname = 'regions_single_root'
+                AND conrelid = 'public.regions'::regclass) THEN
+    SET CONSTRAINTS regions_single_root DEFERRED;
+  END IF;
   INSERT INTO public.regions(id, code, parent_region_id, country_code, type, name_ar, name_en)
   VALUES (v_new, 'TEST-ROOT-' || substr(v_new::text, 1, 8), NULL, 'EG', 'country',
           'جذر اختبار', 'Test second root');

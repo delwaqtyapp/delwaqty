@@ -169,7 +169,10 @@
 # 1136 reads 1134's snapshot before dropping the copy: its own guard refuses with "1134 must run
 # before the copy is dropped" and checks 1134's row in pos_stock_backfill_log.
 1136 requires 1131 1133 1134
-1137 requires 985 1131
+# 1134 and 1137 both compose _pos_void_core, with the same two anchors and the same replacement
+# text, so either can do it and the other skips on the markers. Declared, not incidental: 1134
+# first, 1137 accepting its output (it composes the body itself only if 1134 has not).
+1137 requires 985 1131 1134
 # 1138 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
 # 1137's edge, so a reader of 1138 can see why it must run after 985.
 1138 requires 985 1137

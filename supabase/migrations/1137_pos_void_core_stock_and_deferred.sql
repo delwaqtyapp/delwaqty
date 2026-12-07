@@ -56,7 +56,11 @@ DECLARE
   -- 985's postcheck value for the body 985 installs.
   c_pre_md5 constant text := '5d9080e5148a635e2c859d9ef54b385e';
   c_pre_len constant int := 4959;
-  -- Measured out of pg_proc on the rehearsal run of this file.
+  -- 1134 performs the same two replacements on this same body with the same anchor text, so on a
+-- chain where 1134 has run first the block below finds the markers and skips; the body is
+-- identical either way, and 1138 pins it. DEPENDENCIES.txt declares 1134 before this file so
+-- the order is stated rather than incidental.
+-- Measured out of pg_proc on the rehearsal run of this file.
   c_post_md5 constant text := '8372914b34208fbcc32b4b741a5214a7';
   c_post_len constant int := 5435;
 BEGIN

@@ -139,6 +139,17 @@ BEGIN
       RAISE EXCEPTION '1030 test: authenticated still holds TRUNCATE';
     END IF;
   END IF;
+  -- service_role too: if the key the server runs with can delete, the setting in the trigger is a door
+  -- for exactly that key, and the append-only claim is only about roles that could not rewrite the
+  -- table anyway. The purge deletes through its SECURITY DEFINER owner, not through this grant.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    IF has_table_privilege('service_role', 'public.merchant_ledger', 'DELETE') THEN
+      RAISE EXCEPTION '1030 test: service_role still holds DELETE, so the trigger''s setting is a door for the server key';
+    END IF;
+    IF has_table_privilege('service_role', 'public.merchant_ledger', 'TRUNCATE') THEN
+      RAISE EXCEPTION '1030 test: service_role still holds TRUNCATE';
+    END IF;
+  END IF;
   RAISE NOTICE '1030 test: passed';
 END
 $$;

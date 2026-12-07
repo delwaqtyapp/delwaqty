@@ -4,10 +4,10 @@
 --   public.merchant_ledger is where a merchant's balance lives: every credit and debit that decides
 --   what he is owed and what he has been paid. Nothing in the schema refused a delete on it. This file
 --   makes an accident a decision: a BEFORE DELETE row trigger and a BEFORE TRUNCATE statement trigger
---   raise by name, DELETE and TRUNCATE are revoked from the authenticated role, and the one place that
---   deletes from the table on purpose - 726's demo-shop purge - announces itself in a transaction-local
---   setting that names the merchant, so the guard allows exactly that shop's rows and takes no table
---   lock to do it.
+--   raise by name, DELETE and TRUNCATE are revoked from every role except the table's owner, and the
+--   one place that deletes from the table on purpose - 726's demo-shop purge - announces itself in a
+--   transaction-local setting that names the merchant, so the guard allows exactly that shop's rows and
+--   takes no table lock to do it.
 --
 -- WHY THIS TABLE AND NOT ANOTHER
 --   The asymmetry was backwards. platform_settlements, a remittance ledger the merchant payout path
@@ -75,9 +75,18 @@
 --   wallet top-up path in 533:467 rounds before writing - and now carried by 1032, which records
 --   production's counts and refuses a fractional row rather than rounding one.
 --
--- GRANT STATE THIS FILE LEAVES, RECORDED RATHER THAN CLOSED
---   DELETE and TRUNCATE are revoked from authenticated only. service_role, postgres and supabase_admin
---   keep both, and the trigger covers them because BYPASSRLS does not bypass a trigger.
+-- GRANT STATE THIS FILE LEAVES, AND WHY THE APPEND-ONLY CLAIM IS TRUE
+--   DELETE and TRUNCATE are revoked from every role except the table's owner: PUBLIC, anon,
+--   authenticated and service_role. The only path that deletes from this table is
+--   726's admin_purge_demo_merchant, which is SECURITY DEFINER, so a caller needs EXECUTE on that
+--   function and not DELETE on the table. That is what makes the setting in the trigger a scoped
+--   exception rather than a second door: setting it is useless without DELETE, and the only role that
+--   holds DELETE is the owner, which could disable the trigger anyway.
+--
+--   So the claim this file makes is exact: merchant_ledger is append-only against every role that
+--   reaches it through the app or the API, and the single exception is one named function whose own
+--   guards decide when it may run. The owner role is not constrained by a trigger it can drop, and
+--   this header does not pretend otherwise.
 
 CREATE OR REPLACE FUNCTION public.merchant_ledger_refuse_delete()
 RETURNS trigger
@@ -170,8 +179,19 @@ $snapshot$;
 
 DO $revoke_table$
 BEGIN
+  -- Every role except the owner. service_role included, deliberately: it is the key the server runs
+  -- with, and leaving it DELETE here would mean the append-only claim holds only against callers who
+  -- could not already rewrite the table. The purge reaches this table through its SECURITY DEFINER
+  -- owner, so nothing that legitimately deletes needs the privilege.
+  EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM PUBLIC';
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM anon';
+  END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
     EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM authenticated';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    EXECUTE 'REVOKE DELETE, TRUNCATE ON TABLE public.merchant_ledger FROM service_role';
   END IF;
 END
 $revoke_table$;
@@ -415,6 +435,14 @@ BEGIN
     END IF;
     IF has_table_privilege('authenticated', 'public.merchant_ledger', 'TRUNCATE') THEN
       RAISE EXCEPTION '1030: authenticated still holds TRUNCATE on merchant_ledger';
+    END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    IF has_table_privilege('service_role', 'public.merchant_ledger', 'DELETE') THEN
+      RAISE EXCEPTION '1030: service_role still holds DELETE on merchant_ledger, so the setting in the trigger is a door for the key the server runs with';
+    END IF;
+    IF has_table_privilege('service_role', 'public.merchant_ledger', 'TRUNCATE') THEN
+      RAISE EXCEPTION '1030: service_role still holds TRUNCATE on merchant_ledger';
     END IF;
   END IF;
   SELECT md5(prosrc) INTO v_md5

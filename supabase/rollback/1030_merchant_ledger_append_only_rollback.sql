@@ -61,19 +61,27 @@ BEGIN
     END IF;
   END LOOP;
   -- A restore that only grants is additive: a privilege the migration itself added would survive its
-  -- own rollback. Take back the two this file revokes when the snapshot does not record them.
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
-                    WHERE migration = '1030' AND object_name = 'public.merchant_ledger'
-                      AND grantee = 'authenticated' AND privilege = 'DELETE') THEN
-      EXECUTE 'REVOKE DELETE ON TABLE public.merchant_ledger FROM authenticated';
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots
-                    WHERE migration = '1030' AND object_name = 'public.merchant_ledger'
-                      AND grantee = 'authenticated' AND privilege = 'TRUNCATE') THEN
-      EXECUTE 'REVOKE TRUNCATE ON TABLE public.merchant_ledger FROM authenticated';
-    END IF;
-  END IF;
+  -- own rollback. For each of the two privileges this file revokes, take it back from every role that
+  -- holds it and is not recorded in the snapshot. Revoking from a superuser is a no-op, which is the
+  -- right outcome: the owner was never constrained by this grant.
+  FOR v_g IN SELECT r.rolname
+               FROM pg_roles r
+              WHERE has_table_privilege(r.rolname, 'public.merchant_ledger', 'DELETE')
+                AND NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots s
+                                 WHERE s.migration = '1030' AND s.object_name = 'public.merchant_ledger'
+                                   AND s.grantee = r.rolname AND s.privilege = 'DELETE')
+  LOOP
+    EXECUTE format('REVOKE DELETE ON TABLE public.merchant_ledger FROM %I', v_g.rolname);
+  END LOOP;
+  FOR v_g IN SELECT r.rolname
+               FROM pg_roles r
+              WHERE has_table_privilege(r.rolname, 'public.merchant_ledger', 'TRUNCATE')
+                AND NOT EXISTS (SELECT 1 FROM public.migration_grant_snapshots s
+                                 WHERE s.migration = '1030' AND s.object_name = 'public.merchant_ledger'
+                                   AND s.grantee = r.rolname AND s.privilege = 'TRUNCATE')
+  LOOP
+    EXECUTE format('REVOKE TRUNCATE ON TABLE public.merchant_ledger FROM %I', v_g.rolname);
+  END LOOP;
 
   IF to_regprocedure('public.admin_purge_demo_merchant(uuid, text)') IS NOT NULL THEN
     CREATE OR REPLACE FUNCTION public.admin_purge_demo_merchant(

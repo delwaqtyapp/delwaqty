@@ -1243,6 +1243,25 @@ def function_identity(schema, name, arglist):
     return "%s.%s(%s)" % (schema, name, ",".join(t.strip() for t in types))
 
 
+def _statement_end(text, start):
+    """The index of the next statement terminator after `start`, at paren depth 0.
+
+    Starts one past `start`, which is the closing paren of the argument list:
+    counting that paren again left the depth at -1 and the terminator was never
+    found, so every statement looked like it ended at the end of the file.
+    """
+    depth = 0
+    for i in range(start + 1, len(text)):
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == ";" and depth == 0:
+            return i
+    return len(text)
+
+
 def function_definitions(text):
     """[(identity, md5, length, line, body)] for every function the text defines.
 
@@ -1260,13 +1279,22 @@ def function_definitions(text):
             raise Refused("unbalanced argument list in %s.%s at line %d"
                           % (schema, name, line))
         ident = function_identity(schema, name, text[open_at + 1:close_at])
+        # The body must be this statement's, not the next statement's: a function
+        # with no AS literal of its own (RETURNS int LANGUAGE sql RETURN 1) would
+        # otherwise capture whatever the following definition's AS introduces.
+        stop = _statement_end(text, close_at)
         raw = body_after(text, close_at)
-        if raw is None:
-            raise Refused("cannot find the body of %s at line %d. The preflight "
-                          "refuses a function it cannot read" % (ident, line))
+        if raw is None or text.find("$", close_at) > stop:
+            raise Refused("cannot find the body of %s at line %d inside its own "
+                          "statement. The preflight refuses a function it cannot "
+                          "read" % (ident, line))
         out.append((ident, hashlib.md5(raw.encode("utf-8")).hexdigest(),
                     len(raw), line, raw))
     return out
+
+
+_DROP_MEMBER = re.compile(
+    r"([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*\(", re.I)
 
 
 def replaced_functions(text):
@@ -1277,15 +1305,23 @@ def replaced_functions(text):
             seen.add(ident)
             out.append(ident)
     for m in _DROP_HEAD.finditer(text):
-        open_at = m.end() - 1
-        close_at = _matching_paren(text, open_at)
-        if close_at < 0:
-            continue
-        ident = function_identity(m.group(1), m.group(2),
-                                  text[open_at + 1:close_at])
-        if ident not in seen:
-            seen.add(ident)
-            out.append(ident)
+        # DROP FUNCTION a(x), b(y) drops two, and each name is its own: re-reading
+        # the schema and name at every comma, because reusing the first one made
+        # the second identity a signature of the first function.
+        stop = _statement_end(text, text.index(")", m.end()) if ")" in text[m.end():] else m.end())
+        window = text[m.start():stop]
+        for n in _DROP_MEMBER.finditer(window):
+            open_at = m.start() + n.end() - 1
+            close_at = _matching_paren(text, open_at)
+            if close_at < 0:
+                raise Refused("unbalanced argument list in %s.%s at line %d"
+                              % (n.group(1), n.group(2),
+                                 text.count("\n", 0, m.start()) + 1))
+            ident = function_identity(n.group(1), n.group(2),
+                                      text[open_at + 1:close_at])
+            if ident not in seen:
+                seen.add(ident)
+                out.append(ident)
     return out
 
 
@@ -2663,6 +2699,16 @@ def self_test():
              "DO $do$ BEGIN EXECUTE $ddl$CREATE OR REPLACE FUNCTION "
              "public.g(text) RETURNS void LANGUAGE sql AS $b$ select $b$;"
              "$ddl$; END $do$;\n")] == ["public.g(text)"])
+    case("a DROP of two signatures protects both",
+         replaced_functions(
+             "DROP FUNCTION public.a(uuid), public.b(uuid, integer);\n")
+         == ["public.a(uuid)", "public.b(uuid,integer)"])
+    case("a function with no body of its own refuses instead of taking the next "
+         "statement's",
+         refused(lambda: function_definitions(
+             "CREATE OR REPLACE FUNCTION public.a(uuid) RETURNS int LANGUAGE sql "
+             "RETURN 1;\nCREATE OR REPLACE FUNCTION public.b(uuid) RETURNS int "
+             "LANGUAGE sql AS $$ select 1 $$;\n")))
     # A suffixed migration is a different migration.
     case("424a is not applied because 424 is",
          not is_applied("424a", {424}, {424}, {"424"}))

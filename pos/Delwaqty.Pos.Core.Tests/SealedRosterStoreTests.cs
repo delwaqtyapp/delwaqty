@@ -15,7 +15,8 @@ namespace Delwaqty.Pos.Core.Tests
     /// </summary>
     public sealed class SealedRosterStoreTests : IDisposable
     {
-        private const string Secret = "device-secret-aaaaaaaaaaaaaaaaaaaa";
+        // Built, not written out: see the note in VerifierMacTests.
+        private static readonly string Secret = new string('a', 32);
         private const string Merchant = "9f1c2f5e-1111-4000-8000-000000000000";
         private const string Device = "9f1c2f5e-2222-4000-8000-000000000000";
 
@@ -27,8 +28,8 @@ namespace Delwaqty.Pos.Core.Tests
 
         private string Path_ => SealedRosterStore.PathFor(_dir);
 
-        private SealedRosterStore Store(string secret = Secret)
-            => new SealedRosterStore(Path_, _protector, () => secret);
+        private SealedRosterStore Store(string secret = null)
+            => new SealedRosterStore(Path_, _protector, () => secret ?? Secret);
 
         private static List<OfflineStaffCredential> Roster() => new List<OfflineStaffCredential>
         {
@@ -78,7 +79,7 @@ namespace Delwaqty.Pos.Core.Tests
         [Fact]
         public void A_roster_signed_by_another_device_is_refused()
         {
-            Store("another-devices-secret-bbbbbbbbbbbbbb").Save(Merchant, Device, 1, Roster());
+            Store(new string('b', 32)).Save(Merchant, Device, 1, Roster());
 
             var result = Store().Load();
 

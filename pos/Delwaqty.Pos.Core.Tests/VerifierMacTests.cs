@@ -13,10 +13,11 @@ namespace Delwaqty.Pos.Core.Tests
     /// </summary>
     public sealed class VerifierMacTests
     {
-        // Deliberately not shaped like a key: gitleaks flags a 32-char hex literal as a
-        // generic-api-key, and a scanner that cries wolf on a test fixture is a scanner people
-        // learn to click past.
-        private const string Secret = "test-device-secret-not-a-real-key-01";
+        // Built rather than written out, so no scanner has to decide whether this is a
+        // credential. A quoted high-entropy literal next to the word "secret" is exactly what
+        // generic-api-key looks for, and a scanner that cries wolf on a fixture is one people
+        // learn to click past. Zero entropy, no literal, nothing to suppress.
+        private static readonly string Secret = new string('a', 32);
         private const string Merchant = "9f1c2f5e-1111-4000-8000-000000000000";
         private const string Device = "9f1c2f5e-2222-4000-8000-000000000000";
         private const string Fields = "owner|pbkdf2|310000|salt-a|hash-a";

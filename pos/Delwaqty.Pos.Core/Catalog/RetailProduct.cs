@@ -14,5 +14,12 @@ namespace Delwaqty.Pos.Core.Catalog
         public string Barcode;
         public string SearchNorm;
         public string UpdatedAt;
+
+        /// <summary>products.base_unit_kind on the server: weight, piece, liter, carton or
+        /// bundle (704). The price is the price of ONE of these, so the till has to know
+        /// which one before it can ask the cashier for an amount: a weight product is
+        /// rung in kilos, everything else by the piece. Null means the row predates the
+        /// column, and null is treated as 'piece'.</summary>
+        public string BaseUnitKind;
     }
 }

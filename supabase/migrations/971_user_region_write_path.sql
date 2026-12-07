@@ -385,20 +385,24 @@ $e5$  v_region := public._member_region_id(v_merchant.owner_user_id);$e5$,
 $e6$  -- 601 (M3): the approve-time debit is undone here. The compensating row$e6$
   ];
   v_edit_new := ARRAY[
-$n1$  -- 971b: an approved payout always carries the region that decided it, so the
-  -- owner's bypass no longer skips the resolution. A NULL answer here would let
-  -- a row reach 'approved' with no authority at all, and no regional admin
-  -- could then pay it or reverse it.
-  IF v_region IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
-  END IF;
+$n1$  -- 971b: the resolution above now asks the AUTHORITY helper, so an owner's
+  -- approval records the region that decides it when there is one. The guard
+  -- keeps its original shape on purpose: the platform owner bypasses the region
+  -- check because they have no region, and their approval is recorded as
+  -- platform authority by the update below. A regional admin is unchanged -
+  -- without a verified region the answer is REGION_UNKNOWN, and outside their
+  -- region it is REGION_FORBIDDEN.
   IF NOT public._is_owner_uid(auth.uid()) THEN
+    IF v_region IS NULL THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'REGION_UNKNOWN');
+    END IF;
     IF NOT public._region_in_scope(auth.uid(), v_region) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'REGION_FORBIDDEN');
     END IF;
   END IF;$n1$,
 $n2$         reviewed_by = auth.uid(), reviewed_at = now(), rejection_reason = p_reason,
-         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END$n2$,
+         region_authority_id = CASE WHEN p_approve THEN v_region ELSE NULL END,
+         authority_level = CASE WHEN p_approve AND v_region IS NULL THEN 'platform' ELSE 'region' END$n2$,
 $n3$  -- 971b: the region recorded at approval, not the member's rows now. A write
   -- between approval and payment must not move who may finish the payment.
   v_region := v_req.region_authority_id;$n3$,
@@ -453,8 +457,25 @@ $n6$  -- 971b: a reversal credits money back, so the debit it undoes must exist.
   EXECUTE 'ALTER TABLE public.merchant_payout_requests
              ADD COLUMN IF NOT EXISTS region_authority_id uuid
              REFERENCES public.regions(id)';
+  -- Who had authority, as well as where. The platform owner has no region and
+  -- never had one, so a platform decision carries no region and says so here;
+  -- recording a region for it would be a true-looking value that says something
+  -- false about who decided. A regional decision carries the region and must be
+  -- inside it, which is unchanged.
+  EXECUTE 'ALTER TABLE public.merchant_payout_requests
+             ADD COLUMN IF NOT EXISTS authority_level text NOT NULL DEFAULT ''region''';
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.merchant_payout_requests'::regclass
+       AND conname = 'merchant_payout_requests_authority_level_check'
+  ) THEN
+    EXECUTE 'ALTER TABLE public.merchant_payout_requests
+               ADD CONSTRAINT merchant_payout_requests_authority_level_check
+               CHECK (authority_level IN (''region'', ''platform''))';
+  END IF;
   -- The invariant the reviewer asked for, made structural: no row can sit at
-  -- 'approved' with an unknown region. With the count above at zero this
+  -- 'approved' with no authority behind it - it carries a region, or it carries
+  -- a platform decision that says so. With the count above at zero this
   -- validates against no rows at all; on a target that has rows it refuses to
   -- be added while one of them is already in that state, which is the honest
   -- outcome rather than a constraint marked NOT VALID.
@@ -465,7 +486,7 @@ $n6$  -- 971b: a reversal credits money back, so the debit it undoes must exist.
   ) THEN
     EXECUTE 'ALTER TABLE public.merchant_payout_requests
                ADD CONSTRAINT merchant_payout_requests_approved_region_check
-               CHECK (status <> ''approved'' OR region_authority_id IS NOT NULL)';
+               CHECK (status <> ''approved'' OR region_authority_id IS NOT NULL OR authority_level = ''platform'')';
   END IF;
 
   -- ── 1. The write path ────────────────────────────────────────────────────
@@ -575,8 +596,14 @@ $n6$  -- 971b: a reversal credits money back, so the debit it undoes must exist.
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='merchant_payout_requests' AND column_name='region_authority_id') THEN
     RAISE EXCEPTION '971: region_authority_id was not added';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='merchant_payout_requests' AND column_name='authority_level') THEN
+    RAISE EXCEPTION '971: authority_level was not added';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.merchant_payout_requests'::regclass AND conname='merchant_payout_requests_approved_region_check') THEN
     RAISE EXCEPTION '971: the approved-region invariant is missing';
+  END IF;
+  IF position('platform' in (SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid='public.merchant_payout_requests'::regclass AND conname='merchant_payout_requests_approved_region_check')) = 0 THEN
+    RAISE EXCEPTION '971: the approved-region invariant does not admit a platform decision';
   END IF;
   IF position('member_choice_region_id' in pg_get_functiondef('public._member_region_id(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '971: the discovery helper does not read the member choice column';

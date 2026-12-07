@@ -549,6 +549,10 @@ BEGIN
   EXECUTE 'ALTER TABLE public.merchant_payout_requests
              DROP CONSTRAINT IF EXISTS merchant_payout_requests_approved_region_check';
   EXECUTE 'ALTER TABLE public.merchant_payout_requests
+             DROP CONSTRAINT IF EXISTS merchant_payout_requests_authority_level_check';
+  EXECUTE 'ALTER TABLE public.merchant_payout_requests
+             DROP COLUMN IF EXISTS authority_level';
+  EXECUTE 'ALTER TABLE public.merchant_payout_requests
              DROP COLUMN IF EXISTS region_authority_id';
   EXECUTE 'ALTER TABLE public.user_region_preferences
              DROP COLUMN IF EXISTS member_choice_region_id';

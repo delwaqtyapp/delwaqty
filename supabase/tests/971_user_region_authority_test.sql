@@ -154,10 +154,15 @@ BEGIN
   IF position('source = ''verified''' in v_def) = 0 THEN
     RAISE EXCEPTION '971: the authority helper no longer filters on source = verified';
   END IF;
-  IF position('_member_verified_region_id' in pg_get_functiondef('public._member_region_id(uuid)'::regprocedure)) > 0 THEN
+  -- The body text, not pg_get_functiondef: the definition carries the CREATE
+  -- header and every comment, and the discovery body names the authority
+  -- helper in a comment on purpose. A call is the name followed by "(".
+  SELECT prosrc INTO v_def FROM pg_proc
+   WHERE oid = 'public._member_region_id(uuid)'::regprocedure;
+  IF position('_member_verified_region_id(' in v_def) > 0 THEN
     RAISE EXCEPTION '971: the discovery helper now calls the authority helper; the two questions must stay separate';
   END IF;
-  IF position('member_choice_region_id' in pg_get_functiondef('public._member_region_id(uuid)'::regprocedure)) = 0 THEN
+  IF position('member_choice_region_id' in v_def) = 0 THEN
     RAISE EXCEPTION '971: the discovery helper does not read the member choice column';
   END IF;
 END
@@ -328,9 +333,8 @@ BEGIN
   END IF;
 
   -- (c) a merchant owner with no verified region: the approval is refused for
-  -- the country admin, and the row stays pending. An owner approving it is
-  -- refused too - that is the behaviour change, and it is what stops a row
-  -- sitting at 'approved' with no region that nobody can pay.
+  -- the country admin and the row stays pending. The platform owner is a
+  -- different case - see (c2) - because they have no region to be inside.
   INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES (v_m2, v_sup, '971-b', 'grocery');
   INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES (v_m2, 'credit', 500, '971 fixture');
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
@@ -351,6 +355,41 @@ BEGIN
   END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req2) IS DISTINCT FROM 'pending' THEN
     RAISE EXCEPTION '971: the refused approval changed the row';
+  END IF;
+
+  -- (c2) The same row, approved by the platform owner. Their authority is not
+  -- geographic: they hold no region and never did, so the row records platform
+  -- authority rather than a region that would say something false about who
+  -- decided. This is the case that stops every merchant payout on a platform
+  -- whose merchants mostly have no region row.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_review_payout(v_req2, true);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the platform owner could not approve a payout with no region: %', v_res;
+  END IF;
+  IF (SELECT authority_level FROM public.merchant_payout_requests WHERE id = v_req2) IS DISTINCT FROM 'platform' THEN
+    RAISE EXCEPTION '971: the platform approval did not record platform authority';
+  END IF;
+  IF (SELECT region_authority_id FROM public.merchant_payout_requests WHERE id = v_req2) IS NOT NULL THEN
+    RAISE EXCEPTION '971: the platform approval recorded a region';
+  END IF;
+  -- A regional admin still cannot finish it: there is no region to be inside.
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_mark_payout_paid(v_req2, '971 platform');
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'REGION_UNKNOWN' THEN
+    RAISE EXCEPTION '971: a regional admin paid a platform-authority row: %', v_res;
+  END IF;
+  -- The platform owner can.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_mark_payout_paid(v_req2, '971 platform');
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the platform owner could not pay a platform-authority row: %', v_res;
   END IF;
 
   -- (d) mark-paid refuses when the approve-time debit is not there. Approve a

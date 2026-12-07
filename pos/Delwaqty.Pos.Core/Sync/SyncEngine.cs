@@ -206,13 +206,13 @@ namespace Delwaqty.Pos.Core.Sync
         public async Task<FlushResult> ResendOneAsync(string opId)
         {
             var result = new FlushResult();
-            if (!_store.ClearRejection(opId))
-            {
-                result.Error = PushRejection.NotRetryable;
-                return result;
-            }
+            // The row is NOT put back in the queue before the send. Clearing the refusal first
+            // published the op as pending, and a flush running at that moment could pick it up
+            // as well - two pushes for one press, or a NOT_RETRYABLE answer racing a send that
+            // did go. It is sent from where it is: still refused, still out of the flush's
+            // reach, and only the outcome changes its state.
             var op = _store.Get(opId);
-            if (op == null)
+            if (op == null || !_store.IsResendable(opId))
             {
                 result.Error = PushRejection.NotRetryable;
                 return result;

@@ -482,6 +482,29 @@ namespace Delwaqty.Pos.Core.Sync
             }
         }
 
+        /// <summary>
+        /// True when this row is a refusal the cashier may send again. Not an unconfirmed one:
+        /// a close answered SHIFT_NOT_OPEN may have landed, and asking again cannot tell.
+        /// A legacy row with no kind follows the same split as ClearRejection: a sale or a void
+        /// may be resent, a close may not.
+        /// </summary>
+        public bool IsResendable(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox" +
+                    " WHERE op_id = $id AND synced = 0 AND rejected_at IS NOT NULL" +
+                    "   AND (rejected_kind = $k" +
+                    "        OR (rejected_kind IS NULL AND type <> $close));";
+                cmd.Parameters.AddWithValue("$k", PushRejection.KindRefused);
+                cmd.Parameters.AddWithValue("$close", ShiftAdoption.DailyCloseOpType);
+                cmd.Parameters.AddWithValue("$id", opId);
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+            }
+        }
+
         public int RejectedCount()
         {
             using (var cmd = Cmd())

@@ -120,6 +120,44 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task A_Resend_Never_Publishes_The_Op_As_Pending_While_It_Is_On_The_Wire()
+        {
+            // Clearing the refusal before the send put the op back in the queue, and a flush
+            // running at that moment could pick it up too - two pushes for one press. The op is
+            // sent from where it is instead, so during the send it is still refused and still
+            // out of the flush's reach. This asserts the state the old code published.
+            var void_ = OutboxPayloads.SaleVoid("sale-1", "سبب");
+            var refusedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + void_.OpId +
+                                "\",\"ok\":false,\"reason\":\"" + PushRejection.SaleHasReturns + "\"}]}";
+            var bookedAnswer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + void_.OpId +
+                               "\",\"ok\":true,\"duplicate\":true,\"sale_id\":\"srv-1\"}]}";
+            var stub = new StubHandler().Ok(refusedAnswer).Ok(bookedAnswer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(void_);
+                var engine = new SyncEngine(store, client, "m-1");
+                await engine.FlushAsync();
+
+                int pendingDuringSend = -1, rejectedDuringSend = -1;
+                stub.OnSend = () =>
+                {
+                    if (stub.Requests.Count != 2) return;   // the resend, not the first push
+                    pendingDuringSend = store.PendingCount();
+                    rejectedDuringSend = store.RejectedCount();
+                };
+
+                var res = await engine.ResendOneAsync(void_.OpId);
+
+                Assert.Equal(1, res.Synced);
+                Assert.Equal(0, pendingDuringSend);      // never queued behind the send
+                Assert.Equal(1, rejectedDuringSend);     // still a refusal while it is on the wire
+                Assert.Equal(0, store.PendingCount());
+                Assert.Equal(0, store.RejectedCount());
+            }
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task A_Resend_Of_An_Unconfirmed_Close_Sends_Nothing()
         {
             var close = OutboxPayloads.DailyClose("shift-1", 500m);

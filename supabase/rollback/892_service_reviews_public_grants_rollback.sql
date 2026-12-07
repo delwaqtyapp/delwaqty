@@ -287,21 +287,18 @@ BEGIN
   RAISE NOTICE '892 rollback: restore complete, recovery records and the replay guard dropped';
 
   -- The migration ledger is the apply tool's, not this file's: no rollback in this
-  -- repo writes schema_migrations (179 of them, checked), and
-  -- docs/migration-deployment.md, "Rolling back a migration", says why. But the next
-  -- pending-only deployment will not re-apply 892 while its row is there, so the
-  -- revocation would never come back. That step is the operator's, and it is printed
-  -- loudly rather than taken.
-  -- Conditional on the commit on purpose. This notice is printed inside the rollback's
-  -- own transaction, and a connection lost at COMMIT leaves the operator holding both
-  -- this instruction and an unknown-outcome warning. Removing the 892 row when the
-  -- rollback did not commit leaves the baseline in place, and a pending-only deployment
-  -- then selects 892 and its replay guard refuses.
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the grants and did NOT '
-    'touch supabase_migrations.schema_migrations. The 892 row is still there, so the next pending-only '
-    'deployment WILL NOT re-apply 892 and these grants will stay restored. Remove the 892 row before '
-    'the next deployment if you want the revocation back - but confirm this rollback committed first: '
-    'if the connection died at COMMIT, removing the row now leaves the 892 baseline behind and the '
-    'next deployment will select 892 and refuse to replay it.';
+  -- repo writes schema_migrations (205 of them, checked 2026-12-07), and
+  -- docs/migration-deployment.md, "Rolling back a migration", says why. The 892 row
+  -- stays on purpose. Deleting it would not make this file applicable again: the
+  -- applier refuses anything at or below the registry high-water, which a rollback
+  -- never lowers, and the row is the only record that 892 ever ran here. The
+  -- revocation comes back as a new migration above the mark, with its own pre-image
+  -- guard.
+  RAISE NOTICE '892 rollback: the grants are restored and this file did NOT touch '
+    'supabase_migrations.schema_migrations. The 892 row stays, on purpose: deleting it would not make '
+    '892 applicable again (the applier refuses anything at or below the registry high-water) and would '
+    'discard the record that it ran here. If the revocation should come back, bring it back as a new '
+    'migration numbered above the mark, with its own pre-image guard. See docs/migration-deployment.md, '
+    '"Rolling back a migration".';
 END
 $drop$;

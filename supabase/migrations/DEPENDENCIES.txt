@@ -14,6 +14,22 @@
 #     "unrecorded" when they are already there, because then the target was
 #     built outside the registry and its registry cannot say what has run on it.
 #
+# Where this is checked. The gate runs in the production applier, and since
+# 2026-12-07 in CI too: the job that builds a database with tool/start_local_db.sh
+# runs `tool/apply_migration.py --check-dependencies` against it immediately
+# afterwards, so a declaration a pull request breaks is refused on the pull
+# request instead of at a production apply. Before that it ran only when somebody
+# applied files to a real target, which is the difference between a rule and a
+# rule that runs once.
+#
+# Why the order is the number and not the filename: `supabase db start` walks
+# supabase/migrations in filename order, and that walk is text, so `1000_x.sql`
+# sorts between `000_baseline.sql` and `215_y.sql` and a four-digit file is
+# applied before every three-digit one. tool/apply_migration_chain.py is what
+# orders by number, and CI builds its database through it. That is the reason it
+# exists - not a convenience, and not something a passing `supabase db start`
+# makes redundant.
+#
 # Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
 # driver_earnings row of type 'cancellation_compensation', and 849 is the file
 # that puts that kind into driver_earnings_type_check (849:68, asserted by 849's
@@ -110,7 +126,9 @@
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each
 # one replaces bodies that are already in the tree, and each pins those bodies in its own
-# preflight rather than depending on the others. What they do have is an order in which they must
+# preflight rather than depending on the others. 909 is NOT in that class and does have a line
+# below: it patches the block 907 installs into _trg_order_driver_insurance_reserve() and aborts
+# without it, so 907 is a build-time prerequisite of 909 and not only a production-order one. What they do have is an order in which they must
 # reach production, and that order is a fact about money rather than about the build, so it is
 # written here rather than remembered.
 #
@@ -128,3 +146,19 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# ─── Added 2026-12-07: two files that hard-fail on order and declared nothing ─────────────────
+#
+# 909 requires 907: 909 creates nothing. It reads pg_get_functiondef on
+# _trg_order_driver_insurance_reserve(), requires the anchor `  -- 907:END` in that body exactly
+# once, and aborts changing nothing when the anchor is absent. 907 is the file that writes the
+# anchor into the body (907:510-544). A target without 907 refuses 909 instead of installing a
+# trigger that does not move a direct order's handoff.
+909 requires 907
+
+# 1022 requires 610 and 971: it raises '1022: % is missing; 610 must be applied first' when the
+# function it patches is absent, then asserts on bodies 971 installed - region_authority_id,
+# LEDGER_NOT_RECONCILED and SELF_REVIEW_NOT_ALLOWED on admin_review_payout, admin_mark_payout_paid
+# and admin_reverse_payout. It declared nothing before today, and it is one of the four-digit files
+# that the CLI's filename walk applies before every three-digit one.
+1022 requires 610 971

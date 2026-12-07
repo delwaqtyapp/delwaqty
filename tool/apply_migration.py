@@ -1926,6 +1926,10 @@ def main(argv):
     parser.add_argument("--print-sql", action="store_true", help="print the exact batch")
     parser.add_argument("--verify", action="store_true",
                         help="compare files to the database; read-only")
+    parser.add_argument("--check-dependencies", action="store_true",
+                        help="run the declared-dependency gate against --target and "
+                             "stop; writes nothing, and a file that is already "
+                             "recorded is expected rather than refused")
     parser.add_argument("--no-probe", action="store_true",
                         help="--verify by text only: every file the registry kept "
                              "no text for becomes COULD NOT CHECK")
@@ -1963,7 +1967,15 @@ def main(argv):
     try:
         # Every file is checked before a transport is constructed, so a refusal
         # cannot land on the far side of a connection - let alone of a commit.
-        migrations = resolve_all(args.files, args.allow_uncommitted,
+        files = list(args.files)
+        if args.check_dependencies and not files:
+            # No files means every migration: the gate has to see every declaration,
+            # and an empty run would report "0 declaration(s) apply" and exit 0.
+            # Numeric order, because the directory in filename order is not one.
+            found = migration_files()
+            files = [str(found[v]) for v in sorted(
+                found, key=lambda v: (int(re.match(r"[0-9]+", v).group(0)), v))]
+        migrations = resolve_all(files, args.allow_uncommitted,
                                  check_transactions=not args.verify)
         versions = [m.version for m in migrations]
         transport = transport_for(args.target)
@@ -1998,6 +2010,10 @@ def main(argv):
                   "target. Nothing was written."
                   % (unmet, "y is" if unmet == 1 else "ies are"), file=sys.stderr)
             return 1
+
+        if args.check_dependencies:
+            print("dependency gate: clean on this target. Nothing was written.")
+            return 0
 
         if args.print_sql:
             for migration in migrations:

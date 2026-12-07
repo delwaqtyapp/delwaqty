@@ -463,6 +463,17 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: Declared migration dependencies hold on the built database
+        # tool/apply_migration.py is what refuses a migration whose declared
+        # dependency the target does not satisfy, and until now that gate ran only
+        # when somebody applied files to a real target - so a pull request that
+        # broke a declaration was not caught until production. The database above
+        # was built by tool/apply_migration_chain.py, so every declaration can be
+        # checked against it here. --check-dependencies writes nothing, and a file
+        # that is already recorded is expected rather than refused.
+        run: >-
+          python3 tool/apply_migration.py --check-dependencies
+          --target "postgresql://postgres:postgres@localhost:54322/postgres"
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

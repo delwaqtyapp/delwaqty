@@ -77,3 +77,9 @@
 # purpose: the deploy path compares versions as strings, so a four-digit number would sort ahead of
 # every migration it depends on.
 999 requires 984 985
+
+# 1000 requires 985: it re-emits pos_create_sale on 985's ten-argument body and pins that body in
+# its preflight, so a target without 985 refuses instead of rebuilding the nine-argument function
+# 985 dropped. It declares nothing on 984 or 999: it touches neither the returns path nor
+# _pos_block_void_returned, and its postcheck refuses if a nine-argument pos_create_sale is back.
+1000 requires 985

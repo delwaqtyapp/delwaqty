@@ -74,8 +74,9 @@
 # inserted after 945. 985's own header says the same thing in its first lines - it is numbered
 # above 958 on purpose, because 958 replaces platform_commission_summary too and has to pin its
 # body first - so the manifest line was the only place the order was not written down. It does
-# NOT declare 856: 856 is deliberately never a registry row, and a line naming it would be a
-# manifest entry for a file this directory does not contain.
+# NOT declare 856: 856 is deliberately never a registry row, so a line naming it would declare a
+# version the registry never records. 856_cashier_returns.sql is in this directory - the omission
+# is about the registry row, not about the file, and the earlier wording said otherwise.
 985 requires 984 945 958
 
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites

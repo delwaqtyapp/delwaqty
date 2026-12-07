@@ -4,12 +4,17 @@
 -- NOT covered here: the region gate (610's rule, unchanged by 1055 and covered by
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
--- The plan counts the pgTAP assertions below and only those. pg_temp.must_fail is a
--- local helper that raises on a wrong or missing error rather than emitting a TAP
--- line, so a must_fail call is a check that aborts the file and does not add to the
--- plan; the 5 of them here are outside the 75 on purpose.
+-- The plan counts the pgTAP statements below and only those, and it is a count rather
+-- than an estimate: 91 statements emit a TAP line - 76 is(), 8 ok(), 5 matches(),
+-- 2 lives_ok() - each starting its own SELECT, none inside a dollar-quoted block.
+-- pg_temp.must_fail is a local helper that raises on a wrong or missing error instead of
+-- emitting a TAP line, so its 5 call sites are outside the plan on purpose and the file
+-- aborts rather than counting them. The CREATE at :22 is the helper itself, not a sixth
+-- call. If a statement is added or removed below, this number and this sentence move with
+-- it; a stale plan reports "planned N but ran M" at finish(), which is a red that says
+-- nothing about the database.
 BEGIN;
-SELECT plan(89);
+SELECT plan(91);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN

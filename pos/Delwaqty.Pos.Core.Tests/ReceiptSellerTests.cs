@@ -94,7 +94,8 @@ namespace Delwaqty.Pos.Core.Tests
             var path = Path.Combine(_dir, "device.cred");
             var p = TestProtector.New();
             DeviceCredentialStore.Save(path, new DeviceCredential { DeviceId = "d-1", Secret = "s3cret", Name = "كاشير 1" }, p);
-            var back = DeviceCredentialStore.TryLoad(path, p);
+            var back = DeviceCredentialStore.Load(path, p, out var unreadable);
+            Assert.False(unreadable);
             Assert.Equal("d-1", back.DeviceId);
             Assert.Equal("s3cret", back.Secret);
             Assert.Equal("كاشير 1", back.Name);
@@ -110,7 +111,8 @@ namespace Delwaqty.Pos.Core.Tests
             var legacy = "DP2:" + Convert.ToBase64String(p.Protect(Encoding.UTF8.GetBytes("d-1\ns3cret")));
             File.WriteAllText(path, legacy);
 
-            var back = DeviceCredentialStore.TryLoad(path, p);
+            var back = DeviceCredentialStore.Load(path, p, out var unreadable);
+            Assert.False(unreadable);
             Assert.Equal("d-1", back.DeviceId);
             Assert.Equal("s3cret", back.Secret);
             Assert.Null(back.Name);

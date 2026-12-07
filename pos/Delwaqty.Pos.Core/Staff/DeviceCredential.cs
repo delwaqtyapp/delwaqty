@@ -37,18 +37,41 @@ namespace Delwaqty.Pos.Core.Staff
             File.Move(tmp, path);
         }
 
-        public static DeviceCredential TryLoad(string path, ILocalProtector protector)
+        /// <summary>
+        /// Read the credential, and say WHY there is none.
+        ///
+        /// <paramref name="unreadable"/> is the difference between "this till has never been
+        /// registered" and "this till has a credential and I cannot open it", and the two call
+        /// for opposite behaviour. Absent means enrol: nothing is lost by registering. Unreadable
+        /// means STOP: the secret in that file is the only proof the server has that this till is
+        /// this device, and enrolling a new one throws it away - the old row stays at the shop,
+        /// counted against the plan, and the till that owned it can never prove itself again.
+        ///
+        /// Collapsing the two into one null is what makes a till re-register itself over a
+        /// locked profile, a half-written file or a machine-bound DPAPI blob that was copied
+        /// here from another PC.
+        /// </summary>
+        public static DeviceCredential Load(string path, ILocalProtector protector, out bool unreadable)
         {
+            unreadable = false;
+            if (!File.Exists(path)) return null;
             try
             {
-                if (!File.Exists(path)) return null;
                 var text = (File.ReadAllText(path) ?? "").Trim();
-                if (!text.StartsWith(Prefix, StringComparison.Ordinal)) return null;
+                if (!text.StartsWith(Prefix, StringComparison.Ordinal))
+                {
+                    unreadable = true;
+                    return null;
+                }
                 var plain = Encoding.UTF8.GetString(protector.Unprotect(Convert.FromBase64String(text.Substring(Prefix.Length))));
                 // id \n secret \n name: the name line is optional, so a credential
                 // written before the receipt work still loads.
                 var parts = plain.Split(new[] { '\n' }, 3);
-                if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0) return null;
+                if (parts.Length < 2 || parts[0].Length == 0 || parts[1].Length == 0)
+                {
+                    unreadable = true;
+                    return null;
+                }
                 return new DeviceCredential
                 {
                     DeviceId = parts[0],
@@ -56,7 +79,11 @@ namespace Delwaqty.Pos.Core.Staff
                     Name = parts.Length > 2 && parts[2].Trim().Length > 0 ? parts[2].Trim() : null,
                 };
             }
-            catch { return null; }
+            catch
+            {
+                unreadable = true;
+                return null;
+            }
         }
 
         public static void Clear(string path)

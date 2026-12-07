@@ -21,6 +21,9 @@ namespace Delwaqty.Pos.Core.Staff
         SessionExpired = 6,
         /// <summary>The sealed store failed (locked profile, crypto error, full disk). Nothing was registered or kept.</summary>
         StoreFailed = 7,
+        /// <summary>A credential is on this PC and cannot be read. Nothing was registered: registering
+        /// now would abandon the proof the server holds for this till.</summary>
+        CredentialUnreadable = 8,
         Network = 4,
         BadResponse = 5,
     }
@@ -46,6 +49,9 @@ namespace Delwaqty.Pos.Core.Staff
                 case DeviceRegistrationOutcome.SessionExpired: return "انتهت الجلسة. سجّل الدخول من جديد.";
                 case DeviceRegistrationOutcome.NotAllowed: return "تسجيل الجهاز متاح لصاحب المحل فقط.";
                 case DeviceRegistrationOutcome.StoreFailed: return "تعذر حفظ بيانات الجهاز على هذا الكمبيوتر. حاول مرة أخرى.";
+                // Not "register again": that is the one thing that loses the device for good.
+                case DeviceRegistrationOutcome.CredentialUnreadable:
+                    return "بيانات هذا الجهاز موجودة على الكمبيوتر لكن لا يمكن قراءتها، ولن يسجل البرنامج جهازا جديدا حتى لا يفقد الجهاز الحالي. لا تحذف الملف وأرسله للدعم.";
                 case DeviceRegistrationOutcome.Network: return "لا يوجد اتصال بالإنترنت.";
                 default: return "حدث خطأ غير متوقع. حاول لاحقا.";
             }
@@ -79,7 +85,10 @@ namespace Delwaqty.Pos.Core.Staff
             string merchantId, string deviceName, string branchId)
         {
             var protector = protectorFactory();
-            var have = DeviceCredentialStore.TryLoad(credPath, protector);
+            var have = DeviceCredentialStore.Load(credPath, protector, out var unreadable);
+            // Stop, do not enrol: a new registration abandons the credential the server holds
+            // for this till, and the old row stays at the shop counting against the plan.
+            if (unreadable) return DeviceRegistrationOutcome.CredentialUnreadable;
             if (have != null)
             {
                 rpc.DeviceId = have.DeviceId;

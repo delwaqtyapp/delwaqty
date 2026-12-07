@@ -13054,6 +13054,21 @@ class AppLocalizationsAr extends AppLocalizations {
       'أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.';
 
   @override
+  String get supplyReceiptsHeldHeading => 'فلوس لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsHeldNote =>
+      'العميل دفعها للكابتن ولسه ما وصلتش المحل. متسجّلة هنا، وبتتحوّل لإيصال أول ما يسلّمها للمحل، ومش داخلة في إجمالي الإيصالات اللي فوق.';
+
+  @override
+  String get supplyReceiptsHeldMixed =>
+      'أكتر من عملة مع الكابتن، فمفيش إجمالي واحد.';
+
+  @override
+  String get supplyReceiptsHeldUndated =>
+      'وفي جزء من المبلغ ده من غير تاريخ تحصيل.';
+
+  @override
   String get supplyReceiptsRangeFailed =>
       'تعذر تحميل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.';
 

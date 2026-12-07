@@ -13208,6 +13208,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'This period holds more than one currency, so there is no single total.';
 
   @override
+  String get supplyReceiptsHeldHeading => 'Still with the captain';
+
+  @override
+  String get supplyReceiptsHeldNote =>
+      'The customer paid this to the captain and it has not reached the shop yet. It is recorded here, it becomes a receipt as soon as he hands it in, and it is not part of the receipts total above.';
+
+  @override
+  String get supplyReceiptsHeldMixed =>
+      'More than one currency is with the captain, so there is no single total.';
+
+  @override
+  String get supplyReceiptsHeldUndated =>
+      'Part of this amount has no collection date.';
+
+  @override
   String get supplyReceiptsRangeFailed =>
       'Could not read this period\'s receipts. That is not the same as none arriving.';
 

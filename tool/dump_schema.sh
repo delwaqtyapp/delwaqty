@@ -18,7 +18,9 @@ docker exec "$container" pg_dump -U postgres -d postgres --schema-only --no-owne
   > "schema-$label.sql"
 
 # Comment lines carry the server version and a dump timestamp, not the schema.
-grep -v '^--' "schema-$label.sql" > "schema-$label.trimmed.sql" || true
+# \restrict and \unrestrict carry a random token psql generates per dump, so they
+# differ between two dumps of the same database and would read as a schema diff.
+grep -vE '^--|^\\(un)?restrict ' "schema-$label.sql" > "schema-$label.trimmed.sql" || true
 wc -l < "schema-$label.trimmed.sql" > "schema-$label.lines"
 
 docker exec "$container" psql -U postgres -d postgres -At \

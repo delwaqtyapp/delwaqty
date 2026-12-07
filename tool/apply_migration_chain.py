@@ -175,14 +175,16 @@ def main(argv):
         handle.write(script)
         path = handle.name
     try:
+        # No -q: psql's quiet mode swallows \echo, and those lines are the evidence
+        # of the order that ran - the whole point of the run.
         proc = subprocess.run(
-            ["psql", transport.url, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", path],
+            ["psql", transport.url, "-X", "-v", "ON_ERROR_STOP=1", "-f", path],
             capture_output=True, text=True, timeout=7200)
     finally:
         os.unlink(path)
 
     printed = [line for line in (proc.stdout or "").splitlines() if line.strip()]
-    for line in printed[-3:]:
+    for line in printed:
         print(line)
     if proc.returncode != 0:
         reached = next((line for line in reversed(printed)

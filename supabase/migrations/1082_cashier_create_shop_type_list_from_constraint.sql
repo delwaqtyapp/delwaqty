@@ -17,6 +17,13 @@
 -- other unknown value returns ok=false, reason TYPE_NOT_ALLOWED, naming only the value the
 -- caller sent - never the allowed set, because the reason is shown to whoever calls it.
 --
+-- THE GUARD IS ON THE WRITE, NOT ON THE DATA. Nothing in the schema records which shops came
+-- through the till: merchants has no source or channel column, and cashier_accounts carries no
+-- merchant_id, so no row in the table can be traced back to this function. The question "are
+-- the till's shops right" therefore has one honest answer - "the front door cannot write a wrong
+-- one" - and never "we checked the shops". That is why the proof here is a test of the rewrite
+-- rather than an audit of the rows: the rows cannot tell you.
+--
 -- Requires 796: this replaces the body 796 installs, and the guard pins that body.
 -- No top-level BEGIN/COMMIT. Rollback: rollback/1082_..._rollback.sql
 

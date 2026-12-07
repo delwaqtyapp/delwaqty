@@ -1,12 +1,13 @@
--- 1055: the deliveries view masks recipient name, dropoff address, exact
--- dropoff coordinates and notes by IDENTITY, not by ride status.
+-- 1055: the deliveries view masks the dropoff address, the exact dropoff
+-- coordinates and the notes by IDENTITY, not by ride status. The recipient name
+-- is deliberately NOT masked here and keeps 577's rule; the reasons are below.
 --
 -- THIS IS DEFENCE IN DEPTH, NOT AN INCIDENT FIX. Nothing is exposed in
 -- production today, and this migration changes no output for any caller who is
 -- a party to the delivery. It must not be read later as evidence that
 -- something leaked.
 --
--- What the 577/653 shape does: those five columns mask only while
+-- What the 577/653 shape does: those four columns mask only while
 -- r.status = 'searching'. For every other status the CASE falls through to the
 -- real value for whoever can read the row. The only thing between a non-party
 -- and that value today is rides RLS: the view is security_invoker (556), and
@@ -19,13 +20,26 @@
 -- 577's own header says a rides SELECT policy for the merchant owner and staff
 -- is expected; 653's header says the same thing about customer_phone: "the mask
 -- has to hold on its own instead of inheriting whatever a policy happens to
--- admit". This migration gives the other five columns that property.
+-- admit". This migration gives the other four columns that property.
+--
+-- WHY THE RECIPIENT NAME IS NOT ONE OF THEM
+--   The first cut of this file masked customer_name as well, and 653 caught it:
+--   "653: non-party lost the 577 name behaviour", returning '' where the pin
+--   expects the name. 577's rule is deliberate and 653 pins it: the recipient's
+--   PHONE is masked by identity, the NAME stays visible, and only the searching
+--   window blanks it. Masking the name here would have changed what every
+--   merchant and support path reads on this view from a name to an empty string,
+--   which is a broader privacy rule arriving as a side effect of a mask. If the
+--   name should be masked, that is its own decision with its own test, not a
+--   column added to this list. A name without the phone, the address, the exact
+--   coordinates or the notes is neither contactable nor locatable, so the name is
+--   not what this mask exists for.
 --
 -- Shape: 653's party predicate - the rider, the assigned driver via
 -- drivers.user_id, the merchant owner, active staff, and an admin whose scope
 -- covers the merchant region through
 -- _admin_write_scope(_ops_scope_region(_merchant_region_id(...))) - applied to
--- each of the five columns, which stay masked unless the caller is a party.
+-- each of the four columns, which stay masked unless the caller is a party.
 -- 577's status guard is KEPT verbatim as a second masking term, so a party's
 -- output is exactly what it was: the guard still masks an admin looking at an
 -- offered ('searching') delivery, and still exempts the merchant owner and
@@ -102,10 +116,10 @@ BEGIN
   -- The already-applied test, counted on a node-level phrase and not on a string
   -- containing OR: pg_get_viewdef parenthesises a BooleanTest inside an OR, so
   -- 'IS NOT TRUE OR' never appears in deparsed text and this refusal could never
-  -- have fired. 'IS NOT TRUE' is what the deparser prints contiguously for the five
+  -- have fired. 'IS NOT TRUE' is what the deparser prints contiguously for the four
   -- party conditions; the pre-image writes the mask as a bare CASE with no
-  -- BooleanTest (0 occurrences in 577 and 653), so 0 is the pre-image and 5 is this
-  -- file already applied.
+  -- BooleanTest (0 occurrences in 577 and 653), so 0 is the pre-image and 4 is this
+  -- file already applied. customer_name is not among them: it keeps 577's rule.
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0,
     '1055: already applied';
   ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
@@ -138,19 +152,12 @@ WITH (security_invoker = true) AS
     r.driver_id,
     COALESCE(ml.name, ''::text) AS merchant_name,
     COALESCE(NULLIF(r.pickup_address, ''::text), COALESCE(ml.address, ''::text)) AS merchant_address,
-    -- 1055: party mask, 577's guard kept as the second term.
-    CASE WHEN (r.rider_id = auth.uid()
-                OR (r.driver_id IS NOT NULL AND EXISTS (
-                      SELECT 1 FROM public.drivers d
-                       WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
-                OR public.is_merchant_owner(r.merchant_id)
-                OR public.is_active_staff(r.merchant_id)
-                OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
-              IS NOT TRUE
-           OR (r.status = 'searching'::text
-                AND r.rider_id IS DISTINCT FROM auth.uid()
-                AND NOT public.is_merchant_owner(r.merchant_id)
-                AND NOT public.is_active_staff(r.merchant_id)) IS TRUE
+    -- 1055: customer_name keeps 577's rule unchanged. The name is NOT party-masked;
+    -- only the searching window blanks it, exactly as 577 wrote it and 653 pins it.
+    CASE WHEN r.status = 'searching'::text
+              AND r.rider_id IS DISTINCT FROM auth.uid()
+              AND NOT public.is_merchant_owner(r.merchant_id)
+              AND NOT public.is_active_staff(r.merchant_id)
          THEN ''::text
          ELSE COALESCE(r.recipient_name, u.full_name, ''::text)
         END AS customer_name,
@@ -250,11 +257,13 @@ WITH (security_invoker = true) AS
   WHERE (r.ride_type = 'delivery'::text) OR (r.order_id IS NOT NULL);
 
 COMMENT ON VIEW public.deliveries IS
-  '1055: recipient name, dropoff address, exact dropoff coordinates and notes
-  are masked unless the caller is a party to the delivery (rider, assigned
-  driver, merchant owner / active staff, admin scoped to the merchant region);
-  577''s searching-window mask is kept as a second term. customer_phone is 653''s
-  identity mask. Defence in depth: this holds even if rides RLS widens.';
+  '1055: dropoff address, exact dropoff coordinates and notes are masked unless
+  the caller is a party to the delivery (rider, assigned driver, merchant owner /
+  active staff, admin scoped to the merchant region); 577''s searching-window
+  mask is kept as a second term. customer_name keeps 577''s rule unchanged, so a
+  non-party outside the searching window still sees the name, which 653 pins;
+  customer_phone is 653''s identity mask. Defence in depth: this holds even if
+  rides RLS widens.';
 
 -- Replay the pre-image ACL exactly (see the header: 966 and prod disagree).
 -- What this replay does not carry, stated as conditions rather than assured:
@@ -303,15 +312,17 @@ DECLARE
   n_masked int;
   v_chunk text;
 BEGIN
-  -- The party predicate, 653's, in every one of the five columns plus the
-  -- phone's own branch: six occurrences, no more and no fewer.
+  -- The party predicate, 653's, in every one of the four columns plus the
+  -- phone's own branch: five occurrences, no more and no fewer. customer_name is
+  -- not one of them: it keeps 577's rule, which is a status test and carries no
+  -- party predicate.
   n_party := (length(v_def) - length(replace(v_def, '_merchant_region_id', '')))
              / length('_merchant_region_id');
-  ASSERT n_party = 6, '1055: expected 6 row-scoped admin branches, found ' || n_party;
+  ASSERT n_party = 5, '1055: expected 5 row-scoped admin branches, found ' || n_party;
   -- 577's guard, asserted as a property rather than counted to a fixed number.
   -- It has to be a property, because the guard belongs in every CASE that scopes
-  -- on auth.uid() and there are six of those, not five: the five party columns and
-  -- 653's customer_phone branch, which keeps the same status guard. A pin of 5
+  -- on auth.uid() and there are five of those, not four: the four party columns and
+  -- 653's customer_phone branch, which keeps the same status guard. A pin of 4
   -- aborts this migration after the view has already been rebuilt (measured on
   -- staging: '1055: expected 5 kept status guards, found 6'), and a pin of 6 would
   -- abort the first time a masked column is added. So: split the normalised
@@ -339,10 +350,13 @@ BEGIN
     ASSERT position(v_norm_guard in v_chunk) > 0,
       '1055: a CASE scoped on auth.uid() lost the 577 status guard: ' || left(v_chunk, 120);
   END LOOP;
-  ASSERT n_masked >= 6, '1055: expected at least 6 identity-scoped CASEs, found ' || n_masked;
+  -- Five, not six: the four party-masked columns plus 653's customer_phone identity mask.
+  -- customer_name is identity-scoped only by 577's searching window, which is a status
+  -- test and not a party test, so it no longer contributes a chunk here.
+  ASSERT n_masked >= 5, '1055: expected at least 5 identity-scoped CASEs, found ' || n_masked;
   -- The fail-closed condition itself.
-  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
-    '1055: the five party conditions are not written as IS NOT TRUE';
+  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 4,
+    '1055: the four party conditions are not written as IS NOT TRUE';
   ASSERT position('user_id = auth.uid()' in v_def) > 0,
     '1055: viewdef lost the assigned-driver branch';
   ASSERT position('_offer_area_only' in v_def) > 0,

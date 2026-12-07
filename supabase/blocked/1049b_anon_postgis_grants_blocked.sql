@@ -64,6 +64,17 @@
 -- nothing else: production has exactly six public objects owned by
 -- supabase_admin, and only these three are named in any GRANT or REVOKE.
 --
+-- WHAT EACH ROUTE DOES TO THE GUARD
+-- Route 1, Supabase revokes the three grants: the privileges are absent, so the
+-- guard takes its "nothing to revoke" path and the file completes. Presence is
+-- tested before authority for exactly this case - a file that refused a state
+-- that is already correct would be documenting a route it then blocks.
+-- Route 2, Supabase changes ownership to postgres: the privileges are still
+-- present, the caller is the owner, and the guard revokes them itself.
+-- Either way the file's job is done when anon no longer holds INSERT, UPDATE or
+-- DELETE on the three objects, and the registry records which of the two routes
+-- happened.
+--
 -- WHEN IT UNBLOCKS
 -- Move this file into supabase/migrations under the next free number, keep the
 -- guard, and run it. The guard is the same one 1049 uses: authority check,
@@ -95,6 +106,13 @@ BEGIN
     v_owner := (SELECT pg_get_userbyid(relowner)::name FROM pg_class WHERE oid = v_obj);
 
     FOREACH v_priv IN ARRAY string_to_array(v_case[2], ',') LOOP
+      -- Presence first, and authority only when there is something to do. If
+      -- Supabase has already revoked these privileges - the first route in the
+      -- header - this file must complete as "nothing to revoke", not refuse
+      -- because the caller is not the owner. Refusing a state that is already
+      -- correct is the failure this ordering removes.
+      v_present := has_table_privilege('anon', v_obj, v_priv);
+
       SELECT a.grantor::regrole::name INTO v_grantor
         FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
        WHERE c.oid = v_obj
@@ -102,23 +120,27 @@ BEGIN
          AND a.privilege_type = v_priv
        LIMIT 1;
 
+      INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
+      VALUES ('1049b', v_obj::text, 'anon', v_priv, v_present, v_grantor)
+      ON CONFLICT (migration, object_name, grantee, privilege)
+      DO UPDATE SET present = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
+                                   THEN EXCLUDED.present
+                                   ELSE public.ops_acl_guard_prestate.present END,
+                    grantor = CASE WHEN public.ops_acl_guard_prestate.restored_at IS NOT NULL
+                                   THEN EXCLUDED.grantor
+                                   ELSE public.ops_acl_guard_prestate.grantor END,
+                    restored_at = NULL;
+
+      IF NOT v_present THEN
+        RAISE NOTICE '1049b: nothing to revoke - anon has no % on %', v_priv, v_obj;
+        CONTINUE;
+      END IF;
+
       IF NOT (pg_has_role(current_user, v_owner, 'USAGE')
               OR (v_grantor IS NOT NULL AND pg_has_role(current_user, v_grantor, 'USAGE'))) THEN
         RAISE EXCEPTION
           'ACL_GUARD: cannot revoke % on % from anon as % - owner is %, the anon grant was made by %, and this role is neither and is not a member of either. This file is blocked on ownership; see its header.',
           v_priv, v_obj, current_user, v_owner, coalesce(v_grantor::text, 'nobody');
-      END IF;
-
-      v_present := has_table_privilege('anon', v_obj, v_priv);
-
-      INSERT INTO public.ops_acl_guard_prestate (migration, object_name, grantee, privilege, present, grantor)
-      VALUES ('1049b', v_obj::text, 'anon', v_priv, v_present, v_grantor)
-      ON CONFLICT (migration, object_name, grantee, privilege)
-      DO UPDATE SET present = EXCLUDED.present, grantor = EXCLUDED.grantor, recorded_at = now();
-
-      IF NOT v_present THEN
-        RAISE NOTICE '1049b: nothing to revoke - anon has no % on %', v_priv, v_obj;
-        CONTINUE;
       END IF;
 
       EXECUTE format('REVOKE %s ON %s FROM anon', v_priv, v_obj);

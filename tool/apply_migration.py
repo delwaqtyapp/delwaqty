@@ -174,6 +174,7 @@ Access Tokens.
 """
 
 import argparse
+import base64
 import hashlib
 import inspect
 import json
@@ -190,6 +191,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "supabase" / "migrations"
 LEDGER = "supabase_migrations.schema_migrations"
+ROLLBACK_RECORDS = "supabase_migrations.rollback_records"
+# How long the rollback history may take before the report says it could not be
+# read. It is advisory: a rollback that happened is worth knowing about, and it
+# is never worth thirty minutes of an unrelated deployment. The transports
+# default to 1800s, which is the wait this bounds.
+HISTORY_READ_TIMEOUT = 5
 API_BASE = "https://api.supabase.com/v1"
 
 # The CLI's own pattern (tool/check_migration_filenames.py pins the same string
@@ -519,6 +526,34 @@ def check_source(migration):
 # ---------------------------------------------------------------------------
 # Transports
 # ---------------------------------------------------------------------------
+def timeout_message(read_only, timeout):
+    """What to say when a statement was cancelled for taking too long.
+
+    A read can say nothing was written, because a read writes nothing. A write
+    cannot: the server stops the statement, but a statement it had already
+    committed, or one it finished while this client had given up, may be in the
+    database. "Nothing was written" on that path is the sentence that produces a
+    half-applied database nobody checks, so the write branch says the outcome is
+    unknown and names what to look at. Pure, so the self-test can drive both
+    branches without a database.
+    """
+    if read_only:
+        return ("the read did not finish within %gs and was cancelled. "
+                "It is a read: nothing was written" % timeout)
+    return ("the statement did not finish within %gs and was cancelled. "
+            "This was a write, so whether it landed is UNKNOWN: the server "
+            "stops the statement, but a statement it had already committed, or "
+            "one it finished while this client had given up, may be in the "
+            "database. Do not re-run the file. Check, in this order: the "
+            "registry row for this version in %s; the objects the file creates, "
+            "by name, in the catalog; and whether a transaction from this "
+            "session is still open, which pg_stat_activity shows as a backend "
+            "on this database that is not idle. A row with the objects present "
+            "means it landed. No row with the objects absent means it did not. "
+            "Anything else means decide from the objects, not from this "
+            "message." % (timeout, LEDGER))
+
+
 class PsqlTransport:
     """psql, in a subprocess, so the batch is one session and one transaction."""
 
@@ -569,7 +604,7 @@ class PsqlTransport:
         self.expected_database = database
         self.target = "%s@%s/%s" % (parts.username or "", host, database)
 
-    def _run(self, args, sql=None, read_only=False):
+    def _run(self, args, sql=None, read_only=False, timeout=1800):
         cmd = ["psql", self.url, "-X", "-q", "-v", "ON_ERROR_STOP=1"] + args
         env = None
         if read_only:
@@ -582,10 +617,16 @@ class PsqlTransport:
                     "so a read-only session cannot be proven here. Unset it and "
                     "re-run")
             env = dict(os.environ)
-            env["PGOPTIONS"] = (opts + " -c default_transaction_read_only=on").strip()
+            # The server stops the query first, so a bounded read is bounded on
+            # both sides: the statement timeout ends it in the database, and the
+            # process timeout below ends it even if the server never answers.
+            env["PGOPTIONS"] = (opts + " -c default_transaction_read_only=on"
+                                " -c statement_timeout=%d" % int(timeout * 1000)).strip()
         try:
             proc = subprocess.run(cmd, input=sql, capture_output=True, text=True,
-                                  timeout=1800, env=env)
+                                  timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return None, "", timeout_message(read_only, timeout)
         except FileNotFoundError:
             raise Refused("psql is not installed. Use --target project:<ref> with "
                           "SUPABASE_ACCESS_TOKEN, or install the postgres client")
@@ -593,9 +634,9 @@ class PsqlTransport:
             return None, "", str(exc)
         return proc.returncode, proc.stdout, proc.stderr
 
-    def _rows(self, sql, read_only=False):
+    def _rows(self, sql, read_only=False, timeout=1800):
         rc, out, err = self._run(["-t", "-A", "-F", "\x1f", "-c", sql],
-                                 read_only=read_only)
+                                 read_only=read_only, timeout=timeout)
         if rc != 0:
             raise Refused("registry read failed: %s" % (err or out).strip()[:400])
         result = []
@@ -604,11 +645,11 @@ class PsqlTransport:
                 result.append(line.split("\x1f"))
         return result
 
-    def rows(self, sql):
-        return self._rows(sql)
+    def rows(self, sql, timeout=1800):
+        return self._rows(sql, timeout=timeout)
 
-    def read_only_rows(self, sql):
-        return self._rows(require_read_only(sql), read_only=True)
+    def read_only_rows(self, sql, timeout=1800):
+        return self._rows(require_read_only(sql), read_only=True, timeout=timeout)
 
     def execute_batch(self, batch):
         """(state, detail), where state is committed, rolled_back or unknown.
@@ -661,7 +702,7 @@ class ApiTransport:
         self.expected_database = "postgres"
         self.target = "project:%s" % project
 
-    def _post(self, sql):
+    def _post(self, sql, timeout=1800):
         body = json.dumps({"query": sql}).encode("utf-8")
         request = urllib.request.Request(
             "%s/projects/%s/database/query" % (API_BASE, self.project),
@@ -674,15 +715,15 @@ class ApiTransport:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=1800) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             return exc.code, exc.read().decode("utf-8", "replace")
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             return None, str(exc)
 
-    def _rows_of(self, sql):
-        status, body = self._post(sql)
+    def _rows_of(self, sql, timeout=1800):
+        status, body = self._post(sql, timeout=timeout)
         if status != 200 and status != 201:
             raise Refused("registry read failed (HTTP %s): %s"
                           % (status, body.strip()[:400]))
@@ -703,10 +744,10 @@ class ApiTransport:
                            for k in row])
         return result
 
-    def rows(self, sql):
-        return self._rows_of(sql)
+    def rows(self, sql, timeout=1800):
+        return self._rows_of(sql, timeout=timeout)
 
-    def read_only_rows(self, sql):
+    def read_only_rows(self, sql, timeout=1800):
         """A read the server is told to refuse writes for, in the same session.
 
         The SET goes first in the same request, so the statement after it runs in
@@ -715,7 +756,7 @@ class ApiTransport:
         server rather than by this tool.
         """
         return self._rows_of("SET default_transaction_read_only = on;\n"
-                             + require_read_only(sql))
+                             + require_read_only(sql), timeout=timeout)
 
     def execute_batch(self, batch):
         """(state, detail). A timeout or a 5xx is unknown, never a rollback."""
@@ -804,14 +845,23 @@ def high_water(transport):
         raise Refused("the registry high-water could not be read: %r" % (rows,))
 
 
-def read(transport, sql, read_only=False):
-    """One read. read_only=True goes through the guard and the read-only session."""
+def read(transport, sql, read_only=False, timeout=None):
+    """One read. read_only=True goes through the guard and the read-only session.
+
+    timeout bounds the wait in seconds, on both sides where the transport allows
+    it. A caller that can do without the answer passes one, so a slow read cannot
+    hold a run that has other work to do.
+    """
+    if timeout is None:
+        if read_only:
+            return transport.read_only_rows(sql)
+        return transport.rows(sql)
     if read_only:
-        return transport.read_only_rows(sql)
-    return transport.rows(sql)
+        return transport.read_only_rows(sql, timeout=timeout)
+    return transport.rows(sql, timeout=timeout)
 
 
-def recorded(transport, versions, read_only=False):
+def recorded(transport, versions, read_only=False, timeout=None):
     """{version: (name, md5_of_statements_or_None)} for the versions asked about."""
     if not versions:
         return {}
@@ -825,9 +875,108 @@ def recorded(transport, versions, read_only=False):
         "coalesce(name, '') AS recorded_name, "
         "coalesce(md5(statements[1]), '') AS recorded_md5 "
         "FROM %s WHERE version IN (%s)" % (LEDGER, literal),
-        read_only=read_only,
+        read_only=read_only, timeout=timeout,
     )
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
+
+
+def rollback_records(transport):
+    """{version: (rolled_back_at, reason, operator)} from the rollback record table.
+
+    A rollback keeps its registry row, so the row cannot say that the fix is no
+    longer in the database. This table is the only place that can, and it is read
+    on every run rather than only when the rolled-back version happens to be in
+    the file list, because the run that follows a rollback usually applies files
+    that have nothing to do with it.
+
+    A database without the table has recorded no rollbacks. That is not an error:
+    refusing there would block every database that predates the table, including
+    every CI replay.
+    """
+    present = read(transport, "SELECT to_regclass(%s) IS NOT NULL"
+                   % sql_literal(ROLLBACK_RECORDS), read_only=True,
+                   timeout=HISTORY_READ_TIMEOUT)
+    if not present or str(present[0][0]).strip().lower() not in ("t", "true"):
+        return {}
+    # The free text is base64 on the way out, and the wrapping Postgres puts in
+    # base64 every 76 characters is stripped in the same expression. Without
+    # that, a long reason arrives as several output lines: psql's unaligned
+    # output separates fields inside a row and not rows themselves, so the
+    # wrapped text read as extra short rows and the row check refused a
+    # legitimate rollback. Every column is aliased distinctly because the
+    # management API answers a row as a JSON object keyed by column name, and
+    # two unnamed expressions come back under one key with one of them lost.
+    rows = read(transport,
+                "SELECT version AS rollback_version, "
+                "rolled_back_at::text AS rollback_at_text, "
+                "replace(encode(convert_to(reason, 'UTF8'), 'base64'), E'\\n', '') "
+                "AS reason_b64, "
+                "replace(encode(convert_to(operator, 'UTF8'), 'base64'), E'\\n', '') "
+                "AS operator_b64 "
+                "FROM %s ORDER BY rolled_back_at" % ROLLBACK_RECORDS,
+                read_only=True, timeout=HISTORY_READ_TIMEOUT)
+    return parse_rollback_rows(rows)
+
+
+def parse_rollback_rows(rows):
+    """{version: (rolled_back_at, reason, operator)} from four-column rows.
+
+    Pure, so the self-test can drive the multiline case without a database.
+    """
+    out = {}
+    for row in rows:
+        if len(row) < 4:
+            raise Refused(
+                "the rollback record table replied with %d column(s) for a row, so "
+                "nothing about that rollback can be reported from it" % len(row))
+        try:
+            reason = base64.b64decode(row[2] or "").decode("utf-8")
+            operator = base64.b64decode(row[3] or "").decode("utf-8")
+        except Exception:  # noqa: BLE001 - any decode failure is the same refusal
+            raise Refused(
+                "the rollback record for %r carries text this tool could not decode, "
+                "so its reason cannot be reported" % (row[0],))
+        out[row[0]] = (row[1], reason, operator)
+    return out
+
+
+def report_rollback_records(transport):
+    """Lines for the rollback report. Never a refusal.
+
+    A query about history cannot stop a fix that has nothing to do with history.
+    If the records cannot be read, that is printed and the run continues: the
+    absence of the table is the ordinary case on a database that predates it, and
+    a permissions or timeout failure is the same kind of news, not a reason to
+    refuse to apply something unrelated. --verify never reaches this, because it
+    returns before the plan.
+    """
+    try:
+        return render_rollback_records(rollback_records(transport))
+    except Refused as exc:
+        return ["rollback records could not be read: %s. Continuing: nothing this "
+                "run applies depends on it." % exc]
+
+
+def render_rollback_records(records, limit=20):
+    """Lines for the rollback report. Pure, so the self-test can drive every case."""
+    if records is None:
+        return []
+    if not records:
+        return ["rollback records on this database: none"]
+    lines = ["rollback records on this database: %d. Each is a rollback that "
+             "happened here. The registry row for that version still says applied, "
+             "so the row cannot tell you whether the fix is in force now - a later "
+             "migration may have brought it back:" % len(records)]
+    for version in sorted(records, key=lambda v: (len(v), v))[:limit]:
+        when, reason, operator = records[version]
+        # One line per record, whatever the reason held: the text is preserved in
+        # the table and flattened only for the report.
+        lines.append("  %s rolled back %s by %s: %s"
+                     % (version, when, " ".join((operator or "unknown").split()),
+                        " ".join((reason or "no reason recorded").split())))
+    if len(records) > limit:
+        lines.append("  ... and %d more" % (len(records) - limit))
+    return lines
 
 
 def sql_literal(value):
@@ -939,6 +1088,61 @@ def registry_check(version):
     """The query an operator runs when the outcome is unknown."""
     return ("SELECT version, name, md5(statements[1]) FROM %s WHERE version = %s;"
             % (LEDGER, sql_literal(version)))
+
+
+def render_rollback_aftermath(version, row, unreadable=False):
+    """Lines to print after a rollback has run. Empty when there is nothing to say.
+
+    The expected state after a rollback is a row that is still there - see
+    rollback_records for why - so a row is what the operator is told about, and it
+    is what the run itself cannot show. A version with no row was never recorded,
+    which is a different situation and says nothing: a rollback of something that
+    was never applied leaves no row to warn about.
+
+    Pure, so the self-test can drive every case without a database.
+    """
+    if unreadable:
+        return ["ACTION REQUIRED: the registry could not be read after this "
+                "rollback ran, so whether version %s still has a row is UNKNOWN. "
+                "Check it by hand before the next deployment: a row left behind "
+                "reads as applied, and a missing one that was there before reads "
+                "as never applied." % version]
+    if row is None:
+        return []
+    name, md5 = row
+    return [
+        "ACTION REQUIRED: version %s is still recorded after its rollback ran."
+        % version,
+        "  row: version %s, name %r, md5(statements[1]) %s"
+        % (version, name, md5 or "(none kept)"),
+        "  The row stays. It is the record that this version was applied, and a "
+        "rollback does not change that. Deleting it destroys the only record of what "
+        "ran on this database, and it would not make an older version eligible while "
+        "later versions are still recorded above it. Deleting the row is not a "
+        "recovery step.",
+        "  What to look at: whether the rollback restored what the migration created, "
+        "by name in the catalog; whether anything written since the migration depends "
+        "on the schema the rollback just removed; and whether the rollback finished "
+        "clean, because a row with half the objects gone is neither applied nor "
+        "reversed.",
+        "  What to do next: record the rollback in %s with the reason, so the next run "
+        "can see that it happened; then decide forward. A change that has to go back "
+        "on is re-applied as a new migration numbered above the high-water, not by "
+        "removing this row." % ROLLBACK_RECORDS,
+    ]
+
+
+def rollback_aftermath(transport, version):
+    """Print the aftermath notice for one version. Never raises for a read failure."""
+    try:
+        # Bounded: the notice is advice after a rollback that has already
+        # finished, so it must not hold the run waiting on a slow registry.
+        found = recorded(transport, [version], timeout=HISTORY_READ_TIMEOUT)
+    except Refused:
+        print("\n".join(render_rollback_aftermath(version, None, unreadable=True)))
+        return
+    for line in render_rollback_aftermath(version, found.get(version)):
+        print(line)
 
 
 def apply_one(transport, migration):
@@ -1554,6 +1758,16 @@ def attribution():
 # ---------------------------------------------------------------------------
 # Self-test
 # ---------------------------------------------------------------------------
+class _FailingHistory:
+    """A transport whose history read fails, for the non-fatal report case."""
+
+    def read_only_rows(self, sql, timeout=1800):
+        raise Refused("the history table is on fire")
+
+    def rows(self, sql, timeout=1800):
+        raise Refused("the history table is on fire")
+
+
 def self_test():
     cases = []
 
@@ -1627,6 +1841,55 @@ def self_test():
             return False
         except Refused:
             return True
+
+    # A cancelled statement says what is known. On a read that is "nothing was
+    # written"; on a write the tool has observed nothing, and the honest word is
+    # unknown. Both branches are here because a gate that refuses everything
+    # passes a single case.
+    read_msg = timeout_message(True, 30)
+    write_msg = timeout_message(False, 30)
+    case("a cancelled read says nothing was written",
+         "nothing was written" in read_msg and "UNKNOWN" not in read_msg)
+    case("a cancelled write does not claim nothing was written",
+         "nothing was written" not in write_msg and "UNKNOWN" in write_msg)
+    case("a cancelled write names what to check",
+         "registry row" in write_msg and "objects the file creates" in write_msg
+         and "pg_stat_activity" in write_msg)
+    case("both messages keep the timeout in them",
+         "30" in read_msg and "30" in write_msg)
+
+    # A rollback leaves its registry row behind, so a clean run and a finished
+    # rollback look the same. The notice is what tells them apart, and it must
+    # say nothing when there is nothing to say - a notice printed after every
+    # rollback would be asserting "a rollback ran" and telling nobody anything.
+    notice = render_rollback_aftermath("449", ("449_customer_surface_hardening",
+                                               "0f1e2d3c4b5a69788796a5b4c3d2e1f0"))
+    case("a rollback that leaves its row prints the notice",
+         bool(notice) and "ACTION REQUIRED" in notice[0] and "449" in notice[0])
+    case("the notice names the row it found",
+         any("name '449_customer_surface_hardening'" in line for line in notice)
+         and any("0f1e2d3c4b5a69788796a5b4c3d2e1f0" in line for line in notice))
+    case("the notice says what to look at",
+         any("what to look at" in line.lower() for line in notice)
+         and any("catalog" in line for line in notice))
+    # The row is the record of what was applied. A notice that told an operator to
+    # delete it would destroy the evidence in exactly the case the notice exists
+    # for, so this asserts the instruction is the opposite one.
+    case("the notice keeps the row and says deleting it is not a recovery step",
+         any("the row stays" in line.lower() for line in notice)
+         and any("not a recovery step" in line for line in notice)
+         and not any("remove the row" in line.lower() for line in notice))
+    case("the notice says what to do next, and it is forward",
+         any("what to do next" in line.lower() for line in notice)
+         and any("above the high-water" in line for line in notice)
+         and any("rollback_records" in line for line in notice))
+    case("the aftermath read is bounded",
+         "timeout=HISTORY_READ_TIMEOUT" in inspect.getsource(rollback_aftermath))
+    case("a version with no registry row prints nothing - never recorded, or deleted by the rollback",
+         render_rollback_aftermath("449", None) == [])
+    case("an unreadable registry says unknown rather than nothing",
+         (lambda lines: bool(lines) and "UNKNOWN" in lines[0])(
+             render_rollback_aftermath("449", None, unreadable=True)))
 
     case("a bare target is refused", refused(lambda: transport_for("postgresql://host")))
     case("no default target", refused(lambda: transport_for("")))
@@ -1771,6 +2034,61 @@ def self_test():
          verdict_for("794", "abc", {}, [], {}) == (V_PENDING_NO_PROBE, False))
 
     # --verify cannot reach the write path, whatever a caller passes it.
+    # The rollback report, every case, without a database.
+    case("no rollback table yet reports nothing rather than failing",
+         render_rollback_records(None) == [])
+    case("an empty rollback table says so",
+         render_rollback_records({}) == ["rollback records on this database: none"])
+    case("a rollback record names the version, the time, who and why",
+         render_rollback_records(
+             {"892": ("2026-12-07 10:00:00+00", "restore the grants", "postgres")})
+         == ["rollback records on this database: 1. Each is a rollback that "
+             "happened here. The registry row for that version still says applied, "
+             "so the row cannot tell you whether the fix is in force now - a later "
+             "migration may have brought it back:",
+             "  892 rolled back 2026-12-07 10:00:00+00 by postgres: restore the grants"])
+    case("a record with no operator or reason still prints",
+         render_rollback_records({"984": ("t", None, "")})[1]
+         == "  984 rolled back t by unknown: no reason recorded")
+    # The transport defect: a reason with a newline in it is one row, not two.
+    _b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
+    case("a multiline reason survives the transport as one row",
+         parse_rollback_rows([["892", "2026-12-07 10:00:00+00",
+                               _b64("restored the grants\nbecause the audit asked"),
+                               _b64("postgres")]])
+         == {"892": ("2026-12-07 10:00:00+00",
+                     "restored the grants\nbecause the audit asked", "postgres")})
+    case("a multiline reason prints on one line",
+         render_rollback_records({"892": ("t", "a\nb   c", "o")})[1]
+         == "  892 rolled back t by o: a b c")
+    case("a short row is still a refusal, because it is not a record",
+         refused(lambda: parse_rollback_rows([["892", "t", _b64("r")]])))
+    case("text that is not base64 is a refusal naming the version",
+         refused(lambda: parse_rollback_rows(
+             [["892", "t", "not base64!!", _b64("o")]])))
+    case("a history query that fails is printed, not raised",
+         report_rollback_records(_FailingHistory())[0].startswith(
+             "rollback records could not be read: the history table is on fire"))
+    case("a long multiline reason round-trips whole",
+         parse_rollback_rows([["892", "t",
+                               _b64("x" * 200 + "\n" + "y" * 120),
+                               _b64("postgres")]])["892"][1]
+         == "x" * 200 + "\n" + "y" * 120)
+    case("the history query strips the line breaks Postgres wraps base64 in",
+         inspect.getsource(rollback_records).count("replace(encode(convert_to(") == 2
+         and "base64'), E'" in inspect.getsource(rollback_records))
+    case("the history query aliases every column distinctly",
+         all(alias in inspect.getsource(rollback_records) for alias in
+             ("AS rollback_version", "AS rollback_at_text", "AS reason_b64",
+              "AS operator_b64")))
+    case("the history read is bounded well below the transports' 1800s default",
+         HISTORY_READ_TIMEOUT <= 10
+         and "timeout=HISTORY_READ_TIMEOUT" in inspect.getsource(rollback_records))
+    case("--verify never reads the rollback records, so it cannot be blocked by them",
+         "rollback_records" not in inspect.getsource(verify))
+    case("the report caps at the limit and counts the rest",
+         len(render_rollback_records({str(i): ("t", "r", "o") for i in range(30)},
+                                     limit=5)) == 7)
     case("verify has no path to execute_batch",
          "execute_batch" not in inspect.getsource(verify))
     case("--verify with --apply is refused",
@@ -1935,11 +2253,30 @@ def main(argv):
                              "whose object is already there")
     parser.add_argument("--allow-uncommitted", action="store_true",
                         help="apply a file that is not the one on origin/master")
+    parser.add_argument("--rollback-aftermath", metavar="VERSION",
+                        help="after a rollback ran, report whether its registry row is still there")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
+
+    if args.rollback_aftermath:
+        # A rollback leaves its registry row behind, and the run itself looks
+        # clean, so this is the only place that can say so. It reads and prints;
+        # it never writes, and it does not decide whether the rollback was right.
+        if not args.target:
+            print("refused: --rollback-aftermath needs --target. The notice is a "
+                  "read of one database's registry.", file=sys.stderr)
+            return 2
+        try:
+            transport = transport_for(args.target)
+            prove_target(transport)
+        except Refused as exc:
+            print("refused: %s" % exc, file=sys.stderr)
+            return 2
+        rollback_aftermath(transport, args.rollback_aftermath)
+        return 0
 
     if not args.files:
         parser.error("name at least one migration file")
@@ -1977,6 +2314,11 @@ def main(argv):
         hw, decisions = plan(transport, migrations)
         print("%s -> %s" % (attribution(), transport.target))
         print("registry high-water: %d" % hw)
+        # Printed before the decisions and regardless of which files are being
+        # applied, because the registry cannot say a fix is gone and this is the
+        # only place that can.
+        for line in report_rollback_records(transport):
+            print(line)
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)

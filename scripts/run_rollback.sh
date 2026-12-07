@@ -42,6 +42,23 @@ refuse() {
     exit 2
 }
 
+# The registry row is the one thing the run itself cannot show. A rollback
+# reverses the schema and leaves the row behind, so a clean run and a finished
+# rollback look identical from here. Read it and print whatever it says - on
+# success and on failure alike, because a rollback that stopped half way is
+# exactly when the row matters most and the operator is most likely to be
+# confused.
+aftermath() {
+    local base version
+    base="${path##*/}"
+    version="${base%%_*}"
+    [ -n "$version" ] || return 0
+    if ! python3 "$ROOT/tool/apply_migration.py" --rollback-aftermath "$version" \
+         --target "$ROLLBACK_DB_URL"; then
+        printf 'run_rollback: the registry could not be read after this rollback. Whether version %s still has a row is UNKNOWN: check it before the next deployment, because a row left behind reads as applied and a row that vanished reads as never applied.\n' "$version" >&2
+    fi
+}
+
 [ "$#" -eq 1 ] || refuse "exactly one rollback file, by path. Usage: scripts/run_rollback.sh supabase/rollback/<n>_<name>_rollback.sql"
 file="$1"
 
@@ -115,6 +132,7 @@ if [ "$rc" -ne 0 ]; then
     # still have landed. A state that cannot tell "did not happen" from
     # "happened and the record was lost" has to say so.
     printf 'run_rollback: FAILED (psql exit %d). The outcome is unknown: the transaction may or may not have committed, and this exit code cannot tell which. Do not re-run this file on that database until someone has looked at what is actually there.\n' "$rc" >&2
+    aftermath
     exit "$rc"
 fi
 
@@ -126,7 +144,9 @@ fi
 # ERROR lines.
 if grep -qE '(^|[[:space:]])(ERROR|FATAL|PANIC):' "$out"; then
     printf 'run_rollback: FAILED. psql exited 0 but the output contains an error line. The outcome is unknown: the transaction may or may not have committed. Do not re-run this file on that database until someone has looked at what is actually there.\n' >&2
+    aftermath
     exit 1
 fi
 
 printf 'run_rollback: committed %s\n' "${path#"$rollback_dir"/}"
+aftermath

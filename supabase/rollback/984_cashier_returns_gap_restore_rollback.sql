@@ -344,6 +344,6 @@ BEGIN
   -- is the operator's, printed loudly rather than taken - and printed only here, after every
   -- assertion above has passed, because removing the row after a rollback that did not commit
   -- leaves a half-applied state the applier cannot see.
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. The 984 row is still there, so the next pending-only deployment WILL NOT re-apply 984. Remove it before the next deployment if the returns feature should come back: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''984''; and expect DELETE 1 - DELETE 0 means it was already gone, and someone should ask why. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the returns objects behind and the next deployment will select 984 again.';
+  RAISE NOTICE '984 rollback: the pre-984 shape is restored and this file did NOT touch supabase_migrations.schema_migrations. The 984 row stays, on purpose: deleting it would not make 984 applicable again (the applier refuses anything at or below the registry high-water) and would discard the record that it ran here. If the returns feature should come back, bring it back as a new migration numbered above the mark, with its own pre-image guard. See docs/migration-deployment.md, "Rolling back a migration".';
 END
 $post$;

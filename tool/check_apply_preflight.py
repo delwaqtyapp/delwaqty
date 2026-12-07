@@ -1,37 +1,46 @@
 #!/usr/bin/env python3
-"""Refuse an apply while a master migration sits at or below the registry high-water.
+"""Report whether an apply would strand a migration below the registry high-water.
 
-Production's high-water is a number, and `tool/apply_migration.py` will not apply a file
-whose digits are at or below it: `plan()` gives that file the reason "at or below the
+This is a check, not a gate. `tool/apply_migration.py` does not call it and nothing in the
+repository runs it for you: an apply that skips it proceeds. Run it on the exact files you
+are about to submit, read the output, and decide. The runbook says the same in the same
+words, because a document that tells an operator they are protected when they are not is
+worse than no document.
+
+What it reports. Production's high-water is a number, and the applier will not apply a file
+whose number is at or below it: `plan()` gives that file the reason "at or below the
 registry high-water" and skips it, and the guard inside the batch raises the same thing.
 Nothing fails loudly, so a migration that merges after the mark has moved past it is work
-that never happens.
+that never happens - 971 (PR #1015) sat below the mark while a backlog through 1000 was
+being planned. Two findings come out of that:
 
-That is not hypothetical. 971 (PR #1015) sat below the mark while a backlog through 1000
-was being planned: applying the backlog first moves the mark to 1000 and strands 971.
-Main's rule from that night is the one this script enforces - no production apply until
-every migration that will be needed has merged, and no migration numbered below the mark
-left unrecorded.
+  * a migration at or below the live high-water with no registry row, in the batch named on
+    the command line or, when none is named, in the whole directory;
+  * a migration named with --require (971 by default) that is not in this checkout, because
+    then the apply is running before the file it waits for has merged.
 
-Two ways it can go wrong, and this checks both:
+A migration's identity is its number and any letters attached to it, exactly as
+tool/check_migration_numbers.py defines it: 424a_x.sql and 424b_y.sql are two migrations,
+and neither is 424. Filenames are discovered by that same rule, so letter-suffixed files are
+checked rather than silently skipped, and a recorded `424a` does not vouch for `424b`.
 
-  * a master migration numbered at or below the live high-water with no registry row;
-  * a migration named with --require (default 971) that is not in this checkout, because
-    then the apply is happening before the file it is waiting for has merged.
+What it never does: write. The connection is opened with default_transaction_read_only=on,
+the session is checked with SHOW transaction_read_only, and the only statement sent is a
+SELECT against the registry.
 
-It never writes. The connection is opened with default_transaction_read_only=on, and the
-only statement it sends is a SELECT against the registry.
+What it needs: psycopg2, and a read-only connection string through --dsn or PREFLIGHT_DSN.
+There is no default target and no fallback to DATABASE_URL. If psycopg2 is missing the check
+refuses instead of passing, because without the registry it can only guess.
 
 Three files are deliberately not registry-tracked and are never reported: 000_baseline.sql,
-the 301-326 geo seeds, and 588_sweep_grants_destructive.sql. A guard that cries wolf about
-files that were never meant to be recorded gets switched off, and then it guards nothing.
-Add to BY_DESIGN only with a reason in this docstring.
+the 301-326 geo seeds, and 588_sweep_grants_destructive.sql. A check that cries wolf about
+files that were never meant to be recorded gets switched off, and then it checks nothing.
 
-The 28 migrations already known to be below the mark without a registry row on 2026-12-07
-are listed in tool/preflight_known_below_mark.txt, one number and a reason per line, and
-they are reported as known rather than as failures. That list may only shrink: a number
-whose file is now recorded, or whose file is gone, is itself a finding, so nobody can leave
-a stale entry in it to keep the guard quiet.
+The migrations already known to be below the mark with no registry row on 2026-12-07 are
+listed below as KNOWN_BELOW_MARK, each with its reason. The list lives in this file rather
+than in a data file on purpose: it may only shrink, and adding a number to it to quiet a new
+finding has to show up as a change to code that a reviewer can see. An entry that is now
+recorded, or whose file is gone, is itself a finding.
 """
 
 import argparse
@@ -41,35 +50,91 @@ import sys
 from pathlib import Path
 
 MIGRATIONS = Path("supabase/migrations")
-KNOWN = Path("tool/preflight_known_below_mark.txt")
 LEDGER = "supabase_migrations.schema_migrations"
-BY_DESIGN_NAMES = {"000_baseline.sql", "588_sweep_grants_destructive.sql"}
-BY_DESIGN_NUMBERS = set(range(301, 327))
+
+# A migration's identity: leading digits plus any letters attached to them.
+NUMBER_RE = re.compile(r"^(\d+)([A-Za-z]*)_")
+
+BY_DESIGN_NUMBERS = {0} | set(range(301, 327)) | {588}
+
+# Below the mark, no registry row, 2026-12-07. Shrink only: see the docstring.
+KNOWN_BELOW_MARK = {
+    721: "products category trigger; absent from production",
+    788: "delivery recipient contact; 1 of 5 objects present",
+    790: "captain onboarding trust; 1 of 40 objects present",
+    791: "captain expiry and holds; 3 of 19 present",
+    794: "receiver resolver role gate; present by name, body unverified",
+    796: "cashier_create_shop; absent",
+    797: "users insert guard; present by name, body unverified",
+    798: "audit tail; 4 of 5 present",
+    803: "exec grant and write gates; 15 of 17 present",
+    830: "settlement sweep; present by name, body unverified",
+    835: "resolve merchant shop lock; present by name, body unverified",
+    837: "shift float correction; never ran - both pinned pre-images are what production has",
+    840: "search_path hardening; applied (proconfig on all four functions)",
+    851: "wallet accounting; absent",
+    854: "captain open obligations; absent",
+    855: "insurance owner adjust; absent",
+    856: "carried by 878 - content moves there minus cashier_daily_close and its two "
+         "6-argument grants; 856 stays out of the chain (Main, 2026-12-07)",
+    858: "cashier pull available only; present by name, body unverified",
+    860: "admin region scope default; production still has 'descendants'",
+    861: "driver block reason; absent",
+    863: "driver documents bucket policies; present",
+    864: "postgis view grants; grants only, one audit table absent",
+    865: "incremental pull; 1 of 4 present",
+    872: "id card approval grants badge; present by name, body unverified",
+    873: "id verification customer only; present by name, body unverified",
+    874: "work request region fail closed; present by name, body unverified",
+    875: "admin default permissions by level; absent",
+    876: "admin multi role and denials; absent",
+}
 
 
-def migration_numbers(directory=MIGRATIONS):
-    """({number: filename}) for the migrations in this checkout."""
+def identity(name):
+    """(digits, letters) for a migration filename, or None when it has no number."""
+    match = NUMBER_RE.match(name)
+    if not match:
+        return None
+    return (int(match.group(1)), match.group(2))
+
+
+def render(ident):
+    digits, letters = ident
+    return "%d%s" % (digits, letters)
+
+
+def migration_identities(paths):
+    """{identity: filename} for the files named, or for the directory when none are."""
     numbers = {}
-    for path in sorted(Path(directory).glob("*.sql")):
-        match = re.match(r"^([0-9]+)_", path.name)
-        if match:
-            numbers[int(match.group(1))] = path.name
+    for path in paths:
+        ident = identity(Path(path).name)
+        if ident:
+            numbers[ident] = Path(path).name
     return numbers
 
 
-def by_design(number, name):
-    return name in BY_DESIGN_NAMES or number in BY_DESIGN_NUMBERS
+def directory_identities(directory=MIGRATIONS):
+    return migration_identities(sorted(Path(directory).glob("*.sql")))
+
+
+def registry_identity(version):
+    """(digits, letters) for a registry version string, or None."""
+    match = re.match(r"^(\d+)([A-Za-z]*)", version or "")
+    if not match:
+        return None
+    return (int(match.group(1)), match.group(2))
 
 
 def read_registry(dsn):
-    """(high-water, {recorded numbers}) read through a read-only session."""
+    """(high-water digits, {identities recorded}) read through a read-only session."""
     try:
         import psycopg2
     except ImportError:
         raise SystemExit(
-            "preflight: psycopg2 is not installed, so the registry cannot be read. "
-            "This check has no degraded mode: without the registry it can only guess, "
-            "and a guess here is a guard that passes while checking nothing")
+            "preflight: psycopg2 is not installed, so the registry cannot be read. This "
+            "check has no degraded mode: without the registry it can only guess, and a "
+            "guess here is a check that passes while checking nothing")
     connection = psycopg2.connect(dsn, connect_timeout=20)
     connection.set_session(readonly=True, autocommit=True)
     with connection.cursor() as cursor:
@@ -80,63 +145,70 @@ def read_registry(dsn):
                 "to write. Refusing to continue")
         cursor.execute("SELECT version FROM %s" % LEDGER)
         rows = [row[0] for row in cursor.fetchall()]
-    numbers = set()
+    recorded = set()
+    high_water = 0
     for version in rows:
-        match = re.match(r"^([0-9]+)", version or "")
-        if match:
-            numbers.add(int(match.group(1)))
-    return (max(numbers) if numbers else 0), numbers
-
-
-def load_known(path=KNOWN):
-    """{number: reason} for migrations already known to be below the mark unrecorded."""
-    known = {}
-    if not Path(path).exists():
-        return known
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line:
+        ident = registry_identity(version)
+        if ident is None:
             continue
-        number, _, reason = line.partition(" ")
-        known[int(number)] = reason.strip()
-    return known
+        recorded.add(ident)
+        high_water = max(high_water, ident[0])
+    return high_water, recorded
 
 
-def findings(numbers, high_water, recorded, required, known=None):
-    """The list this fails on, empty when the apply may proceed."""
+def findings(numbers, high_water, recorded, required, known=None, tree=None,
+             named_batch=False):
+    """The list this reports, empty when nothing in the batch is stranded."""
+    known = KNOWN_BELOW_MARK if known is None else known
+    # The known list is a property of the tree, not of the batch: naming two files on the
+    # command line must not make the other 26 entries look stale.
+    tree = numbers if tree is None else tree
     out = []
-    for number in sorted(numbers):
-        if number > high_water:
+    for ident in sorted(numbers):
+        digits, _letters = ident
+        name = numbers[ident]
+        if digits > high_water:
             continue
-        name = numbers[number]
-        if number in recorded or by_design(number, name):
+        if ident in recorded or digits in BY_DESIGN_NUMBERS:
             continue
-        if known and number in known:
+        if digits in known:
+            # Known-below-mark is a property of the backlog, not a licence to apply one.
+            # Naming it in the batch is the operator asking for exactly the stranding this
+            # check exists to catch.
+            if named_batch:
+                out.append(
+                    "%s is numbered %s, at or below the registry high-water %d, and has no "
+                    "registry row: it is in KNOWN_BELOW_MARK as unapplied backlog, so "
+                    "applying it now would be skipped with nothing written"
+                    % (name, render(ident), high_water))
             continue
         out.append(
-            "%s is numbered %d, at or below the registry high-water %d, and has no "
+            "%s is numbered %s, at or below the registry high-water %d, and has no "
             "registry row: applying it later would be skipped with nothing written"
-            % (name, number, high_water))
-    for number in sorted(known or {}):
-        if number in recorded:
+            % (name, render(ident), high_water))
+    for digits in sorted(known):
+        if any(ident[0] == digits and ident in recorded for ident in recorded):
             out.append(
-                "%d is in tool/preflight_known_below_mark.txt but is now recorded: the "
-                "entry is stale and has to come out, because the list may only shrink"
-                % number)
-        elif number not in numbers:
+                "%d is in KNOWN_BELOW_MARK but is now recorded: the entry is stale and "
+                "has to come out, because the list may only shrink" % digits)
+        elif not any(ident[0] == digits for ident in tree):
             out.append(
-                "%d is in tool/preflight_known_below_mark.txt but no such migration is in "
-                "%s: the entry is stale and has to come out" % (number, MIGRATIONS))
-    for number in required:
-        if number not in numbers:
+                "%d is in KNOWN_BELOW_MARK but no such migration is in the batch or the "
+                "directory: the entry is stale and has to come out, because the list may "
+                "only shrink" % digits)
+    for digits in required:
+        if not any(ident[0] == digits for ident in numbers):
             out.append(
-                "no migration numbered %d is in %s, so the file this apply is waiting "
-                "for has not merged" % (number, MIGRATIONS))
+                "no migration numbered %d is in the batch or the directory, so the file "
+                "this apply is waiting for has not merged" % digits)
     return out
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("files", nargs="*",
+                        help="the files you are about to apply; omitted means the "
+                             "whole migrations directory")
     parser.add_argument("--dsn", default=os.environ.get("PREFLIGHT_DSN"),
                         help="read-only connection string for the target database")
     parser.add_argument("--dir", default=str(MIGRATIONS), help="migrations directory")
@@ -144,39 +216,92 @@ def main(argv=None):
                         help="a migration number that must be present (default 971)")
     parser.add_argument("--no-require", action="store_true",
                         help="check the high-water rule only")
+    parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
-    required = [] if args.no_require else (args.require if args.require else [971])
+    if args.self_test:
+        return self_test()
 
-    numbers = migration_numbers(args.dir)
+    required = [] if args.no_require else (args.require if args.require else [971])
+    numbers = migration_identities(args.files) if args.files else directory_identities(args.dir)
     if not numbers:
-        raise SystemExit("preflight: no numbered migrations under %s, so nothing was "
-                         "checked. Refusing to report success" % args.dir)
+        raise SystemExit("preflight: no numbered migrations in %s, so nothing was checked. "
+                         "Refusing to report success"
+                         % ("the files named" if args.files else args.dir))
     if not args.dsn:
         raise SystemExit("preflight: --dsn or PREFLIGHT_DSN is required; there is no "
-                         "default target")
+                         "default target and no fallback")
 
     high_water, recorded = read_registry(args.dsn)
-    known = load_known()
-    problems = findings(numbers, high_water, recorded, required, known)
-    suppressed = [n for n in sorted(numbers)
-                  if n <= high_water and n not in recorded and n in known]
-
-    at_or_below = [n for n in numbers if n <= high_water]
-    print("preflight: high-water %d, %d migrations in %s, %d at or below the mark, "
-          "%d recorded, %d required present"
-          % (high_water, len(numbers), args.dir, len(at_or_below),
-             len([n for n in at_or_below if n in recorded]),
-             len([n for n in required if n in numbers])))
-    if suppressed:
+    tree = directory_identities(args.dir) if args.files else numbers
+    problems = findings(numbers, high_water, recorded, required, tree=tree,
+                        named_batch=bool(args.files))
+    at_or_below = [i for i in numbers if i[0] <= high_water]
+    known_hit = [i for i in at_or_below if i[0] in KNOWN_BELOW_MARK]
+    print("preflight: high-water %d, %d migration(s) checked (%s), %d at or below the "
+          "mark, %d of those recorded, %d required present"
+          % (high_water, len(numbers),
+             "the named batch" if args.files else args.dir,
+             len(at_or_below),
+             len([i for i in at_or_below if i in recorded]),
+             len([d for d in required if any(i[0] == d for i in numbers)])))
+    if known_hit:
         print("preflight: %d known-below-mark migration(s) reported as known, not as "
-              "failures: %s" % (len(suppressed), ", ".join(str(n) for n in suppressed)))
+              "failures: %s"
+              % (len(known_hit), ", ".join(render(i) for i in sorted(known_hit))))
     if problems:
-        print("preflight: %d problem(s), so this apply must not run:" % len(problems))
+        print("preflight: %d problem(s), so this batch should not be applied:" % len(problems))
         for line in problems:
             print("  - " + line)
         return 1
-    print("preflight: ok, every migration at or below the high-water is recorded")
+    print("preflight: ok, every migration in this batch at or below the high-water is recorded")
+    return 0
+
+
+def self_test():
+    """The identity rules, without a database."""
+    failures = 0
+
+    def expect(label, condition):
+        nonlocal failures
+        if condition:
+            print("self-test ok: %s" % label)
+        else:
+            failures += 1
+            print("self-test FAIL: %s" % label)
+
+    expect("a letter suffix is part of the identity", identity("424a_x.sql") == (424, "a"))
+    expect("two letters are two migrations", identity("424a_x.sql") != identity("424b_y.sql"))
+    expect("a plain number has no letters", identity("863_x.sql") == (863, ""))
+    expect("a file with no number has no identity", identity("DEPENDENCIES.txt") is None)
+    expect("a registry version keeps its letters", registry_identity("424a") == (424, "a"))
+    expect("a registry version without letters has none", registry_identity("424") == (424, ""))
+
+    numbers = {(424, "a"): "424a_x.sql", (424, "b"): "424b_y.sql", (900, ""): "900_z.sql"}
+    # 424a is recorded; 424b is not, and a recorded 424a must not vouch for it.
+    found = findings(numbers, 500, {(424, "a")}, [], known={})
+    expect("a recorded suffix does not cover its sibling",
+           len(found) == 1 and "424b_y.sql" in found[0])
+    expect("a file above the mark is not reported",
+           not any("900_z.sql" in line for line in findings(numbers, 500, set(), [], known={})))
+    expect("a known number is reported as known, not as a failure",
+           findings({(790, ""): "790_x.sql"}, 877, set(), [], known={790: "why"}) == [])
+    expect("a stale known entry is reported",
+           any("only shrink" in line
+               for line in findings({(900, ""): "900_z.sql"}, 877, set(), [], known={555: "why"})))
+    expect("a required number that is absent is reported",
+           any("971" in line for line in findings({(900, ""): "900_z.sql"}, 877, set(), [971])))
+    expect("a required number that is present is not reported",
+           not findings({(971, ""): "971_x.sql"}, 877, set(), [971], known={}))
+    expect("naming a known-below-mark file in the batch is a problem, not a pass",
+           len(findings({(851, ""): "851_x.sql"}, 877, set(), [], known={851: "why"},
+                        tree={(851, ""): "851_x.sql"}, named_batch=True)) == 1)
+    expect("a by-design file is never reported",
+           findings({(301, ""): "301_geo_seed_01.sql"}, 877, set(), [], known={}) == [])
+    if failures:
+        print("self-test: %d case(s) wrong" % failures)
+        return 1
+    print("self-test: ok")
     return 0
 
 

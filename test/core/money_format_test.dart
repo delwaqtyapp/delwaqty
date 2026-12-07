@@ -84,7 +84,9 @@ const int _contextLines = 2;
 /// The server's `round(x, 2)`. ORACLE: it never calls the code under test -
 /// it is written from the rule, so a wrong `roundMoney` cannot agree with a
 /// wrong oracle. Halves away from zero on the exact decimal, and the exact
-/// decimal the app holds is the one its double prints as.
+/// decimal the app holds is the one its double prints as. The first dropped
+/// digit decides: a tail starting 5 is at or above half, one starting 4 is
+/// below, so the shortcut below is the rule and not an approximation of it.
 double _serverRound2(num value) {
   final String text = value.toString();
   if (text.contains('e') || text.contains('E')) {

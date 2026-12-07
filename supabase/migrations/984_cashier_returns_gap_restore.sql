@@ -23,43 +23,74 @@
 -- constraint is already the right one. On a database where 856 did run, every statement here is
 -- a no-op or a replace with identical text.
 --
--- One body is not 856's text, and this is the exception: cashier_return_sale carries a
--- correction 856 never had. Its stock restore was computed with round(..., 0) on both terms
--- while pos_stock_moves.qty is numeric(10,3), so a weighed line's goods came back as a whole
--- number while the movement claimed the same whole number - a return that changes what was
--- returned. Both terms now round to 3, and the body's prosrc md5 is
--- e77f0ce76939086abb28133bf7c2b3d0 (length 10936) rather than 856's 1730a88e. 985's rollback
--- pins the body it restores, so that pin was re-cut to this hash in the same change: the pair
--- moves together or 985's rollback fails its own post-check on every database, because 984 is
--- numbered before 985 and therefore always runs first.
+-- Every body here is 856's text, byte for byte. Nothing in this file is a correction to it.
 --
--- This is HALF a fix, and it says so rather than looking finished. Rounding to 3 fixes the
--- movement, not the shelf: cashier_return_sale writes the restore into pos_stock_moves.qty as
--- numeric(10,3) and into products.stock_quantity through a ::int cast, and products.stock_quantity
--- is integer, so a 1.500 restore lands as 1.500 in the ledger and 2 on the shelf. The ledger and
--- the goods still disagree for weighed lines until products.stock_quantity is numeric(12,3),
--- which is 1009_products_stock_quantity_numeric.sql. Do not read this file as having closed it.
+-- WHY THE STOCK RESTORE IS NOT ROUNDED HERE. cashier_return_sale restores stock with
+--   UPDATE products SET stock_quantity = stock_quantity + (v_row->>'restore')::int
+-- and `->>` hands back TEXT. text::int PARSES; it does not round. round(x, 3) returns numeric at
+-- scale 3, jsonb preserves the scale, so `->>` reads "3.000" even for a whole-unit restore, and
+-- '3.000'::int raises 22P02 invalid input syntax for type integer. Rounding the restore to 3
+-- decimals therefore aborts EVERY return that puts goods back - weighed or not - and the
+-- merchant cannot complete a refund with the customer at the counter. Executed on PG14, not
+-- reasoned about:
+--   round(3.0,3)::text            -> 3.000
+--   (jsonb_build_object('r',round(3.0,3))->>'r')  -> 3.000
+--   that text ::int               -> ERROR: invalid input syntax for type integer: "3.000"
+--   round(3.0,0)::text ::int      -> 3
+-- At 0 decimals the two mirror exactly: the cumulative restore never exceeds what was applied,
+-- and equals it when the line comes back whole.
+--
+-- The widening that lets a fraction live is products.stock_quantity numeric(12,3), which is 1009.
+-- When that lands, the rounding and the ::int cast on this line change together, in one commit,
+-- with a test that a 1.500 restore lands as 1.500 in pos_stock_moves AND on the shelf.
 --
 -- Order: after 877 (the highest migration production has applied over the gap) and before 985.
 -- No top-level BEGIN/COMMIT.
 --
+-- Bodies this file installs, as pinned elsewhere in the tree:
+--   cashier_return_sale      1730a88e5df0f21454a623acc9864d73   10936   (856's text, byte for byte)
+--   cashier_sale_returnable  e567bc57829cbaa5e0159171dfc23cd4    2705   (856's text + the ::int cast)
+-- 985's precondition pins cashier_return_sale and its rollback restores it. If either body moves,
+-- both move in the same commit, or 985 refuses on every database.
+--
 
 
--- 856 dropped and re-added this check to allow 'return' and 'return_undo'. Done only when
--- it does not already allow them: DROP + ADD takes ACCESS EXCLUSIVE on pos_stock_moves and
--- revalidates it, and on a fresh build 856 has already done it.
+-- 856 dropped and re-added this check to allow 'return' and 'return_undo'. This file replaces it
+-- only when the live list does not already allow every kind it needs, and the replacement is the
+-- UNION of live and this file's list: DROP + ADD takes ACCESS EXCLUSIVE on pos_stock_moves and
+-- revalidates it, and a fixed list would narrow a database where 967 or 983 has run.
 DO $stock_kinds$
+DECLARE
+  c text; def text; live text[];
+  wanted text[] := ARRAY['sale','restock','count_adjustment','return','dispense','void_restore','return_undo'];
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-     WHERE conrelid = 'public.pos_stock_moves'::regclass
-       AND conname = 'pos_stock_moves_kind_check'
-       AND convalidated
-       AND pg_get_constraintdef(oid) LIKE '%return_undo%') THEN
-    ALTER TABLE public.pos_stock_moves DROP CONSTRAINT IF EXISTS pos_stock_moves_kind_check;
+  -- WIDEN ONLY. A fixed replacement list narrows a newer database: 967's check allows eleven
+  -- kinds and 983's twelve, so installing this file alone on a database where 967 ran would drop
+  -- receive, move, write_off, return_supplier and opening, and every one of those movements would
+  -- then fail the check. That is a partial apply, which the applier supports. So the replacement
+  -- is the union of the live list and this file's list, and it can only ever add.
+  SELECT conname, pg_get_constraintdef(oid) INTO c, def
+    FROM pg_constraint
+   WHERE conrelid = 'public.pos_stock_moves'::regclass
+     AND contype = 'c'
+     AND pg_get_constraintdef(oid) LIKE '%kind%';
+  IF c IS NULL THEN
     ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check
       CHECK (kind IN ('sale','restock','count_adjustment','return','dispense','void_restore','return_undo'));
+    RETURN;
   END IF;
+  SELECT array_agg(m[1]) INTO live
+    FROM regexp_matches(def, '''([^'']+)''::text', 'g') AS m;
+  IF live IS NULL THEN
+    RAISE EXCEPTION '984 stock kinds: the live pos_stock_moves kind CHECK has no readable kind list: %', def;
+  END IF;
+  IF live @> wanted THEN
+    RETURN;   -- already allows every kind this file needs; no lock, no rewrite
+  END IF;
+  ALTER TABLE public.pos_stock_moves DROP CONSTRAINT IF EXISTS pos_stock_moves_kind_check;
+  EXECUTE format(
+    'ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check CHECK (kind IN (%s))',
+    (SELECT string_agg(quote_literal(k), ',') FROM (SELECT DISTINCT unnest(live || wanted) AS k) u));
 END $stock_kinds$;
 
 CREATE TABLE IF NOT EXISTS public.pos_returns (
@@ -124,16 +155,29 @@ CREATE INDEX IF NOT EXISTS pos_return_flags_return ON public.pos_return_flags (r
 ALTER TABLE public.pos_returns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pos_return_lines ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.pos_return_flags ENABLE ROW LEVEL SECURITY;
+-- ADMIN READS ARE NARROWED TO THE ADMIN'S OWN REGION, and the merchant side to the owner.
+-- public.is_admin() is unscoped, so `is_merchant_owner(...) OR is_admin()` lets any active admin
+-- read every merchant's return headers, lines and flags in every region. Returns are a POS money
+-- surface, and the rest of POS is narrowed: 356:246-254 put _admin_write_scope(_merchant_region_id
+-- (merchant_id)) on the merchant-scoped policies, and 359 closed the admin passthroughs with
+-- _is_merchant_owner_only on the merchant side. Same predicate here, on all three tables, with
+-- pos_return_lines carrying it rather than trusting its parent's row visibility.
+-- Definitions read in the tree, not assumed: _merchant_region_id and _admin_write_scope at
+-- 356:23 and 356:60 (both GRANTed to authenticated at 356:89/91), _is_merchant_owner_only at
+-- 359:12 (GRANTed at 359:24). Not yet confirmed in production's pg_proc.
 DROP POLICY IF EXISTS pos_returns_owner_read ON public.pos_returns;
 CREATE POLICY pos_returns_owner_read ON public.pos_returns FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id) OR public.is_admin());
+  USING (public._is_merchant_owner_only(merchant_id)
+         OR public._admin_write_scope(public._merchant_region_id(merchant_id)));
 DROP POLICY IF EXISTS pos_return_lines_owner_read ON public.pos_return_lines;
 CREATE POLICY pos_return_lines_owner_read ON public.pos_return_lines FOR SELECT TO authenticated
   USING (EXISTS (SELECT 1 FROM public.pos_returns r WHERE r.id = return_id
-                  AND (public.is_merchant_owner(r.merchant_id) OR public.is_admin())));
+                  AND (public._is_merchant_owner_only(r.merchant_id)
+                       OR public._admin_write_scope(public._merchant_region_id(r.merchant_id)))));
 DROP POLICY IF EXISTS pos_return_flags_owner_read ON public.pos_return_flags;
 CREATE POLICY pos_return_flags_owner_read ON public.pos_return_flags FOR SELECT TO authenticated
-  USING (public.is_merchant_owner(merchant_id) OR public.is_admin());
+  USING (public._is_merchant_owner_only(merchant_id)
+         OR public._admin_write_scope(public._merchant_region_id(merchant_id)));
 REVOKE ALL ON public.pos_returns, public.pos_return_lines, public.pos_return_flags FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.pos_returns, public.pos_return_lines, public.pos_return_flags TO authenticated;
 
@@ -249,7 +293,7 @@ BEGIN
            'name', t.l->>'name',
            'qty', (t.l->>'qty')::numeric,
            'is_weight_based', COALESCE((t.l->>'is_weight_based')::boolean, false),
-           'net_total', public._pos_line_net(v_sale.items, v_sale.total_amount, t.i - 1),
+           'net_total', public._pos_line_net(v_sale.items, v_sale.total_amount, (t.i - 1)::int),
            'returned_qty', COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
                                       WHERE rl.sale_id = v_sale.id AND rl.line_index = t.i - 1), 0),
            'refundable_qty', (t.l->>'qty')::numeric - COALESCE((SELECT sum(rl.qty) FROM public.pos_return_lines rl
@@ -370,7 +414,7 @@ BEGIN
     v_amt := round(v_n * (v_cprev + v_qty) / v_q, 2) - round(v_n * v_cprev / v_q, 2);
     v_prod := NULLIF(v_item->>'product_id', '')::uuid;
     v_applied := COALESCE(NULLIF(v_item->>'stock_applied', '')::numeric, v_q);
-    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 3) - round(v_applied * v_cprev / v_q, 3);
+    v_restore := round(v_applied * (v_cprev + v_qty) / v_q, 0) - round(v_applied * v_cprev / v_q, 0);
     v_total := v_total + v_amt;
     v_plan := v_plan || jsonb_build_object('line_index', v_idx, 'name', v_item->>'name', 'qty', v_qty,
                                             'amount', v_amt, 'product_id', v_prod, 'restore', GREATEST(v_restore, 0));

@@ -55,3 +55,12 @@
 
 851 requires 849
 910 requires 471
+
+# 984 installs 856's returns feature above production's high-water mark. It declares NO hard
+# dependency, and that absence is the decision, not an omission: its stock-kind guard reads the
+# live pos_stock_moves kind list and installs the UNION of live and its own list, so it is correct
+# on a database where 967 and 983 have run (eleven and twelve kinds) and on one where they have
+# not (856's seven). A fixed list would narrow a newer database and make receive, move, write_off,
+# return_supplier and opening movements fail the check - a partial apply, which the applier allows.
+# 985 requires 984; that line goes in with 985, because a manifest naming a file that is not in
+# this directory is a refusal on every run.

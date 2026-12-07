@@ -12,9 +12,10 @@ This is a fast approximation of the chain, not a replacement for it. It reads th
 the migration files supply; the database sees the bodies the chain produces, and those
 differ wherever a later migration patches a body by string surgery or a file defines a
 function more than once. On cashier_return_sale it agreed with the live apply to the
-character. On _pos_void_core it did not: the tree resolves to 5d9080e5, the chain at that
-point has ff0ca9cb, and the pin was right. A disagreement means "go and read the chain",
-never "the pin is stale".
+character. On _pos_void_core it did not, and the number that paragraph used to carry was the
+wrong way round: the tree resolves to 5d9080e5 / 4959, production returns 5d9080e5 / 4959, and
+ff0ca9cb / 3229 was what a replay of the surgery produced - not a body either side holds. A
+disagreement means "go and read the chain", never "the pin is stale".
 
 WHY AN APPROXIMATION EXISTS AT ALL
 
@@ -57,6 +58,11 @@ import tempfile
 
 DEF = re.compile(r'CREATE (?:OR REPLACE )?FUNCTION public\.([A-Za-z_][A-Za-z_0-9]*)\s*\(')
 SITE = re.compile(r"to_regprocedure\('public\.([A-Za-z_][A-Za-z_0-9]*)\(([^)]*)\)'\)")
+# Every md5 comparison in a file is a pin site, whichever variable it hashes and whether it
+# compares with <> or = . The parser below recognises one shape; this counts the shape that
+# are actually there, so a file with more sites than rows cannot read as full coverage.
+MDSITE = re.compile(r"md5\s*\(\s*[A-Za-z_][A-Za-z_0-9]*\s*\)\s*(?:<>|!=|=)\s*'[0-9a-f]{32}'")
+
 PIN = re.compile(r"md5\(v_src\)\s*<>\s*'([0-9a-f]{32})'\s*OR\s*length\(v_src\)\s*<>\s*(\d+)")
 PATCH = re.compile(r"replace\(\s*v_def\s*,\s*\$o\$(.*?)\$o\$\s*,\s*\$n\$(.*?)\$n\$\s*\)", re.S)
 
@@ -171,7 +177,18 @@ def check(directory):
     lines = []
     rows = 0
     for f in files:
-        for name, arity, want_md5, want_len, own_anchors, offset in pins_in(f):
+        file_pins = pins_in(f)
+        present = len(MDSITE.findall(f['text']))
+        if present:
+            lines.append('%-42s %-28s %-8s %s' % (
+                f['name'], '-', 'COVER',
+                'pins present %d, rows produced %d' % (present, len(file_pins))))
+            if len(file_pins) < present:
+                failures.append((f['name'], 'coverage',
+                                 '%d md5 comparison(s) in this file, only %d produced a row: %d pin site(s) '
+                                 'are in a shape this parser does not read, so they are neither checked nor '
+                                 'reported' % (present, len(file_pins), present - len(file_pins))))
+        for name, arity, want_md5, want_len, own_anchors, offset in file_pins:
             rows += 1
             label = '%s/%d' % (name, arity)
             resolved = resolve(files, name, arity, f, offset)

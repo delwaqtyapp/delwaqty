@@ -454,7 +454,10 @@ BEGIN
            is_available = COALESCE(p_is_available, true),
            stock_quantity = COALESCE(p_stock_quantity, 0),
            updated_at = NOW()
-     WHERE id = p_id AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1134: anchor 1 not found in admin_upsert_product';
+     WHERE id = p_id AND merchant_id = p_merchant_id;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'reason', 'product_not_found');
+    END IF;$o$ IN v_def) > 0, '1134: anchor 1 not found in admin_upsert_product';
     v_def := replace(v_def, $o$    UPDATE public.products
        SET name = p_name,
            description = p_description,
@@ -465,7 +468,10 @@ BEGIN
            is_available = COALESCE(p_is_available, true),
            stock_quantity = COALESCE(p_stock_quantity, 0),
            updated_at = NOW()
-     WHERE id = p_id AND merchant_id = p_merchant_id;$o$, $n$    PERFORM set_config('pos.stock_kind', 'count_adjustment', true);
+     WHERE id = p_id AND merchant_id = p_merchant_id;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('success', false, 'reason', 'product_not_found');
+    END IF;$o$, $n$    PERFORM set_config('pos.stock_kind', 'count_adjustment', true);
     UPDATE public.products
        SET name = p_name,
            description = p_description,
@@ -477,6 +483,10 @@ BEGIN
            stock_quantity = COALESCE(p_stock_quantity, 0),
            updated_at = NOW()
      WHERE id = p_id AND merchant_id = p_merchant_id;
+    IF NOT FOUND THEN
+      PERFORM set_config('pos.stock_kind', '', true);
+      RETURN jsonb_build_object('success', false, 'reason', 'product_not_found');
+    END IF;
     PERFORM set_config('pos.stock_kind', '', true);$n$);
     EXECUTE v_def;
   END IF;

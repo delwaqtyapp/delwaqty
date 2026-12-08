@@ -2,8 +2,19 @@
 --
 -- 1034 replaced this body in place, so undoing it is a replacement and not a re-creation: the
 -- function and the trigger were never dropped and their grants were never touched. The body below
--- is the baseline body verbatim, not a rewritten equivalent - a rollback that restores something
--- close changes behaviour under the name of undoing it.
+-- is the body 1034 replaced, byte for byte - md5 4eeec48dd59337a909da61c04364e1e1, length 563 -
+-- not a rewritten equivalent, because a rollback that restores something close changes behaviour
+-- under the name of undoing it.
+--
+-- It is the baseline body as 1034 found it, which is what undoing 1034 has to restore, and that is
+-- not the same claim as "the baseline body verbatim": once a later migration re-cuts this function
+-- the baseline text is no longer what 1034 replaced, and this file would then be reinstating an
+-- older body under the name of undoing 1034. Undoing a later re-cut belongs to that migration's
+-- own rollback.
+--
+-- What it replaces on the way in is 1034's body, d96cd5a455b35ce81dcf4443bb83064c / 507. This file
+-- carries no guard of its own: it replaces whatever body is there, so a rollback run out of order
+-- is not refused here.
 --
 -- Restoring it brings back all three invented numbers: fifty units of stock for an absent figure,
 -- the availability mirror that clears the badge on a hidden product, and a threshold of 5.

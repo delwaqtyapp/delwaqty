@@ -43,8 +43,56 @@
 -- staff RPCs out of product_inventory. That is recorded as its own item with its own evidence;
 -- changing it here would carry an unrelated behaviour change into a one-function fix.
 --
+-- Pre-image, pinned: auto_sync_product_inventory() 4eeec48dd59337a909da61c04364e1e1 / 563, the
+-- baseline body this file replaces. If that pin does not hold, this file REFUSES to apply rather
+-- than overwrite whatever is there: a body re-emitted by a migration this file has not seen is a
+-- body whose refusals this file would silently delete, and the test in supabase/tests proves the
+-- behaviour in a disposable database, not at apply time. Post-pin: this file installs
+-- d96cd5a455b35ce81dcf4443bb83064c / 507 and asserts it after the replacement, so a body that
+-- landed differently is named rather than assumed.
+--
 -- Rollback: supabase/rollback/1034_product_inventory_no_invented_stock_rollback.sql restores the
--- baseline body verbatim.
+-- body 1034 replaced, byte for byte (4eeec48dd59337a909da61c04364e1e1 / 563), not a rewritten
+-- equivalent.
+
+DO $guard$
+DECLARE
+  v_enc text;
+  v_md5 text;
+  v_len int;
+BEGIN
+  -- length(prosrc) is a character count only on a UTF8 database; on SQL_ASCII it counts bytes.
+  -- This body is pure ASCII today, so the two agree - which is why a pin checked on the wrong
+  -- encoding fails silently the day the body gains a non-ASCII character. 1115's guard.
+  SELECT pg_encoding_to_char(d.encoding) INTO v_enc FROM pg_database d WHERE d.datname = current_database();
+  IF v_enc IS DISTINCT FROM 'UTF8' THEN
+    RAISE EXCEPTION '1034: refusing to pin auto_sync_product_inventory() on a % database; length(prosrc) is only a character count on UTF8', v_enc;
+  END IF;
+  -- Resolved by name and arity, never by '...'::regprocedure: the cast raises for a missing
+  -- function before the IS NULL branch below can name it, so a guard written that way reports a
+  -- bare "does not exist" and the intended message is dead code. This function takes no arguments,
+  -- so its identity arguments are the empty string.
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname = 'auto_sync_product_inventory'
+     AND pg_get_function_identity_arguments(p.oid) = '';
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '1034: public.auto_sync_product_inventory() does not exist; there is nothing to install over';
+  END IF;
+  -- Already this file's body: a rerun is a no-op, not a drift. Without this the second apply of
+  -- 1034 would see its own body and report that some other migration had re-emitted the function,
+  -- which is true of the pin and false of the world. The pin and the body must be changed
+  -- together; a body edit that does not touch this line is the same defect returning.
+  IF v_md5 = 'd96cd5a455b35ce81dcf4443bb83064c' THEN
+    RETURN;
+  END IF;
+  IF v_md5 <> '4eeec48dd59337a909da61c04364e1e1' OR v_len <> 563 THEN
+    RAISE EXCEPTION '1034: auto_sync_product_inventory() is % / %, expected 4eeec48dd59337a909da61c04364e1e1 / 563. Another migration has re-emitted this body since 1034 was written; re-derive 1034 on the body that is now current instead of applying it blind', v_md5, v_len;
+  END IF;
+END
+$guard$;
 
 CREATE OR REPLACE FUNCTION public.auto_sync_product_inventory()
  RETURNS trigger
@@ -77,3 +125,28 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+DO $post$
+DECLARE
+  v_enc text;
+  v_md5 text;
+  v_len int;
+BEGIN
+  -- The post-pin asserts what is in the database, not what was written above it: a runner that
+  -- skips or reorders statements, or a body re-emitted between the two, otherwise leaves a deploy
+  -- that reported success with the old body in place.
+  SELECT pg_encoding_to_char(d.encoding) INTO v_enc FROM pg_database d WHERE d.datname = current_database();
+  IF v_enc IS DISTINCT FROM 'UTF8' THEN
+    RAISE EXCEPTION '1034: refusing to verify auto_sync_product_inventory() on a % database; length(prosrc) is only a character count on UTF8', v_enc;
+  END IF;
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname = 'auto_sync_product_inventory'
+     AND pg_get_function_identity_arguments(p.oid) = '';
+  IF v_md5 IS DISTINCT FROM 'd96cd5a455b35ce81dcf4443bb83064c' OR v_len IS DISTINCT FROM 507 THEN
+    RAISE EXCEPTION '1034: auto_sync_product_inventory() installed as % / %, expected d96cd5a455b35ce81dcf4443bb83064c / 507. What is in the database is not the body this file pins; do not trust a deploy that reported success', v_md5, v_len;
+  END IF;
+END
+$post$;

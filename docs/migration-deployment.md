@@ -229,6 +229,32 @@ the prod apply path. Rebuild when a faithful staging mirror is needed;
 there is no supported incremental repair for a 434-applied
 environment.
 
+## A postcheck must be able to fail
+
+**Assert about the input, not the output: the output is the thing the file itself
+writes.** One sentence, and the three rules below all follow from it.
+
+A migration's postcheck exists to prove the migration did its work. A postcheck that
+asserts a property already true of the body before the file ran cannot do that: it goes
+green whether the file changed the body or did nothing at all, and a silent no-op then
+looks exactly like a fix. Two mechanical rules follow.
+
+1. **Assert a property your own change produces**, never one the pre-image already
+   satisfies. If the assertion would pass against the body you are about to replace, it
+   is not a postcheck.
+2. **Count the line you are about to consume, not the line you are about to write.** A
+   presence check on the after state goes green whether or not the surgery landed; a
+   count of the before line refuses when the ground has moved under it. The 925 lane
+   found this the hard way: its sixth surgery only failed safe because it counted the
+   before line, and a presence check on the after state would have gone green and
+   silently undone 1170.
+
+`tool/check_postcheck_tokens.py` is the first rule made mechanical: it resolves the
+pre-image of every function body a postcheck reads, and reports each assertion as
+detecting a change, checking the file's own output, satisfied before (a refusal), out of
+reach (a question it cannot answer), or a precondition. `.github/workflows/postcheck-token-guard.yml`
+blocks on exit 1 and warns on exit 2.
+
 ## Migration numbers and the filename walk
 
 Numbers are decimal and compared as numbers everywhere that applies a migration:

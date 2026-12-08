@@ -1,0 +1,67 @@
+name: Postcheck token guard
+
+# A postcheck that asserts a property already true before the file ran cannot
+# fail: it goes green whether the migration did its work or did nothing at all.
+# tool/check_postcheck_tokens.py asks that question of every assertion that
+# compares a token against a function body, and this job runs it on every PR that
+# touches a migration.
+#
+# Exit codes, and the split matters:
+#   0  every assertion can fail, or is a precondition, or checks the file's own
+#      output. Nothing to say.
+#   1  an assertion cannot fail, or a file's only postcheck cannot fail. This
+#      BLOCKS. It is the class the tool can answer confidently.
+#   2  the tool could not answer - a token, a target or a pre-image it cannot
+#      resolve. This WARNS and passes. A check that blocks on a question it
+#      cannot answer is a check that gets switched off in a week.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/check_postcheck_tokens.py'
+      - 'tool/fixtures/postcheck_tokens/**'
+      - '.github/workflows/postcheck-token-guard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  postchecks:
+    name: Every postcheck can fail
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs tool/check_postcheck_tokens.py from the checked out tree,
+          # which on a pull_request is the PR's merge commit, so the PR author
+          # controls that code. Nothing here runs an authenticated git command.
+          persist-credentials: false
+
+      - name: Prove the guard refuses a postcheck that cannot fail
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens > fixture.txt 2>&1
+          code=$?
+          cat fixture.txt
+          if [ "$code" -ne 1 ]; then
+            echo "::error::the fixture must be refused with exit 1, got $code"
+            exit 1
+          fi
+          echo "fixture refused as it must be (exit 1)"
+
+      - name: Check every postcheck in the tree
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree . --verbose > postcheck.txt 2>&1
+          code=$?
+          cat postcheck.txt
+          if [ "$code" -eq 1 ]; then
+            echo "::error::a postcheck cannot fail - see the CANNOT FAIL and SATISFIED BEFORE lines above"
+            exit 1
+          fi
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::the postcheck check could not answer for some assertion (exit 2) - see the OUT OF REACH lines. Not blocking."
+            exit 0
+          fi
+          exit "$code"

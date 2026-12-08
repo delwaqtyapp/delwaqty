@@ -1,53 +1,108 @@
 #!/usr/bin/env python3
-"""A migration a PR adds must be numbered above the highest migration on origin/master.
+"""A migration a change adds must be numbered above the highest migration on the base branch.
 
-A new file whose leading digits are at or below master's highest is refused by the
-applier wherever the registry high-water is at or above that number, so it merges,
-reports success and never runs. This catches that at authoring time.
+A new file whose leading digits are at or below the base branch's highest is refused by
+the applier wherever the registry high-water has reached that number, so it merges,
+reports success and never runs. This refuses it at authoring time, when a renumber is one
+command and one comment.
+
+Exit codes: 0 clean, 1 an added migration is at or below the base's highest, 2 the
+comparison could not be made at all. 2 is never 0: a pass produced by a broken lookup is
+indistinguishable from a pass produced by a clean tree, so it is reported as its own
+failure instead of as an answer.
 """
-import re, subprocess, sys
+import re
+import subprocess
+import sys
 
-BASE = "origin/master"
-if "--base" in sys.argv:
-    BASE = sys.argv[sys.argv.index("--base") + 1]
+EXIT_CLEAN = 0
+EXIT_REFUSED = 1
+EXIT_UNREADABLE = 2
 
-def sh(*a):
-    return subprocess.run(a, capture_output=True, text=True, check=True).stdout
+
+def git(*a):
+    """Run a git command. Never raises: the caller decides what a failure means."""
+    p = subprocess.run(("git",) + a, capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def unreadable(what, detail):
+    detail = " ".join((detail or "").split())[:400]
+    print(
+        "::error::cannot read %s, so this check refuses rather than answering clean. "
+        "A pass from a broken lookup is indistinguishable from a clean tree.%s"
+        % (what, (" git said: " + detail) if detail else "")
+    )
+    return EXIT_UNREADABLE
+
 
 def number(path):
     m = re.match(r"supabase/migrations/(\d+)_", path)
     return int(m.group(1)) if m else None
 
-def master_max():
-    names = sh("git", "ls-tree", "-r", "--name-only", BASE, "--", "supabase/migrations").splitlines()
-    nums = [n for n in (number(p) for p in names) if n is not None]
-    if not nums:
-        sys.exit("could not read any migration number from %s: refusing to report a pass" % BASE)
-    return max(nums)
 
-def added(head):
-    out = sh("git", "diff", "--diff-filter=A", "--name-only", BASE, head,
-             "--", "supabase/migrations").splitlines()
-    return [(number(p), p) for p in out if number(p) is not None]
+def base_high_water(base):
+    rc, out, err = git("rev-parse", "--verify", "--quiet", base + "^{commit}")
+    if rc != 0 or not out.strip():
+        return None, unreadable("the base ref %s" % base, err or "no such commit")
+    rc, out, err = git("ls-tree", "-r", "--name-only", base, "--", "supabase/migrations")
+    if rc != 0:
+        return None, unreadable("supabase/migrations on %s" % base, err)
+    nums = [n for n in (number(p) for p in out.splitlines()) if n is not None]
+    if not nums:
+        return None, unreadable(
+            "any migration number on %s" % base,
+            "ls-tree listed no <digits>_<name>.sql path under supabase/migrations",
+        )
+    return max(nums), None
+
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--") and a != BASE]
-    head = args[0] if args else "HEAD"
-    top = master_max()
-    bad = []
-    for n, p in added(head):
-        if n <= top:
-            bad.append((n, p))
+    argv = sys.argv[1:]
+    base = "origin/master"
+    if "--base" in argv:
+        i = argv.index("--base")
+        if i + 1 >= len(argv):
+            return unreadable("--base", "the flag was given with no ref after it")
+        base = argv[i + 1]
+        argv = argv[:i] + argv[i + 2:]
+    head = argv[0] if argv else "HEAD"
+
+    top, fail = base_high_water(base)
+    if fail is not None:
+        return fail
+
+    rc, out, err = git("rev-parse", "--verify", "--quiet", head + "^{commit}")
+    if rc != 0 or not out.strip():
+        return unreadable("the head ref %s" % head, err or "no such commit")
+
+    rc, out, err = git(
+        "diff", "--diff-filter=A", "--name-only", base, head, "--", "supabase/migrations"
+    )
+    if rc != 0:
+        return unreadable("the added files between %s and %s" % (base, head), err)
+
+    added = [(number(p), p) for p in out.splitlines() if number(p)]
+    bad = [(n, p) for n, p in added if n <= top]
     if bad:
         for n, p in bad:
-            print("::error::%s is numbered %d, at or below master's highest migration %d on %s. "
-                  "A migration at or below the high-water is skipped by the applier and never runs. "
-                  "Renumber it above %d." % (p, n, top, BASE, top))
-        print("refused: %d added migration(s) at or below master's highest (%d)" % (len(bad), top))
-        return 1
-    print("ok: every added migration is above master's highest (%d); %d added file(s) checked"
-          % (top, len(added(head))))
-    return 0
+            print(
+                "::error::%s is numbered %d, at or below %s's highest migration %d. "
+                "A migration at or below the high-water is skipped by the applier and never runs. "
+                "Renumber it above %d and update anything inside it that names its own number: "
+                "the version is written into the file body as well as the filename, so renaming "
+                "the file alone leaves a body that still says %d."
+                % (p, n, base, top, top, n)
+            )
+        print("refused: %d added migration(s) at or below the high-water %d" % (len(bad), top))
+        return EXIT_REFUSED
+
+    print(
+        "ok: every added migration is above %s's highest (%d); %d added file(s) checked"
+        % (base, top, len(added))
+    )
+    return EXIT_CLEAN
+
 
 if __name__ == "__main__":
     sys.exit(main())

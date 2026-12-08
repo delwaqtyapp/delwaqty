@@ -179,6 +179,219 @@ class MerchantWalletSummary {
   final String currency;
 }
 
+/// One receipt from 1057's `merchant_receipts`: money that actually reached the
+/// shop. Every value here is the server's; nothing is derived in the app.
+class MerchantReceipt {
+  const MerchantReceipt({
+    required this.method,
+    required this.amount,
+    required this.currency,
+    required this.orderRef,
+    required this.orderId,
+    required this.occurredAt,
+    required this.source,
+    required this.settledVia,
+    required this.shortfall,
+    required this.deliveryFee,
+    this.payerName,
+  });
+
+  factory MerchantReceipt.fromJson(Map<String, dynamic> row) {
+    double? money(Object? v) => v is num ? v.toDouble() : null;
+    final at = row['occurred_at'] as String?;
+    return MerchantReceipt(
+      // Kept verbatim. The server answers 'unknown' when a confirmed direct row
+      // sits on an order whose payment method is not a direct rail, and mapping
+      // that to cash here would invent a method the data does not prove.
+      method: row['method'] as String? ?? 'unknown',
+      amount: money(row['amount']),
+      currency: row['currency'] as String? ?? '',
+      orderRef: row['order_ref'] as String?,
+      orderId: row['order_id'] as String?,
+      occurredAt: at == null ? null : DateTime.parse(at),
+      source: row['source'] as String? ?? '',
+      settledVia: row['settled_via'] as String?,
+      shortfall: money(row['shortfall']),
+      deliveryFee: money(row['delivery_fee']),
+      payerName: (row['payer_name'] as String?)?.trim(),
+    );
+  }
+
+  /// 'cash', 'instapay', 'vodafone_cash', or 'unknown'.
+  final String method;
+
+  /// What arrived. Null only if the server could not give one, and then it must
+  /// not be shown as 0.
+  final double? amount;
+  final String currency;
+  final String? orderRef;
+  final String? orderId;
+  final DateTime? occurredAt;
+
+  /// 'cash_handover', 'direct_payment', or 'pos_sale'.
+  final String source;
+
+  /// How a cash obligation was settled (handoff_confirmed, stop_remittance, ...).
+  /// Null on a direct receipt.
+  final String? settledVia;
+
+  /// Set when a cash obligation was settled short of what was owed.
+  final double? shortfall;
+
+  /// The captain's delivery fee inside this receipt, which the shop is holding
+  /// for him. Null on a cash receipt, which contains no fee component at all:
+  /// null means the idea does not apply, a zero would say the fee was zero.
+  final double? deliveryFee;
+
+  /// Whose hands the money came out of: the captain's name on a cash handover,
+  /// null on a counter sale (the screen says كاشير for the role rather than
+  /// inventing a name) and null on a direct transfer, where 528 records no name.
+  final String? payerName;
+
+  bool get isCash => method == 'cash';
+  bool get methodProven => method != 'unknown';
+
+  /// A sale rung up at the shop's own counter rather than an order the
+  /// platform ran. Nothing about it was delivered, so no delivery fee applies
+  /// and there is no captain in it.
+  bool get isPos => source == 'pos_sale';
+
+  /// True when [orderRef] identifies an order the platform ran. False for a
+  /// counter sale, whose ref is only the first eight characters of the sale id
+  /// and must never be printed as an order number.
+  bool get refIsOrder => source != 'pos_sale';
+}
+
+/// One method's share of a range, summed by the server.
+class MerchantReceiptTotal {
+  const MerchantReceiptTotal({
+    required this.method,
+    required this.currency,
+    required this.amount,
+    required this.count,
+    required this.fee,
+  });
+
+  factory MerchantReceiptTotal.fromJson(Map<String, dynamic> row) {
+    double? money(Object? v) => v is num ? v.toDouble() : null;
+    return MerchantReceiptTotal(
+      method: row['method'] as String? ?? 'unknown',
+      currency: row['currency'] as String? ?? '',
+      amount: money(row['amount']),
+      count: (row['count'] as num?)?.toInt() ?? 0,
+      fee: money(row['fee']),
+    );
+  }
+
+  final String method, currency;
+  final double? amount;
+  final int count;
+  final double? fee;
+}
+
+/// Money a captain collected and has not handed the shop. It is not a receipt
+/// and it is not in the total: the screen shows it in its own block so a
+/// merchant cannot add it to the figure and believe he is short.
+class MerchantReceiptPending {
+  const MerchantReceiptPending({
+    required this.orderRef,
+    required this.orderId,
+    required this.payerName,
+    required this.collectedAt,
+    required this.amount,
+    required this.currency,
+  });
+
+  factory MerchantReceiptPending.fromJson(Map<String, dynamic> row) {
+    double? money(Object? v) => v is num ? v.toDouble() : null;
+    final at = row['collected_at'] as String?;
+    return MerchantReceiptPending(
+      orderRef: row['order_ref'] as String?,
+      orderId: row['order_id'] as String?,
+      payerName: (row['payer_name'] as String?)?.trim(),
+      collectedAt: at == null ? null : DateTime.parse(at),
+      amount: money(row['amount']),
+      currency: row['currency'] as String? ?? '',
+    );
+  }
+
+  final String? orderRef, orderId, payerName;
+  final DateTime? collectedAt;
+  final double? amount;
+  final String currency;
+}
+
+/// 1057's receipts read for one shop over one range of Cairo days.
+class MerchantReceipts {
+  const MerchantReceipts({
+    required this.rows,
+    required this.count,
+    required this.total,
+    required this.feeTotal,
+    required this.currency,
+    required this.totals,
+    required this.asOf,
+    this.pending = const [],
+    this.pendingTotal,
+  });
+
+  factory MerchantReceipts.fromJson(Map<String, dynamic> row) {
+    double? money(Object? v) => v is num ? v.toDouble() : null;
+    final at = row['as_of'] as String?;
+    return MerchantReceipts(
+      rows: ((row['receipts'] as List?) ?? const [])
+          .map(
+            (e) =>
+                MerchantReceipt.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+      count: (row['count'] as num?)?.toInt() ?? 0,
+      // Null when the range holds more than one currency and null when it holds
+      // nothing. Both mean "there is no single number to show"; a zero would
+      // claim the shop was paid nothing.
+      total: money(row['total']),
+      // Null when no receipt in the range carries a delivery fee (a cash-only
+      // day). The screen then shows no fee line at all, never a line at zero.
+      feeTotal: money(row['fee_total']),
+      currency: row['currency'] as String?,
+      totals: ((row['totals'] as List?) ?? const [])
+          .map(
+            (e) => MerchantReceiptTotal.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(growable: false),
+      asOf: at == null ? null : DateTime.parse(at),
+      pending: ((row['pending'] as List?) ?? const [])
+          .map(
+            (e) => MerchantReceiptPending.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList(growable: false),
+      pendingTotal: money(row['pending_total']),
+    );
+  }
+
+  final List<MerchantReceipt> rows;
+  final int count;
+  final double? total;
+  final double? feeTotal;
+  final String? currency;
+  final List<MerchantReceiptTotal> totals;
+  final DateTime? asOf;
+
+  /// Held by captains, kept out of [total] on purpose.
+  final List<MerchantReceiptPending> pending;
+  final double? pendingTotal;
+
+  bool get isEmpty => count == 0;
+
+  /// True when the range holds receipts in more than one currency, so there is
+  /// no single total to print.
+  bool get mixedCurrency => count > 0 && total == null;
+}
+
 /// A platform receiving account (InstaPay / Vodafone Cash) for wallet top-ups.
 /// Read live from the existing active-accounts RPC; never stored in the app.
 class PlatformAccount {
@@ -194,6 +407,16 @@ class PlatformAccount {
   );
   final String method, name, identifier;
 }
+
+/// The accounts the shop may be told to pay into: everything the platform lists
+/// with an identifier, whatever its method.
+///
+/// This used to filter to instapay and vodafone_cash, which is a whitelist that
+/// has to be edited every time the platform adds a method. It hid bank_transfer
+/// from every shop, and `other` is legal in financial_receiving_accounts and was
+/// hidden too. The list is the server's; the app's job is to show it.
+List<PlatformAccount> visiblePlatformAccounts(List<PlatformAccount> accounts) =>
+    accounts.where((a) => a.identifier.isNotEmpty).toList(growable: false);
 
 class PendingHandoff {
   const PendingHandoff({
@@ -393,16 +616,14 @@ class DirectPaymentsApi {
 
   Future<List<PlatformAccount>> platformAccounts() async {
     final row = await _rpc('get_active_receiving_accounts', {});
-    return (row['accounts'] as List)
-        .map(
-          (e) => PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
-        )
-        .where(
-          (a) =>
-              a.identifier.isNotEmpty &&
-              (a.method == 'instapay' || a.method == 'vodafone_cash'),
-        )
-        .toList(growable: false);
+    return visiblePlatformAccounts(
+      (row['accounts'] as List)
+          .map(
+            (e) =>
+                PlatformAccount.fromJson(Map<String, dynamic>.from(e as Map)),
+          )
+          .toList(growable: false),
+    );
   }
 
   Future<MerchantWallet> wallet({String? merchantId}) async =>
@@ -420,6 +641,30 @@ class DirectPaymentsApi {
           'p_account_id': merchantId,
         }),
       );
+
+  /// 1057's receipts read: the rows that prove money reached the shop, and the
+  /// total the server computed from exactly those rows. No figure here is summed
+  /// in the app. Both dates are Cairo calendar days ('yyyy-MM-dd'); null means
+  /// everything.
+  Future<MerchantReceipts> receipts({
+    String? merchantId,
+    DateTime? from,
+    DateTime? to,
+  }) async => MerchantReceipts.fromJson(
+    await _rpc('merchant_receipts', {
+      'p_merchant_id': merchantId,
+      'p_from': _cairoDay(from),
+      'p_to': _cairoDay(to),
+    }),
+  );
+
+  /// The calendar day the user picked, in the fields it already carries. No
+  /// timezone arithmetic: a DateTime built for the 1st is sent as the 1st.
+  static String? _cairoDay(DateTime? d) => d == null
+      ? null
+      : '${d.year.toString().padLeft(4, '0')}-'
+            '${d.month.toString().padLeft(2, '0')}-'
+            '${d.day.toString().padLeft(2, '0')}';
 
   Future<List<CommissionTopup>> commissionTopups({String? merchantId}) async {
     final row = await _rpc('merchant_list_commission_topups', {

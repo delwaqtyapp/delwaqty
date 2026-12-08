@@ -38,6 +38,9 @@ DECLARE
 $I$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public._admin_exec_create(uuid,uuid,uuid,uuid,text)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 R3/R4 */' in v_def) = 0 THEN
     RETURN; -- not applied
   END IF;
@@ -46,6 +49,9 @@ BEGIN
   END IF;
   EXECUTE replace(v_def, v_insert, '');
   v_def := pg_get_functiondef(to_regprocedure('public._admin_exec_create(uuid,uuid,uuid,uuid,text)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 R3/R4 */' in v_def) > 0 THEN
     RAISE EXCEPTION '744 rollback postcheck failed for _admin_exec_create (R3/R4)';
   END IF;
@@ -69,6 +75,9 @@ DECLARE
 $I$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 R1 */' in v_def) = 0 THEN
     RETURN; -- not applied
   END IF;
@@ -77,6 +86,9 @@ BEGIN
   END IF;
   EXECUTE replace(v_def, v_insert, '');
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 R1 */' in v_def) > 0 THEN
     RAISE EXCEPTION '744 rollback postcheck failed for grant_admin_permission (R1)';
   END IF;
@@ -132,6 +144,9 @@ DECLARE
 $I$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 R5/R6 */' in v_def) = 0 THEN
     RETURN; -- not applied
   END IF;
@@ -140,6 +155,9 @@ BEGIN
   END IF;
   EXECUTE replace(v_def, v_insert, '');
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 R5/R6 */' in v_def) > 0 THEN
     RAISE EXCEPTION '744 rollback postcheck failed for grant_admin_permission (R5/R6)';
   END IF;
@@ -168,6 +186,9 @@ $I$;
 $O$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 G4 */' in v_def) = 0 THEN
     RETURN; -- not applied
   END IF;
@@ -176,6 +197,9 @@ BEGIN
   END IF;
   EXECUTE replace(v_def, v_new, v_old);
   v_def := pg_get_functiondef(to_regprocedure('public.grant_admin_permission(uuid,text,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '744: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 744 G4 */' in v_def) > 0 THEN
     RAISE EXCEPTION '744 rollback postcheck failed for grant_admin_permission (G4)';
   END IF;

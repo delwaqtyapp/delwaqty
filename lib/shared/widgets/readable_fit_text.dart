@@ -11,6 +11,7 @@ class ReadableFitText extends StatelessWidget {
     this.style,
     this.textAlign,
     this.minScale = 0.6,
+    this.atomic = false,
   });
 
   final String text;
@@ -20,6 +21,13 @@ class ReadableFitText extends StatelessWidget {
   /// Fraction of the original font size below which the text wraps to
   /// two lines instead of shrinking further.
   final double minScale;
+
+  /// Set for text that must never break across lines, which means money.
+  /// A wrapped number puts part of the figure on a second line - a revenue of
+  /// 12345.75 reads as "12345." over "75" - and no overflow is reported,
+  /// because the text fitted by flowing. Atomic text therefore shrinks past
+  /// [minScale] rather than wrapping, and always renders on one line.
+  final bool atomic;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +42,7 @@ class ReadableFitText extends StatelessWidget {
         )..layout();
         final fits = painter.width <= constraints.maxWidth;
         final shrinkEnough = painter.width * minScale <= constraints.maxWidth;
-        if (fits || shrinkEnough) {
+        if (fits || shrinkEnough || atomic) {
           return FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,

@@ -802,7 +802,7 @@ namespace Delwaqty.Pos.Wpf
             RefreshShiftUi();
         }
 
-        private void SaveShiftState()
+        private void SaveShiftState(bool newShift = false)
         {
             if (_currentShiftId == null)
             {
@@ -812,11 +812,14 @@ namespace Delwaqty.Pos.Wpf
             // An unreadable float is written back verbatim rather than replaced: the figure
             // stays recoverable, and the shift and server ids keep moving, because an id that
             // stops being persisted is a reconciliation pointed at the wrong sales.
-            File.WriteAllText(ShiftPath, ShiftStateFile.SerializeRaw(
-                _currentShiftId,
-                _floatUnreadable ? _rawFloatText : MoneyText.Money(_currentFloat),
-                _serverShiftId,
-                _rawLegacyClose));
+            var rawFloat = _floatUnreadable ? _rawFloatText : MoneyText.Money(_currentFloat);
+            // A shift that has just opened writes its own line and cannot carry the previous
+            // shift's legacy close. The field is cleared on close as well; this is the structural
+            // half, because a field that is only cleared in the right order is a field the next
+            // person moves a line away from being wrong again.
+            File.WriteAllText(ShiftPath, newShift
+                ? ShiftStateFile.SerializeNewShift(_currentShiftId, rawFloat, _serverShiftId)
+                : ShiftStateFile.SerializeRaw(_currentShiftId, rawFloat, _serverShiftId, _rawLegacyClose));
         }
 
         private void RefreshShiftUi()
@@ -955,7 +958,7 @@ namespace Delwaqty.Pos.Wpf
             _currentFloat = floatAmount;
             _floatUnreadable = false;
             FloatBox.Text = MoneyText.Money(floatAmount);
-            SaveShiftState();
+            SaveShiftState(newShift: true);
             RefreshShiftUi();
             UpdateSyncBadge();
             StatusText.Text = "فُتحت وردية بعهدة " + MoneyText.Money(floatAmount);
@@ -1001,6 +1004,10 @@ namespace Delwaqty.Pos.Wpf
             _currentShiftId = null;
             _serverShiftId = null;
             _currentFloat = 0;
+            // The legacy close belongs to the shift that is closing. Kept, it would be written
+            // into the next shift's file and queued by the next close, which is a figure a person
+            // typed on an older build arriving at the books a shift late.
+            _rawLegacyClose = null;
             SaveShiftState();
             ClosingCashBox.Clear();
             RefreshShiftUi();

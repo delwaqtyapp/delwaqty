@@ -81,7 +81,21 @@ namespace Delwaqty.Pos.Core.Text
             return TryParseWithDecimals(text, 3, out value);
         }
 
-        private static bool TryParseWithDecimals(string text, int maxDecimals, out decimal value)
+        /// <summary>
+        /// The same read, and the reason when it refuses for the one reason a cashier can fix from
+        /// the message: a quantity shaped like "1,234", which is legal read two ways. Every other
+        /// refusal leaves <paramref name="problem"/> null and the caller shows its own line.
+        /// </summary>
+        public static bool TryParseQuantity(string text, out decimal value, out string problem)
+        {
+            string why = null;
+            var ok = TryParseWithDecimals(text, 3, out value, delegate (string p) { why = p; });
+            problem = why;
+            return ok;
+        }
+
+        private static bool TryParseWithDecimals(string text, int maxDecimals, out decimal value,
+            Action<string> ambiguous = null)
         {
             value = 0m;
             if (string.IsNullOrWhiteSpace(text)) return false;
@@ -96,6 +110,13 @@ namespace Delwaqty.Pos.Core.Text
             var dot = s.LastIndexOf('.');
             var comma = s.LastIndexOf(',');
             if (dot >= 0 && comma >= 0) return false;
+            // Two of the SAME separator is never a number this app wrote: it is a second decimal
+            // point, or a grouping this parser refuses to guess at. This check has to run BEFORE
+            // the trailing-separator rule below, because that rule drops the separator and hands
+            // what is left to decimal.TryParse - which read "12.505." as 12.505, past both the
+            // decimal cap and the second-separator guard.
+            if (dot >= 0 && dot != s.IndexOf('.')) return false;
+            if (comma >= 0 && comma != s.IndexOf(',')) return false;
             var sep = dot >= 0 ? dot : comma;
 
             var digits = s;
@@ -113,6 +134,15 @@ namespace Delwaqty.Pos.Core.Text
                     sep = -1;
                 }
                 else if (fraction > maxDecimals) return false;
+                else if (ambiguous != null && fraction == 3 && ReadsAsAGrouping(s.Substring(0, sep)))
+                {
+                    // Exactly the shape "1,234": three digits after one separator, one to three
+                    // before it, no leading zero. It is 1.234 to a dot-decimal reader and 1234 to
+                    // a comma-decimal one, and a QUANTITY is the only box where both readings are
+                    // legal, which is why this is refused here and not by the decimal cap.
+                    ambiguous(AmbiguousQuantityMessage(s.Substring(0, sep), s.Substring(sep + 1)));
+                    return false;
+                }
                 // The separator stays where it is and becomes a dot, so the digits keep
                 // their place: removing it would turn 12,50 into 1250, which is the very
                 // defect this function exists to stop.
@@ -138,6 +168,28 @@ namespace Delwaqty.Pos.Core.Text
             return decimal.TryParse(digits,
                 NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
                 CultureInfo.InvariantCulture, out value);
+        }
+
+        /// <summary>
+        /// One to three digits before the separator with no leading zero: the shape a thousands
+        /// group takes. A leading zero settles it, because no grouping starts with one, so "0,125"
+        /// is a weight and reads.
+        /// </summary>
+        private static bool ReadsAsAGrouping(string whole)
+        {
+            return whole.Length >= 1 && whole.Length <= 3 && whole[0] != '0';
+        }
+
+        /// <summary>
+        /// Both readings, and how to type each one so it stops being ambiguous. A refusal the
+        /// cashier can act on, rather than "enter a valid quantity" over a number that is valid.
+        /// </summary>
+        private static string AmbiguousQuantityMessage(string whole, string fraction)
+        {
+            var weight = whole + "." + fraction;
+            var pieces = whole + fraction;
+            return "الرقم " + whole + "" + fraction + " ينقرأ بطريقتين: " + weight + " لو وزن، أو "
+                + pieces + " لو قطع. اكتب " + pieces + " من غير الفاصلة لو قطع، أو " + weight + " لو وزن";
         }
 
         /// <summary>The same figure with the currency mark, for the screens that show one.</summary>

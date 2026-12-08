@@ -40,6 +40,20 @@ namespace Delwaqty.Pos.Core.Tests
             }
         }
 
+        private static bool TryQuantityProblem(string text, string culture, out decimal value, out string problem)
+        {
+            var previous = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo(culture);
+                return MoneyText.TryParseQuantity(text, out value, out problem);
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = previous;
+            }
+        }
+
         private static bool Try(string text, string culture, out decimal value)
         {
             var previous = Thread.CurrentThread.CurrentCulture;
@@ -202,6 +216,66 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(Try(".", DotDecimal, out value));
             Assert.False(Try(",", CommaDecimal, out value));
             Assert.False(Try("-.", DotDecimal, out value));
+        }
+
+        [Theory]
+        [InlineData("12.505.", DotDecimal)]
+        [InlineData("1.2.", DotDecimal)]
+        [InlineData("0.1234.", DotDecimal)]
+        [InlineData("0.004.", DotDecimal)]
+        public void A_Second_Separator_Is_Refused_Even_When_The_Last_One_Trails(string text, string culture)
+        {
+            // The trailing-separator rule drops the separator and keeps the digits, and it ran
+            // before anything counted separators. "12.505." lost its last dot, reached
+            // decimal.TryParse as 12.505 and came back as a figure past the two-decimal cap -
+            // the cap was skipped along with the separator.
+            decimal value;
+            Assert.False(Try(text, culture, out value), "a second separator was accepted: " + text);
+        }
+
+        [Theory]
+        [InlineData("1,234", CommaDecimal)]
+        [InlineData("1.234", DotDecimal)]
+        [InlineData("12,345", CommaDecimal)]
+        [InlineData("123,456", DotDecimal)]
+        public void An_Ambiguous_Quantity_Is_Refused_And_Says_Both_Readings(string text, string culture)
+        {
+            // A quantity is the one box where both readings are legal, so the parser cannot pick:
+            // 1.234 kg and 1234 pieces are both things a shop sells. It refuses and says how to
+            // type each one instead of choosing a factor of a thousand for the cashier.
+            decimal value;
+            string problem;
+            Assert.False(TryQuantityProblem(text, culture, out value, out problem),
+                "an ambiguous quantity was accepted: " + text);
+            Assert.False(string.IsNullOrEmpty(problem), "the refusal has to say why: " + text);
+            Assert.Contains("1.234", problem);
+            Assert.Contains("1234", problem);
+        }
+
+        [Theory]
+        [InlineData("0,125", CommaDecimal, "0.125")]   // a leading zero settles it: no grouping starts with one
+        [InlineData("12,5", CommaDecimal, "12.5")]     // one decimal is a decimal
+        [InlineData("1234", DotDecimal, "1234")]       // no separator, no ambiguity
+        [InlineData("1234,567", CommaDecimal, "1234.567")]  // four digits before it is not a grouping
+        public void A_Quantity_That_Is_Not_Ambiguous_Still_Reads(string text, string culture, string expected)
+        {
+            decimal value;
+            Assert.True(TryQuantity(text, culture, out value), "quantity refused: " + text);
+            Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), value);
+        }
+
+        [Fact]
+        public void The_Ambiguity_Rule_Does_Not_Reach_Money()
+        {
+            // Money already refuses three decimals, so the shape that is ambiguous for a quantity
+            // never gets as far as the quantity rule there. This pins that the two parsers did
+            // not grow a shared behaviour the money box would now accept.
+            decimal value;
+            string problem;
+            Assert.False(Try("1.234", DotDecimal, out value));
+            Assert.False(Try("1,234", CommaDecimal, out value));
+            Assert.False(Try("12.505", DotDecimal, out value));
+            Assert.True(MoneyText.TryParseQuantity("1.234", out value, out problem) == false);
         }
     }
 }

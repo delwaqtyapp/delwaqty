@@ -71,6 +71,18 @@ namespace Delwaqty.Pos.Core.Sales
         }
 
         /// <summary>
+        /// The line for a shift that has just opened. It cannot carry a legacy pending close: that
+        /// field belongs to the shift the file is replacing, and a new shift that inherited it
+        /// would hand the next close a figure from the previous one. A separate entry point rather
+        /// than a nullable argument, because the difference IS the decision and a caller should not
+        /// be able to make it by leaving something out.
+        /// </summary>
+        public static string SerializeNewShift(string shiftId, string rawOpeningFloat, string serverShiftId)
+        {
+            return SerializeRaw(shiftId, rawOpeningFloat, serverShiftId, null);
+        }
+
+        /// <summary>
         /// Reads what <see cref="Serialize"/> wrote, and what older builds wrote. A fourth field
         /// carries a pending close cash that #117 replaced with a queued op; it is returned rather
         /// than acted on here, because enqueuing is the caller's business.

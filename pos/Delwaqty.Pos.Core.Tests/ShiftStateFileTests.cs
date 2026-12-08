@@ -180,5 +180,36 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(state.LegacyPendingCloseUnreadable);
             Assert.Null(state.LegacyPendingClose);
         }
+
+        [Fact]
+        public void A_New_Shift_Cannot_Inherit_The_Previous_Shifts_Legacy_Close()
+        {
+            // The fourth field is a close cash someone typed on an older build. It was kept in a
+            // field on the window, cleared by nothing, and written back by the next save - so the
+            // file for a brand new shift carried the previous shift's figure, and the next close
+            // queued it against the wrong shift. The new-shift line is a separate entry point
+            // precisely so that this cannot be asked for.
+            var line = ShiftStateFile.SerializeNewShift("op-11", "25.00", "srv-11");
+            Assert.Equal("op-11|25.00|srv-11", line);
+            Assert.Equal(3, line.Split('|').Length);
+
+            var back = Read(line, DotDecimal);
+            Assert.Equal("op-11", back.ShiftId);
+            Assert.Equal(25.00m, back.OpeningFloat);
+            Assert.Null(back.RawLegacyPendingClose);
+            Assert.False(back.LegacyPendingClose.HasValue);
+            Assert.False(back.LegacyPendingCloseUnreadable);
+        }
+
+        [Fact]
+        public void A_Save_Within_The_Same_Shift_Still_Keeps_An_Unreadable_Close()
+        {
+            // The other half: the field is preserved while the shift it belongs to is open, so a
+            // figure a person typed is not thrown away by an unrelated save.
+            var state = Read("op-12|25.00|srv-12|abc", DotDecimal);
+            var saved = ShiftStateFile.SerializeRaw(state.ShiftId, state.RawOpeningFloat,
+                state.ServerShiftId, state.RawLegacyPendingClose);
+            Assert.Equal("op-12|25.00|srv-12|abc", saved);
+        }
     }
 }

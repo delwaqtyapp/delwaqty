@@ -13062,4 +13062,13 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminPayoutCapsUnknown =>
       'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
+
+  @override
+  String get merchantUnknownTitle => 'تعذر التأكد من حالة المتجر الآن.';
+
+  @override
+  String get merchantUnknownShort => 'تعذر التأكد من المتجر';
+
+  @override
+  String get merchantUnknownRetry => 'حاول مرة أخرى';
 }

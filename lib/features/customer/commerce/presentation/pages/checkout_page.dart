@@ -386,7 +386,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 cartMerchantDeliveryMinutesProvider(active.first.merchantId),
               )
               .asData
-              ?.value;
+              ?.value
+              .valueOrNull;
           final deliveryTimeValue =
               deliveryMinutes != null && deliveryMinutes > 0
               ? l10n.estimatedDeliveryTime('$deliveryMinutes')

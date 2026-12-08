@@ -24323,6 +24323,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The payout limit could not be read, so the limit on this approval is unknown.'**
   String get adminPayoutCapsUnknown;
+
+  /// No description provided for @merchantUnknownTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'We could not confirm this shop right now.'**
+  String get merchantUnknownTitle;
+
+  /// No description provided for @merchantUnknownShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not confirm the shop'**
+  String get merchantUnknownShort;
+
+  /// No description provided for @merchantUnknownRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get merchantUnknownRetry;
 }
 
 class _AppLocalizationsDelegate

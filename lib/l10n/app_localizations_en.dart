@@ -13219,4 +13219,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminPayoutCapsUnknown =>
       'The payout limit could not be read, so the limit on this approval is unknown.';
+
+  @override
+  String get merchantUnknownTitle =>
+      'We could not confirm this shop right now.';
+
+  @override
+  String get merchantUnknownShort => 'Could not confirm the shop';
+
+  @override
+  String get merchantUnknownRetry => 'Try again';
 }

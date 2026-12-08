@@ -117,7 +117,7 @@ class CartPage extends ConsumerWidget {
             );
             final shortfall = minOrderShortfall(
               cart.subtotal,
-              minOrderAsync.asData?.value,
+              minOrderAsync.asData?.value.valueOrNull,
             );
             if (shortfall != null) {
               final base = l10n.addMoreToReachMinOrder(
@@ -138,7 +138,8 @@ class CartPage extends ConsumerWidget {
                 cartMerchantDeliveryMinutesProvider(active.first.merchantId),
               )
               .asData
-              ?.value;
+              ?.value
+              .valueOrNull;
           final deliveryTimeValue =
               deliveryMinutes != null && deliveryMinutes > 0
               ? '$deliveryMinutes ${l10n.minutesShort}'

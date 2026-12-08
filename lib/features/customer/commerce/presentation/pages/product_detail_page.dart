@@ -204,12 +204,17 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
 
         if (!_modifiersLoaded) _loadModifiers();
 
-        final merchantOpen =
-            ref
-                .watch(merchantOpenStatusProvider(widget.merchantId))
-                .asData
-                ?.value ??
-            true;
+        // A failed lookup is an unknown, never an open shop: unknown disables
+        // ordering here and the sheet renders the retry notice. Before the
+        // first answer the guard has nothing to go on and stays out of the way.
+        final openLookup = ref
+            .watch(merchantOpenStatusProvider(widget.merchantId))
+            .asData
+            ?.value;
+        final merchantUnknown = openLookup?.isUnknown ?? false;
+        final merchantOpen = openLookup == null
+            ? true
+            : openLookup.valueOrNull ?? false;
 
         final selectedVariant = _selectedVariantId != null
             ? product.variants
@@ -603,6 +608,8 @@ class _ProductDetailPageState extends ConsumerState<ProductDetailPage> {
                 label: Text(
                   merchantOpen
                       ? '${l10n.addToCart} - ${formatMoney(totalPrice)} ${l10n.currencySymbol}'
+                      : merchantUnknown
+                      ? l10n.merchantUnknownShort
                       : l10n.closed,
                 ),
               ),

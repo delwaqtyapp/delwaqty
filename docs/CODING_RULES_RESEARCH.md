@@ -49,7 +49,7 @@ written here.
 - **Clean Code, The Pragmatic Programmer, A Philosophy of Software Design.**
   Teaching judgement. Two of the three disagree in public about method length.
 
-R9 is not an invention. Holzmann made the same argument in 2006: existing
+None of it is an invention. Holzmann made the same argument in 2006: existing
 guidelines have little effect because they rarely allow tool-based compliance
 checks. MISRA put it in two words, rule against directive. Anthropic splits
 every instruction into deterministic, where the harness enforces it, and
@@ -64,8 +64,9 @@ input, and each run in `ci.yml`.
 
 - **`tool/check_rule_table.py`** refuses a row in section 0 of `AGENTS.md` that
   neither names a check in this repository, nor says NOT ENFORCED, nor names a
-  check that fails outside this repository. It makes R9 the first rule that
-  actually fails. It does not prove a named check bites; it proves the row names
+  check that fails outside this repository. It makes the rule the table is built on the first one that
+  actually fails: a check line names something that fails, or says plainly that
+  it is not enforced. It does not prove a named check bites; it proves the row names
   something.
 - **`tool/check_self_test_coverage.py`** refuses a `tool/check_*.py` with no
   `--self-test`, and refuses a baselined file that has gained one, so the debt
@@ -73,7 +74,7 @@ input, and each run in `ci.yml`.
 
 ## What we did not add, and why
 
-One line each. A rule that cannot fail is a note, and R9 forbids dressing it up.
+One line each. A rule that cannot fail is a note, and the table forbids dressing it up.
 
 - **Match the code around you** (styleguide 1.1). The authority here is the
   constitution, not the nearest pattern, and the surrounding code is where the

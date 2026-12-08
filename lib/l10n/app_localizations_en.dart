@@ -4972,6 +4972,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get regionSelectionFailed => 'Could not save region';
 
   @override
+  String get regionUnavailable =>
+      'That area is no longer available. Pick another one.';
+
+  @override
   String get selectPlace => 'Select this place';
 
   @override
@@ -8594,7 +8598,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get barcodeFieldLabel => 'Barcode';
 
   @override
-  String get barcodeFieldHint => 'Type or scan the product barcode';
+  String get barcodeFieldHint => 'Product ID';
 
   @override
   String get barcodeUniqueHint => 'One barcode per product in this store';
@@ -9349,6 +9353,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'Cash handover recorded';
+
+  @override
+  String get referralTitle => 'Invite friends';
+
+  @override
+  String get referralInviteCodeHint => 'Invite code (optional)';
+
+  @override
+  String get referralCopyCode => 'Copy code';
+
+  @override
+  String get referralCodeCopied => 'Code copied';
+
+  @override
+  String get referralFreeDeliveryActive => 'Free delivery this week';
 
   @override
   String get adminRefundRequests => 'Refund requests';
@@ -11245,6 +11264,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get walletOwed => 'You owe the platform';
 
   @override
+  String get walletAvailable => 'Available';
+
+  @override
+  String get walletAvailableUnknown => 'Not available yet';
+
+  @override
+  String get walletDues => 'You owe';
+
+  @override
+  String walletDuesLine(String amount) {
+    return 'You owe $amount';
+  }
+
+  @override
+  String get walletDuesUnknown => 'Not final yet';
+
+  @override
+  String get walletCompensations => 'Compensations';
+
+  @override
+  String get walletPrepaidCredit => 'Prepaid credit';
+
+  @override
   String get walletCredit => 'Your credit';
 
   @override
@@ -12005,7 +12047,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.';
+      'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. An owner denial removes a permission even when the default would give it, and a grant does not clear a denial. The server enforces all of this; this page only shows it.';
 
   @override
   String get rolesMatrixColPermission => 'Permission';
@@ -12014,10 +12056,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rolesMatrixColOwner => 'Owner';
 
   @override
-  String get rolesMatrixColAdmin => 'Admin (default)';
+  String get rolesMatrixColAdmin => 'Default for your level';
 
   @override
   String get rolesMatrixColGrant => 'Who can grant it';
+
+  @override
+  String get rolesMatrixColYouHold => 'You hold';
+
+  @override
+  String get rolesMatrixYouHoldYes => 'Yes';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'No';
+
+  @override
+  String get rolesMatrixYouHoldFailed =>
+      'Your own permissions could not be read, so the column showing what you hold is hidden.';
+
+  @override
+  String get permissionReachMemberChanged =>
+      'The member changed while this was open, so nothing was changed. Open it again for the member you meant.';
+
+  @override
+  String get permissionReachReplaceEverywhere =>
+      'This permission currently applies everywhere. Adding a region replaces that: the admin keeps it in that region only, not everywhere.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'The region grant failed, so the everywhere grant was put back. Nothing changed.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'The region grant failed and the everywhere grant could not be put back. This admin has lost the permission; give it again.';
+
+  @override
+  String get permissionReachChanged =>
+      'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.';
 
   @override
   String get rolesMatrixYes => 'Yes';
@@ -12864,5 +12939,280 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
     return 'Money held right now: $p1 EGP in $p2 accounts';
+  }
+
+  @override
+  String get denialCardTitle => 'Denied permissions';
+
+  @override
+  String get denialCardEmpty => 'No permission is denied to this admin.';
+
+  @override
+  String get denialDeny => 'Deny a permission';
+
+  @override
+  String get denialDenyTitle => 'Deny a permission';
+
+  @override
+  String get denialDenied => 'Permission denied.';
+
+  @override
+  String get denialLift => 'Lift';
+
+  @override
+  String get denialLiftTitle => 'Lift a denial';
+
+  @override
+  String denialLiftBody(String permission) {
+    return 'The denial of $permission for this admin will be lifted. Continue?';
+  }
+
+  @override
+  String get denialLifted => 'Denial lifted.';
+
+  @override
+  String get denialReasonLabel => 'Reason';
+
+  @override
+  String get denialReasonHelper =>
+      'Write why, so the decision can be understood later';
+
+  @override
+  String get denialPermissionLabel => 'Permission';
+
+  @override
+  String get denialReplaced =>
+      'A newer denial exists for the same permission. Review it and lift again.';
+
+  @override
+  String get denialNotIdentified =>
+      'The denial you are lifting is not identified. Open the screen again.';
+
+  @override
+  String get denialOwnerCannotBeDenied =>
+      'A permission cannot be denied to the owner.';
+
+  @override
+  String get denialUnknownPermission => 'That permission does not exist.';
+
+  @override
+  String get appointmentCardTitle => 'Appointment rights';
+
+  @override
+  String get appointmentCardEmpty => 'This admin holds no appointment rights.';
+
+  @override
+  String get appointmentGrant => 'Grant a right';
+
+  @override
+  String get appointmentGrantTitle => 'Grant an appointment right';
+
+  @override
+  String get appointmentGranted => 'Right granted.';
+
+  @override
+  String get appointmentRevokePathMissing =>
+      'This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.';
+
+  @override
+  String get appointmentRevoke => 'Revoke';
+
+  @override
+  String get appointmentRevokeTitle => 'Revoke an appointment right';
+
+  @override
+  String appointmentRevokeBody(String permission, String region) {
+    return 'The right to $permission for $region will be revoked from this admin. Continue?';
+  }
+
+  @override
+  String get appointmentRevoked => 'Right revoked.';
+
+  @override
+  String get appointmentAllRegions => 'Every region';
+
+  @override
+  String get appointmentUnknownRegion => 'Unknown region';
+
+  @override
+  String get appointmentGrantChanged =>
+      'That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.';
+
+  @override
+  String get ownerCheckFailed =>
+      'Could not check whether this is the owner account.';
+
+  @override
+  String get appointmentChooseRegion => 'Choose a region';
+
+  @override
+  String get appointmentRightLabel => 'Right';
+
+  @override
+  String get appointmentNoSuchRight => 'That right is already gone.';
+
+  @override
+  String get posCustomersTitle => 'Customers and debts';
+
+  @override
+  String get posCustomersEmpty => 'No customers yet. Add the first one below.';
+
+  @override
+  String get posCustomersSearchHint => 'Search by name or phone';
+
+  @override
+  String get posCustomerNew => 'New customer';
+
+  @override
+  String get posCustomerSaved => 'Customer saved';
+
+  @override
+  String get posCustomerOwes => 'Owes';
+
+  @override
+  String get posCustomerTotalOutstanding => 'Total outstanding';
+
+  @override
+  String get posDebtLedgerTitle => 'Account activity';
+
+  @override
+  String get posDebtEmpty => 'No activity on this account yet';
+
+  @override
+  String get posDebtCharge => 'On credit';
+
+  @override
+  String get posDebtPayment => 'Payment';
+
+  @override
+  String get posDebtReversal => 'Reversal';
+
+  @override
+  String get posCustomerErrorGeneric =>
+      'Could not load the customers. Try again.';
+
+  @override
+  String get posCustomerErrorSave => 'Could not save the customer. Try again.';
+
+  @override
+  String get posCustomerErrorNoShop => 'No shop is linked to your account.';
+
+  @override
+  String get posCustomerErrorForbidden =>
+      'The customers and debts screen is for the shop owner.';
+
+  @override
+  String payoutErrorOverRequestLimit(String amount) {
+    return 'A payout request can be at most $amount.';
+  }
+
+  @override
+  String payoutErrorOverDailyLimit(String limit, String remaining) {
+    return 'Today\'s payouts would pass $limit. You have $remaining left today.';
+  }
+
+  @override
+  String adminPayoutCapsLine(String perRequest, String perDay) {
+    return 'Limit: $perRequest per request, $perDay per day.';
+  }
+
+  @override
+  String get supplyReceiptsTotalLabel => 'Total received';
+
+  @override
+  String get supplyReceiptsTotalNote =>
+      'Computed from the receipts at read time — not a stored balance';
+
+  @override
+  String get supplyReceiptsRangeToday => 'Today';
+
+  @override
+  String get supplyReceiptsRangeMonth => 'This month';
+
+  @override
+  String get supplyReceiptsRangeAll => 'All';
+
+  @override
+  String get supplyReceiptsFresh => 'Up to date';
+
+  @override
+  String get supplyReceiptsStale => 'Out of date';
+
+  @override
+  String supplyReceiptsLastSync(String when) {
+    return 'Last sync: $when';
+  }
+
+  @override
+  String get supplyReceiptsSection => 'Receipts';
+
+  @override
+  String supplyReceiptsCount(int count) {
+    return '$count receipts';
+  }
+
+  @override
+  String get supplyReceiptsEmptyTitle => 'No receipts in this period';
+
+  @override
+  String get supplyReceiptsEmptyBody =>
+      'No money received in this period yet. That does not mean there were no sales — only that no receipt has been recorded here yet.';
+
+  @override
+  String supplyReceiptsOrderRef(String ref) {
+    return 'Order #$ref';
+  }
+
+  @override
+  String supplyReceiptsInvoiceRef(String ref) {
+    return 'Invoice #$ref';
+  }
+
+  @override
+  String get supplyReceiptsNoReference => 'No reference';
+
+  @override
+  String supplyReceiptsReference(String ref) {
+    return 'Reference: $ref';
+  }
+
+  @override
+  String get supplyReceiptsWithCaptain => 'Still with the captain';
+
+  @override
+  String get supplyReceiptsCaptainTotal => 'Still with the captain';
+
+  @override
+  String get supplyReceiptsWithCaptainNote =>
+      'Delivery fees not yet paid to the captain. Confirm once you pay them.';
+
+  @override
+  String get supplyReceiptsDriverHeading => 'Delivery fees still due to you';
+
+  @override
+  String get supplyReceiptsDriverNote =>
+      'Delivery fees you have not been paid by the shop yet. Confirm once you receive them.';
+
+  @override
+  String get supplyReceiptsMethodVodafoneCash => 'Vodafone Cash';
+
+  @override
+  String get supplyReceiptsTotalMixed =>
+      'This period holds more than one currency, so there is no single total.';
+
+  @override
+  String get supplyReceiptsRangeFailed =>
+      'Could not read this period\'s receipts. That is not the same as none arriving.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'The last refresh failed. What you see is the last successful read.';
+
+  @override
+  String get supplyReceiptsPayerCounter => 'Cashier';
+
+  @override
+  String supplyReceiptsCaptainName(String name) {
+    return 'Captain $name';
   }
 }

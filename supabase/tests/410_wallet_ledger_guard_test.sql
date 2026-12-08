@@ -46,7 +46,10 @@ BEGIN
   -- 601: _wallet_credit is internal-only; a direct call needs the flag a
   -- trusted caller (cancel / refund review / delay apology) sets.
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-  a := public._wallet_credit(u, 25, 'test credit', 'qa', NULL);
+  -- 926 removed the reference defaults: a credit has to name what it credits,
+  -- or it cannot be deduplicated. This call passes one, so the guard below is
+  -- still testing the ledger, which is what this file is about.
+  a := public._wallet_credit(u, 25, 'test credit', 'qa', gen_random_uuid());
   PERFORM set_config('delwaqty.wallet_credit_internal', 'off', true);
   IF a->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION '_wallet_credit broke: %', a; END IF;
   SELECT balance INTO v_balance FROM public.wallets WHERE id = w;

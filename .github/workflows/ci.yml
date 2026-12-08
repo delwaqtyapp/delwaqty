@@ -9,11 +9,13 @@ on:
     # gate. This repository is public, so the full matrix on a stacked PR costs
     # runner time and no money. If the repository is ever made private, Actions
     # minutes become a bill and this decision has to be revisited.
-  # The four APK builds are the heaviest thing in this workflow and a pull
-  # request does not need a shippable binary - tests and analyze are what a
-  # PR has to prove. They run on master, on release branches, and on demand:
-  # dispatch this workflow on any branch to ask for the APKs on a change that
-  # genuinely touches native code.
+  # The four APK builds used to live here. They were 41.7 of a 56.3 job-minute
+  # master run, which made a merge an hour of wall clock and held every pull
+  # request behind it, and the artifact they produced was one nobody publishes:
+  # publishing needs the owner's word. They now run in Build APK - nightly, and on
+  # demand - so this workflow is only what gates a merge. Nothing about what a pull
+  # request must pass changed; Build APK was never one of the required contexts.
+  merge_group:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,12 +64,35 @@ jobs:
           # compilation, so they no longer trigger the builds. Anything that can break it
           # still does, and a Dart change always builds all four flavors.
           if echo "$files" | grep -qE '^(android/|ios/|lib/|test/|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|pubspec\.(yaml|lock)$|assets/|tool/)'; then a=true; else a=false; fi
-          if echo "$files" | grep -qE '^(supabase/|\.github/workflows/)'; then d=true; else d=false; fi
+          # The DB gate runs when the diff can reach the database: the schema and test
+          # trees, the workflows that run them, and the tool scripts that build or
+          # generate SQL. tool/start_local_db.sh is pgTAP's own first step, so a change
+          # to how the database gets built used to set db=false and skip the one job
+          # that would have run against the result - the detector disagreeing with
+          # itself about what "touches the database" means.
+          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/apply_migration_chain\.py$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
+          if echo "$files" | grep -qE "$db"; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
           # touches Supabase (rpc / table queries) as well.
           if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
             if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
+          fi
+          # Fail closed. A path this detector has no class for is not evidence that the
+          # database is unaffected, so it runs the DB gate and names what it could not
+          # classify. Before this, anything unmatched fell through to db=false, which is
+          # the detector answering a question it had not answered. The classes below are
+          # the ones that cannot reach SQL: the app trees, the schema and test trees, the
+          # docs, and the tool scripts that only read or validate (each of which runs in
+          # the test job, unconditionally, with its own self-test). A tool script on
+          # neither list is unclassified on purpose: that is how the next generator gets
+          # noticed instead of silently skipped.
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
+          unclassified=$(echo "$files" | grep -vE "$known" || true)
+          if [ -n "$unclassified" ]; then
+            echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
+            echo "$unclassified"
+            d=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
   analyze:
@@ -99,8 +124,28 @@ jobs:
       - name: Superseded migrations guard
         run: bash tool/superseded_migrations_guard.sh
 
+      - name: Blocked migrations guard
+        # A file under supabase/blocked/ must not also exist in supabase/migrations/,
+        # and no tool that walks the chain may name that directory: either one puts a
+        # deliberately refused file into a deployment. Same shape as the guard above.
+        run: bash tool/check_blocked_migrations_guard.sh
+
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
+
+      - name: Migration filenames the CLI will apply
+        # `supabase db start` applies a migration only when its filename matches
+        # <digits>_<name>.sql. Anything else it skips with one log line and the
+        # job still concludes success: master run 47603017949, job "pgTAP RLS
+        # negative tests", passed with two such lines in its log, so 424a and
+        # 424b have never run in a database this chain built. This run is the PR
+        # verdict and it names the file and the pattern rather than only saying
+        # something is wrong; the two jobs that start a database run the same
+        # script as their own first step, so neither builds one from a tree that
+        # would skip a file.
+        run: |
+          python3 tool/check_migration_filenames.py --self-test
+          python3 tool/check_migration_filenames.py
 
       - name: Rollback SQL parse check
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
@@ -125,6 +170,17 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # The chain job asks the registry for an assertion for every file it holds
+          # out, and it asks at the end of a database build. Both of tonight's
+          # failures - 1135 after a rename left the entry under the old stem, and
+          # 1142 because nobody added one - were caught there, at CI, on a head,
+          # after a review. This asks the same question of the tree, in seconds,
+          # with no database: every held file has a non-empty assertion, and every
+          # entry names a file, unless tool/data/chain_registry_pending.tsv names
+          # it with the PR that will bring it. It cannot tell whether an assertion
+          # is the right one; only the chain's own run can.
+          python3 tool/check_chain_registry.py --self-test
+          python3 tool/check_chain_registry.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -142,6 +198,39 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
+
+      - name: Cron reschedule guard
+        # A migration that unschedules a cron job by name and schedules the same
+        # name again gives the job a NEW jobid with an EMPTY run history on every
+        # re-apply. 749:4268 does exactly that for driver-wallet-notify-sweep, and
+        # the job it produced on production (jobid 159) was active, had the right
+        # schedule and command, and had never run: zero rows in
+        # cron.job_run_details across the 13:00 and 13:10 UTC ticks on 2026-12-06.
+        # Re-creating the identical job by hand produced jobid 160, which ran at
+        # 13:20 and 13:30 UTC, both succeeded. Nothing about the schedule was
+        # wrong; the job row was. So a job's run history is not evidence it has
+        # been running.
+        #
+        # The four existing hits (521:739, 525:720, 530:20, 749:4268) are applied
+        # migrations and are allowlisted by statement content in
+        # tool/check_cron_reschedule_allowlist.txt. This guard is for new files.
+        run: |
+          python3 tool/check_cron_reschedule.py --self-test
+          python3 tool/check_cron_reschedule.py
+      - name: Merchant INSERT arity
+        # 968's fixture sweep shipped three shapes that a SQL parser accepts and
+        # the database rejects, and check_sql_parse passed two of them: a VALUES
+        # tuple missing its opening paren, and a multi-row VALUES or UNION ALL
+        # insert given the extra values in the first row or branch only. Counting
+        # values against the explicit column list catches all three.
+        #
+        # Whole tree, not the changed files: it takes about two seconds over
+        # every test file, and a check limited to changed files can be dodged by
+        # not touching one. The tool refuses to report a pass when it checked no
+        # file at all, which is the way a checker like this usually goes quiet.
+        run: |
+          set -euo pipefail
+          python3 tool/check_merchant_insert_arity.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -177,6 +266,22 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Shape dump boolean parse tests
+        # A dump reads booleans as the strings psql prints ('t'/'f'), and 'f' is
+        # truthy. Read that way the December bundle marked every column NOT NULL
+        # and forced RLS on every table, which is a shape that cannot load its
+        # own rows and still passes an object count. No database needed.
+        run: python3 tool/test_shape_dump_booleans.py
+      - name: Shape dump reloptions and ACL tests
+        run: python3 tool/test_shape_dump.py
+      - name: Restore recipe tests
+        # The recipe applies one file at a time in an order the applier can run -
+        # ascending, because the applier refuses a file at or below the registry
+        # high-water - and it must be runnable twice after a lost response. Both are
+        # asserted by running its main() against a scratch target with a fake
+        # applier that applies the same rule: inspecting the command list it builds
+        # is a test of a test, and it stays green with main() deleted. No database.
+        run: python3 tool/test_restore_recipe.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -
@@ -361,24 +466,31 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.2.0
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database. `supabase db start` skips a migration
+        # whose filename does not match <digits>_<name>.sql, prints one line about
+        # it and exits 0, so the database this job tests could be missing a
+        # migration without the job saying so. The same script runs in analyze for
+        # the PR verdict; this copy is what keeps this job from building the
+        # database in the first place.
+        run: python3 tool/check_migration_filenames.py
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
       - name: Start local database
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
-        run: |
-          # The runner sometimes hands us a host with 54322 already bound, which fails the container
-          # start before any test runs. Retry the START only, never the tests, and print who holds
-          # the ports so the cause can be found. Fails after 3 failed starts.
-          echo "listeners on 54320-54323:"
-          ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo none
-          started=0
-          for attempt in 1 2 3; do
-            if supabase db start --debug; then started=1; break; fi
-            echo "supabase db start failed (attempt $attempt of 3)"
-            ss -ltnp 2>/dev/null | grep -E ':5432[0-3]( |$)' || echo 'no listener on 54320-54323'
-            supabase stop --no-backup || true
-            sleep 5
-          done
-          [ "$started" = 1 ]
+        #
+        # The probe, the reclaim and the retry live in the script, because the old
+        # loop retried a start that had left its own port reservation behind: on
+        # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
+        # listening on 54322, and each attempt was colliding with the one before it.
+        run: tool/start_local_db.sh --debug
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
@@ -414,6 +526,16 @@ jobs:
         run: |
           set +e
           set -uo pipefail
+          # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
+          # session setting, so an ASSERT in a file that does not set it is a comment
+          # whenever the setting is off - and 210 of the 215 test files that assert
+          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
+          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # libpq to every connection this shell opens, so the setting is on before the
+          # first file runs and cannot be inherited as off from a runner default.
+          # The control in supabase/tests/000_check_asserts_control_test.sql fails if
+          # this line is removed or stops taking effect.
+          export PGOPTIONS="-c plpgsql.check_asserts=on"
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           EXCLUSION_CEILING=12
           # One entry per line, always <path>|<reason>. The reason is enforced.
@@ -453,13 +575,8 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=30
+          QUARANTINE_CEILING=24
           quarantine=(
-            "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
-            "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
-            "supabase/tests/settlement_system_regression.sql|MONEY|money chain|no goods obligation for cash order: money chain to say whether test or code is wrong"
-            "supabase/tests/wallet_integrity_regression.sql|MONEY|money chain|wallet rows must start at 0 under the 410 ledger guard: fixture or wallet model"
-            "supabase/tests/417_merchant_payout_race_test.sql|MONEY|money chain|NULL decision acted on at line 150"
             "supabase/tests/400_pos_barcode_uniqueness_test.sql|STALE|cashier team|pos_create_sale raises at line 57 for the fixture sale"
             "supabase/tests/424_hardening_test.sql|STALE-PIN|cashier team|pos body md5 pin is older than the current body"
             "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
@@ -482,7 +599,6 @@ jobs:
             "supabase/tests/503_admin_order_hardening_test.sql|STALE|security reviewer|expects trigger orders_guard_sensitive, moved by 556"
             "supabase/tests/441_login_identifier_no_email_test.sql|BEHAVIOUR|security reviewer|phone resolution returns empty"
             "supabase/tests/campaign_region_admin_rpcs_regression.sql|BEHAVIOUR|security reviewer|admin RPC returns FORBIDDEN for the fixture admin"
-            "supabase/tests/driver_lifecycle_regression.sql|BEHAVIOUR|security reviewer|legacy writer still accessible to the driver role"
             "supabase/tests/booking_commission_regression.sql|BEHAVIOUR|money chain|booking transition pending to inProgress is INVALID_TRANSITION: commission subject, so the money chain owns it"
             "supabase/tests/service_booking_lockdown_regression.sql|BEHAVIOUR|merchant team|provider completion pending to completed is INVALID_TRANSITION: the services vertical sits on the provider side of the merchant app"
           )
@@ -516,6 +632,70 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The counter that reports the counts below is tested here first: a counter
+          # that silently returns zero would look exactly like a suite that checks
+          # nothing, which is the defect the counts exist to make impossible. The step
+          # runs under `set +e` so one failing test file cannot hide the rest, so this
+          # check has to fail the job by hand or it would be a print and not a gate.
+          python3 tool/count_test_assertions.py --self-test || {
+            echo "::error::the assertion counter's self-test failed, so the COUNT lines below cannot be trusted"
+            exit 1
+          }
+          # The quarantine directory and the vendor directory are both skipped by
+          # discovery and appear on no list, so both are pinned BY NAME, not by a
+          # count: replacing the one file keeps a count the same and changes which
+          # test runs nowhere.
+          #
+          # Names come out of git NUL-delimited and are filtered here, never by a
+          # grep on line output: without -z git quotes any path with non-ASCII bytes
+          # ("caf\303\251.sql"), a `.sql$` match then misses it, and a file added to
+          # either directory would pass the pin. -z prints the name unquoted.
+          git_sql_files() {  # <path>; NUL-delimited, .sql only, sorted
+            local p
+            while IFS= read -r -d '' p; do
+              case "$p" in *.sql) printf '%s\0' "$p" ;; esac
+            done < <(git ls-files -z -- "$1") | sort -z
+          }
+          QUARANTINE_DIR_FILES=(
+            "supabase/tests/quarantine/431_pharmacy_retirement_test.sql"
+          )
+          # vendor holds the pgTAP helper library and nothing else. It is skipped by
+          # discovery, so a test dropped here would run nowhere; hence the list.
+          VENDOR_FILES=(
+            "supabase/tests/vendor/supabase_test_helpers_0_0_6.sql"
+          )
+          mapfile -d '' -t qdir_files < <(git_sql_files supabase/tests/quarantine)
+          mapfile -d '' -t vdir_files < <(git_sql_files supabase/tests/vendor)
+          if [ "${#qdir_files[@]}" -eq 0 ]; then qjoin=""; else qjoin=$(printf '%s|' "${qdir_files[@]}"); fi
+          qwant=$(printf '%s|' "${QUARANTINE_DIR_FILES[@]}")
+          if [ "$qjoin" != "$qwant" ]; then
+            echo "::error::supabase/tests/quarantine must hold exactly the files pinned in QUARANTINE_DIR_FILES; found: ${qjoin:-none}. A file there does not run and is on no list: moving one in needs its own PR that changes this list, or add it to the quarantine array above, where it runs on purpose."
+            exit 1
+          fi
+          if [ "${#vdir_files[@]}" -eq 0 ]; then vjoin=""; else vjoin=$(printf '%s|' "${vdir_files[@]}"); fi
+          vwant=$(printf '%s|' "${VENDOR_FILES[@]}")
+          if [ "$vjoin" != "$vwant" ]; then
+            echo "::error::supabase/tests/vendor must hold only the pinned helper library; found: ${vjoin:-none}. A test placed there does not run."
+            exit 1
+          fi
+          # Every tracked .sql under supabase/tests must land in exactly one bucket:
+          # run, excluded with a reason, quarantine, or vendor. Enumerated from git
+          # and not from the find above, because a check that starts from the buckets
+          # cannot fail: it would only re-examine files the buckets already produced.
+          accounted=("${run[@]}" "${excluded[@]}")
+          unaccounted=()
+          while IFS= read -r -d '' bucketf; do
+            case "$bucketf" in
+              supabase/tests/vendor/*|supabase/tests/quarantine/*) continue ;;
+            esac
+            bucketkeep=0
+            for r in "${accounted[@]}"; do if [ "$bucketf" = "$r" ]; then bucketkeep=1; break; fi; done
+            if [ "$bucketkeep" -eq 0 ]; then unaccounted+=("$bucketf"); fi
+          done < <(git_sql_files supabase/tests)
+          if [ "${#unaccounted[@]}" -gt 0 ]; then
+            echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
+            exit 1
+          fi
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
           # personas the 449 and 451 suites read; a global seed step would leave
@@ -542,6 +722,46 @@ jobs:
           now_passing=()
           passed=0
           handed=0
+          # Print what a failing file actually captured. The reason sits in the
+          # middle as often as at the end: a raised exception carries its message
+          # on the ERROR line and its payload on DETAIL/CONTEXT, and a pgTAP
+          # assertion carries its message on a "# ..." diagnostic line under the
+          # "not ok". Printing only a tail, or only the not ok lines, is how a run
+          # came back saying two files failed with nothing in the log to say why.
+          # The ceiling keeps one noisy file from burying the rest of the run; past
+          # it every verdict-bearing line is printed in full.
+          OUTPUT_CEILING=400
+          dump_output() {
+            local label=$1 file=$2 n
+            n=$(wc -l < "$file")
+            echo "    --- captured output of $label, $n lines ---"
+            if [ "$n" -le "$OUTPUT_CEILING" ]; then
+              sed 's/^/    /' "$file"
+            else
+              head -"$OUTPUT_CEILING" "$file" | sed 's/^/    /'
+              echo "    ... $((n - OUTPUT_CEILING)) more lines omitted, verdict-bearing lines follow in full ..."
+              grep -E '^[[:space:]]*not ok [0-9]+|^[[:space:]]*#|^ERROR:|^DETAIL:|^CONTEXT:|^HINT:|^psql:.*(ERROR|FATAL)' "$file" | sed 's/^/    /'
+            fi
+          }
+          # A red job whose only content is an exit code is a job that gets worked
+          # around instead of fixed. The log needs auth to read and the annotations
+          # carried no SQL, so two lanes each spent a round trip finding out what a
+          # failing file said. Every failing file now annotates the line psql
+          # objected to, on the check itself. The exit code is unchanged.
+          annotate() {  # <file> <captured output>
+            local line
+            line=$(grep -m1 -E '(^|: )(ERROR|FATAL):' "$2" 2>/dev/null || true)
+            if [ -z "$line" ]; then
+              line=$(grep -m1 -E '^[[:space:]]*not ok [0-9]+' "$2" 2>/dev/null || true)
+            fi
+            if [ -z "$line" ]; then
+              line=$(grep -m1 -vE '^[[:space:]]*$' "$2" 2>/dev/null || true)
+            fi
+            # One line, no "::" of its own: an annotation message that carries the
+            # workflow-command delimiter would truncate itself.
+            line=$(printf '%s' "$line" | tr '\n' ' ' | sed 's/::/#/g; s/^[[:space:]]*//')
+            echo "::error file=${1},title=pgTAP ${1}::${line:-no output captured}"
+          }
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -583,14 +803,27 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
-              tail -6 "$out" | sed 's/^/    /'
+              annotate "$f" "$out"
+              dump_output "$f" "$out"
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")
               echo "FAIL  $f"
+              annotate "$f" "$out"
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
+              dump_output "$f" "$out"
             else
               passed=$((passed + 1))
             fi
+            # Green is one bit over 304 invocations, and it hid the count: a file that
+            # ran forty assertions and a file that ran none printed the same thing,
+            # which was nothing but its `psql <-` line. Every file now reports what it
+            # checked. Where the run prints it (a TAP plan and its ok lines) the count
+            # is read from the output; where the run cannot (a plpgsql assert prints
+            # nothing when it holds) the line says source=file and the number is the
+            # file's assert statements, not a claim that they executed. The tool's
+            # --self-test runs in the same step, so a broken counter is a red here and
+            # not a quiet zero in the log.
+            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
@@ -601,10 +834,13 @@ jobs:
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
+          # The same counts on stdout, because the step summary is a page nobody greps.
+          python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true
           {
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
@@ -628,138 +864,3 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
-  build:
-    name: Build APK (${{ matrix.flavor }})
-    needs: changes
-    # Master, release branches and manual dispatch only. A PR never builds an
-    # APK: it is the single most expensive thing here and a PR's job is to
-    # prove the code, not to produce a binary. Use workflow_dispatch when a PR
-    # changes native code and you want the build anyway.
-    if: ${{ always() && github.event_name != 'pull_request' && needs.changes.outputs.android != 'false' }}
-    # Only `changes` is needed: builds run in parallel with analyze/test so wall time is
-    # max(test, build) instead of test + build. Every job is still a required
-    # check, and the publisher requires ALL jobs of the run green.
-    strategy:
-      fail-fast: false
-      matrix:
-        flavor: [customer, admin, driver, provider]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'zulu'
-          java-version: ${{ env.JAVA_VERSION }}
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-      - name: Decode release keystore
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          mkdir -p android/keystore
-          echo "$KEYSTORE_BASE64" | base64 -d > android/keystore/release.jks
-      - name: Install dependencies
-        run: flutter pub get
-      # The APK jobs download the android PDFium binaries (arm, arm64, x64) in
-      # the same build hook, and the retry loop below cannot save a run when
-      # GitHub releases keeps refusing. Same shared dir as the Test job cache;
-      # separate key so the android files are not mixed with the linux host one.
-      - name: Cache PDFium android binaries
-        uses: actions/cache@v4
-        with:
-          path: .dart_tool/hooks_runner/shared/pdfium_dart
-          key: pdfium-android-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
-      - name: Generate code
-        run: dart run build_runner build --delete-conflicting-outputs
-      - name: Build debug APK
-        run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --debug --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
-              exit 0
-            fi
-            echo "Debug build attempt $attempt failed; retrying after backoff..."
-            sleep $((attempt * 60))
-          done
-          echo "Debug build failed after 3 attempts"
-          exit 1
-      - name: Build release APK
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-        run: |
-          for attempt in 1 2 3; do
-            if flutter build apk --release --target-platform "$APK_TARGET_PLATFORMS" --flavor ${{ matrix.flavor }} -t lib/${{ matrix.flavor }}/main.dart; then
-              exit 0
-            fi
-            echo "Release build attempt $attempt failed; retrying after backoff..."
-            sleep $((attempt * 60))
-          done
-          echo "Release build failed after 3 attempts"
-          exit 1
-      - name: Verify release config in APK
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          python3 - "build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk" <<'PYEOF'
-          import os, sys, zipfile
-          z = zipfile.ZipFile(sys.argv[1])
-          man = z.read('AndroidManifest.xml')
-          so = b''.join(z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('libapp.so'))
-          def u16(b, s): return s.encode('utf-16-le') in b or s.encode() in b
-          problems = []
-          names = z.namelist()
-          abis = ['arm64-v8a'] if os.environ.get('APK_TARGET_PLATFORMS', '').strip() == 'android-arm64' else ['arm64-v8a', 'armeabi-v7a']
-          for need in ['lib/%s/%s' % (abi, lib) for abi in abis for lib in ('libapp.so', 'libflutter.so')]:
-              if need not in names:
-                  problems.append('missing ' + need)
-          if any(n.startswith('lib/x86') for n in names):
-              problems.append('x86 libs must not ship in the release APK: ' + ', '.join(n for n in names if n.startswith('lib/x86')))
-          if not u16(man, 'com.google.android.geo.API_KEY'):
-              problems.append('geo.API_KEY meta-data missing from AndroidManifest')
-          if not u16(man, 'AIza'):
-              problems.append('Maps API key value empty in AndroidManifest (MAPS_API_KEY not wired?)')
-          if not u16(so, 'bttnlkmwhorjamzemwda'):
-              problems.append('Supabase URL missing from compiled Dart (libapp.so)')
-          if not u16(so, 'eyJhbGci'):
-              problems.append('Supabase anon key missing from compiled Dart (libapp.so)')
-          if problems:
-              print('RELEASE CONFIG GATE FAILED:')
-              for p in problems: print(' -', p)
-              sys.exit(1)
-          print('Release config gate OK:', sys.argv[1])
-          PYEOF
-      # The repo is public: artifacts are downloadable by any signed-in GitHub
-      # user. Nothing is uploaded from pull requests. The signed release APKs
-      # are uploaded ONLY on a push to master, because the development
-      # publisher (tool/publish_development.py) downloads the *-release-*
-      # artifacts of the master run it is given; short retention keeps the
-      # exposure window small.
-      - name: Upload debug APK
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: delwaqty-${{ matrix.flavor }}-debug-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-debug.apk
-          retention-days: 3
-      - name: Upload release APK
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: delwaqty-${{ matrix.flavor }}-release-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-${{ matrix.flavor }}-release.apk
-          retention-days: 3
-

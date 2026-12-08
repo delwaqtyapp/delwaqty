@@ -9494,6 +9494,12 @@ abstract class AppLocalizations {
   /// **'Could not save region'**
   String get regionSelectionFailed;
 
+  /// No description provided for @regionUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'That area is no longer available. Pick another one.'**
+  String get regionUnavailable;
+
   /// No description provided for @selectPlace.
   ///
   /// In en, this message translates to:
@@ -13151,7 +13157,7 @@ abstract class AppLocalizations {
   /// No description provided for @walletPaymentFailed.
   ///
   /// In en, this message translates to:
-  /// **'Insufficient wallet balance'**
+  /// **'Insufficient wallet balance, top up first'**
   String get walletPaymentFailed;
 
   /// No description provided for @paymentCash.
@@ -16217,7 +16223,7 @@ abstract class AppLocalizations {
   /// Product form: barcodeFieldHint
   ///
   /// In en, this message translates to:
-  /// **'Type or scan the product barcode'**
+  /// **'Product ID'**
   String get barcodeFieldHint;
 
   /// Product form: barcodeUniqueHint
@@ -17569,6 +17575,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cash handover recorded'**
   String get adminReturnHanded;
+
+  /// No description provided for @referralTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite friends'**
+  String get referralTitle;
+
+  /// No description provided for @referralInviteCodeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Invite code (optional)'**
+  String get referralInviteCodeHint;
+
+  /// No description provided for @referralCopyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy code'**
+  String get referralCopyCode;
+
+  /// No description provided for @referralCodeCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Code copied'**
+  String get referralCodeCopied;
+
+  /// No description provided for @referralFreeDeliveryActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Free delivery this week'**
+  String get referralFreeDeliveryActive;
 
   /// No description provided for @adminRefundRequests.
   ///
@@ -20918,6 +20954,48 @@ abstract class AppLocalizations {
   /// **'You owe the platform'**
   String get walletOwed;
 
+  /// No description provided for @walletAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Available'**
+  String get walletAvailable;
+
+  /// No description provided for @walletAvailableUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available yet'**
+  String get walletAvailableUnknown;
+
+  /// No description provided for @walletDues.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe'**
+  String get walletDues;
+
+  /// No description provided for @walletDuesLine.
+  ///
+  /// In en, this message translates to:
+  /// **'You owe {amount}'**
+  String walletDuesLine(String amount);
+
+  /// No description provided for @walletDuesUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Not final yet'**
+  String get walletDuesUnknown;
+
+  /// No description provided for @walletCompensations.
+  ///
+  /// In en, this message translates to:
+  /// **'Compensations'**
+  String get walletCompensations;
+
+  /// No description provided for @walletPrepaidCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepaid credit'**
+  String get walletPrepaidCredit;
+
   /// No description provided for @walletCredit.
   ///
   /// In en, this message translates to:
@@ -22239,7 +22317,7 @@ abstract class AppLocalizations {
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:
-  /// **'The owner holds every permission. Other admins hold the defaults below inside their own region and branch, plus whatever the owner or their supervisor grants. The server enforces all of this; this page only shows it.'**
+  /// **'The owner holds every permission. Other admins hold the default set for their own level inside their own region and branch, plus whatever the owner or their supervisor grants. The defaults differ by level: a village admin gets orders in his village, a center or governorate admin the operating set, so the default column is the one for your own level. An owner denial removes a permission even when the default would give it, and a grant does not clear a denial. The server enforces all of this; this page only shows it.'**
   String get rolesMatrixIntro;
 
   /// Admin web roles and permissions page / extra roles card.
@@ -22257,7 +22335,7 @@ abstract class AppLocalizations {
   /// Admin web roles and permissions page / extra roles card.
   ///
   /// In en, this message translates to:
-  /// **'Admin (default)'**
+  /// **'Default for your level'**
   String get rolesMatrixColAdmin;
 
   /// Admin web roles and permissions page / extra roles card.
@@ -22265,6 +22343,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Who can grant it'**
   String get rolesMatrixColGrant;
+
+  /// No description provided for @rolesMatrixColYouHold.
+  ///
+  /// In en, this message translates to:
+  /// **'You hold'**
+  String get rolesMatrixColYouHold;
+
+  /// No description provided for @rolesMatrixYouHoldYes.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes'**
+  String get rolesMatrixYouHoldYes;
+
+  /// No description provided for @rolesMatrixYouHoldNo.
+  ///
+  /// In en, this message translates to:
+  /// **'No'**
+  String get rolesMatrixYouHoldNo;
+
+  /// Shown on the roles matrix when get_admin_permissions fails for the reader; the table still renders without the You hold column, and this offers a retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Your own permissions could not be read, so the column showing what you hold is hidden.'**
+  String get rolesMatrixYouHoldFailed;
+
+  /// Shown when the member drawer moved to another admin while a grant or revoke dialog was open; the write is abandoned rather than landing on the wrong member.
+  ///
+  /// In en, this message translates to:
+  /// **'The member changed while this was open, so nothing was changed. Open it again for the member you meant.'**
+  String get permissionReachMemberChanged;
+
+  /// Confirmation before replacing an all-Egypt grant with a region-scoped one; the revoke clears every row of the code (610 L9), so the act is a replacement, not an addition.
+  ///
+  /// In en, this message translates to:
+  /// **'This permission currently applies everywhere. Adding a region replaces that: the admin keeps it in that region only, not everywhere.'**
+  String get permissionReachReplaceEverywhere;
+
+  /// The compensation succeeded after a failed replacement; the admin still holds what they held before.
+  ///
+  /// In en, this message translates to:
+  /// **'The region grant failed, so the everywhere grant was put back. Nothing changed.'**
+  String get permissionReachReplaceFailedRestored;
+
+  /// The compensation also failed: the admin holds nothing for that code and the owner has to act.
+  ///
+  /// In en, this message translates to:
+  /// **'The region grant failed and the everywhere grant could not be put back. This admin has lost the permission; give it again.'**
+  String get permissionReachReplaceFailedLost;
+
+  /// Shown when the grant rows moved between the confirmation being built and the revoke being committed; the write is refused rather than deleting rows the owner never saw.
+  ///
+  /// In en, this message translates to:
+  /// **'These grants changed while you were confirming, so nothing was removed. Check the list and confirm again.'**
+  String get permissionReachChanged;
 
   /// Admin web roles and permissions page / extra roles card.
   ///
@@ -23711,6 +23843,480 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Money held right now: {p1} EGP in {p2} accounts'**
   String pswitchMoneyHeldRightNowEgp(String p1, String p2);
+
+  /// No description provided for @denialCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Denied permissions'**
+  String get denialCardTitle;
+
+  /// No description provided for @denialCardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No permission is denied to this admin.'**
+  String get denialCardEmpty;
+
+  /// No description provided for @denialDeny.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny a permission'**
+  String get denialDeny;
+
+  /// No description provided for @denialDenyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny a permission'**
+  String get denialDenyTitle;
+
+  /// No description provided for @denialDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission denied.'**
+  String get denialDenied;
+
+  /// No description provided for @denialLift.
+  ///
+  /// In en, this message translates to:
+  /// **'Lift'**
+  String get denialLift;
+
+  /// No description provided for @denialLiftTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lift a denial'**
+  String get denialLiftTitle;
+
+  /// No description provided for @denialLiftBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The denial of {permission} for this admin will be lifted. Continue?'**
+  String denialLiftBody(String permission);
+
+  /// No description provided for @denialLifted.
+  ///
+  /// In en, this message translates to:
+  /// **'Denial lifted.'**
+  String get denialLifted;
+
+  /// No description provided for @denialReasonLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Reason'**
+  String get denialReasonLabel;
+
+  /// No description provided for @denialReasonHelper.
+  ///
+  /// In en, this message translates to:
+  /// **'Write why, so the decision can be understood later'**
+  String get denialReasonHelper;
+
+  /// No description provided for @denialPermissionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission'**
+  String get denialPermissionLabel;
+
+  /// No description provided for @denialReplaced.
+  ///
+  /// In en, this message translates to:
+  /// **'A newer denial exists for the same permission. Review it and lift again.'**
+  String get denialReplaced;
+
+  /// No description provided for @denialNotIdentified.
+  ///
+  /// In en, this message translates to:
+  /// **'The denial you are lifting is not identified. Open the screen again.'**
+  String get denialNotIdentified;
+
+  /// No description provided for @denialOwnerCannotBeDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'A permission cannot be denied to the owner.'**
+  String get denialOwnerCannotBeDenied;
+
+  /// No description provided for @denialUnknownPermission.
+  ///
+  /// In en, this message translates to:
+  /// **'That permission does not exist.'**
+  String get denialUnknownPermission;
+
+  /// No description provided for @appointmentCardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Appointment rights'**
+  String get appointmentCardTitle;
+
+  /// No description provided for @appointmentCardEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'This admin holds no appointment rights.'**
+  String get appointmentCardEmpty;
+
+  /// No description provided for @appointmentGrant.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant a right'**
+  String get appointmentGrant;
+
+  /// No description provided for @appointmentGrantTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant an appointment right'**
+  String get appointmentGrantTitle;
+
+  /// No description provided for @appointmentGranted.
+  ///
+  /// In en, this message translates to:
+  /// **'Right granted.'**
+  String get appointmentGranted;
+
+  /// No description provided for @appointmentRevokePathMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'This server cannot take an appointment right back yet, so granting one would be irreversible. Update the server first.'**
+  String get appointmentRevokePathMissing;
+
+  /// No description provided for @appointmentRevoke.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get appointmentRevoke;
+
+  /// No description provided for @appointmentRevokeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke an appointment right'**
+  String get appointmentRevokeTitle;
+
+  /// No description provided for @appointmentRevokeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The right to {permission} for {region} will be revoked from this admin. Continue?'**
+  String appointmentRevokeBody(String permission, String region);
+
+  /// No description provided for @appointmentRevoked.
+  ///
+  /// In en, this message translates to:
+  /// **'Right revoked.'**
+  String get appointmentRevoked;
+
+  /// No description provided for @appointmentAllRegions.
+  ///
+  /// In en, this message translates to:
+  /// **'Every region'**
+  String get appointmentAllRegions;
+
+  /// No description provided for @appointmentUnknownRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown region'**
+  String get appointmentUnknownRegion;
+
+  /// No description provided for @appointmentGrantChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'That grant was replaced since you opened it. The list has been refreshed; check it before revoking again.'**
+  String get appointmentGrantChanged;
+
+  /// No description provided for @ownerCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check whether this is the owner account.'**
+  String get ownerCheckFailed;
+
+  /// No description provided for @appointmentChooseRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a region'**
+  String get appointmentChooseRegion;
+
+  /// No description provided for @appointmentRightLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Right'**
+  String get appointmentRightLabel;
+
+  /// No description provided for @appointmentNoSuchRight.
+  ///
+  /// In en, this message translates to:
+  /// **'That right is already gone.'**
+  String get appointmentNoSuchRight;
+
+  /// No description provided for @posCustomersTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Customers and debts'**
+  String get posCustomersTitle;
+
+  /// No description provided for @posCustomersEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No customers yet. Add the first one below.'**
+  String get posCustomersEmpty;
+
+  /// No description provided for @posCustomersSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or phone'**
+  String get posCustomersSearchHint;
+
+  /// No description provided for @posCustomerNew.
+  ///
+  /// In en, this message translates to:
+  /// **'New customer'**
+  String get posCustomerNew;
+
+  /// No description provided for @posCustomerSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer saved'**
+  String get posCustomerSaved;
+
+  /// No description provided for @posCustomerOwes.
+  ///
+  /// In en, this message translates to:
+  /// **'Owes'**
+  String get posCustomerOwes;
+
+  /// No description provided for @posCustomerTotalOutstanding.
+  ///
+  /// In en, this message translates to:
+  /// **'Total outstanding'**
+  String get posCustomerTotalOutstanding;
+
+  /// No description provided for @posDebtLedgerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account activity'**
+  String get posDebtLedgerTitle;
+
+  /// No description provided for @posDebtEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No activity on this account yet'**
+  String get posDebtEmpty;
+
+  /// No description provided for @posDebtCharge.
+  ///
+  /// In en, this message translates to:
+  /// **'On credit'**
+  String get posDebtCharge;
+
+  /// No description provided for @posDebtPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment'**
+  String get posDebtPayment;
+
+  /// No description provided for @posDebtReversal.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversal'**
+  String get posDebtReversal;
+
+  /// No description provided for @posCustomerErrorGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the customers. Try again.'**
+  String get posCustomerErrorGeneric;
+
+  /// No description provided for @posCustomerErrorSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save the customer. Try again.'**
+  String get posCustomerErrorSave;
+
+  /// No description provided for @posCustomerErrorNoShop.
+  ///
+  /// In en, this message translates to:
+  /// **'No shop is linked to your account.'**
+  String get posCustomerErrorNoShop;
+
+  /// No description provided for @posCustomerErrorForbidden.
+  ///
+  /// In en, this message translates to:
+  /// **'The customers and debts screen is for the shop owner.'**
+  String get posCustomerErrorForbidden;
+
+  /// No description provided for @payoutErrorOverRequestLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'A payout request can be at most {amount}.'**
+  String payoutErrorOverRequestLimit(String amount);
+
+  /// No description provided for @payoutErrorOverDailyLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s payouts would pass {limit}. You have {remaining} left today.'**
+  String payoutErrorOverDailyLimit(String limit, String remaining);
+
+  /// No description provided for @adminPayoutCapsLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Limit: {perRequest} per request, {perDay} per day.'**
+  String adminPayoutCapsLine(String perRequest, String perDay);
+
+  /// No description provided for @supplyReceiptsTotalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Total received'**
+  String get supplyReceiptsTotalLabel;
+
+  /// No description provided for @supplyReceiptsTotalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Computed from the receipts at read time — not a stored balance'**
+  String get supplyReceiptsTotalNote;
+
+  /// No description provided for @supplyReceiptsRangeToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get supplyReceiptsRangeToday;
+
+  /// No description provided for @supplyReceiptsRangeMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'This month'**
+  String get supplyReceiptsRangeMonth;
+
+  /// No description provided for @supplyReceiptsRangeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get supplyReceiptsRangeAll;
+
+  /// No description provided for @supplyReceiptsFresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to date'**
+  String get supplyReceiptsFresh;
+
+  /// No description provided for @supplyReceiptsStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of date'**
+  String get supplyReceiptsStale;
+
+  /// No description provided for @supplyReceiptsLastSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Last sync: {when}'**
+  String supplyReceiptsLastSync(String when);
+
+  /// No description provided for @supplyReceiptsSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipts'**
+  String get supplyReceiptsSection;
+
+  /// No description provided for @supplyReceiptsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} receipts'**
+  String supplyReceiptsCount(int count);
+
+  /// No description provided for @supplyReceiptsEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No receipts in this period'**
+  String get supplyReceiptsEmptyTitle;
+
+  /// No description provided for @supplyReceiptsEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No money received in this period yet. That does not mean there were no sales — only that no receipt has been recorded here yet.'**
+  String get supplyReceiptsEmptyBody;
+
+  /// No description provided for @supplyReceiptsOrderRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Order #{ref}'**
+  String supplyReceiptsOrderRef(String ref);
+
+  /// No description provided for @supplyReceiptsInvoiceRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Invoice #{ref}'**
+  String supplyReceiptsInvoiceRef(String ref);
+
+  /// No description provided for @supplyReceiptsNoReference.
+  ///
+  /// In en, this message translates to:
+  /// **'No reference'**
+  String get supplyReceiptsNoReference;
+
+  /// No description provided for @supplyReceiptsReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference: {ref}'**
+  String supplyReceiptsReference(String ref);
+
+  /// No description provided for @supplyReceiptsWithCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Still with the captain'**
+  String get supplyReceiptsWithCaptain;
+
+  /// No description provided for @supplyReceiptsCaptainTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Still with the captain'**
+  String get supplyReceiptsCaptainTotal;
+
+  /// No description provided for @supplyReceiptsWithCaptainNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees not yet paid to the captain. Confirm once you pay them.'**
+  String get supplyReceiptsWithCaptainNote;
+
+  /// No description provided for @supplyReceiptsDriverHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees still due to you'**
+  String get supplyReceiptsDriverHeading;
+
+  /// No description provided for @supplyReceiptsDriverNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees you have not been paid by the shop yet. Confirm once you receive them.'**
+  String get supplyReceiptsDriverNote;
+
+  /// No description provided for @supplyReceiptsMethodVodafoneCash.
+  ///
+  /// In en, this message translates to:
+  /// **'Vodafone Cash'**
+  String get supplyReceiptsMethodVodafoneCash;
+
+  /// No description provided for @supplyReceiptsTotalMixed.
+  ///
+  /// In en, this message translates to:
+  /// **'This period holds more than one currency, so there is no single total.'**
+  String get supplyReceiptsTotalMixed;
+
+  /// The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this period\'s receipts. That is not the same as none arriving.'**
+  String get supplyReceiptsRangeFailed;
+
+  /// A refresh of the range already on screen failed; the rows shown are the previous successful read.
+  ///
+  /// In en, this message translates to:
+  /// **'The last refresh failed. What you see is the last successful read.'**
+  String get supplyReceiptsRefreshFailed;
+
+  /// No description provided for @supplyReceiptsPayerCounter.
+  ///
+  /// In en, this message translates to:
+  /// **'Cashier'**
+  String get supplyReceiptsPayerCounter;
+
+  /// No description provided for @supplyReceiptsCaptainName.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain {name}'**
+  String supplyReceiptsCaptainName(String name);
 }
 
 class _AppLocalizationsDelegate

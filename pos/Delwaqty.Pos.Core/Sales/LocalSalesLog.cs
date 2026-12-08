@@ -171,6 +171,54 @@ namespace Delwaqty.Pos.Core.Sales
             return list;
         }
 
+        /// <summary>One payment of a recorded sale, in the order the till took it.</summary>
+        public sealed class SalePayment
+        {
+            public int Index;
+            public string Method;
+            public decimal Amount;
+            /// <summary>The transfer number recorded at sale time, if any.</summary>
+            public string TransferRef;
+            /// <summary>This PC's file with the transfer picture, recorded at sale time, if any.</summary>
+            public string ProofFile;
+        }
+
+        /// <summary>The payments of one recorded sale, in the order the till took
+        /// them (the index is the payment's place in the sale, which is also the
+        /// key payment_meta uses). Empty when the sale is not in this journal:
+        /// a post-sale proof can only attach to a sale this till recorded.</summary>
+        public List<SalePayment> SalePayments(string opId)
+        {
+            var list = new List<SalePayment>();
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "SELECT payments FROM local_sales WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$id", opId ?? "");
+                var json = cmd.ExecuteScalar() as string;
+                if (string.IsNullOrEmpty(json)) return list;
+                try
+                {
+                    using (var doc = JsonDocument.Parse(json))
+                    {
+                        var i = 0;
+                        foreach (var p in doc.RootElement.EnumerateArray())
+                        {
+                            list.Add(new SalePayment
+                            {
+                                Index = i++,
+                                Method = p.TryGetProperty("Method", out var m) ? m.GetString() : null,
+                                Amount = p.TryGetProperty("Amount", out var a) ? a.GetDecimal() : 0m,
+                                TransferRef = p.TryGetProperty("TransferRef", out var r) ? r.GetString() : null,
+                                ProofFile = p.TryGetProperty("ProofFile", out var f) ? f.GetString() : null,
+                            });
+                        }
+                    }
+                }
+                catch (JsonException) { }
+                return list;
+            }
+        }
+
         /// <summary>Convert shift sales to the daily-close calculator's records.</summary>
         public List<DailyCloseCalculator.SaleRecord> CloseRecordsFor(string shiftId)
         {

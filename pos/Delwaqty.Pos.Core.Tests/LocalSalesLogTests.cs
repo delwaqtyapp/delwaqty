@@ -92,5 +92,33 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(2, recent.Count);
             Assert.Contains(recent, e => e.OpId == "op-a" && e.Status == "completed");
         }
+
+        [Fact]
+        public void SalePayments_Lists_Payments_In_Order_With_SaleTime_Proof()
+        {
+            var s = new SaleBuilder { ShiftId = "s" };
+            s.AddLine(new SaleLine { Name = "صنف", Qty = 1, UnitPrice = 150 });
+            s.AddPayment("cash", 50);
+            s.AddPayment("instapay", 70);
+            s.AddPayment("vodafone_cash", 30);
+            Assert.Null(s.AttachTransfer("instapay", "123456", null));
+            Assert.Null(s.AttachTransfer("vodafone_cash", "", "proof.jpg"));
+            s.Close();
+            _log.Add(new LocalSalesLog.OutboxOpRef("op-9"), s);
+
+            var pays = _log.SalePayments("op-9");
+            Assert.Equal(3, pays.Count);
+            Assert.Equal(0, pays[0].Index);
+            Assert.Equal("cash", pays[0].Method);
+            Assert.Equal(50m, pays[0].Amount);
+            Assert.Equal(1, pays[1].Index);
+            Assert.Equal("instapay", pays[1].Method);
+            Assert.Equal(70m, pays[1].Amount);
+            Assert.Equal("123456", pays[1].TransferRef);
+            Assert.Equal(2, pays[2].Index);
+            Assert.Equal("vodafone_cash", pays[2].Method);
+            Assert.Equal("proof.jpg", pays[2].ProofFile);
+            Assert.Empty(_log.SalePayments("no-such-op"));
+        }
     }
 }

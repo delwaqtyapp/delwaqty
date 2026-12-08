@@ -285,20 +285,25 @@ SELF_TEST_CASES = [
 
 
 def self_test():
+    # The failures list is read once, at the end, after every check has run. It used to be read
+    # in the middle: the argument case was added below that return, so its failure was appended,
+    # printed as a FAIL line, and then the function fell through to the summary and returned 0 -
+    # a FAIL and a clean summary on the same screen, and CI green. That is the class this file
+    # exists to catch, so the structure is now one exit and it is the last statement.
     head = 'a' * 40
     failures = []
+    checks = 0
     for name, number, comments, body, want_code, want_phrase in SELF_TEST_CASES:
         pr = {'number': number, 'head': {'sha': head}, 'base': {'ref': 'master'}, 'draft': False}
         code, lines = classify(pr, comments, body)
         text = '\n'.join(lines)
+        checks += 1
         ok = code == want_code and want_phrase in text
         print('%-4s %-46s exit=%d want=%d' % ('ok' if ok else 'FAIL', name, code, want_code))
         if not ok:
             failures.append('%s: exit %d (wanted %d), output did not contain %r\n%s'
                             % (name, code, want_code, want_phrase, text))
-    if failures:
-        print('\nSELF-TEST FAILED - a case that should have fired did not:\n' + '\n'.join(failures))
-        return 1
+
     # The argument path, which is where the gate failed on every comment: an empty --pr must
     # reach the exit-3 sentence rather than argparse's usage error. GITHUB_EVENT_PATH is cleared
     # so the case is the same on a developer machine and inside a pull_request run.
@@ -308,15 +313,23 @@ def self_test():
     finally:
         if saved is not None:
             os.environ['GITHUB_EVENT_PATH'] = saved
+    checks += 1
     ok = code == 3
     print('%-4s %-46s exit=%d want=3' % ('ok' if ok else 'FAIL', 'an empty --pr refuses with a sentence', code))
     if not ok:
         failures.append('an empty --pr returned %d, wanted 3' % code)
 
-    print('\nself-test: %d cases, %d red and %d green, every one fired as expected'
+    if failures:
+        print('\nSELF-TEST FAILED - %d of %d checks did not fire as expected:\n%s'
+              % (len(failures), checks, '\n'.join(failures)))
+        return 1
+
+    print('\nself-test: %d table cases, %d red and %d green, plus the argument case: '
+          '%d checks, every one fired as expected'
           % (len(SELF_TEST_CASES),
              sum(1 for c in SELF_TEST_CASES if c[4] != 0),
-             sum(1 for c in SELF_TEST_CASES if c[4] == 0)))
+             sum(1 for c in SELF_TEST_CASES if c[4] == 0),
+             checks))
     return 0
 
 

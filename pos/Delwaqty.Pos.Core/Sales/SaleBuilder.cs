@@ -193,8 +193,13 @@ namespace Delwaqty.Pos.Core.Sales
                     if (CustomerId == null)
                         throw new SaleEntryRefused(SaleEntryCodes.CustomerRequired,
                             "البيع الآجل محتاج عميل مسجّل. اختار العميل أو سجّل الباقي كاش.");
+                    // Add the part of the remainder that is still uncovered, not the whole
+                    // remainder: the declared deferred amount is already inside it. Adding
+                    // the whole remainder counted the deferral twice, so a 100 bill with
+                    // 99.99 deferred closed at 199.99 and was refused as an overpayment -
+                    // a customer paying 0.01 now and deferring the rest could not be served.
                     if (remainder > declaredDeferred + 0.001m)
-                        _payments.Add(new Payment("deferred", remainder));
+                        _payments.Add(new Payment("deferred", remainder - declaredDeferred));
                 }
                 else
                 {

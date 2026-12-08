@@ -10,12 +10,14 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_receipts_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
@@ -288,9 +290,12 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
     'en',
   ).format(tz.TZDateTime.from(d, tz.getLocation('Africa/Cairo')));
 
-  String _money(AppLocalizations l, num v) => isolateLtr(
-    l.amountWithCurrency(v.abs().toStringAsFixed(2), l.currencySymbol),
-  );
+  // The app's one money rule, not this page's: a whole amount prints whole and
+  // an amount carrying piastres prints them, so the balance reads 1250 beside
+  // a fee of 12.50 on purpose. The sign is not this function's job - the
+  // ledger row draws a +/- of its own - so the figure stays absolute here.
+  String _money(AppLocalizations l, num v) =>
+      isolateLtr(l.amountWithCurrency(formatMoney(v.abs()), l.currencySymbol));
 
   String _kind(AppLocalizations l, String k) => switch (k) {
     'topup' => l.walletKindTopup,
@@ -351,12 +356,22 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                             l.walletAvailable,
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          Text(
-                            s.available == null
-                                ? l.walletAvailableUnknown
-                                : _money(l, s.available!),
-                            style: AppTextStyles.price,
-                          ),
+                          // The balance is one figure: it shrinks to fit
+                          // rather than breaking at its decimal point, which is
+                          // the shared rule in ReadableFitText(atomic: true) -
+                          // the same one SummaryRow gives the cart and the
+                          // checkout summary, not a copy written for this page.
+                          if (s.available == null)
+                            Text(
+                              l.walletAvailableUnknown,
+                              style: AppTextStyles.price,
+                            )
+                          else
+                            ReadableFitText(
+                              _money(l, s.available!),
+                              style: AppTextStyles.price,
+                              atomic: true,
+                            ),
                           const SizedBox(height: AppSpacing.md),
                           _WalletFigure(
                             label: l.earnings,
@@ -522,7 +537,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     for (final t in _commissionTopups!)
                       ListTile(
                         contentPadding: EdgeInsetsDirectional.zero,
-                        title: Text(_money(l, t.amount)),
+                        title: ReadableFitText(
+                          _money(l, t.amount),
+                          atomic: true,
+                        ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -562,7 +580,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     for (final t in w.topups)
                       ListTile(
                         contentPadding: EdgeInsetsDirectional.zero,
-                        title: Text(_money(l, t.amount)),
+                        title: ReadableFitText(
+                          _money(l, t.amount),
+                          atomic: true,
+                        ),
                         subtitle: Text(
                           '${_topupStatus(l, t.status)}\n${isolateLtr(_date(t.createdAt))}',
                         ),
@@ -578,8 +599,20 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ListTile(
                       contentPadding: EdgeInsetsDirectional.zero,
                       title: Text(_kind(l, e.kind)),
-                      subtitle: Text(
-                        '${e.amount < 0 ? '-' : '+'}${_money(l, e.amount)}\n${e.orderRef.isEmpty ? '' : '${isolateLtr(e.orderRef)}  '}${isolateLtr(_date(e.createdAt))}',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // The signed amount is money and stays on one line.
+                          // The reference and the date under it are prose and
+                          // wrap as they always did.
+                          ReadableFitText(
+                            '${e.amount < 0 ? '-' : '+'}${_money(l, e.amount)}',
+                            atomic: true,
+                          ),
+                          Text(
+                            '${e.orderRef.isEmpty ? '' : '${isolateLtr(e.orderRef)}  '}${isolateLtr(_date(e.createdAt))}',
+                          ),
+                        ],
                       ),
                     ),
                 ],

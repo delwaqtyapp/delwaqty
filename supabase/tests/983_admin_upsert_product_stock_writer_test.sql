@@ -69,6 +69,16 @@ BEGIN
   -- back id alone - so Postgres refuses the statement before it fetches a row. The
   -- assertion is the property, not a message: no layer may let the number move.
   v_stock_before := (SELECT stock_quantity FROM public.products WHERE id = v_p);
+  -- The caller is the merchant OWNER, not the admin, and that is the point rather than a
+  -- convenience: products' UPDATE policy is _is_merchant_owner_only (359), so an admin is
+  -- filtered by RLS before any row is fetched and the guard below is never reached. A guard
+  -- proved with a caller who cannot see the row is a guard proved unreachable. The admin is
+  -- restored before the positive control, which is the admin's own door.
+  --
+  -- What this does not assert: that an admin's literal write is refused by the guard. An admin
+  -- is not the merchant owner, so RLS filters the row out before the trigger and the statement
+  -- updates nothing and raises nothing; that is a different layer and it is not tested here.
+  PERFORM set_config('request.jwt.claim.sub', v_mowner::text, true);
   PERFORM set_config('role','authenticated',true);
   v_err := NULL; v_state := NULL;
   BEGIN
@@ -98,6 +108,7 @@ BEGIN
     v_err := SQLERRM; v_state := SQLSTATE;
   END;
   PERFORM set_config('role','none',true);
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   ASSERT v_state = '42501' AND v_err LIKE 'STOCK_WRITE_REFUSED:%',
     format('983 admin_upsert_product: the literal client write did not reach the guard (state %s, error %s)',
            coalesce(v_state,'-'), coalesce(v_err,'none'));

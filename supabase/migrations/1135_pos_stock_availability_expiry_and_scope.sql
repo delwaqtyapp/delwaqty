@@ -326,8 +326,15 @@ DECLARE
 BEGIN
   ASSERT v_oid IS NOT NULL, '1135: products_stock_accounting is missing (1131 not applied)';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  IF position($p$NOT (v_stated_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0 THEN
-    RAISE NOTICE '1135: the accountant is already this body, pre-image not re-asserted';
+  -- Skip only when the live body IS this file's body. A body that merely carries the
+  -- derivation is not this body, and skipping it would replace it below with the
+  -- pre-image never checked.
+  IF md5(v_src) = '47b9f05f7dc5a0cd169a1bbf8b71b5a2' AND length(v_src) = 6964 THEN
+    RAISE NOTICE '1135: the installed accountant is already this body (md5 %, % characters), pre-image not re-asserted',
+      md5(v_src), length(v_src);
+  ELSIF position($p$NOT (v_stated_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0 THEN
+    RAISE EXCEPTION '1135: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 47b9f05f7dc5a0cd169a1bbf8b71b5a2, length 6964) - it was changed by something else, and that change needs its own migration',
+      md5(v_src), length(v_src);
   ELSE
     ASSERT position($p$v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$p$ IN v_src) > 0,
       '1135: the live accountant is not 1134''s body (no stated ledger ownership) - re-check before replacing it';

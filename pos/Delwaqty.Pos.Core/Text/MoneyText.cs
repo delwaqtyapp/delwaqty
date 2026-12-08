@@ -75,10 +75,35 @@ namespace Delwaqty.Pos.Core.Text
         /// Three decimals, and the refusal above three is deliberate for the same reason as the
         /// money parser's two: a fourth decimal is either a slip or a figure this app cannot
         /// print back to the cashier.
+        ///
+        /// One shape is refused here and not by the decimal cap: three digits after a single
+        /// separator with one to three digits before it and no leading zero, because that is
+        /// 1.234 to one reader and 1234 to another. That refusal is the behaviour of this entry
+        /// point, not something a caller switches on - the overload that takes a message callback
+        /// adds the message and nothing else. The one exception is named and separate:
+        /// <see cref="TryParseServerQuantity(string, out decimal)"/> reads a figure the server
+        /// sent, where the shape is not ambiguous.
         /// </summary>
         public static bool TryParseQuantity(string text, out decimal value)
         {
             return TryParseWithDecimals(text, 3, out value);
+        }
+
+        /// <summary>
+        /// Reads a quantity THE SERVER sent, not one a person typed. Three decimals, the same
+        /// rules otherwise, and one difference: the ambiguous three-digit shape is allowed here,
+        /// because the ambiguity is a human convention. A server writes 1.234 for a weight and
+        /// never writes 1,234 for a thousand, so refusing it here would drop a real figure - and
+        /// a dropped stock number is a stale stock number.
+        ///
+        /// Two entry points rather than a flag at the call sites: the caller knows who produced
+        /// the text, and a call site that has to remember which rule it wants is a call site that
+        /// gets it wrong. Where a person types, <see cref="TryParseQuantity(string, out decimal)"/>
+        /// is the one to call.
+        /// </summary>
+        public static bool TryParseServerQuantity(string text, out decimal value)
+        {
+            return TryParseWithDecimals(text, 3, out value, null, false);
         }
 
         /// <summary>
@@ -95,7 +120,7 @@ namespace Delwaqty.Pos.Core.Text
         }
 
         private static bool TryParseWithDecimals(string text, int maxDecimals, out decimal value,
-            Action<string> ambiguous = null)
+            Action<string> ambiguous = null, bool humanNotation = true)
         {
             value = 0m;
             if (string.IsNullOrWhiteSpace(text)) return false;
@@ -134,13 +159,17 @@ namespace Delwaqty.Pos.Core.Text
                     sep = -1;
                 }
                 else if (fraction > maxDecimals) return false;
-                else if (ambiguous != null && fraction == 3 && ReadsAsAGrouping(s.Substring(0, sep)))
+                else if (humanNotation && fraction == 3 && ReadsAsAGrouping(s.Substring(0, sep)))
                 {
-                    // Exactly the shape "1,234": three digits after one separator, one to three
-                    // before it, no leading zero. It is 1.234 to a dot-decimal reader and 1234 to
-                    // a comma-decimal one, and a QUANTITY is the only box where both readings are
-                    // legal, which is why this is refused here and not by the decimal cap.
-                    ambiguous(AmbiguousQuantityMessage(s.Substring(0, sep), s.Substring(sep + 1)));
+                    // Refused whether or not a callback was supplied: the callback only adds the
+                    // message. A guard that runs only when a caller asks for it is a guard that is
+                    // off at every call site that did not ask, and every quantity box in the till
+                    // calls the two-argument form - so 1,234 read as 1.234 for the cashier while
+                    // the three-argument form refused it.
+                    if (ambiguous != null)
+                    {
+                        ambiguous(AmbiguousQuantityMessage(s.Substring(0, sep), s.Substring(sep + 1)));
+                    }
                     return false;
                 }
                 // The separator stays where it is and becomes a dot, so the digits keep

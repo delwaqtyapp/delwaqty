@@ -217,7 +217,11 @@ namespace Delwaqty.Pos.Core.Sync
             // direction - a value the server sent is not this app's to discard - and the till
             // rounds for display with MoneyText.Money as it always has. One rule here, two
             // decimals where a person types, three where the server speaks.
-            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParseQuantity(v.GetString(), out var s)) return s;
+            //
+            // The SERVER parser, not the one for a typed box: that one refuses the shape 1.234
+            // because a person could have meant 1234, and the server cannot have. Reading the
+            // server's own 1.234 as an ambiguity would drop a weight the shop sells by.
+            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParseServerQuantity(v.GetString(), out var s)) return s;
             return null;
         }
     }

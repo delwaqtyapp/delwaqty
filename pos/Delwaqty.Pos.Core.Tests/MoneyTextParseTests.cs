@@ -248,8 +248,58 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(TryQuantityProblem(text, culture, out value, out problem),
                 "an ambiguous quantity was accepted: " + text);
             Assert.False(string.IsNullOrEmpty(problem), "the refusal has to say why: " + text);
-            Assert.Contains("1.234", problem);
-            Assert.Contains("1234", problem);
+            // The two readings are this input's own digits: the separator read as a decimal point,
+            // and the same digits with it removed. Derived rather than hardcoded - the first
+            // version asserted the readings of "1,234" against every row, so the two rows with
+            // longer inputs failed on a message that was right.
+            var sepAt = text.IndexOfAny(new[] { ',', '.' });
+            var whole = text.Substring(0, sepAt);
+            var frac = text.Substring(sepAt + 1);
+            Assert.Contains(whole + "." + frac, problem);
+            Assert.Contains(whole + frac, problem);
+        }
+
+        [Theory]
+        [InlineData("1,234", CommaDecimal)]
+        [InlineData("1.234", DotDecimal)]
+        [InlineData("12,345", CommaDecimal)]
+        public void The_Ambiguous_Quantity_Is_Refused_With_No_Callback_Supplied(string text, string culture)
+        {
+            // The refusal used to be reachable only through the overload that takes a message
+            // callback, and every quantity box in the till calls the one that does not - so the
+            // cashier's entry points read 1,234 as 1.234 while the tests, which asked for the
+            // message, saw a refusal. The guard is the behaviour; the callback only words it.
+            decimal value;
+            Assert.False(TryQuantity(text, culture, out value),
+                "the two-argument parser accepted an ambiguous quantity: " + text);
+        }
+
+        [Fact]
+        public void A_Server_Quantity_Is_Read_Even_In_The_Ambiguous_Shape()
+        {
+            // The split that keeps the guard honest. A person typing 1.234 may have meant 1234; a
+            // server writing 1.234 means a weight. Reading the server's figure through the
+            // typed-box rule would drop a stock number the shop sells by, which is the regression
+            // this pair exists to prevent.
+            decimal value;
+            Assert.True(MoneyText.TryParseServerQuantity("1.234", out value), "a server weight was refused");
+            Assert.Equal(1.234m, value);
+            Assert.True(MoneyText.TryParseServerQuantity("0.125", out value));
+            Assert.Equal(0.125m, value);
+
+            decimal typed;
+            Assert.False(TryQuantity("1.234", DotDecimal, out typed),
+                "the typed-box rule has to keep refusing the shape a person could mean either way");
+        }
+
+        [Fact]
+        public void Arabic_Indic_Digits_And_Two_Separators_Are_Refused()
+        {
+            decimal value;
+            Assert.False(MoneyText.TryParseQuantity("\u0661\u0662\u0663\u0664", out value),
+                "Arabic-Indic digits were read as a quantity");
+            Assert.False(MoneyText.TryParseQuantity("1,234.5", out value),
+                "a comma and a dot together were read as a quantity");
         }
 
         [Theory]

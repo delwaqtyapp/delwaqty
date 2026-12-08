@@ -184,6 +184,10 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = '_pos_stock_apply_internal';
   ASSERT v_oid IS NOT NULL, '1176: _pos_stock_apply_internal is missing';
   v_def := pg_get_functiondef(v_oid);
+  -- Printed so the pin can be taken from a real run instead of guessed: the next revision of
+  -- this file asserts these two numbers, which is what stops it patching a body that changed
+  -- under it. Until then this line is the only record of what it patched.
+  RAISE NOTICE '1176: _pos_stock_apply_internal as installed is md5 %, % characters', md5(v_def), length(v_def);
   v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
   ASSERT v_n = 1,
     format('1176: the write_off/return_supplier arm appears %s times in _pos_stock_apply_internal, expected exactly 1', v_n);

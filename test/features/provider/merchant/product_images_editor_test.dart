@@ -1,9 +1,10 @@
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/product_images_editor.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../helpers/golden_harness.dart';
 
 Widget _app(Widget child, {Locale locale = const Locale('en')}) {
   return MaterialApp(
@@ -168,15 +169,12 @@ void main() {
     expect(label.right, lessThanOrEqualTo(tile.right));
     expect(label.top, greaterThanOrEqualTo(tile.top));
     expect(label.bottom, lessThanOrEqualTo(tile.bottom));
-    // The box check above is not enough on its own: a Text with
-    // softWrap:false reports a box clamped to the constraint while it paints
-    // past it, which is exactly how the clipped tile passed for fine. So
-    // compare the laid-out width against the width the label actually wants.
-    final paragraph = t.renderObject<RenderParagraph>(find.text('إضافة صور'));
-    final wanted = paragraph.getMaxIntrinsicWidth(double.infinity);
-    expect(
-      paragraph.size.width,
-      closeTo(wanted, 0.5),
+    // The box checks above are sanity, not proof: a Text with softWrap:false
+    // reports a box clamped to its constraint while it paints past it, which
+    // is how the clipped tile once passed for fine. The proof is this.
+    expectTextNotClipped(
+      t,
+      find.text('إضافة صور'),
       reason: 'the tile must not clamp the label it is sized from',
     );
     // And it is one line, not a wrapped one.

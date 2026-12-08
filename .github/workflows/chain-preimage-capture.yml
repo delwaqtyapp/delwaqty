@@ -77,6 +77,25 @@ jobs:
             ''|*[!0-9]*) echo "::error::mark must be a migration number, got '$MARK'"; exit 1;;
           esac
           mark=$((10#$MARK))
+          # A mark above the tip hides nothing, applies the whole chain, and files the end
+          # state as a pre-image at that mark. A mark naming a number the chain skipped does
+          # the same. So the mark has to name a file that exists, or there is nothing here
+          # to capture a pre-image of.
+          highest=0
+          exact=0
+          for f in supabase/migrations/[0-9]*_*.sql; do
+            [ -e "$f" ] || continue
+            num=${f##*/}; num=${num%%_*}
+            case "$num" in ''|*[!0-9]*) continue;; esac
+            n=$((10#$num))
+            [ "$n" -gt "$highest" ] && highest=$n
+            [ "$n" -eq "$mark" ] && exact=$((exact + 1))
+          done
+          if [ "$exact" -eq 0 ]; then
+            echo "::error::no migration file numbered $mark exists, so a capture at $mark would be the end of the chain filed under the mark's name. Highest number in the tree: $highest. Pass a mark that names an existing migration."
+            exit 1
+          fi
+          echo "mark $mark names $exact migration file(s); highest in the tree is $highest"
           mkdir -p "$RUNNER_TEMP/above"
           moved=0
           for f in supabase/migrations/[0-9]*_*.sql; do

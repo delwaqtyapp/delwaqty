@@ -30,12 +30,21 @@ DECLARE
   v_s3 uuid := gen_random_uuid();   -- one of two open at t2
   v_s4 uuid := gen_random_uuid();   -- the other
   v_foreign uuid := gen_random_uuid();
-  v_t0 timestamptz := '2026-12-01 10:00:00+00';
-  v_t2 timestamptz := '2026-12-03 09:00:00+00';
+  -- The fixture clock is anchored to the run, not to a date on the calendar. These were
+  -- absolute ('2026-12-01 10:00:00+00', '2026-12-03 09:00:00+00') and that is what made
+  -- this file fail on 2026-12-08 with no change to any code: the shift opened at v_t0 - 5
+  -- hours crossed the function's seven-day guard at 07:00 EET that morning, and case G
+  -- counts shift rows older than seven days. now() is the transaction timestamp, so it is
+  -- constant for the whole file - these values are exact, not a race, and they stay inside
+  -- the seven-day window however long from now this runs. The layout is unchanged:
+  -- v_t2 - v_t0 is still 1 day 23 hours.
+  v_t0 timestamptz := now() - interval '5 days';
+  v_t2 timestamptz := now() - interval '3 days 1 hour';
   v_r jsonb;
   v_reason text;
   v_shift uuid;
   v_n int;
+  v_n2 int;
   v_opened timestamptz;
   v_pushed timestamptz;
 BEGIN
@@ -170,6 +179,11 @@ BEGIN
   ASSERT v_n = 3, '1115 E: an ambiguous sale wrote a row; expected 3 sales, found ' || v_n;
 
   -- G: a shift_open whose date is not skew but a wrong device date.
+  -- Counted as a delta around the push, not as "this merchant has no shift older than
+  -- seven days": the second form is an assertion about the whole fixture history, so it
+  -- answers a different question from the one the case asks and it changes its answer as
+  -- the calendar moves. What the case is about is one thing - the refused op wrote no row.
+  SELECT count(*) INTO v_n FROM public.pos_shifts WHERE merchant_id = v_m;
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','shift_open','op_id',gen_random_uuid(),
     'created_offline_at', now() - interval '30 days',
@@ -181,9 +195,9 @@ BEGIN
     '1115 G: the refusal must be named SHIFT_TIME_INVALID, got ' || COALESCE(v_reason,'null');
   ASSERT v_reason LIKE '%set the till''s date and time%',
     '1115 G: the refusal must name the action, got ' || v_reason;
-  SELECT count(*) INTO v_n FROM public.pos_shifts
-   WHERE merchant_id = v_m AND opened_at < now() - interval '7 days';
-  ASSERT v_n = 0, '1115 G: a refused shift was written';
+  SELECT count(*) INTO v_n2 FROM public.pos_shifts WHERE merchant_id = v_m;
+  ASSERT v_n2 = v_n,
+    '1115 G: a refused shift was written; expected ' || v_n || ' shift rows, found ' || v_n2;
 
   -- H: two hours of drift is skew, not a wrong date, and must be tolerated.
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(

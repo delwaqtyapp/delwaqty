@@ -7,14 +7,18 @@ import 'package:delwaqty/features/driver/domain/entities/driver_wallet_summary.d
 import 'package:delwaqty/features/driver/presentation/pages/driver_dashboard_page.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_wallet_page.dart';
+import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'helpers/golden_harness.dart';
 
 /// One seeded account, the same one the pgTAP file seeds
 /// (supabase/tests/851_wallet_app_sources_test.sql), so the two files tell one
@@ -414,14 +418,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Available'), findsOneWidget);
-      expect(find.textContaining('194.00'), findsOneWidget);
-      expect(find.textContaining('170.00'), findsOneWidget);
-      expect(find.textContaining('30.00'), findsOneWidget);
+      // The app's one money rule: a whole amount prints whole, so 194.00 is
+      // "194" and a figure carrying piastres keeps them. The piastres are not
+      // padded onto a whole figure, which is the owner's ruling.
+      expect(find.textContaining('194'), findsOneWidget);
+      expect(find.textContaining('170'), findsOneWidget);
+      expect(find.textContaining('30'), findsOneWidget);
       expect(find.text('You owe'), findsOneWidget);
-      expect(find.textContaining('6.00'), findsOneWidget);
+      expect(find.textContaining('6'), findsWidgets);
       // The old headline: the commission ledger's balance_after, printed as if
-      // it were the shop's money.
-      expect(find.textContaining('-6.00'), findsNothing);
+      // it were the shop's money. Money on this page is printed absolute, with
+      // the ledger's own +/- drawn separately, so a signed figure can never
+      // appear here.
+      expect(find.textContaining('-6'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -467,6 +476,239 @@ void main() {
         findsNothing,
       );
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  // The pixel verdict on #1239: a money string that is allowed to wrap breaks
+  // inside itself. What the verdict measured was the balance, and on this page
+  // the numbers are: the balance column is 256dp wide at 320dp, so at 2x text a
+  // realistic balance still fits (123456.75 is 206.7dp) and the break starts at
+  // a ten-digit figure (1234567890.12 is wider than the column and rendered as
+  // "1234567890." over "12 ج.م"). The transaction rows break far sooner: a
+  // ledger amount of 234567.89 rendered on three lines, because ListTile's
+  // title column is much narrower than the card's.
+  //
+  // The rule is ReadableFitText(atomic: true) - the same one SummaryRow uses
+  // for the cart and the checkout summaries - so this page carries no second
+  // copy of it. Scale 1 is untouched: an atomic figure that already fits is
+  // painted at its own size, which the last test here measures.
+  group('the wallet page at large text', () {
+    setUpAll(() async {
+      await loadGoldenFonts(cairoWeights: <int>[400, 500, 600, 700, 800]);
+    });
+
+    // Three figures, each distinct so a finder cannot match the wrong row: the
+    // balance, one ledger entry, one commission top-up. The balance is the one
+    // that is wider than its column at 320dp 2x; the row amounts break much
+    // sooner than that.
+    const num balance = 1234567890.12;
+    const num ledgerAmount = -234567.89;
+    const num topupAmount = 345678.90;
+
+    Map<String, dynamic> summaryRow() => {
+      'ok': true,
+      'code': 'OK',
+      'account_type': 'merchant',
+      'account_id': 'm1',
+      'available': balance,
+      'shortfall': 0,
+      'owed_to_you': 0,
+      'earnings': 0,
+      'compensations': 0,
+      'dues': 0,
+      'prepaid_credit': 0,
+      'payouts': 0,
+      'earnings_direct': 0,
+      'cash_goods_held': null,
+      'cash_goods_due_at': null,
+      'dues_known': true,
+      'has_activity': true,
+      'currency': 'EGP',
+      'as_of': '2026-12-06T06:00:00Z',
+    };
+
+    Map<String, dynamic> statusRow() => {
+      'ok': true,
+      'merchant_id': 'm1',
+      'currency': 'EGP',
+      'status': {
+        'state': 'open',
+        'balance': 0,
+        'debt': 0,
+        'debt_cap': 500,
+        'grace_ends_at': null,
+      },
+      'ledger': [
+        {
+          'kind': 'commission',
+          'order_ref': 'ABCD1234',
+          'amount': ledgerAmount,
+          'balance_after': ledgerAmount,
+          'created_at': '2026-12-06T06:00:00Z',
+        },
+      ],
+      'topups': const [],
+    };
+
+    DirectPaymentsApi api() => DirectPaymentsApi(
+      call: (name, params) async => switch (name) {
+        'my_wallet_summary' => summaryRow(),
+        'merchant_wallet_status' => statusRow(),
+        'get_active_receiving_accounts' => {'ok': true, 'accounts': []},
+        'merchant_list_commission_topups' => {
+          'ok': true,
+          'topups': [
+            {
+              'id': 't1',
+              'amount': topupAmount,
+              'status': 'pending',
+              'created_at': '2026-12-06T06:00:00Z',
+            },
+          ],
+        },
+        'my_pending_handoffs' => {'ok': true, 'items': []},
+        _ => {'ok': true},
+      },
+    );
+
+    /// The figure as the page writes it. `amountWithCurrency` joins the amount
+    /// and the symbol with a non-breaking space, so an exact match on the
+    /// source text never finds it.
+    Finder figure(String fragment) => find.byWidgetPredicate(
+      (w) =>
+          w is Text &&
+          (w.data ?? '').replaceAll('\u00A0', ' ').contains(fragment),
+    );
+
+    Future<void> pump(
+      WidgetTester tester, {
+      required String locale,
+      required double scale,
+      double width = 320,
+    }) async {
+      setGoldenViewport(tester, size: Size(width, 2400));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [directPaymentsApiProvider.overrideWithValue(api())],
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            locale: Locale(locale),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+            home: Builder(
+              builder: (BuildContext ctx) => MediaQuery(
+                data: MediaQuery.of(ctx)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
+                child: const MerchantWalletPage(merchantId: 'm1'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// How many lines the paragraph behind [finder] actually renders on.
+    int linesOf(WidgetTester tester, Finder finder) {
+      final RenderParagraph p = tester.renderObject<RenderParagraph>(
+        finder.first,
+      );
+      expect(
+        p.didExceedMaxLines,
+        isFalse,
+        reason: 'the figure is truncated rather than shown in full',
+      );
+      final List<TextBox> boxes = p.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length),
+      );
+      return boxes.map((TextBox b) => b.top.toStringAsFixed(0)).toSet().length;
+    }
+
+    testWidgets('the balance is one figure at 320dp Arabic 2x', (tester) async {
+      await pump(tester, locale: 'ar', scale: 2);
+
+      expect(tester.takeException(), isNull, reason: 'the page overflowed');
+      final Finder money = figure('1234567890.12');
+      expect(money, findsOneWidget);
+      expect(
+        linesOf(tester, money),
+        1,
+        reason:
+            'the balance broke inside the figure - "1234567890." over '
+            '"12 ج.م" is one number read as two',
+      );
+      // The currency travels with the amount it belongs to.
+      expect(
+        (tester.widget<Text>(money).data ?? '').replaceAll('\u00A0', ' '),
+        contains('1234567890.12 '),
+      );
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the balance is one figure at 320dp English 2x', (
+      tester,
+    ) async {
+      await pump(tester, locale: 'en', scale: 2);
+
+      expect(tester.takeException(), isNull);
+      final Finder money = figure('1234567890.12');
+      expect(money, findsOneWidget);
+      expect(
+        linesOf(tester, money),
+        1,
+        reason: 'the currency code split off onto a second line',
+      );
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a ledger amount and a top-up amount are one figure each', (
+      tester,
+    ) async {
+      await pump(tester, locale: 'ar', scale: 2);
+
+      for (final String amount in <String>['234567.89', '345678.90']) {
+        final Finder money = figure(amount);
+        await tester.scrollUntilVisible(
+          money,
+          200,
+          scrollable: find
+              .byWidgetPredicate((Widget w) => w is Scrollable)
+              .first,
+          maxScrolls: 60,
+        );
+        await tester.pumpAndSettle();
+        expect(money, findsOneWidget);
+        expect(
+          linesOf(tester, money),
+          1,
+          reason: 'the row figure $amount broke across two lines',
+        );
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('at scale 1 the figure is painted at its own size', (
+      tester,
+    ) async {
+      await pump(tester, locale: 'ar', scale: 1);
+
+      final Finder money = figure('1234567890.12');
+      expect(money, findsOneWidget);
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+        money.first,
+      );
+      final Size fitted = tester.getSize(
+        find
+            .ancestor(of: money.first, matching: find.byType(ReadableFitText))
+            .first,
+      );
+      // No shrink: the wrapper takes the figure's own width when it fits, so a
+      // screen that had room before renders the same pixels it did.
+      expect(fitted.width, closeTo(paragraph.size.width, 0.01));
+      expect(linesOf(tester, money), 1);
+      await tester.pump(const Duration(seconds: 1));
     });
   });
 }

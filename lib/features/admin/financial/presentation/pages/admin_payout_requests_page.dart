@@ -446,7 +446,9 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                                         l10n.currencySymbol,
                                       ),
                                     ),
-                                    style: Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
                                   ),
                                 ),
                               if (reason != null && reason.isNotEmpty) ...[

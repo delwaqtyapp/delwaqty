@@ -111,7 +111,7 @@ WHAT IT DOES NOT DO
 USAGE
 
   python3 tool/restore_recipe.py --target project:<ref>
-  python3 tool/restore_recipe.py --target project:<ref> --apply --confirm 1116,1154,1150
+  python3 tool/restore_recipe.py --target project:<ref> --apply --confirm 1116,1150,1154
 
   There is no default target and no fallback to DATABASE_URL: a restore
   completes one named database, and a tool that guesses which one is a tool that
@@ -356,7 +356,7 @@ def main(argv):
                         help="migrations directory (default: the repository's)")
     parser.add_argument("--apply", action="store_true",
                         help="write. Without it the run stops after the guard.")
-    parser.add_argument("--confirm", help="the three versions, restated: 1116,1154,1150")
+    parser.add_argument("--confirm", help="the three versions, restated: 1116,1150,1154")
     args = parser.parse_args(argv)
 
     resolved, problems = resolve_order(args.dir)

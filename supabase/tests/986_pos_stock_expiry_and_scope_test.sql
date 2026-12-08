@@ -8,6 +8,9 @@
 --   6. the offline path still lands a sale out of a dead batch, and it is visible after
 --   7. a write-off can take the dead batch (the action the refusal tells you to take)
 --   8. the board forecasts on sellable stock, and an expired-only product offers none
+--   9. the replay marker is the only thing that separates a live sale from a replay: a live
+--      sale and a writer that states nothing are refused, a replay lands, and a downward
+--      count still reaches the shelf
 --
 -- Rolled back. Fixtures are named zz986 so nothing collides.
 BEGIN;
@@ -149,13 +152,18 @@ BEGIN
     '986: the ledger row must name the live batch';
 
   -- ── 6. the offline path lands, and the flag is readable afterwards ─────────
-  -- This is the shape of cashier_sync_push: it states its kind and that it wrote the
-  -- ledger row itself, then updates the total. The sale already happened at the till.
+  -- This is the shape of cashier_sync_push: it states its kind, states that it wrote the
+  -- ledger row itself, states the replay marker, then updates the total. The sale already
+  -- happened at the till. The marker is set here because the writer sets it: a test that
+  -- modelled this path without it would be asserting the behaviour of a writer that no
+  -- longer exists.
   PERFORM set_config('pos.stock_kind', 'sale', true);
   PERFORM set_config('pos.stock_ledger', 'caller', true);
+  PERFORM set_config('pos.stock_replay', '1', true);
   UPDATE public.products SET stock_quantity = stock_quantity - 1 WHERE id = v_p2;
   PERFORM set_config('pos.stock_kind', '', true);
   PERFORM set_config('pos.stock_ledger', '', true);
+  PERFORM set_config('pos.stock_replay', '', true);
   INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty, created_by)
     VALUES (v_mer, v_p2, 'sale', -1, v_owner);
 
@@ -219,7 +227,7 @@ BEGIN
   ASSERT (v_item->>'needs_order')::boolean,
     '986: an expired-only product always needs an order';
   ASSERT (v_item->>'expired_sold_units')::numeric = 1,
-    format('986: the flagged sale must be on the card, got %%', v_item->>'expired_sold_units');
+    format('986: the flagged sale must be on the card, got %s', v_item->>'expired_sold_units');
 
   ASSERT (v_board->'counters'->>'expired_only')::int >= 1,
     '986: the board must count the expired-only products';
@@ -233,6 +241,56 @@ BEGIN
        AND p.stock_quantity IS NOT NULL
        AND p.stock_quantity <> round(COALESCE(p.shelf_qty,0) + COALESCE(p.store_qty,0))::int),
     '986: shelf + store must still equal the total on every tracked product';
+
+  -- ── 9. the replay marker is the only thing that separates a live sale from a replay ──
+  -- 1134 gives the live walk-in (staff_create_walk_in_sale) and the offline replay
+  -- (cashier_sync_push) the identical pair of settings, kind 'sale' with ledger 'caller',
+  -- so nothing derived from those two facts can tell them apart. The replay states one more,
+  -- pos.stock_replay, and nothing else sets it. These are the ways that goes wrong.
+
+  -- (a) a live sale of expired stock is refused. Same statement, same stated pair, no marker.
+  PERFORM set_config('pos.stock_kind', 'sale', true);
+  PERFORM set_config('pos.stock_ledger', 'caller', true);
+  BEGIN
+    UPDATE public.products SET stock_quantity = stock_quantity - 1 WHERE id = v_p2;
+    RAISE EXCEPTION '986: a live sale was allowed to take expired stock';
+  EXCEPTION WHEN others THEN
+    IF SQLERRM LIKE '986:%' THEN RAISE; END IF;
+    ASSERT SQLERRM LIKE 'EXPIRED_ONLY:%',
+      format('986: a live sale of dead stock must be refused with EXPIRED_ONLY, got: %s', SQLERRM);
+  END;
+  ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead2 AND place = 'shelf') = 5,
+    format('986: the refused live sale moved the dead batch anyway, shelf is %s',
+           (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead2 AND place = 'shelf'));
+
+  -- (b) a writer that states nothing is a live sale. Silence is not permission, which is the
+  -- whole reason the marker is a fact the replay sets rather than an absence it leaves.
+  PERFORM set_config('pos.stock_kind', '', true);
+  PERFORM set_config('pos.stock_ledger', '', true);
+  BEGIN
+    UPDATE public.products SET stock_quantity = stock_quantity - 1 WHERE id = v_p2;
+    RAISE EXCEPTION '986: a writer that stated nothing was allowed to take expired stock';
+  EXCEPTION WHEN others THEN
+    IF SQLERRM LIKE '986:%' THEN RAISE; END IF;
+    ASSERT SQLERRM LIKE 'EXPIRED_ONLY:%',
+      format('986: a writer that states no kind is a live sale and must be refused, got: %s', SQLERRM);
+  END;
+  ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead2 AND place = 'shelf') = 5,
+    '986: the refused silent write moved the dead batch anyway';
+
+  -- (c) a downward count still reaches the shelf whatever its date, and it is not flagged:
+  -- a count that clears expired stock is the expected action, not an exception.
+  PERFORM set_config('pos.stock_kind', 'count_adjustment', true);
+  PERFORM set_config('pos.stock_ledger', 'caller', true);
+  UPDATE public.products SET stock_quantity = stock_quantity - 1 WHERE id = v_p2;
+  PERFORM set_config('pos.stock_kind', '', true);
+  PERFORM set_config('pos.stock_ledger', '', true);
+  ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead2 AND place = 'shelf') = 4,
+    format('986: a downward count must reach the dead batch, shelf is %s',
+           (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_dead2 AND place = 'shelf'));
+  ASSERT (SELECT count(*) FROM public.pos_stock_flags
+           WHERE product_id = v_p2 AND kind = 'expired_sale') = 1,
+    '986: a count that clears expired stock must not add a second expired_sale flag';
 END $$;
 
 ROLLBACK;

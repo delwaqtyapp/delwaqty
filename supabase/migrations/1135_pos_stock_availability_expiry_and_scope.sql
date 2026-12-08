@@ -307,13 +307,16 @@ REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text
 -- ===================== 4. the accountant passes "already happened" through =====================
 
 -- The body is 1131's with the 1134 ledger-ownership fix in it, plus one change: whether a
--- legacy writer's consumption may reach a dead batch is derived from the kind that writer
--- states, not passed blind. The old text passed true to everyone on the argument that the
--- writer is an offline sale or a void that already happened at the till; but the live sale
--- paths state kind 'sale' through the same branch, so the allowance covered the checkout,
--- and the customer's order took the expired batch before the fresh one. Now: 'sale' draws
--- only from sellable batches; a writer that states no kind is the offline push and keeps
--- the allowance, because refusing it there would leave its op queued forever.
+-- consumption may reach a dead batch. The old text passed true to everyone, so a live sale
+-- took the expired batch before the fresh one. The first replacement derived the answer from
+-- the kind and the ledger ownership, and that cannot work: 1134 gives the live walk-in
+-- (staff_create_walk_in_sale) and the offline replay (cashier_sync_push) the identical pair,
+-- kind 'sale' with ledger 'caller', so no formula over those two facts separates them. The
+-- difference is a fact only the replay states, so 1134's cashier_sync_push patch sets
+-- pos.stock_replay and nothing else does. Here: a non-sale movement may reach dead stock (a
+-- write-off, a supplier return and a downward count all exist to move it out); a sale may
+-- reach it only when the replay marker is set. A writer that states nothing is a live sale
+-- and is refused, which is the direction a default has to fall.
 -- The accountant is re-created whole below, which is the one shape that can replace
 -- somebody else's fix without noticing. 1134 rewrote this body to make each writer
 -- state the ledger ownership and the kind; that surgery lives nowhere else, so this
@@ -330,11 +333,11 @@ BEGIN
   -- Skip only when the live body IS this file's body. A body that merely carries the
   -- derivation is not this body, and skipping it would replace it below with the
   -- pre-image never checked.
-  IF md5(v_src) = '47b9f05f7dc5a0cd169a1bbf8b71b5a2' AND length(v_src) = 6964 THEN
+  IF md5(v_src) = 'f03b1a6f47c4940f576bf0007e70347b' AND length(v_src) = 7485 THEN
     RAISE NOTICE '1135: the installed accountant is already this body (md5 %, % characters), pre-image not re-asserted',
       md5(v_src), length(v_src);
-  ELSIF position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0 THEN
-    RAISE EXCEPTION '1135: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 47b9f05f7dc5a0cd169a1bbf8b71b5a2, length 6964) - it was changed by something else, and that change needs its own migration',
+  ELSIF position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0 THEN
+    RAISE EXCEPTION '1135: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 f03b1a6f47c4940f576bf0007e70347b, length 7485) - it was changed by something else, and that change needs its own migration',
       md5(v_src), length(v_src);
   ELSE
     ASSERT position($p$v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$p$ IN v_src) > 0,
@@ -356,6 +359,7 @@ DECLARE
   v_ledger boolean;
   v_stated_kind text;
   v_kind text;
+  v_replay boolean;
 BEGIN
   -- 6a0. shelf_qty and store_qty are derived. A client that writes them directly
   -- would be writing the number the count RPC then commits against, so they are
@@ -427,21 +431,21 @@ BEGIN
   IF v_delta < 0 THEN
     v_stated_kind := NULLIF(current_setting('pos.stock_kind', true), '');
     v_kind := COALESCE(v_stated_kind, 'sale');
+    -- A live sale may not take a dead batch; a replay of a sale that already happened may,
+    -- because its money moved at the till and the sale has to reach the books either way.
+    -- Those two are the same statement with the same stated kind and the same ledger
+    -- ownership - 1134 gives the walk-in and cashier_sync_push the identical pair - so the
+    -- difference cannot be derived from either of them. It is a fact only the replay states.
+    -- The marker is positive and 1134's cashier_sync_push patch is the only thing that sets
+    -- it, so a writer that says nothing is treated as a live sale and refused.
+    v_replay := COALESCE(current_setting('pos.stock_replay', true), '') = '1';
     PERFORM public._pos_stock_consume(NEW.id, -v_delta,
               v_kind,
               NULL, 'legacy writer', v_ledger,
-              -- TRUE only for a sale whose movement the ACCOUNTANT writes, which is the offline
-              -- replay the till pushes after the money has already moved: it must reach the
-              -- books even when the batch is dead. The live walk-in states ledger 'caller'
-              -- (1134:284-285), so v_ledger is false there and the allowance is false - a live
-              -- sale draws from sellable stock alone.
-              --
-              -- The first version of this file NEGATED the whole test, which inverted both
-              -- halves: a live sale to a customer could take expired stock, and the offline
-              -- replay it exists for was refused. The discriminator is ledger ownership, not
-              -- kind, because the offline push and the live checkout both state 'sale'; but
-              -- it has to be read in the direction the comment describes.
-              (v_kind = 'sale' AND v_ledger));
+              -- Only a sale is restricted to sellable stock. A write-off, a supplier return
+              -- and a downward count all exist to move dead stock out, and a count has to
+              -- reach what is on the shelf whatever its date.
+              (v_kind <> 'sale') OR v_replay);
   ELSE
     PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
               COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),
@@ -495,18 +499,19 @@ BEGIN
 END;
 $function$;
 
--- What is installed, read back from pg_proc: the allowance is derived from ledger
--- ownership, the timing-based ledger test is gone, and a stated-'sale' writer that
--- owns its own movement is allowed to reach a dead batch.
+-- What is installed, read back from pg_proc: the expired allowance is the replay marker,
+-- not ledger ownership, and the timing-based ledger test is gone.
 DO $acct_post_image$
 DECLARE
   v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = to_regprocedure('public.products_stock_accounting()');
-  ASSERT position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0,
-    '1135: the installed accountant does not derive the expired allowance from ledger ownership';
-  ASSERT position($p$NOT (v_kind = 'sale' AND v_ledger)$p$ IN v_src) = 0,
-    '1135: the installed accountant still negates the allowance, so a live sale can take expired stock and an offline replay is refused';
+  ASSERT position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0,
+    '1135: the installed accountant does not allow dead stock to a non-sale, or to a replay';
+  ASSERT position($p$current_setting('pos.stock_replay', true)$p$ IN v_src) > 0,
+    '1135: the installed accountant does not read the replay marker, so a live sale and an offline replay cannot be told apart';
+  ASSERT position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) = 0,
+    '1135: the installed accountant still keys the allowance on ledger ownership, which the live walk-in and the offline push both state';
   ASSERT position($p$v_stated_kind IS DISTINCT FROM 'sale'$p$ IN v_src) = 0,
     '1135: the installed accountant still derives the allowance from the kind alone, so an offline sale of expired stock is refused';
   ASSERT position($p$pos.stock_ledger$p$ IN v_src) > 0,

@@ -236,10 +236,10 @@ BEGIN
   END;
 
   -- 11) 1135: an offline replay reaches the books even from a dead batch, and a live sale does
-  --     not. The allowance is (kind = 'sale' AND the accountant writes the movement): an offline
-  --     push states neither setting, so it is the accountant's sale and must land even though
-  --     the batch is past its date; the live walk-in states ledger 'caller' and draws from
-  --     sellable stock alone. This is the half a reading cannot prove - the replay has to land.
+  --     not. The two are the same statement with the same stated kind and the same ledger
+  --     ownership - 1134 gives both writers that pair - so the only thing that separates them is
+  --     the replay marker, which cashier_sync_push sets and the walk-in does not. This is the
+  --     half a reading cannot prove: the replay has to land.
   DECLARE
     v_p7 uuid := gen_random_uuid();
     v_r  jsonb;
@@ -253,10 +253,14 @@ BEGIN
     ASSERT (v_r->>'ok')::boolean, format('1140: the receive failed: %s', v_r);
     UPDATE public.pos_stock_batches SET expiry_date = current_date - 1 WHERE product_id = v_p7;
 
-    -- the replay: neither setting stated, which is exactly what the till's offline push does
+    -- the replay: the marker is what says so, and the writer states it
+    PERFORM set_config('pos.stock_kind', 'sale', true);
+    PERFORM set_config('pos.stock_ledger', 'caller', true);
+    PERFORM set_config('pos.stock_replay', '1', true);
+    UPDATE public.products SET stock_quantity = stock_quantity - 2 WHERE id = v_p7;
     PERFORM set_config('pos.stock_kind', '', true);
     PERFORM set_config('pos.stock_ledger', '', true);
-    UPDATE public.products SET stock_quantity = stock_quantity - 2 WHERE id = v_p7;
+    PERFORM set_config('pos.stock_replay', '', true);
     RAISE NOTICE '1140: offline replay against a dead batch: shelf=%, total=%',
       (SELECT COALESCE(SUM(qty), 0) FROM public.pos_stock_levels WHERE product_id = v_p7),
       (SELECT stock_quantity FROM public.products WHERE id = v_p7);

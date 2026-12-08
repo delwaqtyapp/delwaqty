@@ -322,15 +322,22 @@ BEGIN
     ASSERT position($o$              UPDATE public.products
                  SET stock_quantity = GREATEST(0, stock_quantity - v_qty::int), updated_at = now()
                WHERE id = v_prod AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_sync_push';
+    -- The replay marker. A live sale and an offline replay are the same statement with the
+    -- same stated kind and the same ledger ownership, so the accountant cannot tell them
+    -- apart from those; the replay states this instead, and it is the only writer that does.
+    -- Positive on purpose: a writer that says nothing is a live sale, and a live sale may not
+    -- take a dead batch.
     v_def := replace(v_def, $o$              UPDATE public.products
                  SET stock_quantity = GREATEST(0, stock_quantity - v_qty::int), updated_at = now()
                WHERE id = v_prod AND merchant_id = p_merchant_id;$o$, $n$              PERFORM set_config('pos.stock_kind', 'sale', true);
               PERFORM set_config('pos.stock_ledger', 'caller', true);
+              PERFORM set_config('pos.stock_replay', '1', true);
               UPDATE public.products
                  SET stock_quantity = GREATEST(0, stock_quantity - v_qty::int), updated_at = now()
                WHERE id = v_prod AND merchant_id = p_merchant_id;
               PERFORM set_config('pos.stock_kind', '', true);
-              PERFORM set_config('pos.stock_ledger', '', true);$n$);
+              PERFORM set_config('pos.stock_ledger', '', true);
+              PERFORM set_config('pos.stock_replay', '', true);$n$);
     ASSERT position($o$        UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()
          WHERE id = v_prod AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1134: anchor 2 not found in cashier_sync_push';
     v_def := replace(v_def, $o$        UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()

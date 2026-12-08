@@ -172,9 +172,12 @@ The same failure sits one layer down when the output is a type. Composite attrib
 `type "a" does not exist` on a clean database - and on a database that happens to hold a type named
 like one of the attributes it succeeds, creating a type with the name and the type transposed and
 nothing reported. A restore target is not a clean database, so the silent case is the one a restore
-meets. Read the result back as `pg_type.typrelid` attribute-to-type pairs, not through
-`'name'::regtype`, which resolves to the type's own oid and yields zero rows: an assertion written
-that way passes without comparing anything.
+meets. Read the result back by joining `pg_type.typrelid` to `pg_attribute.attrelid` and comparing the
+attribute-to-type pairs. The mistake to avoid is specific: a type's oid is not the oid of the relation
+behind it, so comparing the type oid directly to `attrelid` matches nothing, yields zero rows, and an
+assertion written that way passes without comparing anything. `'name'::regtype` itself is fine - it
+maps a type name to a type oid, and it is the correct first step. It is the step after it, the join to
+`attrelid`, that has to go through `typrelid`.
 
 The same question from the other side: an assertion that the fix's own text is absent is an assertion
 that fails on success. Two of those were written in one lane on one night - a postcheck asserting the

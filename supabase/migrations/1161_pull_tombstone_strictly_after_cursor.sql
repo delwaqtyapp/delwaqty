@@ -27,7 +27,7 @@
 -- postcheck for what is installed.
 DO $pull_tombstone$
 DECLARE
-  v_oid oid := to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,integer)');
+  v_oid oid := to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)');
   v_src text;
   v_def text;
   v_new text;
@@ -46,7 +46,7 @@ DECLARE
        AND (v_boundary IS NULL OR t.deleted_at > v_boundary)$wide$;
 BEGIN
   ASSERT v_oid IS NOT NULL,
-    'pull tombstone: cashier_sync_pull(uuid,timestamptz,timestamptz,integer) is missing';
+    'pull tombstone: cashier_sync_pull(uuid,timestamptz,timestamptz,bigint) is missing - the fourth parameter is the ledger cursor and it is a bigint';
 
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
 
@@ -73,8 +73,10 @@ BEGIN
       'pull tombstone: the installed body still carries the non-strict removal comparison';
     ASSERT position($p$p.updated_at >= v_boundary$p$ IN v_src) > 0,
       'pull tombstone: the product comparison is no longer non-strict, so a row written at the cursor can be skipped';
-    ASSERT length(v_src) = 9754,
-      format('pull tombstone: the installed body is %s characters, expected 9754', length(v_src));
+    -- The exact body, not a fragment count: this is what the rollback pins too.
+    ASSERT md5(v_src) = 'b995e2c3405a48809e856e16f7d40b94' AND length(v_src) = 9754,
+      format('pull tombstone: the installed body is md5 %s / %s characters, expected b995e2c3405a48809e856e16f7d40b94 / 9754',
+        md5(v_src), length(v_src));
   END IF;
 END
 $pull_tombstone$;

@@ -170,6 +170,17 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # The chain job asks the registry for an assertion for every file it holds
+          # out, and it asks at the end of a database build. Both of tonight's
+          # failures - 1135 after a rename left the entry under the old stem, and
+          # 1142 because nobody added one - were caught there, at CI, on a head,
+          # after a review. This asks the same question of the tree, in seconds,
+          # with no database: every held file has a non-empty assertion, and every
+          # entry names a file, unless tool/data/chain_registry_pending.tsv names
+          # it with the PR that will bring it. It cannot tell whether an assertion
+          # is the right one; only the chain's own run can.
+          python3 tool/check_chain_registry.py --self-test
+          python3 tool/check_chain_registry.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -255,6 +266,14 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Shape dump boolean parse tests
+        # A dump reads booleans as the strings psql prints ('t'/'f'), and 'f' is
+        # truthy. Read that way the December bundle marked every column NOT NULL
+        # and forced RLS on every table, which is a shape that cannot load its
+        # own rows and still passes an object count. No database needed.
+        run: python3 tool/test_shape_dump_booleans.py
+      - name: Shape dump reloptions and ACL tests
+        run: python3 tool/test_shape_dump.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -

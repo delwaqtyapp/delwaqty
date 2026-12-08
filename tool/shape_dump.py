@@ -36,6 +36,28 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+def flag(value):
+    """Read a catalog boolean without trusting its truthiness.
+
+    psql renders a boolean as the one-character string 't' or 'f', and every
+    non-empty string is true in Python, so `if not_null:` is true for a column
+    that is nullable. Read that way, the dump marked every column NOT NULL
+    (2,462 of 2,462 in the public schema of the December bundle) and forced RLS
+    on every table (246 of 246, against 7 in production), which is a shape that
+    cannot load its own rows: a forced policy refuses COPY to the owner and
+    makes `select count(*)` return zero to the owner.
+
+    The existing known-answer test missed this because its fake transport
+    answers with real booleans. Compare against the spellings instead of the
+    value, and keep accepting real booleans for transports that return them.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ("t", "true", "1", "yes", "on")
+
+
 def _applier():
     spec = importlib.util.spec_from_file_location("apply_migration", HERE / "apply_migration.py")
     module = importlib.util.module_from_spec(spec)
@@ -298,6 +320,7 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     # cannot be created until the sequence exists, and a dump without them loses
     # the table rather than the default.
     for name, start, inc, minv, maxv, cycle in transport.read_only_rows(SEQUENCES % quote(schema)):
+        cycle = flag(cycle)
         add('CREATE SEQUENCE IF NOT EXISTS %s.%s START WITH %s INCREMENT BY %s '
             'MINVALUE %s MAXVALUE %s %sCYCLE;'
             % (quote_ident(schema), quote_ident(name), start, inc, minv, maxv,
@@ -309,7 +332,8 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     columns = transport.read_only_rows(COLUMNS % (quote(schema), sql_array(tables)))
     by_table = {}
     for table, column, type_name, not_null, generated, default in columns:
-        by_table.setdefault(table, []).append((column, type_name, not_null, generated, default))
+        by_table.setdefault(table, []).append(
+            (column, type_name, flag(not_null), generated, default))
     for table in tables:
         if table not in by_table:
             add("-- %s.%s: NOT FOUND on this target" % (schema, table))
@@ -369,6 +393,7 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     add("")
 
     for table, enabled, forced in transport.read_only_rows(RLS % (quote(schema), sql_array(tables))):
+        enabled, forced = flag(enabled), flag(forced)
         if enabled:
             add("ALTER TABLE %s.%s ENABLE ROW LEVEL SECURITY;"
                 % (quote_ident(schema), quote_ident(table)))

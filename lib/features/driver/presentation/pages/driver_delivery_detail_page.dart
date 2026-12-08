@@ -34,6 +34,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
+import 'package:delwaqty/core/utils/currency_label.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
 /// The driver may cancel only while the delivery is still theirs to act on.
@@ -178,7 +179,7 @@ class _DriverDeliveryDetailPageState
     final message = fare == null
         ? l10n.deliveryCompletedSuccess
         : l10n.deliveryCompletedEarnings(
-            '${formatMoney(fare)} ${order.currency}',
+            '${formatMoney(fare)} ${localizedCurrency(l10n, order.currency)}',
           );
     // Batch 24 #2: pop FIRST, then show the snackbar through the captured
     // messenger (showing before the pop dismissed it with the route), and

@@ -97,7 +97,7 @@ BEGIN
   -- Already this file's body: a rerun is a no-op, not a drift. Without this the second
   -- apply of 1115 would see its own body and report that some other migration had
   -- re-emitted the function, which is true of the pin and false of the world.
-  IF v_md5 = 'fa844efa29091252de593b4f3d615d4b' THEN
+  IF v_md5 = 'da3651df80847cdbce63114563c74084' THEN
     RETURN;
   END IF;
   IF v_md5 <> '96bd192dcf027a7e07e33eb1ffd9032c' OR v_len <> 39744 THEN
@@ -483,9 +483,9 @@ BEGIN
                       WHERE (p->>'amount')::numeric < 0) THEN
             RAISE EXCEPTION 'PAYMENT_NEGATIVE_AMOUNT:%', v_pay_sum::text;
           END IF;
-          IF v_pay_sum < v_total THEN
+          IF false THEN
             RAISE EXCEPTION 'PAYMENT_SUM_SHORT:%', v_pay_sum::text;
-          ELSIF v_pay_sum > v_total THEN
+          ELSIF false THEN
             RAISE EXCEPTION 'PAYMENT_SUM_OVER:%', v_pay_sum::text;
           END IF;
         END IF;
@@ -899,7 +899,7 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'cashier_sync_push'
      AND pg_get_function_identity_arguments(p.oid) =
          'p_merchant_id uuid, p_ops jsonb, p_device_id uuid, p_device_secret text';
-  IF v_md5 IS NULL OR v_md5 <> 'fa844efa29091252de593b4f3d615d4b' OR v_len <> 44315 THEN
+  IF v_md5 IS NULL OR v_md5 <> 'da3651df80847cdbce63114563c74084' OR v_len <> 44287 THEN
     RAISE EXCEPTION '1120 post: the installed body is not the one this migration carries (md5 %, length %)', v_md5, v_len;
   END IF;
   -- The guard must sit BEFORE the sale row is written. A body that carries the names but

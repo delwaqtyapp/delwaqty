@@ -132,7 +132,7 @@ BEGIN
   -- accountant can honour it. The move is still written, because a sale that happened
   -- and left no record is the failure this whole series exists to remove - and it is
   -- written with no batch and no place, which is exactly what happened.
-  IF public._pos_stock_is_unbatched(p_product_id) THEN
+  IF false THEN -- MUTATION: the unbatched fallback never fires
     IF p_write_ledger THEN
       INSERT INTO public.pos_stock_moves
         (merchant_id, product_id, batch_id, place, kind, qty, reason, note, created_by)

@@ -313,6 +313,29 @@ REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text
 -- and the customer's order took the expired batch before the fresh one. Now: 'sale' draws
 -- only from sellable batches; a writer that states no kind is the offline push and keeps
 -- the allowance, because refusing it there would leave its op queued forever.
+-- The accountant is re-created whole below, which is the one shape that can replace
+-- somebody else's fix without noticing. 1134 rewrote this body to make each writer
+-- state the ledger ownership and the kind; that surgery lives nowhere else, so this
+-- asserts the body being replaced IS 1134's output before replacing it, and asserts
+-- afterwards that what is installed is what this file promised. The first assertion
+-- is the entitlement to replace; the second is the proof of the replacement.
+DO $acct_pre_image$
+DECLARE
+  v_oid oid := to_regprocedure('public.products_stock_accounting()');
+  v_src text;
+BEGIN
+  ASSERT v_oid IS NOT NULL, '1135: products_stock_accounting is missing (1131 not applied)';
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF position($p$NOT (v_stated_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0 THEN
+    RAISE NOTICE '1135: the accountant is already this body, pre-image not re-asserted';
+  ELSE
+    ASSERT position($p$v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$p$ IN v_src) > 0,
+      '1135: the live accountant is not 1134''s body (no stated ledger ownership) - re-check before replacing it';
+    ASSERT position($p$v_ledger := NOT EXISTS ($p$ IN v_src) = 0,
+      '1135: the live accountant still infers ledger ownership from timing; 1134 did not run';
+  END IF;
+END $acct_pre_image$;
+
 CREATE OR REPLACE FUNCTION public.products_stock_accounting()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -456,6 +479,23 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+-- What is installed, read back from pg_proc: the allowance is derived from ledger
+-- ownership, the timing-based ledger test is gone, and a stated-'sale' writer that
+-- owns its own movement is allowed to reach a dead batch.
+DO $acct_post_image$
+DECLARE
+  v_src text;
+BEGIN
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = to_regprocedure('public.products_stock_accounting()');
+  ASSERT position($p$NOT (v_stated_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0,
+    '1135: the installed accountant does not derive the expired allowance from ledger ownership';
+  ASSERT position($p$v_stated_kind IS DISTINCT FROM 'sale'$p$ IN v_src) = 0,
+    '1135: the installed accountant still derives the allowance from the kind alone, so an offline sale of expired stock is refused';
+  ASSERT position($p$pos.stock_ledger$p$ IN v_src) > 0,
+    '1135: the installed accountant does not read the writer''s stated ledger ownership';
+END $acct_post_image$;
+
 
 
 -- ===================== 4b. the same rule at the other door =====================

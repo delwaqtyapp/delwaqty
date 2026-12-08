@@ -258,6 +258,22 @@ jobs:
         run: |
           python3 tool/check_rule_table.py --self-test
           python3 tool/check_rule_table.py
+      - name: Every check refuses an empty input
+        # A check that counts the files it found cannot know the right total, but
+        # it always knows when the total is zero, and zero is the case that goes
+        # green. Two of the checkers in this repo printed a pass on nothing, and a
+        # third fell over with a traceback that a reviewer could read as a refusal.
+        #
+        # This runs every tool/check_*.py against an empty input and requires a
+        # sentence: not a pass, and not a traceback. A checker with no entry in
+        # the table fails too, so a new one cannot skip the question.
+        #
+        # It proves a checker does not pass on nothing. It cannot prove a nonzero
+        # count is the right count, and it says so in its own output rather than
+        # leaving that implied.
+        run: |
+          python3 tool/check_zero_input_refusal.py --self-test
+          python3 tool/check_zero_input_refusal.py
   test:
     name: Test
     runs-on: ubuntu-latest

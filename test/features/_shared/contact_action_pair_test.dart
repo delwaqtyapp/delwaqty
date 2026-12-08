@@ -68,53 +68,51 @@ void main() {
     final Locale locale = cell[0] as Locale;
     final double scale = cell[1] as double;
     final double width = cell[2] as double;
-    testWidgets(
-      'contact labels fit their buttons ${locale.languageCode} '
-      '${width.toInt()}dp x$scale',
-      (WidgetTester tester) async {
-        setGoldenViewport(tester, size: Size(width, 800));
-        await tester.pumpWidget(app(locale, scale, width));
-        await tester.pumpAndSettle();
+    testWidgets('contact labels fit their buttons ${locale.languageCode} '
+        '${width.toInt()}dp x$scale', (WidgetTester tester) async {
+      setGoldenViewport(tester, size: Size(width, 800));
+      await tester.pumpWidget(app(locale, scale, width));
+      await tester.pumpAndSettle();
 
-        final Object? err = tester.takeException();
-        expect(err, isNull, reason: 'the pair overflowed: $err');
+      final Object? err = tester.takeException();
+      expect(err, isNull, reason: 'the pair overflowed: $err');
 
-        final AppLocalizations l10n = AppLocalizations.of(
-          tester.element(find.byType(ContactActionPair)),
+      final AppLocalizations l10n = AppLocalizations.of(
+        tester.element(find.byType(ContactActionPair)),
+      );
+      for (final String label in <String>[
+        l10n.callCustomer,
+        l10n.whatsappCustomer,
+      ]) {
+        final double natural = naturalWidth(tester, label, scale);
+        final double box = tester.getSize(find.text(label)).width;
+        debugPrint(
+          '[$width x$scale] "$label" box=${box.toStringAsFixed(1)} '
+          'natural=${natural.toStringAsFixed(1)}',
         );
-        for (final String label in <String>[
-          l10n.callCustomer,
-          l10n.whatsappCustomer,
-        ]) {
-          final double natural = naturalWidth(tester, label, scale);
-          final double box = tester.getSize(find.text(label)).width;
-          debugPrint(
-            '[$width x$scale] "$label" box=${box.toStringAsFixed(1)} '
-            'natural=${natural.toStringAsFixed(1)}',
-          );
-          expect(
-            box,
-            greaterThanOrEqualTo(natural - 0.5),
-            reason: '"$label" is painted narrower than the word: '
-                '${box.toStringAsFixed(1)}dp for ${natural.toStringAsFixed(1)}dp',
-          );
-        }
+        expect(
+          box,
+          greaterThanOrEqualTo(natural - 0.5),
+          reason:
+              '"$label" is painted narrower than the word: '
+              '${box.toStringAsFixed(1)}dp for ${natural.toStringAsFixed(1)}dp',
+        );
+      }
 
-        if (scale > 1.3 || width < 360) {
-          final double callTop = tester.getTopLeft(
-            find.text(l10n.callCustomer),
-          ).dy;
-          final double waTop = tester.getTopLeft(
-            find.text(l10n.whatsappCustomer),
-          ).dy;
-          expect(
-            waTop,
-            greaterThan(callTop + 8),
-            reason: 'the two actions share a line, so one of them truncates',
-          );
-        }
-      },
-    );
+      if (scale > 1.3 || width < 360) {
+        final double callTop = tester
+            .getTopLeft(find.text(l10n.callCustomer))
+            .dy;
+        final double waTop = tester
+            .getTopLeft(find.text(l10n.whatsappCustomer))
+            .dy;
+        expect(
+          waTop,
+          greaterThan(callTop + 8),
+          reason: 'the two actions share a line, so one of them truncates',
+        );
+      }
+    });
   }
 }
 

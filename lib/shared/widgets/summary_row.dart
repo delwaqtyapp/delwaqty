@@ -40,17 +40,27 @@ class SummaryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final TextStyle effectiveLabel = labelStyle ?? DefaultTextStyle.of(context).style;
+    final TextStyle effectiveLabel =
+        labelStyle ?? DefaultTextStyle.of(context).style;
     final TextStyle effectiveValue = valueStyle ?? effectiveLabel;
     final TextScaler scaler = MediaQuery.textScalerOf(context);
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final double valueWidth = _widest(value, effectiveValue, scaler, context);
+        final double valueWidth = _widest(
+          value,
+          effectiveValue,
+          scaler,
+          context,
+        );
         final double labelColumn =
             constraints.maxWidth - AppSpacing.sm - valueWidth;
-        final double labelWord =
-            _widestWord(label, effectiveLabel, scaler, context);
+        final double labelWord = _widestWord(
+          label,
+          effectiveLabel,
+          scaler,
+          context,
+        );
 
         if (labelColumn >= labelWord) {
           return Row(

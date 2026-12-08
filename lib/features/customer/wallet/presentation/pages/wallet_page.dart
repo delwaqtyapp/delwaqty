@@ -37,8 +37,7 @@ class WalletPage extends ConsumerWidget {
         // The bullet is glued to the word before it with a non-breaking
         // space: allowed to break, it started the next line and read as a
         // stray dot.
-        subtitle:
-            '${l10n.paymentInstapay}\u00A0• ${l10n.paymentVodafoneCash}',
+        subtitle: '${l10n.paymentInstapay}\u00A0• ${l10n.paymentVodafoneCash}',
         onTap: () => context.push('/wallet/topup'),
       );
 

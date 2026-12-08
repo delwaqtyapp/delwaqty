@@ -375,6 +375,7 @@ class CartPage extends ConsumerWidget {
       ),
     );
   }
+
   /// Clearing the whole cart, from the app bar: words or icon, the same
   /// confirm dialog and the same call.
   Future<void> _confirmClearCart(

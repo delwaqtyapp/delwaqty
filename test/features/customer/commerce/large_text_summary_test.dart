@@ -127,9 +127,8 @@ void main() {
           theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
           home: Builder(
             builder: (BuildContext ctx) => MediaQuery(
-              data: MediaQuery.of(ctx).copyWith(
-                textScaler: TextScaler.linear(scale),
-              ),
+              data: MediaQuery.of(ctx)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: page,
             ),
           ),

@@ -131,16 +131,15 @@ BEGIN
   END;
 
   -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n), due at
-  -- collection + 2h — 749 §4a replaced the old settings-driven window with the
-  -- owner's fixed 2h (749:3749, owner 2026-12-03 00:48:51, Q-1). This line
-  -- asked for 3h, which no migration has ever written.
+  -- collection + 3h — 1209 (decision team 15, 2026-12-08) replaced the 749
+  -- fixed 2h with a fixed 3h (749:3749 was the 2h; 1209 patches it to 3h).
   SELECT cash_collected_at INTO v_ts FROM public.orders WHERE id=o;
   SELECT id INTO v_ob FROM public.driver_obligations
    WHERE order_id=o AND kind='goods';
   IF v_ob IS NULL THEN RAISE EXCEPTION 'no goods obligation for cash order'; END IF;
   PERFORM 1 FROM public.driver_obligations
    WHERE id=v_ob AND amount=100 AND owed_to='merchant' AND status='open'
-     AND due_at = v_ts + interval '2 hours';
+     AND due_at = v_ts + interval '3 hours';
   IF NOT FOUND THEN RAISE EXCEPTION 'goods obligation wrong: %',
     (SELECT row_to_json(x) FROM public.driver_obligations x WHERE id=v_ob); END IF;
 

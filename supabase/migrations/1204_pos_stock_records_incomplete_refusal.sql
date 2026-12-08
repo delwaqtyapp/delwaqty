@@ -1,6 +1,6 @@
--- 1191: a refusal that names the wrong cause sends the merchant to the wrong place.
+-- 1204: a refusal that names the wrong cause sends the merchant to the wrong place.
 --
--- 1135's gate refuses a sale when the sellable quantity is short, and names expiry when the
+-- 1197's gate refuses a sale when the sellable quantity is short, and names expiry when the
 -- whole of the stock is there but dead. Both of those assume the batch records are complete.
 -- They are not complete for a product whose levels exist and hold less than both the
 -- requested quantity and products.stock_quantity. That is what a partial backfill leaves
@@ -23,8 +23,8 @@
 -- Nothing is written and nothing moves: the arm raises before any UPDATE lands, as the other
 -- two do. The way back is a stock count, which the app already has a door for.
 --
--- Numbering: 1176 and 1177 are this branch's follow-ups and master is at 1175, so this
--- takes 1191.
+-- Numbering: 1202 and 1203 are this branch's follow-ups and master is at 1175, so this
+-- takes 1204.
 
 DO $gate$
 DECLARE
@@ -60,33 +60,33 @@ $o$;
       RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$n$;
 BEGIN
   ASSERT position('STOCK_RECORDS_INCOMPLETE' IN v_src) = 0,
-    '1191: the gate already carries this refusal; re-running would be a second edit to a body this file does not own';
+    '1204: the gate already carries this refusal; re-running would be a second edit to a body this file does not own';
 
   v_hits := (length(v_src) - length(replace(v_src, v_old, ''))) / length(v_old);
   ASSERT v_hits = 1,
-    format('1191: the refusal block appears %s times, expected exactly 1 - this is not the body 1177 installed', v_hits);
+    format('1204: the refusal block appears %s times, expected exactly 1 - this is not the body 1203 installed', v_hits);
   -- The pre-image, so this file patches the body it was written against and not a later one.
   ASSERT md5(v_src) = '89ab2d8c8c884f63c81a267858c69884' AND length(v_src) = 4928,
-    format('1191: _price_order_line is not the body 1177 installed (md5=%s len=%s, expected 89ab2d8c8c884f63c81a267858c69884 / 4928)', md5(v_src), length(v_src));
+    format('1204: _price_order_line is not the body 1203 installed (md5=%s len=%s, expected 89ab2d8c8c884f63c81a267858c69884 / 4928)', md5(v_src), length(v_src));
 
   v_before := v_src;
   v_new := replace(v_src, v_old, v_replacement);
-  ASSERT v_new <> v_src, '1191: the refusal block was not replaced';
+  ASSERT v_new <> v_src, '1204: the refusal block was not replaced';
   v_new := regexp_replace(v_new, 'DECLARE' || chr(10), 'DECLARE' || chr(10) || '  v_levels numeric;' || chr(10));
   ASSERT position('  v_levels numeric;' IN v_new) > 0,
-    '1191: v_levels was not declared, so the new arm would not compile';
+    '1204: v_levels was not declared, so the new arm would not compile';
   EXECUTE v_new;
 
   v_src := pg_get_functiondef(v_oid);
   ASSERT position('STOCK_RECORDS_INCOMPLETE' IN v_src) > 0,
-    '1191: the new refusal is not in the installed body';
+    '1204: the new refusal is not in the installed body';
   ASSERT position('EXPIRED_ONLY' IN v_src) > 0,
-    '1191: the expiry arm was lost while the new one was added';
+    '1204: the expiry arm was lost while the new one was added';
   ASSERT position('_pos_stock_sellable' IN v_src) > 0,
-    '1191: the sellable arm was lost while the new one was added';
+    '1204: the sellable arm was lost while the new one was added';
   ASSERT md5(v_src) = 'eb39bc89397d4411c1af7b29e3b19500' AND length(v_src) = 5746,
-    format('1191: the installed body is not the body this file installs (md5=%s len=%s)', md5(v_src), length(v_src));
-  RAISE NOTICE '1191: _price_order_line md5=% len=% (was md5=% len=%)',
+    format('1204: the installed body is not the body this file installs (md5=%s len=%s)', md5(v_src), length(v_src));
+  RAISE NOTICE '1204: _price_order_line md5=% len=% (was md5=% len=%)',
     md5(v_src), length(v_src), md5(v_before), length(v_before);
 END
 $gate$;

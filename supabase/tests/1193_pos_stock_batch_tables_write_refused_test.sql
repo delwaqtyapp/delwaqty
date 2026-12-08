@@ -1,4 +1,4 @@
--- 1131: a merchant owner cannot write the batch tables directly.
+-- 1193: a merchant owner cannot write the batch tables directly.
 --
 -- pos_stock_batches, pos_stock_receipts and pos_alert_dismissals were created with
 -- `FOR ALL TO authenticated` policies scoped to the owner or an admin, while
@@ -10,7 +10,7 @@
 -- Two verbs a merchant owner had from that policy, and both are the defect this series
 -- exists to remove, wearing the series' own clothes:
 --
---   * UPDATE pos_stock_batches SET expiry_date = ... - 1135's expiry rule reads that column,
+--   * UPDATE pos_stock_batches SET expiry_date = ... - 1197's expiry rule reads that column,
 --     so the till sells expired stock with no ops row and no ledger row;
 --   * DELETE FROM pos_stock_batches - pos_stock_levels.batch_id is ON DELETE CASCADE, so the
 --     levels go with it: quantity is gone, products.shelf_qty/store_qty go stale, and the
@@ -37,7 +37,7 @@
 -- each of the three tables, so a REVOKE that also closed reads - or a policy that closed them -
 -- is caught here rather than by the first shop that opened the stock board.
 --
--- The grants here come from default privileges, not from this file: 1131 creates the tables and
+-- The grants here come from default privileges, not from this file: 1193 creates the tables and
 -- grants nothing, so what `authenticated` holds depends on which role applied the chain.
 -- 000_baseline's `FOR ROLE postgres` defaults grant it SELECT, REFERENCES, TRIGGER and MAINTAIN
 -- and no write verb, while the `FOR ROLE supabase_admin` defaults (wrapped in
@@ -102,10 +102,10 @@ BEGIN
                             'public.pos_alert_dismissals']) t;
 
   IF v_pairs <> 18 THEN
-    v_fail := v_fail || format('1131: the grant check looked at %s privilege pairs, not 18 - the check is wrong, not the tables', v_pairs);
+    v_fail := v_fail || format('1193: the grant check looked at %s privilege pairs, not 18 - the check is wrong, not the tables', v_pairs);
   END IF;
   IF v_held IS NOT NULL THEN
-    v_fail := v_fail || format('1131: the revoke did not take: %s', v_held);
+    v_fail := v_fail || format('1193: the revoke did not take: %s', v_held);
   END IF;
 
   -- From here the session is the merchant owner, which is the role the policies were
@@ -119,7 +119,7 @@ BEGIN
     UPDATE public.pos_stock_batches SET expiry_date = current_date + 400 WHERE id = v_batch;
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1131: a merchant owner could UPDATE pos_stock_batches.expiry_date (state %s, error %s) - the expiry rule reads that column, so the till would sell expired stock with no ops row and no ledger row',
+    v_fail := v_fail || format('1193: a merchant owner could UPDATE pos_stock_batches.expiry_date (state %s, error %s) - the expiry rule reads that column, so the till would sell expired stock with no ops row and no ledger row',
            coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
@@ -128,14 +128,14 @@ BEGIN
     DELETE FROM public.pos_stock_batches WHERE id = v_batch;
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1131: a merchant owner could DELETE a pos_stock_batches row (state %s, error %s) - pos_stock_levels.batch_id is ON DELETE CASCADE, so the quantity would go with it and the ledger would not see it',
+    v_fail := v_fail || format('1193: a merchant owner could DELETE a pos_stock_batches row (state %s, error %s) - pos_stock_levels.batch_id is ON DELETE CASCADE, so the quantity would go with it and the ledger would not see it',
            coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
   -- The read must survive the revoke, or the stock board is closed to the shop it is for.
   SELECT count(*) INTO v_seen FROM public.pos_stock_batches WHERE id = v_batch;
   IF v_seen <> 1 THEN
-    v_fail := v_fail || format('1131: the owner can no longer read the batch it owns (%s rows visible) - the revoke must close writes, not reads', v_seen);
+    v_fail := v_fail || format('1193: the owner can no longer read the batch it owns (%s rows visible) - the revoke must close writes, not reads', v_seen);
   END IF;
 
   -- ── half 2: pos_stock_receipts ──────────────────────────────────────────────
@@ -144,7 +144,7 @@ BEGIN
     UPDATE public.pos_stock_receipts SET total_cost = 1 WHERE id = v_receipt;
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1131: a merchant owner could UPDATE pos_stock_receipts (state %s, error %s) - a receipt is the record a batch was received against',
+    v_fail := v_fail || format('1193: a merchant owner could UPDATE pos_stock_receipts (state %s, error %s) - a receipt is the record a batch was received against',
            coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
@@ -153,13 +153,13 @@ BEGIN
     DELETE FROM public.pos_stock_receipts WHERE id = v_receipt;
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1131: a merchant owner could DELETE a pos_stock_receipts row (state %s, error %s)',
+    v_fail := v_fail || format('1193: a merchant owner could DELETE a pos_stock_receipts row (state %s, error %s)',
            coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
   SELECT count(*) INTO v_seen FROM public.pos_stock_receipts WHERE id = v_receipt;
   IF v_seen <> 1 THEN
-    v_fail := v_fail || format('1131: the owner can no longer read its own receipt (%s rows visible) - a revoke that closed reads would pass every assertion above and break the screen', v_seen);
+    v_fail := v_fail || format('1193: the owner can no longer read its own receipt (%s rows visible) - a revoke that closed reads would pass every assertion above and break the screen', v_seen);
   END IF;
 
   -- ── half 2: pos_alert_dismissals ────────────────────────────────────────────
@@ -174,7 +174,7 @@ BEGIN
     UPDATE public.pos_alert_dismissals SET snooze_until = now() + interval '30 days' WHERE id = v_dismiss;
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1131: a merchant owner could UPDATE pos_alert_dismissals (state %s, error %s) - a client that can move the snooze can silence an expiry alert',
+    v_fail := v_fail || format('1193: a merchant owner could UPDATE pos_alert_dismissals (state %s, error %s) - a client that can move the snooze can silence an expiry alert',
            coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
@@ -183,19 +183,19 @@ BEGIN
     DELETE FROM public.pos_alert_dismissals WHERE id = v_dismiss;
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_fail := v_fail || format('1131: a merchant owner could DELETE a pos_alert_dismissals row (state %s, error %s)',
+    v_fail := v_fail || format('1193: a merchant owner could DELETE a pos_alert_dismissals row (state %s, error %s)',
            coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
   SELECT count(*) INTO v_seen FROM public.pos_alert_dismissals WHERE id = v_dismiss;
   IF v_seen <> 1 THEN
-    v_fail := v_fail || format('1131: the owner can no longer read its own dismissal (%s rows visible) - the board would show a dismissed alert again', v_seen);
+    v_fail := v_fail || format('1193: the owner can no longer read its own dismissal (%s rows visible) - the board would show a dismissed alert again', v_seen);
   END IF;
 
   -- ── one report for the whole file ───────────────────────────────────────────
   IF array_length(v_fail, 1) IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'assert_failure',
-      MESSAGE = format('1131: %s assertion(s) failed', array_length(v_fail, 1)),
+      MESSAGE = format('1193: %s assertion(s) failed', array_length(v_fail, 1)),
       DETAIL  = array_to_string(v_fail, E'\n');
   END IF;
 END

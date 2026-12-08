@@ -1,5 +1,5 @@
--- 1131_pos_stock_batches.sql
--- Previously 967_pos_stock_batches.sql; renumbered to 1131 so the series can land in order.
+-- 1193_pos_stock_batches.sql
+-- Previously 967_pos_stock_batches.sql; renumbered to 1193 so the series can land in order.
 -- Cashier inventory: one truth for stock, with batches and dates.
 --
 -- The problem this closes:
@@ -968,7 +968,7 @@ BEGIN
   VALUES (v_with_stock, v_batches, v_mismatch, v_delta,
           'opening batches from products.stock_quantity, placed on the shelf; product_inventory left untouched for migration 987');
 
-  RAISE NOTICE '1131 backfill: % products with stock, % opening batches, % inventory mismatches (delta %)',
+  RAISE NOTICE '1193 backfill: % products with stock, % opening batches, % inventory mismatches (delta %)',
     v_with_stock, v_batches, v_mismatch, v_delta;
 END;
 $backfill$;
@@ -983,7 +983,7 @@ $backfill$;
 -- pg_attribute for the table. Adding a column therefore changes the hash even when no
 -- policy body and no table grant changed, so widening a pinned table is a re-pin
 -- event. The first run of this file without it failed at its own postcheck with
--- '1131: 471 policy pin drift after the re-pin: products', which is the assertion
+-- '1193: 471 policy pin drift after the re-pin: products', which is the assertion
 -- doing exactly what it exists for: naming the table whose pin went stale.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('pos_stock_moves',   public._cashier_policy_set_md5('pos_stock_moves')),
@@ -1000,7 +1000,7 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
   ASSERT v_after IS NULL,
-    '1131: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+    '1193: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
 END $$;
 
 NOTIFY pgrst, 'reload schema';

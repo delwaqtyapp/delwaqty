@@ -108,9 +108,9 @@ BASELINE = {
             'trigger:ia_no_truncate',
             'trigger:ps_insurance_ceiling_owner_only',
         }),
-    '1136_pos_stock_drop_product_inventory': ('deliberate',
-        "the rollback cannot restore the purge function 1136 replaces: 726's original deletes from "
-        "product_inventory, which 1136 drops and no rollback can recreate, so restoring that body "
+    '1198_pos_stock_drop_product_inventory': ('deliberate',
+        "the rollback cannot restore the purge function 1198 replaces: 726's original deletes from "
+        "product_inventory, which 1198 drops and no rollback can recreate, so restoring that body "
         "would make the first demo purge raise 42P01 and leave it raising",
         {
             'function:admin_purge_demo_merchant',

@@ -1,6 +1,6 @@
--- 1135_pos_stock_availability_expiry_and_scope_rollback.sql
+-- 1197_pos_stock_availability_expiry_and_scope_rollback.sql
 --
--- Undoes 1135 and nothing else. 1135 carries nine concerns; this file reverses all nine,
+-- Undoes 1197 and nothing else. 1197 carries nine concerns; this file reverses all nine,
 -- because a rollback that reverses four of them is a file that lies about what it did.
 --
 --   9. a live sale takes only sellable stock, and the helper the gate calls
@@ -15,45 +15,45 @@
 --
 -- The bodies are re-emitted verbatim rather than rebuilt at run time, and the three that a
 -- later migration composes are re-emitted in their composed form, which is the form the
--- database actually holds before 1135 runs:
+-- database actually holds before 1197 runs:
 --
---   products_stock_accounting  1131's body with 1134's ledger-ownership replacement applied
+--   products_stock_accounting  1193's body with 1196's ledger-ownership replacement applied
 --                              md5 24f15c0a428953deb39a1d7e7df97977 / 5193
---   cashier_inventory_board    as 1134 emits it
---   _pos_stock_write_totals    as 1131 emits it
---   _pos_stock_consume         as 1131 emits it, six arguments, the shape 1135 replaced
---   _pos_stock_apply_internal  as 1131 emits it, door checks included, md5
---                              1004599b34bebdc3b4455df9378e5380 / 5220 - 1131 carries the
+--   cashier_inventory_board    as 1196 emits it
+--   _pos_stock_write_totals    as 1193 emits it
+--   _pos_stock_consume         as 1193 emits it, six arguments, the shape 1197 replaced
+--   _pos_stock_apply_internal  as 1193 emits it, door checks included, md5
+--                              1004599b34bebdc3b4455df9378e5380 / 5220 - 1193 carries the
 --                              checks, so restoring its body verbatim is why they survive a
---                              rollback of 1135
+--                              rollback of 1197
 --
--- The bodies were extracted from 1131 and 1134 by a script, not retyped, and the extractor
+-- The bodies were extracted from 1193 and 1196 by a script, not retyped, and the extractor
 -- was calibrated on products_stock_accounting first: it reproduces md5
--- 699762dab77e060b00356bd44c9b46ac / 4875, which is the pin 1134 itself asserts against
--- 1131's body. The composed form above is that body with 1134's two literal replacements
--- applied in the same order 1134 applies them.
+-- 699762dab77e060b00356bd44c9b46ac / 4875, which is the pin 1196 itself asserts against
+-- 1193's body. The composed form above is that body with 1196's two literal replacements
+-- applied in the same order 1196 applies them.
 --
 -- Exercised against a WASM PostgreSQL 19 with stubbed roles and no pgcrypto: this proves the
 -- statements reverse the shapes they touch, and it does not prove the file runs clean against
 -- production's version. Two limits on that run
--- worth naming: the state it was applied to was a reconstruction of what 1135 leaves behind
+-- worth naming: the state it was applied to was a reconstruction of what 1197 leaves behind
 -- (the objects listed above, the pins row, and the four bodies at the digests above), not a
 -- replay of the chain from 000_baseline, so a dependency this file inherits from a migration
 -- outside that list is not covered by the run; and the roles it ran under were bare roles with
 -- no grants, so the run proves the statements parse and reverse the shapes, not that a real
--- role has the privileges to execute them. Fifteen checks passed: every object 1135 creates is
+-- role has the privileges to execute them. Fifteen checks passed: every object 1197 creates is
 -- gone, the six-argument _pos_stock_consume is back and the seven-argument one is gone, the
--- four pinned bodies are at their pre-1135 digests, and no surviving body mentions withdrawn_at.
+-- four pinned bodies are at their pre-1197 digests, and no surviving body mentions withdrawn_at.
 -- Environment: PGlite 0.6.2, PostgreSQL 19.0 on wasm32, auth.uid() stubbed to read
 -- request.jwt.claim.sub, no pgcrypto.
 --
 -- The statements added for concerns 7-9 were exercised separately, in the same environment:
--- with the bodies in the state 1135 leaves them, the reverse replacement takes
+-- with the bodies in the state 1197 leaves them, the reverse replacement takes
 -- _price_order_line from two calls to the helper to none and back to the stock_quantity-only
 -- gate; puts p_is_available back to DEFAULT true and the write back to
 -- COALESCE(p_is_available, true); leaves no function calling the helper at the moment it is
 -- dropped; re-takes the products pin so the drift set is empty; and an order against a
--- product whose only stock is expired is allowed again, which is the pre-1135 behaviour,
+-- product whose only stock is expired is allowed again, which is the pre-1197 behaviour,
 -- deliberately restored. That run used stub bodies for the two functions it reverses, so it
 -- proves the replacement text and the order of the statements, not the deployed bodies. CI's
 -- chain run is the first execution against the real ones.
@@ -72,7 +72,7 @@ BEGIN
   END IF;
   SELECT count(*) INTO v_rows FROM public.pos_stock_flags;
   IF v_rows > 0 THEN
-    RAISE EXCEPTION '1135 rollback: pos_stock_flags holds % row(s) recording sales that came out of expired batches. Archive them before rolling this back: they are the only record of it', v_rows;
+    RAISE EXCEPTION '1197 rollback: pos_stock_flags holds % row(s) recording sales that came out of expired batches. Archive them before rolling this back: they are the only record of it', v_rows;
   END IF;
 END
 $r1135a$;
@@ -92,7 +92,7 @@ BEGIN
        coalesce(to_regprocedure('public._pos_stock_write_totals(uuid)'), 0),
        coalesce(to_regprocedure('public.products_withdrawn_switch()'), 0));
   IF v_other IS NOT NULL THEN
-    RAISE EXCEPTION '1135 rollback: % read(s) withdrawn_at, so this column is load-bearing above 1135 - roll those back first', v_other;
+    RAISE EXCEPTION '1197 rollback: % read(s) withdrawn_at, so this column is load-bearing above 1197 - roll those back first', v_other;
   END IF;
 END
 $r1135b$;
@@ -217,7 +217,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
--- 1. the derived-column trigger goes back to the one column 1131 guarded
+-- 1. the derived-column trigger goes back to the one column 1193 guarded
 DROP TRIGGER IF EXISTS trg_products_stock_accounting ON public.products;
 CREATE TRIGGER trg_products_stock_accounting
   BEFORE UPDATE OF stock_quantity ON public.products
@@ -261,7 +261,7 @@ DROP POLICY IF EXISTS pos_stock_flags_read ON public.pos_stock_flags;
 DELETE FROM public.cashier_policy_pins WHERE table_name = 'pos_stock_flags';
 DROP TABLE IF EXISTS public.pos_stock_flags;
 
--- 4. expired stock is sellable again, in the shape 1131 installed
+-- 4. expired stock is sellable again, in the shape 1193 installed
 DROP FUNCTION IF EXISTS public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean);
 CREATE OR REPLACE FUNCTION public._pos_stock_consume(
   p_product_id uuid,
@@ -600,16 +600,16 @@ $function$;
 REVOKE ALL ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) TO authenticated;
 
--- ===================== what 1135 added after its first six concerns =====================
+-- ===================== what 1197 added after its first six concerns =====================
 
 -- 9. the sellable gate is undone in place, and only then is the helper dropped.
 --
 -- The bodies are not re-emitted from the tree here. A tree extraction of _price_order_line
--- from 234 does not reproduce the body 1134 pins against - it lands on md5
+-- from 234 does not reproduce the body 1196 pins against - it lands on md5
 -- 9dc13723df4ce878e2254951114761ec at 3533/3535, not 401b228fdb442d61bead16d7efe7afb6 at
--- 3535 - so this file cannot honestly claim to restore the pre-1135 text by retyping it. What
--- it does instead is reverse exactly the two blocks 1135 replaced, starting from the body the
--- database holds: that body is 1134's output with 1135's two replacements in it, by
+-- 3535 - so this file cannot honestly claim to restore the pre-1197 text by retyping it. What
+-- it does instead is reverse exactly the two blocks 1197 replaced, starting from the body the
+-- database holds: that body is 1196's output with 1197's two replacements in it, by
 -- construction, and the reverse replacement is the same text in the other direction.
 --
 -- The order matters and it is the whole point of the report this file answers. Dropping
@@ -644,54 +644,54 @@ DECLARE
       RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$n$;
   v_raise_old text := $o$      RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$o$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1135 rollback: _price_order_line is missing';
+  ASSERT v_oid IS NOT NULL, '1197 rollback: _price_order_line is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position($q$_pos_stock_sellable$q$ IN v_src) = 0 THEN
-    RAISE NOTICE '1135 rollback: _price_order_line no longer calls the helper, skipped';
+    RAISE NOTICE '1197 rollback: _price_order_line no longer calls the helper, skipped';
     RETURN;
   END IF;
   ASSERT position(v_gate_new IN v_src) > 0,
-    '1135 rollback: the sellable gate is not the text 1135 installed - this file was not written against this body';
+    '1197 rollback: the sellable gate is not the text 1197 installed - this file was not written against this body';
   ASSERT position(v_raise_new IN v_src) > 0,
-    '1135 rollback: the EXPIRED_ONLY branch is not the text 1135 installed';
+    '1197 rollback: the EXPIRED_ONLY branch is not the text 1197 installed';
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_gate_new, v_gate_old);
   v_def := replace(v_def, v_raise_new, v_raise_old);
   ASSERT position($q$_pos_stock_sellable$q$ IN v_def) = 0,
-    '1135 rollback: _price_order_line still mentions the helper after the reverse replacement';
+    '1197 rollback: _price_order_line still mentions the helper after the reverse replacement';
   EXECUTE v_def;
 END
 $rollback_price_order_line$;
 REVOKE EXECUTE ON FUNCTION public._price_order_line(uuid, jsonb, boolean) FROM PUBLIC, anon, authenticated;
 
--- 8. the edit door, back to the default it had. Before 1135 an omitted flag meant "set it
+-- 8. the edit door, back to the default it had. Before 1197 an omitted flag meant "set it
 --    on": p_is_available defaulted to true and the write supplied true for a NULL. Both are
 --    reversed, because either one alone leaves the door in a state that never existed.
 --    The default is matched by pattern rather than by text: pg_get_functiondef deparses a NULL
---    default as NULL::boolean, so the literal 1135 wrote is not the literal it reads back.
+--    default as NULL::boolean, so the literal 1197 wrote is not the literal it reads back.
 DO $rollback_admin_upsert_product$
 DECLARE
   v_oid oid := to_regprocedure('public.admin_upsert_product(uuid,uuid,text,text,numeric,numeric,text,text,boolean,integer)');
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1135 rollback: admin_upsert_product is missing';
+  ASSERT v_oid IS NOT NULL, '1197 rollback: admin_upsert_product is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF position($q$COALESCE(p_is_available, is_available)$q$ IN v_src) = 0 THEN
-    RAISE NOTICE '1135 rollback: admin_upsert_product already sets availability from its argument, skipped';
+    RAISE NOTICE '1197 rollback: admin_upsert_product already sets availability from its argument, skipped';
     RETURN;
   END IF;
   v_def := pg_get_functiondef(v_oid);
   ASSERT position($q$COALESCE(p_is_available, is_available)$q$ IN v_def) > 0,
-    '1135 rollback: the availability write in admin_upsert_product is not the one 1135 installed';
+    '1197 rollback: the availability write in admin_upsert_product is not the one 1197 installed';
   ASSERT position($q$p_is_available boolean DEFAULT NULL$q$ IN v_def) > 0,
-    '1135 rollback: p_is_available does not default to NULL, so the door 1135 closed is not the one that is there';
+    '1197 rollback: p_is_available does not default to NULL, so the door 1197 closed is not the one that is there';
   v_def := replace(v_def, $q$COALESCE(p_is_available, is_available)$q$,
                             $q$COALESCE(p_is_available, true)$q$);
   v_def := regexp_replace(v_def, 'p_is_available boolean DEFAULT NULL(:{2}boolean)?',
                                  'p_is_available boolean DEFAULT true');
   ASSERT position($q$p_is_available boolean DEFAULT true$q$ IN v_def) > 0,
-    '1135 rollback: the default was not put back';
+    '1197 rollback: the default was not put back';
   EXECUTE v_def;
 END
 $rollback_admin_upsert_product$;
@@ -707,15 +707,15 @@ BEGIN
    WHERE p.pronamespace = 'public'::regnamespace
      AND p.prosrc LIKE $q$%_pos_stock_sellable%$q$;
   ASSERT v_callers IS NULL,
-    '1135 rollback: these functions still call _pos_stock_sellable, so dropping it would break them: '
+    '1197 rollback: these functions still call _pos_stock_sellable, so dropping it would break them: '
     || coalesce(v_callers, '(none)');
 END
 $rollback_sellable_guard$;
 DROP FUNCTION IF EXISTS public._pos_stock_sellable(uuid);
 
 -- 1. the products pin, back to the hash of a column list without withdrawn_at.
---    Dropping the column restores the third input of 471's md5 to what it was before 1135, so
---    the pin is re-taken for the same reason 1135 re-took it: a column was removed and nothing
+--    Dropping the column restores the third input of 471's md5 to what it was before 1197, so
+--    the pin is re-taken for the same reason 1197 re-took it: a column was removed and nothing
 --    else moved. Without this line the drift check reports products on every deployment after a
 --    rollback, and the next person re-pins it without knowing why it moved.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
@@ -726,5 +726,5 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
   ASSERT v_after IS NULL,
-    '1135 rollback: 471 policy pin drift after the rollback: ' || coalesce(v_after, '(none)');
+    '1197 rollback: 471 policy pin drift after the rollback: ' || coalesce(v_after, '(none)');
 END $$;

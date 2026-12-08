@@ -1,5 +1,5 @@
--- 1132_pos_stock_wrappers_and_board.sql
--- Previously 981_pos_stock_wrappers_and_board.sql; renumbered to 1132 so the series can land in order.
+-- 1194_pos_stock_wrappers_and_board.sql
+-- Previously 981_pos_stock_wrappers_and_board.sql; renumbered to 1194 so the series can land in order.
 -- The two atomic stock RPCs become doors onto pos_stock_apply, and the board the
 -- till and the phone both read gets built from the batches.
 --

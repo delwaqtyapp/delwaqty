@@ -28,11 +28,11 @@ HELD = [
     '1000_pos_create_sale_stamps_stock_applied.sql',
     '1001_return_stock_rowcount.sql',
     '1057_merchant_receipts.sql',
-    '1134_pos_stock_exact_kinds.sql',
-    '1136_pos_stock_drop_product_inventory.sql',
-    '1137_pos_void_core_stock_and_deferred.sql',
-    '1138_pos_void_restore_ledger.sql',
-    '1139_pos_stock_ledger_ownership.sql',
+    '1196_pos_stock_exact_kinds.sql',
+    '1198_pos_stock_drop_product_inventory.sql',
+    '1199_pos_void_core_stock_and_deferred.sql',
+    '1200_pos_void_restore_ledger.sql',
+    '1201_pos_stock_ledger_ownership.sql',
 ]
 
 
@@ -81,7 +81,7 @@ def main():
          HELD + ['1140b_other.sql'], ('1199_unregistered_derived.sql',), 1,
          ['1140b_other.sql', '1199_unregistered_derived.sql']),
         ('a registered derived file passes the same guard',
-         HELD, ('1135_pos_stock_availability_expiry_and_scope.sql',), 0, []),
+         HELD, ('1197_pos_stock_availability_expiry_and_scope.sql',), 0, []),
     ]
     bad = 0
     for name, held, rest, want_rc, want_named in cases:

@@ -1,48 +1,18 @@
--- Rollback for 1177: a product with no batch rows can be sold
+-- Rollback of 1202: the seven-argument accountant comes back, body and signature.
 --
--- 1177 replaced two bodies and created one function, so this restores the two bodies it
--- replaced - it does not drop them. A rollback that dropped the predicate and left the
--- patched accountant and gate behind would have half-run, and the next reader would read
--- the migration as reverted when the behaviour was still installed.
+-- What it restores, exactly:
+--   * _pos_stock_consume  the SEVEN-argument signature, with the body 1197 installs verbatim
+--                         (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters). The digest is asserted after the
+--                         create, so a rollback that restores a body which is not the one 1197
+--                         emits stops here rather than shipping a third body.
+--   * the eight-argument  gone, asserted from to_regprocedure after the restore, so a half
+--     accountant          rolled back state - both signatures installed - cannot pass quietly.
+--   * _pos_stock_apply_internal  its write_off/return_supplier arm back to the call that named no
+--                         batch, because that is the signature that is installed again.
 --
---   1. _price_order_line: the unbatched arm goes back to 1135's inline NOT EXISTS, in the
---      whitespace 1135 installed it with, so the restored body is the body 1135 emitted.
---   2. _pos_stock_consume: back to 1176's body verbatim, the one 1177's pre-image guard
---      pinned.
---   3. _pos_stock_is_unbatched: dropped, because 1177 created it and nothing else uses it.
---
--- What this cannot do: nothing. 1177 created no table, moved no row and wrote no ledger
--- entry of its own; the moves an unbatched sale wrote stay in pos_stock_moves, because
--- those are sales that happened and a rollback does not un-sell them.
+-- What it does NOT touch: everything else 1197 installs. This file only reverses 1202.
 
--- ===================== 1. the gate arm goes back =====================
-
-DO $gate_restore$
-DECLARE
-  v_oid oid := 'public._price_order_line(uuid,jsonb,boolean)'::regprocedure;
-  v_src text := pg_get_functiondef(v_oid);
-  v_new text;
-  v_hits integer;
-  v_old constant text := 'OR public._pos_stock_is_unbatched(v_product.id)';
-  v_restored constant text := 'OR NOT EXISTS (SELECT 1 FROM public.pos_stock_levels l' || chr(10) || '                            WHERE l.product_id = v_product.id)';
-BEGIN
-  v_hits := (length(v_src) - length(replace(v_src, v_old, ''))) / length(v_old);
-  ASSERT v_hits = 1,
-    format('1177 rollback: _price_order_line holds %s unbatched predicate arms, expected exactly 1 - this is not the body 1177 installed', v_hits);
-
-  v_new := replace(v_src, v_old, v_restored);
-  EXECUTE v_new;
-
-  v_src := pg_get_functiondef(v_oid);
-  ASSERT position('_pos_stock_is_unbatched' IN v_src) = 0,
-    '1177 rollback: the gate still asks the predicate after the restore';
-  ASSERT position('_pos_stock_sellable' IN v_src) > 0,
-    '1177 rollback: the sellable arm was lost while restoring the unbatched one';
-  RAISE NOTICE '1177 rollback: _price_order_line md5=% len=%', md5(v_src), length(v_src);
-END
-$gate_restore$;
-
--- ===================== 2. the accountant goes back to 1176's body =====================
+DROP FUNCTION IF EXISTS public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean, bigint);
 
 CREATE OR REPLACE FUNCTION public._pos_stock_consume(
   p_product_id uuid,
@@ -51,8 +21,7 @@ CREATE OR REPLACE FUNCTION public._pos_stock_consume(
   p_reason text DEFAULT NULL,
   p_note text DEFAULT NULL,
   p_write_ledger boolean DEFAULT true,
-  p_allow_expired boolean DEFAULT false,
-  p_batch_id bigint DEFAULT NULL
+  p_allow_expired boolean DEFAULT false
 ) RETURNS numeric
 LANGUAGE plpgsql
 AS $function$
@@ -76,9 +45,6 @@ BEGIN
       JOIN public.pos_stock_batches b ON b.id = l.batch_id
      WHERE l.product_id = p_product_id
        AND l.qty > 0
-       -- A named batch is the only batch this call may take from. The write-off and the
-       -- supplier return name one; a sale and a count do not.
-       AND (p_batch_id IS NULL OR l.batch_id = p_batch_id)
        -- A dead batch is not stock a sale can take. The callers that must reach it
        -- (write-off, supplier return, count, and a sale that already happened offline)
        -- pass p_allow_expired.
@@ -147,24 +113,39 @@ BEGIN
   RETURN p_qty;
 END;
 $function$;
+REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean) FROM PUBLIC;
 
-REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean, bigint) FROM PUBLIC;
-
--- ===================== 3. the predicate goes away =====================
-
-DROP FUNCTION IF EXISTS public._pos_stock_is_unbatched(uuid);
-
-DO $restored$
+-- The proof that what came back is what 1197 emits, read from pg_proc rather than trusted.
+DO $rb_digest$
 DECLARE
-  v_acct text := pg_get_functiondef('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)'::regprocedure);
+  v_src text;
 BEGIN
-  ASSERT position('_pos_stock_is_unbatched' IN v_acct) = 0,
-    '1177 rollback: the accountant still asks the predicate after the restore';
-  ASSERT (length(v_acct) - length(replace(v_acct, 'INSUFFICIENT_STOCK: asked', '')))
-           / length('INSUFFICIENT_STOCK: asked') = 1,
-    '1177 rollback: the restored accountant lost its insufficient-stock refusal';
-  ASSERT to_regprocedure('public._pos_stock_is_unbatched(uuid)') IS NULL,
-    '1177 rollback: the predicate is still installed';
-  RAISE NOTICE '1177 rollback: complete; accountant md5=% len=%', md5(v_acct), length(v_acct);
-END
-$restored$;
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = to_regprocedure('public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean)');
+  ASSERT to_regprocedure('public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean, bigint)') IS NULL,
+    '1202 rollback: the eight-argument accountant is still installed beside the restored seven-argument one - two bodies for one rule, which is what 1202 dropped a signature to prevent';
+  ASSERT v_src IS NOT NULL, '1202 rollback: the seven-argument accountant was not installed';
+  ASSERT md5(v_src) = '4e770a2bf70f268e1b7fff8e4348fec1' AND length(v_src) = 3633,
+    format('1202 rollback: the restored body is not 1197''s (md5 %s, length %s; expected 4e770a2bf70f268e1b7fff8e4348fec1, 3633)', md5(v_src), length(v_src));
+  ASSERT position($p$p_batch_id$p$ IN v_src) = 0,
+    '1202 rollback: the restored body still mentions a named batch';
+END $rb_digest$;
+
+DO $rb_arms$
+DECLARE
+  v_oid oid;
+  v_def text;
+  v_new text := $n$    PERFORM public._pos_stock_consume(p_product_id, p_qty, p_op, p_reason, p_note,
+                                      p_allow_expired => true, p_batch_id => p_batch_id);$n$;
+  v_old text := $o$    PERFORM public._pos_stock_consume(p_product_id, p_qty, p_op, p_reason, p_note,
+                                      p_allow_expired => true);$o$;
+BEGIN
+  SELECT p.oid INTO v_oid
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = '_pos_stock_apply_internal';
+  ASSERT v_oid IS NOT NULL, '1202 rollback: _pos_stock_apply_internal is missing';
+  v_def := pg_get_functiondef(v_oid);
+  ASSERT position(v_new IN v_def) > 0,
+    '1202 rollback: _pos_stock_apply_internal does not carry the named-batch call, so 1202 was not applied';
+  EXECUTE replace(v_def, v_new, v_old);
+END $rb_arms$;

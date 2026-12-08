@@ -1,8 +1,8 @@
--- 1134_pos_stock_exact_kinds.sql
--- Previously 983_pos_stock_exact_kinds.sql; renumbered to 1134 so the series can land in order.
+-- 1196_pos_stock_exact_kinds.sql
+-- Previously 983_pos_stock_exact_kinds.sql; renumbered to 1196 so the series can land in order.
 -- The ledger says what happened, and the first-run disagreement is a screen, not a log row.
 --
--- 1131 gave every legacy writer a translated movement, but it had to guess the kind from
+-- 1193 gave every legacy writer a translated movement, but it had to guess the kind from
 -- the sign of the delta, and it decided who owns the ledger row by asking whether a
 -- movement already existed at now(). Both were guesses:
 --   * the guess of kind turned a count correction, a return, an undo and a void restore
@@ -20,13 +20,13 @@
 --
 -- No top-level BEGIN/COMMIT. DDL is top-level.
 --
--- Numbering note: 1133's header and 1132's header call the table drop 969 and this file 1134
--- in a different order. The current numbers are 1134 = this file, 1136 = the table drop and
+-- Numbering note: 1195's header and 1194's header call the table drop 969 and this file 1196
+-- in a different order. The current numbers are 1196 = this file, 1198 = the table drop and
 -- the Dart read repoint.
 
 -- ===================== 0. the kinds the live writers actually emit =====================
 
--- 856 already widened this constraint to include 'return_undo'; 1131 replaced the
+-- 856 already widened this constraint to include 'return_undo'; 1193 replaced the
 -- constraint with a list that does not contain it, so cashier_return_undo would fail on
 -- its own movement row. The list below is the union of every kind a live writer emits,
 -- and it is the complete set, not a superset: a kind nobody writes is a kind nobody reads.
@@ -50,19 +50,19 @@ DECLARE
   v_def text;
   v_new text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: products_stock_accounting is missing (1131 not applied)';
+  ASSERT v_oid IS NOT NULL, '1196: products_stock_accounting is missing (1193 not applied)';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_ledger%' THEN
-    RAISE NOTICE '1134: products_stock_accounting already states ledger ownership, skipped';
+    RAISE NOTICE '1196: products_stock_accounting already states ledger ownership, skipped';
   ELSE
     IF md5(v_src) <> '699762dab77e060b00356bd44c9b46ac' OR length(v_src) <> 4875 THEN
-      RAISE EXCEPTION '1134: products_stock_accounting is not the 1131 body (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: products_stock_accounting is not the 1193 body (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$  v_ledger := NOT EXISTS (
     SELECT 1 FROM public.pos_stock_moves m
-     WHERE m.product_id = NEW.id AND m.created_at = now());$o$ IN v_def) > 0, '1134: ledger-ownership anchor not found';
-    ASSERT position($o$  PERFORM set_config('pos.stock_kind', '', true);$o$ IN v_def) > 0, '1134: reset anchor not found';
+     WHERE m.product_id = NEW.id AND m.created_at = now());$o$ IN v_def) > 0, '1196: ledger-ownership anchor not found';
+    ASSERT position($o$  PERFORM set_config('pos.stock_kind', '', true);$o$ IN v_def) > 0, '1196: reset anchor not found';
     v_new := replace(v_def, $o$  v_ledger := NOT EXISTS (
     SELECT 1 FROM public.pos_stock_moves m
      WHERE m.product_id = NEW.id AND m.created_at = now());$o$, $n$  -- Who owns the ledger row is stated by the writer, not inferred from timing. The old
@@ -72,7 +72,7 @@ BEGIN
   v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$n$);
     v_new := replace(v_new, $o$  PERFORM set_config('pos.stock_kind', '', true);$o$, $n$  PERFORM set_config('pos.stock_kind', '', true);
   PERFORM set_config('pos.stock_ledger', '', true);$n$);
-    ASSERT v_new <> v_def, '1134: trigger replace was a no-op';
+    ASSERT v_new <> v_def, '1196: trigger replace was a no-op';
     EXECUTE v_new;
   END IF;
 END
@@ -97,20 +97,20 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: _price_order_line is missing';
+  ASSERT v_oid IS NOT NULL, '1196: _price_order_line is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: _price_order_line already states its kind, skipped';
+    RAISE NOTICE '1196: _price_order_line already states its kind, skipped';
   ELSE
     IF md5(v_src) <> '401b228fdb442d61bead16d7efe7afb6' OR length(v_src) <> 3535 THEN
-      RAISE EXCEPTION '1134: _price_order_line is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: _price_order_line is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$    UPDATE public.products SET stock_quantity = stock_quantity - v_qty
      WHERE id = v_product.id AND stock_quantity >= v_qty;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);
-    END IF;$o$ IN v_def) > 0, '1134: anchor 1 not found in _price_order_line';
+    END IF;$o$ IN v_def) > 0, '1196: anchor 1 not found in _price_order_line';
     v_def := replace(v_def, $o$    UPDATE public.products SET stock_quantity = stock_quantity - v_qty
      WHERE id = v_product.id AND stock_quantity >= v_qty;
     IF NOT FOUND THEN
@@ -124,9 +124,9 @@ BEGIN
     IF v_rows = 0 THEN
       RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);
     END IF;$n$);
-    ASSERT position($o$v_rows = 0$o$ IN v_def) > 0, '1134: the row-count check was not installed in _price_order_line';
+    ASSERT position($o$v_rows = 0$o$ IN v_def) > 0, '1196: the row-count check was not installed in _price_order_line';
     v_def := regexp_replace(v_def, 'DECLARE\n', E'DECLARE\n  v_rows integer;\n');
-    ASSERT position($o$  v_rows integer;$o$ IN v_def) > 0, '1134: v_rows was not declared in _price_order_line';
+    ASSERT position($o$  v_rows integer;$o$ IN v_def) > 0, '1196: v_rows was not declared in _price_order_line';
     EXECUTE v_def;
   END IF;
 END
@@ -139,24 +139,24 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: _pos_void_core is missing';
+  ASSERT v_oid IS NOT NULL, '1196: _pos_void_core is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: _pos_void_core already states its kind, skipped';
+    RAISE NOTICE '1196: _pos_void_core already states its kind, skipped';
   ELSE
     -- 985 installs this body and production holds it. The ff0ca9cb/3229 that stood here
     -- came from a harness run that applied this series BEFORE 985: the pgTAP harness holds
     -- nine migrations out of the startup set, 985 among them, and derives the holdout from
-    -- the requires edges in DEPENDENCIES.txt. 1134 declared only "requires 1131 1132", so it
+    -- the requires edges in DEPENDENCIES.txt. 1196 declared only "requires 1193 1194", so it
     -- ran before 985 and saw the body 442 left behind. The order is declared, not accidental:
-    -- see the 1134 edge added to DEPENDENCIES.txt in this commit.
+    -- see the 1196 edge added to DEPENDENCIES.txt in this commit.
     IF md5(v_src) <> '5d9080e5148a635e2c859d9ef54b385e' OR length(v_src) <> 4959 THEN
-      RAISE EXCEPTION '1134: _pos_void_core is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: _pos_void_core is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$      UPDATE public.products
          SET stock_quantity = stock_quantity + v_move.restore_qty, updated_at = now()
-       WHERE id = v_move.product_id AND stock_quantity IS NOT NULL;$o$ IN v_def) > 0, '1134: anchor 1 not found in _pos_void_core';
+       WHERE id = v_move.product_id AND stock_quantity IS NOT NULL;$o$ IN v_def) > 0, '1196: anchor 1 not found in _pos_void_core';
     v_def := replace(v_def, $o$      UPDATE public.products
          SET stock_quantity = stock_quantity + v_move.restore_qty, updated_at = now()
        WHERE id = v_move.product_id AND stock_quantity IS NOT NULL;$o$, $n$      PERFORM set_config('pos.stock_kind', 'void_restore', true);
@@ -172,7 +172,7 @@ BEGIN
              updated_at = now()
        WHERE id = (v_line->>'product_id')::uuid
          AND merchant_id = v_sale.merchant_id
-         AND stock_quantity IS NOT NULL;$o$ IN v_def) > 0, '1134: anchor 2 not found in _pos_void_core';
+         AND stock_quantity IS NOT NULL;$o$ IN v_def) > 0, '1196: anchor 2 not found in _pos_void_core';
     v_def := replace(v_def, $o$      UPDATE public.products
          SET stock_quantity = stock_quantity + COALESCE((v_line->>'stock_applied')::numeric,
                                                         (v_line->>'qty')::numeric)::int,
@@ -202,13 +202,13 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: _finalize_order_cancel is missing';
+  ASSERT v_oid IS NOT NULL, '1196: _finalize_order_cancel is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: _finalize_order_cancel already states its kind, skipped';
+    RAISE NOTICE '1196: _finalize_order_cancel already states its kind, skipped';
   ELSE
     IF md5(v_src) <> '7fdfe2949adbf9d94669acb21c274e71' OR length(v_src) <> 3151 THEN
-      RAISE EXCEPTION '1134: _finalize_order_cancel is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: _finalize_order_cancel is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$    update public.products p
@@ -218,7 +218,7 @@ BEGIN
              where oi.order_id = p_order_id
              group by oi.product_id) s
      where p.id = s.product_id
-       and p.stock_quantity is not null;$o$ IN v_def) > 0, '1134: anchor 1 not found in _finalize_order_cancel';
+       and p.stock_quantity is not null;$o$ IN v_def) > 0, '1196: anchor 1 not found in _finalize_order_cancel';
     v_def := replace(v_def, $o$    update public.products p
        set stock_quantity = p.stock_quantity + s.qty
       from (select oi.product_id, sum(oi.quantity) as qty
@@ -248,13 +248,13 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: staff_create_walk_in_sale is missing';
+  ASSERT v_oid IS NOT NULL, '1196: staff_create_walk_in_sale is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: staff_create_walk_in_sale already states its kind, skipped';
+    RAISE NOTICE '1196: staff_create_walk_in_sale already states its kind, skipped';
   ELSE
     IF md5(v_src) <> 'c1b0e08c1ef41fd3cce16762e19eff08' OR length(v_src) <> 20912 THEN
-      RAISE EXCEPTION '1134: staff_create_walk_in_sale is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: staff_create_walk_in_sale is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     -- The guarded decrement and the check that reads its result are one unit. An earlier
@@ -274,7 +274,7 @@ BEGIN
        AND stock_quantity >= (v_op ->> 'qty')::int;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'insufficient stock for %', v_op ->> 'label';
-    END IF;$o$ IN v_def) > 0, '1134: anchor 1 not found in staff_create_walk_in_sale';
+    END IF;$o$ IN v_def) > 0, '1196: anchor 1 not found in staff_create_walk_in_sale';
     v_def := replace(v_def, $o$    UPDATE public.products
        SET stock_quantity = stock_quantity - (v_op ->> 'qty')::int, updated_at = now()
      WHERE id = (v_op ->> 'product_id')::uuid
@@ -293,9 +293,9 @@ BEGIN
     IF v_rows = 0 THEN
       RAISE EXCEPTION 'insufficient stock for %', v_op ->> 'label';
     END IF;$n$);
-    ASSERT position($o$v_rows = 0$o$ IN v_def) > 0, '1134: the row-count check was not installed';
+    ASSERT position($o$v_rows = 0$o$ IN v_def) > 0, '1196: the row-count check was not installed';
     v_def := regexp_replace(v_def, 'DECLARE\n', E'DECLARE\n  v_rows integer;\n');
-    ASSERT position($o$  v_rows integer;$o$ IN v_def) > 0, '1134: v_rows was not declared';
+    ASSERT position($o$  v_rows integer;$o$ IN v_def) > 0, '1196: v_rows was not declared';
     EXECUTE v_def;
   END IF;
 END
@@ -308,20 +308,20 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: cashier_sync_push is missing';
+  ASSERT v_oid IS NOT NULL, '1196: cashier_sync_push is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: cashier_sync_push already states its kind, skipped';
+    RAISE NOTICE '1196: cashier_sync_push already states its kind, skipped';
   ELSE
     -- 1115 redefines cashier_sync_push unconditionally at line 110 of that file and applies
     -- before this one, so the body here is 1115's, not 837's that this pin named.
     IF md5(v_src) <> '96bd192dcf027a7e07e33eb1ffd9032c' OR length(v_src) <> 39744 THEN
-      RAISE EXCEPTION '1134: cashier_sync_push is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: cashier_sync_push is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$              UPDATE public.products
                  SET stock_quantity = GREATEST(0, stock_quantity - v_qty::int), updated_at = now()
-               WHERE id = v_prod AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_sync_push';
+               WHERE id = v_prod AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1196: anchor 1 not found in cashier_sync_push';
     -- The replay marker. A live sale and an offline replay are the same statement with the
     -- same stated kind and the same ledger ownership, so the accountant cannot tell them
     -- apart from those; the replay states this instead, and it is the only writer that does.
@@ -339,7 +339,7 @@ BEGIN
               PERFORM set_config('pos.stock_ledger', '', true);
               PERFORM set_config('pos.stock_replay', '', true);$n$);
     ASSERT position($o$        UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()
-         WHERE id = v_prod AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1134: anchor 2 not found in cashier_sync_push';
+         WHERE id = v_prod AND merchant_id = p_merchant_id;$o$ IN v_def) > 0, '1196: anchor 2 not found in cashier_sync_push';
     v_def := replace(v_def, $o$        UPDATE public.products SET stock_quantity = v_qty::int, updated_at = now()
          WHERE id = v_prod AND merchant_id = p_merchant_id;$o$, $n$        PERFORM set_config('pos.stock_kind', 'count_adjustment', true);
         PERFORM set_config('pos.stock_ledger', 'caller', true);
@@ -359,28 +359,28 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: cashier_return_sale is missing';
+  ASSERT v_oid IS NOT NULL, '1196: cashier_return_sale is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: cashier_return_sale already states its kind, skipped';
+    RAISE NOTICE '1196: cashier_return_sale already states its kind, skipped';
   ELSE
     -- The anchor carries the GET DIAGNOSTICS line, not just the UPDATE. An earlier cut wrapped
     -- only the UPDATE, which left the two set_config PERFORMs between the UPDATE and its
     -- ROW_COUNT: each PERFORM is a statement, so v_rows came back 1 every time and the
     -- zero-rows branch below - the one that decides an untracked product is fine and a
     -- tracked one that did not move is a bug - was dead. The undo block always had it right;
-    -- this one now matches it, and the composed body is byte-identical to the body 1139 emits.
-    -- From the chain, not the tree: at the point 1134 applies this body is
+    -- this one now matches it, and the composed body is byte-identical to the body 1201 emits.
+    -- From the chain, not the tree: at the point 1196 applies this body is
     -- b17ac9a0d521c736189fa8ee90e27a05 / 17878, which the apply chain reported on its own
     -- error line. The 1730a88e/10936 that stood here is 856's body and no longer what the
     -- database holds by the time this runs.
     IF md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
-      RAISE EXCEPTION '1134: cashier_return_sale is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: cashier_return_sale is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
        WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
-      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_return_sale';
+      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$ IN v_def) > 0, '1196: anchor 1 not found in cashier_return_sale';
     v_def := replace(v_def, $o$      UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
        WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
       GET DIAGNOSTICS v_rows = ROW_COUNT;$o$, $n$      PERFORM set_config('pos.stock_kind', 'return', true);
@@ -402,10 +402,10 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: cashier_return_undo is missing';
+  ASSERT v_oid IS NOT NULL, '1196: cashier_return_undo is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: cashier_return_undo already states its kind, skipped';
+    RAISE NOTICE '1196: cashier_return_undo already states its kind, skipped';
   ELSE
     -- Re-derived against the body the chain supplies at this point: 1001's, which rewrote the
     -- undo to derive the shelf adjustment from the live returns and to check ROW_COUNT into
@@ -414,12 +414,12 @@ BEGIN
     -- resets go AFTER the GET DIAGNOSTICS and before the IF, which is safe here for the reason
     -- the rule in AGENTS.md gives: the check reads a variable, not FOUND.
     IF md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
-      RAISE EXCEPTION '1134: cashier_return_undo is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: cashier_return_undo is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
        WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
-      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$ IN v_def) > 0, '1134: anchor 1 not found in cashier_return_undo';
+      GET DIAGNOSTICS v_rows = ROW_COUNT;$o$ IN v_def) > 0, '1196: anchor 1 not found in cashier_return_undo';
     v_def := replace(v_def, $o$      UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
        WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
       GET DIAGNOSTICS v_rows = ROW_COUNT;$o$, $n$      PERFORM set_config('pos.stock_kind', 'return_undo', true);
@@ -429,7 +429,7 @@ BEGIN
       GET DIAGNOSTICS v_rows = ROW_COUNT;
       PERFORM set_config('pos.stock_kind', '', true);
       PERFORM set_config('pos.stock_ledger', '', true);$n$);
-    ASSERT position($o$'return_undo', true);$o$ IN v_def) > 0, '1134: the kind was not installed in cashier_return_undo';
+    ASSERT position($o$'return_undo', true);$o$ IN v_def) > 0, '1196: the kind was not installed in cashier_return_undo';
     EXECUTE v_def;
   END IF;
 END
@@ -442,13 +442,13 @@ DECLARE
   v_src text;
   v_def text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1134: admin_upsert_product is missing';
+  ASSERT v_oid IS NOT NULL, '1196: admin_upsert_product is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%pos.stock_kind%' THEN
-    RAISE NOTICE '1134: admin_upsert_product already states its kind, skipped';
+    RAISE NOTICE '1196: admin_upsert_product already states its kind, skipped';
   ELSE
     IF md5(v_src) <> '9d84006eb16c250c9b2860f0595bc005' OR length(v_src) <> 1993 THEN
-      RAISE EXCEPTION '1134: admin_upsert_product is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
+      RAISE EXCEPTION '1196: admin_upsert_product is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position($o$    UPDATE public.products
@@ -464,7 +464,7 @@ BEGIN
      WHERE id = p_id AND merchant_id = p_merchant_id;
     IF NOT FOUND THEN
       RETURN jsonb_build_object('success', false, 'reason', 'product_not_found');
-    END IF;$o$ IN v_def) > 0, '1134: anchor 1 not found in admin_upsert_product';
+    END IF;$o$ IN v_def) > 0, '1196: anchor 1 not found in admin_upsert_product';
     v_def := replace(v_def, $o$    UPDATE public.products
        SET name = p_name,
            description = p_description,
@@ -503,7 +503,7 @@ $admin_upsert_product$;
 
 -- ===================== 3. the first-run disagreement, kept where it can be seen =====================
 
--- product_inventory is a copy, and after 1132 nothing keeps it in step. Where it and
+-- product_inventory is a copy, and after 1194 nothing keeps it in step. Where it and
 -- products disagree the copy can be ahead for exactly two reasons: a sale, void, cancel or
 -- return decremented products and the copy never heard, or the old auto_sync trigger seeded
 -- an invented 50. It has no path to be a fresher human count, because a human count goes
@@ -511,7 +511,7 @@ $admin_upsert_product$;
 -- disagreement is not something to average away or to write to a log table nobody opens:
 -- it is a row the merchant sees on the board and closes himself.
 --
--- The rows live here, not in product_inventory, so they survive 1136 dropping that table.
+-- The rows live here, not in product_inventory, so they survive 1198 dropping that table.
 CREATE TABLE IF NOT EXISTS public.pos_stock_reconcile (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   merchant_id uuid NOT NULL REFERENCES public.merchants(id) ON DELETE CASCADE,
@@ -548,7 +548,7 @@ CREATE POLICY pos_stock_reconcile_read ON public.pos_stock_reconcile FOR SELECT 
 
 -- Snapshot and repair. Safe to run twice: the snapshot conflicts on (merchant, product),
 -- and the repair only touches products that are tracked at zero, which after the first run
--- is none of them. Safe after 1136: with product_inventory gone the whole block is a no-op,
+-- is none of them. Safe after 1198: with product_inventory gone the whole block is a no-op,
 -- and nothing else here reads that table.
 DO $r983$
 DECLARE
@@ -558,7 +558,7 @@ DECLARE
   r record;
 BEGIN
   IF to_regclass('public.product_inventory') IS NULL THEN
-    RAISE NOTICE '1134: product_inventory is gone (1136 already ran); snapshot skipped';
+    RAISE NOTICE '1196: product_inventory is gone (1198 already ran); snapshot skipped';
     RETURN;
   END IF;
 
@@ -609,14 +609,14 @@ BEGIN
   INSERT INTO public.pos_stock_backfill_log
     (products_with_stock, opening_batches, inventory_mismatches, inventory_qty_delta, note)
   VALUES (v_snapshot, v_repaired, v_snapshot, v_delta,
-          '1134: reconcile snapshot taken');
+          '1196: reconcile snapshot taken');
 
-  RAISE NOTICE '1134 reconcile: % disagreements snapshotted (delta %), % zero-till products repaired from the copy',
+  RAISE NOTICE '1196 reconcile: % disagreements snapshotted (delta %), % zero-till products repaired from the copy',
     v_snapshot, v_delta, v_repaired;
 END
 $r983$;
 
--- The pin for the table this file adds a policy to. Same idiom as 1131: without it the 471
+-- The pin for the table this file adds a policy to. Same idiom as 1193: without it the 471
 -- drift test reports the new table as unpinned.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('pos_stock_reconcile', public._cashier_policy_set_md5('pos_stock_reconcile'))
@@ -866,7 +866,7 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
   ASSERT v_after IS NULL,
-    '1134: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+    '1196: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
 END $$;
 
 NOTIFY pgrst, 'reload schema';

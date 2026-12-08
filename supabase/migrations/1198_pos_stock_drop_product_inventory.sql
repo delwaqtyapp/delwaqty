@@ -1,5 +1,5 @@
--- 1136_pos_stock_drop_product_inventory.sql
--- Previously 989_pos_stock_drop_product_inventory.sql; renumbered to 1136 so the series can land in order.
+-- 1198_pos_stock_drop_product_inventory.sql
+-- Previously 989_pos_stock_drop_product_inventory.sql; renumbered to 1198 so the series can land in order.
 --
 -- Do not apply this migration to a database serving an app build older than merchant app
 -- c35dd392. That build is the first that stops reading product_inventory and calls
@@ -8,13 +8,13 @@
 
 -- The second copy of stock is gone, and the merchant screen reads the board.
 --
--- 1133 stopped every server writer of product_inventory; 1134 snapshotted the products it
+-- 1195 stopped every server writer of product_inventory; 1196 snapshotted the products it
 -- disagreed about into pos_stock_reconcile and closed the loop for the merchant. What is
 -- left is the table itself and the merchant app's read of it. Both go here, together,
 -- because a frozen copy that a screen still reads is a screen showing numbers that stopped
 -- moving: that is a regression on the merchant's main profit line, not a tidy-up.
 --
--- Ordering is enforced, not assumed. This file refuses to run unless 1134 recorded its
+-- Ordering is enforced, not assumed. This file refuses to run unless 1196 recorded its
 -- snapshot, so a missing reconcile table is a loud failure instead of a lost number.
 --
 -- The purge function is replaced in this file, not in 726 where it was written: 726 is
@@ -242,14 +242,14 @@ DECLARE
   v_note text;
 BEGIN
   IF to_regclass('public.pos_stock_reconcile') IS NULL THEN
-    RAISE EXCEPTION '1136: pos_stock_reconcile is missing - 1134 must run before the copy is dropped';
+    RAISE EXCEPTION '1198: pos_stock_reconcile is missing - 1196 must run before the copy is dropped';
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM public.pos_stock_backfill_log WHERE note LIKE '1134:%') THEN
-    RAISE EXCEPTION '1136: 1134 recorded no reconcile snapshot - refusing to drop a table whose disagreements would go with it';
+  IF NOT EXISTS (SELECT 1 FROM public.pos_stock_backfill_log WHERE note LIKE '1196:%') THEN
+    RAISE EXCEPTION '1198: 1196 recorded no reconcile snapshot - refusing to drop a table whose disagreements would go with it';
   END IF;
 
-  -- Matching prosrc directly fired on 1134's own note ('reconcile from product_inventory copy')
+  -- Matching prosrc directly fired on 1196's own note ('reconcile from product_inventory copy')
   -- and would have refused this file for a string that reads nothing. A guard that aborts on a
   -- note gets "fixed" by editing the note, and then it is not a guard. So: strip block comments,
   -- then line comments, then string literals, and decide on what is left - and say which form
@@ -292,13 +292,13 @@ BEGIN
     INTO v_left, v_dyn, v_note
     FROM hit;
   IF v_left IS NOT NULL THEN
-    RAISE EXCEPTION '1136: these functions name product_inventory in CODE, not in a note: % - rewrite them before dropping the table, or they raise 42P01 the first time they run', v_left;
+    RAISE EXCEPTION '1198: these functions name product_inventory in CODE, not in a note: % - rewrite them before dropping the table, or they raise 42P01 the first time they run', v_left;
   END IF;
   IF v_dyn IS NOT NULL THEN
-    RAISE EXCEPTION '1136: these functions name product_inventory only inside a string literal, but the body runs dynamic SQL (EXECUTE or format), so it is a probable runtime reference: % - check it and rewrite it before dropping the table', v_dyn;
+    RAISE EXCEPTION '1198: these functions name product_inventory only inside a string literal, but the body runs dynamic SQL (EXECUTE or format), so it is a probable runtime reference: % - check it and rewrite it before dropping the table', v_dyn;
   END IF;
   IF v_note IS NOT NULL THEN
-    RAISE NOTICE '1136: product_inventory is named only inside a comment or a literal in a body with no dynamic SQL in: % (not code; the drop does not break them)', v_note;
+    RAISE NOTICE '1198: product_inventory is named only inside a comment or a literal in a body with no dynamic SQL in: % (not code; the drop does not break them)', v_note;
   END IF;
 END
 $g989$;
@@ -405,13 +405,13 @@ BEGIN
                             'pos_stock_flags', 'pos_alert_dismissals')
        AND NOT EXISTS (SELECT 1 FROM public._906_surface_before b WHERE b.table_name = p.table_name);
 
-    -- pos_alert_dismissals is in that list although it is not a pos_stock_* table: 1131 creates
+    -- pos_alert_dismissals is in that list although it is not a pos_stock_* table: 1193 creates
     -- and pins it too, and 906 never recorded it, so it needs a baseline for the same reason.
     SELECT string_agg(p.table_name, ', ' ORDER BY p.table_name) INTO v_missing
       FROM public.cashier_policy_pins p
      WHERE NOT EXISTS (SELECT 1 FROM public._906_surface_before b WHERE b.table_name = p.table_name);
     IF v_missing IS NOT NULL THEN
-      RAISE EXCEPTION '1136: pinned tables with no recorded surface: % - this file records only the eight tables the stock series created and pinned, from the surface that series installed. Recording another table here would record whatever surface it happens to have as its baseline, which is the drift this record exists to catch. Record it in the migration that pins it.', v_missing;
+      RAISE EXCEPTION '1198: pinned tables with no recorded surface: % - this file records only the eight tables the stock series created and pinned, from the surface that series installed. Recording another table here would record whatever surface it happens to have as its baseline, which is the drift this record exists to catch. Record it in the migration that pins it.', v_missing;
     END IF;
   END IF;
 END
@@ -426,7 +426,7 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
   ASSERT v_after IS NULL,
-    '1136: 471 policy pin drift after dropping the copy: ' || coalesce(v_after, '(none)');
+    '1198: 471 policy pin drift after dropping the copy: ' || coalesce(v_after, '(none)');
 END
 $d989$;
 

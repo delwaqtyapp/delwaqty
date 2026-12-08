@@ -1,8 +1,8 @@
--- 1135_pos_stock_availability_expiry_and_scope.sql
--- Previously 986_pos_stock_expiry_and_scope.sql; renumbered to 1135 so the series can land in order.
+-- 1197_pos_stock_availability_expiry_and_scope.sql
+-- Previously 986_pos_stock_expiry_and_scope.sql; renumbered to 1197 so the series can land in order.
 -- Nine things the review found, all of them about a number that is confident and wrong.
 --
--- 1. The derived columns could be written around the accountant. 1131 refuses a direct
+-- 1. The derived columns could be written around the accountant. 1193 refuses a direct
 --    write to products.shelf_qty and products.store_qty inside products_stock_accounting,
 --    but attached that trigger to UPDATE OF stock_quantity only, so a statement that
 --    changed nothing but shelf_qty never fired it. The columns are the numbers the board
@@ -10,7 +10,7 @@
 --    to all three columns here. The body needs no change: the refusal is the first thing
 --    it does.
 --
--- 2. A batch id has to prove it belongs to this product and this merchant. 1131 now carries
+-- 2. A batch id has to prove it belongs to this product and this merchant. 1193 now carries
 --    this check itself, at its own door, because public.pos_stock_apply is granted to
 --    authenticated and hands the helper the caller's own ids; this file keeps it in the body it
 --    re-emits and adds the expiry and availability work below. Without it, _pos_stock_move_place
@@ -46,8 +46,8 @@
 --    derived from the writer rather than passed blind: a movement that is not a sale may
 --    reach dead stock, because a write-off, a supplier return and a downward count all
 --    exist to move it out, and a sale may reach it only when the replay marker
---    pos.stock_replay is set - which 1134's cashier_sync_push patch sets and nothing else
---    does. Neither kind nor ledger ownership can be the discriminator: 1134 gives the live
+--    pos.stock_replay is set - which 1196's cashier_sync_push patch sets and nothing else
+--    does. Neither kind nor ledger ownership can be the discriminator: 1196 gives the live
 --    walk-in sale and the offline push the identical pair, kind 'sale' with ledger
 --    'caller', so no formula over those two facts separates them. A writer that states
 --    nothing is a live sale and is refused, which is the direction a default has to fall.
@@ -65,7 +65,7 @@
 --    NULL and the write keeps the current value. The automatic hide at zero is untouched,
 --    so a product nobody withdrew still follows the stock in both directions.
 --
--- Numbering: 985 belongs to the cashier team, so this takes 1135.
+-- Numbering: 985 belongs to the cashier team, so this takes 1197.
 
 
 -- ===================== 1. the derived columns, all three of them =====================
@@ -90,7 +90,7 @@ COMMENT ON COLUMN public.products.store_qty IS
 -- derivation reads it. Every caller that tests is_available IS NOT TRUE is unchanged.
 --
 -- A note on the rename, because the next person will be tempted: this file was
--- 1135_pos_stock_expiry_and_scope.sql until it grew a products column. Renaming it is safe
+-- 1197_pos_stock_expiry_and_scope.sql until it grew a products column. Renaming it is safe
 -- only because it has never been applied to any target, so no registry row records its
 -- stem. The registry keys identity and high-water on the number, but its `name` column is
 -- compared against the file's stem on reconcile - so renaming a migration that has run
@@ -102,11 +102,11 @@ COMMENT ON COLUMN public.products.withdrawn_at IS
 -- The pin is re-taken here, and the reason is the column and nothing else. 471's md5 is
 -- three inputs - the policy set, the RLS flags, and the anon/authenticated privileges
 -- enumerated per column - so adding a column changes the hash while no policy body and no
--- table grant moved. 1131 wrote the same note for the same reason when it widened this
+-- table grant moved. 1193 wrote the same note for the same reason when it widened this
 -- table, and its postcheck failed with '471 policy pin drift after the re-pin: products'
--- the first time it ran without one. Nothing in 1131-1135 issues a GRANT, REVOKE, CREATE
+-- the first time it ran without one. Nothing in 1193-1197 issues a GRANT, REVOKE, CREATE
 -- POLICY or ALTER POLICY naming public.products, and the only ALTER TABLE on it since
--- 1131's pin is this one, so the drift CI reported is the new column appearing in the
+-- 1193's pin is this one, so the drift CI reported is the new column appearing in the
 -- column list. Re-taking a pin is the one act here that can make a real privilege change
 -- look like maintenance, so: if the drift ever names products again and no column was
 -- added, that is a finding and not a re-pin.
@@ -307,21 +307,21 @@ REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text
 
 -- ===================== 4. the accountant passes "already happened" through =====================
 
--- The body is 1131's with the 1134 ledger-ownership fix in it, plus one change: whether a
+-- The body is 1193's with the 1196 ledger-ownership fix in it, plus one change: whether a
 -- consumption may reach a dead batch. The old text passed true to everyone, so a live sale
 -- took the expired batch before the fresh one. The first replacement derived the answer from
--- the kind and the ledger ownership, and that cannot work: 1134 gives the live walk-in
+-- the kind and the ledger ownership, and that cannot work: 1196 gives the live walk-in
 -- (staff_create_walk_in_sale) and the offline replay (cashier_sync_push) the identical pair,
 -- kind 'sale' with ledger 'caller', so no formula over those two facts separates them. The
--- difference is a fact only the replay states, so 1134's cashier_sync_push patch sets
+-- difference is a fact only the replay states, so 1196's cashier_sync_push patch sets
 -- pos.stock_replay and nothing else does. Here: a non-sale movement may reach dead stock (a
 -- write-off, a supplier return and a downward count all exist to move it out); a sale may
 -- reach it only when the replay marker is set. A writer that states nothing is a live sale
 -- and is refused, which is the direction a default has to fall.
 -- The accountant is re-created whole below, which is the one shape that can replace
--- somebody else's fix without noticing. 1134 rewrote this body to make each writer
+-- somebody else's fix without noticing. 1196 rewrote this body to make each writer
 -- state the ledger ownership and the kind; that surgery lives nowhere else, so this
--- asserts the body being replaced IS 1134's output before replacing it, and asserts
+-- asserts the body being replaced IS 1196's output before replacing it, and asserts
 -- afterwards that what is installed is what this file promised. The first assertion
 -- is the entitlement to replace; the second is the proof of the replacement.
 DO $acct_pre_image$
@@ -329,22 +329,22 @@ DECLARE
   v_oid oid := to_regprocedure('public.products_stock_accounting()');
   v_src text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1135: products_stock_accounting is missing (1131 not applied)';
+  ASSERT v_oid IS NOT NULL, '1197: products_stock_accounting is missing (1193 not applied)';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   -- Skip only when the live body IS this file's body. A body that merely carries the
   -- derivation is not this body, and skipping it would replace it below with the
   -- pre-image never checked.
   IF md5(v_src) = 'f03b1a6f47c4940f576bf0007e70347b' AND length(v_src) = 7485 THEN
-    RAISE NOTICE '1135: the installed accountant is already this body (md5 %, % characters), pre-image not re-asserted',
+    RAISE NOTICE '1197: the installed accountant is already this body (md5 %, % characters), pre-image not re-asserted',
       md5(v_src), length(v_src);
   ELSIF position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0 THEN
-    RAISE EXCEPTION '1135: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 f03b1a6f47c4940f576bf0007e70347b, length 7485) - it was changed by something else, and that change needs its own migration',
+    RAISE EXCEPTION '1197: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 f03b1a6f47c4940f576bf0007e70347b, length 7485) - it was changed by something else, and that change needs its own migration',
       md5(v_src), length(v_src);
   ELSE
     ASSERT position($p$v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$p$ IN v_src) > 0,
-      '1135: the live accountant is not 1134''s body (no stated ledger ownership) - re-check before replacing it';
+      '1197: the live accountant is not 1196''s body (no stated ledger ownership) - re-check before replacing it';
     ASSERT position($p$v_ledger := NOT EXISTS ($p$ IN v_src) = 0,
-      '1135: the live accountant still infers ledger ownership from timing; 1134 did not run';
+      '1197: the live accountant still infers ledger ownership from timing; 1196 did not run';
   END IF;
 END $acct_pre_image$;
 
@@ -425,7 +425,7 @@ BEGIN
   -- Who owns the ledger row is stated by the writer, not inferred from timing. The old
   -- test ("a movement already exists at now()") only held for writers that inserted
   -- their movement before updating the product; the three that insert afterwards wrote
-  -- a second, wrong-kind row through this trigger. 1134 replaced it; it is stated here
+  -- a second, wrong-kind row through this trigger. 1196 replaced it; it is stated here
   -- because this file re-creates the body.
   v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';
 
@@ -435,9 +435,9 @@ BEGIN
     -- A live sale may not take a dead batch; a replay of a sale that already happened may,
     -- because its money moved at the till and the sale has to reach the books either way.
     -- Those two are the same statement with the same stated kind and the same ledger
-    -- ownership - 1134 gives the walk-in and cashier_sync_push the identical pair - so the
+    -- ownership - 1196 gives the walk-in and cashier_sync_push the identical pair - so the
     -- difference cannot be derived from either of them. It is a fact only the replay states.
-    -- The marker is positive and 1134's cashier_sync_push patch is the only thing that sets
+    -- The marker is positive and 1196's cashier_sync_push patch is the only thing that sets
     -- it, so a writer that says nothing is treated as a live sale and refused.
     v_replay := COALESCE(current_setting('pos.stock_replay', true), '') = '1';
     PERFORM public._pos_stock_consume(NEW.id, -v_delta,
@@ -508,15 +508,15 @@ DECLARE
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = to_regprocedure('public.products_stock_accounting()');
   ASSERT position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0,
-    '1135: the installed accountant does not allow dead stock to a non-sale, or to a replay';
+    '1197: the installed accountant does not allow dead stock to a non-sale, or to a replay';
   ASSERT position($p$current_setting('pos.stock_replay', true)$p$ IN v_src) > 0,
-    '1135: the installed accountant does not read the replay marker, so a live sale and an offline replay cannot be told apart';
+    '1197: the installed accountant does not read the replay marker, so a live sale and an offline replay cannot be told apart';
   ASSERT position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) = 0,
-    '1135: the installed accountant still keys the allowance on ledger ownership, which the live walk-in and the offline push both state';
+    '1197: the installed accountant still keys the allowance on ledger ownership, which the live walk-in and the offline push both state';
   ASSERT position($p$v_stated_kind IS DISTINCT FROM 'sale'$p$ IN v_src) = 0,
-    '1135: the installed accountant still derives the allowance from the kind alone, so an offline sale of expired stock is refused';
+    '1197: the installed accountant still derives the allowance from the kind alone, so an offline sale of expired stock is refused';
   ASSERT position($p$pos.stock_ledger$p$ IN v_src) > 0,
-    '1135: the installed accountant does not read the writer''s stated ledger ownership';
+    '1197: the installed accountant does not read the writer''s stated ledger ownership';
 END $acct_post_image$;
 
 
@@ -525,12 +525,12 @@ END $acct_post_image$;
 
 -- _pos_stock_write_totals is the apply path's version of 6c, and it derived is_available
 -- unconditionally: a merchant who withdrew a product and then booked stock in through
--- pos_stock_apply had it put back on sale. Re-created here rather than edited in 1131
--- because 1131's body is what the chain pins, and a pinned body that changes underneath
+-- pos_stock_apply had it put back on sale. Re-created here rather than edited in 1193
+-- because 1193's body is what the chain pins, and a pinned body that changes underneath
 -- its pin leaves the pin meaning nothing. The guard is the consistency test alone: there
 -- is no incoming statement to compare against here, this function is the writer, so it
 -- derives when the value the row already holds is one the derivation could have produced
--- and leaves a value that disagrees with its own stock alone. The rest is 1131's body.
+-- and leaves a value that disagrees with its own stock alone. The rest is 1193's body.
 CREATE OR REPLACE FUNCTION public._pos_stock_write_totals(p_product_id uuid)
 RETURNS void
 LANGUAGE plpgsql
@@ -626,7 +626,7 @@ BEGIN
   END IF;
 
   -- A batch named by the caller is proved to be this merchant's and this product's before
-  -- anything moves - the check 1131 carries, kept here because this file replaces the body.
+  -- anything moves - the check 1193 carries, kept here because this file replaces the body.
   -- _pos_stock_move_place looks a batch up by id alone, so owning one shop was enough to move
   -- another shop's batch without it.
   IF p_batch_id IS NOT NULL THEN
@@ -939,10 +939,10 @@ DECLARE
   v_raise text;
   v_raise_new text;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1135: _price_order_line is missing';
+  ASSERT v_oid IS NOT NULL, '1197: _price_order_line is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%_pos_stock_sellable%' THEN
-    RAISE NOTICE '1135: _price_order_line already authorises against sellable stock, skipped';
+    RAISE NOTICE '1197: _price_order_line already authorises against sellable stock, skipped';
     RETURN;
   END IF;
 
@@ -951,9 +951,9 @@ BEGIN
      WHERE id = v_product.id AND stock_quantity >= v_qty;
     GET DIAGNOSTICS v_rows = ROW_COUNT;$o$;
   ASSERT position(v_gate IN v_src) > 0,
-    '1135: the guarded decrement in _price_order_line is not the body 1134 installed - re-pin before rewriting';
+    '1197: the guarded decrement in _price_order_line is not the body 1196 installed - re-pin before rewriting';
   IF (length(v_src) - length(replace(v_src, v_gate, ''))) <> length(v_gate) THEN
-    RAISE EXCEPTION '1135: the guarded decrement in _price_order_line appears more than once';
+    RAISE EXCEPTION '1197: the guarded decrement in _price_order_line appears more than once';
   END IF;
   v_gate_new := $n$    UPDATE public.products
        SET stock_quantity = stock_quantity - v_qty, updated_at = now()
@@ -972,9 +972,9 @@ BEGIN
 
   v_raise := $o$      RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$o$;
   ASSERT position(v_raise IN v_src) > 0,
-    '1135: the insufficient-stock raise in _price_order_line is missing';
+    '1197: the insufficient-stock raise in _price_order_line is missing';
   IF (length(v_src) - length(replace(v_src, v_raise, ''))) <> length(v_raise) THEN
-    RAISE EXCEPTION '1135: the insufficient-stock raise in _price_order_line appears more than once';
+    RAISE EXCEPTION '1197: the insufficient-stock raise in _price_order_line appears more than once';
   END IF;
   -- EXPIRED_ONLY is a claim about WHY there is not enough, so it may only be made when the
   -- shop does hold enough and some of it is dead. The first version of this patch raised it
@@ -993,11 +993,11 @@ BEGIN
   v_def := pg_get_functiondef(v_oid);
   v_def := replace(v_def, v_gate, v_gate_new);
   v_def := replace(v_def, v_raise, v_raise_new);
-  ASSERT position($o$_pos_stock_sellable$o$ IN v_def) > 0, '1135: the sellable gate was not installed';
+  ASSERT position($o$_pos_stock_sellable$o$ IN v_def) > 0, '1197: the sellable gate was not installed';
   EXECUTE v_def;
 
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-  ASSERT position($o$_pos_stock_sellable$o$ IN v_src) > 0, '1135: _price_order_line still has no sellable gate';
+  ASSERT position($o$_pos_stock_sellable$o$ IN v_src) > 0, '1197: _price_order_line still has no sellable gate';
 END
 $_price_order_line_sellable$;
 
@@ -1025,28 +1025,28 @@ DECLARE
   v_old_line text := $o$           is_available = COALESCE(p_is_available, true),$o$;
   v_new_line text := $n$           is_available = COALESCE(p_is_available, is_available),$n$;
 BEGIN
-  ASSERT v_oid IS NOT NULL, '1135: admin_upsert_product is missing';
+  ASSERT v_oid IS NOT NULL, '1197: admin_upsert_product is missing';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF v_src LIKE '%COALESCE(p_is_available, is_available)%' THEN
-    RAISE NOTICE '1135: admin_upsert_product already leaves availability alone, skipped';
+    RAISE NOTICE '1197: admin_upsert_product already leaves availability alone, skipped';
     RETURN;
   END IF;
   ASSERT position(v_old_line IN v_src) > 0,
-    '1135: the availability line in admin_upsert_product is not the body 1134 installed - re-pin before rewriting';
+    '1197: the availability line in admin_upsert_product is not the body 1196 installed - re-pin before rewriting';
   IF (length(v_src) - length(replace(v_src, v_old_line, ''))) <> length(v_old_line) THEN
-    RAISE EXCEPTION '1135: the availability line in admin_upsert_product appears more than once';
+    RAISE EXCEPTION '1197: the availability line in admin_upsert_product appears more than once';
   END IF;
   v_def := pg_get_functiondef(v_oid);
   ASSERT position(v_old_default IN v_def) > 0,
-    '1135: p_is_available does not default to true in admin_upsert_product - the door this closes is not the one that is there';
+    '1197: p_is_available does not default to true in admin_upsert_product - the door this closes is not the one that is there';
   IF (length(v_def) - length(replace(v_def, v_old_default, ''))) <> length(v_old_default) THEN
-    RAISE EXCEPTION '1135: p_is_available DEFAULT true appears more than once in admin_upsert_product';
+    RAISE EXCEPTION '1197: p_is_available DEFAULT true appears more than once in admin_upsert_product';
   END IF;
   v_def := replace(v_def, v_old_default, v_new_default);
   v_def := replace(v_def, v_old_line, v_new_line);
-  ASSERT position($o$DEFAULT NULL$o$ IN v_def) > 0, '1135: the availability default was not installed';
+  ASSERT position($o$DEFAULT NULL$o$ IN v_def) > 0, '1197: the availability default was not installed';
   ASSERT position($o$COALESCE(p_is_available, is_available)$o$ IN v_def) > 0,
-    '1135: the availability default was not installed in the write';
+    '1197: the availability default was not installed in the write';
   EXECUTE v_def;
 END
 $admin_upsert_product_withdrawal$;
@@ -1060,5 +1060,5 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
   ASSERT v_after IS NULL,
-    '1135: 471 policy pin drift after pinning pos_stock_flags: ' || coalesce(v_after, '(none)');
+    '1197: 471 policy pin drift after pinning pos_stock_flags: ' || coalesce(v_after, '(none)');
 END $$;

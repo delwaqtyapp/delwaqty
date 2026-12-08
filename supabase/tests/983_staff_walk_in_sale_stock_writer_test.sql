@@ -63,6 +63,13 @@ BEGIN
   -- SET, and authenticated holds no SELECT on that column - 556 revokes it and grants
   -- back id alone - so Postgres refuses the statement before it fetches a row. The
   -- assertion is the property, not a message: no layer may let the number move.
+  -- The caller is the merchant OWNER for the two direct-write blocks, not the staff member who
+  -- takes the sale. products' UPDATE policy is _is_merchant_owner_only (359), so a staff member's
+  -- row is filtered by RLS before the trigger runs: the statement updates zero rows and raises
+  -- nothing, and the assertion could only fail on a message from a guard it never reached. A
+  -- guard proved with a caller who cannot see the row is a guard proved unreachable. The staff
+  -- subject is restored before the positive control, which is the staff door.
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   v_stock_before := (SELECT stock_quantity FROM public.products WHERE id = v_p);
   PERFORM set_config('role','authenticated',true);
   v_err := NULL; v_state := NULL;
@@ -100,7 +107,9 @@ BEGIN
     '983 staff_create_walk_in_sale: the guard let the number move';
   -- Positive control: the door's own write follows immediately and the assertions after it
   -- prove the number moved through the sanctioned path, so this negative cannot pass on a
-  -- feature that does not work.
+  -- feature that does not work. The staff member is the caller again, because the sale is
+  -- the staff door's own path.
+  PERFORM set_config('request.jwt.claim.sub', v_staff_user::text, true);
   v_res := public.staff_create_walk_in_sale(
              jsonb_build_array(jsonb_build_object('product_id', v_p, 'qty', 2)),
              jsonb_build_array(jsonb_build_object('method', 'cash', 'amount', 40)),

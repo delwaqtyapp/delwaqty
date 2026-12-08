@@ -58,6 +58,10 @@ class FakeTransport:
                  " SELECT 1 AS one;",
                  ""),
             ]
+        if "typtype = 'c'" in sql:
+            # A standalone composite: the December dump dropped this class
+            # entirely, and three money functions would not install without it.
+            return [("cashier_actor_t", "actor_kind text, user_id uuid")]
         if "pg_attribute" in sql:
             return [("rides", "id", "uuid", True, "", None)]
         if "relrowsecurity" in sql:
@@ -111,6 +115,11 @@ def main():
               "an empty reloptions list must not emit WITH ()")
     want('ALTER TABLE "public"."rides" SET (fillfactor=70, autovacuum_enabled=false);',
          "a table's reloptions must reach the dump")
+    want('CREATE TYPE "public"."cashier_actor_t" AS (actor_kind text, user_id uuid)',
+         "a standalone composite type must reach the dump, or every function that "
+         "names it in a signature or a body fails to install")
+    if not any("typtype = 'c'" in sql for sql in transport.seen):
+        failures.append("the composite-type query must be one of the reads the dump makes")
     if not any("array_to_string(c.reloptions" in sql for sql in transport.seen):
         failures.append("the reloptions query must be one of the reads the dump makes")
 

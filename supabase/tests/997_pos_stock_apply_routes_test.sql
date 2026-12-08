@@ -140,8 +140,12 @@ BEGIN
   ASSERT (SELECT COALESCE(sum(qty), 0) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'sale') = -3,
     '986: a replayed op moved stock again, summed over the batches';
 
-  -- The invariant the whole ledger rests on.
-  ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 12
+  -- The invariant the whole ledger rests on. The three numbers are one state, and the old
+  -- ones were not: 12 and 3 are the shelf and store after 1b, and 12 is the total after 1c's
+  -- sale of three, so the combination demanded 12 + 3 = 12 and could only pass while shelf_qty
+  -- did not follow the levels - the inconsistency 1131 and 1135 removed. The sale takes three
+  -- off the shelf, so the state it leaves is 9 and 3 and 12.
+  ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 9
      AND (SELECT store_qty FROM public.products WHERE id = v_p) = 3
      AND (SELECT stock_quantity FROM public.products WHERE id = v_p) = 12,
     '986: shelf + store must equal the total after every op';

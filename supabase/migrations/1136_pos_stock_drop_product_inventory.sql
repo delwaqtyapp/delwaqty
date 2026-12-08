@@ -21,9 +21,14 @@
 -- already applied on every database that exists, and a migration's identity is its
 -- number and its blob. Section 0b says why, and what the replacement changes.
 --
--- The Dart half of this change is in the same commit:
--- lib/features/provider/merchant/presentation/providers/merchant_stock_providers.dart now
--- reads cashier_inventory_board and no longer reads or seeds this table.
+-- The Dart half of this change is not in this commit, and it never could be: this file
+-- arrived in 744aba20e, which already had 37 commits and 11 merges above it on the series
+-- lane, so amending it would rewrite the lane. The app half lands later in the series, in
+-- commit 3a8056220d056e101a8e5e4356064be7f8a7accf ("986's app half: the merchant stock screen reads the board, not
+-- product_inventory"), which changes
+-- lib/features/provider/merchant/presentation/providers/merchant_stock_providers.dart to
+-- read cashier_inventory_board and to stop reading and seeding this table. Follow that
+-- commit, not this file, when you want the app side.
 
 -- ===================== 0b. the purge function, before the guard can see it =====================
 

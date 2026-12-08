@@ -187,11 +187,17 @@ BEGIN
   -- Printed so the pin can be taken from a real run instead of guessed: the next revision of
   -- this file asserts these two numbers, which is what stops it patching a body that changed
   -- under it. Until then this line is the only record of what it patched.
-  -- The pin, taken from a real run (87d963d6's pgTAP log) rather than computed by hand. If a
-  -- later file rewrites this function, this refuses instead of replacing nothing and asserting
-  -- nothing - the silent no-op this file's own first application was one line away from.
-  IF md5(v_def) <> '1fb817b9b2f08d680761b256f2724841' OR length(v_def) <> 6215 THEN
-    RAISE EXCEPTION '1202: _pos_stock_apply_internal is not the body this file was written against (live md5 %, length %; expected md5 1fb817b9b2f08d680761b256f2724841, length 6215) - re-pin before patching', md5(v_def), length(v_def);
+  -- The pin, taken from real runs rather than computed by hand. If a later file rewrites this
+  -- function, this refuses instead of replacing nothing and asserting nothing - the silent no-op
+  -- this file's own first application was one line away from.
+  -- Re-measured after the renumber (14e8ac4f), which swapped the migration numbers embedded in
+  -- this body: same length, different text, so the previous pin still agreed on length and
+  -- only the digest had moved. Measured twice, from two orders: the chain run 48014195977 and
+  -- the pgTAP job 147300467410, both d348ea23 / 6215. THIS IS A pg_get_functiondef DIGEST: 6215
+  -- is comparable only to another def length, never to the 5555 prosrc figure for the same
+  -- function - 615 characters of signature and footer ride along.
+  IF md5(v_def) <> 'd348ea236cac346b9aa564f5a3c0cea8' OR length(v_def) <> 6215 THEN
+    RAISE EXCEPTION '1202: pg_get_functiondef(_pos_stock_apply_internal) is not the definition this file was written against (live md5 %, def length %; expected md5 d348ea236cac346b9aa564f5a3c0cea8, def length 6215 - a def length is not comparable to a prosrc length) - re-pin before patching', md5(v_def), length(v_def);
   END IF;
   v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
   ASSERT v_n = 1,

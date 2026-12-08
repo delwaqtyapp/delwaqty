@@ -630,30 +630,46 @@ class _MerchantProductFormPageState
 
       final wasEditing = _persistedId != null;
       final productId = _persistedId ?? (_draftId ??= newProductId());
-      if (wasEditing) {
-        await repo.updateProduct(productId, productData);
-      } else {
-        await repo.createProduct(merchantId, {...productData, 'id': productId});
-        _persistedId = productId;
-      }
-      // Write the ordered gallery (also sets products.image_url to image #1).
-      // Skipped when there is nothing to write, so products without photos
-      // behave exactly as before.
-      if (shouldWriteGallery(
-        dirty: _galleryDirty,
-        loaded: _galleryLoaded,
-        images: _images,
-      )) {
-        await ref
-            .read(supabaseProductImagesDataSourceProvider)
-            .setImages(productId, _images);
-        _galleryDirty = false;
-        _galleryLoaded = true;
-      }
+      // The count of products is right the moment the row exists, so the
+      // total is invalidated between the write and the gallery, never after
+      // it: a failed upload must not leave the count stale (see
+      // saveProductThenGallery).
+      await saveProductThenGallery(
+        wasEditing: wasEditing,
+        write: () async {
+          if (wasEditing) {
+            await repo.updateProduct(productId, productData);
+          } else {
+            await repo.createProduct(merchantId, {
+              ...productData,
+              'id': productId,
+            });
+            _persistedId = productId;
+          }
+        },
+        onCreated: () {
+          if (mounted) ref.read(stockNotifierProvider).catalogChanged();
+        },
+        // Write the ordered gallery (also sets products.image_url to image
+        // #1). Skipped when there is nothing to write, so products without
+        // photos behave exactly as before.
+        writeGallery: () async {
+          if (shouldWriteGallery(
+            dirty: _galleryDirty,
+            loaded: _galleryLoaded,
+            images: _images,
+          )) {
+            await ref
+                .read(supabaseProductImagesDataSourceProvider)
+                .setImages(productId, _images);
+            _galleryDirty = false;
+            _galleryLoaded = true;
+          }
+        },
+      );
 
       if (mounted) {
         ref.invalidate(merchantProductsProvider);
-        if (!wasEditing) ref.read(stockNotifierProvider).catalogChanged();
         context.pop();
         context.showAppSnackBar(
           _isEditing ? l10n.productUpdated : l10n.productCreated,

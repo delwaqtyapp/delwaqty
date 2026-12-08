@@ -307,7 +307,7 @@ class _DeliveryHubBodyState extends ConsumerState<_DeliveryHubBody> {
       isDismissible: false,
       enableDrag: false,
       isScrollControlled: true,
-      builder: (_) => _DeliveryOfferSheet(offer: offer),
+      builder: (_) => DeliveryOfferSheet(offer: offer),
     );
     if (!mounted) return;
     if (accepted == true) {
@@ -693,15 +693,15 @@ class _MiniStat extends StatelessWidget {
   }
 }
 
-class _DeliveryOfferSheet extends StatefulWidget {
-  const _DeliveryOfferSheet({required this.offer});
+class DeliveryOfferSheet extends StatefulWidget {
+  const DeliveryOfferSheet({super.key, required this.offer});
   final RideOffer offer;
 
   @override
-  State<_DeliveryOfferSheet> createState() => _DeliveryOfferSheetState();
+  State<DeliveryOfferSheet> createState() => _DeliveryOfferSheetState();
 }
 
-class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
+class _DeliveryOfferSheetState extends State<DeliveryOfferSheet>
     with SingleTickerProviderStateMixin {
   late final AnimationController _timerController;
   late final Duration _total;
@@ -738,105 +738,137 @@ class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
     );
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    fareText,
-                    style: AppTextStyles.priceHero.copyWith(
-                      color: cs.onSurface,
-                    ),
-                  ),
-                ),
-                AnimatedBuilder(
-                  animation: _timerController,
-                  builder: (context, _) {
-                    final secondsLeft =
-                        (_total.inMilliseconds * (1 - _timerController.value))
-                            .ceil() ~/
-                        1000;
-                    final warn = secondsLeft < 10;
-                    final ringColor = warn
-                        ? AppColors.warningLight
-                        : cs.primary;
-                    return SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: Stack(
-                        alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          // A tall sheet at a large text scale used to end mid-address with the
+          // accept button off the screen and no gesture that revealed it, while
+          // the countdown ran out and declined the offer. The content scrolls
+          // and the actions stay outside the scroll.
+          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          CircularProgressIndicator(
-                            value: 1 - _timerController.value,
-                            strokeWidth: 4,
-                            color: ringColor,
-                            backgroundColor: cs.surfaceContainerHighest,
-                          ),
-                          Text(
-                            '$secondsLeft',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: ringColor,
+                          Expanded(
+                            // One line, shrunk to fit: wrapping split the token around
+                            // the countdown ("E 1250.50" then "GP") and grew the hero by
+                            // a line of the largest text on the screen.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                fareText,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: AppTextStyles.priceHero.copyWith(
+                                  color: cs.onSurface,
+                                ),
+                              ),
                             ),
+                          ),
+                          AnimatedBuilder(
+                            animation: _timerController,
+                            builder: (context, _) {
+                              final secondsLeft =
+                                  (_total.inMilliseconds *
+                                          (1 - _timerController.value))
+                                      .ceil() ~/
+                                  1000;
+                              final warn = secondsLeft < 10;
+                              final ringColor = warn
+                                  ? AppColors.warningLight
+                                  : cs.primary;
+                              return SizedBox(
+                                width: 56,
+                                height: 56,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    CircularProgressIndicator(
+                                      value: 1 - _timerController.value,
+                                      strokeWidth: 4,
+                                      color: ringColor,
+                                      backgroundColor:
+                                          cs.surfaceContainerHighest,
+                                    ),
+                                    Text(
+                                      '$secondsLeft',
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: ringColor,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _OfferRouteRow(
-              dotColor: AppColors.successLight,
-              label: l10n.pickupLabel,
-              address: offerAddressText(
-                offer.pickupAddress,
-                l10n.offerAddressAfterAccept,
-              ),
-              meta:
-                  l10n.kmAway(offer.pickupDistanceKm.toStringAsFixed(1)) +
-                  ' · ' +
-                  l10n.minutesAway('${offer.etaMinutes}'),
-            ),
-            const SizedBox(height: 12),
-            _OfferRouteRow(
-              dotColor: AppColors.warningLight,
-              label: l10n.dropoffLabel,
-              address: offerAddressText(
-                offer.dropoffAddress,
-                l10n.offerAddressAfterAccept,
-              ),
-              meta: l10n.kmAway(offer.distanceKm.toStringAsFixed(1)),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              height: 56,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.successLight,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: () => Navigator.of(context).pop(true),
-                child: Text(
-                  l10n.acceptRideWithFare(fareText),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
+                      const SizedBox(height: 16),
+                      _OfferRouteRow(
+                        dotColor: AppColors.successLight,
+                        label: l10n.pickupLabel,
+                        address: offerAddressText(
+                          offer.pickupAddress,
+                          l10n.offerAddressAfterAccept,
+                        ),
+                        meta:
+                            l10n.kmAway(
+                              offer.pickupDistanceKm.toStringAsFixed(1),
+                            ) +
+                            ' · ' +
+                            l10n.minutesAway('${offer.etaMinutes}'),
+                      ),
+                      const SizedBox(height: 12),
+                      _OfferRouteRow(
+                        dotColor: AppColors.warningLight,
+                        label: l10n.dropoffLabel,
+                        address: offerAddressText(
+                          offer.dropoffAddress,
+                          l10n.offerAddressAfterAccept,
+                        ),
+                        meta: l10n.kmAway(offer.distanceKm.toStringAsFixed(1)),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(l10n.decline),
-            ),
-          ],
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.successLight,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text(
+                    l10n.acceptRideWithFare(fareText),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l10n.decline),
+              ),
+            ],
+          ),
         ),
       ),
     );

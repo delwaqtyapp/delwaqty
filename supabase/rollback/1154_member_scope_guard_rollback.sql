@@ -54,6 +54,7 @@ DECLARE
   v_after_len int;
   v_ledger    text;
   v_state     text := 'unknown';
+  v_high      int;
   v_new  text := $body$
 CREATE OR REPLACE FUNCTION public._admin_member_scope(p_user_id uuid)
  RETURNS boolean
@@ -111,12 +112,23 @@ BEGIN
     IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
       v_state := 'no_table';
       v_ledger := 'this database has no supabase_migrations.schema_migrations table, so this file did not check for a 1154 row';
-    ELSIF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '1154') THEN
-      v_state := 'recorded';
-      v_ledger := 'the 1154 row is still in supabase_migrations.schema_migrations';
     ELSE
-      v_state := 'absent';
-      v_ledger := 'there is no 1154 row in supabase_migrations.schema_migrations';
+      -- The high-water is what decides whether a missing row makes this file applicable again,
+      -- and the answer is not the obvious one: the applier refuses a version at or below it even
+      -- when the row is absent (tool/apply_migration.py, plan), and rolling back never lowers it.
+      -- So it is read here and reported, rather than a notice promising a reapplication the tool
+      -- would refuse.
+      SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)
+        INTO v_high
+        FROM supabase_migrations.schema_migrations
+       WHERE version ~ '^[0-9]';
+      IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '1154') THEN
+        v_state := 'recorded';
+        v_ledger := 'the 1154 row is still in supabase_migrations.schema_migrations';
+      ELSE
+        v_state := 'absent';
+        v_ledger := format('there is no 1154 row in supabase_migrations.schema_migrations, and the registry high-water here is %s', v_high);
+      END IF;
     END IF;
   EXCEPTION WHEN OTHERS THEN
     v_state := 'unknown';
@@ -128,7 +140,11 @@ BEGIN
   IF v_state = 'recorded' THEN
     RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-1154 body and did NOT touch supabase_migrations.schema_migrations. The ledger row still says 1154 was applied, so a pending-only deployment will not re-apply it, and the twenty-six policies that call this helper are back to raising for a member with no region whenever more than one root exists. KEEP THE ROW. Do not delete it: deleting it does not make this file applicable again (the applier refuses any version at or below its high-water mark, which rolling back never lowers), so the file would be neither recorded nor applicable, and the delete destroys the only record of what actually ran. A rolled-back fix comes back as a new migration number, reviewed with its own pre-image guard, not by re-selecting this file.';
   ELSIF v_state = 'absent' THEN
-    RAISE NOTICE '1154 rollback: there is no 1154 row in the ledger to keep or delete, so nothing here needs doing to it. A pending-only deployment will select 1154 again if its file is still in the tree, and _admin_member_scope stays the pre-1154 body until that happens.';
+    RAISE NOTICE '1154 rollback: _admin_member_scope is back to its pre-1154 body, and there is no 1154 row in supabase_migrations.schema_migrations, so there is nothing in the ledger to keep or delete. If you expected a 1154 row here, find out why it is gone before doing anything else: a row deleted by hand looks exactly like this. %s',
+      CASE WHEN 1154 <= v_high
+           THEN format('This registry''s high-water is %s, at or above 1154, so a pending-only deployment will not select 1154 even though its row is missing: the applier refuses a version at or below the high-water, and rolling back never lowers it. The guard therefore has to come back as a new migration number, reviewed with its own pre-image guard, not by re-selecting this rollback. Until it does, the twenty-six policies that call this helper raise for a member with no region whenever more than one root exists.', v_high)
+           ELSE format('This registry''s high-water is %s, below 1154, so a pending-only deployment will select 1154 again if its file is still in the tree, and the guard comes back with it; nothing in the ledger has to change for that to happen. If that is not what you want, the alternative is the same as ever: a new migration number, reviewed with its own pre-image guard. Until the guard is back, the twenty-six policies that call this helper raise for a member with no region whenever more than one root exists.', v_high)
+      END;
   ELSE
     RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-1154 body and did NOT touch supabase_migrations.schema_migrations. On the ledger this file can only report what it saw, and %. If a 1154 row is there, it still says 1154 was applied, so a pending-only deployment will not re-apply it, and the twenty-six policies that call this helper are back to raising for a member with no region whenever more than one root exists: KEEP THE ROW, because deleting it does not make this file applicable again (the applier refuses any version at or below its high-water mark, which rolling back never lowers) and the delete destroys the only record of what ran. Confirm the row before acting on this paragraph: select version from supabase_migrations.schema_migrations where version = ''1154'';', v_ledger;
   END IF;

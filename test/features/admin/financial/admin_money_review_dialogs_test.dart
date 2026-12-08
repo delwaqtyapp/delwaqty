@@ -50,6 +50,15 @@ void main() {
 
   HttpServer? server;
 
+  // The exact sentence the approve dialog shows when the limits call fails.
+  const unknownCapsLine =
+      'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
+
+  /// What /rpc/admin_payout_limits answers. Null means the call fails with 404,
+  /// which is what a target without 1023 does, and is the state the approve
+  /// dialog has to name instead of rendering no cap line at all.
+  Object? limitsPayload;
+
   List<Map<String, dynamic>> filterRows(
     List<Map<String, dynamic>> rows,
     String status,
@@ -120,6 +129,8 @@ void main() {
         payload = {'ok': true, 'requests': filterRows(payoutRows, status)};
       } else if (req.uri.path.endsWith('/rpc/admin_list_withdrawal_requests')) {
         payload = {'ok': true, 'requests': filterRows(withdrawalRows, status)};
+      } else if (req.uri.path.endsWith('/rpc/admin_payout_limits')) {
+        payload = limitsPayload;
       }
       if (payload == null) {
         req.response
@@ -170,6 +181,38 @@ void main() {
     expect(inDialog('عكس السحب'), findsNWidgets(2)); // title + confirm
     expect(inDialog('السبب الذي يظهر للتاجر'), findsOneWidget);
     expect(inDialog('إلغاء'), findsOneWidget);
+    await tester.tap(inDialog('إلغاء'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('payout page: an unreadable limit is named, not dropped', (
+    tester,
+  ) async {
+    limitsPayload = null;
+    await pumpPage(tester, const AdminPayoutRequestsPage());
+    await tapButton(tester, 'موافقة');
+    expect(find.byType(AlertDialog), findsOneWidget);
+    // The control that fails without the fix: before it, this dialog carried no
+    // cap line at all and read as "there is no cap".
+    expect(inDialog(unknownCapsLine), findsOneWidget);
+    expect(inDialog('إعادة المحاولة'), findsOneWidget);
+    await tester.tap(inDialog('إلغاء'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('payout page: a readable limit is shown in the approve dialog', (
+    tester,
+  ) async {
+    limitsPayload = {'ok': true, 'per_request': 5000, 'per_day': 10000};
+    await pumpPage(tester, const AdminPayoutRequestsPage());
+    await tapButton(tester, 'موافقة');
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('للطلب الواحد'), findsOneWidget);
+    expect(inDialog(unknownCapsLine), findsNothing);
     await tester.tap(inDialog('إلغاء'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(AlertDialog), findsNothing);

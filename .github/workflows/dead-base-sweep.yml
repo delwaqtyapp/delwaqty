@@ -1,5 +1,31 @@
 name: Dead base sweep
 
+# PAUSED 2026-12-07, before this workflow's first scheduled fire (02:17Z).
+#
+# This has never run. Its script, tool/check_pr_base.py, carries thirteen open
+# findings on #888 and none of them is fixed on master. The reason to wait is not
+# that tonight's run would certainly be wrong; it is that its verdicts are public:
+# mark_unjudged() posts a failing "PR base branch" check run on a pull request's
+# head, and a wrong one there is a statement about someone else's work that a later
+# commit cannot take back.
+#
+# What master's copy decides a verdict from is the text of a workflow file on the
+# base branch. base_guard_status() reads .github/workflows/pr-base-guard.yml from
+# that branch and concludes from the text whether the guard can start there. This
+# repository disproved that method in both directions today. A copy that reads
+# correctly - master's own - produced 100 of 100 pull_request_target runs that were
+# startup_failure with zero jobs, so "the text says it can start" was true all day
+# and meant nothing. And api_maybe() answers None for a 404, which
+# base_guard_status() returns as "not on that branch", which mark_unjudged()
+# publishes as a failure: a read that did not happen is reported as an absence.
+#
+# The tracker half is not the problem, and the list it keeps is worth having. It
+# can wait a day for the same fix.
+#
+# Restore the cron line in the same change that lands #888's findings, and run it
+# once by hand with workflow_dispatch first: the first execution of a check that
+# decides things about other people's work should be watched.
+
 # The per-PR check cannot fire retroactively: a pull request already sitting on a
 # merged base never emits another pull_request event, so it can sit there green
 # forever. PR 753 sat like that for four hours with its base merged at 01:04.
@@ -43,8 +69,11 @@ name: Dead base sweep
 #     the truth.
 
 on:
-  schedule:
-    - cron: '17 2 * * *'
+  # The nightly schedule is commented out, not deleted: see the note at the top of
+  # this file. workflow_dispatch stays, so the sweep can be run by hand against a
+  # fixed script before it goes back on a timer.
+  # schedule:
+  #   - cron: '17 2 * * *'
   workflow_dispatch:
 
 permissions:

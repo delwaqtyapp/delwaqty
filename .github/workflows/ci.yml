@@ -15,6 +15,7 @@ on:
   # publishing needs the owner's word. They now run in Build APK - nightly, and on
   # demand - so this workflow is only what gates a merge. Nothing about what a pull
   # request must pass changed; Build APK was never one of the required contexts.
+  merge_group:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -69,7 +70,7 @@ jobs:
           # to how the database gets built used to set db=false and skip the one job
           # that would have run against the result - the detector disagreeing with
           # itself about what "touches the database" means.
-          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
+          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/apply_migration_chain\.py$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
           if echo "$files" | grep -qE "$db"; then d=true; else d=false; fi
           # 609 (review item 25): a PR changing only lib/ RPC call sites used
           # to skip the DB gate entirely. Run pgTAP when a changed Dart file
@@ -123,6 +124,12 @@ jobs:
       - name: Superseded migrations guard
         run: bash tool/superseded_migrations_guard.sh
 
+      - name: Blocked migrations guard
+        # A file under supabase/blocked/ must not also exist in supabase/migrations/,
+        # and no tool that walks the chain may name that directory: either one puts a
+        # deliberately refused file into a deployment. Same shape as the guard above.
+        run: bash tool/check_blocked_migrations_guard.sh
+
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh
 
@@ -163,6 +170,17 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # The chain job asks the registry for an assertion for every file it holds
+          # out, and it asks at the end of a database build. Both of tonight's
+          # failures - 1135 after a rename left the entry under the old stem, and
+          # 1142 because nobody added one - were caught there, at CI, on a head,
+          # after a review. This asks the same question of the tree, in seconds,
+          # with no database: every held file has a non-empty assertion, and every
+          # entry names a file, unless tool/data/chain_registry_pending.tsv names
+          # it with the PR that will bring it. It cannot tell whether an assertion
+          # is the right one; only the chain's own run can.
+          python3 tool/check_chain_registry.py --self-test
+          python3 tool/check_chain_registry.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -213,6 +231,126 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+      - name: Every checker carries a self-test
+        # A checker that has never been shown to fail on a broken input is a note
+        # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and
+        # nothing noticed, because nothing ran them; a pin measured 442's body
+        # while it meant 985's. Both times the missing thing was a fixture that
+        # fails when the guarded thing breaks.
+        #
+        # This refuses a tool/check_*.py with no --self-test, and refuses a
+        # baselined file that has gained one, so the debt list only shrinks.
+        # It proves presence, not that a fixture bites; the --self-test run below
+        # is what proves the fixture bites, one check at a time.
+        run: |
+          python3 tool/check_self_test_coverage.py --self-test
+          python3 tool/check_self_test_coverage.py
+      - name: Rule table names a check
+        # Section 0 of AGENTS.md is the only place that says which rules are
+        # real, and it is written by hand. R9 in that table forbids a row that
+        # neither names a failing check nor says plainly that it is not
+        # enforced; until this step existed, nothing enforced R9 on the table
+        # itself, so the rule about rules was the one rule with no check.
+        #
+        # This step needs the table in the tree. On a branch without section 0 it
+        # fails on purpose rather than reporting a pass over a table it never
+        # read, which is the way a check like this goes quiet.
+        run: |
+          python3 tool/check_rule_table.py --self-test
+          python3 tool/check_rule_table.py
+      - name: Every check refuses an empty input
+        # A check that counts the files it found cannot know the right total, but
+        # it always knows when the total is zero, and zero is the case that goes
+        # green. Two of the checkers in this repo printed a pass on nothing, and a
+        # third fell over with a traceback that a reviewer could read as a refusal.
+        #
+        # This runs every tool/check_*.py against an empty input and requires a
+        # sentence: not a pass, and not a traceback. A checker with no entry in
+        # the table fails too, so a new one cannot skip the question.
+        #
+        # It proves a checker does not pass on nothing. It cannot prove a nonzero
+        # count is the right count, and it says so in its own output rather than
+        # leaving that implied.
+        run: |
+          python3 tool/check_zero_input_refusal.py --self-test
+          python3 tool/check_zero_input_refusal.py
+      - name: Money-path migrations do not read ROW_COUNT
+        # GET DIAGNOSTICS ROW_COUNT describes the last statement executed, not the
+        # statement you are looking at, and the number feeds a branch that decides
+        # whether money moved. Nothing errors when it is wrong.
+        #
+        # The check reads raw text, not parsed statements, because this repo patches
+        # live function bodies by splicing text: that is how a new one actually
+        # arrives, and a statement-only check would be green for that case.
+        #
+        # Every site in the tree today is in the baseline with its reason and an
+        # exact count, so the file only shrinks. It prints the repo-wide number as
+        # well, so the population the rule does not cover stays visible.
+        run: |
+          python3 tool/check_money_rowcount.py --self-test
+          python3 tool/check_money_rowcount.py
+      - name: Rule table's gap paragraph names every gap
+        # R9 applied to the rule table itself. The table reports how many rules are
+        # enforced; the paragraph under it lists the ones that are not. Both are
+        # written by hand in the same file, so they drift, and a partial gap reads
+        # like an enforced row at a glance: R6 says it is enforced inside the
+        # applier and not outside one, and that row went unlisted for a day.
+        #
+        # It fails closed on a row it cannot classify, and its summary says how many
+        # rows it compared against how many exist, so a twelfth row it cannot read
+        # reports "compared 11 of 12" instead of a clean run.
+        run: |
+          python3 tool/check_honest_state.py --self-test
+          python3 tool/check_honest_state.py
+      - name: Test fixtures pin a window, not a date
+        # R12. A fixture that writes a fixed timestamp is a fuse: it is silent until
+        # the morning a window crosses it, and then it fires on everyone at once.
+        # 1115 was green at 04:57 and red at 05:04 on 2026-12-08 with no code change
+        # anywhere, because a seven-day window crossed the fixture's own row.
+        #
+        # This refuses a file under supabase/tests that pins a date or timestamp and
+        # also reads a clock, unless the file is in the baseline, and refuses a
+        # baseline line whose file is gone or no longer mixes, so the list only
+        # shrinks. It also refuses a file that writes a pinned value into a window key
+        # (expires_at and its siblings), which is the same fuse with the period chosen
+        # by the fixture instead of by the code, and that shape has no baseline.
+        #
+        # It proves the population did not grow. It does not know whether a pinned
+        # value meets a clock inside the function the test calls, and it says so in
+        # its own output.
+        run: |
+          python3 tool/check_test_clock_pins.py --self-test
+          python3 tool/check_test_clock_pins.py
+      - name: Every checker is named by a workflow
+        # The checkers are not discovered by anything: a job runs each one by name, so
+        # a checker that ships with a --self-test and refuses an empty input but is
+        # named by no workflow has never run against the repository, and nothing else
+        # says so. check_self_test_coverage proves every checker has a self-test;
+        # check_zero_input_refusal proves every checker refuses an empty input. Both
+        # are true of a checker that runs nowhere.
+        #
+        # This proves presence. It does not prove the step fires on the trigger you are
+        # reading: a checker named in a workflow that runs only on dispatch, or behind
+        # a path filter the change does not match, is wired and still never runs. It
+        # says that in its own output rather than leaving a reader to assume.
+        run: |
+          python3 tool/check_checker_wiring.py --self-test
+          python3 tool/check_checker_wiring.py
+      - name: Tests assert behaviour, not source text
+        # R13. A test that fails when a comment changes and passes when behaviour
+        # breaks is not a test: it trains everyone to edit the expected value, which
+        # is how a real regression gets waved through. Six of the quarantined pgTAP
+        # files fail for exactly this and not for the schema.
+        #
+        # This refuses an md5 of a source object, a pinned hash beside a read of one,
+        # and an assertion on a policy's qual text, unless the file is in the
+        # baseline, and refuses a baseline line whose file is gone or no longer
+        # asserts on source text. The substring shape and the constraint-list shape
+        # are counted and printed, not failed: the fix there is a decision about live
+        # tests, and the output names them.
+        run: |
+          python3 tool/check_test_source_assertions.py --self-test
+          python3 tool/check_test_source_assertions.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -248,6 +386,22 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Shape dump boolean parse tests
+        # A dump reads booleans as the strings psql prints ('t'/'f'), and 'f' is
+        # truthy. Read that way the December bundle marked every column NOT NULL
+        # and forced RLS on every table, which is a shape that cannot load its
+        # own rows and still passes an object count. No database needed.
+        run: python3 tool/test_shape_dump_booleans.py
+      - name: Shape dump reloptions and ACL tests
+        run: python3 tool/test_shape_dump.py
+      - name: Restore recipe tests
+        # The recipe applies one file at a time in an order the applier can run -
+        # ascending, because the applier refuses a file at or below the registry
+        # high-water - and it must be runnable twice after a lost response. Both are
+        # asserted by running its main() against a scratch target with a fake
+        # applier that applies the same rule: inspecting the command list it builds
+        # is a test of a test, and it stays green with main() deleted. No database.
+        run: python3 tool/test_restore_recipe.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -
@@ -441,6 +595,13 @@ jobs:
         # database in the first place.
         run: python3 tool/check_migration_filenames.py
 
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
       - name: Start local database
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
@@ -485,6 +646,16 @@ jobs:
         run: |
           set +e
           set -uo pipefail
+          # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
+          # session setting, so an ASSERT in a file that does not set it is a comment
+          # whenever the setting is off - and 210 of the 215 test files that assert
+          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
+          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # libpq to every connection this shell opens, so the setting is on before the
+          # first file runs and cannot be inherited as off from a runner default.
+          # The control in supabase/tests/000_check_asserts_control_test.sql fails if
+          # this line is removed or stops taking effect.
+          export PGOPTIONS="-c plpgsql.check_asserts=on"
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           EXCLUSION_CEILING=12
           # One entry per line, always <path>|<reason>. The reason is enforced.
@@ -524,13 +695,8 @@ jobs:
           # are enforced. QUARANTINE_CEILING must equal the number of lines exactly: the
           # number only goes down, in the same commit that deletes the fixed file's line.
           # Raising it needs the owner of this repo's word in the PR body, not an edit.
-          QUARANTINE_CEILING=29
+          QUARANTINE_CEILING=24
           quarantine=(
-            "supabase/tests/392_cash_handoff_test.sql|MONEY|money chain|driver_obligations unchanged: money chain to say whether test or code is wrong"
-            "supabase/tests/395_platform_credit_test.sql|MONEY|money chain|goods obligation net of gift: money chain to say whether test or code is wrong"
-            "supabase/tests/settlement_system_regression.sql|MONEY|money chain|no goods obligation for cash order: money chain to say whether test or code is wrong"
-            "supabase/tests/wallet_integrity_regression.sql|MONEY|money chain|wallet rows must start at 0 under the 410 ledger guard: fixture or wallet model"
-            "supabase/tests/417_merchant_payout_race_test.sql|MONEY|money chain|NULL decision acted on at line 150"
             "supabase/tests/400_pos_barcode_uniqueness_test.sql|STALE|cashier team|pos_create_sale raises at line 57 for the fixture sale"
             "supabase/tests/424_hardening_test.sql|STALE-PIN|cashier team|pos body md5 pin is older than the current body"
             "supabase/tests/445_cashier_type_gates_test.sql|STALE|cashier team|merchants.staff_settings column no longer exists"
@@ -586,6 +752,70 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The counter that reports the counts below is tested here first: a counter
+          # that silently returns zero would look exactly like a suite that checks
+          # nothing, which is the defect the counts exist to make impossible. The step
+          # runs under `set +e` so one failing test file cannot hide the rest, so this
+          # check has to fail the job by hand or it would be a print and not a gate.
+          python3 tool/count_test_assertions.py --self-test || {
+            echo "::error::the assertion counter's self-test failed, so the COUNT lines below cannot be trusted"
+            exit 1
+          }
+          # The quarantine directory and the vendor directory are both skipped by
+          # discovery and appear on no list, so both are pinned BY NAME, not by a
+          # count: replacing the one file keeps a count the same and changes which
+          # test runs nowhere.
+          #
+          # Names come out of git NUL-delimited and are filtered here, never by a
+          # grep on line output: without -z git quotes any path with non-ASCII bytes
+          # ("caf\303\251.sql"), a `.sql$` match then misses it, and a file added to
+          # either directory would pass the pin. -z prints the name unquoted.
+          git_sql_files() {  # <path>; NUL-delimited, .sql only, sorted
+            local p
+            while IFS= read -r -d '' p; do
+              case "$p" in *.sql) printf '%s\0' "$p" ;; esac
+            done < <(git ls-files -z -- "$1") | sort -z
+          }
+          QUARANTINE_DIR_FILES=(
+            "supabase/tests/quarantine/431_pharmacy_retirement_test.sql"
+          )
+          # vendor holds the pgTAP helper library and nothing else. It is skipped by
+          # discovery, so a test dropped here would run nowhere; hence the list.
+          VENDOR_FILES=(
+            "supabase/tests/vendor/supabase_test_helpers_0_0_6.sql"
+          )
+          mapfile -d '' -t qdir_files < <(git_sql_files supabase/tests/quarantine)
+          mapfile -d '' -t vdir_files < <(git_sql_files supabase/tests/vendor)
+          if [ "${#qdir_files[@]}" -eq 0 ]; then qjoin=""; else qjoin=$(printf '%s|' "${qdir_files[@]}"); fi
+          qwant=$(printf '%s|' "${QUARANTINE_DIR_FILES[@]}")
+          if [ "$qjoin" != "$qwant" ]; then
+            echo "::error::supabase/tests/quarantine must hold exactly the files pinned in QUARANTINE_DIR_FILES; found: ${qjoin:-none}. A file there does not run and is on no list: moving one in needs its own PR that changes this list, or add it to the quarantine array above, where it runs on purpose."
+            exit 1
+          fi
+          if [ "${#vdir_files[@]}" -eq 0 ]; then vjoin=""; else vjoin=$(printf '%s|' "${vdir_files[@]}"); fi
+          vwant=$(printf '%s|' "${VENDOR_FILES[@]}")
+          if [ "$vjoin" != "$vwant" ]; then
+            echo "::error::supabase/tests/vendor must hold only the pinned helper library; found: ${vjoin:-none}. A test placed there does not run."
+            exit 1
+          fi
+          # Every tracked .sql under supabase/tests must land in exactly one bucket:
+          # run, excluded with a reason, quarantine, or vendor. Enumerated from git
+          # and not from the find above, because a check that starts from the buckets
+          # cannot fail: it would only re-examine files the buckets already produced.
+          accounted=("${run[@]}" "${excluded[@]}")
+          unaccounted=()
+          while IFS= read -r -d '' bucketf; do
+            case "$bucketf" in
+              supabase/tests/vendor/*|supabase/tests/quarantine/*) continue ;;
+            esac
+            bucketkeep=0
+            for r in "${accounted[@]}"; do if [ "$bucketf" = "$r" ]; then bucketkeep=1; break; fi; done
+            if [ "$bucketkeep" -eq 0 ]; then unaccounted+=("$bucketf"); fi
+          done < <(git_sql_files supabase/tests)
+          if [ "${#unaccounted[@]}" -gt 0 ]; then
+            echo "::error::${#unaccounted[@]} SQL file(s) under supabase/tests are in no bucket, neither run nor excluded nor quarantine nor vendor: ${unaccounted[*]}"
+            exit 1
+          fi
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
           # personas the 449 and 451 suites read; a global seed step would leave
@@ -633,6 +863,25 @@ jobs:
               grep -E '^[[:space:]]*not ok [0-9]+|^[[:space:]]*#|^ERROR:|^DETAIL:|^CONTEXT:|^HINT:|^psql:.*(ERROR|FATAL)' "$file" | sed 's/^/    /'
             fi
           }
+          # A red job whose only content is an exit code is a job that gets worked
+          # around instead of fixed. The log needs auth to read and the annotations
+          # carried no SQL, so two lanes each spent a round trip finding out what a
+          # failing file said. Every failing file now annotates the line psql
+          # objected to, on the check itself. The exit code is unchanged.
+          annotate() {  # <file> <captured output>
+            local line
+            line=$(grep -m1 -E '(^|: )(ERROR|FATAL):' "$2" 2>/dev/null || true)
+            if [ -z "$line" ]; then
+              line=$(grep -m1 -E '^[[:space:]]*not ok [0-9]+' "$2" 2>/dev/null || true)
+            fi
+            if [ -z "$line" ]; then
+              line=$(grep -m1 -vE '^[[:space:]]*$' "$2" 2>/dev/null || true)
+            fi
+            # One line, no "::" of its own: an annotation message that carries the
+            # workflow-command delimiter would truncate itself.
+            line=$(printf '%s' "$line" | tr '\n' ' ' | sed 's/::/#/g; s/^[[:space:]]*//')
+            echo "::error file=${1},title=pgTAP ${1}::${line:-no output captured}"
+          }
           for f in "${run[@]}"; do
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
@@ -674,15 +923,27 @@ jobs:
             elif [ "$bad" -eq 1 ] && [ "$rc" -ne 0 ]; then
               errored+=("$f")
               echo "ERROR $f (exit $rc)"
+              annotate "$f" "$out"
               dump_output "$f" "$out"
             elif [ "$bad" -eq 1 ]; then
               failed+=("$f")
               echo "FAIL  $f"
+              annotate "$f" "$out"
               grep -E '^[[:space:]]*not ok [0-9]+' "$out" | head -6 | sed 's/^/    /'
               dump_output "$f" "$out"
             else
               passed=$((passed + 1))
             fi
+            # Green is one bit over 304 invocations, and it hid the count: a file that
+            # ran forty assertions and a file that ran none printed the same thing,
+            # which was nothing but its `psql <-` line. Every file now reports what it
+            # checked. Where the run prints it (a TAP plan and its ok lines) the count
+            # is read from the output; where the run cannot (a plpgsql assert prints
+            # nothing when it holds) the line says source=file and the number is the
+            # file's assert statements, not a claim that they executed. The tool's
+            # --self-test runs in the same step, so a broken counter is a red here and
+            # not a quiet zero in the log.
+            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
@@ -693,10 +954,13 @@ jobs:
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
+          # The same counts on stdout, because the step summary is a page nobody greps.
+          python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true
           {
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then

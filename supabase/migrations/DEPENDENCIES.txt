@@ -55,3 +55,103 @@
 
 851 requires 849
 910 requires 471
+971 requires 410 361 408 610
+
+# 984 installs 856's returns feature above production's high-water mark. It declares NO hard
+# dependency, and that absence is the decision, not an omission: its stock-kind guard reads the
+# live pos_stock_moves kind list and installs the UNION of live and its own list, so it is correct
+# on a database where 967 and 983 have run (eleven and twelve kinds) and on one where they have
+# not (856's seven). A fixed list would narrow a newer database and make receive, move, write_off,
+# return_supplier and opening movements fail the check - a partial apply, which the applier allows.
+# 985 requires 984; that line goes in with 985, because a manifest naming a file that is not in
+# this directory is a refusal on every run.
+
+# 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
+# 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
+# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
+# would be a manifest entry for a file this directory does not contain.
+985 requires 984 945
+
+# 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
+# _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
+# where 985 has not run, which is what stops the credit fix being silently reverted. The number is
+# 999 because that was the next free number at merge time, not because four digits are unsafe.
+#
+# This block used to end: "Three digits on purpose: the deploy path compares versions as strings, so a
+# four-digit number would sort ahead of every migration it depends on." That was true when it was
+# written on 2026-12-07 04:01 in 0c2b6268 and stopped being true 86 minutes later in 8bce53a5, "ci:
+# build the CI database in numeric order, not by filename" - the branch commit that master carries
+# through the merge 7e0d113e (#1034), which is the commit to read if you are following it on master.
+#
+# `supabase db start` does walk supabase/migrations in filename order, and 1000_x.sql does sort
+# between 000_baseline.sql and 215_y.sql. That walk never sees a migration file here:
+# tool/start_local_db.sh stages every file out of the directory before the start and applies the chain
+# through tool/apply_migration_chain.py, which orders by number, and tool/check_migration_numbers.py
+# fails if a workflow runs `supabase db start` itself or if the start script stops calling the chain
+# tool. Production is written by tool/apply_migration.py, whose high-water is the digits of `version`
+# cast to bigint (line 211) and which refuses a batch that is not ascending by number (line 915). No
+# path that applies a migration compares versions as strings, so a four-digit number is not a hazard
+# and no file needs renumbering to stay behind 985.
+999 requires 984 985
+
+# 1000 requires 985: it re-emits pos_create_sale on 985's ten-argument body and pins that body in
+# its preflight, so a target without 985 refuses instead of rebuilding the nine-argument function
+# 985 dropped. It declares nothing on 984 or 999: it touches neither the returns path nor
+# _pos_block_void_returned, and its postcheck refuses if a nine-argument pos_create_sale is back.
+1000 requires 985
+
+# 1001 requires 984 and 999: it pins cashier_return_sale as 999's body and cashier_return_undo as
+# 984's, and replaces both. Nothing after 984 re-emits the undo, so 984 is a direct dependency and not
+# only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
+# names 985's function, and a target that satisfies 999 has 985 by construction.
+1001 requires 984 999
+1057 requires 528 749 984
+
+# ─── Production ordering for the settlement and insurance repair ──────────────────────────────
+#
+# 894, 896 and 907 have no requires line above because at build time they are independent: each
+# one replaces bodies that are already in the tree, and each pins those bodies in its own
+# preflight rather than depending on the others. What they do have is an order in which they must
+# reach production, and that order is a fact about money rather than about the build, so it is
+# written here rather than remembered.
+#
+# 894 and 896 must be on production before the first real cash order. Without them the first cash
+# delivery opens an obligation that nothing on the product path can settle: 894 makes
+# both_confirmed settle the order's open goods obligation through _749_settle_obligation in the
+# same transaction, and 896 settles the delivery-code path through that same primitive with its
+# attempt counter and lock, so whichever confirmation lands first posts once. A database missing
+# either one still takes the order and still hands over the goods; it just never posts the
+# captain's commission.
+#
+# 907 must be on production before the insurance switch is turned on. It is dormant while
+# insurance is off, because with the switch off nothing writes the insurance ledger, so applying
+# it early costs nothing. It closes the reassign aftermath: 894's hook settles the goods
+# obligation and then releases, and the release took the captain from the order rather than from
+# the reservation, so a reassigned order released the second captain's cover for goods the first
+# captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# ─── 1023 needs four numbers below it, and it names all four ─────────────────────────────────
+#
+# 417: 1023 re-emits merchant_request_payout on 417's idempotency-key body and pins that body
+# in its preflight, so a target without 417 refuses rather than rebuilding an older door.
+# 610: 1023 patches admin_review_payout's approve branch, and 610 is the door that writes
+# reviewed_at in the same UPDATE that flips the status - the stamp the daily cap now reads.
+# 971: the approve branch must keep recording the approval authority (region_authority_id,
+# authority_level, _member_verified_region_id). 1023's preflight refuses without them, because
+# 971's approved-region check refuses every approval that arrives without them.
+# 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
+# cannot insert caps into a door a delegated country admin can still reach.
+1023 requires 417 610 971 1022
+
+# ─── 1035: the merchant status setter, renumbered off 1017 ────────────────────
+#
+# 1035, not 1017: master's high-water is 1023 (1023_admin_payout_caps.sql, from
+# #1104 at 081bacd3) and 1024-1034 are already carried by open branches, two of
+# them by two different branches claiming 1024. An allocation counts from the
+# moment it is named, not from the moment it appears on a ref.
+#
+# 1035 requires 356 and 655: admin_set_merchant_status calls _admin_write_scope
+# and _merchant_region_id (356) and admin_has_row_permission (655). A plpgsql
+# body is not resolved at CREATE time, so a target missing either would install
+# the function happily and fail only when an admin tried to change a status.
+1035 requires 356 655

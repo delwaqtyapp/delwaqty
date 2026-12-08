@@ -16,11 +16,29 @@ supabase/migrations under one number. That collision the merge-time rule cannot
 settle on its own - both files survive the merge and the chain applies two
 migrations under one number in filename order.
 
-Test files carry the same numbers, so they collide the same way. tool/
-test_number_collisions.txt records the collisions that already exist, and this
-checks it in BOTH directions: a collision that is not recorded fails, and a
-recorded number that no longer collides also fails, because a list that is only
-ever appended to becomes permission for a collision nobody looks at again.
+What this does NOT check, and why: test filenames. This guard used to police
+them too, against an allowlist of numbers that already collided. That rule cannot
+tell the two cases apart. Two files claiming one migration number is a defect; a
+migration with several suites is design, and supabase/tests/983 has seven by
+intent - one per writer - while eleven other numbers collide the same way. The
+rule fired on the second case and called it the first, on twelve numbers that
+were all legitimate. A filename in supabase/tests/ is descriptive; the number in
+supabase/migrations/ is ordering. One rule cannot police both.
+
+If a test-number check ever comes back, it has to allow many suites per
+migration number and catch only a genuine duplicate. tool/test_number_collisions.txt
+is kept, emptied, with that note in it.
+
+What this DOES report, second rule: whether the build path it depends on is still in
+place. This guard used to refuse a four-digit filename, because `supabase db start`
+walks the directory in filename order - `1000_x.sql` sorts between `000_baseline.sql`
+and `215_y.sql`, a file applied in the wrong place, whose failure names a
+precondition deep inside whichever migration it should have followed. That walk is
+gone: tool/start_local_db.sh boots the stack with the directory staged away and
+applies the chain through tool/apply_migration_chain.py, which orders by number. So
+a four-digit migration is no longer a hazard, and the rule that replaces the old one
+checks that the walk has not come back - a workflow running `supabase db start`
+itself, or a start script that stopped calling the chain tool, fails here.
 """
 
 import argparse
@@ -35,6 +53,12 @@ MERGE_RULE = """
 Migration numbers are assigned at merge time, by whoever merges, in merge order:
 the highest number on live master plus one, skipping numbers already claimed by
 open PRs. Same rule as ADRs, for the same reason.
+
+There is no allocation list to read. Nothing records a number as promised to a
+PR in advance, and an allocation is not a thing anyone holds: a number is
+claimed by a pushed migration file on an open PR, and assigned at the merge. To
+find what is claimed today, list the migration files on open PRs (the command in
+CONTRIBUTING's "Migration numbers" section) and skip those.
 
 A PR body that says "this is 820" is telling you what the file is called today,
 not what it will be called on master - the rename is part of the merge. Two open
@@ -71,12 +95,82 @@ def scan(directory):
     return duplicates, skipped
 
 
+BUILD_PATH_NOTE = """
+The database is built by tool/start_local_db.sh, which boots the stack with
+supabase/migrations staged away and then applies the chain through
+tool/apply_migration_chain.py in numeric order. That is what makes a four-digit
+migration safe, and this guard now checks that it is still true instead of refusing
+the number. A workflow that runs `supabase db start` itself, or a start script that
+stopped calling the chain tool, puts the filename walk back and this fails on it.
+"""
+
+BUILD_SCRIPT = Path("tool") / "start_local_db.sh"
+WORKFLOWS_DIR = Path(".github") / "workflows"
+CHAIN_TOOL = "apply_migration_chain.py"
+
+
+def _invokes_chain(script):
+    """True when the script runs the chain tool, not when it mentions it.
+
+    The script's header explains that it applies migrations through the chain tool, so a
+    substring test over the whole file is satisfied by that prose: delete the call and the
+    guard still passes. Read line by line, skip comments and trailing comments, and require
+    the tool name where a command would put it.
+    """
+    pattern = re.compile(r"(?:^|[;&|]\s*)(?:exec\s+)?(?:python3?\s+)?\S*%s\b"
+                         % re.escape(CHAIN_TOOL))
+    for line in script.read_text(encoding="utf-8").splitlines():
+        code = line.split("#", 1)[0]
+        if pattern.search(code.strip()):
+            return True
+    return False
+
+
+def build_path_findings(root=Path(".")):
+    """The build path this guard's second rule depends on, read as text.
+
+    Two ways it can stop being true, and both are silent without this: the start
+    script stops calling the chain tool, or a workflow calls `supabase db start`
+    directly and gets the CLI's walk back. Comments are skipped - the workflows talk
+    about the walk in prose, and prose is not a build path.
+    """
+    findings = []
+    script = Path(root) / BUILD_SCRIPT
+    if not script.exists():
+        findings.append("%s is gone, so nothing here can see what applies migrations"
+                        % BUILD_SCRIPT)
+    elif not _invokes_chain(script):
+        findings.append(
+            "%s does not call %s, so migrations would be applied by whatever else it "
+            "runs, and nothing here checks that order" % (BUILD_SCRIPT, CHAIN_TOOL))
+    workflows = Path(root) / WORKFLOWS_DIR
+    if workflows.is_dir():
+        for path in sorted(workflows.glob("*.yml")):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                stripped = line.strip()
+                if stripped.startswith("#"):
+                    continue
+                if "supabase db start" in line:
+                    findings.append(
+                        "%s:%d runs `supabase db start` directly; the database is "
+                        "built by %s, which applies the chain in numeric order"
+                        % (path, number, BUILD_SCRIPT))
+    return findings
+
+
 def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
 
 
-def check(directory, out=sys.stdout):
+def check(directory, out=sys.stdout, root=None):
+    if not sorted(Path(directory).glob("*.sql")):
+        print(
+            "migration number guard: no .sql file was found under %s, so nothing was "
+            "checked. An empty input is not a pass." % directory,
+            file=out,
+        )
+        return 1
     duplicates, skipped = scan(directory)
     if skipped:
         print(
@@ -84,8 +178,14 @@ def check(directory, out=sys.stdout):
             % (len(skipped), ", ".join(skipped)),
             file=out,
         )
-    if not duplicates:
-        print("migration number guard: ok, no two migrations share a number", file=out)
+    findings = build_path_findings(root) if root is not None else []
+    if not duplicates and not findings:
+        print(
+            "migration number guard: ok, no two migrations share a number, and the "
+            "database is built by tool/apply_migration_chain.py, which orders "
+            "migrations by number",
+            file=out,
+        )
         return 0
     for key in sorted(duplicates):
         names = duplicates[key]
@@ -94,77 +194,12 @@ def check(directory, out=sys.stdout):
             % (len(names), render(key), ", ".join(names)),
             file=out,
         )
-    print(MERGE_RULE, file=out)
-    return 1
-
-
-def scan_tests(directory):
-    """Return key -> sorted test filenames, for the test files that carry a number."""
-    seen = {}
-    for path in sorted(Path(directory).iterdir()):
-        if not path.is_file() or not path.name.endswith(".sql"):
-            continue
-        key = number_key(path.name)
-        if key is None:
-            continue
-        seen.setdefault(key, []).append(path.name)
-    return seen
-
-
-def read_allowlist(path):
-    """Return the numbers the collision list records, as rendered strings."""
-    numbers = set()
-    try:
-        text = Path(path).read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return numbers
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        numbers.add(line)
-    return numbers
-
-
-def check_tests(directory, allowlist_path, out=sys.stdout):
-    """Check test-file numbers against the collision list, in both directions.
-
-    An unrecorded collision fails. A recorded number that no longer collides also
-    fails, until its line is deleted.
-    """
-    if not Path(directory).is_dir():
-        print(
-            "test number guard: %s is not a directory, so no test file was checked "
-            "and nothing was proved" % directory,
-            file=out,
-        )
-        return 1
-    seen = scan_tests(directory)
-    collisions = {k: v for k, v in seen.items() if len(v) > 1}
-    allowed = read_allowlist(allowlist_path)
-    collided = {render(k) for k in collisions}
-    unlisted = sorted(k for k in collisions if render(k) not in allowed)
-    stale = sorted(a for a in allowed if a not in collided)
-    if not unlisted and not stale:
-        print(
-            "test number guard: ok, %d file(s) with a number checked, %d collision(s) recorded, "
-            "none unrecorded, no recorded number is stale"
-            % (sum(len(v) for v in seen.values()), len(collisions)),
-            file=out,
-        )
-        return 0
-    for key in unlisted:
-        print(
-            "test number guard: %d files claim test number %s: %s"
-            % (len(collisions[key]), render(key), ", ".join(collisions[key])),
-            file=out,
-        )
-    for number in stale:
-        print(
-            "test number guard: %s is recorded in %s but no longer collides; delete its line"
-            % (number, allowlist_path),
-            file=out,
-        )
+    if duplicates:
+        print(MERGE_RULE, file=out)
+    for finding in findings:
+        print("migration number guard: %s" % finding, file=out)
+    if findings:
+        print(BUILD_PATH_NOTE, file=out)
     return 1
 
 
@@ -177,6 +212,10 @@ def self_test():
         ("below master's high-water is not a duplicate", ["050_a.sql", "900_b.sql"], 0),
         ("non-sql files are skipped", ["SUPERSEDED.txt", "100_a.sql"], 0),
         ("a suffix after the number does not make it unique", ["100_a.sql", "100_a_v2.sql"], 1),
+        ("three-digit numbers the CLI applies in numeric order", ["215_a.sql", "999_b.sql"], 0),
+        ("a four-digit number is no longer a hazard", ["215_a.sql", "999_b.sql", "1000_c.sql"], 0),
+        ("leading zeros are ordered by the number they mean", ["0863_a.sql", "215_b.sql"], 0),
+        ("a letter-suffixed file the CLI skips is not a hazard", ["424a_x.sql", "425_y.sql"], 0),
     ]
     failures = 0
     for label, names, expected in cases:
@@ -188,59 +227,92 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
-    failures += self_test_tests()
+    # The build path the second rule depends on. A workflow that runs the CLI's walk
+    # itself, or a start script that stopped calling the chain tool, is how this guard
+    # would quietly stop protecting anything - so both are planted here, and the
+    # comment case is planted too, because the workflows describe the walk in prose.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "tool").mkdir()
+        (root / ".github" / "workflows").mkdir(parents=True)
+        (root / "tool" / "start_local_db.sh").write_text(
+            "python3 tool/apply_migration_chain.py\n", encoding="utf-8")
+        workflow = root / ".github" / "workflows" / "ci.yml"
+        workflow.write_text(
+            "# `supabase db start` used to apply migrations here\n"
+            "run: tool/start_local_db.sh --debug\n", encoding="utf-8")
+        if build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a comment mentioning the CLI's walk was reported")
+        else:
+            print("self-test ok: a build path that applies through the chain tool is clean")
+        workflow.write_text("run: supabase db start --debug\n", encoding="utf-8")
+        if not build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a workflow running `supabase db start` was not reported")
+        else:
+            print("self-test ok: a workflow running the CLI's walk is reported")
+        workflow.write_text("run: tool/start_local_db.sh\n", encoding="utf-8")
+        (root / "tool" / "start_local_db.sh").write_text("supabase db start\n", encoding="utf-8")
+        if not build_path_findings(root):
+            failures += 1
+            print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
+        else:
+            print("self-test ok: a start script without the chain tool is reported")
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d migration cases and %d test-number cases ok"
-          % (len(cases), len(TEST_CASES)))
+    print("self-test: %d migration cases ok" % len(cases))
     return 0
 
 
-TEST_CASES = [
-    # label, test filenames, allowlist content, expected exit
-    ("an unrecorded collision fails", ["400_a.sql", "400_b.sql"], "", 1),
-    ("a recorded collision passes", ["400_a.sql", "400_b.sql"], "400\n", 0),
-    ("a recorded number that no longer collides fails", ["400_a.sql"], "400\n", 1),
-    ("distinct test numbers pass with an empty list", ["400_a.sql", "401_b.sql"], "", 0),
-    ("letter suffixes are distinct numbers", ["424a_x.sql", "424b_y.sql"], "", 0),
-    ("the list only shrinks: one recorded number does not excuse a second collision",
-     ["400_a.sql", "400_b.sql", "500_a.sql", "500_b.sql"], "400\n", 1),
-    ("a comment and a blank line in the list are not entries", ["400_a.sql", "400_b.sql"],
-     "# header\n\n400\n", 0),
-]
+def next_free(ref="origin/master"):
+    """Print master's highest migration number and the next free one, from git alone.
 
+    No token and no network: it reads the ref that is already in the clone. It cannot
+    see a migration that an open PR has not pushed, so the number it prints is free as
+    of that ref and nothing more - which is why the merge assigns the number for real.
+    """
+    import subprocess
 
-def self_test_tests():
-    failures = 0
-    for label, names, allow, expected in TEST_CASES:
-        with tempfile.TemporaryDirectory() as tmp:
-            tests = Path(tmp) / "tests"
-            tests.mkdir()
-            for name in names:
-                (tests / name).write_text("-- test\n", encoding="utf-8")
-            allowlist = Path(tmp) / "allow.txt"
-            allowlist.write_text(allow, encoding="utf-8")
-            got = check_tests(tests, allowlist, out=open("/dev/null", "w"))
-            status = "ok" if got == expected else "FAIL"
-            if got != expected:
-                failures += 1
-            print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
-    return failures
+    try:
+        out = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", ref, "--", "supabase/migrations"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"next free: cannot read {ref} with git ({exc}); "
+              f"fetch it first, e.g. git fetch origin master", file=sys.stderr)
+        return 2
+    numbers = []
+    for line in out.splitlines():
+        m = NUMBER_RE.match(Path(line).name)
+        if m:
+            numbers.append((int(m.group(1)), m.group(2).lower()))
+    if not numbers:
+        print(f"next free: no numbered migration under supabase/migrations on {ref}", file=sys.stderr)
+        return 2
+    highest = max(numbers)[0]
+    print(f"next free: {highest + 1} (highest on {ref} is {highest})")
+    print("next free: this is free as of that ref only - an open PR's file that is not "
+          "pushed yet cannot be seen here, and the merge assigns the number for real")
+    return 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", default="supabase/migrations")
-    parser.add_argument("--tests-dir", default="supabase/tests")
-    parser.add_argument("--test-allowlist", default="tool/test_number_collisions.txt")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--next-free", nargs="?", const="origin/master", default=None,
+                        metavar="REF",
+                        help="print master's highest migration number and the next free one, "
+                             "reading REF (default origin/master) from git; needs no token")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    migrations = check(args.dir)
-    tests = check_tests(args.tests_dir, args.test_allowlist)
-    return max(migrations, tests)
+    if args.next_free is not None:
+        return next_free(args.next_free)
+    return check(args.dir, root=Path("."))
 
 
 if __name__ == "__main__":

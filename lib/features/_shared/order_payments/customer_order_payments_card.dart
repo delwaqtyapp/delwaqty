@@ -9,13 +9,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/_shared/order_payments/order_payments_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 String _money(AppLocalizations l10n, Object? v) {
   final n = (v as num?)?.toDouble() ?? 0;
-  final s = n == n.roundToDouble()
-      ? n.toStringAsFixed(0)
-      : n.toStringAsFixed(2);
-  return l10n.amountWithCurrency(s, l10n.currencySymbol);
+  return l10n.amountWithCurrency(formatMoney(n), l10n.currencySymbol);
 }
 
 /// Parses Arabic-Indic digits and a comma decimal separator.
@@ -232,7 +230,7 @@ class _PaySheet extends ConsumerStatefulWidget {
 class _PaySheetState extends ConsumerState<_PaySheet> {
   late final TextEditingController _amount = TextEditingController(
     text: widget.amount == widget.amount.roundToDouble()
-        ? widget.amount.toStringAsFixed(0)
+        ? formatMoney(widget.amount)
         : widget.amount.toStringAsFixed(2),
   );
   final _reference = TextEditingController();

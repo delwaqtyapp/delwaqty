@@ -39,6 +39,15 @@ named, with its reason, instead of being skipped quietly.
 It also refuses an empty file: a rollback that does nothing reads exactly like a
 rollback that worked.
 
+It also refuses a closing notice that states a fact about the migration ledger the
+file never read. A notice is the one line an operator acts on after a rollback, so
+one that describes the common case as if it were every case gets believed: 1154's
+said a body had been restored on the path where nothing was restored, and 984's
+asserted its ledger row was still there while querying a different version and
+telling the operator a DELETE 0 meant the row had already gone. The rule is a shape
+rule - a RAISE naming the ledger has to sit inside a branch whose condition came
+from reading that version - and this is where it is enforced.
+
 With no argument it checks every file under `supabase/rollback`, which is how CI
 runs it. Until that was added, CI only ever ran `--self-test`: the scanner was
 proven and no file in this repository was ever read by it, so a rollback with a
@@ -184,6 +193,205 @@ def top_level_words(text):
     return words
 
 
+LEDGER = "supabase_migrations.schema_migrations"
+RAISE_WORDS = re.compile(r"\braise\s+(?:notice|warning|info|log|debug|exception)\b", re.I)
+ROW_CLAIM = re.compile(r"\bthe\s+(\d{3,4})\s+row\b", re.I)
+LEDGER_READ = re.compile(r"schema_migrations\b[^;]{0,600}?version\s*=\s*'(\d{3,4})'", re.I | re.S)
+IF_LINE = re.compile(r"(?i)^(if|elsif|elseif)\b")
+ELSE_LINE = re.compile(r"(?i)^else\b")
+END_IF = re.compile(r"(?i)^end\s+if\b")
+BEGIN_LINE = re.compile(r"(?i)^begin\b")
+END_LINE = re.compile(r"(?i)^end\b")
+
+
+def mask(text):
+    """Blank comments, strings and quoted identifiers, keeping every offset.
+
+    strip_sql replaces what it skips with line breaks, which is right for a
+    statement scan and wrong here: this check has to read a RAISE's message out
+    of the original file at the offset it found, and to do that the masked text
+    has to be the same length as the file. Dollar-quoted bodies are left in
+    place on purpose - the notices this check is about live inside DO blocks -
+    and the strings inside them are masked by the same scan.
+    """
+    def blanked(segment):
+        return "".join("\n" if c == "\n" else " " for c in segment)
+
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            out.append(blanked(text[i:j]))
+            i = j
+            continue
+        if text.startswith("/*", i):
+            depth = 1
+            start = i + 2
+            i = start
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(blanked(text[start:i]))
+            continue
+        escape_string = ch in "eE" and i + 1 < n and text[i + 1] == "'" and (
+            i == 0 or not (text[i - 1].isalnum() or text[i - 1] in "_$")
+        )
+        if ch == "'" or escape_string:
+            start = i
+            if escape_string:
+                i += 1
+            i += 1
+            while i < n:
+                if escape_string and text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    if text.startswith("''", i):
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(blanked(text[start:i]))
+            continue
+        if ch == '"':
+            start = i
+            i += 1
+            while i < n:
+                if text[i] == '"':
+                    if text.startswith('""', i):
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(blanked(text[start:i]))
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def raise_messages(text, code):
+    """(line, offset, message) for every RAISE, with its message read back out."""
+    found = []
+    for m in RAISE_WORDS.finditer(code):
+        end = code.find(";", m.end())
+        if end == -1:
+            end = len(code)
+        literals = re.findall(r"'((?:[^']|'')*)'", text[m.end():end])
+        found.append((code.count("\n", 0, m.start()) + 1, m.start(),
+                      " ".join(literals).replace("''", "'")))
+    return found
+
+
+def enclosing_branches(code, stop):
+    """The IF branches a statement at `stop` sits inside, outermost first."""
+    stack = []
+    lines = code[:stop].splitlines()
+    i = 0
+    while i < len(lines):
+        t = lines[i].strip()
+        if IF_LINE.match(t):
+            condition = t
+            while "then" not in condition.lower() and i + 1 < len(lines):
+                i += 1
+                condition += " " + lines[i].strip()
+            condition = re.split(r"(?i)\bthen\b", condition)[0]
+            if t[:2].lower() == "if":
+                stack.append({"kind": "if", "condition": condition})
+            elif stack and stack[-1]["kind"] == "if":
+                stack[-1]["condition"] = condition
+        elif ELSE_LINE.match(t):
+            if stack and stack[-1]["kind"] == "if":
+                stack[-1]["condition"] = "ELSE"
+        elif END_IF.match(t):
+            for k in range(len(stack) - 1, -1, -1):
+                if stack[k]["kind"] == "if":
+                    del stack[k:]
+                    break
+        elif BEGIN_LINE.match(t):
+            stack.append({"kind": "block"})
+        elif re.search(r"(?i)\bcase\b", t) and not re.search(r"(?i)\bend\b", t):
+            # A CASE expression opened on this line is closed by the next bare END. Tracked so
+            # that END pops the CASE and not the branch a notice sits in - read as a block end,
+            # it closed the IF and a notice inside it looked unconditional the first time this
+            # check ran.
+            stack.append({"kind": "case"})
+        elif END_LINE.match(t):
+            if stack:
+                stack.pop()
+        i += 1
+    return stack
+
+
+def ledger_claim_problems(text):
+    """Refuse a notice that states a fact about the ledger it never read.
+
+    The rule, and the reason it is a rule: a closing notice is the one line an
+    operator acts on after a rollback, so a notice that describes the common case
+    as if it were every case is a comment that will be believed. A RAISE whose
+    text names the migration ledger has to sit inside a branch whose condition
+    came from reading the ledger for the version it names - or the file must not
+    say it. 1154's notice said the rollback had restored a body on the path where
+    it had restored nothing; 984's asserted the 984 row was still there while
+    querying 837 and telling the operator a DELETE 0 meant it had already gone.
+    """
+    code = mask(text)
+    messages = raise_messages(text, code)
+    # The statements themselves are blanked before the structure scan: a RAISE carries CASE
+    # expressions and their END, and those tokens would otherwise be read as block structure.
+    spans = []
+    for _, offset, _ in messages:
+        end = code.find(";", offset)
+        spans.append((offset, len(code) if end == -1 else end + 1))
+    struct = list(code)
+    for start, end in spans:
+        for k in range(start, end):
+            if struct[k] != "\n":
+                struct[k] = " "
+    struct = "".join(struct)
+    problems = []
+    for line, offset, message in messages:
+        if LEDGER.lower() not in message.lower() and not ROW_CLAIM.search(message):
+            continue
+        named = set(ROW_CLAIM.findall(message))
+        named |= set(re.findall(r"version\s*=\s*'(\d{3,4})'", message))
+        head = text[:offset]
+        start = max(head.rfind("DO $"), head.rfind("do $"))
+        region = text[start:offset] if start != -1 else head
+        reads = set(LEDGER_READ.findall(region))
+        if named and not (named & reads):
+            problems.append(
+                "line %d states a ledger fact about %s, and nothing in its block reads "
+                "that version from %s before it. Read the row and branch the notice on "
+                "what the read returned, or do not say it"
+                % (line, " or ".join(sorted(named)), LEDGER))
+            continue
+        if not named and not reads:
+            problems.append(
+                "line %d states a ledger fact, and nothing in its block reads %s before "
+                "it. Read the ledger and branch the notice on what the read returned, or "
+                "do not say it" % (line, LEDGER))
+            continue
+        if not [b for b in enclosing_branches(struct, offset) if b["kind"] == "if"]:
+            problems.append(
+                "line %d is printed on every path through its block. A notice that states "
+                "a ledger fact has to sit inside the branch whose condition came from the "
+                "ledger read, so a path that did not check cannot announce it" % line)
+    return problems
+
+
 def problems_for(name, text):
     """Return the reasons this file must not go through the runner."""
     stem = name[: -len("_rollback.sql")] if name.endswith("_rollback.sql") else name
@@ -211,6 +419,7 @@ def problems_for(name, text):
             "rollback is meant to be applied by hand as its own transaction, add "
             "it to BEGIN_EXCEPTIONS in tool/check_rollback_file.py with the reason"
         )
+    problems.extend(ledger_claim_problems(text))
     for command in sorted(set(meta_commands(text))):
         problems.append(
             "it has a psql meta-command (%s). psql ends a meta-command at the end "
@@ -278,6 +487,45 @@ def self_test():
         ("a comment-only file is empty", "999_x_rollback.sql",
          "-- nothing to do\n", 2),
         ("an empty file is refused", "999_x_rollback.sql", "", 2),
+        ("a ledger claim with no ledger read is refused", "999_x_rollback.sql",
+         "DO $d$ BEGIN RAISE NOTICE 'The 999 row is still there'; END $d$;\n", 2),
+        ("a ledger claim whose block reads a different version is refused",
+         "999_x_rollback.sql",
+         "DO $d$ BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '111') THEN\n"
+         "    RAISE NOTICE 'The 999 row is still there';\n"
+         "  END IF;\n"
+         "END $d$;\n", 2),
+        ("a ledger claim outside any branch is refused even when the row was read",
+         "999_x_rollback.sql",
+         "DO $d$ DECLARE v_n int; BEGIN\n"
+         "  SELECT count(*) INTO v_n FROM supabase_migrations.schema_migrations WHERE version = '999';\n"
+         "  RAISE NOTICE 'The 999 row is still there';\n"
+         "END $d$;\n", 2),
+        ("a ledger claim under the branch its read produced is fine",
+         "999_x_rollback.sql",
+         "DO $d$ DECLARE v_state text; BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '999') THEN\n"
+         "    v_state := 'recorded';\n"
+         "  ELSE\n"
+         "    v_state := 'absent';\n"
+         "  END IF;\n"
+         "  IF v_state = 'recorded' THEN\n"
+         "    RAISE NOTICE 'ACTION REQUIRED: the 999 row is still there';\n"
+         "  END IF;\n"
+         "END $d$;\n", 0),
+        ("a CASE inside one notice does not make the next branch look unconditional",
+         "999_x_rollback.sql",
+         "DO $d$ DECLARE v_state text; BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '999') THEN\n"
+         "    v_state := 'recorded';\n"
+         "  END IF;\n"
+         "  IF v_state = 'recorded' THEN\n"
+         "    RAISE NOTICE 'The 999 row is still there: %s', CASE WHEN true THEN format('x %s', 1) ELSE 'y' END;\n"
+         "  ELSIF v_state = 'absent' THEN\n"
+         "    RAISE NOTICE 'There is no 999 row: %s', CASE WHEN true THEN 'x' ELSE 'y' END;\n"
+         "  END IF;\n"
+         "END $d$;\n", 0),
     ]
     failures = 0
     for label, name, text, expected in cases:
@@ -314,10 +562,11 @@ def main():
         if check(path):
             failed += 1
     if failed:
-        print("::error::%d of %d rollback files would defeat the runner's transaction"
-              % (failed, len(paths)))
+        print("::error::%d of %d rollback files would defeat the runner's transaction "
+              "or state a ledger fact they never read" % (failed, len(paths)))
         return 1
-    print("%d rollback files checked, none would defeat the runner's transaction" % len(paths))
+    print("%d rollback files checked, none would defeat the runner's transaction and "
+          "none states a ledger fact it never read" % len(paths))
     return 0
 
 

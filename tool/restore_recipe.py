@@ -134,10 +134,26 @@ def resolve_order(directory):
     return resolved, []
 
 
+def truthy(value):
+    """Read a database boolean without trusting its identity.
+
+    psql returns 't'/'f' and the API transport stringifies every value, so nothing
+    that crossed a wire is Python's True singleton: `value is True` is false for a
+    registry that IS present, and the guard refuses a perfectly good database. It
+    fails closed, which is the right way to be wrong, but a guard that always
+    refuses is a guard nobody can test and the next edit tends to be `return True`.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ("t", "true", "1", "yes", "on")
+
+
 def guard(transport, migrations):
     """Read-only. Returns (ok, message). Nothing here writes."""
     rows = am.read(transport, LEDGER_EXISTS_SQL, read_only=True)
-    if not rows or rows[0][0] is not True:
+    if not rows or not truthy(rows[0][0]):
         return False, ("supabase_migrations.schema_migrations is absent on this target. "
                        "That is not a restored Delwaqty database, or the dump is incomplete; "
                        "'none of the three is applied' would be true here for the wrong reason.")
@@ -166,6 +182,19 @@ def guard(transport, migrations):
 
     return True, ("registry high-water %d, none of %s recorded"
                   % (high_water, ", ".join(RESTORE_ORDER)))
+
+
+def apply_command(applier, path, target, version):
+    """One applier run per file, in RESTORE_ORDER.
+
+    The applier refuses files that are not in ascending numeric order, and this
+    order is a dependency order rather than a numeric one (1116, then 1154, then
+    1150). Applying them one at a time keeps the declared order exactly as written
+    instead of sorting it to satisfy the applier, and it makes a failure name the
+    file it stopped at rather than the chain.
+    """
+    return [sys.executable, str(applier), str(path),
+            "--target", target, "--apply", "--confirm", version]
 
 
 def postcheck(transport, migrations):
@@ -251,15 +280,15 @@ def main(argv):
                       % (args.confirm, ",".join(RESTORE_ORDER)))
 
     applier = Path(__file__).resolve().with_name("apply_migration.py")
-    command = [sys.executable, str(applier), *[str(p) for _, p in resolved],
-               "--target", args.target, "--apply", "--confirm", ",".join(RESTORE_ORDER)]
-    print("restore: applying %s in that order" % ",".join(RESTORE_ORDER))
-    completed = subprocess.run(command, cwd=str(applier.parent.parent))
-    if completed.returncode != 0:
-        print("restore: the applier stopped with %d. It reports its own state for the file it "
-              "stopped at; nothing later in the chain was attempted and this tool will not retry "
-              "it." % completed.returncode, file=sys.stderr)
-        return completed.returncode
+    for version, path in resolved:
+        command = apply_command(applier, path, args.target, version)
+        print("restore: applying %s (%s)" % (version, path.name))
+        completed = subprocess.run(command, cwd=str(applier.parent.parent))
+        if completed.returncode != 0:
+            print("restore: the applier stopped at %s with %d. It reports its own state for that "
+                  "file; nothing later in the order was attempted and this tool will not retry "
+                  "it." % (version, completed.returncode), file=sys.stderr)
+            return completed.returncode
 
     ok, message = postcheck(transport, migrations)
     print("restore: postcheck %s - %s" % ("ok" if ok else "FAILED", message))

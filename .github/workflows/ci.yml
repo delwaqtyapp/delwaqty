@@ -336,6 +336,21 @@ jobs:
         run: |
           python3 tool/check_checker_wiring.py --self-test
           python3 tool/check_checker_wiring.py
+      - name: Tests assert behaviour, not source text
+        # R13. A test that fails when a comment changes and passes when behaviour
+        # breaks is not a test: it trains everyone to edit the expected value, which
+        # is how a real regression gets waved through. Six of the quarantined pgTAP
+        # files fail for exactly this and not for the schema.
+        #
+        # This refuses an md5 of a source object, a pinned hash beside a read of one,
+        # and an assertion on a policy's qual text, unless the file is in the
+        # baseline, and refuses a baseline line whose file is gone or no longer
+        # asserts on source text. The substring shape and the constraint-list shape
+        # are counted and printed, not failed: the fix there is a decision about live
+        # tests, and the output names them.
+        run: |
+          python3 tool/check_test_source_assertions.py --self-test
+          python3 tool/check_test_source_assertions.py
   test:
     name: Test
     runs-on: ubuntu-latest

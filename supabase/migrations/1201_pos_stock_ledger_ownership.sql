@@ -588,28 +588,34 @@ CREATE CONSTRAINT TRIGGER trg_pos_stock_moves_no_double
 
 -- Post-check: both bodies this file installs, counted from the file, and the tripwire's own
 -- shape. RAISE, never ASSERT, for the same reason the precondition raises.
+--
+-- Every mismatch is collected and raised once at the end. Raising on the first one cost this
+-- series four separate runs, each revealing a single stale pin: a check that stops at the first
+-- failure is not more careful than one that lists all of them, it is slower, and it makes each
+-- fix look like the last one.
 DO $postcheck$
 DECLARE
   v_src text;
   v_deferrable boolean;
   v_initdeferred boolean;
+  v_bad text[] := ARRAY[]::text[];
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  IF md5(v_src) <> '46df094bfdfe4aa77b816a4ddb408d08' OR length(v_src) <> 18110 THEN
-    RAISE EXCEPTION '1201 post-check: cashier_return_sale is not the body this file installs (md5 %, length %; expected 46df094bfdfe4aa77b816a4ddb408d08 / 18110)', md5(v_src), length(v_src);
+  IF md5(v_src) <> 'f30367303e8454e651f93987ac44dca6' OR length(v_src) <> 18297 THEN
+    v_bad := v_bad || format('cashier_return_sale is not the body this file installs (md5 %s, length %s; expected f30367303e8454e651f93987ac44dca6 / 18297)', md5(v_src), length(v_src));
   END IF;
   IF position($o$      PERFORM set_config('pos.stock_ledger', 'caller', true);$o$ IN v_src) = 0 THEN
-    RAISE EXCEPTION '1201 post-check: cashier_return_sale does not declare ledger ownership - measured md5 %, length %', md5(v_src), length(v_src);
+    v_bad := v_bad || format('cashier_return_sale does not declare ledger ownership (md5 %s, length %s)', md5(v_src), length(v_src));
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
   IF md5(v_src) <> 'a194bbebc8e7dd08f2041647005d01a7' OR length(v_src) <> 8366 THEN
-    RAISE EXCEPTION '1201 post-check: cashier_return_undo is not the body this file installs (md5 %, length %; expected a194bbebc8e7dd08f2041647005d01a7 / 8366)', md5(v_src), length(v_src);
+    v_bad := v_bad || format('cashier_return_undo is not the body this file installs (md5 %s, length %s; expected a194bbebc8e7dd08f2041647005d01a7 / 8366)', md5(v_src), length(v_src));
   END IF;
   IF position($o$      PERFORM set_config('pos.stock_ledger', 'caller', true);$o$ IN v_src) = 0 THEN
-    RAISE EXCEPTION '1201 post-check: cashier_return_undo does not declare ledger ownership - measured md5 %, length %', md5(v_src), length(v_src);
+    v_bad := v_bad || format('cashier_return_undo does not declare ledger ownership (md5 %s, length %s)', md5(v_src), length(v_src));
   END IF;
 
   SELECT t.tgdeferrable, t.tginitdeferred INTO v_deferrable, v_initdeferred
@@ -617,10 +623,12 @@ BEGIN
    WHERE t.tgname = 'trg_pos_stock_moves_no_double'
      AND t.tgrelid = 'public.pos_stock_moves'::regclass;
   IF NOT FOUND THEN
-    RAISE EXCEPTION '1201 post-check: the tripwire trigger is missing';
+    v_bad := v_bad || 'the tripwire trigger trg_pos_stock_moves_no_double is missing';
+  ELSIF NOT (v_deferrable AND v_initdeferred) THEN
+    v_bad := v_bad || format('the tripwire is not DEFERRABLE INITIALLY DEFERRED (deferrable %s, initially deferred %s)', v_deferrable, v_initdeferred);
   END IF;
-  IF NOT (v_deferrable AND v_initdeferred) THEN
-    RAISE EXCEPTION '1201 post-check: the tripwire is not DEFERRABLE INITIALLY DEFERRED (deferrable %, initially deferred %)', v_deferrable, v_initdeferred;
+  IF array_length(v_bad, 1) IS NOT NULL THEN
+    RAISE EXCEPTION '1201 post-check: % problem(s), all of them: %', array_length(v_bad, 1), array_to_string(v_bad, ' | ');
   END IF;
 END
 $postcheck$;

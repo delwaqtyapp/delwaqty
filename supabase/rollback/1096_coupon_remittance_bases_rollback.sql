@@ -60,6 +60,11 @@ BEGIN
   -- the counts below. Both are released when this file's transaction ends.
   LOCK TABLE public.orders IN SHARE MODE;
   LOCK TABLE public.merchant_cash_ledger IN SHARE MODE;
+  -- And the coupon rows, because the count below classifies orders by the coupon's CURRENT
+  -- owner: without this lock an admin edit can commit between the count and the restore and
+  -- move an order out of the population after it was counted. The lock cannot see an edit that
+  -- already happened - that is what 1148's rollback checks before it drops the snapshot.
+  LOCK TABLE public.coupons IN SHARE MODE;
   SELECT count(*) INTO v_rows FROM public.merchant_cash_ledger WHERE kind = 'platform_coupon';
   IF v_rows > 0 THEN
     RAISE EXCEPTION '1096 rollback: merchant_cash_ledger holds % row(s) with kind = platform_coupon. Removing that kind from the check would leave them violating it. Reverse or reclassify them first, then run this again. Nothing changed.', v_rows;
@@ -78,7 +83,7 @@ BEGIN
        AND COALESCE(o.discount, 0) > 0
        AND c.merchant_id IS NULL;
     IF v_owed > 0 THEN
-      RAISE EXCEPTION '1096 rollback: % order(s) that have not settled yet carry a platform-funded coupon. 1096 is what pays the shop that coupon at settlement, and this rollback removes that posting path: those orders would settle with the shop never credited. Settle or cancel them first, or record the credit by hand, then run this again. Nothing changed.', v_owed;
+      RAISE EXCEPTION '1096 rollback: % order(s) that have not settled yet carry a platform-funded coupon. 1096 is what pays the shop that coupon at settlement, and this rollback removes that posting path: those orders would settle with the shop never credited. Settling one posts a platform_coupon ledger row, which the guard above then refuses on, so the order is: settle or cancel these orders, then reverse or reclassify the rows that settle, then run this again. Nothing changed.', v_owed;
     END IF;
   END IF;
 END

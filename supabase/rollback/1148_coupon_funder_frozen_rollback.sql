@@ -39,7 +39,7 @@
 
 -- ─── 0. the refusal ──────────────────────────────────────────────────────────────────────
 DO $guard$
-DECLARE v_open integer; v_all integer; v_open_coupon integer;
+DECLARE v_open integer; v_all integer; v_open_coupon integer; v_drift integer;
 BEGIN
   IF to_regclass('public.orders') IS NULL THEN
     RAISE EXCEPTION '1148 rollback: public.orders is missing; this is not the database 1148 ran on';
@@ -54,6 +54,9 @@ BEGIN
   -- and the DROP COLUMN that follows needs the same lock; taking it first closes the window
   -- in which a checkout could commit between the count and the drop, and lose its record.
   LOCK TABLE public.orders IN ACCESS EXCLUSIVE MODE;
+  -- The coupon row is the evidence this column replaces, so it is locked with it. Without this,
+  -- an admin edit to coupons.merchant_id can commit between the counts and the drop.
+  LOCK TABLE public.coupons IN SHARE MODE;
   -- "Open" is the wrong population and it was the first version's bug: a delivered CASH
   -- order whose cash_collected_at stamp is still NULL has not settled - 708 returns early and
   -- the stamp replays the settlement when it lands - so it is waiting, not history. The
@@ -68,11 +71,27 @@ BEGIN
                   AND (status <> 'delivered'
                        OR (payment_method = 'cash' AND cash_collected_at IS NULL))) AS settleable
             FROM public.orders) o;
+  -- The snapshot on the order is the only record that survives an admin edit to the coupon row.
+  -- Once the column is dropped the row is the only record there is, so an order whose snapshot
+  -- already disagrees with it can never be classified again: the rollback would destroy the
+  -- evidence that the two ever agreed, and 1096's guard would then count the wrong population
+  -- without knowing it. This is checked here because here is the last place the comparison can
+  -- be made at all.
+  SELECT count(*) INTO v_drift
+    FROM public.orders o
+    JOIN public.coupons c ON c.id = o.coupon_id
+   WHERE o.status <> 'cancelled'
+     AND (o.status <> 'delivered'
+          OR (o.payment_method = 'cash' AND o.cash_collected_at IS NULL))
+     AND o.coupon_funder_merchant_id IS DISTINCT FROM c.merchant_id;
+  IF v_drift > 0 THEN
+    RAISE EXCEPTION '1148 rollback: % order(s) that have not settled yet were funded by a coupon whose owner has changed since the order was created - the funder snapshot on the order and coupons.merchant_id disagree. Dropping the column leaves the coupon row as the only record, and it is the record that already moved. Decide those orders by hand (the snapshot is the truth: it was written when the order was created) before running this again. Nothing changed.', v_drift;
+  END IF;
   IF v_open > 0 THEN
     RAISE EXCEPTION '1148 rollback: % order(s) that have not settled yet still carry the funder record (and % in total). Dropping the column would discard who is owed what on orders that have not finished. Settle or cancel them, or copy the record somewhere first, then run this again. Nothing changed.', v_open, v_all;
   END IF;
   IF v_open_coupon > 0 THEN
-    RAISE EXCEPTION '1148 rollback: % order(s) that have not settled yet carry a coupon. The column drop does not touch them, but it puts their funding back in the hands of coupons.merchant_id, which an admin can edit: an order the platform funded today would settle as merchant-funded and the shop would be charged less than it owes. Settle or cancel them, or freeze those coupon rows, then run this again. Nothing changed.', v_open_coupon;
+    RAISE EXCEPTION '1148 rollback: % order(s) that have not settled yet carry a coupon. The column drop does not touch them, but it puts their funding back in the hands of coupons.merchant_id, which an admin can edit: an order the platform funded today would settle as merchant-funded and the shop would be charged less than it owes. Settle or cancel those orders, then run this again - freezing the coupon rows would not clear this count, because the orders are what it counts. Nothing changed.', v_open_coupon;
   END IF;
   RAISE NOTICE '1148 rollback: no unsettled order carries a coupon; % settled order(s) will lose their funder record', v_all;
 END

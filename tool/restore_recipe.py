@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Completes a restored database: applies the three pending migrations in order, or refuses.
+
+WHAT THIS IS FOR
+
+  A restore is a copy of production's history taken at some point. It is not a
+  migration run: the database it produces already carries every version that was
+  applied when the dump was taken, and the only work left is the handful of
+  files that were not in it. Running those by hand, in a terminal, one command
+  at a time, is how a restore ends up with a version applied twice, or applied
+  in the wrong order, or applied to a database that had already moved past it.
+
+  This tool is that handful, in the one order that is correct, with the refusal
+  that matters stated as a first step rather than discovered at the end.
+
+THE ORDER, AND WHY IT IS NOT COMPUTED HERE
+
+  1116, then 1154, then 1150.
+
+  1154's pins read function bodies that 1116 installs, so 1154 cannot go first:
+  applied before 1116, its own preflight refuses and the applier rolls that file
+  back, which is a safe failure but a wasted run. 1150 is last.
+
+  The order is a constant, not a sort. A tool that computed an order from the
+  numbers would be asserting that number order is dependency order, which is
+  false in this repository - it is false by 1116's own existence. If the chain
+  changes, this constant changes, and that is a review, not a runtime guess.
+
+THE REFUSAL THAT MATTERS
+
+  If any of the three is already recorded, this tool refuses before writing
+  anything. A restore run against a half-migrated database is how a "restore"
+  becomes a second migration: the file that already ran does not run again
+  cleanly, and the one that did not run may run against a shape it was not
+  written for. So the guard is the first thing that touches the target, and it
+  is read-only.
+
+  It also refuses when:
+
+    * the registry table is absent. A database with no
+      supabase_migrations.schema_migrations is not a restored Delwaqty database,
+      or the dump is incomplete. "None of the three is applied" would be
+      vacuously true there, and a guard that passes for lack of a table is the
+      shape of a scan that checked nothing.
+    * any of the three sits at or below the registry high-water. That is a
+      database that has moved past them without them, and applying them would
+      insert history rather than extend it. The applier refuses this too; this
+      tool refuses it before connecting for a write, so the operator sees it as
+      a precondition rather than as a failure half way through a run.
+    * a version matches zero or more than one file in the migrations directory.
+      A count of two is an ambiguity and a count of zero is a typo; both would
+      otherwise be discovered by applying the wrong file.
+
+  Every refusal exits non-zero and writes nothing.
+
+WHAT A RUN DOES
+
+  1. resolves the three files and prints each version, name and sha256, so the
+     log names exactly what ran;
+  2. runs the guard above (read-only);
+  3. applies the three through tool/apply_migration.py - the same batch, the
+     same registry row, the same in-transaction re-check production gets - with
+     --confirm restated, in this order, stopping at the first failure;
+  4. re-reads the registry and requires exactly three rows, each with the md5 of
+     the file that was applied. Anything else is reported as an unknown outcome
+     with the registry query to run, never as a success and never retried.
+
+WHAT IT DOES NOT DO
+
+  * It does not run the PostGIS ACL revoke. That is a different operation on a
+    different clock and it lives in tool/prod_postgis_acl_revoke.sql, which is
+    run on its own and verified on its own. A recipe that did both is one where
+    a partial failure leaves you unsure which half ran.
+  * It does not restore anything. The dump is the operator's.
+  * It does not run the test suite. supabase/tests/* prove what they prove; this
+    tool's postcheck proves only that the three files are recorded with the text
+    that was applied.
+
+USAGE
+
+  python3 tool/restore_recipe.py --target project:<ref>
+  python3 tool/restore_recipe.py --target project:<ref> --apply --confirm 1116,1154,1150
+
+  There is no default target and no fallback to DATABASE_URL: a restore
+  completes one named database, and a tool that guesses which one is a tool that
+  completes the wrong one.
+"""
+
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import apply_migration as am
+
+# The chain, fixed by review. See the module docstring: this is a constant
+# because number order is not dependency order.
+RESTORE_ORDER = ("1116", "1154", "1150")
+
+LEDGER_EXISTS_SQL = ("SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL")
+
+
+def refuse(message):
+    print("restore: refusing - %s" % message, file=sys.stderr)
+    return 2
+
+
+def resolve_order(directory):
+    """[(version, Path)] in RESTORE_ORDER, or a refusal naming what was found."""
+    directory = Path(directory)
+    resolved = []
+    problems = []
+    for version in RESTORE_ORDER:
+        matches = sorted(p for p in directory.glob("%s_*.sql" % version)
+                         if re.match(r"^%s_[^/]*\.sql$" % version, p.name))
+        if len(matches) == 1:
+            resolved.append((version, matches[0]))
+        elif not matches:
+            problems.append("%s: no file in %s" % (version, directory))
+        else:
+            problems.append("%s: %d files claim it (%s)"
+                            % (version, len(matches),
+                               ", ".join(p.name for p in matches)))
+    if problems:
+        return None, problems
+    return resolved, []
+
+
+def guard(transport, migrations):
+    """Read-only. Returns (ok, message). Nothing here writes."""
+    rows = am.read(transport, LEDGER_EXISTS_SQL, read_only=True)
+    if not rows or rows[0][0] is not True:
+        return False, ("supabase_migrations.schema_migrations is absent on this target. "
+                       "That is not a restored Delwaqty database, or the dump is incomplete; "
+                       "'none of the three is applied' would be true here for the wrong reason.")
+
+    high_water = am.high_water(transport)
+    existing = am.recorded(transport, [m.version for m in migrations], read_only=True)
+
+    already = []
+    for migration in migrations:
+        if migration.version in existing:
+            name, md5 = existing[migration.version]
+            already.append("%s recorded as %r%s"
+                           % (migration.version, name or migration.name,
+                              " with different text" if md5 and md5 != migration.md5 else ""))
+    if already:
+        return False, ("already applied: %s. A restore run against a half-migrated database "
+                       "is how a restore becomes a second migration. Nothing was written."
+                       % "; ".join(already))
+
+    behind = [m.version for m in migrations if m.digits <= high_water]
+    if behind:
+        return False, ("%s at or below the registry high-water %d. This database has moved "
+                       "past %s without them, and applying them would insert history rather "
+                       "than extend it. Nothing was written."
+                       % (", ".join(behind), high_water, "it" if len(behind) == 1 else "them"))
+
+    return True, ("registry high-water %d, none of %s recorded"
+                  % (high_water, ", ".join(RESTORE_ORDER)))
+
+
+def postcheck(transport, migrations):
+    """Exactly three rows, each with the md5 of the file that was applied."""
+    existing = am.recorded(transport, [m.version for m in migrations], read_only=True)
+    missing = [m.version for m in migrations if m.version not in existing]
+    if missing:
+        return False, ("%d of 3 version(s) are not in the registry after the run: %s. This is "
+                       "an unknown outcome, not a failure to retry. Run this and read the "
+                       "answer first: %s"
+                       % (len(missing), ", ".join(missing),
+                          " ".join(am.registry_check(v) for v in missing)))
+
+    wrong = []
+    for migration in migrations:
+        name, md5 = existing[migration.version]
+        if md5 != migration.md5:
+            wrong.append("%s recorded with %r, file is %s"
+                         % (migration.version, md5 or "no stored text", migration.md5))
+    if wrong:
+        return False, ("the registry does not hold the text that was applied: %s. Do not re-run "
+                       "the file; compare the registry row with the file on origin/master first."
+                       % "; ".join(wrong))
+
+    return True, ", ".join("%s=%s" % (m.version, m.md5) for m in migrations)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        description="Apply the three pending migrations to a restored database, in order, "
+                    "or refuse and write nothing.")
+    parser.add_argument("--target", required=True,
+                        help="postgresql://user@host:5432/db or project:<ref>. No default.")
+    parser.add_argument("--dir", default=str(am.MIGRATIONS_DIR),
+                        help="migrations directory (default: the repository's)")
+    parser.add_argument("--apply", action="store_true",
+                        help="write. Without it the run stops after the guard.")
+    parser.add_argument("--confirm", help="the three versions, restated: 1116,1154,1150")
+    args = parser.parse_args(argv)
+
+    resolved, problems = resolve_order(args.dir)
+    if problems:
+        return refuse("; ".join(problems))
+
+    try:
+        migrations = [am.resolve_input(str(path), allow_uncommitted=False)
+                      for _, path in resolved]
+    except am.Refused as exc:
+        return refuse(str(exc))
+
+    versions = [m.version for m in migrations]
+    if tuple(versions) != RESTORE_ORDER:
+        return refuse("resolved %s, expected %s" % (",".join(versions), ",".join(RESTORE_ORDER)))
+
+    for (version, path), migration in zip(resolved, migrations):
+        print("restore: %s %s sha256=%s"
+              % (version, migration.name,
+                 hashlib.sha256(path.read_bytes()).hexdigest()))
+
+    try:
+        transport = am.transport_for(args.target)
+        proved = am.prove_target(transport)
+    except am.Refused as exc:
+        return refuse(str(exc))
+    print("restore: connected - %s" % (proved,))
+
+    try:
+        ok, message = guard(transport, migrations)
+    except am.Refused as exc:
+        return refuse(str(exc))
+    print("restore: guard %s - %s" % ("ok" if ok else "refused", message))
+    if not ok:
+        return 2
+
+    if not args.apply:
+        print("\nplan only: nothing was written. Add --apply --confirm %s to apply."
+              % ",".join(RESTORE_ORDER))
+        return 0
+
+    confirmed = {v.strip() for v in (args.confirm or "").split(",") if v.strip()}
+    if confirmed != set(RESTORE_ORDER):
+        return refuse("--confirm %r does not match %s. Nothing was applied."
+                      % (args.confirm, ",".join(RESTORE_ORDER)))
+
+    applier = Path(__file__).resolve().with_name("apply_migration.py")
+    command = [sys.executable, str(applier), *[str(p) for _, p in resolved],
+               "--target", args.target, "--apply", "--confirm", ",".join(RESTORE_ORDER)]
+    print("restore: applying %s in that order" % ",".join(RESTORE_ORDER))
+    completed = subprocess.run(command, cwd=str(applier.parent.parent))
+    if completed.returncode != 0:
+        print("restore: the applier stopped with %d. It reports its own state for the file it "
+              "stopped at; nothing later in the chain was attempted and this tool will not retry "
+              "it." % completed.returncode, file=sys.stderr)
+        return completed.returncode
+
+    ok, message = postcheck(transport, migrations)
+    print("restore: postcheck %s - %s" % ("ok" if ok else "FAILED", message))
+    if not ok:
+        return 3
+
+    print("restore: 3 of 3 applied and recorded: %s" % message)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

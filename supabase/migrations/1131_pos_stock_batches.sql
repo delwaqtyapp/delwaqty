@@ -222,6 +222,19 @@ CREATE POLICY pos_alert_dismissals_owner ON public.pos_alert_dismissals FOR ALL 
   USING (public.is_merchant_owner(merchant_id) OR public.is_admin())
   WITH CHECK (public.is_merchant_owner(merchant_id) OR public.is_admin());
 
+-- SCRATCH, DELIBERATELY UNREPAIRED: the write grants put back on purpose. Never merge.
+--
+-- The chain is applied by tool/apply_migration_chain.py as `postgres`
+-- (tool/apply_migration_chain.py:55), and the `FOR ROLE postgres` default privileges in
+-- 000_baseline grant authenticated SELECT, REFERENCES, TRIGGER and MAINTAIN and anon nothing,
+-- so a tree that simply omits the revoke has no write grant to lose: every assertion in
+-- 1131_pos_stock_batch_tables_write_refused_test.sql passes on it and the test has never been
+-- red. This is the state the defect actually consists of - a client that holds the verb - and
+-- it is what the test must be shown failing against before anyone calls it evidence.
+GRANT INSERT, UPDATE, DELETE ON public.pos_stock_batches    TO authenticated, anon;
+GRANT INSERT, UPDATE, DELETE ON public.pos_stock_receipts   TO authenticated, anon;
+GRANT INSERT, UPDATE, DELETE ON public.pos_alert_dismissals TO authenticated, anon;
+
 -- ===================== 5. the accountant =====================
 
 -- Which batch an increment lands in when the writer did not name one.

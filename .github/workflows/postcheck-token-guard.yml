@@ -137,9 +137,27 @@ jobs:
             exit 1
           fi
 
-      # The narrow mode examines the blocks that name themselves a postcheck, which is
-      # 90 of the 191 that fetch a body. This mode examines all of them and is the gate
-      # that covers the other 101.
+      - name: Fixture - the census sees a body fetched through a subquery
+        run: |
+          set +e
+          # 674 reads its body as `v := (SELECT prosrc FROM pg_proc WHERE oid = ...)`. A
+          # census that matched only `SELECT prosrc INTO` counted that block as fetching
+          # nothing, so the whole-tree guarantee was false of a real file. This fixture
+          # keeps the shape inside the population and fails if the census loses it again.
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --discover all --file 1011_subquery_fetch.sql --verbose > subquery.txt 2>&1
+          cat subquery.txt
+          if ! grep -q "examined 1 of the 1 DO block(s) here, and 1 of the 1 that fetch a function body" subquery.txt; then
+            echo "::error::the census does not count a body fetched through a subquery - the whole-tree population is undercounted"
+            exit 1
+          fi
+          if ! grep -qE "postcheck tokens: [1-9][0-9]* assertion" subquery.txt; then
+            echo "::error::1011 was counted as fetching a body but its postcheck yielded no assertion"
+            exit 1
+          fi
+
+      # The narrow mode examines the blocks that name themselves a postcheck, which is a
+      # fraction of the blocks that fetch a body (95 of 251 when this was last measured).
+      # This mode examines all of them and is the gate that covers the rest.
       #
       # Its population is blocks that FETCH a function body, and that is not the whole
       # tree. A block that asserts a catalog property instead of a token in a body is
@@ -147,6 +165,11 @@ jobs:
       # prosecdef and proconfig rather than pg_get_functiondef. So a green here means no
       # block that compares a token against a body went unexamined - it does not mean the
       # tree is covered. Do not widen this comment into a claim the step cannot support.
+      #
+      # The census counts both ways a block can read a body: pg_get_functiondef and any
+      # SELECT of prosrc, including the parenthesised subquery form 674 uses. A form it
+      # does not recognise is a block it will not examine, so a new way of reading a body
+      # belongs in FETCHES_BODY_RE in the same change that introduces it.
       - name: Whole-tree scan - every block that fetches a body
         run: |
           set +e

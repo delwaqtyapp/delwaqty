@@ -13215,4 +13215,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'Captain $name';
   }
+
+  @override
+  String get adminPayoutCapsUnknown =>
+      'The payout limit could not be read, so the limit on this approval is unknown.';
 }

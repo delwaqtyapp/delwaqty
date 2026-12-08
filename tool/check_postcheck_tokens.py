@@ -44,13 +44,21 @@ date) reviewed like code, not a flag on the migration - until that exists, exit 
 anything unresolvable is the honest answer rather than a quiet pass.
 
 Usage:
-    check_postcheck_tokens.py --tree DIR [--file PATH] [--verbose]
+    check_postcheck_tokens.py --tree DIR [--file PATH] [--verbose] [--discover named|all]
+    check_postcheck_tokens.py --self-test
+
+The self-test runs the fixture files this check ships with and requires the two refusal
+classes to be refused. It is not a demonstration that the check is right about a real tree:
+see the known limitation above, which no fixture can settle.
 """
 
 import argparse
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 MIGRATION_RE = re.compile(r"^(\d+)_[^/]*\.sql$")
 
@@ -173,7 +181,14 @@ def loop_tables(text):
     return out
 
 
-FETCHES_BODY_RE = re.compile(r"pg_get_functiondef|SELECT\s+prosrc\s+INTO", re.I)
+# A body can be fetched two ways and the census has to see both, or it undercounts the
+# population it claims to have examined: `SELECT prosrc INTO v` and the parenthesised
+# subquery form `v := (SELECT prosrc FROM pg_proc WHERE oid = ...)`, which is what 674
+# uses and what a pattern requiring INTO missed. Any SELECT of prosrc is a fetch here,
+# whether or not the tool can then name the function it came from - naming is the
+# attribution step's problem, and a block it cannot name is reported as out of reach
+# rather than left out of the census.
+FETCHES_BODY_RE = re.compile(r"pg_get_functiondef|SELECT\s+prosrc", re.I)
 
 
 def postcheck_blocks(text, discover="named"):
@@ -421,15 +436,92 @@ def pre_image(files, number, name):
     return None, None
 
 
+def _run(argv):
+    p = subprocess.run([sys.executable, os.path.abspath(__file__)] + argv,
+                       capture_output=True, text=True)
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
+
+
+def self_test():
+    """The cases this check ships with, including two that must be refused.
+
+    A self-test that only walks the clean case is a note: it passes whether the
+    classifier works or reports every assertion as detecting a change. Two cases here
+    require exit 1 on a fixture built to be refused, so a check that went silent fails
+    its own self-test before it can report a clean run on a real tree.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    tree = os.path.join(here, "fixtures", "postcheck_tokens")
+    empty = tempfile.mkdtemp(prefix="postcheck-selftest-empty-")
+    cases = [
+        ("an ASSERT already true of the pre-image is refused",
+         ["--tree", tree, "--file", "1008_assert_satisfied_before.sql", "--verbose"],
+         1, ["SATISFIED BEFORE", "1008_assert_satisfied_before.sql"], None),
+        ("an ASSERT on a token the file introduces is not refused",
+         ["--tree", tree, "--file", "1009_assert_detects.sql", "--verbose"],
+         0, [], "CANNOT FAIL"),
+        ("own output beside an unanswerable assertion is unresolved, not cannot-fail",
+         ["--tree", tree, "--file", "1010_own_output_and_unresolved.sql", "--verbose"],
+         2, ["UNRESOLVED", "1010_own_output_and_unresolved.sql"], "CANNOT FAIL"),
+        ("an unanswerable assertion alone exits 2",
+         ["--tree", tree, "--file", "1006_out_of_reach.sql", "--verbose"],
+         2, ["OUT OF REACH", "1006_out_of_reach.sql"], None),
+        ("the fixture tree as a whole is still refused",
+         ["--tree", tree, "--verbose"],
+         1, ["CANNOT FAIL", "1004_nothing_can_fail.sql"], None),
+        ("a tree with no migrations refuses instead of passing",
+         ["--tree", empty],
+         2, ["no migrations under"], None),
+    ]
+    failures = 0
+    try:
+        for label, argv, want, must, forbid in cases:
+            code, out = _run(argv)
+            ok = code == want
+            for m in must:
+                ok = ok and m in out
+            if forbid and forbid in out:
+                ok = False
+            if ok:
+                print("  ok    %s" % label)
+                continue
+            failures += 1
+            print("  FAIL  %s: exit %d, wanted %d" % (label, code, want))
+            for line in out.splitlines()[:12]:
+                print("        | %s" % line)
+    finally:
+        shutil.rmtree(empty, ignore_errors=True)
+    if failures:
+        print("check_postcheck_tokens --self-test: %d of %d case(s) failed"
+              % (failures, len(cases)))
+        return 1
+    print("check_postcheck_tokens --self-test: %d case(s), all as expected" % len(cases))
+    print("check_postcheck_tokens --self-test: this shows the two refusal classes are refused on "
+          "the fixtures this check ships with. It does not show that a refusal on a real tree is "
+          "right: a token already in a pre-image for an unrelated reason still reads as "
+          "satisfied before, and the fix for that is the exemption list, not a flag here.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tree", required=True)
+    ap.add_argument("--tree", help="repository tree to read migrations from")
     ap.add_argument("--file")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--discover", choices=("named", "all"), default="named",
                     help="which DO blocks to consider: those naming themselves a postcheck "
                          "(default), or every block that fetches a function body")
+    ap.add_argument("--self-test", action="store_true",
+                    help="run the cases this check ships with and exit")
     a = ap.parse_args()
+
+    if a.self_test:
+        return self_test()
+
+    if not a.tree:
+        print("postcheck check: refused: no --tree was given, so no migration was read",
+              file=sys.stderr)
+        return 2
 
     files = migration_files(a.tree)
     if not files:

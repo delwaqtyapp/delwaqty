@@ -324,6 +324,20 @@ UPDATE public.products p
 -- 'missing:<table>' for a dropped table, which never equals a pin).
 DELETE FROM public.cashier_policy_pins WHERE table_name = 'product_inventory';
 
+-- 906 recorded the revoked client surface of every pinned table in _906_revoked, and its test
+-- compares the pins that moved against the tables that record says were revoked. A table that
+-- leaves the pin set has to leave that record too, or the comparison reports a table that no
+-- longer exists - which is the same wrong-reason drift the pin delete above exists to stop,
+-- one table further along.
+DO $d906_revoked$
+BEGIN
+  IF to_regclass('public._906_revoked') IS NOT NULL THEN
+    DELETE FROM public._906_revoked
+     WHERE schema_name = 'public' AND relname = 'product_inventory';
+  END IF;
+END
+$d906_revoked$;
+
 DROP TABLE IF EXISTS public.product_inventory;
 
 DO $d989$

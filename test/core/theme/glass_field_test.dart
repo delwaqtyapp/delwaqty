@@ -2,6 +2,7 @@ import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/core/theme/glass_field.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -116,9 +117,16 @@ void main() {
     );
     await tester.pump();
 
+    // Scoped to the backdrop itself: tree-wide finders let an unrelated
+    // widget satisfy the positive half or trip the negative one, and then the
+    // test measures something other than the object it names.
     final Iterable<DecoratedBox> boxes = tester.widgetList<DecoratedBox>(
-      find.byType(DecoratedBox),
+      find.descendant(
+        of: find.byType(AuthBackdrop),
+        matching: find.byType(DecoratedBox),
+      ),
     );
+    expect(boxes, isNotEmpty, reason: 'no backdrop to measure');
     final List<LinearGradient> gradients = boxes
         .map((DecoratedBox b) => b.decoration)
         .whereType<BoxDecoration>()
@@ -126,24 +134,48 @@ void main() {
         .whereType<LinearGradient>()
         .toList();
 
-    // The login's own light scrim, unchanged by anything in glass_field.dart.
+    // The login's own light scrim, unchanged by anything in glass_field.dart
+    // (auth_kit.dart:197-199). Whole triple, not a first colour.
+    const List<Color> loginScrim = <Color>[
+      Color(0x66FFFFFF),
+      Color(0xB3FFFFFF),
+      Color(0xC7FFFFFF),
+    ];
     final bool hasLoginScrim = gradients.any(
-      (LinearGradient g) =>
-          g.colors.length == 3 &&
-          g.colors[0] == const Color(0x66FFFFFF) &&
-          g.colors[1] == const Color(0xB3FFFFFF) &&
-          g.colors[2] == const Color(0xC7FFFFFF),
+      (LinearGradient g) => listEquals(g.colors, loginScrim),
     );
     expect(
       hasLoginScrim,
       isTrue,
       reason: 'AuthBackdrop must still paint the login scrim, not the field',
     );
-    // And the field's weakened scrim must not appear on the login.
-    final bool hasFieldScrim = gradients.any(
-      (LinearGradient g) =>
-          g.colors.length == 3 && g.colors[0] == const Color(0x33FFFFFF),
+    // And no field's scrim may appear on the login. The list is derived from
+    // the field constants rather than retyped: a test that names one literal
+    // knows about today's field, and a fourth field would slip past it. This
+    // one knows about the field.
+    final List<List<Color>> fieldScrims =
+        <GlassFieldData>[
+              GlassFieldData.deep,
+              GlassFieldData.softLight,
+              GlassFieldData.flatWhite,
+            ]
+            .map((GlassFieldData f) => f.scrim?.colors ?? const <Color>[])
+            .where((List<Color> c) => c.isNotEmpty)
+            .toList();
+    expect(
+      fieldScrims,
+      isNotEmpty,
+      reason: 'the guard is worthless if there is nothing to check it against',
     );
-    expect(hasFieldScrim, isFalse);
+    for (final List<Color> scrim in fieldScrims) {
+      final bool painted = gradients.any(
+        (LinearGradient g) => listEquals(g.colors, scrim),
+      );
+      expect(
+        painted,
+        isFalse,
+        reason: 'the login painted the field scrim $scrim',
+      );
+    }
   });
 }

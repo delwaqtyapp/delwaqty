@@ -194,8 +194,11 @@ def top_level_words(text):
 
 
 LEDGER = "supabase_migrations.schema_migrations"
-RAISE_WORDS = re.compile(r"\braise\s+(?:notice|warning|info|log|debug|exception)\b", re.I)
-ROW_CLAIM = re.compile(r"\bthe\s+(\d{3,4})\s+row\b", re.I)
+RAISE_WORDS = re.compile(r"\braise\b", re.I)
+# "the 892 row", "no 892 row", "an 892 row", "892 rows", "row 892" - an absence claim is a
+# claim. Matching only "the NNN row" missed every notice that said there was no row.
+ROW_CLAIM = re.compile(r"\b(\d{3,4})[\s-]+rows?\b", re.I)
+ROW_CLAIM_REVERSED = re.compile(r"\brows?\s+(\d{3,4})\b", re.I)
 LEDGER_READ = re.compile(r"schema_migrations\b[^;]{0,600}?version\s*=\s*'(\d{3,4})'", re.I | re.S)
 IF_LINE = re.compile(r"(?i)^(if|elsif|elseif)\b")
 ELSE_LINE = re.compile(r"(?i)^else\b")
@@ -282,14 +285,52 @@ def mask(text):
     return "".join(out)
 
 
+def strip_comments(text):
+    """Blank comments only, keeping strings and every offset.
+
+    The message a RAISE carries has to be read from a copy with comments removed: a comment
+    between RAISE and its semicolon that happens to quote something would otherwise be read
+    as part of the message, and a note about a row would become a claim about it.
+    """
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        if text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j == -1 else j
+            out.append("".join("\n" if c == "\n" else " " for c in text[i:j]))
+            i = j
+            continue
+        if text.startswith("/*", i):
+            depth = 1
+            start = i + 2
+            i = start
+            while i < n and depth:
+                if text.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append("".join("\n" if c == "\n" else " " for c in text[start:i]))
+            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def raise_messages(text, code):
     """(line, offset, message) for every RAISE, with its message read back out."""
     found = []
+    uncommented = strip_comments(text)
     for m in RAISE_WORDS.finditer(code):
         end = code.find(";", m.end())
         if end == -1:
             end = len(code)
-        literals = re.findall(r"'((?:[^']|'')*)'", text[m.end():end])
+        literals = re.findall(r"'((?:[^']|'')*)'", uncommented[m.end():end])
         found.append((code.count("\n", 0, m.start()) + 1, m.start(),
                       " ".join(literals).replace("''", "'")))
     return found
@@ -322,14 +363,25 @@ def enclosing_branches(code, stop):
                     break
         elif BEGIN_LINE.match(t):
             stack.append({"kind": "block"})
-        elif re.search(r"(?i)\bcase\b", t) and not re.search(r"(?i)\bend\b", t):
-            # A CASE expression opened on this line is closed by the next bare END. Tracked so
-            # that END pops the CASE and not the branch a notice sits in - read as a block end,
-            # it closed the IF and a notice inside it looked unconditional the first time this
-            # check ran.
-            stack.append({"kind": "case"})
-        elif END_LINE.match(t):
-            if stack:
+        elif re.search(r"(?i)\bcase\b", t) or END_LINE.match(t):
+            # CASE expressions are counted per line, not tested once per line: two CASEs opened
+            # on one line with one END is a net +1, and a single yes/no test read it as a
+            # balanced pair and then let the END pop the branch a notice sat in - which is how a
+            # notice inside an IF first looked unconditional here.
+            opened = len(re.findall(r"(?i)\bcase\b", t))
+            closed = len(re.findall(r"(?i)\bend\b", t)) - len(
+                re.findall(r"(?i)\bend\s+(?:if|loop|case)\b", t))
+            if opened > closed:
+                for _ in range(opened - closed):
+                    stack.append({"kind": "case"})
+            elif closed > opened:
+                for _ in range(closed - opened):
+                    # Only a CASE frame can be closed by an END that shares its line with other
+                    # code: a bare END; closes a block, and a mid-line END closing a block would
+                    # pop the branch a notice sits in.
+                    if stack and stack[-1]["kind"] == "case":
+                        stack.pop()
+            elif END_LINE.match(t) and stack:
                 stack.pop()
         i += 1
     return stack
@@ -365,18 +417,20 @@ def ledger_claim_problems(text):
     for line, offset, message in messages:
         if LEDGER.lower() not in message.lower() and not ROW_CLAIM.search(message):
             continue
-        named = set(ROW_CLAIM.findall(message))
+        named = set(ROW_CLAIM.findall(message)) | set(ROW_CLAIM_REVERSED.findall(message))
         named |= set(re.findall(r"version\s*=\s*'(\d{3,4})'", message))
         head = text[:offset]
         start = max(head.rfind("DO $"), head.rfind("do $"))
         region = text[start:offset] if start != -1 else head
         reads = set(LEDGER_READ.findall(region))
-        if named and not (named & reads):
+        if named and not named <= reads:
             problems.append(
-                "line %d states a ledger fact about %s, and nothing in its block reads "
-                "that version from %s before it. Read the row and branch the notice on "
-                "what the read returned, or do not say it"
-                % (line, " or ".join(sorted(named)), LEDGER))
+                "line %d states a ledger fact about %s, and its block does not read %s from "
+                "%s before it. Every version a notice names has to be read: a notice that "
+                "names two rows and has read one of them is the case this check exists to "
+                "catch. Read each row and branch the notice on what the read returned, or do "
+                "not say it"
+                % (line, " or ".join(sorted(named)), " or ".join(sorted(named - reads)), LEDGER))
             continue
         if not named and not reads:
             problems.append(
@@ -512,6 +566,48 @@ def self_test():
          "  END IF;\n"
          "  IF v_state = 'recorded' THEN\n"
          "    RAISE NOTICE 'ACTION REQUIRED: the 999 row is still there';\n"
+         "  END IF;\n"
+         "END $d$;\n", 0),
+        ("a notice naming two rows has to have read both", "999_x_rollback.sql",
+         "DO $d$ DECLARE v text; BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '892') THEN\n"
+         "    v := 'recorded';\n"
+         "  END IF;\n"
+         "  IF v = 'recorded' THEN\n"
+         "    RAISE NOTICE 'The 892 row and the 984 row are both still there';\n"
+         "  END IF;\n"
+         "END $d$;\n", 2),
+        ("an absence claim with no table name is still a claim", "999_x_rollback.sql",
+         "DO $d$ BEGIN RAISE NOTICE 'There is no 892 row anywhere'; END $d$;\n", 2),
+        ("a bare RAISE carries the default EXCEPTION severity and is scanned",
+         "999_x_rollback.sql",
+         "DO $d$ BEGIN RAISE 'The 892 row is still there'; END $d$;\n", 2),
+        ("a comment quoting a row is not part of the message", "999_x_rollback.sql",
+         "DO $d$ DECLARE v text; BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '892') THEN v := 'recorded'; END IF;\n"
+         "  IF v = 'recorded' THEN\n"
+         "    RAISE NOTICE 'all clear'  -- the operator's note: 'the 984 row is still there'\n"
+         "    ;\n"
+         "  END IF;\n"
+         "END $d$;\n", 0),
+        ("a CASE closed on an ELSE line does not close the branch around it",
+         "999_x_rollback.sql",
+         "DO $d$ DECLARE v text; BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '892') THEN v := 'recorded'; END IF;\n"
+         "  IF v = 'recorded' THEN\n"
+         "    v := CASE WHEN true THEN 'a'\n"
+         "         ELSE 'b' END;\n"
+         "    RAISE NOTICE 'The 892 row is still there';\n"
+         "  END IF;\n"
+         "END $d$;\n", 0),
+        ("two CASEs on one line with one END leave the branch open",
+         "999_x_rollback.sql",
+         "DO $d$ DECLARE v text; BEGIN\n"
+         "  IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '892') THEN v := 'recorded'; END IF;\n"
+         "  IF v = 'recorded' THEN\n"
+         "    v := CASE WHEN true THEN CASE WHEN true THEN 'a' END\n"
+         "         ELSE 'b' END;\n"
+         "    RAISE NOTICE 'The 892 row is still there';\n"
          "  END IF;\n"
          "END $d$;\n", 0),
         ("a CASE inside one notice does not make the next branch look unconditional",

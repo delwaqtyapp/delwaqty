@@ -27,6 +27,20 @@
 -- 1131's body. The composed form above is that body with 1134's two literal replacements
 -- applied in the same order 1134 applies them.
 --
+-- Exercised, not just parsed. The rollback has been exercised against a WASM Postgres 19 with
+-- stubbed roles and no pgcrypto, which proves the SQL is reversible in the shapes it touches
+-- and does not prove it will run clean against production's version. Two limits on that run
+-- worth naming: the state it was applied to was a reconstruction of what 1135 leaves behind
+-- (the objects listed above, the pins row, and the four bodies at the digests above), not a
+-- replay of the chain from 000_baseline, so a dependency this file inherits from a migration
+-- outside that list is not covered by the run; and the roles it ran under were bare roles with
+-- no grants, so the run proves the statements parse and reverse the shapes, not that a real
+-- role has the privileges to execute them. Fifteen checks passed: every object 1135 creates is
+-- gone, the six-argument _pos_stock_consume is back and the seven-argument one is gone, the
+-- four pinned bodies are at their pre-1135 digests, and no surviving body mentions withdrawn_at.
+-- Environment: PGlite 0.6.2, PostgreSQL 19.0 on wasm32, auth.uid() stubbed to read
+-- request.jwt.claim.sub, no pgcrypto.
+--
 -- No top-level BEGIN/COMMIT: the applier wraps the batch. DDL is top-level.
 
 -- Precondition 1: the expired-sale record. pos_stock_flags is the only place a sale that

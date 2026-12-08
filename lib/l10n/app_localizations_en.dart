@@ -13115,4 +13115,108 @@ class AppLocalizationsEn extends AppLocalizations {
   String adminPayoutCapsLine(String perRequest, String perDay) {
     return 'Limit: $perRequest per request, $perDay per day.';
   }
+
+  @override
+  String get supplyReceiptsTotalLabel => 'Total received';
+
+  @override
+  String get supplyReceiptsTotalNote =>
+      'Computed from the receipts at read time — not a stored balance';
+
+  @override
+  String get supplyReceiptsRangeToday => 'Today';
+
+  @override
+  String get supplyReceiptsRangeMonth => 'This month';
+
+  @override
+  String get supplyReceiptsRangeAll => 'All';
+
+  @override
+  String get supplyReceiptsFresh => 'Up to date';
+
+  @override
+  String get supplyReceiptsStale => 'Out of date';
+
+  @override
+  String supplyReceiptsLastSync(String when) {
+    return 'Last sync: $when';
+  }
+
+  @override
+  String get supplyReceiptsSection => 'Receipts';
+
+  @override
+  String supplyReceiptsCount(int count) {
+    return '$count receipts';
+  }
+
+  @override
+  String get supplyReceiptsEmptyTitle => 'No receipts in this period';
+
+  @override
+  String get supplyReceiptsEmptyBody =>
+      'No money received in this period yet. That does not mean there were no sales — only that no receipt has been recorded here yet.';
+
+  @override
+  String supplyReceiptsOrderRef(String ref) {
+    return 'Order #$ref';
+  }
+
+  @override
+  String supplyReceiptsInvoiceRef(String ref) {
+    return 'Invoice #$ref';
+  }
+
+  @override
+  String get supplyReceiptsNoReference => 'No reference';
+
+  @override
+  String supplyReceiptsReference(String ref) {
+    return 'Reference: $ref';
+  }
+
+  @override
+  String get supplyReceiptsWithCaptain => 'Still with the captain';
+
+  @override
+  String get supplyReceiptsCaptainTotal => 'Still with the captain';
+
+  @override
+  String get supplyReceiptsWithCaptainNote =>
+      'Delivery fees not yet paid to the captain. Confirm once you pay them.';
+
+  @override
+  String get supplyReceiptsDriverHeading => 'Delivery fees still due to you';
+
+  @override
+  String get supplyReceiptsDriverNote =>
+      'Delivery fees you have not been paid by the shop yet. Confirm once you receive them.';
+
+  @override
+  String get supplyReceiptsMethodVodafoneCash => 'Vodafone Cash';
+
+  @override
+  String get supplyReceiptsTotalMixed =>
+      'This period holds more than one currency, so there is no single total.';
+
+  @override
+  String get supplyReceiptsRangeFailed =>
+      'Could not read this period\'s receipts. That is not the same as none arriving.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'The last refresh failed. What you see is the last successful read.';
+
+  @override
+  String get supplyReceiptsPayerCounter => 'Cashier';
+
+  @override
+  String supplyReceiptsCaptainName(String name) {
+    return 'Captain $name';
+  }
+
+  @override
+  String get adminPayoutCapsUnknown =>
+      'The payout limit could not be read, so the limit on this approval is unknown.';
 }

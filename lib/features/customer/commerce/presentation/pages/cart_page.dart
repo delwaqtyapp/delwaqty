@@ -16,6 +16,7 @@ import 'package:delwaqty/shared/widgets/empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _cartFutureProvider = Provider<AsyncValue<List<Cart>>>((ref) {
   return ref.watch(cartProvider);
@@ -120,7 +121,7 @@ class CartPage extends ConsumerWidget {
             );
             if (shortfall != null) {
               final base = l10n.addMoreToReachMinOrder(
-                shortfall.toStringAsFixed(0),
+                formatMoney(shortfall),
                 l10n.egp,
               );
               shortfallText = multi ? '${cart.merchantName}: $base' : base;
@@ -211,13 +212,12 @@ class CartPage extends ConsumerWidget {
                     children: [
                       _SummaryRow(
                         label: l10n.subtotal,
-                        value: '${subtotal.toStringAsFixed(0)} ${l10n.egp}',
+                        value: '${formatMoney(subtotal)} ${l10n.egp}',
                       ),
                       if (deliveryFee > 0)
                         _SummaryRow(
                           label: l10n.deliveryFee,
-                          value:
-                              '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                          value: '${formatMoney(deliveryFee)} ${l10n.egp}',
                         ),
                       // One delivery time everywhere: the merchant's real
                       // time, 30-40 only when the merchant sets none.
@@ -228,13 +228,13 @@ class CartPage extends ConsumerWidget {
                       if (discount > 0)
                         _SummaryRow(
                           label: l10n.discount,
-                          value: '-${discount.toStringAsFixed(0)} ${l10n.egp}',
+                          value: '-${formatMoney(discount)} ${l10n.egp}',
                           color: colorScheme.primary,
                         ),
                       Divider(color: colorScheme.outlineVariant),
                       _SummaryRow(
                         label: l10n.total,
-                        value: '${total.toStringAsFixed(0)} ${l10n.egp}',
+                        value: '${formatMoney(total)} ${l10n.egp}',
                         isBold: true,
                       ),
                       if (multi) ...[
@@ -491,7 +491,7 @@ class _StoreSubtotalRow extends StatelessWidget {
             ),
           ),
           Text(
-            '${cart.subtotal.toStringAsFixed(0)} ${l10n.egp}',
+            '${formatMoney(cart.subtotal)} ${l10n.egp}',
             style: AppTextStyles.bodySmall.copyWith(
               color: colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w600,
@@ -567,7 +567,7 @@ class _CartItemCard extends ConsumerWidget {
             ],
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '${item.unitPrice.toStringAsFixed(0)} ${l10n.egp} ${l10n.each}',
+              '${formatMoney(item.unitPrice)} ${l10n.egp} ${l10n.each}',
               style: AppTextStyles.bodySmall.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
@@ -613,7 +613,7 @@ class _CartItemCard extends ConsumerWidget {
                 ),
                 const Spacer(),
                 Text(
-                  '${lineTotal.toStringAsFixed(0)} ${l10n.egp}',
+                  '${formatMoney(lineTotal)} ${l10n.egp}',
                   style: AppTextStyles.price.copyWith(
                     color: colorScheme.primary,
                   ),

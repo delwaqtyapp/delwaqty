@@ -571,6 +571,7 @@ class _OrderCard extends StatelessWidget {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: ReadableFitText(
+                  atomic: true,
                   '${l10n.currencySymbol} ${order.totalAmount.toStringAsFixed(2)}',
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontWeight: FontWeight.bold,

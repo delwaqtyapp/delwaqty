@@ -109,14 +109,46 @@ jobs:
         # the hold-out order, not about the migration. 1001 is held for the same reason
         # one step further on: it refuses unless cashier_return_sale is 999's body and
         # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
-        # Anything else that depends on a held file belongs in this glob for the same
-        # reason.
+        # Anything else that depends on a held file is picked up by the derivation for the
+        # same reason, so the list below is computed rather than written here.
         run: |
           set -euo pipefail
           shopt -s nullglob
           mkdir -p .chain-held
           n=0
-          for f in supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql; do
+          # Derived, not hand-maintained: the closure of 984/985/999/1000/1001 under the
+          # `requires` edges in DEPENDENCIES.txt. A file that requires a held file cannot be
+          # applied while that file is hidden, so it is held with it.
+          #
+          # 1057 is in the set for a production-ordering reason and the declaration must not be
+          # "tidied" by dropping 984: 1057's merchant_receipts() reads public.pos_returns, which
+          # 856 creates (hidden by tool/prod_gap_skip_list.txt) and 984 restores (held here), so
+          # 1057 is applied at startup into a database without its table and works only because
+          # plpgsql does not resolve bodies at CREATE. Holding it out is only half the job: the
+          # apply step below is what puts it back, AFTER the five. Until 2026-12-07 that step
+          # restored the held files and applied only the hardcoded five, so 1057 was restored and
+          # never applied and this job certified four files of five while this comment claimed
+          # otherwise. The apply step now applies the derived remainder and counts it.
+          #
+          # The status is captured explicitly: process substitution does not propagate the
+          # tool's exit status, so `mapfile < <(tool)` would report success when the tool
+          # refused, apply all six files at startup, and surface the failure one step later as
+          # "The skip list is wrong" - blaming the wrong file.
+          set +e
+          HELD_OUT=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only)
+          HELD_RC=$?
+          set -e
+          if [ "$HELD_RC" -ne 0 ]; then
+            echo "::error::the hold-out derivation refused (exit $HELD_RC); DEPENDENCIES.txt is the thing to fix, and the startup set is wrong until it is"
+            exit 1
+          fi
+          mapfile -t HELD <<< "$HELD_OUT"
+          for f in "${HELD[@]}"; do
+            [ -n "$f" ] || continue
+            if [ ! -e "$f" ]; then
+              echo "::error::the derivation named $f and it does not exist; a file this check decided not to check must not pass silently"
+              exit 1
+            fi
             mv "$f" .chain-held/
             n=$((n+1))
           done
@@ -152,6 +184,11 @@ jobs:
           done
           echo "gap confirmed: pos_returns, pos_return_lines and _pos_return_commission are absent"
 
+      - name: The held-file assertion registry names every gap
+        # A check nobody has seen fail is an assertion, not a check. This extracts the registry
+        # and the completeness pass from this workflow and runs them against holdouts that are
+        # complete, one short, and several short.
+        run: python3 tool/test_chain_holdout_assertions.py
       - name: Apply the returns chain
         # 984 -> 985 -> 999 -> 1000 -> 1001, in that order, each in its own transaction.
         # ON_ERROR_STOP is the point: a precondition that refuses must fail this job
@@ -176,6 +213,16 @@ jobs:
             echo "::error::expected exactly 984, 985, 999, 1000 and 1001; found: ${chain[*]}"
             exit 1
           fi
+          # The rest of the derived set: files held out because they require a held file. 1057 is
+          # the case that exposed the gap - it was restored above and never applied, so the run
+          # certified four files of five. Applied here in numeric order, after the five, each in
+          # its own transaction, and the count is checked against the derivation rather than
+          # assumed, because a hold-out set whose remainder is silently skipped is decoration.
+          held=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only)
+          REST=()
+          if [ -n "$held" ]; then
+            mapfile -t REST < <(printf '%s\n' "$held" | grep -vE '/(984|985|999|1000|1001)_[^/]*\.sql$' | awk -F/ '{n=$NF; sub(/_.*/,"",n); print n"\t"$0}' | sort -n | cut -f2-)
+          fi
           for f in "${chain[@]}"; do
             echo "::group::applying $f"
             # -1 wraps the file in one transaction, so a postcheck that refuses
@@ -185,6 +232,94 @@ jobs:
             psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
             echo "::endgroup::"
           done
+          applied=0
+          for f in "${REST[@]}"; do
+            [ -n "$f" ] || continue
+            if [ ! -e "$f" ]; then
+              echo "::error::the derivation named $f and it is not in the tree after the restore"
+              exit 1
+            fi
+            echo "::group::applying $f (held out because it requires a held file)"
+            psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
+            applied=$((applied+1))
+            echo "::endgroup::"
+          done
+          # THE CHECK THAT MATTERS ASSERTS THE DATABASE, NOT THE PLAN. A count of
+          # |chain| + |REST| is the derivation compared with itself through a filter: it catches a
+          # plan that dropped an entry, and it cannot catch an application that never ran - with
+          # psql replaced by `true` the old check still printed "applied 6 file(s)" and exited 0.
+          # So each derived remainder file has to name the object it is supposed to leave behind,
+          # and the object is looked up in the database. A remainder file with no assertion here is
+          # an error rather than a silent pass, which is what keeps this from rotting.
+          # THE REGISTRY IS NOT A SECOND LIST. The required set is the holdout this step already
+          # computed, so when the holdout grows this change demands the assertion in the same run
+          # instead of a generation later. That is the defect this replaces: the assertions were a
+          # hand-kept list beside a computed holdout, two copies of one fact, and the run that
+          # added 1134/1136/1137/1138/1139 to the holdout found the list one generation behind.
+          #
+          # A held file with no entry fails the run, and the message names EVERY held file without
+          # one rather than the first it reaches, so a single run reports the whole gap.
+          registry_obj() {
+            case "$1" in
+              984_cashier_returns_gap_restore.sql)
+                echo "to_regclass('public.pos_returns')" ;;
+              985_pos_credit_sale.sql)
+                echo "to_regprocedure('public._pos_void_core(uuid,text,uuid)')" ;;
+              999_zero_value_return_records_the_goods.sql)
+                echo "to_regprocedure('public._pos_block_void_returned()')" ;;
+              1000_pos_create_sale_stamps_stock_applied.sql)
+                echo "case when position('stock_applied' in coalesce((select prosrc from pg_proc where proname = 'pos_create_sale' and pronamespace = 'public'::regnamespace), '')) > 0 then 'pos_create_sale stamps stock_applied' end" ;;
+              1001_return_stock_rowcount.sql)
+                echo "to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)')" ;;
+              1057_merchant_receipts.sql)
+                echo "to_regprocedure('public.merchant_receipts(uuid,date,date)')" ;;
+              1134_pos_stock_exact_kinds.sql)
+                echo "to_regclass('public.pos_stock_reconcile')" ;;
+              1136_pos_stock_drop_product_inventory.sql)
+                echo "case when to_regclass('public.product_inventory') is null then 'product_inventory dropped' end" ;;
+              1137_pos_void_core_stock_and_deferred.sql)
+                echo "case when position('pos.stock_ledger' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core carries pos.stock_ledger' end" ;;
+              1138_pos_void_restore_ledger.sql)
+                echo "case when position('void restore (legacy)' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core records the legacy restore' end" ;;
+              1139_pos_stock_ledger_ownership.sql)
+                echo "(select tgname from pg_trigger where tgname = 'trg_pos_stock_moves_no_double')" ;;
+              *)
+                echo "" ;;
+            esac
+          }
+
+          # Every held file needs an entry, not only the derived remainder: the five roots are held
+          # and applied here too, so they are certified by the same rule.
+          missing=""
+          for h in $(ls .chain-held 2>/dev/null); do
+            if [ -z "$(registry_obj "$h")" ]; then missing="$missing $h"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::held out and applied but no object assertion in this step:$missing - add one entry per file to registry_obj, so the run certifies the database rather than the plan"
+            exit 1
+          fi
+
+          for f in "${REST[@]}"; do
+            [ -n "$f" ] || continue
+            base=$(basename "$f")
+            obj=$(registry_obj "$base")
+            got=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
+            # Non-empty AND not MISSING. `[ "$got" = "MISSING" ]` alone passes when the query
+            # exits 0 and prints nothing, so an empty result reads as a satisfied assertion -
+            # the empty-versus-zero shape that produced three wrong answers today.
+            if [ -z "$got" ] || [ "$got" = "MISSING" ]; then
+              echo "::error::$base applied but $obj does not exist; the file ran without creating the thing the run is supposed to certify"
+              exit 1
+            fi
+            echo "asserted $obj after $base"
+          done
+          derived=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only | grep -c . || true)
+          echo "applied the five roots, then $applied of ${#REST[@]} derived remainder file(s) in numeric order (derivation names $derived in total)"
+          # What this run still does not prove, stated here so it is not discovered later: 1057 is
+          # one CREATE OR REPLACE FUNCTION plus REVOKE/GRANT, pos_returns appears only inside the
+          # body, so creation cannot fail for want of the table in either order, and nothing in
+          # this job calls merchant_receipts(). The run certifies the function exists, not that it
+          # works.
 
       - name: The chain's own pins, re-checked from outside
         # The migrations assert these themselves; this step asserts them again from

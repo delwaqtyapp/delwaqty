@@ -4,6 +4,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/restaurant/restaurant_module.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/delivery_zone.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _zonesProvider = FutureProvider.family<List<DeliveryZone>, String>((
   ref,
@@ -104,7 +105,7 @@ class DeliveryZoneCard extends ConsumerWidget {
                         Text(
                           zone.deliveryFee == 0
                               ? l10n.freeDelivery
-                              : '${zone.deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                              : '${formatMoney(zone.deliveryFee)} ${l10n.egp}',
                           style: theme.textTheme.labelMedium?.copyWith(
                             color: zone.deliveryFee == 0
                                 ? AppColors.successLight

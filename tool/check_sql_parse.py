@@ -14,7 +14,7 @@ Usage:
 
 Exit codes:
     0  every file parses as SQL and as PL/pgSQL (known parser limits aside)
-    1  at least one file failed to parse
+    1  at least one file failed to parse, or a named path is not there
     2  the parser is not installed (fail loudly, do not silently pass)
 """
 import glob
@@ -80,6 +80,17 @@ def main(argv):
     paths = targets(argv[1:])
     if not paths:
         sys.stderr.write('check_sql_parse: no .sql files found\n')
+        return 1
+    # A path that is not there is refused, not opened. This check used to raise
+    # FileNotFoundError here, which reads as a crash rather than a refusal, and
+    # tool/check_zero_input_refusal.py caught it by probing every checker with a
+    # path that does not exist. An input that is not there is not a pass.
+    missing = [p for p in paths if not os.path.isfile(p)]
+    if missing:
+        sys.stderr.write(
+            'check_sql_parse: %d named path(s) are not readable files: %s\n'
+            'Refusing: an input that is not there is not a pass.\n'
+            % (len(missing), ', '.join(os.path.relpath(p, ROOT) for p in missing[:5])))
         return 1
 
     started = time.time()

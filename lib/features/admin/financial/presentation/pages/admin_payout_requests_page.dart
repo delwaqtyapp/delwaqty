@@ -2,6 +2,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
@@ -99,51 +100,99 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
       (row['amount'] as num).toStringAsFixed(2),
       l10n.currencySymbol,
     );
+    final warnStyle = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Theme.of(context).colorScheme.error);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.approve),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${l10n.adminPayoutApproveBody} $amount'),
-            if (_perRequest != null && _perDay != null) ...[
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.approve),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${l10n.adminPayoutApproveBody} $amount'),
               const SizedBox(height: 12),
               // 1023: the cap, so the owner reads the limit before pressing
               // approve instead of learning it from a refusal afterwards.
-              Text(
-                l10n.adminPayoutCapsLine(
-                  l10n.amountWithCurrency(
-                    _perRequest!.toStringAsFixed(0),
-                    l10n.currencySymbol,
+              //
+              // The limits call is its own request and can fail while the queue
+              // itself loads. When it does, the line says the limit is UNKNOWN
+              // rather than disappearing: an approve dialog with no cap line
+              // reads as "there is no cap", and that is the one reading the
+              // admin must not be given.
+              if (_perRequest != null && _perDay != null)
+                Text(
+                  l10n.adminPayoutCapsLine(
+                    l10n.amountWithCurrency(
+                      formatMoney(_perRequest!),
+                      l10n.currencySymbol,
+                    ),
+                    l10n.amountWithCurrency(
+                      formatMoney(_perDay!),
+                      l10n.currencySymbol,
+                    ),
                   ),
-                  l10n.amountWithCurrency(
-                    _perDay!.toStringAsFixed(0),
-                    l10n.currencySymbol,
-                  ),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                )
+              else
+                // The sentence takes the full content width and the retry
+                // always sits below it. The Row this replaced did the
+                // opposite: the button took its natural width first, so at
+                // 320dp with text scale 2 the sentence was left about ten
+                // points, wrapped one character per line, and the dialog's
+                // Column overflowed by 299px. Stacking at every width is
+                // deliberate: a layout that changes shape at a threshold
+                // nobody can name is worse than one that always stacks. The
+                // button keeps its natural size and the text scale is not
+                // touched.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(l10n.adminPayoutCapsUnknown, style: warnStyle),
+                    TextButton(
+                      // Retry here rather than sending the admin back to the
+                      // list: the queue already loaded, and only the limit is
+                      // missing.
+                      onPressed: () async {
+                        try {
+                          final limits = await _api.adminPayoutLimits();
+                          if (!ctx.mounted) return;
+                          setDialogState(() {
+                            _perRequest = limits.perRequest;
+                            _perDay = limits.perDay;
+                          });
+                        } catch (_) {
+                          // Still unknown; rebuild so the retry is not silent.
+                          if (!ctx.mounted) return;
+                          setDialogState(() {});
+                        }
+                      },
+                      child: Text(l10n.retry),
+                    ),
+                  ],
                 ),
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
             ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(
+                l10n.approve,
+                style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
+              ),
+            ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              foregroundColor: Theme.of(ctx).colorScheme.onPrimary,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(
-              l10n.approve,
-              style: TextStyle(color: Theme.of(ctx).colorScheme.onPrimary),
-            ),
-          ),
-        ],
       ),
     );
     if (ok != true || !mounted) return;

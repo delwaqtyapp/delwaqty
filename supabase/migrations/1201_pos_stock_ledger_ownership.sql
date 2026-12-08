@@ -68,12 +68,17 @@
 -- No top-level BEGIN/COMMIT. DDL is top-level.
 
 -- Precondition: this file emits both return bodies itself, and refuses unless the body in front of
--- it is one it knows: either the body it emits or the body 1001 installs. It has to accept two
--- shapes because 1196 rewrites both functions first, and 1196's composed bodies are byte-identical
--- to the ones here - f3036730 / 18297 for the sale, a9239208 / 8447 for the undo - so on the chain
--- the normal path is the skip branch, and nothing is skipped that this file would have changed.
--- 1001's own bodies, b17ac9a0 / 17878 and 4d062d63 / 8129, stay accepted so the file still stands
--- on its own if it is ever applied without 1196.
+-- it is one it knows. THREE shapes are accepted, and the third is why this list is written out:
+--   1196's composed body, 46df094b / 18110 for the sale and a194bbeb / 8366 for the undo. This is
+--     the normal chain input: 1196 rewrites both functions first, and 1201 then rewrites them again.
+--   the body this file emits, f3036730 / 18297 and a9239208 / 8447. The skip branch, which fires on
+--     a second application.
+--   1001's own bodies, b17ac9a0 / 17878 and 4d062d63 / 8129, so the file still stands on its own if
+--     it is ever applied without 1196.
+-- 1196's composition and this file's output USED to be byte-identical, and are not any more: 1201
+-- carries the comments that explain the RETURNING INTO reset, and a comment inside the body is
+-- part of the body - 187 characters for the sale, 81 for the undo. That is why 46df094b and
+-- a194bbeb are still accepted here and are NOT the post-image the end of this file asserts.
 -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting an applier can switch off,
 -- and a precondition that can be silenced is not a precondition. 1001 does the same.
 DO $precondition$
@@ -87,8 +92,9 @@ BEGIN
   END IF;
   IF md5(v_src) = 'f30367303e8454e651f93987ac44dca6' AND length(v_src) = 18297 THEN
     RAISE NOTICE '1201: cashier_return_sale already declares ledger ownership, skipped';
-  ELSIF md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is neither the body 1196 composes and this file emits (f30367303e8454e651f93987ac44dca6 / 18297) nor 1001''s body (b17ac9a0d521c736189fa8ee90e27a05 / 17878) - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+  ELSIF NOT ((md5(v_src) = '46df094bfdfe4aa77b816a4ddb408d08' AND length(v_src) = 18110)
+          OR (md5(v_src) = 'b17ac9a0d521c736189fa8ee90e27a05' AND length(v_src) = 17878)) THEN
+    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is none of the three bodies this file knows - 1196 composes 46df094b / 18110, this file emits f3036730 / 18297, 1001 installs b17ac9a0 / 17878 - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
@@ -98,8 +104,9 @@ BEGIN
   END IF;
   IF md5(v_src) = 'a9239208889bdce423b5a021638283cb' AND length(v_src) = 8447 THEN
     RAISE NOTICE '1201: cashier_return_undo already declares ledger ownership, skipped';
-  ELSIF md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is neither the body 1196 composes and this file emits (a9239208889bdce423b5a021638283cb / 8447) nor 1001''s body (4d062d63966b8371263b147ce264124c / 8129) - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+  ELSIF NOT ((md5(v_src) = 'a194bbebc8e7dd08f2041647005d01a7' AND length(v_src) = 8366)
+          OR (md5(v_src) = '4d062d63966b8371263b147ce264124c' AND length(v_src) = 8129)) THEN
+    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is none of the three bodies this file knows - 1196 composes a194bbeb / 8366, this file emits a9239208 / 8447, 1001 installs 4d062d63 / 8129 - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 END
 $precondition$;

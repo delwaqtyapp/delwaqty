@@ -22,7 +22,15 @@ concurrency:
   # PRs cancel their own earlier heads; a master push must never be cancelled by
   # the next merge, which is how 9bb9059a and 63335d8f ended up verified by
   # CodeQL alone while their CI/CD runs were killed seconds after starting.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  #
+  # A re-run never cancels. Re-running a superseded attempt starts a new attempt in
+  # this same group, and on 2026-12-08 that cancelled the run on the branch's CURRENT
+  # head: the older attempt tested a commit that was no longer the branch, and the head
+  # that mattered was left with a cancelled check and nothing queued to replace it.
+  # github.run_attempt is 1 for the first attempt and higher for a re-run. If that
+  # property were ever unavailable the comparison is false, so cancellation stops
+  # rather than the workflow failing to parse.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'

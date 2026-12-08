@@ -128,16 +128,26 @@ BEGIN
   ---------------------------------------------------------------------------
   -- Half one: the table and the body agree, in both directions.
   ---------------------------------------------------------------------------
+  -- Resolved by schema and signature, not by name. A name-only lookup with ORDER BY
+  -- pronargs DESC reads whichever overload has the most arguments, so a second overload
+  -- arriving later would silently become the body under test.
   SELECT p.prosrc INTO v_body
-    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'pos_create_sale'
-   ORDER BY p.pronargs DESC
-   LIMIT 1;
+    FROM pg_proc p
+   WHERE p.oid = to_regprocedure(
+           'public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid)');
   ASSERT v_body IS NOT NULL,
-    '1140: public.pos_create_sale is not in the database, so there is nothing to compare';
+    '1140: public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, '
+    'text, uuid) is not in the database, so there is nothing to compare';
 
-  SELECT coalesce(array_agg(DISTINCT m[1]), '{}') INTO v_codes
-    FROM regexp_matches(v_body, 'RAISE EXCEPTION ''([A-Z][A-Z0-9_]+)''', 'g') AS m;
+  -- The first word of every literal the body raises, kept when it is code-shaped. A code
+  -- may carry a suffix in the message ('COMMISSION_RATE_MISSING merchant'), and a pattern
+  -- that required the literal to be exactly the code dropped that one - which then read as
+  -- a clearing row for a code the sale can no longer raise, a false red about the product
+  -- and a true one about this extractor. The word after the code is for whoever reads the
+  -- log; the code is the first word.
+  SELECT coalesce(array_agg(DISTINCT split_part(m[1], ' ', 1)), '{}') INTO v_codes
+    FROM regexp_matches(v_body, 'RAISE EXCEPTION ''([^'']+)''', 'g') AS m
+   WHERE split_part(m[1], ' ', 1) ~ '^[A-Z][A-Z0-9_]+$';
 
   SELECT coalesce(array_agg(c.code), '{}') INTO v_rows
     FROM public.cashier_refusal_clearing c
@@ -170,16 +180,24 @@ BEGIN
       || 'test why nobody at the till can clear it.';
   END LOOP;
 
-  -- Every named clearing function exists. The migration asserts this at apply time; this
-  -- asserts it now, because a later migration can drop or rename one.
+  -- Every named clearing function exists in this schema, as a plain function. The migration
+  -- asserts this at apply time; this asserts it now, because a later migration can drop or
+  -- rename one.
+  --
+  -- The signature is NOT asserted here, and the reason is the table: it carries a function
+  -- name and no argument list, so there is nothing to compare a signature against. Pinning
+  -- one means a column and a migration, not an assertion. What is pinned is the schema and
+  -- the kind, so a same-named aggregate, procedure or function in another schema does not
+  -- satisfy the guard.
   SELECT string_agg(DISTINCT c.clears_with_rpc, ', ') INTO v_missing
     FROM public.cashier_refusal_clearing c
    WHERE c.clears_with_rpc IS NOT NULL
      AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                      WHERE n.nspname = 'public' AND p.proname = c.clears_with_rpc);
+                      WHERE n.nspname = 'public' AND p.proname = c.clears_with_rpc
+                        AND p.prokind = 'f');
   ASSERT v_missing IS NULL,
-    '1140: the clearing table names functions that do not exist: ' || v_missing
-    || '. A cashier following that instruction would call nothing.';
+    '1140: the clearing table names functions that do not exist in public as functions: '
+    || v_missing || '. A cashier following that instruction would call nothing.';
 
   -- The two shapes are exclusive: a row either names a function or says NOT CLEARABLE.
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_refusal_clearing

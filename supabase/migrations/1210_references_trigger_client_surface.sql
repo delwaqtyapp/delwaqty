@@ -9,7 +9,12 @@
 --   work - 1119 in this tree is a goods-return migration on another lane. This
 --   file carries 906's body under a number that can apply.
 --
---   The body below is 906's, unedited. Its markers, its _906_* bookkeeping tables
+--   The body below is 906's, with one edit: the replay guard. 906's guard stops where 906
+--   already completed, which is right for 906 and wrong here: this file delivers the
+--   revoke to a database where 906 never ran, so where 906 completed there is nothing to
+--   deliver and this file is a no-op with a notice. A half-finished 906 record still
+--   refuses. Every statement after the guard checks the flag it sets. The edit is safe
+--   because this file has never applied anywhere. Its markers, its _906_* bookkeeping tables
 --   and its notices still say 906, because they name the migration that measured
 --   and wrote them; renaming them would make this file a rewrite of 906 rather
 --   than a carry of it, and a rewrite is what the dead-number rule exists to
@@ -105,6 +110,8 @@
 -- time would overwrite them with a snapshot of the already-hardened state, and
 -- the rollback would then have nothing to restore and would refuse - a recovery
 -- record destroyed by a harmless-looking re-run. So a replay stops here.
+SELECT set_config('delwaqty.m1210_noop', 'off', false);
+
 DO $guard$
 DECLARE
   v_rec int := 0;
@@ -126,11 +133,15 @@ BEGIN
     EXECUTE 'SELECT count(*) FROM public._906_revoked' INTO v_rec;
   END IF;
 
-  -- Finished: the applier marker and the completion marker are the same row.
+  -- Finished: the applier marker and the completion marker are the same row. This file
+  -- exists to deliver the revoke to a database where 906 never ran. Where 906 completed,
+  -- the work is done and there is nothing to deliver, so this file does nothing and says
+  -- so. Every later statement checks the flag set here. (A half-finished record still
+  -- refuses, below: an operator has to look at what a partial revoke left behind.)
   IF v_done > 0 THEN
-    RAISE EXCEPTION '906: this migration has already been applied here - its record of what it '
-      'changed and the completion marker it writes at the end are both present. Refusing to replay, '
-      'because a replay would overwrite the record the rollback restores from.';
+    PERFORM set_config('delwaqty.m1210_noop', 'on', false);
+    RAISE NOTICE '1210: 906 already completed here (applier and completion marker present); nothing to deliver, this migration is a no-op.';
+    RETURN;
   END IF;
 
   -- Started and did not finish. This is not "already applied", and saying so would send
@@ -200,6 +211,7 @@ DO $pre$
 DECLARE
   v_drift text;
 BEGIN
+  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
   -- cashier_policy_pin_drift() returns SETOF text, so its output column is named
   -- after the function: it has to be aliased before it can be aggregated.
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
@@ -314,11 +326,13 @@ CREATE TABLE IF NOT EXISTS public._906_applier (
   completed_at timestamptz
 );
 
-INSERT INTO public._906_applier (role_name) VALUES (current_user)
+INSERT INTO public._906_applier (role_name)
+SELECT current_user WHERE coalesce(current_setting('delwaqty.m1210_noop', true), 'off') <> 'on'
 ON CONFLICT (role_name) DO NOTHING;
 
 INSERT INTO public._906_pin_before (table_name, pin, pinned_at)
-SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins;
+SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins
+ WHERE coalesce(current_setting('delwaqty.m1210_noop', true), 'off') <> 'on';
 
 -- _906_default_before is filled by the defaults block, immediately before the ALTER
 -- DEFAULT PRIVILEGES it describes, and trimmed afterwards to the rows that ALTER actually
@@ -343,7 +357,8 @@ REVOKE ALL ON public._906_applier FROM PUBLIC, anon, authenticated, service_role
 
 INSERT INTO public._906_surface_before (table_name, surface)
 SELECT p.table_name, pg_temp._906_surface(to_regclass(format('public.%I', p.table_name)), true)
-  FROM public.cashier_policy_pins p;
+  FROM public.cashier_policy_pins p
+ WHERE coalesce(current_setting('delwaqty.m1210_noop', true), 'off') <> 'on';
 
 -- The drift assertion again, now that the expected surfaces are captured. Under
 -- READ COMMITTED a change that commits between the first assertion and this
@@ -354,6 +369,7 @@ DO $pre2$
 DECLARE
   v_drift text;
 BEGIN
+  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
@@ -377,6 +393,7 @@ DECLARE
   v_oid    oid;
   v_again  oid;
 BEGIN
+  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
   -- One relation at a time: read its client grants, revoke, read again, and record
   -- the difference between the two reads. The record is the delta of the statement
   -- it sits next to, not a snapshot of some earlier instant, so a grant that commits
@@ -451,6 +468,7 @@ DECLARE
   v_before int;
   v_after  int;
 BEGIN
+  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
   -- the snapshot, immediately before the statement it describes
   DELETE FROM public._906_default_before;
   INSERT INTO public._906_default_before (grantee, privileges, grantable)
@@ -541,6 +559,7 @@ DECLARE
   v_moved text[] := '{}';
   v_other text[] := '{}';
 BEGIN
+  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
   FOR r IN SELECT p.table_name, p.pin, b.surface AS expected
              FROM public.cashier_policy_pins p
              LEFT JOIN public._906_surface_before b ON b.table_name = p.table_name
@@ -603,6 +622,7 @@ DECLARE
   v_should text[];
   v_extra  text[];
 BEGIN
+  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
   -- nothing a migration can reach still carries the two privileges
   SELECT string_agg(n.nspname || '.' || c.relname, ', ' ORDER BY n.nspname, c.relname)
     INTO v_left

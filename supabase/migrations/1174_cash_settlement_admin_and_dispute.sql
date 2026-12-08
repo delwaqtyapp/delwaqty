@@ -1,4 +1,4 @@
--- 1174: the shop-silent cash case, end to end. The 72-hour admin queue, the one-tap
+-- 1174 (833 part 3): the shop-silent cash case, end to end. The 72-hour admin queue, the one-tap
 -- settlement, and the seven-day dispute that makes the settlement recoverable.
 --
 -- REQUIRES 749. Everything here settles through _749_settle_obligation and nothing else; if that
@@ -57,15 +57,15 @@
 -- real seventh, `disputed`, so it is named here on purpose and not slipped in: it is visible to
 -- the shop and to admins, and it is never shown to the captain as a debt.
 
-DO $pre1175$
+DO $pre1174$
 BEGIN
   IF to_regprocedure('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)') IS NULL THEN
-    RAISE EXCEPTION '1174 requires 749 (_749_settle_obligation is missing)';
+    RAISE EXCEPTION '1174 part 3 requires 749 (_749_settle_obligation is missing)';
   END IF;
   IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '1174 requires 533 (_mwallet_post is missing)';
+    RAISE EXCEPTION '1174 part 3 requires 533 (_mwallet_post is missing)';
   END IF;
-END $pre1175$;
+END $pre1174$;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 1. The case table. One row per obligation, from the 72-hour rung to the ruling.
@@ -528,10 +528,10 @@ GRANT EXECUTE ON FUNCTION public.admin_list_cash_settlement_queue(text) TO servi
 --    and this one is scheduled here for the same reason. Every 30 minutes is enough for a 72-hour
 --    rung, and the sweep is idempotent, so a missed or repeated run costs nothing.
 -- ─────────────────────────────────────────────────────────────────────────────
-DO $cron1175$
+DO $cron1174$
 BEGIN
   PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'cash-settlement-queue';
   PERFORM cron.schedule('cash-settlement-queue', '*/30 * * * *',
                         $cmd$SELECT public._cash_settlement_queue_sweep()$cmd$);
 END;
-$cron1175$;
+$cron1174$;

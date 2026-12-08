@@ -1,4 +1,4 @@
--- 1174 test: the shop-silent case from the 72-hour rung to the ruling.
+-- 1174 part 3 test: the shop-silent case from the 72-hour rung to the ruling.
 -- Requires 749 and 861. Fixtures rolled back.
 --
 -- What it proves, in the order the money moves:
@@ -44,7 +44,7 @@ BEGIN
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, full_name = EXCLUDED.full_name;
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
-    VALUES (m, mo, 'Fixture Shop 1175', 'active', 20, 30.0, 31.0);
+    VALUES (m, mo, 'Fixture Shop 1174', 'active', 20, 30.0, 31.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
     VALUES (d, du, 'Fixture Captain', 'online', true, true, true);
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount,
@@ -204,7 +204,7 @@ BEGIN
   -- _is_owner_uid() is only "role = 'owner'", and the scoped-admin case needs the region.
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, full_name = EXCLUDED.full_name;
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
-    VALUES (m, mo, 'Fixture Shop 1175b', 'active', 20, 30.0, 31.0);
+    VALUES (m, mo, 'Fixture Shop 1174b', 'active', 20, 30.0, 31.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
     VALUES (d, du, 'Fixture Captain 2', 'online', true, true, true);
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount,
@@ -264,7 +264,7 @@ DECLARE
   qid2 uuid;
   v jsonb;
 BEGIN
-  INSERT INTO public.regions(id, code, type, name_ar) VALUES (rg, 'TEST-1175-RG', 'governorate', 'منطقة تجريبية');
+  INSERT INTO public.regions(id, code, type, name_ar) VALUES (rg, 'TEST-1174-RG', 'governorate', 'منطقة تجريبية');
   INSERT INTO auth.users(id,email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[cu, mo, du, ow, ad, ad2]) z;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
     VALUES (cu,  cu::text  || '@example.invalid', 'customer', 'C3',  '+2010603' || lpad((random()*99999)::int::text,5,'0'), NULL),
@@ -287,7 +287,7 @@ BEGIN
            (ad, 'ESCALATION_RESOLVE', ow, rg);
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
-    VALUES (m, mo, 'Fixture Shop 1175c', 'active', 20, 30.0, 31.0);
+    VALUES (m, mo, 'Fixture Shop 1174c', 'active', 20, 30.0, 31.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
     VALUES (d, du, 'Fixture Captain 3', 'online', true, true, true);
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount,

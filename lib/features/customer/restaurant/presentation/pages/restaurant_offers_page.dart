@@ -8,6 +8,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _offersProvider = FutureProvider.family<List<Offer>, String>((
   ref,
@@ -85,7 +86,7 @@ class _OfferCard extends StatelessWidget {
     final isPercentage = offer.discountType == 'percentage';
     final discountText = isPercentage
         ? '${offer.discountValue.toStringAsFixed(0)}% OFF'
-        : '${offer.discountValue.toStringAsFixed(0)} ${l10n.egp} OFF';
+        : '${formatMoney(offer.discountValue)} ${l10n.egp} OFF';
 
     final isExpired =
         offer.expiresAt != null && offer.expiresAt!.isBefore(DateTime.now());
@@ -198,7 +199,7 @@ class _OfferCard extends StatelessWidget {
                             Flexible(
                               child: Text(
                                 l10n.minOrderRequired(
-                                  offer.minimumOrder.toStringAsFixed(0),
+                                  formatMoney(offer.minimumOrder),
                                   l10n.egp,
                                 ),
                                 style: theme.textTheme.bodySmall?.copyWith(

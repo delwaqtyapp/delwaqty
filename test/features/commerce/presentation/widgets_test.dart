@@ -134,6 +134,9 @@ void main() {
     });
 
     testWidgets('displays delivery info when delivery available', (
+      // Ruling 17:21 and 17:25: a whole amount prints with no decimal point,
+      // an amount with any fraction prints exactly two. This expectation
+      // encoded the padding that ruling repeals.
       tester,
     ) async {
       await tester.pumpWidget(
@@ -299,6 +302,9 @@ void main() {
     });
 
     testWidgets('displays original price with strikethrough when discounted', (
+      // Ruling 17:21 and 17:25: a whole amount prints with no decimal point,
+      // an amount with any fraction prints exactly two. This expectation
+      // encoded the padding that ruling repeals.
       tester,
     ) async {
       await tester.pumpWidget(

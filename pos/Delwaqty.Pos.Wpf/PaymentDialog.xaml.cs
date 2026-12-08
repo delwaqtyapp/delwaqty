@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -34,11 +35,11 @@ namespace Delwaqty.Pos.Wpf
 
         private void Refresh()
         {
-            TotalText.Text = _sale.Total.ToString("0.##");
-            PaidText.Text = _sale.PaidAmount.ToString("0.##");
-            RemainText.Text = _sale.DeferredAmount.ToString("0.##");
+            TotalText.Text = MoneyText.Money(_sale.Total);
+            PaidText.Text = MoneyText.Money(_sale.PaidAmount);
+            RemainText.Text = MoneyText.Money(_sale.DeferredAmount);
             var labels = _sale.Payments
-                .Select(p => ReceiptBuilder.MethodLabel(p.Method) + "  " + p.Amount.ToString("0.##"))
+                .Select(p => ReceiptBuilder.MethodLabel(p.Method) + "  " + MoneyText.Money(p.Amount))
                 .ToList();
             PaymentsList.ItemsSource = labels;
             if (!string.IsNullOrEmpty(_sale.CustomerName))
@@ -102,7 +103,7 @@ namespace Delwaqty.Pos.Wpf
             var remainder = _sale.Total - _sale.Payments.Sum(p => p.Amount);
             if (remainder <= 0) return;
             var amount = InputDialog.AskAmount(this, ReceiptBuilder.MethodLabel(method),
-                "المبلغ (" + ReceiptBuilder.MethodLabel(method) + "):", remainder.ToString("0.##"));
+                "المبلغ (" + ReceiptBuilder.MethodLabel(method) + "):", MoneyText.Money(remainder));
             if (!amount.HasValue || amount.Value <= 0) return;
             var tendered = amount.Value;
             if (method == "cash" && tendered > remainder)
@@ -110,7 +111,7 @@ namespace Delwaqty.Pos.Wpf
                 // Cash handed over exceeds what is due: record only the amount due
                 // (the server rejects overpayment) and tell the cashier the change.
                 var change = Math.Round(tendered - remainder, 2, MidpointRounding.AwayFromZero);
-                MessageBox.Show(this, "الباقي للعميل: " + change.ToString("0.##"), "الدفع",
+                MessageBox.Show(this, "الباقي للعميل: " + MoneyText.Money(change), "الدفع",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 tendered = remainder;
             }
@@ -120,7 +121,7 @@ namespace Delwaqty.Pos.Wpf
                 // an overpayment here used to reach Close() and die there with
                 // an English error. Refuse it at entry, in Arabic, before
                 // anything is recorded.
-                MessageBox.Show(this, "المبلغ أكبر من المطلوب (" + remainder.ToString("0.##") +
+                MessageBox.Show(this, "المبلغ أكبر من المطلوب (" + MoneyText.Money(remainder) +
                     "). التحويل والكارت والآجل لا يرجّعوا باقي — اكتب المبلغ المطلوب بالظبط.",
                     "الدفع", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;

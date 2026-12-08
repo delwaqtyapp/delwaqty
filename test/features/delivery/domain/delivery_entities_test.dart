@@ -226,6 +226,19 @@ void main() {
       expect(fee, 25.0); // 10 + 1 = 11 < 25, so minimum applies
     });
 
+    test('calculateFee rounds a half piastre the way the server does', () {
+      // 0.29 EGP/km for half a kilometre is 0.145 EGP. The server rounds
+      // numeric half away from zero and charges 0.15; rounding the binary
+      // double through toStringAsFixed charged 0.14.
+      const p = DeliveryPricingModel(
+        serviceType: 'courier',
+        baseFee: 0,
+        perKm: 0.29,
+        minimumFee: 0,
+      );
+      expect(p.calculateFee(0.5), 0.15);
+    });
+
     test('default values', () {
       const p = DeliveryPricingModel(
         serviceType: 'courier',

@@ -99,6 +99,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
           showDialog<void>(
             context: context,
             builder: (_) => AlertDialog(
+              scrollable: true,
               title: Text(l10n.emailConfirmationTitle),
               content: Text(l10n.emailConfirmationSent(email)),
               actions: [

@@ -188,8 +188,6 @@ GRANT EXECUTE ON FUNCTION public.nearby_merchants(numeric, numeric, integer) TO 
 
 -- ─── postchecks ──────────────────────────────────────────────────────────
 DO $apply$
-DECLARE
-  v_def text;
 BEGIN
   IF to_regprocedure('public.nearby_merchants(numeric,numeric,integer)') IS NULL THEN
     RAISE EXCEPTION '789: nearby_merchants was not created';
@@ -207,21 +205,34 @@ BEGIN
   ) THEN
     RAISE EXCEPTION '789: nearby_merchants is executable by PUBLIC';
   END IF;
-  v_def := pg_get_functiondef('public.nearby_merchants(numeric,numeric,integer)'::regprocedure);
-  IF position('merchants_public' in v_def) = 0 THEN
-    RAISE EXCEPTION '789: nearby_merchants does not read merchants_public (demo hiding would be bypassed)';
-  END IF;
-  IF position('delivery_zones' in v_def) = 0
-     OR position('default_max_delivery_radius_km' in v_def) = 0 THEN
-    RAISE EXCEPTION '789: nearby_merchants lost the 672 reach precedence';
-  END IF;
-  IF position('ORDER BY s.is_open DESC, s.distance_km ASC' in v_def) = 0 THEN
-    RAISE EXCEPTION '789: nearby_merchants no longer sorts on the raw distance';
-  END IF;
+  -- The five token checks that stood here asked whether the body the database now
+  -- holds carries text this file itself writes: merchants_public, delivery_zones,
+  -- default_max_delivery_radius_km, the ORDER BY, and round(s.distance_km, 2).
+  -- Nothing below 789 in the chain defines nearby_merchants - 789 is the file that
+  -- creates it - so there is no pre-image for those tokens to differ from, and a
+  -- check that cannot fail is the defect tool/check_postcheck_tokens.py names.
+  -- Which body sits at this number is a question for the chain pin, not for this file.
+  --
+  -- The rule, for the next file that reads this: capture a pre-image where a later
+  -- migration re-emits a body an earlier one installed. Where this file is the only
+  -- emitter there is no pre-image to capture, and the block must assert a property of
+  -- the deployed object rather than a substring of the file it has just written.
+  --
   -- Review: rounding is display only. If the rounded value ever becomes the
   -- sort key, two shops 4 m apart stop ordering by distance.
-  IF position('round(s.distance_km, 2)' in v_def) = 0 THEN
-    RAISE EXCEPTION '789: nearby_merchants no longer rounds the returned distance';
+  --
+  -- What is left asks the catalog, which is the part the file cannot state for itself.
+  IF NOT (SELECT p.prosecdef FROM pg_proc p
+           WHERE p.oid = 'public.nearby_merchants(numeric,numeric,integer)'::regprocedure) THEN
+    RAISE EXCEPTION '789: nearby_merchants is no longer SECURITY DEFINER - it would read merchants_public as the invoker and demo hiding depends on the definer';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+     WHERE p.oid = 'public.nearby_merchants(numeric,numeric,integer)'::regprocedure
+       AND EXISTS (SELECT 1 FROM unnest(COALESCE(p.proconfig, '{}'::text[])) c
+                    WHERE c LIKE 'search_path=%')
+  ) THEN
+    RAISE EXCEPTION '789: nearby_merchants has no pinned search_path - a caller-controlled path can shadow merchants_public';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p, unnest(p.proargnames) n
               WHERE p.oid = 'public.nearby_merchants(numeric,numeric,integer)'::regprocedure

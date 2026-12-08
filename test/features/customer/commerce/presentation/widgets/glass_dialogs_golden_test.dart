@@ -26,6 +26,11 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 import '../../../../../helpers/golden_harness.dart';
 
+// Money strings in this file follow the owner's rule of 17:21 and his choice
+// of per amount over uniform decimals at 17:25: a whole amount prints with no
+// decimal point, an amount with any fraction prints exactly two. The goldens
+// were regenerated when the formatter stopped padding whole amounts.
+
 final _merchant = Merchant(
   id: 'm1',
   name: 'شومصر ShowMasr',

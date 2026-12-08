@@ -9,6 +9,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class AdminDeliveryIntelligencePage extends ConsumerWidget {
   const AdminDeliveryIntelligencePage({super.key});
@@ -144,14 +145,14 @@ class AdminDeliveryIntelligencePage extends ConsumerWidget {
               IntelligenceStat(
                 title: l10n.deliveryGmv,
                 value:
-                    '${l10n.currencySymbol} ${data.deliveryGmv.toStringAsFixed(0)}',
+                    '${l10n.currencySymbol} ${formatMoney(data.deliveryGmv)}',
                 icon: Icons.payments_outlined,
                 color: const Color(0xFF5B3DF0),
               ),
               IntelligenceStat(
                 title: l10n.driverEarnings,
                 value:
-                    '${l10n.currencySymbol} ${data.driverEarningsTotal.toStringAsFixed(0)}',
+                    '${l10n.currencySymbol} ${formatMoney(data.driverEarningsTotal)}',
                 icon: Icons.account_balance_wallet_rounded,
                 color: const Color(0xFF14B8A6),
               ),
@@ -179,7 +180,7 @@ class AdminDeliveryIntelligencePage extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${l10n.currencySymbol} ${data.pendingWithdrawalAmount.toStringAsFixed(0)}',
+                        '${l10n.currencySymbol} ${formatMoney(data.pendingWithdrawalAmount)}',
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(
                               fontWeight: FontWeight.bold,
@@ -202,7 +203,7 @@ class AdminDeliveryIntelligencePage extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${l10n.currencySymbol} ${data.paidWithdrawalAmount.toStringAsFixed(0)}',
+                        '${l10n.currencySymbol} ${formatMoney(data.paidWithdrawalAmount)}',
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(
                               fontWeight: FontWeight.bold,

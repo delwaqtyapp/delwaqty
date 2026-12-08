@@ -121,8 +121,15 @@ INSERT INTO public.pos_stock_moves(merchant_id, product_id, kind, qty)
   SELECT m_a_id, p_a_id, 'sale', 1 FROM t726;
 INSERT INTO public.pos_price_history(merchant_id, product_id, new_price)
   SELECT m_a_id, p_a_id, 100 FROM t726;
-INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by)
-  SELECT m_d_id, 10, 'EGP', 'approved', owner_id FROM t726;
+-- 971: an approved payout always carries the region that decided it, and the
+-- table now refuses an approved row without one. The fixture gives it the
+-- country root, which 301_geo_seed_01 creates.
+-- 1023: an approved payout also carries the day it was decided, because the daily
+-- cap sums approvals by reviewed_at. An approved row with no reviewed_at counts
+-- against no day at all, which 1023's constraint now forbids, so the fixture dates
+-- the approval.
+INSERT INTO public.merchant_payout_requests(merchant_id, amount, currency, status, requested_by, region_authority_id, reviewed_at)
+  SELECT m_d_id, 10, 'EGP', 'approved', owner_id, '00000000-0000-0000-0000-000000000001', now() FROM t726;
 INSERT INTO public.wallets(user_id, balance, currency)
   SELECT customer_id, 0, 'EGP' FROM t726;
 INSERT INTO public.wallet_transactions(wallet_id, type, amount, reference_type, reference_id, description, balance_after)

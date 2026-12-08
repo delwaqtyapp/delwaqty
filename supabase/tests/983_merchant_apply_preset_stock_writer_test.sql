@@ -60,6 +60,10 @@ BEGIN
   -- SET, and authenticated holds no SELECT on that column - 556 revokes it and grants
   -- back id alone - so Postgres refuses the statement before it fetches a row. The
   -- assertion is the property, not a message: no layer may let the number move.
+  -- This preset's products are untracked, so the number under test is NULL and it has to stay
+  -- NULL. That is why the comparisons below use IS NOT DISTINCT FROM: "= NULL" is NULL, which an
+  -- ASSERT reads as false, and the first version of this file therefore reported "the refused
+  -- arithmetic write moved the number anyway" when nothing had moved and could not have.
   v_stock_before := (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1));
   PERFORM set_config('role','authenticated',true);
   v_err := NULL; v_state := NULL;
@@ -72,7 +76,7 @@ BEGIN
   ASSERT v_state = '42501',
     format('983 merchant_apply_preset: a client arithmetic write to products.stock_quantity was not refused at all (state %s, error %s)',
            coalesce(v_state,'-'), coalesce(v_err,'none'));
-  ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1)) = v_stock_before,
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1)) IS NOT DISTINCT FROM v_stock_before,
     '983 merchant_apply_preset: the refused arithmetic write moved the number anyway';
 
   -- Layer two, the guard: the literal form is the one a client can actually send - it
@@ -93,7 +97,7 @@ BEGIN
   ASSERT v_state = '42501' AND v_err LIKE 'STOCK_WRITE_REFUSED:%',
     format('983 merchant_apply_preset: the literal client write did not reach the guard (state %s, error %s)',
            coalesce(v_state,'-'), coalesce(v_err,'none'));
-  ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1)) = v_stock_before,
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = (SELECT id FROM public.products WHERE merchant_id = v_mer ORDER BY name LIMIT 1)) IS NOT DISTINCT FROM v_stock_before,
     '983 merchant_apply_preset: the guard let the number move';
   -- Positive control: the door's own write follows immediately and the assertions after it
   -- prove the number moved through the sanctioned path, so this negative cannot pass on a

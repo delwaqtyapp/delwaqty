@@ -135,6 +135,10 @@ BEGIN
   -- The post-pin asserts what is in the database, not what was written above it: a runner that
   -- skips or reorders statements, or a body re-emitted between the two, otherwise leaves a deploy
   -- that reported success with the old body in place.
+  -- 1115 carries no post-pin. Its rerun branch stands in for one there, but that branch only fires
+  -- on a LATER apply: it cannot catch a runner that skipped or reordered statements in this one.
+  -- The rerun branch above is kept for the opposite reason - so a second apply is a no-op rather
+  -- than a false drift report - and the two do different jobs.
   SELECT pg_encoding_to_char(d.encoding) INTO v_enc FROM pg_database d WHERE d.datname = current_database();
   IF v_enc IS DISTINCT FROM 'UTF8' THEN
     RAISE EXCEPTION '1034: refusing to verify auto_sync_product_inventory() on a % database; length(prosrc) is only a character count on UTF8', v_enc;

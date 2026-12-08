@@ -1,13 +1,14 @@
--- 1055: the deliveries view masks the dropoff address, the exact dropoff
--- coordinates and the notes by IDENTITY, not by ride status. The recipient name
--- is deliberately NOT masked here and keeps 577's rule; the reasons are below.
+-- 1055: the deliveries view masks the recipient name, the dropoff address, the
+-- exact dropoff coordinates and the notes by IDENTITY, not by ride status.
+-- 577's 'searching' window is kept exactly as 577 wrote it, as the FIRST branch
+-- of the name's CASE, and the party predicate is added after it.
 --
 -- THIS IS DEFENCE IN DEPTH, NOT AN INCIDENT FIX. Nothing is exposed in
 -- production today, and this migration changes no output for any caller who is
 -- a party to the delivery. It must not be read later as evidence that
 -- something leaked.
 --
--- What the 577/653 shape does: those four columns mask only while
+-- What the 577/653 shape does: those columns mask only while
 -- r.status = 'searching'. For every other status the CASE falls through to the
 -- real value for whoever can read the row. The only thing between a non-party
 -- and that value today is rides RLS: the view is security_invoker (556), and
@@ -20,20 +21,32 @@
 -- 577's own header says a rides SELECT policy for the merchant owner and staff
 -- is expected; 653's header says the same thing about customer_phone: "the mask
 -- has to hold on its own instead of inheriting whatever a policy happens to
--- admit". This migration gives the other four columns that property.
+-- admit". This migration gives the other four columns - and the name - that property.
 --
--- WHY THE RECIPIENT NAME IS NOT ONE OF THEM
---   The first cut of this file masked customer_name as well, and 653 caught it:
---   "653: non-party lost the 577 name behaviour", returning '' where the pin
---   expects the name. 577's rule is deliberate and 653 pins it: the recipient's
---   PHONE is masked by identity, the NAME stays visible, and only the searching
---   window blanks it. Masking the name here would have changed what every
---   merchant and support path reads on this view from a name to an empty string,
---   which is a broader privacy rule arriving as a side effect of a mask. If the
---   name should be masked, that is its own decision with its own test, not a
---   column added to this list. A name without the phone, the address, the exact
---   coordinates or the notes is neither contactable nor locatable, so the name is
---   not what this mask exists for.
+-- WHY THE RECIPIENT NAME IS ONE OF THEM NOW
+--   The first cut of this file left customer_name on 577's rule alone. What pinned
+--   that was 653's TEST, not 653's migration: 653 scopes itself to customer_phone
+--   ("Scope: customer_phone ONLY", its line 57) and its postchecks read
+--   pg_get_viewdef for the phone mask's substrings; it asserts nothing about the
+--   name. The assertion is
+--   supabase/tests/653_deliveries_view_recipient_phone_identity_mask_test.sql:106,
+--   "653: non-party lost the 577 name behaviour", which expected the real name for
+--   a caller who is not a party.
+--   That is a decision, not a measurement, and it has been taken the other way: a
+--   customer's name is personal data, and the only thing keeping another shop from
+--   reading it was that no rides SELECT policy admits them. A protection that
+--   depends on a policy nobody has written yet is not a protection - which is the
+--   argument 653's own header makes for the phone ("the mask has to hold on its own
+--   instead of inheriting whatever a policy happens to admit"). The name is the same
+--   case, and 653's test assertion above is flipped to '' in the same change.
+--
+--   What is NOT changed: 577's searching window. It stays the first branch of the
+--   name's CASE, verbatim, including its is_merchant_owner / is_active_staff
+--   exemptions, so a rider, an assigned driver, the owning merchant's owner or
+--   active staff, and an in-scope admin read exactly what 577 gave them at every
+--   status. The party predicate is a second branch that blanks the name for
+--   everyone who is not one of those five, which is the same predicate and the same
+--   five terms the address, the coordinates and the notes already carry.
 --
 --   The restored expression is not re-typed from memory: it is the body this file
 --   replaced, taken character for character from
@@ -41,17 +54,20 @@
 --   is the previous body rather than a reconstruction of it.
 --
 -- WHAT THE PINS PROVE, AND WHAT THEY CANNOT
---   The postchecks count the mask's shape (four IS NOT TRUE conditions, five
---   _merchant_region_id branches) and a count is a weak pin: four occurrences pass
---   if the mask lands on four columns other than the intended four. So the count is
+--   The postchecks count the mask's shape (five IS NOT TRUE conditions, six
+--   _merchant_region_id branches) and a count is a weak pin: five occurrences pass
+--   if the mask lands on five columns other than the intended five. So the count is
 --   backed by a per-column pin that walks the deparsed view one column at a time and
---   requires the party predicate on the address, the two coordinates and the notes
---   and on nothing else, and requires customer_name's own CASE to carry 577's status
---   guard and no party predicate. The count stays because it is what catches a FIFTH
---   column gaining the predicate; the per-column pin is what catches the wrong one.
---   Both were seen to fire: the count aborts a pre-image (0) and the per-column pin
---   aborts a view with the mask moved from notes onto customer_name, with the counts
---   still reading 4 and 5.
+--   requires the party predicate on the name, the address, the two coordinates and
+--   the notes and on nothing else, and requires customer_name's own CASE to keep
+--   577's status guard as its first branch AND to carry the party predicate after
+--   it. The count stays because it is what catches a SIXTH column gaining the
+--   predicate; the per-column pin is what catches the wrong one.
+--   Both were seen to fire on the earlier four-column shape of this mask: the count
+--   aborted a pre-image (0) and the per-column pin aborted a view with the mask moved
+--   from notes onto customer_name while the counts still read as they should. They
+--   have NOT been re-run on the five-column shape this file now writes - the next real
+--   run of them is CI's pgTAP.
 --   What neither can see is the mask's VALUE. That _offer_area_only blanks the
 --   address, that the coordinates round to two decimals and that the notes become
 --   NULL are 577's rules, asserted by 577's own file and pinned behaviourally by 653.
@@ -62,7 +78,7 @@
 -- drivers.user_id, the merchant owner, active staff, and an admin whose scope
 -- covers the merchant region through
 -- _admin_write_scope(_ops_scope_region(_merchant_region_id(...))) - applied to
--- each of the four columns, which stay masked unless the caller is a party.
+-- each of the masked columns, which stay masked unless the caller is a party.
 -- 577's status guard is KEPT verbatim as a second masking term, so a party's
 -- output is exactly what it was: the guard still masks an admin looking at an
 -- offered ('searching') delivery, and still exempts the merchant owner and
@@ -139,10 +155,10 @@ BEGIN
   -- The already-applied test, counted on a node-level phrase and not on a string
   -- containing OR: pg_get_viewdef parenthesises a BooleanTest inside an OR, so
   -- 'IS NOT TRUE OR' never appears in deparsed text and this refusal could never
-  -- have fired. 'IS NOT TRUE' is what the deparser prints contiguously for the four
+  -- have fired. 'IS NOT TRUE' is what the deparser prints contiguously for the five
   -- party conditions; the pre-image writes the mask as a bare CASE with no
-  -- BooleanTest (0 occurrences in 577 and 653), so 0 is the pre-image and 4 is this
-  -- file already applied. customer_name is not among them: it keeps 577's rule.
+  -- BooleanTest (0 occurrences in 577 and 653), so 0 is the pre-image and 5 is this
+  -- file already applied - five, because customer_name now carries the predicate too.
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0,
     '1055: already applied';
   ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
@@ -175,12 +191,25 @@ WITH (security_invoker = true) AS
     r.driver_id,
     COALESCE(ml.name, ''::text) AS merchant_name,
     COALESCE(NULLIF(r.pickup_address, ''::text), COALESCE(ml.address, ''::text)) AS merchant_address,
-    -- 1055: customer_name keeps 577's rule unchanged. The name is NOT party-masked;
-    -- only the searching window blanks it, exactly as 577 wrote it and 653 pins it.
-    CASE WHEN r.status = 'searching'::text
-              AND r.rider_id IS DISTINCT FROM auth.uid()
-              AND NOT public.is_merchant_owner(r.merchant_id)
-              AND NOT public.is_active_staff(r.merchant_id)
+    -- 1055: 577's searching window stays first and verbatim, exemptions included,
+    -- so no party loses a value 577 gave them. The party predicate follows it: a
+    -- caller who is not the rider, the assigned driver, the owning merchant's owner
+    -- or active staff, or an in-scope admin gets '' for the name at every status,
+    -- exactly as they already do for the phone, the address, the coordinates and
+    -- the notes. This is the decision recorded in the header, and it is what
+    -- 653's test assertion was flipped to match.
+    CASE WHEN (r.status = 'searching'::text
+                  AND r.rider_id IS DISTINCT FROM auth.uid()
+                  AND NOT public.is_merchant_owner(r.merchant_id)
+                  AND NOT public.is_active_staff(r.merchant_id))
+              OR (r.rider_id = auth.uid()
+                    OR (r.driver_id IS NOT NULL AND EXISTS (
+                          SELECT 1 FROM public.drivers d
+                           WHERE d.id = r.driver_id AND d.user_id = auth.uid()))
+                    OR public.is_merchant_owner(r.merchant_id)
+                    OR public.is_active_staff(r.merchant_id)
+                    OR public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(r.merchant_id))))
+                 IS NOT TRUE
          THEN ''::text
          ELSE COALESCE(r.recipient_name, u.full_name, ''::text)
         END AS customer_name,
@@ -341,17 +370,18 @@ DECLARE
   v_in_block boolean := false;
   v_party_cols text[] := ARRAY[]::text[];
 BEGIN
-  -- The party predicate, 653's, in every one of the four columns plus the
-  -- phone's own branch: five occurrences, no more and no fewer. customer_name is
-  -- not one of them: it keeps 577's rule, which is a status test and carries no
-  -- party predicate.
+  -- The party predicate, 653's, in the four masked columns AND now in
+  -- customer_name, plus the phone's own branch: six _merchant_region_id branches,
+  -- no more and no fewer.
   n_party := (length(v_def) - length(replace(v_def, '_merchant_region_id', '')))
              / length('_merchant_region_id');
-  ASSERT n_party = 5, '1055: expected 5 row-scoped admin branches, found ' || n_party;
+  ASSERT n_party = 6, '1055: expected 6 row-scoped admin branches, found ' || n_party;
   -- 577's guard, asserted as a property rather than counted to a fixed number.
   -- It has to be a property, because the guard belongs in every CASE that scopes
-  -- on auth.uid() and there are five of those, not four: the four party columns and
-  -- 653's customer_phone branch, which keeps the same status guard. A pin of 4
+  -- on auth.uid() and there are six of those: the four party-masked columns,
+  -- 653's customer_phone branch, and customer_name - whose identity logic is ONE
+  -- WHEN carrying both 577's searching term and the party predicate, so it is one
+  -- chunk and the guard is still required in it. A pin of 4
   -- aborts this migration after the view has already been rebuilt (measured on
   -- staging: '1055: expected 5 kept status guards, found 6'), and a pin of 6 would
   -- abort the first time a masked column is added. So: split the normalised
@@ -379,20 +409,20 @@ BEGIN
     ASSERT position(v_norm_guard in v_chunk) > 0,
       '1055: a CASE scoped on auth.uid() lost the 577 status guard: ' || left(v_chunk, 120);
   END LOOP;
-  -- Five, not six: the four party-masked columns plus 653's customer_phone identity mask.
-  -- customer_name is identity-scoped only by 577's searching window, which is a status
-  -- test and not a party test, so it no longer contributes a chunk here.
+  -- Six: the four party-masked columns, 653's customer_phone identity mask, and
+  -- customer_name. The floor stays at 5 so it cannot pass vacuously if the
+  -- identity-scoped CASEs disappear.
   ASSERT n_masked >= 5, '1055: expected at least 5 identity-scoped CASEs, found ' || n_masked;
-  -- The fail-closed condition itself. This count is a weak pin on its own: four
-  -- occurrences of 'IS NOT TRUE' pass if the mask lands on four columns other than the
-  -- intended four. It is kept because it is the pin that catches a FIFTH column gaining
+  -- The fail-closed condition itself. This count is a weak pin on its own: five
+  -- occurrences of 'IS NOT TRUE' pass if the mask lands on five columns other than the
+  -- intended five. It is kept because it is the pin that catches a SIXTH column gaining
   -- the predicate, and the per-column assertion below is what catches the wrong column.
-  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 4,
-    '1055: the four party conditions are not written as IS NOT TRUE';
+  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
+    '1055: the five party conditions are not written as IS NOT TRUE';
   -- Which columns the predicate actually sits on, read one column at a time rather than
   -- counted. pg_get_viewdef emits each column as a CASE block closed by 'END AS <name>',
   -- so the predicate belongs to the column whose END AS line closes the block it is in.
-  -- 'IS NOT TRUE' appears nowhere in this view except inside the four party masks, so
+  -- 'IS NOT TRUE' appears nowhere in this view except inside the five party masks, so
   -- its presence in a column's own block is exactly 'this column is party-masked'.
   FOREACH v_line IN ARRAY string_to_array(v_def, E'\n') LOOP
     IF NOT v_in_block AND v_line ~ '\mCASE\M' THEN
@@ -412,15 +442,20 @@ BEGIN
     v_in_block := false;
     v_block := '';
   END LOOP;
-  ASSERT v_party_cols = ARRAY['delivery_address', 'customer_latitude',
+  ASSERT v_party_cols = ARRAY['customer_name', 'delivery_address', 'customer_latitude',
                               'customer_longitude', 'notes'],
-    '1055: the party predicate is not on exactly the address, the two coordinates and '
-    'the notes; it is on ' || coalesce(array_to_string(v_party_cols, ', '), 'nothing');
-  -- And the name keeps 577's rule in its own block: the status guard, no party predicate.
+    '1055: the party predicate is not on exactly the name, the address, the two '
+    'coordinates and the notes; it is on ' || coalesce(array_to_string(v_party_cols, ', '), 'nothing');
+  -- And the name's block carries 577's rule before the party predicate. This is a TEXT
+  -- pin, not a behaviour pin: the two terms of the OR commute, and nothing here claims
+  -- the server evaluates them in written order. What it guards is the text - a future
+  -- edit that moves the party predicate ahead of 577's term changes what the file READS
+  -- as saying, which is what a reviewer checks and what the header claims.
   ASSERT v_name_block IS NOT NULL
-     AND position('IS NOT TRUE' in v_name_block) = 0
-     AND position('searching' in v_name_block) > 0,
-    '1055: customer_name does not carry 577s status guard and nothing else: '
+     AND position('searching' in v_name_block) > 0
+     AND position('IS NOT TRUE' in v_name_block) > 0
+     AND position('searching' in v_name_block) < position('IS NOT TRUE' in v_name_block),
+    '1055: customer_name does not carry 577s status guard before the party predicate: '
     || coalesce(left(v_name_block, 200), 'no CASE found for it');
   ASSERT position('user_id = auth.uid()' in v_def) > 0,
     '1055: viewdef lost the assigned-driver branch';

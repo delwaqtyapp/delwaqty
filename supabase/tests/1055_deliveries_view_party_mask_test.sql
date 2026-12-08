@@ -1,16 +1,16 @@
 -- Run after 577 + 653 + 1055. Fixtures rolled back.
 --
--- 1055 keys the dropoff address, the exact dropoff coordinates and the notes on
--- IDENTITY instead of on ride status. The recipient name is NOT part of that
--- mask: it keeps 577's rule, where only the searching window blanks it, and 653
--- pins that. This test proves both halves:
+-- 1055 keys the recipient name, the dropoff address, the exact dropoff coordinates
+-- and the notes on IDENTITY instead of on ride status. 577's searching window is
+-- kept as the first term of the name's condition, so no party loses a value 577
+-- gave them. This test proves both halves:
 --   A. the mask holds on its own. With a deliberately permissive rides SELECT
 --      policy in place - the "future policy" that 577 says is expected for the
 --      merchant owner and staff - a caller who is not a party reads a COMPLETED
---      delivery and gets the area-only address, the rounded coordinates and
---      NULL notes, while keeping the recipient name exactly as 577 left it.
---      Before 1055 that same caller got the real address, coordinates and
---      notes, because the CASE only masked while status = 'searching'.
+--      delivery and gets '' for the name, the area-only address, the rounded
+--      coordinates and NULL notes. Before 1055 that same caller got the real
+--      name, address, coordinates and notes, because the CASEs only masked while
+--      status = 'searching'.
 --   B. no party lost anything. The rider, the assigned driver, the platform
 --      owner and an in-scope country admin read byte-identical real values on
 --      the same completed delivery, and on the searching one the rider keeps
@@ -129,12 +129,13 @@ BEGIN
   SELECT customer_name, delivery_address, customer_latitude, customer_longitude, notes
     INTO v_name, v_addr, vlat, vlon, v_notes
     FROM public.deliveries WHERE id = r_done;
-  -- The name is 577's, not this file's. The first cut of this view masked it and
-  -- this assertion expected ''; the view no longer masks it, so a non-party keeps
-  -- it here. The searching window is the one place the name still blanks, and A2
-  -- asserts that on its own.
-  ASSERT v_name = 'Recip',
-    format('1055: non-party lost the recipient name on a completed ride (%s)', coalesce(v_name,'<null>'));
+  -- The name is masked by identity too, so a non-party reads '' here. This
+  -- assertion used to expect 'Recip', when the name was left on 577's status rule
+  -- alone; the decision to mask it, with 577's searching window kept first, is
+  -- recorded in 1055's header. A2 still asserts the searching window on its own,
+  -- and B4/B5 assert that every party keeps the name.
+  ASSERT v_name = '',
+    format('1055: non-party got the recipient name on a completed ride (%s)', coalesce(v_name,'<null>'));
   ASSERT v_addr = 'Maadi, Cairo', format('1055: non-party got the full address (%s)', coalesce(v_addr,'<null>'));
   ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
     format('1055: non-party got exact coordinates (%s,%s)', vlat, vlon);

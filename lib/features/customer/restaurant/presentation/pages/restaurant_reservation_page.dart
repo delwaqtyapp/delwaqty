@@ -244,8 +244,10 @@ class _RestaurantReservationPageState
         SizedBox(
           // Grow with the text scale so the day name and number
           // never clip vertically.
-          height:
-              70 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.8),
+          // The box follows the same scaler as the text inside it. The old
+          // 1.8 ceiling was tuned for the 1.6 suite and clipped the day name
+          // at 2.0 (8 px bottom overflow at 320 dp Arabic).
+          height: MediaQuery.textScalerOf(context).scale(70),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: dates.length,

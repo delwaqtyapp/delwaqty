@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
+import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 
 void main() {
   test('strips the saved-address label prefix', () {
@@ -25,16 +26,18 @@ void main() {
   test('plain text when the label was deleted from the field', () {
     expect(plainDeliveryAddress('12 Nile St', 'Home'), '12 Nile St');
   });
-  test('small edit keeps the pin, big edit drops it', () {
-    const pinned = 'Home - 12 Nile St, Zamalek';
-    expect(addressEditDropsPin(pinned, pinned), isFalse);
-    expect(addressEditDropsPin(pinned, '$pinned, gate 3'), isFalse);
-    expect(
-      addressEditDropsPin(pinned, 'Home - 12 Nile St, Zamalek flat 5'),
-      isFalse,
+  // The edit-distance rule that used to decide whether the pin survived an
+  // edit is gone: a text-similarity heuristic is not evidence that a location
+  // is still valid, and it dropped the pin when a customer added a floor. The
+  // pin now changes only when the customer changes the point, through the
+  // picker or the map, so there is no function left to test here.
+  test('the pinned line reads from the pin, not the field text', () {
+    final pin = UserLocation(
+      latitude: 30.0,
+      longitude: 31.0,
+      detailedAddress: '  12 Nile St, Zamalek  ',
     );
-    expect(addressEditDropsPin(pinned, '45 Tahrir Square, Downtown'), isTrue);
-    expect(addressEditDropsPin(pinned, ''), isTrue);
+    expect(pinnedLocationLine(pin), '12 Nile St, Zamalek');
   });
   test('order note is trimmed or null', () {
     expect(orderNoteOrNull('   '), isNull);

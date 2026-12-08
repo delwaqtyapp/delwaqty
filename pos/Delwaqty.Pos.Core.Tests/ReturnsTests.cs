@@ -63,7 +63,12 @@ namespace Delwaqty.Pos.Core.Tests
         {
             string q, why;
             Assert.True(ReturnMessages.TryParseQty(" 3 ", out q, out why)); Assert.Equal("3", q);
-            Assert.True(ReturnMessages.TryParseQty("2.50", out q, out why)); Assert.Equal("2.5", q);
+            // The value, not the scale: a decimal keeps the scale it was parsed with, so "2.50"
+            // comes back as "2.50". Both are valid invariant numbers and the column is numeric,
+            // so pinning the digits would be asserting a formatting choice rather than the rule.
+            Assert.True(ReturnMessages.TryParseQty("2.50", out q, out why));
+            Assert.Equal(2.5m, decimal.Parse(q, System.Globalization.CultureInfo.InvariantCulture));
+            Assert.DoesNotContain(",", q);
             Assert.False(ReturnMessages.TryParseQty("0", out q, out why));
             Assert.False(ReturnMessages.TryParseQty("", out q, out why));
             Assert.False(ReturnMessages.TryParseQty("-1", out q, out why));

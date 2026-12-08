@@ -13113,7 +13113,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String adminPayoutCapsLine(String perRequest, String perDay) {
-    return 'Limit: $perRequest per request, $perDay per day.';
+    return 'Platform policy: $perRequest per request, $perDay per day.';
+  }
+
+  @override
+  String adminPayoutEnforcedCap(String cap) {
+    return 'This merchant can be paid at most $cap.';
+  }
+
+  @override
+  String adminPayoutRowCap(String cap) {
+    return 'cap $cap';
   }
 
   @override

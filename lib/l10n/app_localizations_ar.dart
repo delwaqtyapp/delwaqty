@@ -12956,7 +12956,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String adminPayoutCapsLine(String perRequest, String perDay) {
-    return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم.';
+    return 'سياسة المنصة: $perRequest للطلب الواحد، و$perDay في اليوم.';
+  }
+
+  @override
+  String adminPayoutEnforcedCap(String cap) {
+    return 'أقصى ما يمكن صرفه لهذا التاجر: $cap.';
+  }
+
+  @override
+  String adminPayoutRowCap(String cap) {
+    return 'الحد $cap';
   }
 
   @override

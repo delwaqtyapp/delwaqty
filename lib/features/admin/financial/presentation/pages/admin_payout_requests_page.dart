@@ -113,6 +113,22 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
             children: [
               Text('${l10n.adminPayoutApproveBody} $amount'),
               const SizedBox(height: 12),
+              // The number the door will enforce for this merchant, when the queue
+              // row carries it (1055). Above the policy line on purpose: the
+              // per-request and per-day figures are platform policy, and the number
+              // that can actually refuse this approval is this one.
+              if (row['enforced_cap'] != null) ...[
+                Text(
+                  l10n.adminPayoutEnforcedCap(
+                    l10n.amountWithCurrency(
+                      formatMoney(row['enforced_cap'] as num),
+                      l10n.currencySymbol,
+                    ),
+                  ),
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 4),
+              ],
               // 1023: the cap, so the owner reads the limit before pressing
               // approve instead of learning it from a refusal afterwards.
               //
@@ -416,6 +432,23 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
                               Text(
                                 '${l10n.balance}: ${l10n.amountWithCurrency((r['merchant_balance'] as num).toStringAsFixed(2), l10n.currencySymbol)} · ${payoutStatusLabel(l10n, status)}',
                               ),
+                              // 1055: the balance is what the merchant holds; the cap
+                              // is what the door will allow. They are different numbers
+                              // and the row used to show only the first, next to the
+                              // amount, where it reads as the answer.
+                              if (r['enforced_cap'] != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    l10n.adminPayoutRowCap(
+                                      l10n.amountWithCurrency(
+                                        formatMoney(r['enforced_cap'] as num),
+                                        l10n.currencySymbol,
+                                      ),
+                                    ),
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                ),
                               if (reason != null && reason.isNotEmpty) ...[
                                 const SizedBox(height: 4),
                                 Text(

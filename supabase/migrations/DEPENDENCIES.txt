@@ -161,3 +161,13 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# ─── 1154 needs 1116 ─────────────────────────────────────────────────────────
+#
+# 1154 replaces _admin_member_scope's body with a call to _admin_scope_guard and its
+# preflight refuses to run without it, rather than carrying a second copy of that CASE.
+# 1116 (sec/1034-admin-scope-guard) installs the guard. Declared here as well because the
+# gate can say which of the two states a target is in - "missing" or "unrecorded" - and a
+# migration whose whole body is one call to another migration's function should say so in
+# the place the runner reads, not only in a raise it has to reach first.
+1154 requires 1116

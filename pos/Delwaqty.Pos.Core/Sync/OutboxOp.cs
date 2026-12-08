@@ -106,7 +106,6 @@ namespace Delwaqty.Pos.Core.Sync
                 ["notes"] = sale.Notes,
                 ["sale_op_id"] = null, // set by caller when linking a pre-created sale
                 ["shift_id"] = sale.ShiftId,
-                ["shift_client_op_id"] = sale.ShiftClientOpId,
                 ["customer_id"] = sale.CustomerId,
             }));
         }

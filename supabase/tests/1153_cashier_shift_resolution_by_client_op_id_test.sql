@@ -25,6 +25,12 @@
 -- opened_by_staff, and a shift opened with opened_by alone leaves that NULL, which the partial
 -- index excludes. So the fixture below is a state the schema permits.
 --
+-- The pushes happen in DO blocks because each needs its own local variables; the assertions are
+-- top level `SELECT ok(...)`/`is(...)` on purpose. A pgTAP assertion made with PERFORM inside a
+-- DO block still counts - finish() reports it - but it prints nothing, so the CI harness sees zero
+-- ok/not-ok lines, reports a plan mismatch, and stays red even once the behaviour is right. The
+-- block records its outcome in t1153 and the assertion is made where it can be read.
+--
 -- Fixtures are synthetic and everything rolls back.
 
 BEGIN;
@@ -66,11 +72,11 @@ DO $a$
 DECLARE
   v_m uuid := (SELECT v::uuid FROM t1153 WHERE k = 'm');
   v_p uuid := (SELECT v::uuid FROM t1153 WHERE k = 'p');
-  v_s1 uuid := (SELECT v::uuid FROM t1153 WHERE k = 's1');
   v_c1 text := (SELECT v FROM t1153 WHERE k = 'c1');
   v_op uuid := gen_random_uuid();
   v_r jsonb;
   v_sale uuid;
+  v_shift uuid;
 BEGIN
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','sale','op_id',v_op,'created_offline_at','2026-12-08 09:00:00+00',
@@ -78,25 +84,35 @@ BEGIN
       'shift_client_op_id', v_c1,
       'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',1,'unit_price',50)),
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',50))))));
-  PERFORM ok(COALESCE((v_r->'results'->0->>'ok')::boolean, false),
-    '1153: a sale that names its shift by the shift_open op id is accepted (' ||
-    COALESCE(v_r->'results'->0->>'reason', 'no reason given') || ')');
   SELECT id INTO v_sale FROM public.pos_sales
    WHERE merchant_id = v_m AND idempotency_key = v_op::text;
-  PERFORM is((SELECT shift_id FROM public.pos_sales WHERE id = v_sale), v_s1,
-    '1153: and it lands on the shift it named');
+  IF v_sale IS NOT NULL THEN
+    SELECT shift_id INTO v_shift FROM public.pos_sales WHERE id = v_sale;
+  END IF;
+  INSERT INTO t1153 VALUES
+    ('a_ok', COALESCE(v_r->'results'->0->>'ok', 'false')),
+    ('a_reason', COALESCE(v_r->'results'->0->>'reason', 'no reason given')),
+    ('a_shift', v_shift::text);
 END $a$;
+
+SELECT ok((SELECT v FROM t1153 WHERE k = 'a_ok')::boolean,
+  '1153: a sale that names its shift by the shift_open op id is accepted ('
+  || (SELECT v FROM t1153 WHERE k = 'a_reason') || ')');
+
+SELECT is((SELECT v FROM t1153 WHERE k = 'a_shift')::uuid,
+          (SELECT v FROM t1153 WHERE k = 's1')::uuid,
+  '1153: and it lands on the shift it named');
 
 -- 3-4: the second till's sale, naming the second shift's op id
 DO $b$
 DECLARE
   v_m uuid := (SELECT v::uuid FROM t1153 WHERE k = 'm');
   v_p uuid := (SELECT v::uuid FROM t1153 WHERE k = 'p');
-  v_s2 uuid := (SELECT v::uuid FROM t1153 WHERE k = 's2');
   v_c2 text := (SELECT v FROM t1153 WHERE k = 'c2');
   v_op uuid := gen_random_uuid();
   v_r jsonb;
   v_sale uuid;
+  v_shift uuid;
 BEGIN
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','sale','op_id',v_op,'created_offline_at','2026-12-08 09:00:00+00',
@@ -104,14 +120,24 @@ BEGIN
       'shift_client_op_id', v_c2,
       'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',1,'unit_price',50)),
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',50))))));
-  PERFORM ok(COALESCE((v_r->'results'->0->>'ok')::boolean, false),
-    '1153: a sale naming the other shift is accepted (' ||
-    COALESCE(v_r->'results'->0->>'reason', 'no reason given') || ')');
   SELECT id INTO v_sale FROM public.pos_sales
    WHERE merchant_id = v_m AND idempotency_key = v_op::text;
-  PERFORM is((SELECT shift_id FROM public.pos_sales WHERE id = v_sale), v_s2,
-    '1153: and it lands on the other shift, not on the first one');
+  IF v_sale IS NOT NULL THEN
+    SELECT shift_id INTO v_shift FROM public.pos_sales WHERE id = v_sale;
+  END IF;
+  INSERT INTO t1153 VALUES
+    ('b_ok', COALESCE(v_r->'results'->0->>'ok', 'false')),
+    ('b_reason', COALESCE(v_r->'results'->0->>'reason', 'no reason given')),
+    ('b_shift', v_shift::text);
 END $b$;
+
+SELECT ok((SELECT v FROM t1153 WHERE k = 'b_ok')::boolean,
+  '1153: a sale naming the other shift is accepted ('
+  || (SELECT v FROM t1153 WHERE k = 'b_reason') || ')');
+
+SELECT is((SELECT v FROM t1153 WHERE k = 'b_shift')::uuid,
+          (SELECT v FROM t1153 WHERE k = 's2')::uuid,
+  '1153: and it lands on the other shift, not on the first one');
 
 -- 5: a sale that names nothing keeps today's refusal, count and all
 DO $c$
@@ -125,11 +151,15 @@ BEGIN
     'payload', jsonb_build_object(
       'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',1,'unit_price',50)),
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',50))))));
-  PERFORM ok(COALESCE((v_r->'results'->0->>'ok')::boolean, true) = false
-             AND COALESCE(v_r->'results'->0->>'reason', '') LIKE 'SHIFT_UNKNOWN:2%',
-    '1153: a sale naming nothing is still refused, with both open shifts counted (' ||
-    COALESCE(v_r->'results'->0->>'reason', 'no reason given') || ')');
+  INSERT INTO t1153 VALUES
+    ('c_ok', COALESCE(v_r->'results'->0->>'ok', 'true')),
+    ('c_reason', COALESCE(v_r->'results'->0->>'reason', ''));
 END $c$;
+
+SELECT ok((SELECT v FROM t1153 WHERE k = 'c_ok')::boolean = false
+          AND (SELECT v FROM t1153 WHERE k = 'c_reason') LIKE 'SHIFT_UNKNOWN:2%',
+  '1153: a sale naming nothing is still refused, with both open shifts counted ('
+  || (SELECT v FROM t1153 WHERE k = 'c_reason') || ')');
 
 SELECT * FROM finish();
 ROLLBACK;

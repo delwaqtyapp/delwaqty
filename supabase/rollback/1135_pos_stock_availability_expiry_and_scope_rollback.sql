@@ -1,8 +1,11 @@
 -- 1135_pos_stock_availability_expiry_and_scope_rollback.sql
 --
--- Undoes 1135 and nothing else. 1135 carries six concerns; this file reverses all six,
+-- Undoes 1135 and nothing else. 1135 carries nine concerns; this file reverses all nine,
 -- because a rollback that reverses four of them is a file that lies about what it did.
 --
+--   9. a live sale takes only sellable stock, and the helper the gate calls
+--   8. a withdrawal survives a product edit that does not mention availability
+--   7. the accountant's allowance for expired batches is derived from the writer
 --   6. availability is derived, and a withdrawal is a recorded fact (products.withdrawn_at)
 --   5. the board forecasts on sellable stock
 --   4. expired stock is not sellable (the seven-argument _pos_stock_consume)
@@ -40,6 +43,17 @@
 -- four pinned bodies are at their pre-1135 digests, and no surviving body mentions withdrawn_at.
 -- Environment: PGlite 0.6.2, PostgreSQL 19.0 on wasm32, auth.uid() stubbed to read
 -- request.jwt.claim.sub, no pgcrypto.
+--
+-- The statements added for concerns 7-9 were exercised separately, in the same environment:
+-- with the bodies in the state 1135 leaves them, the reverse replacement takes
+-- _price_order_line from two calls to the helper to none and back to the stock_quantity-only
+-- gate; puts p_is_available back to DEFAULT true and the write back to
+-- COALESCE(p_is_available, true); leaves no function calling the helper at the moment it is
+-- dropped; re-takes the products pin so the drift set is empty; and an order against a
+-- product whose only stock is expired is allowed again, which is the pre-1135 behaviour,
+-- deliberately restored. That run used stub bodies for the two functions it reverses, so it
+-- proves the replacement text and the order of the statements, not the deployed bodies. CI's
+-- chain run is the first execution against the real ones.
 --
 -- No top-level BEGIN/COMMIT: the applier wraps the batch. DDL is top-level.
 
@@ -561,3 +575,132 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) TO authenticated;
+
+-- ===================== what 1135 added after its first six concerns =====================
+
+-- 9. the sellable gate is undone in place, and only then is the helper dropped.
+--
+-- The bodies are not re-emitted from the tree here. A tree extraction of _price_order_line
+-- from 234 does not reproduce the body 1134 pins against - it lands on md5
+-- 9dc13723df4ce878e2254951114761ec at 3533/3535, not 401b228fdb442d61bead16d7efe7afb6 at
+-- 3535 - so this file cannot honestly claim to restore the pre-1135 text by retyping it. What
+-- it does instead is reverse exactly the two blocks 1135 replaced, starting from the body the
+-- database holds: that body is 1134's output with 1135's two replacements in it, by
+-- construction, and the reverse replacement is the same text in the other direction.
+--
+-- The order matters and it is the whole point of the report this file answers. Dropping
+-- _pos_stock_sellable first would leave every checkout calling a function that no longer
+-- exists: a broken shop is not a rollback.
+DO $rollback_price_order_line$
+DECLARE
+  v_oid oid := to_regprocedure('public._price_order_line(uuid, jsonb, boolean)');
+  v_src text;
+  v_def text;
+  v_gate_new text := $n$    UPDATE public.products
+       SET stock_quantity = stock_quantity - v_qty, updated_at = now()
+     WHERE id = v_product.id
+       AND stock_quantity >= v_qty
+       -- The same notion of stock the consumption uses. Without this the gate passes a
+       -- product whose only stock is dead, and the accountant then refuses the write -
+       -- a wrong order turned into a failed one at submit instead of a closed door.
+       -- The OR is a named hole: a tracked product with no batch rows at all is still
+       -- measured by stock_quantity, because a backfill gap must not take the shop
+       -- offline. It becomes a refusal once every tracked product has batch rows.
+       AND (public._pos_stock_sellable(v_product.id) >= v_qty
+            OR NOT EXISTS (SELECT 1 FROM public.pos_stock_levels l
+                            WHERE l.product_id = v_product.id));
+    GET DIAGNOSTICS v_rows = ROW_COUNT;$n$;
+  v_gate_old text := $o$    UPDATE public.products
+       SET stock_quantity = stock_quantity - v_qty, updated_at = now()
+     WHERE id = v_product.id AND stock_quantity >= v_qty;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;$o$;
+  v_raise_new text := $n$      IF public._pos_stock_sellable(v_product.id) < v_qty THEN
+        RAISE EXCEPTION 'EXPIRED_ONLY %', coalesce(v_product.name_ar, v_product.name);
+      END IF;
+      RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$n$;
+  v_raise_old text := $o$      RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$o$;
+BEGIN
+  ASSERT v_oid IS NOT NULL, '1135 rollback: _price_order_line is missing';
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF position($q$_pos_stock_sellable$q$ IN v_src) = 0 THEN
+    RAISE NOTICE '1135 rollback: _price_order_line no longer calls the helper, skipped';
+    RETURN;
+  END IF;
+  ASSERT position(v_gate_new IN v_src) > 0,
+    '1135 rollback: the sellable gate is not the text 1135 installed - this file was not written against this body';
+  ASSERT position(v_raise_new IN v_src) > 0,
+    '1135 rollback: the EXPIRED_ONLY branch is not the text 1135 installed';
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, v_gate_new, v_gate_old);
+  v_def := replace(v_def, v_raise_new, v_raise_old);
+  ASSERT position($q$_pos_stock_sellable$q$ IN v_def) = 0,
+    '1135 rollback: _price_order_line still mentions the helper after the reverse replacement';
+  EXECUTE v_def;
+END
+$rollback_price_order_line$;
+REVOKE EXECUTE ON FUNCTION public._price_order_line(uuid, jsonb, boolean) FROM PUBLIC, anon, authenticated;
+
+-- 8. the edit door, back to the default it had. Before 1135 an omitted flag meant "set it
+--    on": p_is_available defaulted to true and the write supplied true for a NULL. Both are
+--    reversed, because either one alone leaves the door in a state that never existed.
+--    The default is matched by pattern rather than by text: pg_get_functiondef deparses a NULL
+--    default as NULL::boolean, so the literal 1135 wrote is not the literal it reads back.
+DO $rollback_admin_upsert_product$
+DECLARE
+  v_oid oid := to_regprocedure('public.admin_upsert_product(uuid,uuid,text,text,numeric,numeric,text,text,boolean,integer)');
+  v_src text;
+  v_def text;
+BEGIN
+  ASSERT v_oid IS NOT NULL, '1135 rollback: admin_upsert_product is missing';
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF position($q$COALESCE(p_is_available, is_available)$q$ IN v_src) = 0 THEN
+    RAISE NOTICE '1135 rollback: admin_upsert_product already sets availability from its argument, skipped';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  ASSERT position($q$COALESCE(p_is_available, is_available)$q$ IN v_def) > 0,
+    '1135 rollback: the availability write in admin_upsert_product is not the one 1135 installed';
+  ASSERT position($q$p_is_available boolean DEFAULT NULL$q$ IN v_def) > 0,
+    '1135 rollback: p_is_available does not default to NULL, so the door 1135 closed is not the one that is there';
+  v_def := replace(v_def, $q$COALESCE(p_is_available, is_available)$q$,
+                            $q$COALESCE(p_is_available, true)$q$);
+  v_def := regexp_replace(v_def, 'p_is_available boolean DEFAULT NULL(:{2}boolean)?',
+                                 'p_is_available boolean DEFAULT true');
+  ASSERT position($q$p_is_available boolean DEFAULT true$q$ IN v_def) > 0,
+    '1135 rollback: the default was not put back';
+  EXECUTE v_def;
+END
+$rollback_admin_upsert_product$;
+
+-- 9. nothing may still call the helper when it goes. A drop that leaves a caller behind is the
+--    same defect as the one this section answers, arriving from the other side.
+DO $rollback_sellable_guard$
+DECLARE
+  v_callers text;
+BEGIN
+  SELECT string_agg(p.proname, ', ' ORDER BY p.proname) INTO v_callers
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND p.prosrc LIKE $q$%_pos_stock_sellable%$q$;
+  ASSERT v_callers IS NULL,
+    '1135 rollback: these functions still call _pos_stock_sellable, so dropping it would break them: '
+    || coalesce(v_callers, '(none)');
+END
+$rollback_sellable_guard$;
+DROP FUNCTION IF EXISTS public._pos_stock_sellable(uuid);
+
+-- 1. the products pin, back to the hash of a column list without withdrawn_at.
+--    Dropping the column restores the third input of 471's md5 to what it was before 1135, so
+--    the pin is re-taken for the same reason 1135 re-took it: a column was removed and nothing
+--    else moved. Without this line the drift check reports products on every deployment after a
+--    rollback, and the next person re-pins it without knowing why it moved.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+DO $$
+DECLARE v_after text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '1135 rollback: 471 policy pin drift after the rollback: ' || coalesce(v_after, '(none)');
+END $$;

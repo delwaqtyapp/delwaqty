@@ -65,7 +65,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Self-test the verdict check, red cases included
-        # Eight of the ten cases expect a red. A check that has never been seen
+        # Nine of the eleven cases expect a red. A check that has never been seen
         # to fail is a note that exits 0, so the self-test runs before the check
         # it is guarding.
         run: python3 tool/check_pr_verdict.py --self-test

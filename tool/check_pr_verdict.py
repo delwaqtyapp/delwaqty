@@ -17,7 +17,9 @@ found a verdict at a different head, names that head too, because "red" without
 "red about what" is the shape of finding that costs an hour to chase.
 
 What this proves: a non-bot comment on the pull request carries a VERDICT line
-that names the current head and says GO, with an APPROVED BY line.
+that names the current head in a HEAD field and says GO, with an APPROVED BY
+line. A sha mentioned in the prose is not a named head: a GO that never named one
+must not pass on a token it happened to mention.
 What it does not prove: that the verdict is right. It cannot tell a reviewer who
 read the diff from one who read a summary of it - both write the same sentence.
 It also cannot stop the account that writes the workflow from editing it, so it
@@ -130,15 +132,23 @@ def classify(pr, comments, body=''):
     comment, f = verdicts[-1]
     where = 'comment %s by %s at %s' % (comment.get('id'), (comment.get('user') or {}).get('login'),
                                         comment.get('created_at'))
-    claimed = f.get('HEAD', '')
-    if not claimed:
-        m = SHA.search(comment.get('body') or '')
+    # A head is named by the HEAD field or not at all. This used to fall back to the first
+    # 7-40 character hex token anywhere in the comment, which meant a GO that never named a
+    # head passed on a sha it happened to mention in prose - the exact shape this gate exists
+    # to refuse, arrived at from inside the gate. The self-test's no-head case had no hex token
+    # in it, so the fallback was never reached by a test: a case that cannot reach the branch it
+    # is meant to cover.
+    claimed = ''
+    head_field = f.get('HEAD', '')
+    if head_field:
+        m = SHA.search(head_field)
         claimed = m.group(1) if m else ''
-
     if not claimed:
         lines.append('the latest verdict names no head sha, and head is %s' % head)
         lines.append('  %s' % where)
-        lines.append('  add "HEAD: %s" to the verdict, or the verdict cannot be matched to a tree' % head)
+        lines.append('  a head is named by a HEAD line; a sha in the prose is not one, because a GO '
+                     'that never named a head would otherwise pass on a token it happened to mention')
+        lines.append('  add "HEAD: %s" to the verdict' % head)
         return 1, lines
     if not names_head(claimed, head):
         lines.append('verdict names %s, head is %s' % (claimed, head))
@@ -263,6 +273,10 @@ SELF_TEST_CASES = [
      [{'id': 10, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'Re-posting what was said:\n> VERDICT: GO\n> APPROVED BY: code reviewer'}],
      '', 1, 'no verdict on head'),
+    ('GO with the sha in the prose and no HEAD field', 1,
+     [{'id': 12, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'VERDICT: GO\nAPPROVED BY: code reviewer\n\nThe tree I read is %s and it is fine.'
+               % ('a' * 40)}], '', 1, 'names no head sha'),
     ('abbreviated head, no produced-by stated', 1,
      [{'id': 11, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': '- **VERDICT:** GO\n  **HEAD:** %s\n  **APPROVED BY:** code reviewer' % ('a' * 12)}],

@@ -222,6 +222,26 @@ CREATE POLICY pos_alert_dismissals_owner ON public.pos_alert_dismissals FOR ALL 
   USING (public.is_merchant_owner(merchant_id) OR public.is_admin())
   WITH CHECK (public.is_merchant_owner(merchant_id) OR public.is_admin());
 
+-- ─── the three tables above grant a client nothing ────────────────────────────
+-- A policy is not a grant: it permits what the table privilege already allows, and these
+-- three were written FOR ALL to the owner. pos_stock_levels and pos_stock_ops above are
+-- SELECT-only for the same reason this is here - the quantity, the expiry date and the
+-- receipt are written by the definer functions and by nothing else, so a client that can
+-- write them directly moves stock without an ops row and without a ledger row.
+--
+-- This revoke is also what makes the answer the same whoever ran the file. The two appliers
+-- disagree on default privileges for new tables: 000_baseline's supabase_admin defaults
+-- grant DELETE/INSERT/UPDATE to anon and authenticated, postgres's defaults grant only
+-- SELECT/REFERENCES/TRIGGER/MAINTAIN, and this file pins neither. Without the revoke the
+-- grant would depend on which role applied it; with it, the answer is no either way.
+--
+-- Nothing in lib/ reads or writes these three tables, so no client capability is lost. When
+-- the app needs to dismiss an alert, that becomes a definer function with its own record of
+-- who dismissed what, not a client INSERT into pos_alert_dismissals.
+REVOKE INSERT, UPDATE, DELETE ON public.pos_stock_batches FROM authenticated, anon;
+REVOKE INSERT, UPDATE, DELETE ON public.pos_stock_receipts FROM authenticated, anon;
+REVOKE INSERT, UPDATE, DELETE ON public.pos_alert_dismissals FROM authenticated, anon;
+
 -- ===================== 5. the accountant =====================
 
 -- Which batch an increment lands in when the writer did not name one.

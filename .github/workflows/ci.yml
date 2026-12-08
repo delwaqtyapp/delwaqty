@@ -760,7 +760,6 @@ jobs:
               if [ -n "$note" ]; then echo ""; echo "$note"; fi
             } >> "$GITHUB_STEP_SUMMARY"
             echo "manual run: only $ONLY_TEST_FILE, of ${#run[@]} this job would otherwise run. $note"
-            run=("$ONLY_TEST_FILE")
           fi
           # Fixtures a suite needs in the SAME session, applied in order:
           # <pre-sql>|<fixture file>. 449_seed.sql creates public.zz449 and the
@@ -829,6 +828,10 @@ jobs:
             echo "::error file=${1},title=pgTAP ${1}::${line:-no output captured}"
           }
           for f in "${run[@]}"; do
+            # A manual one-file run skips the rest HERE rather than narrowing the list: `run`
+            # is what the bucket check above measures and what every count below is a claim
+            # about, so a narrowed copy would rewrite those claims without touching them.
+            if [ -n "${ONLY_TEST_FILE:-}" ] && [ "$f" != "$ONLY_TEST_FILE" ]; then continue; fi
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
             if [ -n "${prefix[$f]:-}" ]; then

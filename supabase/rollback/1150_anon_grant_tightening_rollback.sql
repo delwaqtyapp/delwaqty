@@ -186,7 +186,7 @@ BEGIN
   END;
 
   IF v_ledger_state = 'recorded' THEN
-    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. With that row present a pending-only deployment has nothing to select for 1150. Deleting the row leaves the high-water at %s, the highest version below 1150, and that is the number the applier's own condition compares 1150 against: %s',
+    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. With that row present a pending-only deployment has nothing to select for 1150. Deleting the row leaves the high-water at %s, the highest version in the registry once the 1150 row is gone, and that is the number the applier''s own condition compares 1150 against: %s',
       v_ledger,
       v_high_without_1150,
       CASE WHEN 1150 <= v_high_without_1150

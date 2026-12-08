@@ -376,20 +376,23 @@ BEGIN
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list reversed failed, got %', j; END IF;
 
   -- ============ M3: payout paid + reversal ============
-  -- w4 was approved by the owner above: the approve-time debit (20) is posted
+  -- w4 was approved by the owner above. 1055 moved the debit from the approve to the
+  -- mark-paid, because the debit belongs where the money moves. So the approve is
+  -- asserted to post nothing and the one debit is asserted at the mark-paid below;
+  -- either half alone would pass a chain that posts the debit twice, or not at all.
   PERFORM pg_temp.as_user(o);
-  IF NOT EXISTS (SELECT 1 FROM public.merchant_ledger
-                  WHERE merchant_id = m2 AND entry_type = 'debit' AND amount = 20) THEN
-    RAISE EXCEPTION '601 M3: approve-time debit missing'; END IF;
-  -- mark paid: status flips, no new ledger row
-  j := public.admin_mark_payout_paid(w4, '601 bank sent');
+  IF EXISTS (SELECT 1 FROM public.merchant_ledger
+              WHERE merchant_id = m2 AND entry_type = 'debit' AND amount = 20) THEN
+    RAISE EXCEPTION '601 M3: the approve posted a debit - 1055 posts it at mark-paid'; END IF;
+  -- mark paid: status flips and the debit posts, once, against a transfer reference
+  j := public.admin_mark_payout_paid(w4, '601 bank sent', '601-TRX-1');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M3: mark paid failed: %', j; END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = w4) <> 'paid'
      OR (SELECT paid_by FROM public.merchant_payout_requests WHERE id = w4) IS DISTINCT FROM o
      OR (SELECT paid_at FROM public.merchant_payout_requests WHERE id = w4) IS NULL THEN
     RAISE EXCEPTION '601 M3: not paid / paid_by/paid_at not recorded'; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger WHERE merchant_id = m2 AND entry_type = 'debit';
-  IF n <> 1 THEN RAISE EXCEPTION '601 M3: mark paid must not write ledger, debits %', n; END IF;
+  IF n <> 1 THEN RAISE EXCEPTION '601 M3: mark paid must post exactly one debit, debits %', n; END IF;
   -- reverse the paid payout: reason required, compensating CREDIT row
   -- (not 'reversal': every balance consumer treats non-credit as a debit)
   j := public.admin_reverse_payout(w4, NULL);
@@ -411,7 +414,10 @@ BEGIN
   -- a reversed payout cannot be reversed or marked paid again
   j := public.admin_reverse_payout(w4, 'again');
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION '601 M3: double reversal allowed, got %', j; END IF;
-  j := public.admin_mark_payout_paid(w4, NULL);
+  -- the reference is supplied here on purpose: 1055 checks it before the state, so a
+  -- NULL reference would answer REFERENCE_REQUIRED and this assertion would be
+  -- proving the wrong refusal.
+  j := public.admin_mark_payout_paid(w4, NULL, '601-TRX-2');
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION '601 M3: reversed payout marked paid, got %', j; END IF;
 
   -- ============ catalog assertions ============
@@ -419,7 +425,16 @@ BEGIN
     RAISE EXCEPTION '601: admin_review_withdrawal missing'; END IF;
   IF to_regprocedure('public.admin_mark_withdrawal_paid(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_mark_withdrawal_paid missing'; END IF;
-  IF to_regprocedure('public.admin_mark_payout_paid(uuid,text)') IS NULL THEN
+  -- The door exists at both marks this test has to hold on, under different
+  -- signatures: on a target that stops at 601 it is the two-argument form 610 creates,
+  -- and on a target that includes 1055 the two-argument overload has been replaced by
+  -- the three-argument form that carries the transfer reference. A single-signature
+  -- assertion cannot be true at both marks, so "either exists" is the only form of
+  -- this check that is correct across the chain - not a weakened one.
+  -- Dropping the explicit overload strands no caller: both trailing parameters of the
+  -- three-argument form have defaults, so every two-argument call still resolves to it.
+  IF to_regprocedure('public.admin_mark_payout_paid(uuid,text)') IS NULL
+     AND to_regprocedure('public.admin_mark_payout_paid(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_mark_payout_paid missing'; END IF;
   IF to_regprocedure('public.admin_reverse_payout(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_reverse_payout missing'; END IF;

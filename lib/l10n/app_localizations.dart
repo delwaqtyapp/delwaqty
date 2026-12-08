@@ -17696,6 +17696,24 @@ abstract class AppLocalizations {
   /// **'The amount is more than your available balance.'**
   String get payoutErrorBalance;
 
+  /// No description provided for @payoutErrorNothingAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'There is nothing available to withdraw. Available is the net after the commission you owe.'**
+  String get payoutErrorNothingAvailable;
+
+  /// No description provided for @payoutTransferReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Bank transfer reference'**
+  String get payoutTransferReference;
+
+  /// No description provided for @payoutTransferReferenceRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the bank transfer reference before recording the payment.'**
+  String get payoutTransferReferenceRequired;
+
   /// No description provided for @payoutErrorPending.
   ///
   /// In en, this message translates to:
@@ -17735,7 +17753,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutApproveBody.
   ///
   /// In en, this message translates to:
-  /// **'Approve and debit the merchant ledger by:'**
+  /// **'Approve this payout request:'**
   String get adminPayoutApproveBody;
 
   /// No description provided for @adminPayoutApproved.
@@ -17759,7 +17777,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutManualNote.
   ///
   /// In en, this message translates to:
-  /// **'Approving only records the debit in the merchant ledger. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
+  /// **'Approving does not debit the merchant ledger. The debit is recorded when you mark the payout paid with its transfer reference. The actual transfer (InstaPay, Vodafone Cash or cash) is done manually by staff.'**
   String get adminPayoutManualNote;
 
   /// No description provided for @adminWithdrawalApproveBody.
@@ -17849,7 +17867,7 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutMarkPaidBody.
   ///
   /// In en, this message translates to:
-  /// **'Record that the bank transfer for this payout was sent?'**
+  /// **'Record that the bank transfer for this payout was sent? Recording it debits the merchant ledger by the amount below.'**
   String get adminPayoutMarkPaidBody;
 
   /// No description provided for @payoutStatusReversed.

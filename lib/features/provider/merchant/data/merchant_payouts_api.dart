@@ -186,16 +186,23 @@ class MerchantPayoutsApi {
     );
   }
 
-  /// 601 (M3): records that the bank transfer for an approved payout was
-  /// sent. No ledger change — the debit was inserted at approve time.
+  /// 601 (M3), 1055: records that the bank transfer for an approved payout was
+  /// sent, and the reference that identifies it. The ledger debit lands on this
+  /// call - approval only reserves - so the reference is required: a paid row
+  /// that cannot say which transfer paid it is a claim with nothing behind it.
   Future<void> adminMarkPayoutPaid({
     required String requestId,
+    required String reference,
     String? note,
   }) async {
     unwrapPayoutResult(
       await _client.rpc(
         'admin_mark_payout_paid',
-        params: {'p_request_id': requestId, 'p_note': note},
+        params: {
+          'p_request_id': requestId,
+          'p_note': note,
+          'p_reference': reference,
+        },
       ),
     );
   }

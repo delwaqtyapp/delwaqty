@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -28,7 +29,12 @@ String payoutErrorText(AppLocalizations l10n, Object e) =>
         _payoutCapMoney(l10n, e is PayoutException ? e.remaining : null),
       ),
       'INSUFFICIENT_BALANCE' => l10n.payoutErrorBalance,
+      // 1055: a zero cap names itself, so the merchant is told there is nothing
+      // to withdraw rather than being shown a balance error for a number he can
+      // see is not there.
+      'NOTHING_AVAILABLE' => l10n.payoutErrorNothingAvailable,
       'PENDING_EXISTS' => l10n.payoutErrorPending,
+      'DUES_UNKNOWN' => l10n.walletAvailableUnknown,
       'AMBIGUOUS_MERCHANT' ||
       'MULTIPLE_MERCHANTS' ||
       'NO_MERCHANT' ||
@@ -69,10 +75,15 @@ class MerchantPayoutsPage extends StatefulWidget {
 
 class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
   final _api = MerchantPayoutsApi();
+  final _walletApi = DirectPaymentsApi();
   MerchantLedger? _ledger;
+  MerchantWalletSummary? _summary;
   List<PayoutRequestRow> _requests = [];
   bool _loading = true;
   bool _busy = false;
+
+  /// Which load is the latest. A completion older than this must not write state.
+  int _loadGeneration = 0;
   Object? _error;
 
   @override
@@ -82,6 +93,13 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
   }
 
   Future<void> _load() async {
+    // 1055 review: a load can start while an earlier one is still waiting on the
+    // wallet summary. `mounted` says the widget is alive, not that this load is the
+    // latest, so an older completion could publish its own result over a newer one -
+    // an older summary that failed sets null, and the offer stays disabled until the
+    // next refresh even though the newer load knew the balance. Only the newest load
+    // writes state.
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -95,15 +113,23 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       // unsupported error instead of a silently wrong ledger.
       final ledger = await _api.ledger();
       final reqs = await _api.myRequests();
-      if (mounted) {
+      // 1055: the number this page may offer is 851's `available`, the same
+      // figure the wallet page shows. A failure here leaves it null, which
+      // disables the button - unknown is never zero.
+      MerchantWalletSummary? summary;
+      try {
+        summary = await _walletApi.walletSummary();
+      } catch (_) {}
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _ledger = ledger;
+          _summary = summary;
           _requests = reqs;
           _loading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && generation == _loadGeneration) {
         setState(() {
           _error = e;
           _loading = false;
@@ -167,7 +193,12 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     final ledger = _ledger;
-    final hasPending = _requests.any((r) => r.status == 'pending');
+    final available = _summary?.available;
+    // 1055: a live request is pending OR approved - an approved request still
+    // holds the money until the transfer is recorded, so it blocks a second one.
+    final hasPending = _requests.any(
+      (r) => r.status == 'pending' || r.status == 'approved',
+    );
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.merchantPayouts),
@@ -207,16 +238,32 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                             ),
-                          Text(l10n.balance),
+                          // 1055: the headline is the number the wallet page
+                          // shows - the server's `available` - and the button is
+                          // enabled on that same number. Earnings sit under it
+                          // as a component of the net, not as a second pot: two
+                          // screens disagreeing about what a merchant can take is
+                          // the wallet disagreeing with itself.
+                          Text(l10n.walletAvailable),
                           const SizedBox(height: 4),
                           Text(
-                            ledger.balance.toStringAsFixed(2),
+                            available == null
+                                ? l10n.walletAvailableUnknown
+                                : available.toStringAsFixed(2),
                             style: Theme.of(context).textTheme.headlineMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${l10n.earnings}: ${ledger.balance.toStringAsFixed(2)}',
+                            style: TextStyle(color: cs.onSurfaceVariant),
                           ),
                           const SizedBox(height: 12),
                           FilledButton.icon(
                             onPressed:
-                                (_busy || hasPending || ledger.balance <= 0)
+                                (_busy ||
+                                    hasPending ||
+                                    available == null ||
+                                    available <= 0)
                                 ? null
                                 : _request,
                             icon: const Icon(Icons.payments_rounded),

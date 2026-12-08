@@ -11,11 +11,13 @@ import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
-/// Admin queue for merchant payout requests. Approving debits the merchant
-/// ledger (admin_review_payout re-checks the balance under lock). The server
-/// enforces the admin scope; payout RPCs are region-scoped (610 M2) — a
-/// non-owner admin only sees and approves payouts for merchants in regions
-/// inside their own scope.
+/// Admin queue for merchant payout requests. Approving records the decision and
+/// the region that authorised it; the merchant ledger is debited when the payout
+/// is marked paid (admin_mark_payout_paid), which is why that dialog asks for the
+/// transfer reference. Before 1055 the debit landed on the approve call, and the
+/// balance re-check moved with it. The server enforces the admin scope; payout
+/// RPCs are region-scoped (610 M2) — a non-owner admin only sees and approves
+/// payouts for merchants in regions inside their own scope.
 class AdminPayoutRequestsPage extends StatefulWidget {
   const AdminPayoutRequestsPage({super.key});
 
@@ -242,18 +244,35 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     }
   }
 
-  /// 601 (M3): records that the bank transfer was sent. No ledger change.
+  /// 601 (M3), 1055: records that the bank transfer was sent, with the reference
+  /// that identifies it. The debit lands on this call now, so the reference is
+  /// required here and refused server-side when it is blank.
   Future<void> _markPaid(Map<String, dynamic> row) async {
     final l10n = AppLocalizations.of(context);
     final amount = l10n.amountWithCurrency(
       (row['amount'] as num).toStringAsFixed(2),
       l10n.currencySymbol,
     );
+    final controller = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.adminPayoutMarkPaid),
-        content: Text('${l10n.adminPayoutMarkPaidBody} $amount'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${l10n.adminPayoutMarkPaidBody} $amount'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: l10n.payoutTransferReference,
+              ),
+            ),
+          ],
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -273,8 +292,19 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
       ),
     );
     if (ok != true || !mounted) return;
+    final reference = controller.text.trim();
+    if (reference.isEmpty) {
+      context.showAppSnackBar(
+        l10n.payoutTransferReferenceRequired,
+        isError: true,
+      );
+      return;
+    }
     try {
-      await _api.adminMarkPayoutPaid(requestId: row['id'] as String);
+      await _api.adminMarkPayoutPaid(
+        requestId: row['id'] as String,
+        reference: reference,
+      );
       if (!mounted) return;
       context.showAppSnackBar(l10n.adminPayoutMarkedPaid);
       await _load();

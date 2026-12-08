@@ -107,6 +107,25 @@
 1001 requires 984 999
 1057 requires 528 749 984
 
+# 1013 requires 417, 557, 601, 610, 749 and 851: it replaces whole function bodies rather than
+# patching them, so each dependency is the file that wrote the body it replaces or the object it
+# reads. 417 is the current merchant_request_payout signature (three arguments, idempotency key).
+# 610 is the last writer of admin_review_payout, admin_mark_payout_paid and admin_reverse_payout,
+# and 557 and 601 are the two files before it that wrote those same doors: they are declared with
+# 610 as one set because a target that skipped either would be a target whose registry cannot say
+# which review behaviour 1013 replaced. 749 is merchant_cash_ledger, merchant_cash_balances and
+# _merchant_cash_credit, which 1013 reads and one of whose doors it closes. 851 is
+# account_wallet_balances, which the cap reads at 1013:160. 971 is the region
+# authority this file replaces the bodies of and reads: _member_verified_region_id and
+# the region_authority_id / authority_level columns are 971's, so a target that skipped
+# it would apply a review body that calls a helper it does not have.
+# 1055 requires 1022 and 1023 as well as 1013's own list: it replaces the bodies those two
+# install, so their work has to be in the body it starts from. 1022 owns the owner-only gate on
+# the four payout doors; 1023 owns the request and daily caps in merchant_request_payout. A
+# target that skipped either would be a target where 1055 re-emits a body that never had the
+# gate or the caps - which is exactly the loss the renumber from 1013 to 1055 exists to stop.
+1055 requires 417 557 601 610 749 851 971 1022 1023
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

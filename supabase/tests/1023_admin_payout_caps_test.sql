@@ -23,6 +23,7 @@ declare
   v_start timestamptz;
   v_n     integer;
   v_region uuid := gen_random_uuid();
+  v_root   uuid;
   v_reg    uuid;
   v_lvl    text;
 begin
@@ -40,8 +41,18 @@ begin
   -- The merchant's region, so the approval has an authority to record. Without
   -- one, 971's approved-region check needs authority_level 'platform' and the
   -- assertion below would pass on the platform branch instead of the region one.
-  insert into public.regions(id,code,type,name_ar,name_en)
-    values (v_region,'1023r','city','1023 region','1023 region');
+  -- The city needs a parent. The seeded Egypt row is the platform's only root
+  -- region, and a second parentless region would be a second root - which #1071
+  -- refuses. A fixture that only breaks once a later migration lands is a red
+  -- waiting for whoever merges that migration to be blamed for it.
+  select id into v_root from public.regions
+   where type = 'country' and parent_region_id is null
+   order by created_at limit 1;
+  if v_root is null then
+    raise exception '1023 fixture: no root region to parent the city under';
+  end if;
+  insert into public.regions(id,code,type,name_ar,name_en,parent_region_id)
+    values (v_region,'1023r','city','1023 region','1023 region',v_root);
   insert into public.user_region_preferences(user_id,region_id,source)
     values (u_m,v_region,'verified');
 
@@ -52,17 +63,65 @@ begin
   assert v_start <= now() and v_start > now() - interval '1 day',
     '1023: the day start is not today: '||v_start::text;
 
+  -- The caps have to be in the body that is installed after every migration, not only
+  -- in the one 1023 wrote: 1055 replaces this door, and a re-emission that leaves the
+  -- caps out is a reversion no other assertion here catches until a carried-over
+  -- request is approved on a day already at the limit. That happened; this is the
+  -- assertion that would have said so first.
+  assert position('_payout_daily_used(' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) > 0
+     and position('OVER_DAILY_LIMIT' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) > 0
+     and position('OVER_REQUEST_LIMIT' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) > 0,
+    '1023: admin_review_payout does not carry the caps; a later migration re-emitted the door without them';
+
   -- one minute before Cairo midnight is yesterday; one second after is today
   -- 971's approved-region check needs an authority on any approved row, so the
   -- fixture says where the authority sat rather than leaving it NULL.
+  -- The day is built one row at a time, because 1055's one-live rule
+  -- (merchant_payout_requests_one_live_uidx, 1055:306, WHERE status IN
+  -- ('pending','approved')) means a merchant never holds two live requests. The two
+  -- approved rows this fixture used to write for m2 - one before Cairo midnight and
+  -- one a second after it - were legal before 1055 and impossible after it, so they
+  -- are sequenced here instead: approve, settle, then the next. Every arm of
+  -- _payout_daily_used (1055) is still exercised - paid counts on paid_at, pending on
+  -- created_at, approved on reviewed_at - and both `used = 100` assertions below are
+  -- unchanged in what they claim.
   -- approved before Cairo midnight: created and approved yesterday, so it is not
-  -- today's usage under either arm
+  -- today's usage under the approval arm
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
     values (m2,4000,u_m,'approved', v_start - interval '1 minute', v_start - interval '1 minute', v_region);
+  -- settled in the same minute: yesterday's money in yesterday's day under the paid arm too
+  -- A paid row written from here on must carry the complete split 1055 requires
+  -- (merchant_payout_requests_paid_split_complete_check, 1055:270): both parts present,
+  -- non-negative, and adding up to the amount. This fixture pays out of earnings only,
+  -- which is what the debit does for a payout with no cash part.
+  update public.merchant_payout_requests
+     set status = 'paid', paid_at = v_start - interval '1 minute', reference = '1023-P1',
+         paid_earnings_part = 4000, paid_cash_part = 0
+   where merchant_id = m2 and status = 'approved'
+   returning id into v_id;
+  -- The debit is part of the state, not decoration. 1055's own rollback refusal exists
+  -- for the population "paid, with no debit" - money that moved and nothing records
+  -- which ledger it left from - so a paid row written without one is a state production
+  -- cannot hold. This writes the row admin_mark_payout_paid writes (1055:1133-1138):
+  -- same currency, same amount, stamped with the request id.
+  insert into public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by,payout_request_id)
+    select r.merchant_id,'debit',r.amount,r.currency,'Payout request '||r.id::text,u_owner,r.id
+      from public.merchant_payout_requests r where r.id = v_id;
   -- approved a second after it: today's usage
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
     values (m2,100,u_m,'approved', v_start + interval '1 second', v_start + interval '1 second', v_region);
-  -- created yesterday and still pending: not today's usage until it is approved
+  -- settled inside today: the amount moves from the approval arm to the paid arm and
+  -- the day keeps counting it, which is the transition 1055 installs
+  update public.merchant_payout_requests
+     set status = 'paid', paid_at = v_start + interval '1 second', reference = '1023-P2',
+         paid_earnings_part = 100, paid_cash_part = 0
+   where merchant_id = m2 and status = 'approved'
+   returning id into v_id;
+  insert into public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by,payout_request_id)
+    select r.merchant_id,'debit',r.amount,r.currency,'Payout request '||r.id::text,u_owner,r.id
+      from public.merchant_payout_requests r where r.id = v_id;
+  -- created yesterday and still pending: not today's usage until it is approved, and
+  -- it is now the only live row m2 holds
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)
     values (m2,7000,u_m,'pending', v_start - interval '1 day');
   v_used := public._payout_daily_used(m2);
@@ -119,6 +178,15 @@ begin
   assert v_lvl = 'region',
     '1023: the approval recorded authority_level '||coalesce(v_lvl,'NULL');
 
+  -- 1055 moves the debit to the mark-paid and widens the one-live index to cover
+  -- approved rows, so the first 5000 has to be paid before a second request can
+  -- exist at all. Paying it is also what proves the day's sum still counts it: with
+  -- the paid arm in _payout_daily_used the 5000 stays in today's total, and that is
+  -- the only way this cap can be reached through the merchant door at all.
+  perform set_config('request.jwt.claim.sub',u_owner::text,true);
+  v_r := public.admin_mark_payout_paid(v_id, '1023 first', '1023-TRX-1');
+  assert (v_r->>'ok')::boolean, '1023: the owner could not mark the first 5000 paid: '||v_r::text;
+
   perform set_config('request.jwt.claim.sub',u_m::text,true);
   v_r := public.merchant_request_payout(5000, m1);
   assert (v_r->>'ok')::boolean, '1023: a second 5000 refused although the day allows 10000: '||v_r::text;
@@ -126,6 +194,8 @@ begin
   perform set_config('request.jwt.claim.sub',u_owner::text,true);
   v_r := public.admin_review_payout(v_id,true);
   assert (v_r->>'ok')::boolean, '1023: the owner could not approve the second 5000: '||v_r::text;
+  v_r := public.admin_mark_payout_paid(v_id, '1023 second', '1023-TRX-2');
+  assert (v_r->>'ok')::boolean, '1023: the owner could not mark the second 5000 paid: '||v_r::text;
 
   -- 10000 spent, so one more unit is over the day
   perform set_config('request.jwt.claim.sub',u_m::text,true);

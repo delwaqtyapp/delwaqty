@@ -4544,54 +4544,49 @@ DECLARE
   v_bal numeric;
   v_bal_before numeric;
 BEGIN
--- ══════════ §4z (fix round 2, item 5) — goods money can leave: the merchant
---   requests a payout, the owner approves it, and only the approval debits.
+-- ══════════ §4z (fix round 2, item 5, rewritten by 1013) — the goods-money door
+--   no longer takes requests: 1013 closed it because it and merchant_request_payout
+--   spent the same compensations balance under different authorities. Two things are
+--   asserted here and they are different assertions: the door refuses (so nobody
+--   reopens it), and the owner's review still drains a request filed before 1013 (so
+--   money already requested is not stranded).
 DELETE FROM public.merchant_cash_payout_requests WHERE merchant_id=m1;
 DELETE FROM public.merchant_cash_ledger WHERE merchant_id=m1 AND kind='payout';
 INSERT INTO public.merchant_cash_balances(merchant_id,balance) VALUES (m1,500)
   ON CONFLICT (merchant_id) DO UPDATE SET balance=500;
 SELECT balance INTO v_bal_before FROM public.merchant_cash_balances WHERE merchant_id=m1;
 
--- the merchant asks
+-- (1) the door refuses, by name, and points at the one that replaced it
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_request_cash_payout(200,'CIB 1234',m1);
 PERFORM set_config('role','none',true);
-IF NOT COALESCE((v->>'ok')::boolean,false) THEN
-  RAISE EXCEPTION '§4z: the merchant must be able to request a payout, got %', v::text;
+IF COALESCE(v->>'code','') <> 'USE_MERCHANT_PAYOUT' THEN
+  RAISE EXCEPTION '§4z: 1013 closed this door; a new request must be refused with USE_MERCHANT_PAYOUT, got %', v::text;
 END IF;
-v_req := (v->>'request_id')::uuid;
-IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'pending' THEN
-  RAISE EXCEPTION '§4z: a request must start pending';
+IF COALESCE(v->>'moved_to','') <> 'merchant_request_payout' THEN
+  RAISE EXCEPTION '§4z: the refusal must name merchant_request_payout, got %', v::text;
 END IF;
--- a pending request never moves the balance
+IF EXISTS (SELECT 1 FROM public.merchant_cash_payout_requests WHERE merchant_id=m1) THEN
+  RAISE EXCEPTION '§4z: a refused request must not create a row';
+END IF;
+
+-- (2) a request filed before 1013 is still there to be drained
+INSERT INTO public.merchant_cash_payout_requests(merchant_id,amount,account,requested_by,status)
+  VALUES (m1,200,'CIB 1234',mu,'pending') RETURNING id INTO v_req;
 SELECT balance INTO v_bal FROM public.merchant_cash_balances WHERE merchant_id=m1;
 IF v_bal <> v_bal_before THEN
   RAISE EXCEPTION '§4z: a pending request must not touch the balance (% vs %)', v_bal, v_bal_before;
 END IF;
--- one open request at a time
-PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.merchant_request_cash_payout(50,'CIB 1234',m1);
-PERFORM set_config('role','none',true);
-IF COALESCE(v->>'code','') <> 'REQUEST_PENDING' THEN
-  RAISE EXCEPTION '§4z: a second pending request must be refused, got %', v::text;
-END IF;
--- more than the balance is refused
-DELETE FROM public.merchant_cash_payout_requests WHERE id=v_req;
-PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.merchant_request_cash_payout(600,'CIB 1234',m1);
-PERFORM set_config('role','none',true);
-IF COALESCE(v->>'code','') <> 'INSUFFICIENT_BALANCE' THEN
-  RAISE EXCEPTION '§4z: a request above the balance must be refused, got %', v::text;
-END IF;
--- the merchant cannot approve his own payout
-PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.merchant_request_cash_payout(200,'CIB 1234',m1);
-PERFORM set_config('role','none',true);
-v_req := (v->>'request_id')::uuid;
+-- one open request at a time is the table's own rule
+BEGIN
+  INSERT INTO public.merchant_cash_payout_requests(merchant_id,amount,account,requested_by,status)
+    VALUES (m1,50,'CIB 1234',mu,'pending');
+  RAISE EXCEPTION '§4z: a second pending request must be refused';
+EXCEPTION WHEN unique_violation THEN NULL;
+END;
+
+-- (3) the merchant cannot approve his own payout
 BEGIN
   PERFORM set_config('request.jwt.claim.sub',mu::text,true);
   PERFORM set_config('role','authenticated',true);
@@ -4604,7 +4599,8 @@ PERFORM set_config('role','none',true);
 IF (SELECT status FROM public.merchant_cash_payout_requests WHERE id=v_req) <> 'pending' THEN
   RAISE EXCEPTION '§4z: a refused review must leave the request pending';
 END IF;
--- the owner approves: the balance is debited and a ledger row is written
+
+-- (4) the owner approves: the balance is debited and a ledger row is written
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.owner_review_merchant_cash_payout(v_req, true, 'approved in test');
@@ -4623,12 +4619,10 @@ IF (SELECT count(*) FROM public.merchant_cash_ledger
      WHERE merchant_id=m1 AND kind='payout' AND amount=-200 AND balance_after=v_bal) <> 1 THEN
   RAISE EXCEPTION '§4z: approval must write one payout ledger row of -200 at the new balance';
 END IF;
--- a rejection leaves the balance alone
-PERFORM set_config('request.jwt.claim.sub',mu::text,true);
-PERFORM set_config('role','authenticated',true);
-v := public.merchant_request_cash_payout(100,'CIB 1234',m1);
-PERFORM set_config('role','none',true);
-v_req := (v->>'request_id')::uuid;
+
+-- (5) a rejection leaves the balance alone
+INSERT INTO public.merchant_cash_payout_requests(merchant_id,amount,account,requested_by,status)
+  VALUES (m1,100,'CIB 1234',mu,'pending') RETURNING id INTO v_req;
 PERFORM set_config('request.jwt.claim.sub',ow::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.owner_review_merchant_cash_payout(v_req, false, 'test rejection');

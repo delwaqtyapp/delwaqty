@@ -413,9 +413,28 @@ BEGIN
   PERFORM 1 FROM public.merchant_payout_requests
    WHERE id=v_payout AND authority_level='platform' AND region_authority_id IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION '971: the platform approval did not record platform authority'; END IF;
+  -- 1055: the debit belongs at mark-paid, not at approval. A ledger records money that
+  -- moved; at approval the owner has said yes and nothing has left the shop, so a debit
+  -- written here would tell the merchant money left when it had not. Asserted in both
+  -- directions below: nothing at approval, the row at mark-paid. Proving only the second
+  -- half would not prove the debit stopped happening at the earlier moment.
+  -- Do not reorder the mark-paid below above this check, and do not drop it: it is also
+  -- what frees the merchant's one live payout slot. merchant_payout_requests_one_live_uidx
+  -- covers pending and approved, so while this request sat at approved the second request
+  -- further down could not be created at all. Marking it paid is what lets that one exist -
+  -- the index working as designed, not a test dodging it.
   PERFORM 1 FROM public.merchant_ledger
    WHERE merchant_id=m AND entry_type='debit' AND amount=50;
-  IF NOT FOUND THEN RAISE EXCEPTION 'payout debit missing'; END IF;
+  IF FOUND THEN RAISE EXCEPTION '1055: approval wrote the payout debit'; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  PERFORM set_config('role','authenticated',true);
+  a := public.admin_mark_payout_paid(v_payout, 'settlement regression', 'TRX-SR');
+  PERFORM set_config('role','none',true);
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'mark-paid failed: %', a; END IF;
+  PERFORM 1 FROM public.merchant_ledger
+   WHERE merchant_id=m AND entry_type='debit' AND amount=50;
+  IF NOT FOUND THEN RAISE EXCEPTION 'payout debit missing after mark-paid'; END IF;
 
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -433,7 +452,13 @@ BEGIN
   IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout failed: %', a; END IF;
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.admin_review_payout(v_payout, true);
+  a := public.admin_review_payout(v_payout, true);
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout approval failed: %', a; END IF;
+  -- 1055 writes the debit at mark-paid, so approving this one leaves the balance at 47 and
+  -- the model switch below is refused UNPAID_BALANCE. The approval alone was enough only
+  -- while approval still moved the money.
+  a := public.admin_mark_payout_paid(v_payout, 'settlement regression', 'TRX-SR-2');
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout mark-paid failed: %', a; END IF;
   PERFORM set_config('role','none',true);
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);

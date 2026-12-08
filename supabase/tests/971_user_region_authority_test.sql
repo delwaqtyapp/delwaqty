@@ -18,13 +18,18 @@
 --      write cannot move the authority columns or claim source = 'verified'.
 --   6. a payout carries the region that decided it, an approval with no
 --      authority is refused rather than recorded as an approved row nobody can
---      pay, and mark-paid refuses when the approve-time debit is missing.
+--      pay, and 1013's ledger contract holds: mark-paid writes the debit once,
+--      when the money moves, at the request's own amount and currency; a second
+--      call writes nothing; a debit short of its request is refused by name; a
+--      debit it cannot recognise as this payout's is refused rather than guessed
+--      at; and the reversal returns exactly what was taken, netting the payout
+--      to zero.
 
 DO $t$
 DECLARE
   v_targets regprocedure[] := ARRAY[
     'public.admin_review_payout(uuid,boolean,text)'::regprocedure,
-    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_mark_payout_paid(uuid,text,text)'::regprocedure,
     'public.admin_reverse_payout(uuid,text)'::regprocedure,
     'public.admin_direct_topup(text,uuid,numeric,text)'::regprocedure,
     'public.admin_create_settlement_code(uuid)'::regprocedure,
@@ -44,7 +49,7 @@ DECLARE
   -- applied". Order does not matter.
   v_pinned text[] := ARRAY[
     '_admin_member_scope','_storage_doc_admin_scope','admin_delete_service_review',
-    'admin_list_payout_requests','admin_lookup_wallet_holder','assign_complaint',
+    'admin_lookup_wallet_holder','assign_complaint',
     'delete_member_account','escalate_complaint','get_active_campaigns',
     'get_driver_documents','get_escalation_events','get_live_share_session',
     'get_member_profile','get_member_status','get_member_timeline',
@@ -89,7 +94,11 @@ BEGIN
   -- approval; mark-paid and reversal read the region review recorded, so a
   -- write between approval and payment cannot move who may finish the payment.
   FOREACH v_fn IN ARRAY v_targets LOOP
-    v_def := pg_get_functiondef(v_fn);
+    -- The source check reads executable text only. 1013's bodies name the discovery
+    -- helper in comments that explain why they do not call it, and position() over the
+    -- raw definition cannot tell a comment from a call: it fires on the explanation.
+    -- The behavioural cases below are the pin; this is the second signal beside them.
+    v_def := regexp_replace(pg_get_functiondef(v_fn), '--[^\n]*', '', 'g');
     IF position('_member_region_id(' in v_def) > 0 THEN
       RAISE EXCEPTION '971: % still calls the discovery helper', v_fn;
     END IF;
@@ -101,15 +110,20 @@ BEGIN
     RAISE EXCEPTION '971: admin_review_payout does not record the approval region';
   END IF;
   FOREACH v_fn IN ARRAY ARRAY[
-    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_mark_payout_paid(uuid,text,text)'::regprocedure,
     'public.admin_reverse_payout(uuid,text)'::regprocedure
   ] LOOP
-    v_def := pg_get_functiondef(v_fn);
+    v_def := regexp_replace(pg_get_functiondef(v_fn), '--[^\n]*', '', 'g');
     IF position('v_region := v_req.region_authority_id;' in v_def) = 0 THEN
       RAISE EXCEPTION '971: % does not read the recorded approval region', v_fn;
     END IF;
-    IF position('LEDGER_NOT_RECONCILED' in v_def) = 0 THEN
-      RAISE EXCEPTION '971: % does not reconcile the approve-time debit', v_fn;
+    -- 1013 moved the debit from approval to payment, so neither body returns
+    -- LEDGER_NOT_RECONCILED any more; a check for that code would pin a string 1013
+    -- is deleting. Name the statement instead: the money is written and returned by
+    -- these two functions rather than assumed. The behavioural cases below are what
+    -- makes that a claim about a run rather than about source.
+    IF position('INSERT INTO public.merchant_ledger' in v_def) = 0 THEN
+      RAISE EXCEPTION '971: % does not write the payout ledger row', v_fn;
     END IF;
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY[
@@ -336,13 +350,81 @@ BEGIN
   -- keeps its teeth under the owner.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req, '971 paid');
+  v_res := public.admin_mark_payout_paid(v_req, '971 paid', 'TRX-971-A');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: mark-paid failed after the member moved their choice: %', v_res;
   END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req) IS DISTINCT FROM 'paid' THEN
     RAISE EXCEPTION '971: the row is not paid';
+  END IF;
+
+  -- (b1) 1013: the debit lands when the money moves, and it lands once, at the
+  -- request's own amount and currency. The approval above wrote no debit, so this row
+  -- arrived at mark-paid with nothing debited and left it with exactly one.
+  IF (SELECT count(*) FROM public.merchant_ledger
+       WHERE payout_request_id = v_req AND entry_type = 'debit') <> 1 THEN
+    RAISE EXCEPTION '971: mark-paid left % debit row(s) for the payout, not exactly one',
+      (SELECT count(*) FROM public.merchant_ledger WHERE payout_request_id = v_req AND entry_type = 'debit');
+  END IF;
+  IF (SELECT l.amount FROM public.merchant_ledger l
+       WHERE l.payout_request_id = v_req AND l.entry_type = 'debit')
+     IS DISTINCT FROM (SELECT r.amount FROM public.merchant_payout_requests r WHERE r.id = v_req) THEN
+    RAISE EXCEPTION '971: the payout debit is % and the request is %, not the same money',
+      (SELECT l.amount FROM public.merchant_ledger l WHERE l.payout_request_id = v_req AND l.entry_type = 'debit'),
+      (SELECT r.amount FROM public.merchant_payout_requests r WHERE r.id = v_req);
+  END IF;
+  IF (SELECT l.currency FROM public.merchant_ledger l
+       WHERE l.payout_request_id = v_req AND l.entry_type = 'debit')
+     IS DISTINCT FROM (SELECT r.currency FROM public.merchant_payout_requests r WHERE r.id = v_req) THEN
+    RAISE EXCEPTION '971: the payout debit is in a different currency from its request';
+  END IF;
+
+  -- (b2) a second mark-paid on the same payout writes no second row and leaves the
+  -- state alone: one payout, one debit, at the moment the money moved.
+  -- 1022: the caller is the platform owner. As a delegated admin this call would stop
+  -- at FORBIDDEN and never reach the state this case is about, which is the second
+  -- attempt on an already paid row.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_mark_payout_paid(v_req, '971 paid twice', 'TRX-971-A2');
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'INVALID_STATE' THEN
+    RAISE EXCEPTION '971: a second mark-paid on a paid payout was not refused: %', v_res;
+  END IF;
+  IF (SELECT count(*) FROM public.merchant_ledger
+       WHERE payout_request_id = v_req AND entry_type = 'debit') <> 1 THEN
+    RAISE EXCEPTION '971: the second mark-paid wrote another debit: % row(s) now',
+      (SELECT count(*) FROM public.merchant_ledger WHERE payout_request_id = v_req AND entry_type = 'debit');
+  END IF;
+  IF (SELECT count(*) FROM public.merchant_payout_requests WHERE merchant_id = v_m) <> 1 THEN
+    RAISE EXCEPTION '971: the payout is no longer one row for this merchant';
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req) IS DISTINCT FROM 'paid' THEN
+    RAISE EXCEPTION '971: the refused second mark-paid changed the row';
+  END IF;
+
+  -- (b3) the reversal returns exactly what the debit took and the payout nets zero.
+  -- One compensating row, not one per debit and not a fresh credit of the request.
+  -- 1022: owner only, same reason as (b2). The delegated admin's refusal is asserted
+  -- in (c) and (c2), where the gate is the subject rather than an obstacle.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_reverse_payout(v_req, '971 reversal');
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE OR v_res->>'status' IS DISTINCT FROM 'reversed' THEN
+    RAISE EXCEPTION '971: the reversal of a paid payout failed: %', v_res;
+  END IF;
+  IF (SELECT count(*) FROM public.merchant_ledger
+       WHERE payout_request_id = v_req AND entry_type = 'credit') <> 1 THEN
+    RAISE EXCEPTION '971: the reversal wrote % compensating row(s) for the payout, not exactly one',
+      (SELECT count(*) FROM public.merchant_ledger WHERE payout_request_id = v_req AND entry_type = 'credit');
+  END IF;
+  IF (SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
+        FROM public.merchant_ledger WHERE payout_request_id = v_req) <> 0 THEN
+    RAISE EXCEPTION '971: the payout nets % after its reversal, not zero',
+      (SELECT COALESCE(sum(CASE WHEN entry_type = 'credit' THEN amount ELSE -amount END), 0)
+         FROM public.merchant_ledger WHERE payout_request_id = v_req);
   END IF;
 
   -- (c) a merchant owner with no verified region: the approval is refused for
@@ -420,7 +502,7 @@ BEGIN
   -- A regional admin still cannot finish it: there is no region to be inside.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform', 'TRX-971-B');
   PERFORM set_config('role','none',true);
   -- 1022: refused at the gate now, so the code is FORBIDDEN rather than
   -- REGION_UNKNOWN. The protection this case exists for - a delegated admin
@@ -435,7 +517,7 @@ BEGIN
   -- The platform owner can.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform', 'TRX-971-B');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the platform owner could not pay a platform-authority row: %', v_res;
@@ -470,18 +552,79 @@ BEGIN
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the third approval failed: %', v_res;
   END IF;
-  DELETE FROM public.merchant_ledger
-   WHERE merchant_id = v_m4 AND entry_type = 'debit'
-     AND description = 'Payout request ' || v_req5::text;
+  -- (d) a debit that does not cover its request. 1013 makes mark-paid write the debit,
+  -- so "the debit is missing" is no longer a state this function can see; what it can
+  -- see is the row a pre-1013 approval debited for less than the request. Filling the
+  -- gap from compensations would spend a second ledger nobody decided to spend, so the
+  -- refusal is by name, with both figures, and the row stays approved.
+  --
+  -- THIS IS THE ONE PLACE THE MERGE CHANGES WHAT A CASE ASSERTS, and the reason is not
+  -- the merge. Master's version of this block deleted the debit and expected
+  -- LEDGER_NOT_RECONCILED. 1013 removes that path: the code does not exist in
+  -- 1055_payout_debit_on_paid.sql, and with no debit mark-paid takes its normal route -
+  -- it works out the split, writes the debit and pays. That state is asserted positively
+  -- in 1055_payout_debit_on_paid_test.sql, so the input is still covered; what is gone is
+  -- the refusal master pinned, and 1013 removes it deliberately. Asserting
+  -- LEDGER_NOT_RECONCILED here would be asserting an error no code can return.
+  --
+  -- The caller is master's, not this branch's: the platform owner. A delegate is refused
+  -- one layer earlier with FORBIDDEN and would never reach the ledger guard, which is
+  -- what this case is about.
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description)
+  SELECT v_m4, 'debit', 20, r.currency, 'Payout request ' || v_req5::text
+    FROM public.merchant_payout_requests r WHERE r.id = v_req5;
+
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req5, '971 no debit');
+  v_res := public.admin_mark_payout_paid(v_req5, '971 short debit', 'TRX-971-C');
   PERFORM set_config('role','none',true);
-  IF v_res->>'code' IS DISTINCT FROM 'LEDGER_NOT_RECONCILED' THEN
-    RAISE EXCEPTION '971: mark-paid accepted a row whose debit is missing: %', v_res;
+  IF v_res->>'code' IS DISTINCT FROM 'LEDGER_DEBIT_SHORT' THEN
+    RAISE EXCEPTION '971: mark-paid did not refuse a debit short of its request: %', v_res;
+  END IF;
+  IF (v_res->>'debited')::numeric IS DISTINCT FROM 20 OR (v_res->>'amount')::numeric IS DISTINCT FROM 50 THEN
+    RAISE EXCEPTION '971: the short-debit refusal does not carry both figures: %', v_res;
+  END IF;
+  IF (SELECT count(*) FROM public.merchant_ledger
+       WHERE merchant_id = v_m4 AND entry_type = 'debit') <> 1 THEN
+    RAISE EXCEPTION '971: the refused mark-paid wrote a debit row of its own: % row(s) now',
+      (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id = v_m4 AND entry_type = 'debit');
   END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req5) IS DISTINCT FROM 'approved' THEN
     RAISE EXCEPTION '971: the refused mark-paid changed the row';
+  END IF;
+
+  -- (e) the row a person can write by hand: a debit of this request's amount and
+  -- currency, with no payout_request_id and prose mark-paid does not recognise. Both
+  -- keys it finds a debit by miss that row, and guessing in either direction is the
+  -- double debit 1013 exists to prevent, so it refuses by name and names the row it
+  -- stopped on. This is reachable only from a psql prompt, which is why it is here and
+  -- not anywhere else in the suite. The short debit above comes out first: it is this
+  -- fixture's own row, staged to be found by prose, and it would answer for this one.
+  DELETE FROM public.merchant_ledger
+   WHERE merchant_id = v_m4 AND entry_type = 'debit' AND amount = 20
+     AND description = 'Payout request ' || v_req5::text;
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description)
+  SELECT v_m4, 'debit', r.amount, r.currency, 'hand written at a psql prompt'
+    FROM public.merchant_payout_requests r WHERE r.id = v_req5;
+  -- 1022: owner only. As a delegated admin this would answer FORBIDDEN and the
+  -- ambiguous-debit branch would never be reached.
+  PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_mark_payout_paid(v_req5, '971 ambiguous debit', 'TRX-971-D');
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'PAYOUT_DEBIT_AMBIGUOUS' THEN
+    RAISE EXCEPTION '971: mark-paid did not refuse a debit it cannot recognise as this payout''s: %', v_res;
+  END IF;
+  IF v_res->>'debit_id' IS NULL OR v_res->>'description' IS DISTINCT FROM 'hand written at a psql prompt' THEN
+    RAISE EXCEPTION '971: the ambiguous-debit refusal does not name the row it stopped on: %', v_res;
+  END IF;
+  IF (SELECT count(*) FROM public.merchant_ledger
+       WHERE merchant_id = v_m4 AND entry_type = 'debit') <> 1 THEN
+    RAISE EXCEPTION '971: the ambiguous-debit refusal wrote a debit row of its own: % row(s) now',
+      (SELECT count(*) FROM public.merchant_ledger WHERE merchant_id = v_m4 AND entry_type = 'debit');
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req5) IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION '971: the ambiguous-debit refusal changed the row';
   END IF;
 
   -- fixtures out
@@ -683,4 +826,163 @@ BEGIN
 END
 $t9$;
 
-select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, and the discovery-helper consumer set is pinned' as result;
+
+-- ── The payout list reads the AUTHORITY region, not the member's choice ──────
+-- admin_list_payout_requests is the queue the review RPC is driven from, and nothing in this
+-- file read it. Its region filter decides which requests an admin is shown, so it has to read
+-- the same region the review decides with - the authority helper - and not the region the
+-- member can write themselves. The case that tells the two helpers apart: a merchant owner
+-- verified in region B (a second root, outside this admin's scope) whose own choice is the
+-- admin's region A. Discovery answers A, so a discovery filter lists the row; authority answers
+-- B, so an authority filter hides it. Both helpers are asserted on that same owner here, so the
+-- last assertion cannot pass for the wrong reason.
+DO $t10$
+DECLARE
+  v_country constant uuid := '00000000-0000-0000-0000-000000000001';
+  v_a uuid := gen_random_uuid();       -- a second root: outside the admin's scope
+  v_admin uuid := gen_random_uuid();
+  v_sup uuid := gen_random_uuid();
+  v_o_in uuid := gen_random_uuid();
+  v_o_out uuid := gen_random_uuid();
+  v_o_disc uuid := gen_random_uuid();
+  v_m_in uuid := gen_random_uuid();
+  v_m_out uuid := gen_random_uuid();
+  v_m_disc uuid := gen_random_uuid();
+  v_req_in uuid;
+  v_req_out uuid;
+  v_req_disc uuid;
+  v_res jsonb;
+  v_ids uuid[];
+  v_res_text text;
+BEGIN
+  INSERT INTO public.regions(id, code, type, name_ar, name_en)
+  VALUES (v_a, v_a::text, 'area', '971 list A', '971 list A');
+  INSERT INTO auth.users(id, email) VALUES
+    (v_admin, v_admin::text || '@971.invalid'),
+    (v_sup,   v_sup::text   || '@971.invalid'),
+    (v_o_in,  v_o_in::text  || '@971.invalid'),
+    (v_o_out, v_o_out::text || '@971.invalid'),
+    (v_o_disc, v_o_disc::text || '@971.invalid') ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role) VALUES
+    (v_admin, v_admin::text || '@971.invalid', 'admin'),
+    (v_sup,   v_sup::text   || '@971.invalid', 'owner'),
+    (v_o_in,  v_o_in::text  || '@971.invalid', 'merchant'),
+    (v_o_out, v_o_out::text || '@971.invalid', 'merchant'),
+    (v_o_disc, v_o_disc::text || '@971.invalid', 'merchant')
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (v_admin, v_sup, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
+  VALUES (v_admin, v_country, 'descendants');
+  INSERT INTO public.admin_permission_grants(admin_id, permission)
+  VALUES (v_admin, 'FINANCIAL_SETTLEMENT_APPROVE');
+  -- The verified region is the authority. The third owner is verified in the second root and has
+  -- chosen the admin's region for themselves: the one shape where the two helpers disagree.
+  INSERT INTO public.user_region_preferences(user_id, region_id, source, member_choice_region_id) VALUES
+    (v_o_in,   v_country, 'verified', v_country),
+    (v_o_out,  v_a,       'verified', v_a),
+    (v_o_disc, v_a,       'verified', v_country);
+  INSERT INTO public.merchants(id, owner_user_id, name, type) VALUES
+    (v_m_in,   v_o_in,   '971 list in',   'grocery'),
+    (v_m_out,  v_o_out,  '971 list out',  'grocery'),
+    (v_m_disc, v_o_disc, '971 list disc', 'grocery');
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, description) VALUES
+    (v_m_in,   'credit', 500, '971 list fixture'),
+    (v_m_out,  'credit', 500, '971 list fixture'),
+    (v_m_disc, 'credit', 500, '971 list fixture');
+
+  -- one pending request each, opened by its own owner
+  PERFORM set_config('request.jwt.claim.sub', v_o_in::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(10, v_m_in);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the in-scope payout request failed: %', v_res;
+  END IF;
+  v_req_in := (v_res->>'id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', v_o_out::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(10, v_m_out);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the out-of-scope payout request failed: %', v_res;
+  END IF;
+  v_req_out := (v_res->>'id')::uuid;
+
+  PERFORM set_config('request.jwt.claim.sub', v_o_disc::text, true);
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.merchant_request_payout(10, v_m_disc);
+  PERFORM set_config('role','none',true);
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971 list: the discriminating payout request failed: %', v_res;
+  END IF;
+  v_req_disc := (v_res->>'id')::uuid;
+
+  -- the premise: for the third owner the two helpers answer differently
+  PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
+  IF public._member_verified_region_id(v_o_disc) IS DISTINCT FROM v_a THEN
+    RAISE EXCEPTION '971 list: the authority helper answers % for the third owner, not the verified region %',
+      public._member_verified_region_id(v_o_disc), v_a;
+  END IF;
+  IF public._member_region_id(v_o_disc) IS DISTINCT FROM v_country THEN
+    RAISE EXCEPTION '971 list: the discovery helper answers % for the third owner, not their own choice %',
+      public._member_region_id(v_o_disc), v_country;
+  END IF;
+
+  -- the list itself. 1022 gated admin_list_payout_requests to the platform owner,
+  -- so the country admin is refused at that gate. This caller is deliberately kept
+  -- fully qualified - it holds the region assignment and the permission above - so
+  -- FORBIDDEN can only be the owner gate and not a missing grant.
+  PERFORM set_config('role','authenticated',true);
+  v_res := public.admin_list_payout_requests('pending', 50);
+  PERFORM set_config('role','none',true);
+  IF v_res->>'code' IS DISTINCT FROM 'FORBIDDEN' THEN
+    RAISE EXCEPTION '971 list: a country admin was not refused the payout queue: %', v_res;
+  END IF;
+  -- A refusal that still carried rows would pass a code-only check, which is the
+  -- shape of a gate that returns the answer and the error together.
+  IF v_res ? 'requests' THEN
+    RAISE EXCEPTION '971 list: the refused queue call still returned a requests key: %', v_res;
+  END IF;
+
+  -- WHAT THIS CASE NO LONGER ASSERTS, AND WHERE IT WENT.
+  --
+  -- The behavioural half is gone, and it is gone because the code bypasses the thing
+  -- it was testing. 1022 gates this function to the owner, and the body then bypasses
+  -- its own region filter for that caller:
+  --     WHERE (public._is_owner_uid(auth.uid()) OR ( ...region checks... ))
+  -- So the only caller who can reach the function is the caller who never evaluates
+  -- the filter, and no fixture can observe it through the RPC. Three assertions were
+  -- removed rather than left failing or made to pass by a weaker reading:
+  --   1. the in-scope pending payout is listed;
+  --   2. the out-of-scope pending payout is not listed;
+  --   3. the owner verified in A who chose the country is not listed by discovery.
+  -- The three fixtures below (v_req_in, v_req_out, v_req_disc) are kept, unused by any
+  -- assertion, precisely so they are staged for the restoration: they are the rows
+  -- those three assertions need. todo-01M9826465QPN6WN0V3NQQ9SGT owns the bypass,
+  -- asks whether the owner path should be region-scoped rather than filter-bypassing,
+  -- and whoever fixes it restores those three assertions here. Until then the filter
+  -- is pinned in source only, which is the honest thing it can be.
+
+  -- the source of the filter, now its only witness: a behavioural check on a country
+  -- admin cannot fail for a discovery filter alone on a database where the two agree,
+  -- so the body is checked with its comments stripped - the form the code calls the
+  -- helper, not a LIKE over a name a comment would satisfy
+  SELECT pg_get_functiondef('public.admin_list_payout_requests(text,integer)'::regprocedure) INTO v_res_text;
+  v_res_text := regexp_replace(v_res_text, '--[^\n]*', '', 'g');
+  IF position('_member_verified_region_id(' in v_res_text) = 0 THEN
+    RAISE EXCEPTION '971 list: the queue does not read the authority helper, so its region filter is not the region the review decides with';
+  END IF;
+  IF position('_member_region_id(' in v_res_text) > 0 THEN
+    RAISE EXCEPTION '971 list: the queue still reads the discovery helper, which the member writes';
+  END IF;
+
+  DELETE FROM public.merchant_payout_requests WHERE merchant_id IN (v_m_in, v_m_out, v_m_disc);
+  DELETE FROM public.merchant_ledger WHERE merchant_id IN (v_m_in, v_m_out, v_m_disc);
+  DELETE FROM public.merchants WHERE id IN (v_m_in, v_m_out, v_m_disc);
+  DELETE FROM public.user_region_preferences WHERE user_id IN (v_o_in, v_o_out, v_o_disc);
+  DELETE FROM public.regions WHERE id = v_a;
+END
+$t10$;
+
+select 'PASS 971: member write path closed, authority and discovery are separate columns, the authority helper answers only its owner, an admin or a backend, the removal path downgrades the authority it wrote, the payout records its approval region, mark-paid writes the debit once when the money moves, refuses one short of its request and refuses one it cannot recognise as this payout''s rather than guessing, the reversal nets the payout to zero, the payout queue is owner-only under 1022 with its region filter pinned in source until the owner bypass is scoped, and the discovery-helper consumer set is pinned' as result;

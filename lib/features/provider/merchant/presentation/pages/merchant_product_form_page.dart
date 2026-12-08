@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_stock_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -652,6 +653,7 @@ class _MerchantProductFormPageState
 
       if (mounted) {
         ref.invalidate(merchantProductsProvider);
+        if (!wasEditing) ref.read(stockNotifierProvider).catalogChanged();
         context.pop();
         context.showAppSnackBar(
           _isEditing ? l10n.productUpdated : l10n.productCreated,

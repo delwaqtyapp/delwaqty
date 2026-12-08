@@ -259,6 +259,13 @@ class StockNotifier {
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }
+
+  /// The number of products changed: one was created or deleted. This is the
+  /// only reason the catalog total is re-read. A stock adjustment never calls
+  /// it, because a sale or a count does not change how many products exist,
+  /// and re-reading the total on every stock change would put a count query
+  /// behind every sale.
+  void catalogChanged() => _ref.invalidate(merchantStockTotalProvider);
 }
 
 final stockNotifierProvider = Provider<StockNotifier>(StockNotifier.new);

@@ -44,6 +44,9 @@ jobs:
           # controls that code. Nothing here runs an authenticated git command.
           persist-credentials: false
 
+      - name: Self-test - the check refuses the fixtures it ships with
+        run: python3 tool/check_postcheck_tokens.py --self-test
+
       - name: Fixture - a postcheck that cannot fail is refused
         run: |
           set +e

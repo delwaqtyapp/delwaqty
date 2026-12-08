@@ -145,9 +145,11 @@ BEGIN
   -- assert only what the file controls. It is kept as a measurement because the next reader
   -- will ask whether the replacement surface was there when this ran, and the answer belongs
   -- in the log rather than in someone's memory. Read through pg_class so that a missing view
-  -- reads as false instead of raising: has_table_privilege(text, ...) raises 42P01 on a name
-  -- that is not there, which would have made this block fail with a relation-not-found rather
-  -- than its own message.
+  -- reads as false rather than depending on evaluation order. has_table_privilege(text, ...)
+  -- raises 42P01 on a name that is not there (measured: the unguarded call in the rollback's
+  -- closing measurement raised it twice on staging with the relation renamed away), and while
+  -- the AND form here happened to short-circuit when it was tested on 16.2, SQL does not
+  -- promise that, so the guard is structural rather than a claim about this server.
   SELECT coalesce((SELECT has_table_privilege('anon', 'public.service_reviews_public', 'select')
                      FROM pg_class WHERE oid = to_regclass('public.service_reviews_public')), false)
     INTO c_view_ok;
@@ -158,7 +160,8 @@ BEGIN
   -- can be built and run only on the one it was never tested against. What this file
   -- guarantees is that it does not change this answer, so the postcheck compares against it.
   PERFORM set_config('delwaqty.anon_rs_select_before',
-                     has_table_privilege('anon', 'public.restaurant_settings', 'select')::text,
+                     coalesce((SELECT has_table_privilege('anon', 'public.restaurant_settings', 'select')::text
+                                 FROM pg_class WHERE oid = to_regclass('public.restaurant_settings')), 'absent'),
                      true);
 
   -- What this file is about to change, recorded before it changes it, plus one row it does not
@@ -245,15 +248,28 @@ BEGIN
 END
 $postgis1150$;
 
--- 4. one predicate, one name
-DROP POLICY IF EXISTS rs_view ON public.restaurant_settings;
+-- 4. one predicate, one name, where the table is there to carry it. DROP POLICY resolves its
+--    table name and raises 42P01 on one that is not there, which is the absence every other
+--    statement in this file already tolerates.
+DO $rs1150$
+BEGIN
+  IF to_regclass('public.restaurant_settings') IS NOT NULL THEN
+    DROP POLICY IF EXISTS rs_view ON public.restaurant_settings;
+  END IF;
+END
+$rs1150$;
 
 -- Postcheck: the state this file claims, asserted in the same transaction that created it.
 DO $post1150$
 DECLARE
   v_bad text;
+  v_rs_now text;
 BEGIN
-  IF has_table_privilege('anon', 'public.order_items', 'select') THEN
+  -- Guarded like the revoke above it: where the table is not there, nothing was revoked and
+  -- there is no grant to assert about. has_table_privilege(text, ...) resolves the name and
+  -- raises 42P01 on a relation that is absent.
+  IF coalesce((SELECT has_table_privilege('anon', 'public.order_items', 'select')
+                 FROM pg_class WHERE oid = to_regclass('public.order_items')), false) THEN
     RAISE EXCEPTION '1150 postcheck: anon still holds SELECT on public.order_items';
   END IF;
 
@@ -277,7 +293,7 @@ BEGIN
 
   SELECT string_agg(p.polname, ', ' ORDER BY p.polname) INTO v_bad
     FROM pg_policy p
-   WHERE p.polrelid = 'public.restaurant_settings'::regclass
+   WHERE p.polrelid = to_regclass('public.restaurant_settings')
      AND 0 = ANY (p.polroles);
   -- Not "exactly the deliberate one": this file is a no-op on a target that never carried it,
   -- and staging does not. What is asserted is the delta - rs_view is gone, and whatever public
@@ -291,11 +307,11 @@ BEGIN
   IF current_setting('delwaqty.anon_rs_select_before', true) IS NULL THEN
     RAISE EXCEPTION '1150 postcheck: the pre-state the preflight recorded is not visible in this transaction, so this file is not running inside one transaction and its postcheck cannot prove anything. Apply it in a single transaction.';
   END IF;
-  IF has_table_privilege('anon', 'public.restaurant_settings', 'select')::text
-     IS DISTINCT FROM current_setting('delwaqty.anon_rs_select_before') THEN
+  v_rs_now := coalesce((SELECT has_table_privilege('anon', 'public.restaurant_settings', 'select')::text
+                          FROM pg_class WHERE oid = to_regclass('public.restaurant_settings')), 'absent');
+  IF v_rs_now IS DISTINCT FROM current_setting('delwaqty.anon_rs_select_before') THEN
     RAISE EXCEPTION '1150 postcheck: anon SELECT on public.restaurant_settings changed (was %, now %). This file keeps that answer; it does not set it.',
-      current_setting('delwaqty.anon_rs_select_before'),
-      has_table_privilege('anon', 'public.restaurant_settings', 'select');
+      current_setting('delwaqty.anon_rs_select_before'), v_rs_now;
   END IF;
 END
 $post1150$;

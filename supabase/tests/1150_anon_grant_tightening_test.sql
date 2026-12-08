@@ -56,22 +56,34 @@ select case current_setting('delwaqty.a1_probe', true)
        end;
 
 -- ---------- C. order_items ----------
-select ok(not has_table_privilege('anon', 'public.order_items', 'select'),
-          'C1: anon holds no SELECT on order_items');
+-- Read through pg_class: where order_items is not there, the revoke above was skipped and there
+-- is no grant to assert about. has_table_privilege(text, ...) raises 42P01 on an absent name.
+select ok(not coalesce((select has_table_privilege('anon', 'public.order_items', 'select')
+                          from pg_class where oid = to_regclass('public.order_items')), false),
+          'C1: anon holds no SELECT on order_items, where the table is there to hold it');
 
 -- ---------- D. service_reviews: the table is not the public surface ----------
+-- D1 asserts the delta, not an absolute state, and the difference matters. 1150 does not drop
+-- service_reviews_select_public: the drop is 588's, gated on the combined build being adopted,
+-- because this file does not revoke anon's SELECT on the table and a build that predates the
+-- view reads it. So on a restored production database that policy is present, and an assertion
+-- that it is absent would fail there and point the reader at the destructive change this file
+-- refuses to make. What 1150 does guarantee is that it did not change the answer, and it
+-- recorded the answer it found in the snapshot before it ran.
 select is(
-  (select count(*)::int
-     from pg_policy p
-    where p.polrelid = 'public.service_reviews'::regclass
-      and 0 = any (p.polroles)
-      and coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true'),
-  0,
-  'D1: service_reviews carries no public-true policy');
+  exists (select 1 from pg_policy
+           where polrelid = to_regclass('public.service_reviews')
+             and polname = 'service_reviews_select_public'),
+  (select s.present
+     from supabase_migrations.object_snapshot s
+    where s.version = '1150' and s.object_kind = 'policy_unchanged'
+      and s.relname = 'public.service_reviews'
+      and s.object_name = 'service_reviews_select_public'),
+  'D1: service_reviews_select_public is present exactly as 1150 recorded finding it - this file does not drop it, and on a database where 588 ran first it is already gone');
 
 select ok(
-  to_regclass('public.service_reviews_public') is not null
-  and has_table_privilege('anon', 'public.service_reviews_public', 'select'),
+  coalesce((select has_table_privilege('anon', 'public.service_reviews_public', 'select')
+              from pg_class where oid = to_regclass('public.service_reviews_public')), false),
   'D2: the public review surface is the view, and anon can read it');
 
 select ok(
@@ -88,24 +100,25 @@ select ok(
 -- must hold either way is the coupling: a grant with no policy that admits anon is a deny, so
 -- where anon can read the table the deliberate policy has to be there.
 select ok(
-  not has_table_privilege('anon', 'public.restaurant_settings', 'select')
+  not coalesce((select has_table_privilege('anon', 'public.restaurant_settings', 'select')
+                  from pg_class where oid = to_regclass('public.restaurant_settings')), false)
   or exists (
     select 1 from pg_policy
-     where polrelid = 'public.restaurant_settings'::regclass
+     where polrelid = to_regclass('public.restaurant_settings')
        and polname = 'restaurant_settings_select_public'),
   'E1: if anon can read restaurant_settings, the policy that admits it is the deliberate one');
 
 select ok(
   not exists (
     select 1 from pg_policy
-     where polrelid = 'public.restaurant_settings'::regclass
+     where polrelid = to_regclass('public.restaurant_settings')
        and 0 = any (polroles)
        and polname <> 'restaurant_settings_select_public'),
   'E2: no public policy on restaurant_settings other than the deliberate one');
 
 -- ---------- F. the duplicate ----------
 select ok(
-  not exists (select 1 from pg_policy where polrelid = 'public.restaurant_settings'::regclass and polname = 'rs_view'),
+  not exists (select 1 from pg_policy where polrelid = to_regclass('public.restaurant_settings') and polname = 'rs_view'),
   'F1: rs_view, the duplicate of restaurant_settings_select_public, is gone');
 
 -- ---------- G. the record the rollback depends on ----------

@@ -50,8 +50,15 @@ BEGIN
 
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
 
-  IF v_src LIKE '%t.deleted_at > v_boundary%' THEN
-    RAISE NOTICE 'pull tombstone: removals already take a strict comparison, skipped';
+  -- Skip only when the live body IS this migration's body, for the same reason the
+  -- wallet exemption does: a body that merely mentions the strict comparison is not
+  -- this body, and skipping it would leave the postcondition unrun.
+  IF md5(v_src) = 'b995e2c3405a48809e856e16f7d40b94' AND length(v_src) = 9754 THEN
+    RAISE NOTICE 'pull tombstone: the installed body is already this migration''s body (md5 %, % characters), skipped',
+      md5(v_src), length(v_src);
+  ELSIF position($p$t.deleted_at > v_boundary$p$ IN v_src) > 0 THEN
+    RAISE EXCEPTION 'pull tombstone: the live body compares removals strictly but is not the body this migration installs (live md5 %, length %; expected md5 b995e2c3405a48809e856e16f7d40b94, length 9754) - the pull was changed by something else, and that change needs its own migration',
+      md5(v_src), length(v_src);
   ELSE
     -- Entitlement: replace exactly the body that is there.
     IF md5(v_src) <> 'f83cc95c1b94c79a33b53d52f36348d3' OR length(v_src) <> 8907 THEN

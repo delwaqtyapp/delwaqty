@@ -195,3 +195,13 @@
 # 1135 installs in _price_order_line. Its pre-image guard refuses a body that is not 1176's ("the
 # accountant has no named-batch arm"), so without 1176 there is nothing it is allowed to overwrite.
 1177 requires 1131 1135 1176
+
+# Why 1191 requires 1177: 1191 adds a third refusal arm to the _price_order_line body that
+# 1177 installs, and its pre-image guard refuses any other body - on a chain without 1177 it
+# stops at "the refusal block appears 0 times, expected exactly 1". A migration that patches
+# a body has a dependency whether or not its author thought about it, and a target that never
+# installed 1177 has nothing 1191 is allowed to overwrite.
+1191 requires 1177
+# Why 1192 requires 1177: the same edge on the till side. 1192 replaces the _pos_stock_consume
+# body 1177 installs, and its pre-image guard refuses any other.
+1192 requires 1177

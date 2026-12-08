@@ -246,37 +246,6 @@ class PendingHandoffsSectionState
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        if (widget.pendingTotal != null) ...[
-          const SizedBox(height: AppSpacing.sm),
-          // Label first, amount after it, read as one phrase: "still with
-          // the captain: 65.50". A merchant reads one sentence about one
-          // number, not a column to add up. The label takes the start edge,
-          // where the heading and the sentence above it already sit.
-          Row(
-            children: [
-              Text(
-                l.supplyReceiptsCaptainTotal,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontFamily: theme.textTheme.bodyMedium?.fontFamily,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                isolateLtr(
-                  l.amountWithCurrency(
-                    widget.pendingTotal!.toStringAsFixed(2),
-                    l.currencySymbol,
-                  ),
-                ),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontFamily: theme.textTheme.bodyMedium?.fontFamily,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ],
         const SizedBox(height: AppSpacing.md),
         for (final h in shown)
           Card(

@@ -460,6 +460,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                   PendingHandoffsSection(
                     key: _handoffsKey,
                     merchantId: _merchantId,
+                    // The debug-only consistency check compares this with the
+                    // handoff rows. Fed from the receipts response the page
+                    // already holds, so it runs instead of waiting for a caller
+                    // to pass it; nothing is painted from it.
+                    pendingTotal: _receipts?.pendingTotal,
                   ),
                   if (_accounts.isEmpty)
                     Padding(

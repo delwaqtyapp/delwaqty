@@ -94,7 +94,7 @@ BEGIN
     RAISE NOTICE '1201: cashier_return_sale already declares ledger ownership, skipped';
   ELSIF NOT ((md5(v_src) = '46df094bfdfe4aa77b816a4ddb408d08' AND length(v_src) = 18110)
           OR (md5(v_src) = 'b17ac9a0d521c736189fa8ee90e27a05' AND length(v_src) = 17878)) THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is none of the three bodies this file knows - 1196 composes 46df094b / 18110, this file emits f3036730 / 18297, 1001 installs b17ac9a0 / 17878 - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is none of the three bodies this file knows - 1196 composes 46df094b / 18110, this file emits f3036730 / 18297, 1001 installs b17ac9a0 / 17878 - live prosrc md5 %, prosrc length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
@@ -106,7 +106,7 @@ BEGIN
     RAISE NOTICE '1201: cashier_return_undo already declares ledger ownership, skipped';
   ELSIF NOT ((md5(v_src) = 'a194bbebc8e7dd08f2041647005d01a7' AND length(v_src) = 8366)
           OR (md5(v_src) = '4d062d63966b8371263b147ce264124c' AND length(v_src) = 8129)) THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is none of the three bodies this file knows - 1196 composes a194bbeb / 8366, this file emits a9239208 / 8447, 1001 installs 4d062d63 / 8129 - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is none of the three bodies this file knows - 1196 composes a194bbeb / 8366, this file emits a9239208 / 8447, 1001 installs 4d062d63 / 8129 - live prosrc md5 %, prosrc length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 END
 $precondition$;

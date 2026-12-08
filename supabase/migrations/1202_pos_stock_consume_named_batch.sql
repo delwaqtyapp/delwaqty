@@ -55,7 +55,7 @@ BEGIN
     '1202: the seven-argument accountant is missing (1197 not applied)';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
   IF md5(v_src) <> '4e770a2bf70f268e1b7fff8e4348fec1' OR length(v_src) <> 3633 THEN
-    RAISE EXCEPTION '1202: the installed seven-argument accountant is not the body this file was written against (live md5 %, length %; expected md5 4e770a2bf70f268e1b7fff8e4348fec1, length 3633) - re-pin before rewriting', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1202: the installed seven-argument accountant is not the body this file was written against (live prosrc md5 %, prosrc length %; expected prosrc md5 4e770a2bf70f268e1b7fff8e4348fec1, prosrc length 3633) - re-pin before rewriting', md5(v_src), length(v_src);
   END IF;
 END $consume_pre_image$;
 

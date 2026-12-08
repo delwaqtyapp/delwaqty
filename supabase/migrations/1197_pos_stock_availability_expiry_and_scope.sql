@@ -334,11 +334,11 @@ BEGIN
   -- Skip only when the live body IS this file's body. A body that merely carries the
   -- derivation is not this body, and skipping it would replace it below with the
   -- pre-image never checked.
-  IF md5(v_src) = 'f03b1a6f47c4940f576bf0007e70347b' AND length(v_src) = 7485 THEN
-    RAISE NOTICE '1197: the installed accountant is already this body (md5 %, % characters), pre-image not re-asserted',
+  IF md5(v_src) = '6435edae592999268d14b8c6878a8b10' AND length(v_src) = 7485 THEN
+    RAISE NOTICE '1197: the installed accountant is already this body (prosrc md5 %, % characters), pre-image not re-asserted',
       md5(v_src), length(v_src);
   ELSIF position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0 THEN
-    RAISE EXCEPTION '1197: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 f03b1a6f47c4940f576bf0007e70347b, length 7485) - it was changed by something else, and that change needs its own migration',
+    RAISE EXCEPTION '1197: the live accountant carries this file''s derivation but is not this file''s body (live prosrc md5 %, prosrc length %; expected prosrc md5 6435edae592999268d14b8c6878a8b10, prosrc length 7485) - it was changed by something else, and that change needs its own migration',
       md5(v_src), length(v_src);
   ELSE
     ASSERT position($p$v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$p$ IN v_src) > 0,

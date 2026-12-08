@@ -5,7 +5,9 @@
 --   high-water, no row in supabase_migrations.schema_migrations, and one of the
 --   eleven names on the dead list (875, 876, 878, 885, 900, 903, 906, 919, 929,
 --   941, 942). So the revoke that one ruling described as "migration 1119" has in
---   fact existed since 906 and has never run. No file numbered 1119 does this
+--   fact existed since 906 and has never run on a production-shaped database where it
+--   sits below the registry high-water (it does run, in numeric order, in every CI chain
+--   build). No file numbered 1119 does this
 --   work - 1119 in this tree is a goods-return migration on another lane. This
 --   file carries 906's body under a number that can apply.
 --

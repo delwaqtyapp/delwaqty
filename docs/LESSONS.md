@@ -154,8 +154,12 @@ the result into `CREATE TYPE ... AS (...)`. The test beside it asserts the corre
 and passes, because its fake answers the type query with that string already assembled: the builder's
 expression never runs, so the assertion is about the fake. Fix the builder and the test stays green.
 
-A gate prints the assertion-count mismatch it found and exits zero. A guard refuses a database whose
-contents are correct. Each one cannot come back the other way, so each green run reads as proof of
+A gate prints the assertion-count mismatch it found and exits zero. And a restore recipe's `guard()`
+requires `rows[0][0] is True` while both of its transports return strings, so a registry row that is
+present arrives as text and the guard refuses a correct database. That one fails closed, which is why
+it harmed nothing - a guard that refuses a correct answer is the same shape as the other two seen from
+the other side, and it is the one that would have been hardest to believe, because refusing is what a
+guard is for. Each of the three cannot come back the other way, so each green run reads as proof of
 something nobody measured.
 
 The general sentence: a fake that returns the correct answer tests the fake. If the thing under test

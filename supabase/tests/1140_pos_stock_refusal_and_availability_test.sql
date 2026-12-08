@@ -257,15 +257,6 @@ BEGIN
     PERFORM set_config('pos.stock_kind', 'sale', true);
     PERFORM set_config('pos.stock_ledger', 'caller', true);
     PERFORM set_config('pos.stock_replay', '1', true);
-    RAISE NOTICE '1140 probe: replay=[%] kind=[%] ledger=[%] stock=% levels=[%] expiry=[%]',
-      current_setting('pos.stock_replay', true),
-      current_setting('pos.stock_kind', true),
-      current_setting('pos.stock_ledger', true),
-      (SELECT stock_quantity FROM public.products WHERE id = v_p7),
-      (SELECT string_agg(format('%s/%s=%s', batch_id, place, qty), ', ')
-         FROM public.pos_stock_levels WHERE product_id = v_p7),
-      (SELECT string_agg(expiry_date::text, ',')
-         FROM public.pos_stock_batches WHERE product_id = v_p7);
     UPDATE public.products SET stock_quantity = stock_quantity - 2 WHERE id = v_p7;
     PERFORM set_config('pos.stock_kind', '', true);
     PERFORM set_config('pos.stock_ledger', '', true);

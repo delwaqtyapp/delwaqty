@@ -11,13 +11,16 @@ object count: 246 tables, 17 views, 315 foreign keys all matched.
 The test that existed could not catch it. Its fake transport answers with real
 booleans, so `if not_null:` behaved and the dump looked correct. This test
 answers with the strings psql actually emits, which is the only thing that
-makes the defect visible, and it checks both directions of each flag: a
-nullable column must stay nullable, a NOT NULL column must stay required, an
-RLS-off table must get no ALTER, a forced table must get FORCE, a NO CYCLE
-sequence must not become CYCLE.
+makes the defect visible, and it asserts each flag in both directions: a
+nullable column stays nullable and a NOT NULL column stays required, an RLS-off
+table gets no ALTER and an RLS-on table gets ENABLE, a forced table gets FORCE
+and an unforced one does not, a NO CYCLE sequence stays NO CYCLE and a cycling
+one stays CYCLE.
 
-A test that only asserted the NOT NULL and FORCE cases would pass on the
-broken dump, so every assertion here has its opposite next to it.
+A test that only asserted the NOT NULL and FORCE cases would pass on the broken
+dump, so every flag here has its opposite next to it. What the fixtures do not
+cover, said here rather than implied otherwise: generated columns, a table
+forced without being enabled, and a column that is both generated and NOT NULL.
 
 No database and no network.
 
@@ -69,6 +72,7 @@ class FakeTransport:
                 ("rides", "note", "text", b(False), "", None),
                 ("ledger", "id", "bigint", b(True), "", None),
                 ("ledger", "memo", "text", b(False), "", None),
+                ("holds", "id", "bigint", b(True), "", None),
             ]
         if "pg_sequences" in sql:
             # name, start, inc, min, max, cycle
@@ -81,6 +85,7 @@ class FakeTransport:
             return [
                 ("rides", b(True), b(False)),   # RLS on, not forced
                 ("ledger", b(False), b(False)),  # no RLS at all
+                ("holds", b(True), b(True)),     # RLS on and forced
             ]
         if "aclexplode" in sql:
             return []
@@ -96,7 +101,7 @@ def run(booleans_as_strings):
     transport = FakeTransport(booleans_as_strings)
     with tempfile.TemporaryDirectory() as tmp:
         out = str(Path(tmp) / "shape.sql")
-        rc = shape_dump.dump(transport, "public", ["rides", "ledger"], [], [], out,
+        rc = shape_dump.dump(transport, "public", ["rides", "ledger", "holds"], [], [], out,
                              with_rows=False)
         assert rc == 0, "dump returned %r" % (rc,)
         return Path(out).read_text(encoding="utf-8")
@@ -120,11 +125,19 @@ def check(text, label):
     want_not('"fare" numeric NOT NULL', "a nullable column must not be made required")
     want_not('"note" text NOT NULL', "a nullable text column must not be made required")
 
-    # RLS: enabled but not forced, and off entirely.
+    # RLS: enabled but not forced, off entirely, and on-and-forced. The forced
+    # row is not decoration: with no fixture carrying relforcerowsecurity=true,
+    # every FORCE assertion is a want_not, so a regression that always writes
+    # forced=False passes both halves and silently drops FORCE from the 7 tables
+    # production actually forces.
     want('ALTER TABLE "public"."rides" ENABLE ROW LEVEL SECURITY;',
          "a table with RLS on must enable it")
     want_not('ALTER TABLE "public"."rides" FORCE ROW LEVEL SECURITY;',
              "relforcerowsecurity=false must not force RLS")
+    want('ALTER TABLE "public"."holds" FORCE ROW LEVEL SECURITY;',
+         "relforcerowsecurity=true must force RLS")
+    want('ALTER TABLE "public"."holds" ENABLE ROW LEVEL SECURITY;',
+         "a forced table is enabled too")
     want_not('ALTER TABLE "public"."ledger" ENABLE ROW LEVEL SECURITY;',
              "relrowsecurity=false must not enable RLS")
     want_not('ALTER TABLE "public"."ledger" FORCE ROW LEVEL SECURITY;',

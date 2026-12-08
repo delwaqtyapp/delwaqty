@@ -6,9 +6,11 @@ something else. Nothing errors. The number then feeds a branch that decides whet
 money moved.
 
 The row in section 0 of `AGENTS.md` names the check. This file is the reasoning behind
-it, and the numbers, which were measured rather than estimated at `4b27bdf0` on
-2026-12-08. They move as migrations land: the step prints them on every run, so the run
-is the number and this file records what it said that day.
+it, and the numbers, which were measured rather than estimated at this head on 2026-12-08.
+They move as migrations land: the step prints them on every run, so the run is the number
+and this file records what it said that day. The tool and its baseline arrive with the
+same change as this file, so there is no base at which these numbers can be reproduced by
+running it: a checkout of the base has 447 migration files and no `check_money_rowcount.py`.
 
 ## It fixes nothing today
 
@@ -40,7 +42,7 @@ their present count. Neither is renamed: renaming them would change what those
 migrations do, and a rule that forces a behaviour change to satisfy a lint is worse
 than the defect it removes.
 
-**Out of scope: 129 statements across 39 of 448 migration files at `4b27bdf0`.** The step
+**Out of scope: 129 statements across 39 of 448 migration files at this head.** The step
 prints this number on every run. The rule covers fourteen of a hundred and twenty-nine
 sites at that head, and the output says so instead of letting the un-banned population go
 quiet.

@@ -5269,5 +5269,19 @@
   "supplyReceiptsRefreshFailed": "آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.",
   "supplyReceiptsPayerCounter": "كاشير",
   "supplyReceiptsCaptainName": "كابتن {name}",
-  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}}
+  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
+  "pharmaciesTitle": "الصيدليات",
+  "pharmaciesIntro": "كلّم الصيدلية على طول. هي اللي بتحدد السعر وتجهّز الطلب وتديك الفاتورة، وإحنا بنوصّل الطلب مقفول.",
+  "pharmacyCall": "اتصل بالصيدلية",
+  "pharmacyNoPhone": "مفيش رقم للاتصال",
+  "pharmacyNoPhoneHint": "الصيدلية دي مش حاطة رقم تواصل على المنصة. جرّب صيدلية تانية.",
+  "pharmaciesEmptyTitle": "مفيش صيدليات مسجّلة لسه",
+  "pharmaciesEmptyMessage": "الصيدليات بتظهر هنا لما تنضم لدلوقتي في منطقتك. لسه مفيش صيدلية مسجّلة قريب منك.",
+  "pharmaciesErrorTitle": "تعذر تحميل الصيدليات",
+  "pharmacyCallFailed": "تعذر فتح الاتصال. رقم الصيدلية {phone}.",
+  "pharmacyCopyNumber": "انسخ",
+  "pharmacyNumberCopied": "تم نسخ رقم الصيدلية",
+  "pharmacyNotFoundTitle": "الصيدلية مش موجودة",
+  "pharmacyNotFoundMessage": "يمكن اتشالت، أو الرابط قديم.",
+  "pharmacyAtPharmacyNote": "الطلب بيتم مع الصيدلية نفسها. إحنا بنوصّل الطلب المقفول بس."
 }

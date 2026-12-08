@@ -24317,6 +24317,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Captain {name}'**
   String supplyReceiptsCaptainName(String name);
+
+  /// No description provided for @pharmaciesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacies'**
+  String get pharmaciesTitle;
+
+  /// No description provided for @pharmaciesIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Call the pharmacy directly. The pharmacy prices and prepares the order and gives you the receipt; we deliver the sealed package.'**
+  String get pharmaciesIntro;
+
+  /// No description provided for @pharmacyCall.
+  ///
+  /// In en, this message translates to:
+  /// **'Call the pharmacy'**
+  String get pharmacyCall;
+
+  /// No description provided for @pharmacyNoPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'No number to call'**
+  String get pharmacyNoPhone;
+
+  /// No description provided for @pharmacyNoPhoneHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This pharmacy has no contact number on the platform. Try another one.'**
+  String get pharmacyNoPhoneHint;
+
+  /// No description provided for @pharmaciesEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No pharmacies listed yet'**
+  String get pharmaciesEmptyTitle;
+
+  /// No description provided for @pharmaciesEmptyMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacies appear here once they join Delwaqty in your area. We are not listing any near you yet.'**
+  String get pharmaciesEmptyMessage;
+
+  /// No description provided for @pharmaciesErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load pharmacies'**
+  String get pharmaciesErrorTitle;
+
+  /// No description provided for @pharmacyCallFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the dialler. The pharmacy number is {phone}.'**
+  String pharmacyCallFailed(Object phone);
+
+  /// No description provided for @pharmacyCopyNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get pharmacyCopyNumber;
+
+  /// No description provided for @pharmacyNumberCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy number copied'**
+  String get pharmacyNumberCopied;
+
+  /// No description provided for @pharmacyNotFoundTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pharmacy not found'**
+  String get pharmacyNotFoundTitle;
+
+  /// No description provided for @pharmacyNotFoundMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'It may have been removed, or the link is old.'**
+  String get pharmacyNotFoundMessage;
+
+  /// No description provided for @pharmacyAtPharmacyNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Ordering happens with the pharmacy itself. We only deliver the sealed package.'**
+  String get pharmacyAtPharmacyNote;
 }
 
 class _AppLocalizationsDelegate

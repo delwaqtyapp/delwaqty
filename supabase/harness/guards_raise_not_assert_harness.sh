@@ -4,7 +4,16 @@
 # plpgsql.check_asserts is a session setting. With it off, an ASSERT is skipped and the
 # migration runs on past its own guard - a cap applied to a function that is not there, a
 # postcheck that checks nothing. Four files in this repository state the rule in words
-# (1001:52, 881:51, 985:68, 999:155); 900, 903 and 929 used ASSERT anyway.
+# (1001:52, 881:51, 985:68, 999:155); eleven files above production's ceiling used ASSERT
+# anyway.
+#
+# Which of the eleven this harness runs, and which it does not. Cases 2-4 and 6-9 are the
+# seven whose guard is the first thing the file reaches on an empty database, so the message
+# it refuses with is the guard's own. The other four - 892, 906, 910 and 984 - are converted
+# and have no case here: their guards sit behind objects an empty database does not have (a
+# policy-pin function, a view, or a body that only exists after the file's own DDL), so the
+# file stops on a missing relation before it reaches the guard and the message would be the
+# server's, not the guard's. A green run here does not speak for those four.
 #
 # This harness proves the property the rule is about, not the text of the rule:
 #
@@ -110,6 +119,15 @@ run_refusal "case3-903-refuses-when-off" "903_incremental_pull_one_snapshot.sql"
   "903: cashier_sync_pull is missing, so there is nothing to read in one snapshot"
 run_refusal "case4-929-refuses-when-off" "929_pos_customer_balances.sql" \
   "929 precondition failed: pos_customers is missing"
+
+run_refusal "case6-898-refuses-when-off" "898_products_updated_at_trigger.sql" \
+  "898: products is missing"
+run_refusal "case7-999-refuses-when-off" "999_zero_value_return_records_the_goods.sql" \
+  "999 needs 984: pos_returns does not exist"
+run_refusal "case8-1160-refuses-when-off" "1160_locked_wallet_can_still_sell.sql" \
+  "locked wallet: _trg_wallet_lock_merchant_write is missing (533 not applied)"
+run_refusal "case9-1161-refuses-when-off" "1161_pull_tombstone_strictly_after_cursor.sql" \
+  "pull tombstone: cashier_sync_pull(uuid,timestamptz,timestamptz,bigint) is missing - the fourth parameter is the ledger cursor and it is a bigint"
 
 # nothing was created by any of the three
 if [ "$(psql_q "SELECT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NULL")" = "t" ]; then

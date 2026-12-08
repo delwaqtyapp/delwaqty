@@ -3,5 +3,9 @@ case1-assert-skipped-when-off: OK
 case2-900-refuses-when-off: OK
 case3-903-refuses-when-off: OK
 case4-929-refuses-when-off: OK
+case6-898-refuses-when-off: OK
+case7-999-refuses-when-off: OK
+case8-1160-refuses-when-off: OK
+case9-1161-refuses-when-off: OK
 case4b-nothing-created: OK
 case5-900-refuses-when-on: OK

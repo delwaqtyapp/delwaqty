@@ -2,6 +2,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart' show isolateLtr;
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_order_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/order_transfer_flow.dart';
@@ -512,7 +513,7 @@ class _OrderDetailsCard extends StatelessWidget {
                         flex: 2,
                         child: ReadableFitText(
                           atomic: true,
-                          '${item.totalPrice.toStringAsFixed(2)} ${l10n.egp}',
+                          '${formatMoney(item.totalPrice)} ${l10n.egp}',
                           style: textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w500,
                           ),
@@ -525,27 +526,27 @@ class _OrderDetailsCard extends StatelessWidget {
               const Divider(height: 32),
               _PriceRow(
                 label: l10n.subtotal,
-                value: '${order.subtotal.toStringAsFixed(2)} ${l10n.egp}',
+                value: '${formatMoney(order.subtotal)} ${l10n.egp}',
                 textTheme: textTheme,
               ),
               const SizedBox(height: 8),
               _PriceRow(
                 label: l10n.deliveryFee,
-                value: '${order.deliveryFee.toStringAsFixed(2)} ${l10n.egp}',
+                value: '${formatMoney(order.deliveryFee)} ${l10n.egp}',
                 textTheme: textTheme,
               ),
               if (order.discount > 0) ...[
                 const SizedBox(height: 8),
                 _PriceRow(
                   label: l10n.discount,
-                  value: '-${order.discount.toStringAsFixed(2)} ${l10n.egp}',
+                  value: '-${formatMoney(order.discount)} ${l10n.egp}',
                   textTheme: textTheme,
                 ),
               ],
               const Divider(height: 24),
               _PriceRow(
                 label: l10n.total,
-                value: '${order.total.toStringAsFixed(2)} ${l10n.egp}',
+                value: '${formatMoney(order.total)} ${l10n.egp}',
                 textTheme: textTheme,
                 isBold: true,
               ),

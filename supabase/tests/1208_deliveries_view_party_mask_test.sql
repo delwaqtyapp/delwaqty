@@ -18,7 +18,7 @@
 --   C. an out-of-scope admin is masked, which is the one behaviour change
 --      outside "non-party": they are an admin with no scope over this delivery,
 --      and 653 already gives them '' for customer_phone.
---   D. the view definition carries the four identity branches, still carries
+--   D. the view definition carries the five identity branches, still carries
 --      577's status guard and phone mask, and the ACL still lets authenticated
 --      SELECT (1208 replays the pre-image ACL, so UPDATE's state is 966's
 --      business and is not asserted here).
@@ -272,8 +272,8 @@ BEGIN
 
   -- D. definition and ACL
   SELECT pg_get_viewdef('public.deliveries'::regclass) INTO v;
-  ASSERT (length(v) - length(replace(v, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 4,
-    '1208: the four party conditions are not in the viewdef';
+  ASSERT (length(v) - length(replace(v, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
+    '1208: the five party conditions are not in the viewdef';
   ASSERT position('_admin_write_scope' in v) > 0, '1208: viewdef lost the row-scoped admin branch';
   ASSERT position('_merchant_region_id' in v) > 0, '1208: viewdef lost the region argument';
   ASSERT position('user_id = auth.uid()' in v) > 0, '1208: viewdef lost the assigned-driver branch';

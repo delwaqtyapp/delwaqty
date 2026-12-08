@@ -143,15 +143,21 @@ BEGIN
     FROM pg_class c, aclexplode(c.relacl) a
    WHERE c.oid = 'public.deliveries'::regclass
      AND a.grantee <> c.relowner;
-  ASSERT (SELECT count(*) FROM acl_1208) > 0,
-    'A0: deliveries has no grants to replay - refusing to rebuild it blind';
-  ASSERT to_regclass('public.deliveries') IS NOT NULL, 'A0: deliveries view missing';
-  ASSERT position('_delivery_merchant_labels' in v_def) > 0,
-    'A0: deliveries view pre-image is not the 556/577 shape';
-  ASSERT position('_offer_area_only' in v_def) > 0,
-    'A0: 577 is not applied (run 577 first)';
-  ASSERT position('_admin_write_scope' in v_def) > 0,
-    'A0: 653 is not applied (run 653 first)';
+  IF ((SELECT count(*) FROM acl_1208) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: deliveries has no grants to replay - refusing to rebuild it blind';
+  END IF;
+  IF (to_regclass('public.deliveries') IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: deliveries view missing';
+  END IF;
+  IF (position('_delivery_merchant_labels' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: deliveries view pre-image is not the 556/577 shape';
+  END IF;
+  IF (position('_offer_area_only' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: 577 is not applied (run 577 first)';
+  END IF;
+  IF (position('_admin_write_scope' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: 653 is not applied (run 653 first)';
+  END IF;
   -- The already-applied test, counted on a node-level phrase and not on a string
   -- containing OR: pg_get_viewdef parenthesises a BooleanTest inside an OR, so
   -- 'IS NOT TRUE OR' never appears in deparsed text and this refusal could never
@@ -159,27 +165,21 @@ BEGIN
   -- party conditions; the pre-image writes the mask as a bare CASE with no
   -- BooleanTest (0 occurrences in 577 and 653), so 0 is the pre-image and 5 is this
   -- file already applied - five, because customer_name now carries the predicate too.
-  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0,
-    '1208: already applied';
-  ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
-           WHERE oid = 'public.deliveries'::regclass) = 'postgres',
-    'A0: deliveries view owner is not postgres';
-  ASSERT NOT EXISTS (
-    SELECT 1 FROM pg_attribute a
-     WHERE a.attrelid = 'public.deliveries'::regclass
-       AND a.attacl IS NOT NULL),
-    'A0: explicit column grants on deliveries - refusing';
-  ASSERT to_regprocedure('public.is_merchant_owner(uuid)') IS NOT NULL
-     AND to_regprocedure('public.is_active_staff(uuid)') IS NOT NULL
-     AND to_regprocedure('public._admin_write_scope(uuid)') IS NOT NULL
-     AND to_regprocedure('public._ops_scope_region(uuid)') IS NOT NULL
-     AND to_regprocedure('public._merchant_region_id(uuid)') IS NOT NULL
-     AND to_regprocedure('public._offer_area_only(text)') IS NOT NULL,
-    'A0: a helper 1208 depends on is missing';
-  ASSERT EXISTS (SELECT 1 FROM pg_trigger
-                  WHERE tgrelid = 'public.deliveries'::regclass
-                    AND tgname = 'deliveries_view_update'),
-    'A0: deliveries_view_update trigger missing';
+  IF ((length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: already applied';
+  END IF;
+  IF ((SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.deliveries'::regclass) = 'postgres') IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: deliveries view owner is not postgres';
+  END IF;
+  IF (NOT EXISTS ( SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.deliveries'::regclass AND a.attacl IS NOT NULL)) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: explicit column grants on deliveries - refusing';
+  END IF;
+  IF (to_regprocedure('public.is_merchant_owner(uuid)') IS NOT NULL AND to_regprocedure('public.is_active_staff(uuid)') IS NOT NULL AND to_regprocedure('public._admin_write_scope(uuid)') IS NOT NULL AND to_regprocedure('public._ops_scope_region(uuid)') IS NOT NULL AND to_regprocedure('public._merchant_region_id(uuid)') IS NOT NULL AND to_regprocedure('public._offer_area_only(text)') IS NOT NULL) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: a helper 1208 depends on is missing';
+  END IF;
+  IF (EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.deliveries'::regclass AND tgname = 'deliveries_view_update')) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', 'A0: deliveries_view_update trigger missing';
+  END IF;
 END $a0$;
 
 DROP VIEW public.deliveries;
@@ -309,11 +309,11 @@ WITH (security_invoker = true) AS
   WHERE (r.ride_type = 'delivery'::text) OR (r.order_id IS NOT NULL);
 
 COMMENT ON VIEW public.deliveries IS
-  '1208: dropoff address, exact dropoff coordinates and notes are masked unless
-  the caller is a party to the delivery (rider, assigned driver, merchant owner /
-  active staff, admin scoped to the merchant region); 577''s searching-window
-  mask is kept as a second term. customer_name keeps 577''s rule unchanged, so a
-  non-party outside the searching window still sees the name, which 653 pins;
+  '1208: the recipient name, the dropoff address, the exact dropoff coordinates and
+  the notes are masked unless the caller is a party to the delivery (rider, assigned
+  driver, merchant owner / active staff, admin scoped to the merchant region); 577''s
+  searching-window mask is kept as the FIRST term of the name''s condition, so a
+  caller 577 blanked is still blanked and no party loses a value 577 gave them;
   customer_phone is 653''s identity mask. Defence in depth: this holds even if
   rides RLS widens.';
 
@@ -375,7 +375,9 @@ BEGIN
   -- no more and no fewer.
   n_party := (length(v_def) - length(replace(v_def, '_merchant_region_id', '')))
              / length('_merchant_region_id');
-  ASSERT n_party = 6, '1208: expected 6 row-scoped admin branches, found ' || n_party;
+  IF (n_party = 6) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: expected 6 row-scoped admin branches, found ' || n_party;
+  END IF;
   -- 577's guard, asserted as a property rather than counted to a fixed number.
   -- It has to be a property, because the guard belongs in every CASE that scopes
   -- on auth.uid() and there are six of those: the four party-masked columns,
@@ -406,19 +408,23 @@ BEGIN
   FOREACH v_chunk IN ARRAY regexp_split_to_array(v_norm_def, 'CASEWHEN') LOOP
     CONTINUE WHEN position('auth.uid' in v_chunk) = 0;
     n_masked := n_masked + 1;
-    ASSERT position(v_norm_guard in v_chunk) > 0,
-      '1208: a CASE scoped on auth.uid() lost the 577 status guard: ' || left(v_chunk, 120);
+    IF (position(v_norm_guard in v_chunk) > 0) IS NOT TRUE THEN
+      RAISE EXCEPTION '%', '1208: a CASE scoped on auth.uid() lost the 577 status guard: ' || left(v_chunk, 120);
+    END IF;
   END LOOP;
   -- Six: the four party-masked columns, 653's customer_phone identity mask, and
   -- customer_name. The floor stays at 5 so it cannot pass vacuously if the
   -- identity-scoped CASEs disappear.
-  ASSERT n_masked >= 5, '1208: expected at least 5 identity-scoped CASEs, found ' || n_masked;
+  IF (n_masked >= 5) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: expected at least 5 identity-scoped CASEs, found ' || n_masked;
+  END IF;
   -- The fail-closed condition itself. This count is a weak pin on its own: five
   -- occurrences of 'IS NOT TRUE' pass if the mask lands on five columns other than the
   -- intended five. It is kept because it is the pin that catches a SIXTH column gaining
   -- the predicate, and the per-column assertion below is what catches the wrong column.
-  ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
-    '1208: the five party conditions are not written as IS NOT TRUE';
+  IF ((length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the five party conditions are not written as IS NOT TRUE';
+  END IF;
   -- Which columns the predicate actually sits on, read one column at a time rather than
   -- counted. pg_get_viewdef emits each column as a CASE block closed by 'END AS <name>',
   -- so the predicate belongs to the column whose END AS line closes the block it is in.
@@ -442,68 +448,63 @@ BEGIN
     v_in_block := false;
     v_block := '';
   END LOOP;
-  ASSERT v_party_cols = ARRAY['customer_name', 'delivery_address', 'customer_latitude',
-                              'customer_longitude', 'notes'],
-    '1208: the party predicate is not on exactly the name, the address, the two '
+  IF (v_party_cols = ARRAY['customer_name', 'delivery_address', 'customer_latitude', 'customer_longitude', 'notes']) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the party predicate is not on exactly the name, the address, the two '
     'coordinates and the notes; it is on ' || coalesce(array_to_string(v_party_cols, ', '), 'nothing');
+  END IF;
   -- And the name's block carries 577's rule before the party predicate. This is a TEXT
   -- pin, not a behaviour pin: the two terms of the OR commute, and nothing here claims
   -- the server evaluates them in written order. What it guards is the text - a future
   -- edit that moves the party predicate ahead of 577's term changes what the file READS
   -- as saying, which is what a reviewer checks and what the header claims.
-  ASSERT v_name_block IS NOT NULL
-     AND position('searching' in v_name_block) > 0
-     AND position('IS NOT TRUE' in v_name_block) > 0
-     AND position('searching' in v_name_block) < position('IS NOT TRUE' in v_name_block),
-    '1208: customer_name does not carry 577s status guard before the party predicate: '
+  IF (v_name_block IS NOT NULL AND position('searching' in v_name_block) > 0 AND position('IS NOT TRUE' in v_name_block) > 0 AND position('searching' in v_name_block) < position('IS NOT TRUE' in v_name_block)) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: customer_name does not carry 577s status guard before the party predicate: '
     || coalesce(left(v_name_block, 200), 'no CASE found for it');
-  ASSERT position('user_id = auth.uid()' in v_def) > 0,
-    '1208: viewdef lost the assigned-driver branch';
-  ASSERT position('_offer_area_only' in v_def) > 0,
-    '1208: viewdef lost the 577 address mask';
-  ASSERT position('round(r.dropoff_latitude, 2)' in v_def) > 0,
-    '1208: viewdef lost the 577 coordinate rounding';
+  END IF;
+  IF (position('user_id = auth.uid()' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: viewdef lost the assigned-driver branch';
+  END IF;
+  IF (position('_offer_area_only' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: viewdef lost the 577 address mask';
+  END IF;
+  IF (position('round(r.dropoff_latitude, 2)' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: viewdef lost the 577 coordinate rounding';
+  END IF;
   -- The real values a party receives, unchanged from 577/653.
-  ASSERT position('COALESCE(r.recipient_name, u.full_name, ''''::text)' in v_def) > 0,
-    '1208: the unmasked customer_name expression changed';
-  ASSERT position('COALESCE(r.dropoff_address, ''''::text)' in v_def) > 0,
-    '1208: the unmasked delivery_address expression changed';
-  ASSERT position('COALESCE(r.delivery_notes, r.dropoff_notes)' in v_def) > 0,
-    '1208: the unmasked notes expression changed';
-  ASSERT position('COALESCE(r.recipient_phone, u.phone, ''''::text)' in v_def) > 0,
-    '1208: the unmasked customer_phone expression changed';
+  IF (position('COALESCE(r.recipient_name, u.full_name, ''''::text)' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the unmasked customer_name expression changed';
+  END IF;
+  IF (position('COALESCE(r.dropoff_address, ''''::text)' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the unmasked delivery_address expression changed';
+  END IF;
+  IF (position('COALESCE(r.delivery_notes, r.dropoff_notes)' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the unmasked notes expression changed';
+  END IF;
+  IF (position('COALESCE(r.recipient_phone, u.phone, ''''::text)' in v_def) > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the unmasked customer_phone expression changed';
+  END IF;
   -- The ACL must be exactly the pre-image set: nothing added, nothing dropped.
-  ASSERT NOT EXISTS (
-    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
-       FROM pg_class c, aclexplode(c.relacl) a
-      WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)
-    EXCEPT
-    (SELECT grantee, privilege_type, is_grantable FROM acl_1208)),
-    '1208: the rebuilt view granted something the pre-image did not';
-  ASSERT NOT EXISTS (
-    (SELECT grantee, privilege_type, is_grantable FROM acl_1208)
-    EXCEPT
-    (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
-       FROM pg_class c, aclexplode(c.relacl) a
-      WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)),
-    '1208: the rebuilt view lost a grant the pre-image had';
-  ASSERT NOT has_table_privilege('anon', 'public.deliveries', 'SELECT'),
-    '1208: anon can read deliveries';
-  ASSERT NOT EXISTS (
-    SELECT 1 FROM pg_attribute a
-     WHERE a.attrelid = 'public.deliveries'::regclass
-       AND a.attacl IS NOT NULL),
-    '1208: explicit column grants appeared on deliveries';
-  ASSERT EXISTS (SELECT 1 FROM pg_trigger
-                  WHERE tgrelid = 'public.deliveries'::regclass
-                    AND tgname = 'deliveries_view_update'),
-    '1208: deliveries_view_update trigger not recreated';
-  ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
-           WHERE oid = 'public.deliveries'::regclass) = 'postgres',
-    '1208: deliveries owner drifted';
-  ASSERT (SELECT reloptions::text FROM pg_class
-           WHERE oid = 'public.deliveries'::regclass) LIKE '%security_invoker%',
-    '1208: security_invoker lost - the view would run as its owner';
+  IF (NOT EXISTS ( (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner) EXCEPT (SELECT grantee, privilege_type, is_grantable FROM acl_1208))) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the rebuilt view granted something the pre-image did not';
+  END IF;
+  IF (NOT EXISTS ( (SELECT grantee, privilege_type, is_grantable FROM acl_1208) EXCEPT (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner))) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: the rebuilt view lost a grant the pre-image had';
+  END IF;
+  IF (NOT has_table_privilege('anon', 'public.deliveries', 'SELECT')) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: anon can read deliveries';
+  END IF;
+  IF (NOT EXISTS ( SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.deliveries'::regclass AND a.attacl IS NOT NULL)) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: explicit column grants appeared on deliveries';
+  END IF;
+  IF (EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'public.deliveries'::regclass AND tgname = 'deliveries_view_update')) IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: deliveries_view_update trigger not recreated';
+  END IF;
+  IF ((SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'public.deliveries'::regclass) = 'postgres') IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: deliveries owner drifted';
+  END IF;
+  IF ((SELECT reloptions::text FROM pg_class WHERE oid = 'public.deliveries'::regclass) LIKE '%security_invoker%') IS NOT TRUE THEN
+    RAISE EXCEPTION '%', '1208: security_invoker lost - the view would run as its owner';
+  END IF;
 END $do$;
 
 DROP TABLE IF EXISTS acl_1208;

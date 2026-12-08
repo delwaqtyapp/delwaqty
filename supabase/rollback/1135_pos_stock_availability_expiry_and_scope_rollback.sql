@@ -23,7 +23,7 @@
 --   _pos_stock_write_totals    as 1131 emits it
 --   _pos_stock_consume         as 1131 emits it, six arguments, the shape 1135 replaced
 --   _pos_stock_apply_internal  as 1131 emits it, door checks included, md5
---                              06185338b3490aa0780d58bf28117d8d / 6028 - 1131 carries the
+--                              1004599b34bebdc3b4455df9378e5380 / 5220 - 1131 carries the
 --                              checks, so restoring its body verbatim is why they survive a
 --                              rollback of 1135
 --

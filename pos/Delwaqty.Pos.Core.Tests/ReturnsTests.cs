@@ -59,6 +59,31 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Qty_Reader_Reads_Arabic_Digits_And_Rejects_Zero_And_Junk()
+        {
+            // Restored, not new: this test existed before the culture fix and was rewritten
+            // without its Arabic cases, which is how a parser that refuses ١٢٫٥ reached a review
+            // looking green. Our merchants type on Arabic keyboards; a figure in Arabic-Indic
+            // digits is a figure, not a slip.
+            string q, why;
+            Assert.True(ReturnMessages.TryParseQty("\u0662", out q, out why)); Assert.Equal("2", q);
+            Assert.True(ReturnMessages.TryParseQty("\u0661\u066B\u0665", out q, out why)); Assert.Equal("1.5", q);
+            Assert.True(ReturnMessages.TryParseQty(" 3 ", out q, out why)); Assert.Equal("3", q);
+            // Arabic digits with a Latin comma: still one separator, still 12.5.
+            Assert.True(ReturnMessages.TryParseQty("\u0661\u0662,\u0665", out q, out why));
+            Assert.Equal(12.5m, decimal.Parse(q, System.Globalization.CultureInfo.InvariantCulture));
+            // And the ambiguous shape is refused in Arabic digits too, with the message naming
+            // both readings - the refusal is not a property of the digit set.
+            Assert.False(ReturnMessages.TryParseQty("\u0661,\u0662\u0663\u0664", out q, out why));
+            Assert.Contains("1234", why);
+            Assert.Contains("1.234", why);
+            Assert.False(ReturnMessages.TryParseQty("0", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("-1", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("abc", out q, out why));
+        }
+
+        [Fact]
         public void Qty_Reader_Rejects_Zero_And_Junk()
         {
             string q, why;

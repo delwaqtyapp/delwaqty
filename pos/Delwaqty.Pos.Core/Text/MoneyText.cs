@@ -118,6 +118,23 @@ namespace Delwaqty.Pos.Core.Text
             return ok;
         }
 
+        /// <summary>
+        /// Arabic-Indic (U+0660-U+0669) and Extended Arabic-Indic (U+06F0-U+06F9) digits to ASCII.
+        /// Digits only: a separator is a judgement this parser makes below, with a refusal when
+        /// the reading is ambiguous, and a translation here would take that judgement away from it.
+        /// </summary>
+        private static string NormalizeDigits(string s)
+        {
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (var ch in s)
+            {
+                if (ch >= '\u0660' && ch <= '\u0669') sb.Append((char)('0' + (ch - '\u0660')));
+                else if (ch >= '\u06F0' && ch <= '\u06F9') sb.Append((char)('0' + (ch - '\u06F0')));
+                else sb.Append(ch);
+            }
+            return sb.ToString();
+        }
+
         private static bool TryParseWithDecimals(string text, int maxDecimals, out decimal value,
             Action<string> ambiguous = null, bool humanNotation = true, bool countedFirst = false)
         {
@@ -126,10 +143,21 @@ namespace Delwaqty.Pos.Core.Text
 
             var s = text.Trim();
             // U+066B is the Arabic decimal separator; an Arabic keyboard offers it where a
-            // Latin one offers ".". Arabic-Indic digits are deliberately NOT translated:
-            // they are refused, because a box this app prefilled shows Latin digits and a
-            // figure in another digit set is more likely a slip than an intention.
-            s = s.Replace('\u066B', '.');
+            // Latin one offers ".". Arabic-Indic digits (U+0660-U+0669) and Extended
+            // Arabic-Indic (U+06F0-U+06F9) are TRANSLATED to ASCII, not refused.
+            //
+            // This app's merchants are Egyptian and type on Arabic keyboards: ١٢٫٥ is what
+            // the return amount box receives, and refusing it is a till that cannot take a
+            // figure the cashier can plainly see on his own keyboard. The old normaliser in
+            // ReturnMessages translated them and this file refused them, which is the same
+            // rule written twice with two answers - the defect this file exists to end.
+            //
+            // The COMMA is still not translated. That was the old normaliser's real defect:
+            // it mapped "," to "." before parsing, so "1,234" reached the parser as "1.234"
+            // and was accepted, on the one screen where the number is money leaving the
+            // drawer. Translating a separator here would resolve the ambiguity before the
+            // parser below could refuse it, so the separator is left for it to judge.
+            s = NormalizeDigits(s.Replace('\u066B', '.'));
 
             var dot = s.LastIndexOf('.');
             var comma = s.LastIndexOf(',');

@@ -23,6 +23,20 @@ namespace Delwaqty.Pos.Core.Tests
     /// </summary>
     public class MoneyTextParseTests
     {
+        [Fact]
+        public void Money_Box_Reads_Arabic_Indic_Digits()
+        {
+            // The merchant types on an Arabic keyboard. This is not a locale question: the
+            // digits are a keyboard's output, not a culture's, so no culture is set here.
+            decimal v;
+            Assert.True(MoneyText.TryParse("\u0662\u0665", out v)); Assert.Equal(25m, v);
+            Assert.True(MoneyText.TryParse("\u0661\u0662\u066B\u0665\u0660", out v)); Assert.Equal(12.50m, v);
+            Assert.True(MoneyText.TryParse("\u0661\u0662,\u0665", out v)); Assert.Equal(12.5m, v);
+            // The grouping shape stays refused, and stays refused in Arabic digits: translating
+            // the digits must not translate the ambiguity away.
+            Assert.False(MoneyText.TryParse("\u0661,\u0662\u0663\u0664", out v));
+        }
+
         private const string CommaDecimal = "de-DE";   // 12,50 is 12.50 here; 12.50 is twelve hundred fifty
         private const string DotDecimal = "en-US";
 

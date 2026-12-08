@@ -26,9 +26,12 @@ WHY THE REFUSAL NAMES THE LINE AND THE TREE. A number on its own cannot tell a r
 whether the branch is stale or the registry is wrong, and on 2026-12-08 it told two lanes
 the wrong one: a stale base reds on a number its author never touched, and the number was
 read as a fault in the registry. So the refusal keeps its first clause verbatim and then
-prints the declaring line and the commit it was measured on, e.g.
-`DEPENDENCIES.txt:109 declares `1116 requires 1007`` on tree 1741ddf4. The test itself is
-unchanged: this is the message, not the rule.
+prints every line that declares it, and what the numbers were measured on. It names a
+revision only when the revision is true of the bytes read - both inputs inside one work
+tree and neither with local changes - because a sha the input may not correspond to is
+worse than no sha: `DEPENDENCIES.txt:109 declares `1116 requires 1007``, then
+`measured: .../DEPENDENCIES.txt and the .sql files in .../supabase/migrations at revision
+1741ddf4`. The test itself is unchanged: this is the message, not the rule.
 
 Fails loudly, and refuses to print a set, when:
   * a declared dependency names a migration with no file in the tree;
@@ -67,7 +70,11 @@ def parse(path):
             targets = [t for t in re.split(r"[\s,]+", rest) if t]
             deps.setdefault(num, set()).update(targets)
             for t in targets:
-                where.setdefault(t, (n, num))
+                # Every declaration, not the first one seen. Two lines can name the same
+                # absent migration - a file's own edge and another file's edge to it - and
+                # a refusal that prints one of them is the same defect as a checker that
+                # answers for one of two populations.
+                where.setdefault(t, []).append((n, num))
     return deps, where
 
 
@@ -106,6 +113,57 @@ def find_cycle(deps):
     return None
 
 
+def git_out(cwd, *args):
+    """Run git and return stdout, or None when git cannot be run or refuses.
+
+    A tool that prints a traceback because a machine has no git is worse than one that
+    says it could not determine the revision: the refusal is the product, and the
+    revision is evidence attached to it. So a launch failure is a None like any other
+    failure to answer, never an exception.
+    """
+    try:
+        p = subprocess.run(("git",) + args, cwd=cwd, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    if p.returncode != 0:
+        return None
+    return p.stdout
+
+
+def measured_label(migrations, dependencies):
+    """Describe the bytes this run read, and name a revision only when it is true of them.
+
+    `git rev-parse HEAD` of the working tree says nothing about `--migrations` or
+    `--dependencies` when they point elsewhere, or when either file has local edits: the
+    revision then names a tree the numbers did not come from, which is how an object and
+    its measurement come apart. So the label always names the two paths, and adds a
+    revision only when both are inside one work tree and neither has local changes.
+    """
+    deps = os.path.abspath(dependencies)
+    migs = os.path.abspath(migrations)
+    label = "measured: %s and the .sql files in %s" % (deps, migs)
+    root = git_out(os.path.dirname(deps) or ".", "rev-parse", "--show-toplevel")
+    if root is None or not root.strip():
+        return label + ", with no revision (not a git work tree, or git unavailable)"
+    root = root.strip()
+    for path in (deps, migs):
+        try:
+            inside = os.path.commonpath([root, path]) == root
+        except ValueError:
+            inside = False
+        if not inside:
+            return label + ", with no revision (inputs are outside the work tree %s)" % root
+    dirty = git_out(root, "status", "--porcelain", "--", deps, migs)
+    if dirty is None:
+        return label + ", with no revision (git could not report the work tree state)"
+    if dirty.strip():
+        return label + ", with no revision (these paths have local changes in %s)" % root
+    rev = git_out(root, "rev-parse", "--short", "HEAD")
+    if rev is None or not rev.strip():
+        return label + ", with no revision (git could not resolve HEAD)"
+    return label + " at revision %s" % rev.strip()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--migrations", default="supabase/migrations")
@@ -125,17 +183,20 @@ def main():
     if missing:
         # The first clause is the message this check has always printed and is kept
         # verbatim, so a log that greps it still matches. What follows it is the evidence
-        # a reader needs to act: which line declares the edge, and which tree was measured.
-        tree = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
-                              capture_output=True, text=True, check=False).stdout.strip()
+        # a reader needs to act: every line that declares the edge, and what the numbers
+        # were actually measured on.
+        # One clause per declaring line, not one per (target, line) pair: a single line
+        # that declares two absent migrations is one piece of evidence, and printing it
+        # twice reads like two declarations and hides the second line that matters.
+        decls = sorted({(n, num) for t in missing for (n, num) in where.get(t, ())})
         detail = "; ".join(
             "%s:%d declares `%s requires %s`"
-            % (args.dependencies, where[t][0], where[t][1], " ".join(sorted(deps[where[t][1]])))
-            for t in missing if t in where)
+            % (args.dependencies, n, num, " ".join(sorted(deps[num])))
+            for (n, num) in decls)
         sys.exit("refusing: DEPENDENCIES.txt names migrations with no file in %s: %s"
-                 "\n  measured on tree %s"
                  "\n  %s"
-                 % (args.migrations, ", ".join(missing), tree or "(git HEAD unreadable)", detail))
+                 "\n  %s"
+                 % (args.migrations, ", ".join(missing), measured_label(args.migrations, args.dependencies), detail))
 
     absent_roots = [r for r in roots if r not in present]
     if absent_roots:

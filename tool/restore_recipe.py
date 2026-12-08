@@ -71,6 +71,11 @@ WHAT IT DOES NOT DO
     different clock and it lives in tool/prod_postgis_acl_revoke.sql, which is
     run on its own and verified on its own. A recipe that did both is one where
     a partial failure leaves you unsure which half ran.
+    What it does do is refuse to let that go unsaid: every successful run ends
+    by printing that file as a required next step, because a restore built from
+    000_baseline.sql (23188-23211) grants the PostGIS write privileges back and
+    therefore undoes the revoke by construction. A restore that silently
+    reinstates a grant is a regression nobody notices until an audit.
   * It does not restore anything. The dump is the operator's.
   * It does not run the test suite. supabase/tests/* prove what they prove; this
     tool's postcheck proves only that the three files are recorded with the text
@@ -262,6 +267,25 @@ def main(argv):
         return 3
 
     print("restore: 3 of 3 applied and recorded: %s" % message)
+
+    # Required, not advisory, and printed on every successful run rather than
+    # written down once in a docstring. A restore is built from 000_baseline.sql,
+    # which grants the PostGIS write privileges back (23188-23211), so this run
+    # has reinstated a grant production revoked. The person who finishes a
+    # restore at 3am reads the last line of its output, not the file's header.
+    print("")
+    print("restore: REQUIRED NEXT STEP - THIS DATABASE IS NOT READY YET.")
+    print("restore:   A database built from 000_baseline.sql carries the PostGIS write")
+    print("restore:   grants again (000_baseline.sql:23188-23211), so this restore has")
+    print("restore:   reinstated a privilege that was revoked on production. Before this")
+    print("restore:   database is used, promoted or audited, run:")
+    print("restore:")
+    print("restore:       tool/prod_postgis_acl_revoke.sql")
+    print("restore:")
+    print("restore:   as a role that owns public.geography_columns, public.geometry_columns")
+    print("restore:   and public.spatial_ref_sys, and read its verification block's output.")
+    print("restore:   Until that runs, this database holds 26 write-class privileges on")
+    print("restore:   those three relations that production does not.")
     return 0
 
 

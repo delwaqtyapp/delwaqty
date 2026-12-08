@@ -139,7 +139,14 @@ jobs:
 
       # The narrow mode examines the blocks that name themselves a postcheck, which is
       # 90 of the 191 that fetch a body. This mode examines all of them and is the gate
-      # that covers the other 101, including the one this job was built for (789).
+      # that covers the other 101.
+      #
+      # Its population is blocks that FETCH a function body, and that is not the whole
+      # tree. A block that asserts a catalog property instead of a token in a body is
+      # outside this scan: after its repair 789 is one of those, because it reads
+      # prosecdef and proconfig rather than pg_get_functiondef. So a green here means no
+      # block that compares a token against a body went unexamined - it does not mean the
+      # tree is covered. Do not widen this comment into a claim the step cannot support.
       - name: Whole-tree scan - every block that fetches a body
         run: |
           set +e

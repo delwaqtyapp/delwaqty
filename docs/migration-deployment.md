@@ -315,7 +315,17 @@ that reports it without the coverage line beside it is measuring a subset and ca
 
 **The workflow runs both modes, and both gate.** The narrow one examines only the blocks that name
 themselves a postcheck, so it cannot see the ones that do not. The whole-tree scan examines every
-block that fetches a body, and it is the gate that covers the rest, 789 included. Both steps now read
+block that fetches a function body - and that is its population, not the tree.
+
+**What that population leaves out, stated here rather than discovered later.** A block that asserts a
+catalog property instead of a token in a body is outside both runs. 789 is one of those after its
+repair: its postcheck now reads `prosecdef` and `proconfig` rather than `pg_get_functiondef`, so it
+fetches no body. Measured at `7260992e7`, `--discover all --file 789_nearby_merchants.sql` prints
+`examined 0 of the 1 DO block(s) here, and 0 of the 0 that fetch a function body`. The guarantee this
+gate gives is **"no block that compares a token against a function body goes unexamined"**, not "the
+tree is covered". The narrow run does consider 789 - the block names itself a postcheck in its own
+comment - and reports it as `OUT OF REACH`, a block it cannot read rather than a block with nothing
+wrong in it. Both steps now read
 the same way: exit 1 blocks, exit 2 warns and passes. The scan no longer carries
 `continue-on-error`, because with it the step could not fail - it ends `set +e` with a trailing
 echo, so its status was always zero and the flag was decoration on a step that could not go red.

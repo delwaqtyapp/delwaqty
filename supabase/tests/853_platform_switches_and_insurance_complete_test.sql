@@ -48,7 +48,7 @@ BEGIN
   -- 3. owner turns it on: 749's flag follows, one log row
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('role','authenticated',true);
-  -- 921: two keys now, one per side, and the single 'insurance' key is derived:
+  -- 1170: two keys now, one per side, and the single 'insurance' key is derived:
   -- setting it returns DERIVED_KEY and changes nothing. The owner flips both.
   v := public.set_platform_feature('insurance_captain', true, '853 on: captain');
   PERFORM set_config('role','none',true);
@@ -70,7 +70,7 @@ BEGIN
   IF public.platform_feature_enabled('insurance') THEN RAISE EXCEPTION '853: the switch did not follow owner_set_insurance_enabled'; END IF;
   SELECT count(*) INTO n FROM public.platform_feature_log WHERE feature_key='insurance' AND NOT enabled;
   IF n <> 1 THEN RAISE EXCEPTION '853: the 749 path must log too, got %', n; END IF;
-  -- 921: the merchant switch is a separate key and 749's setter moves only the
+  -- 1170: the merchant switch is a separate key and 749's setter moves only the
   -- captain side. Turn the merchant side off through its own key, or step 5
   -- would be asserting the captain switch against a merchant top-up.
   IF NOT public._merchant_insurance_enabled() THEN
@@ -137,7 +137,7 @@ BEGIN
   v := public.set_platform_feature('insurance_merchant', true, '853 on again: merchant');
   v := public.set_platform_feature('insurance_captain', false, '853 off with money');
   PERFORM set_config('role','none',true);
-  -- 921: each key now names only its own side, so the captain key reports the
+  -- 1170: each key now names only its own side, so the captain key reports the
   -- captain's holding (1 account with 300) instead of both sides added up.
   IF v->>'code' IS DISTINCT FROM 'CONFIRM_HOLDINGS' OR (v->'holdings'->>'captains')::integer < 1 THEN
     RAISE EXCEPTION '853: off with balances must ask for confirmation and name them: %', v::text;

@@ -1,4 +1,4 @@
--- 921: two insurance switches, one for captains and one for merchants.
+-- 1170: two insurance switches, one for captains and one for merchants.
 --
 -- Owner ruling 2026-12-06: "التامين لكل من الدليفرى والتاجر بيتفعلو بضغطة زر" - the
 -- insurance for the captain and for the merchant is turned on by a button, each
@@ -192,7 +192,7 @@ REVOKE ALL ON FUNCTION public._platform_feature_holdings(text) FROM PUBLIC, anon
 -- 916's named code. 916 patches the guard by string replacement and its
 -- postcheck requires PLATFORM_FEATURE_OWNER_ONLY with no FORBIDDEN left in the
 -- body, so a wholesale replacement here that kept 853's line would silently undo
--- 916 for every admin. 921 applies after 916 and carries its line; the test
+-- 916 for every admin. 1170 applies after 916 and carries its line; the test
 -- asserts an admin gets the named code from the two new keys.
 CREATE OR REPLACE FUNCTION public.set_platform_feature(p_key text, p_enabled boolean, p_reason text,
                                                        p_confirm_holdings boolean DEFAULT false)
@@ -371,7 +371,7 @@ GRANT EXECUTE ON FUNCTION public.merchant_accept_order_shortfall(uuid) TO authen
 --
 -- This is a CROSS-FILE BODY REPLACEMENT: the original lives in 749, and 749 is
 -- unmerged, so its own file is where a fix belongs. It is here instead because
--- 921 is the file that creates the second switch, and a function that reads a
+-- 1170 is the file that creates the second switch, and a function that reads a
 -- switch this file introduces has to change in this file or nowhere. The guard
 -- below is what makes that acceptable. A copy that fails loudly when it is out
 -- of step is the best available shape when the original is in another file:
@@ -398,23 +398,23 @@ DECLARE
   f text;
 BEGIN
   IF to_regprocedure('public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)') IS NULL THEN
-    RAISE EXCEPTION 'DRIFT: 749''s admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) does not exist. 921 replaces it and cannot be applied without it.';
+    RAISE EXCEPTION 'DRIFT: 749''s admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) does not exist. 1170 replaces it and cannot be applied without it.';
   END IF;
   v_args := pg_get_function_identity_arguments('public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure);
   IF v_args <> 'p_order_id uuid, p_amount numeric, p_reason text' THEN
-    RAISE EXCEPTION 'DRIFT: the signature moved to (%). 921 replaces this function by name and argument types; re-read 749 before re-running.', v_args;
+    RAISE EXCEPTION 'DRIFT: the signature moved to (%). 1170 replaces this function by name and argument types; re-read 749 before re-running.', v_args;
   END IF;
   v_src := pg_get_functiondef('public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure);
   -- Direction one: every fragment this replacement keeps is still there.
   FOREACH f IN ARRAY v_need LOOP
     IF position(f IN v_src) = 0 THEN
-      RAISE EXCEPTION 'DRIFT: 749''s admin_settle_customer_refund_from_merchant_insurance no longer contains [%]. Somebody changed the body 921 replaces; fold their change in before re-running.', f;
+      RAISE EXCEPTION 'DRIFT: 749''s admin_settle_customer_refund_from_merchant_insurance no longer contains [%]. Somebody changed the body 1170 replaces; fold their change in before re-running.', f;
     END IF;
   END LOOP;
   -- Direction two: the switch read this replacement changes is the old one, so
-  -- the body is the version 921 was written against and not already patched.
+  -- the body is the version 1170 was written against and not already patched.
   IF position('_merchant_insurance_enabled' IN v_src) > 0 THEN
-    RAISE EXCEPTION 'DRIFT: 749''s admin_settle_customer_refund_from_merchant_insurance already reads _merchant_insurance_enabled. 921 has already been applied, or 749 changed; re-read both before re-running.';
+    RAISE EXCEPTION 'DRIFT: 749''s admin_settle_customer_refund_from_merchant_insurance already reads _merchant_insurance_enabled. 1170 has already been applied, or 749 changed; re-read both before re-running.';
   END IF;
 END
 $drift$;

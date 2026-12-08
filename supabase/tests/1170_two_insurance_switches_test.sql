@@ -1,7 +1,7 @@
--- 921: two insurance switches, captain and merchant, moving independently.
+-- 1170: two insurance switches, captain and merchant, moving independently.
 --
 -- Proves: the merchant column and the two keys agree with the value the single
--- switch held at apply time (the copy is 921's `SET merchant_insurance_enabled =
+-- switch held at apply time (the copy is 1170's `SET merchant_insurance_enabled =
 -- insurance_enabled`; this test can only assert agreement with whatever the
 -- source holds on the database it runs against, which on a fresh CI database is
 -- false - the copy-from-true case is proved by measurement, not here, and the
@@ -34,16 +34,16 @@ DECLARE
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,au,u1,u2]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
-    SELECT x, x::text||'@example.invalid', 'customer', '921 fixture',
+    SELECT x, x::text||'@example.invalid', 'customer', '1170 fixture',
            '+2010921'||lpad((row_number() over ())::text,5,'0')
       FROM unnest(ARRAY[ow,au,u1,u2]) x ON CONFLICT (id) DO NOTHING;
   UPDATE public.users SET role='owner' WHERE id=ow;
   UPDATE public.users SET role='admin' WHERE id=au;
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
-    VALUES (d1,u1,'921 captain','approved',true,true,true,ARRAY['parcel']::text[],15,20);
+    VALUES (d1,u1,'1170 captain','approved',true,true,true,ARRAY['parcel']::text[],15,20);
   -- owner_user_id is a real fixture user: merchants_owner_user_id_fkey -> users(id).
   INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order)
-    VALUES (m1, u2, '921 shop', 'active', true, 20, 20);
+    VALUES (m1, u2, '1170 shop', 'active', true, 20, 20);
 
   -- ── 1. the split agrees with the value the single switch held ─────────────
   -- Not "it is on": on a fresh database the single switch is off, and a copy
@@ -267,7 +267,7 @@ BEGIN
   ASSERT NOT public._merchant_insurance_enabled(), 'the merchant switch stays off for the next reader';
 
   PERFORM set_config('role','none',true);
-  RAISE NOTICE '921 test: all assertions passed';
+  RAISE NOTICE '1170 test: all assertions passed';
 END $$;
 
 ROLLBACK;

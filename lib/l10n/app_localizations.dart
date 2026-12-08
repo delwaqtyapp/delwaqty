@@ -24359,6 +24359,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Follow-up closed'**
   String get handoffFollowupResolved;
+
+  /// No description provided for @handoffStatePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for both sides'**
+  String get handoffStatePending;
+
+  /// No description provided for @handoffStateMerchantConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop confirmed, waiting for the captain'**
+  String get handoffStateMerchantConfirmed;
+
+  /// No description provided for @handoffStateDriverConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain confirmed, waiting for the shop'**
+  String get handoffStateDriverConfirmed;
+
+  /// No description provided for @handoffStateComplaint.
+  ///
+  /// In en, this message translates to:
+  /// **'A complaint is filed'**
+  String get handoffStateComplaint;
+
+  /// No description provided for @handoffStateBothConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Both confirmed'**
+  String get handoffStateBothConfirmed;
+
+  /// No description provided for @handoffStateResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get handoffStateResolved;
 }
 
 class _AppLocalizationsDelegate

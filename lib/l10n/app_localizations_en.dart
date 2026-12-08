@@ -13237,4 +13237,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get handoffFollowupResolved => 'Follow-up closed';
+
+  @override
+  String get handoffStatePending => 'Waiting for both sides';
+
+  @override
+  String get handoffStateMerchantConfirmed =>
+      'Shop confirmed, waiting for the captain';
+
+  @override
+  String get handoffStateDriverConfirmed =>
+      'Captain confirmed, waiting for the shop';
+
+  @override
+  String get handoffStateComplaint => 'A complaint is filed';
+
+  @override
+  String get handoffStateBothConfirmed => 'Both confirmed';
+
+  @override
+  String get handoffStateResolved => 'Closed';
 }

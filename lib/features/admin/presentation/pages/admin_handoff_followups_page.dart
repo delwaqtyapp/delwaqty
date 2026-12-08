@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
@@ -35,27 +36,94 @@ class HandoffFollowup {
   String get shortRef => orderId.length > 8 ? orderId.substring(0, 8) : orderId;
 }
 
-/// The owner's list, straight from 533's `admin_list_handoff_followups`.
+/// What the server said about a close. `a521e9c5` gives `owner_resolve_handoff`
+/// a designed refusal - `OBLIGATION_OPEN` while the order still has an open
+/// goods obligation - and it carries the sentence the owner should read. A
+/// bool here would throw that sentence away and show a broken button.
+class HandoffResolveResult {
+  const HandoffResolveResult({
+    required this.ok,
+    this.code,
+    this.messageAr,
+    this.messageEn,
+  });
+
+  final bool ok;
+  final String? code, messageAr, messageEn;
+
+  String? messageFor(String languageCode) =>
+      languageCode == 'ar' ? (messageAr ?? messageEn) : (messageEn ?? messageAr);
+}
+
+typedef HandoffFollowupCall =
+    Future<dynamic> Function(String name, Map<String, dynamic> params);
+
+/// The two owner calls this screen makes, behind one seam.
 ///
-/// 1122's sweep announces this list to the owner; before this screen the
-/// notice had no destination, so the owner was told to look at something the
-/// app could not show him. The function is the source of what belongs on it -
-/// the app does not re-derive the rule, because a screen that disagrees with
-/// the notice sends him to the wrong rows.
+/// The list is 533's `admin_list_handoff_followups` and the close is
+/// `owner_resolve_handoff`; both are owner-only server-side, so the screen
+/// never decides who may see what. The seam exists so a test can drive the
+/// screen without a Supabase client.
+class HandoffFollowupsApi {
+  HandoffFollowupsApi({HandoffFollowupCall? call})
+    : _call = call ?? _supabaseCall;
+
+  final HandoffFollowupCall _call;
+
+  static Future<dynamic> _supabaseCall(
+    String name,
+    Map<String, dynamic> params,
+  ) => Supabase.instance.client.rpc(name, params: params);
+
+  /// 1122's sweep announces this list; the function is what defines it.
+  Future<List<HandoffFollowup>> list() async {
+    final res = await _call('admin_list_handoff_followups', {'p_limit': 200});
+    final body = Map<String, dynamic>.from(res as Map);
+    final items = (body['items'] as List?) ?? const [];
+    return items
+        .map((e) => HandoffFollowup.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList(growable: false);
+  }
+
+  /// False when the server refused, which means someone closed it first:
+  /// `owner_resolve_handoff` answers `ok: false, code: INVALID_STATE` rather
+  /// than pretending.
+  Future<HandoffResolveResult> resolve(String orderId, String notes) async {
+    final res = await _call('owner_resolve_handoff', {
+      'p_order_id': orderId,
+      'p_notes': notes,
+    });
+    final body = res is Map ? Map<String, dynamic>.from(res) : const {};
+    return HandoffResolveResult(
+      ok: body['ok'] == true,
+      code: body['code'] as String?,
+      messageAr: body['message_ar'] as String?,
+      messageEn: body['message_en'] as String?,
+    );
+  }
+}
+
+final handoffFollowupsApiProvider = Provider<HandoffFollowupsApi>(
+  (ref) => HandoffFollowupsApi(),
+);
+
 final handoffFollowupsProvider =
     FutureProvider.autoDispose<List<HandoffFollowup>>((ref) async {
-      final res = await Supabase.instance.client.rpc(
-        'admin_list_handoff_followups',
-        params: {'p_limit': 200},
-      );
-      final body = Map<String, dynamic>.from(res as Map);
-      final items = (body['items'] as List?) ?? const [];
-      return items
-          .map(
-            (e) => HandoffFollowup.fromJson(Map<String, dynamic>.from(e as Map)),
-          )
-          .toList(growable: false);
+      return ref.watch(handoffFollowupsApiProvider).list();
     });
+
+/// The server's state names are ours, not the owner's. He reads a sentence.
+String handoffStateLabel(AppLocalizations l10n, String state) =>
+    switch (state) {
+      'pending' => l10n.handoffStatePending,
+      'merchant_confirmed' => l10n.handoffStateMerchantConfirmed,
+      'driver_confirmed' => l10n.handoffStateDriverConfirmed,
+      'both_confirmed' => l10n.handoffStateBothConfirmed,
+      'resolved' => l10n.handoffStateResolved,
+      'complaint' => l10n.handoffStateComplaint,
+      // An unknown state is shown as it came rather than guessed at.
+      _ => state,
+    };
 
 class AdminHandoffFollowupsPage extends ConsumerStatefulWidget {
   const AdminHandoffFollowupsPage({super.key});
@@ -78,19 +146,41 @@ class _AdminHandoffFollowupsPageState
     if (notes == null || !mounted) return;
     setState(() => _busy = true);
     try {
-      final res = await Supabase.instance.client.rpc(
-        'owner_resolve_handoff',
-        params: {'p_order_id': row.orderId, 'p_notes': notes},
-      );
-      final body = res is Map ? Map<String, dynamic>.from(res) : const {};
-      if (body['ok'] != true) {
-        // INVALID_STATE means someone else closed it first; say so instead of
-        // claiming a close that did not happen.
-        if (mounted) context.showAppSnackBar(l10n.tryAgain);
-        ref.invalidate(handoffFollowupsProvider);
+      final result = await ref
+          .read(handoffFollowupsApiProvider)
+          .resolve(row.orderId, notes);
+      if (!mounted) return;
+      if (!result.ok && result.code == 'OBLIGATION_OPEN') {
+        // Not a failure and not a closed row: the server is telling the owner
+        // the order of operations, in its own words. The row stays, the list
+        // stays, and nothing is retried - retrying the same call would get the
+        // same refusal and teach him nothing.
+        final said = result.messageFor(
+          Localizations.localeOf(context).languageCode,
+        );
+        // A refusal with no sentence still has to say something: silence here
+        // reads as a dead button on the one screen whose whole job is to
+        // explain why the close did not happen.
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(l10n.handoffFollowupResolve),
+            content: Text(said != null && said.isNotEmpty ? said : l10n.tryAgain),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(l10n.confirm),
+              ),
+            ],
+          ),
+        );
         return;
       }
-      if (mounted) context.showAppSnackBar(l10n.handoffFollowupResolved);
+      // Any other refusal is not a closed row either: it usually means another
+      // admin got there first, and claiming the close would be a lie on screen.
+      context.showAppSnackBar(
+        result.ok ? l10n.handoffFollowupResolved : l10n.tryAgain,
+      );
       ref.invalidate(handoffFollowupsProvider);
     } catch (e) {
       if (mounted) context.showAppSnackBar(appErrorText(context, e));
@@ -140,7 +230,18 @@ class _AdminHandoffFollowupsPageState
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         const SizedBox(height: 4),
-                        Text('${row.amount} · ${row.state}'),
+                        // The figure and the sentence go on separate lines:
+                        // an amount and an Arabic sentence on one line put the
+                        // currency marker on the wrong side of the number.
+                        Text(
+                          isolateLtr(
+                            l10n.amountWithCurrency(
+                              row.amount.toStringAsFixed(2),
+                              l10n.currencySymbol,
+                            ),
+                          ),
+                        ),
+                        Text(handoffStateLabel(l10n, row.state)),
                         if (row.complaintReason != null &&
                             row.complaintReason!.isNotEmpty) ...[
                           const SizedBox(height: 6),

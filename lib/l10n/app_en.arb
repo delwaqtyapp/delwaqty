@@ -5573,5 +5573,11 @@
   "handoffFollowupOrder": "Order",
   "handoffFollowupResolve": "Close the follow-up",
   "handoffFollowupResolveHint": "Note (optional)",
-  "handoffFollowupResolved": "Follow-up closed"
+  "handoffFollowupResolved": "Follow-up closed",
+  "handoffStatePending": "Waiting for both sides",
+  "handoffStateMerchantConfirmed": "Shop confirmed, waiting for the captain",
+  "handoffStateDriverConfirmed": "Captain confirmed, waiting for the shop",
+  "handoffStateComplaint": "A complaint is filed",
+  "handoffStateBothConfirmed": "Both confirmed",
+  "handoffStateResolved": "Closed"
 }

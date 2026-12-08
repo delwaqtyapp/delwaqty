@@ -13080,4 +13080,22 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get handoffFollowupResolved => 'تم إغلاق المتابعة';
+
+  @override
+  String get handoffStatePending => 'مستنية تأكيد الطرفين';
+
+  @override
+  String get handoffStateMerchantConfirmed => 'التاجر أكد، مستنيين السواق';
+
+  @override
+  String get handoffStateDriverConfirmed => 'السواق أكد، مستنيين التاجر';
+
+  @override
+  String get handoffStateComplaint => 'عليها شكوى';
+
+  @override
+  String get handoffStateBothConfirmed => 'الطرفين أكدوا';
+
+  @override
+  String get handoffStateResolved => 'اتقفلت';
 }

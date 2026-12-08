@@ -5276,5 +5276,11 @@
   "handoffFollowupOrder": "طلب",
   "handoffFollowupResolve": "إغلاق المتابعة",
   "handoffFollowupResolveHint": "ملاحظة (اختياري)",
-  "handoffFollowupResolved": "تم إغلاق المتابعة"
+  "handoffFollowupResolved": "تم إغلاق المتابعة",
+  "handoffStatePending": "مستنية تأكيد الطرفين",
+  "handoffStateMerchantConfirmed": "التاجر أكد، مستنيين السواق",
+  "handoffStateDriverConfirmed": "السواق أكد، مستنيين التاجر",
+  "handoffStateComplaint": "عليها شكوى",
+  "handoffStateBothConfirmed": "الطرفين أكدوا",
+  "handoffStateResolved": "اتقفلت"
 }

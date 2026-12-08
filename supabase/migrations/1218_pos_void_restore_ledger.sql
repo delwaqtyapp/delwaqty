@@ -118,8 +118,9 @@ BEGIN
   -- like a body of the right size. A length that stays the same while the content changes is
   -- the same false comfort as a count that stays the same while the row is wrong: if this pin
   -- fails and the length matches, the change is in the text, and the fix is to re-measure the
-  -- digest, never to adjust the length.
-  ASSERT md5(v_src) = '8c19e78a4ea44da6e071e030c4d176c2' AND length(v_src) = 6111,
+  -- digest, never to adjust the length. It happened again at the +18 renumber (the comment's
+  -- number changed, same length); the value above is the one CI measured, not computed.
+  ASSERT md5(v_src) = '28f41f42c63c7c30f8d10c24d4d5bf97' AND length(v_src) = 6111,
     '1218: _pos_void_core is not the body this file leaves (md5 ' || md5(v_src)
     || ', length ' || length(v_src) || ')';
 END

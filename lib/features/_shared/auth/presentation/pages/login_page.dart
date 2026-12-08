@@ -206,6 +206,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     final resend = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(l10n.emailConfirmationTitle),
         content: Text(l10n.emailNotConfirmed),
@@ -469,6 +470,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(l10n.removeAccount),
         content: Text(l10n.removeSessionConfirm(account.displayName)),
         actions: [

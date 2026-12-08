@@ -95,6 +95,11 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(2, first.Products);
                 Assert.Equal(1, first.Customers);
                 Assert.Equal("s1", first.OpenShiftId);
+                // The float has to come with the id. A till that closed this shift
+                // locally cleared its own float when it queued the close, so an adoption
+                // that restores only the id reconciles against zero - a false short by
+                // the float - and the next close carries opening_float 0.
+                Assert.Equal(500m, first.OpenShiftFloat);
                 Assert.Equal(150.5m, first.CustomerList[0].Balance);
                 Assert.Equal(2, cache.Count());
 
@@ -104,6 +109,28 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(2, second.Products);
                 Assert.Equal(2, cache.Count());
                 Assert.Equal(45m, cache.ById("a").Price);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
+        public void A_Live_Product_In_The_Same_Response_Outranks_Its_Old_Tombstone()
+        {
+            // A hard-deleted product restored under the same id arrives twice in one
+            // response: live in products, and its old row in products_deleted. The
+            // applier upserted first and deleted second, so the restored product was
+            // removed again - and it stayed gone, because the tombstone was already
+            // behind the cursor. A full pull after a restart carried the same pair.
+            var path = Path.Combine(Path.GetTempPath(), "retail-restore-" + System.Guid.NewGuid() + ".db");
+            var cache = new RetailCatalogCache(path);
+            try
+            {
+                var s = PullApplier.Apply(
+                    "{\"ok\":true,\"products\":[" + Prod("a", "Tea") + "]," +
+                    "\"products_deleted\":[{\"id\":\"a\",\"deleted_at\":\"2026-11-20T10:00:00Z\"}]}",
+                    cache, true);
+                Assert.NotNull(cache.ById("a"));
+                Assert.Empty(s.Tombstoned);
             }
             finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
         }
@@ -170,6 +197,36 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(3, cache.Count());
                 Assert.Empty(s.Removed);
                 Assert.NotNull(s.Warning);
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
+        [Fact]
+        public void A_Tombstone_Drops_The_Product_And_The_Cursor_Is_Only_Trusted_On_Ok()
+        {
+            var path = Path.Combine(Path.GetTempPath(), "retail-857-" + System.Guid.NewGuid() + ".db");
+            var cache = Seeded(path);
+            try
+            {
+                var s = PullApplier.Apply(
+                    "{\"ok\":true,\"products\":[],\"products_deleted\":[{\"id\":\"b\",\"deleted_at\":\"2026-12-05T19:00:00Z\"}]," +
+                    "\"cursor\":{\"products_since\":\"2026-12-05T19:00:00Z\",\"customers_since\":\"2026-12-05T18:00:00Z\",\"ledger_after\":7}}",
+                    cache, false);
+                // The tombstone is the only way a hard-deleted product reaches the till.
+                Assert.Null(cache.ById("b"));
+                Assert.Single(s.Tombstoned);
+                // A changed-since pull removes nothing by absence, tombstone or not.
+                Assert.Empty(s.Removed);
+                Assert.True(s.Ok);
+                Assert.Equal("2026-12-05T19:00:00Z", s.Cursor.ProductsSince);
+                Assert.Equal("2026-12-05T18:00:00Z", s.Cursor.CustomersSince);
+                Assert.Equal(7L, s.Cursor.LedgerAfter.Value);
+
+                // ok:false still carries a cursor in this payload on purpose: a till that
+                // saved it would skip a window it never applied.
+                var bad = PullApplier.Apply(
+                    "{\"ok\":false,\"products\":[],\"cursor\":{\"products_since\":\"2030-01-01T00:00:00Z\"}}", cache, false);
+                Assert.False(bad.Ok);
             }
             finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
         }

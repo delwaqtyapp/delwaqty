@@ -10,11 +10,13 @@ import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/domain/entities/user.dart';
 import 'package:delwaqty/features/_shared/roles/my_roles.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
+import 'package:delwaqty/features/customer/commerce/data/referral_api.dart';
 import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_sheet.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/edit_profile_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/avatar_picker.dart';
@@ -26,6 +28,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
+import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/gradient_background.dart';
 
 const double _heroOverlap = 44;
@@ -111,6 +114,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           const SizedBox(height: 18),
                           if (user != null)
                             MyRolesCard(account: accountLoginLabel(user)),
+                          if (user != null) const _InviteCodeCard(),
                           const SizedBox(height: 4),
                           _buildLogoutButton(context, l10n),
                         ],
@@ -464,6 +468,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           icon: Icons.lock_outline_rounded,
           color: primary,
           title: l10n.privacySecurity,
+          // Direction-aware chevron: ProfileSectionTile's built-in chevron
+          // always points right, which reads as "back" in RTL.
+          trailing: const _ForwardChevron(),
           onTap: () => context.push('/settings/privacy-security'),
         ),
         if (!isProvider && !isDriver)
@@ -471,6 +478,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             icon: Icons.favorite_border_rounded,
             color: primary,
             title: l10n.favorites,
+            trailing: const _ForwardChevron(),
             onTap: () => context.push('/market/favorites'),
           ),
         if (!isProvider && !isDriver)
@@ -478,6 +486,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             icon: Icons.event_note_outlined,
             color: primary,
             title: l10n.myBookings,
+            trailing: const _ForwardChevron(),
             onTap: () => context.push('/home-services/my-bookings'),
           ),
         if (!isProvider && !isDriver)
@@ -485,6 +494,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             icon: Icons.notifications_outlined,
             color: primary,
             title: l10n.notifications,
+            trailing: const _ForwardChevron(),
             onTap: () => context.push('/notifications'),
           ),
       ],
@@ -783,8 +793,8 @@ class _BentoActionTile extends StatelessWidget {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: context.textTheme.labelMedium?.copyWith(
-                  fontSize: _QuickActionGrid._labelFont,
+                style: AppTextStyles.labelMedium.copyWith(
+                  color: cs.onSurface,
                   fontWeight: FontWeight.w700,
                   height: _QuickActionGrid._labelHeight,
                 ),
@@ -935,10 +945,95 @@ class _GuestAvatar extends StatelessWidget {
           ),
         ],
       ),
+      // Guest mode is the empty / signed-out state of this page, so it
+      // shows the real login-required genie instead of a generic icon.
+      child: const GenieArt(kind: GenieKind.loginRequired, size: 96),
+    );
+  }
+}
+
+/// Forward chevron that points the way the user reads: right in LTR,
+/// left in RTL. [Icons.chevron_right_rounded] mirrors itself in RTL
+/// (matchTextDirection: true in the SDK), so one icon serves both
+/// directions — no [Directionality] switch is needed. The previous
+/// switch picked chevron_left in RTL, which mirrors to point right:
+/// backwards.
+/// Same size and muted colour as the chevron it replaces, so rows look
+/// unchanged apart from the direction.
+class _ForwardChevron extends StatelessWidget {
+  const _ForwardChevron();
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
       child: Icon(
-        Icons.person_outline_rounded,
-        size: 60,
-        color: AppColors.brandPurple.withValues(alpha: 0.75),
+        Icons.chevron_right_rounded,
+        size: 20,
+        color: context.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+      ),
+    );
+  }
+}
+
+/// Invite code (727): the user's code plus whether free weekly delivery is
+/// active right now. Silent by design: when the benefit is off the card
+/// shows no reason and no expiry — just the code. Hidden while loading, on
+/// error, and when the status has no code yet.
+class _InviteCodeCard extends ConsumerWidget {
+  const _InviteCodeCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(referralStatusProvider).asData?.value;
+    if (status == null || status.code.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final l10n = AppLocalizations.of(context);
+    final cs = context.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: ProfileSectionCard(
+        title: l10n.referralTitle,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      status.code,
+                      style: context.textTheme.bodyMedium?.copyWith(
+                        color: cs.primary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: status.code));
+                    context.showAppSnackBar(l10n.referralCodeCopied);
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(l10n.referralCopyCode),
+                ),
+              ],
+            ),
+          ),
+          if (status.eligible)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+              child: Text(
+                l10n.referralFreeDeliveryActive,
+                style: context.textTheme.bodyMedium?.copyWith(
+                  color: cs.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

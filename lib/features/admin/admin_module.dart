@@ -1,3 +1,5 @@
+import 'package:delwaqty/features/platform_features/presentation/pages/platform_switches_page.dart';
+import 'package:delwaqty/features/insurance/presentation/pages/admin_insurance_page.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/features/admin/financial/presentation/pages/admin_delivery_pricing_page.dart';
 import 'package:go_router/go_router.dart';
@@ -400,6 +402,18 @@ class AdminModule extends FeatureModule {
           ],
         ),
         GoRoute(
+          path: 'platform-switches',
+          pageBuilder: (context, state) =>
+              _adminPage(const PlatformSwitchesPage(), ownerOnly: true),
+        ),
+        GoRoute(
+          path: 'insurance',
+          pageBuilder: (context, state) => _adminPage(
+            const AdminInsurancePage(),
+            requiredPermission: 'FINANCIAL_VIEW',
+          ),
+        ),
+        GoRoute(
           path: 'owner-dashboard',
           pageBuilder: (context, state) =>
               _adminPage(const AdminOwnerDashboardPage(), ownerOnly: true),
@@ -452,15 +466,23 @@ class AdminModule extends FeatureModule {
         ),
         GoRoute(
           path: 'payout-requests',
-          pageBuilder: (context, state) => _adminPage(
-            const AdminPayoutRequestsPage(),
-            requiredPermission: 'FINANCIAL_SETTLEMENT_APPROVE',
-          ),
+          // 1022: the four payout RPCs are owner only, so the queue is too.
+          // The permission alone is no longer enough to open it: an admin who
+          // still holds FINANCIAL_SETTLEMENT_APPROVE would otherwise reach a
+          // page whose every row is a FORBIDDEN.
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminPayoutRequestsPage(), ownerOnly: true),
         ),
         GoRoute(
           path: 'withdrawal-requests',
-          pageBuilder: (context, state) =>
-              _adminPage(const AdminWithdrawalRequestsPage()),
+          // 1022: the captain withdrawal queue needs the same permission its
+          // RPCs require (605, 601). Without the gate the page opened for an
+          // admin who holds no financial permission and showed only the
+          // server's FORBIDDEN.
+          pageBuilder: (context, state) => _adminPage(
+            const AdminWithdrawalRequestsPage(),
+            requiredPermission: 'FINANCIAL_SETTLEMENT_APPROVE',
+          ),
         ),
         GoRoute(
           path: 'refund-requests',

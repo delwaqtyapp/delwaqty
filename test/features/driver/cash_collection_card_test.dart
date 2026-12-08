@@ -6,6 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// Money strings in this file follow the owner's rule of 17:21 and his choice
+// of per amount over uniform decimals at 17:25: a whole amount prints with no
+// decimal point, an amount with any fraction prints exactly two. The goldens
+// were regenerated when the formatter stopped padding whole amounts.
+
 void main() {
   setUpAll(() async {
     await (FontLoader(

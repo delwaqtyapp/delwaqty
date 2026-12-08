@@ -1,0 +1,87 @@
+<Window x:Class="Delwaqty.Pos.Wpf.AttachProofDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="إرفاق إثبات تحويل" SizeToContent="Height" MinHeight="420" Width="560" FlowDirection="RightToLeft"
+        WindowStartupLocation="CenterOwner" FontSize="16"
+        Background="{DynamicResource SaleBg}">
+    <!-- Post-sale proof (670): the customer usually shows the transfer picture
+         AFTER the sale is confirmed, so the sale-time dialog cannot take it.
+         Same names-and-handlers shape as PaymentDialog; the theme brushes come
+         from ThemeManager because the main window applies the theme before any
+         dialog opens. -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="DialogStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border Margin="22" CornerRadius="20" Background="{DynamicResource GlassBrush}" BorderBrush="#AAF5C24A" BorderThickness="1.5" Padding="22,16">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="إرفاق إثبات تحويل" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextMain}" HorizontalAlignment="Center"/>
+
+            <TextBlock x:Name="SaleLine" Grid.Row="1" Margin="0,10,0,4" FontSize="17" FontWeight="Bold"
+                       Foreground="{DynamicResource TextMain}" TextWrapping="Wrap" HorizontalAlignment="Center"/>
+
+            <StackPanel Grid.Row="2">
+                <TextBlock Text="دفعات التحويل في الفاتورة:" FontWeight="Bold" FontSize="18" Foreground="{DynamicResource TextMain}"/>
+                <!-- MaxHeight, not Height: a sale usually has one transfer payment,
+                     and a fixed 110pt box around one row leaves an empty white block
+                     between the payment line and the reference field that reads as a
+                     panel that failed to load. It still caps at 110 and scrolls when
+                     a split sale has several. -->
+                <ListBox x:Name="PaymentsList" MaxHeight="110" MinHeight="44" Margin="0,6,0,8" Background="{DynamicResource TileBg}"
+                         BorderBrush="{DynamicResource TileBorder}" BorderThickness="1.5"
+                         SelectionChanged="Payment_Changed">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontSize="17" Foreground="{DynamicResource GoldText}" FontWeight="Bold"/>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+
+            <StackPanel Grid.Row="3" Margin="0,2,0,0">
+                <TextBlock Text="مرجع العملية (إنستاباي / فودافون كاش):" FontWeight="Bold" Foreground="{DynamicResource TextSub}"/>
+                <DockPanel Margin="0,4,0,0">
+                    <Button x:Name="ProofButton" Content="إرفاق صورة التحويل" DockPanel.Dock="Left" Height="36" Padding="12,2"
+                            Margin="8,0,0,0" Style="{StaticResource DlgButton}" Background="{DynamicResource TileBg}"
+                            BorderBrush="{DynamicResource TileBorder}" BorderThickness="1.5" Foreground="{DynamicResource TextMain}"
+                            Click="AttachProof_Click"/>
+                    <TextBlock x:Name="ProofName" VerticalAlignment="Center" Foreground="{DynamicResource ChipText}"
+                               TextTrimming="CharacterEllipsis" DockPanel.Dock="Left"/>
+                    <TextBox x:Name="TransferRefBox" Height="36" Padding="6,4" MaxLength="64" VerticalContentAlignment="Center"
+                             Background="{DynamicResource TileBg}" Foreground="{DynamicResource TextMain}"
+                             BorderBrush="{DynamicResource TileBorder}" CaretBrush="{DynamicResource GoldText}"/>
+                </DockPanel>
+                <!-- The hint is the instruction ("attach the picture only", "enter the
+                     reference"), so it carries body-text contrast rather than the sub
+                     tone: #6A5A9A on this glass measured 4.75:1 in the b257 capture,
+                     which is the AA floor at 14pt and looked like a footnote. -->
+                <TextBlock x:Name="HintText" Margin="0,8,0,0" FontSize="15" Foreground="{DynamicResource TextMain}" TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <Grid Grid.Row="5" Margin="0,12,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="SaveButton" IsDefault="True" Content="حفظ الإثبات ✅" Margin="0,0,5,0" Height="54" FontSize="20"
+                        Style="{StaticResource DlgButton}" Background="{StaticResource PayGreen}" Click="Save_Click"/>
+                <Button Grid.Column="1" IsCancel="True" Content="إلغاء" Margin="5,0,0,0" Height="54" FontSize="19"
+                        Style="{StaticResource DlgButton}" Background="Transparent" BorderBrush="#E0566B" BorderThickness="1.5"
+                        Foreground="{DynamicResource CancelFg}" Click="Cancel_Click"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

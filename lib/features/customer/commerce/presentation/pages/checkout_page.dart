@@ -19,12 +19,15 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class CheckoutPage extends ConsumerStatefulWidget {
   const CheckoutPage({super.key});
@@ -347,7 +350,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               total: orderTotal,
               deliveryFee: deliveryFee,
               isPlacing: _isPlacing,
-              onPlace: () => _placeOrder(cartsNow),
+              onPlace: () => _placeOrder(cartsNow, orderTotal),
             ),
       body: cartAsync.when(
         data: (carts) {
@@ -373,6 +376,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               ),
             );
           }
+
+          // The merchant's real delivery time (merchants.delivery_time_min),
+          // from the single store's merchant; 30-40 stays the fallback when
+          // the merchant sets none (null or zero). The row shows only when
+          // active.length == 1, so active.first is that store's merchant.
+          final deliveryMinutes = ref
+              .watch(
+                cartMerchantDeliveryMinutesProvider(active.first.merchantId),
+              )
+              .asData
+              ?.value;
+          final deliveryTimeValue =
+              deliveryMinutes != null && deliveryMinutes > 0
+              ? l10n.estimatedDeliveryTime('$deliveryMinutes')
+              : l10n.estimatedDeliveryTime('30-40');
 
           // 395: pull to refresh re-reads the gift balance (and the fee),
           // so credit granted or spent elsewhere never stays stale here.
@@ -502,8 +520,10 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   beginOffset: const Offset(0, 0.15),
                   // Full-width option tiles: a horizontal segmented control
                   // fragments the Arabic labels at large text scales.
-                  // Launch rails are cash collected by the courier and the
-                  // Delwaqty wallet balance, nothing else.
+                  // Launch rail is cash collected by the courier, nothing
+                  // else: the trial is cash-only. The wallet tile returns
+                  // with the wallet-accounting follow-up, once the wallet
+                  // debit and its error messages have landed (owner word).
                   child: Column(
                     children: [
                       _PaymentOptionTile(
@@ -561,9 +581,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   delay: const Duration(milliseconds: 700),
                   child: Card(
                     elevation: 0,
-                    color: colorScheme.surfaceContainerLow,
+                    color: colorScheme.brightness == Brightness.dark
+                        ? AppColors.surfaceDark
+                        : AppColors.surfaceLight,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(AppSpacing.radiusXl),
+                      side: BorderSide(
+                        color: AppColors.borderSubtle.withValues(alpha: 0.6),
+                      ),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -589,7 +614,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             _SummaryRow(
                               label: l10n.subtotal,
                               value:
-                                  '${active[i].subtotal.toStringAsFixed(0)} ${l10n.egp}',
+                                  '${formatMoney(active[i].subtotal)} ${l10n.egp}',
                             ),
                             if (_storeFee(ref, active[i]) > 0)
                               _SummaryRow(
@@ -597,13 +622,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 // Stores after the first show the
                                 // server-computed +5 (672) in their fee.
                                 value:
-                                    '${(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0)).toStringAsFixed(0)} ${l10n.egp}',
+                                    '${formatMoney(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0))} ${l10n.egp}',
                               ),
                             if (active[i].discount > 0)
                               _SummaryRow(
                                 label: l10n.discount,
                                 value:
-                                    '-${active[i].discount.toStringAsFixed(0)} ${l10n.egp}',
+                                    '-${formatMoney(active[i].discount)} ${l10n.egp}',
                                 color: colorScheme.primary,
                               ),
                             if (active.length > 1) ...[
@@ -640,22 +665,16 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             _SummaryRow(
                               label: l10n.platformCredit,
                               value:
-                                  '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
+                                  '-${formatMoney(creditApplied)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
-                            if (ref
-                                    .watch(
-                                      _merchantEtaProvider(
-                                        active.first.merchantId,
-                                      ),
-                                    )
-                                    .value
-                                case final eta?)
-                              _SummaryRow(
-                                label: l10n.estimatedDelivery,
-                                value: l10n.estimatedDeliveryTime(eta),
-                              ),
+                            // One delivery time everywhere: the merchant's real
+                            // time, 30-40 only when the merchant sets none.
+                            _SummaryRow(
+                              label: l10n.estimatedDelivery,
+                              value: deliveryTimeValue,
+                            ),
                           if (checkoutContactPhone(ref.watch(authStateProvider))
                               case final phone?)
                             _SummaryRow(
@@ -665,8 +684,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
                             label: l10n.total,
-                            value:
-                                '${orderTotal.toStringAsFixed(0)} ${l10n.egp}',
+                            value: '${formatMoney(orderTotal)} ${l10n.egp}',
                             isBold: true,
                           ),
                           if (grouped) ...[
@@ -808,7 +826,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(
-                '${l10n.couponApplied} -${discount.toStringAsFixed(0)} ${l10n.egp}',
+                '${l10n.couponApplied} -${formatMoney(discount)} ${l10n.egp}',
               ),
               backgroundColor: colorScheme.primary,
             ),
@@ -902,7 +920,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     return saved == true;
   }
 
-  Future<void> _placeOrder(List<commerce.Cart> carts) async {
+  Future<void> _placeOrder(List<commerce.Cart> carts, double totalDue) async {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
     final address = _addressController.text.trim();
@@ -1052,10 +1070,31 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           _createOrderErrorHasCode(e, 'RECIPIENT_NAME_REQUIRED')) {
         final captured = await _askRecipientContact(e);
         if (captured && mounted) {
-          await _placeOrder(carts);
+          await _placeOrder(carts, totalDue);
           return;
         }
         if (!mounted) return;
+      }
+      // The server debits the wallet at create_order (migration 623), so
+      // a balance that dropped after the pre-send check surfaces here as
+      // INSUFFICIENT_WALLET_BALANCE: show the top-up message + action,
+      // never the generic error. The same code is mapped to this message
+      // in app_error_text.dart (checkoutErrorMessage), so any caller
+      // rendering checkoutErrorText gets it too; this branch only adds
+      // the Top Up action, which a string cannot carry.
+      if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.walletPaymentFailed),
+            backgroundColor: cs.error,
+            action: SnackBarAction(
+              label: l10n.topUp,
+              textColor: AppColors.surfaceLight,
+              onPressed: () => context.push('/wallet/topup'),
+            ),
+          ),
+        );
+        return;
       }
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
@@ -1140,8 +1179,8 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       title,
-      style: context.textTheme.titleMedium?.copyWith(
-        fontWeight: FontWeight.bold,
+      style: AppTextStyles.titleMedium.copyWith(
+        color: Theme.of(context).colorScheme.onSurface,
       ),
     );
   }
@@ -1212,31 +1251,44 @@ class _PaymentOptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    // Calm brand tokens only: lavender glass when selected, a soft warm
+    // plum tint in dark mode — never black, never a dark button fill.
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark ? AppColors.brandViolet : AppColors.brandPurple;
+    final fill = selected
+        ? (isDark
+              ? AppColors.brandViolet.withValues(alpha: 0.16)
+              : AppColors.brandLavender)
+        : (isDark
+              ? AppColors.brandPurpleDeep.withValues(alpha: 0.12)
+              : AppColors.surfaceLight);
     return Semantics(
       button: true,
       selected: selected,
       inMutuallyExclusiveGroup: true,
       label: subtitle == null ? label : '$label, $subtitle',
       child: Material(
-        color: selected ? cs.primaryContainer : cs.surface,
+        color: fill,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           side: BorderSide(
-            color: selected ? cs.primary : cs.outlineVariant,
+            color: selected ? accent : AppColors.borderSubtle,
             width: selected ? 1.5 : 1,
           ),
         ),
         child: InkWell(
           onTap: () => onSelected(value),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           canRequestFocus: true,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.d16,
+              vertical: AppSpacing.d12,
+            ),
             child: Row(
               children: [
-                Icon(icon, color: selected ? cs.primary : cs.onSurfaceVariant),
-                const SizedBox(width: 12),
+                Icon(icon, color: selected ? accent : AppColors.textMuted),
+                const SizedBox(width: AppSpacing.d12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1244,18 +1296,22 @@ class _PaymentOptionTile extends StatelessWidget {
                     children: [
                       Text(
                         label,
-                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                        style: AppTextStyles.bodyLarge.copyWith(
+                          color: Theme.of(context).colorScheme.onSurface,
                           fontWeight: selected
                               ? FontWeight.w600
                               : FontWeight.normal,
                         ),
                       ),
                       if (subtitle case final sub?) ...[
-                        const SizedBox(height: 2),
+                        const SizedBox(height: AppSpacing.d4),
                         Text(
                           sub,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                          style: AppTextStyles.bodySmall.copyWith(
+                            color: isDark
+                                ? AppColors.brandLavenderSoft
+                                : AppColors.textMuted,
+                          ),
                         ),
                       ],
                     ],
@@ -1272,7 +1328,7 @@ class _PaymentOptionTile extends StatelessWidget {
                         ? Icons.radio_button_checked_rounded
                         : Icons.radio_button_off_rounded,
                     key: ValueKey<bool>(selected),
-                    color: selected ? cs.primary : cs.onSurfaceVariant,
+                    color: selected ? accent : AppColors.textMuted,
                   ),
                 ),
               ],
@@ -1377,22 +1433,6 @@ String? orderNoteOrNull(String text) {
   return t.isEmpty ? null : t;
 }
 
-/// Merchant's typical delivery time in minutes (public view, 449). Null when
-/// the merchant has not set one, so the row is hidden instead of showing 0.
-final _merchantEtaProvider = FutureProvider.family<int?, String>((
-  ref,
-  merchantId,
-) async {
-  if (merchantId.isEmpty) return null;
-  final row = await Supabase.instance.client
-      .from('merchants_public')
-      .select('delivery_time_min')
-      .eq('id', merchantId)
-      .maybeSingle();
-  final v = (row?['delivery_time_min'] as num?)?.toInt();
-  return (v == null || v <= 0) ? null : v;
-});
-
 /// The number the courier will call: account phone, else contact phone.
 String? checkoutContactPhone(AuthState auth) {
   if (auth is! AuthAuthenticated) return null;
@@ -1423,7 +1463,6 @@ class _CheckoutActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     return SafeArea(
       top: false,
@@ -1439,7 +1478,12 @@ class _CheckoutActionBar extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 10, 16, 12),
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            AppSpacing.d16,
+            AppSpacing.d8,
+            AppSpacing.d16,
+            AppSpacing.d12,
+          ),
           child: TweenAnimationBuilder<double>(
             key: ValueKey<double>(total),
             tween: Tween<double>(begin: 1, end: 0),
@@ -1475,7 +1519,7 @@ class _CheckoutActionBar extends StatelessWidget {
                               duration: const Duration(milliseconds: 450),
                               curve: Curves.easeOutCubic,
                               builder: (context, value, _) => Text(
-                                '${value.toStringAsFixed(0)} ${l10n.egp}',
+                                '${formatMoney(value)} ${l10n.egp}',
                                 style: tt.headlineSmall?.copyWith(
                                   color: AppColors.textPrimary,
                                   fontWeight: FontWeight.bold,
@@ -1491,7 +1535,7 @@ class _CheckoutActionBar extends StatelessWidget {
                       height: 34,
                       color: AppColors.brandGold.withValues(alpha: 0.5),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: AppSpacing.d12),
                     Flexible(
                       flex: 2,
                       child: Column(
@@ -1508,7 +1552,7 @@ class _CheckoutActionBar extends StatelessWidget {
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerEnd,
                             child: Text(
-                              '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                              '${formatMoney(deliveryFee)} ${l10n.egp}',
                               style: tt.bodyLarge?.copyWith(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,
@@ -1520,21 +1564,50 @@ class _CheckoutActionBar extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppSpacing.d8),
+                // Primary action: calm purple gradient (violet -> purple
+                // -> deep), never black and never a dark fill.
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton(
-                    onPressed: isPlacing ? null : onPlace,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
+                  height: AppSpacing.d48,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          AppColors.brandViolet,
+                          AppColors.brandPurple,
+                          AppColors.brandPurpleDeep,
+                        ],
+                      ),
+                      borderRadius: AppSpacing.borderRadiusButton,
                     ),
-                    child: isPlacing
-                        ? AppLoader.circular(
-                            size: 20,
-                            strokeWidth: 2,
-                            color: cs.onPrimary,
-                          )
-                        : Text(l10n.placeOrder),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      // Button role for screen readers: the gradient
+                      // DecoratedBox + InkWell alone exposes no button.
+                      child: Semantics(
+                        button: true,
+                        enabled: !isPlacing,
+                        child: InkWell(
+                          onTap: isPlacing ? null : onPlace,
+                          borderRadius: AppSpacing.borderRadiusButton,
+                          child: Center(
+                            child: isPlacing
+                                ? AppLoader.circular(
+                                    size: 20,
+                                    strokeWidth: 2,
+                                    color: AppColors.surfaceLight,
+                                  )
+                                : Text(
+                                    l10n.placeOrder,
+                                    style: AppTextStyles.labelLarge.copyWith(
+                                      color: AppColors.surfaceLight,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],

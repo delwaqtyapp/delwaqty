@@ -69,6 +69,14 @@ void main() {
     );
   });
 
+  test('sample fare rounds a half piastre the way the server does', () {
+    // 0.29 EGP/km for half a kilometre is 0.145 EGP. The server rounds numeric
+    // half away from zero and charges 0.15; rounding the binary double through
+    // toStringAsFixed charged 0.14.
+    final r = _parse(base: '0', km: '0.29', kg: '0', min: '0')!;
+    expect(sampleDeliveryFare(r, km: 0.5, kg: 0), 0.15);
+  });
+
   Future<void> pump(
     WidgetTester tester, {
     required bool canEdit,

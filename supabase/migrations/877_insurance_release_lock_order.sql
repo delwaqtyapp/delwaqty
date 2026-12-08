@@ -4,10 +4,10 @@
 -- 749 (749_settlement_fix.sql, _driver_insurance_release) locked the
 -- reservation row first and the account row second. Its siblings in the same
 -- file do the opposite: _driver_insurance_consume locks the account at
--- 749:1524 and the reservation at 749:1527, and _driver_insurance_reserve /
--- _driver_insurance_reserve_capped lock the account at 749:1414 and 749:1463
--- before they insert the reservation. (Those are the line numbers at the 749
--- revision this branch carries; the function name is the durable handle.) Two lock orders over the same two rows
+-- 749:1527 and the reservation at 749:1530, and _driver_insurance_reserve /
+-- _driver_insurance_reserve_capped lock the account at 749:1417 and 749:1466
+-- before they insert the reservation. (Those numbers were re-derived by
+-- reading those lines at master 82b8c567; the function name is the durable handle.) Two lock orders over the same two rows
 -- is a deadlock, not a slowdown: a release (remittance QR scan, cancellation,
 -- return) that meets a consume for the same captain and order closes the
 -- cycle, and the deadlock detector aborts one of them. One captain holding
@@ -18,11 +18,16 @@
 --
 -- THE RULE, for whoever adds a third path: a function that touches a
 -- driver_insurance_reservations row takes the driver_insurance_accounts row
--- for that driver first. Account, then reservation, always.
+-- for that driver first. Account, then reservation, always. In 894's global
+-- settlement order that puts the insurance pair between direct_handoffs and
+-- merchant_commission_accounts, account first.
 --
 -- Proof: supabase/harness/877_lock_order_harness.sh applies the shipped body
 -- of the 749 revision and of this one to two real sessions, and shows the
--- deadlock (40P01) on the old order and a block-then-complete on this one.
+-- deadlock (40P01) on the old order and a block-then-complete on this one. A
+-- third connection probes the reservation row FOR UPDATE NOWAIT while the
+-- release is blocked, so which lock the release took first is observed, not
+-- inferred from a stopwatch.
 
 CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)
  RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER

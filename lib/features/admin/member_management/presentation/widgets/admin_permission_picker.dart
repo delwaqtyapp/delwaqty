@@ -109,15 +109,17 @@ class _AdminPermissionPickerState extends State<AdminPermissionPicker> {
     final shown = <AdminPermissionGroup, List<String>>{};
     for (final e in kAdminPermissionGroups.entries) {
       final groupName = adminPermissionGroupLabel(l10n, e.key).toLowerCase();
-      final codes = q.isEmpty
-          ? e.value
-          : e.value
-                .where(
-                  (c) =>
-                      adminPermissionLabel(l10n, c).toLowerCase().contains(q) ||
-                      groupName.contains(q),
-                )
-                .toList();
+      // Codes that gate nothing on the server are never offered: the grant
+      // would save and change nothing (kAdminPermissionGatesNothing).
+      final codes = e.value
+          .where((c) => !adminPermissionGatesNothing(c))
+          .where(
+            (c) =>
+                q.isEmpty ||
+                adminPermissionLabel(l10n, c).toLowerCase().contains(q) ||
+                groupName.contains(q),
+          )
+          .toList();
       if (codes.isNotEmpty) shown[e.key] = codes;
     }
     return Column(

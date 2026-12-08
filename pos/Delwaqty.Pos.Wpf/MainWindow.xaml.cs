@@ -429,7 +429,7 @@ namespace Delwaqty.Pos.Wpf
         private void Discount_Changed(object sender, TextChangedEventArgs e)
         {
             decimal d;
-            if (decimal.TryParse(DiscountBox.Text, out d))
+            if (MoneyText.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
                 // SetDiscount clamps to the subtotal: show the clamped value
@@ -602,7 +602,7 @@ namespace Delwaqty.Pos.Wpf
         {
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
-            if (row == null || row.ProductId == null || !decimal.TryParse(CountedBox.Text, out counted))
+            if (row == null || row.ProductId == null || !MoneyText.TryParse(CountedBox.Text, out counted))
             {
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
                 return;
@@ -706,14 +706,14 @@ namespace Delwaqty.Pos.Wpf
                     if (parts.Length >= 2)
                     {
                         _currentShiftId = parts[0].Length > 0 ? parts[0] : null;
-                        decimal.TryParse(parts[1], out _currentFloat);
+                        MoneyText.TryParse(parts[1], out _currentFloat);
                         if (parts.Length >= 3) _serverShiftId = parts[2].Length > 0 ? parts[2] : null;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
                         if (parts.Length >= 4)
                         {
                             decimal pc;
-                            if (decimal.TryParse(parts[3], out pc) &&
+                            if (MoneyText.TryParse(parts[3], out pc) &&
                                 (_serverShiftId ?? _currentShiftId) != null)
                             {
                                 _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
@@ -809,7 +809,7 @@ namespace Delwaqty.Pos.Wpf
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
             decimal floatAmount;
-            if (!decimal.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            if (!MoneyText.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
             if (_currentShiftId != null)
             {
                 // A shift that opened itself on the first sale carries a zero float, and
@@ -847,7 +847,7 @@ namespace Delwaqty.Pos.Wpf
         {
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
             decimal closing;
-            if (!decimal.TryParse(ClosingCashBox.Text, out closing))
+            if (!MoneyText.TryParse(ClosingCashBox.Text, out closing))
             {
                 CloseResultText.Text = "أدخل النقدية الفعلية أولاً";
                 return;

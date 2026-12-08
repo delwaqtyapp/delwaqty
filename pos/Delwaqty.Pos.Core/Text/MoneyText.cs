@@ -37,6 +37,19 @@ namespace Delwaqty.Pos.Core.Text
                 : r.ToString("0.00", CultureInfo.InvariantCulture);
         }
 
+        /// <summary>
+        /// Reads an amount back out of text. MOVE, NOT FIX: this body is exactly what
+        /// every money box did before it had a name - the current culture's parser, and
+        /// a trim - so the behaviour is unchanged by this commit and the test that goes
+        /// with it fails against the defect rather than against a refactor. The fix and
+        /// the rule it enforces land in the next commit, and the rule belongs in this
+        /// comment because this is where the next person adds a box.
+        /// </summary>
+        public static bool TryParse(string text, out decimal value)
+        {
+            return decimal.TryParse((text ?? string.Empty).Trim(), out value);
+        }
+
         /// <summary>The same figure with the currency mark, for the screens that show one.</summary>
         public static string MoneyWithCurrency(decimal v)
         {

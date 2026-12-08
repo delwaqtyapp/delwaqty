@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Sync
 {
@@ -205,7 +206,7 @@ namespace Delwaqty.Pos.Core.Sync
         {
             if (!el.TryGetProperty(name, out var v)) return null;
             if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-            if (v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), out var s)) return s;
+            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParse(v.GetString(), out var s)) return s;
             return null;
         }
     }

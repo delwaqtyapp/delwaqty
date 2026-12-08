@@ -1,0 +1,631 @@
+-- 986_pos_stock_expiry_and_scope.sql
+-- Five things the review found, all of them about a number that is confident and wrong.
+--
+-- 1. The derived columns could be written around the accountant. 967 refuses a direct
+--    write to products.shelf_qty and products.store_qty inside products_stock_accounting,
+--    but attached that trigger to UPDATE OF stock_quantity only, so a statement that
+--    changed nothing but shelf_qty never fired it. The columns are the numbers the board
+--    prints and the baseline a count correction commits against, so they are re-attached
+--    to all three columns here. The body needs no change: the refusal is the first thing
+--    it does.
+--
+-- 2. A batch id has to prove it belongs to this product and this merchant. Before this
+--    file, _pos_stock_apply_internal took p_batch_id on trust and passed it to
+--    _pos_stock_move_place, which looks the batch up by id alone, so a caller who owned
+--    one shop could move another shop's batch by naming it. The check is made at the door,
+--    once, for every op that names a batch.
+--
+-- 3. A receipt id has to prove the same thing. The receive branch attached a new batch to
+--    p_receipt_id without asking whose receipt it was.
+--
+-- 4. Expired stock is not sellable. _pos_stock_consume took the earliest expiry first,
+--    which for a dead batch means it sold the dead one before the live one, and nothing
+--    in the chain refused it. A sale now draws only from unexpired batches and says
+--    EXPIRED_ONLY when that is all that is left. The paths that legitimately touch expired
+--    stock (a write-off, a return to the supplier, a physical count, and the offline sale
+--    that already happened at the till) say so explicitly.
+--
+-- 5. The board forecasts on sellable stock. days_left divided the whole stock, expired
+--    batches included, so a product with nothing sellable behind it read "enough for two
+--    days". It now divides what can actually be sold, and a product whose only stock is
+--    expired carries stock_state = 'expired_only' with no days_left at all.
+--
+-- Numbering: 985 belongs to the cashier team, so this takes 986.
+
+
+-- ===================== 1. the derived columns, all three of them =====================
+
+DROP TRIGGER IF EXISTS trg_products_stock_accounting ON public.products;
+CREATE TRIGGER trg_products_stock_accounting
+  BEFORE UPDATE OF stock_quantity, shelf_qty, store_qty ON public.products
+  FOR EACH ROW EXECUTE FUNCTION public.products_stock_accounting();
+
+COMMENT ON COLUMN public.products.shelf_qty IS
+  'Sum of pos_stock_levels.qty where place=shelf. Maintained by the accounting trigger; a direct write is refused by it.';
+COMMENT ON COLUMN public.products.store_qty IS
+  'Sum of pos_stock_levels.qty where place=store. Maintained by the accounting trigger; a direct write is refused by it.';
+
+
+-- ===================== 2. the flag a person reads =====================
+
+-- An offline sale that comes out of an expired batch is allowed to land, because the
+-- money already moved at the till. That exception has to be visible somewhere a person
+-- looks, or it is a silent exception in a table nobody opens. This is that place: the
+-- accountant writes one row per batch it took expired units from, the merchant reads it
+-- on the product card, and the ledger row says it in words as well.
+CREATE TABLE IF NOT EXISTS public.pos_stock_flags (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  merchant_id uuid NOT NULL REFERENCES public.merchants(id) ON DELETE CASCADE,
+  product_id uuid NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+  batch_id bigint REFERENCES public.pos_stock_batches(id) ON DELETE SET NULL,
+  kind text NOT NULL CHECK (kind IN ('expired_sale')),
+  qty numeric(12,3) NOT NULL,
+  place text,
+  noted_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES public.users(id)
+);
+COMMENT ON TABLE public.pos_stock_flags IS
+  'Movements a person has to see. Today: a sale that came out of a batch already past its date. Written by the accountant, never by a client.';
+
+CREATE INDEX IF NOT EXISTS idx_pos_stock_flags_product_noted ON public.pos_stock_flags (product_id, noted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_flags_merchant_noted ON public.pos_stock_flags (merchant_id, noted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_flags_batch_id ON public.pos_stock_flags (batch_id);
+CREATE INDEX IF NOT EXISTS idx_pos_stock_flags_created_by ON public.pos_stock_flags (created_by);
+
+ALTER TABLE public.pos_stock_flags ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS pos_stock_flags_read ON public.pos_stock_flags;
+CREATE POLICY pos_stock_flags_read ON public.pos_stock_flags FOR SELECT TO authenticated
+  USING (public.is_merchant_owner(merchant_id) OR public.is_admin());
+
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('pos_stock_flags', public._cashier_policy_set_md5('pos_stock_flags'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
+
+-- ===================== 3. expired stock is not sellable =====================
+
+-- The old six-argument body is dropped rather than left beside the new one: a function
+-- with a defaulted seventh argument would make every six-argument call ambiguous.
+DROP FUNCTION IF EXISTS public._pos_stock_consume(uuid, numeric, text, text, text, boolean);
+
+CREATE OR REPLACE FUNCTION public._pos_stock_consume(
+  p_product_id uuid,
+  p_qty numeric,
+  p_kind text,
+  p_reason text DEFAULT NULL,
+  p_note text DEFAULT NULL,
+  p_write_ledger boolean DEFAULT true,
+  p_allow_expired boolean DEFAULT false
+) RETURNS numeric
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_need numeric := p_qty;
+  v_take numeric;
+  v_left numeric;
+  v_row record;
+  v_merchant uuid;
+  v_dead numeric;
+BEGIN
+  IF p_qty IS NULL OR p_qty <= 0 THEN
+    RETURN 0;
+  END IF;
+
+  SELECT p.merchant_id INTO v_merchant FROM public.products p WHERE p.id = p_product_id;
+
+  FOR v_row IN
+    SELECT l.batch_id, l.place, l.qty, b.expiry_date
+      FROM public.pos_stock_levels l
+      JOIN public.pos_stock_batches b ON b.id = l.batch_id
+     WHERE l.product_id = p_product_id
+       AND l.qty > 0
+       -- A dead batch is not stock a sale can take. The callers that must reach it
+       -- (write-off, supplier return, count, and a sale that already happened offline)
+       -- pass p_allow_expired.
+       AND (p_allow_expired
+            OR b.expiry_date IS NULL
+            OR b.expiry_date >= current_date)
+     ORDER BY (l.place = 'shelf') DESC,        -- shelf before store
+              (b.expiry_date IS NULL),         -- dated before undated
+              b.expiry_date,                   -- FEFO
+              b.production_date NULLS LAST,
+              b.id
+  LOOP
+    EXIT WHEN v_need <= 0;
+    v_take := LEAST(v_row.qty, v_need);
+    UPDATE public.pos_stock_levels
+       SET qty = qty - v_take, updated_at = now()
+     WHERE batch_id = v_row.batch_id AND place = v_row.place;
+    -- Only a sale out of a dead batch is an exception. A write-off or a count that
+    -- clears expired stock is the expected action and is not flagged.
+    IF p_kind = 'sale'
+       AND v_row.expiry_date IS NOT NULL AND v_row.expiry_date < current_date THEN
+      INSERT INTO public.pos_stock_flags
+        (merchant_id, product_id, batch_id, kind, qty, place, created_by)
+      VALUES (v_merchant, p_product_id, v_row.batch_id, 'expired_sale', v_take,
+              v_row.place, auth.uid());
+    END IF;
+    IF p_write_ledger THEN
+      INSERT INTO public.pos_stock_moves
+        (merchant_id, product_id, batch_id, place, kind, qty, reason, note, created_by)
+      -- An offline sale that already happened is allowed to take expired stock, and
+      -- the row says so in words a person reads on the ledger, because a flag nobody
+      -- sees is a silent exception.
+      VALUES (v_merchant, p_product_id, v_row.batch_id, v_row.place, p_kind,
+              -v_take, p_reason,
+              CASE WHEN p_kind = 'sale'
+                    AND v_row.expiry_date IS NOT NULL AND v_row.expiry_date < current_date
+                   THEN COALESCE(p_note || ' | ', '') || 'sold from a batch that expired ' || to_char(v_row.expiry_date, 'YYYY-MM-DD')
+                   ELSE p_note END,
+              auth.uid());
+    END IF;
+    v_need := v_need - v_take;
+  END LOOP;
+
+  IF v_need > 0 THEN
+    IF NOT p_allow_expired THEN
+      SELECT COALESCE(SUM(l.qty), 0) INTO v_dead
+        FROM public.pos_stock_levels l
+        JOIN public.pos_stock_batches b ON b.id = l.batch_id
+       WHERE l.product_id = p_product_id
+         AND l.qty > 0
+         AND b.expiry_date IS NOT NULL
+         AND b.expiry_date < current_date;
+      IF v_dead > 0 THEN
+        RAISE EXCEPTION 'EXPIRED_ONLY: asked %, % of it is past its date. Withdraw the expired batch (write_off) and receive a fresh one before selling it.',
+          p_qty, v_dead
+          USING ERRCODE = '22023';
+      END IF;
+    END IF;
+    -- The levels did not hold what the caller asked to remove. Say so and take
+    -- nothing: a partial consumption that reports success is a stock number that
+    -- silently disagrees with the shop.
+    RAISE EXCEPTION 'INSUFFICIENT_STOCK: asked %, found %', p_qty, p_qty - v_need
+      USING ERRCODE = '22023';
+  END IF;
+
+  RETURN p_qty;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean) FROM PUBLIC;
+
+
+-- ===================== 4. the accountant passes "already happened" through =====================
+
+-- The body is 967's with the 983 ledger-ownership fix in it, plus one change: the
+-- consumption it performs on a legacy writer's behalf allows expired batches, because
+-- that writer is an offline sale or a void that has already happened at the till and
+-- must not fail at sync. Refusing it there would leave the op queued forever.
+CREATE OR REPLACE FUNCTION public.products_stock_accounting()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_ctx text;
+  v_delta numeric;
+  v_shelf numeric;
+  v_store numeric;
+  v_ledger boolean;
+BEGIN
+  -- 6a0. shelf_qty and store_qty are derived. A client that writes them directly
+  -- would be writing the number the count RPC then commits against, so they are
+  -- refused outside the bookkeeping contexts, and reset otherwise.
+  IF NEW.shelf_qty IS DISTINCT FROM OLD.shelf_qty
+     OR NEW.store_qty IS DISTINCT FROM OLD.store_qty THEN
+    IF COALESCE(current_setting('pos.stock_ctx', true), '') NOT IN ('apply', 'totals') THEN
+      RAISE EXCEPTION
+        'STOCK_WRITE_REFUSED: shelf_qty and store_qty are derived from the batches and cannot be written'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  -- 6a. The guard, on UPDATE only. A real client request runs as 'authenticated'
+  -- (or 'anon'); inside a SECURITY DEFINER function current_user is the function
+  -- owner, so this binds the definer writers and the till's RPCs while refusing
+  -- PostgREST. Checked BEFORE the context flag: a client cannot talk its way past it.
+  IF current_user IN ('authenticated', 'anon') THEN
+    RAISE EXCEPTION
+      'STOCK_WRITE_REFUSED: stock is written through pos_stock_apply or the cashier RPCs, not by a direct table write'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- 6b. Tracking transitions, defined rather than left to arithmetic.
+  IF NEW.stock_quantity IS NULL THEN
+    IF OLD.stock_quantity IS NOT NULL THEN
+      UPDATE public.pos_stock_levels SET qty = 0, updated_at = now()
+       WHERE product_id = NEW.id AND qty <> 0;
+      NEW.shelf_qty := 0;
+      NEW.store_qty := 0;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF OLD.stock_quantity IS NULL THEN
+    -- starting to track: the caller's number is the truth, levels are rebuilt to it
+    UPDATE public.pos_stock_levels SET qty = 0, updated_at = now()
+     WHERE product_id = NEW.id AND qty <> 0;
+    PERFORM public._pos_stock_raise(NEW.id, NEW.stock_quantity, 'shelf', 'opening', NULL,
+                                    'tracking started', NULL, true);
+    SELECT t.shelf, t.store INTO v_shelf, v_store
+      FROM public._pos_stock_totals(NEW.id) t;
+    NEW.shelf_qty := v_shelf;
+    NEW.store_qty := v_store;
+    NEW.stock_quantity := round(v_shelf + v_store)::int;
+    NEW.updated_at := now();
+    RETURN NEW;
+  END IF;
+
+  v_ctx := COALESCE(current_setting('pos.stock_ctx', true), '');
+  IF v_ctx IN ('apply', 'totals') THEN
+    -- pos_stock_apply and _pos_stock_write_totals have already done the accounting.
+    NEW.updated_at := now();
+    RETURN NEW;
+  END IF;
+
+  v_delta := COALESCE(NEW.stock_quantity, 0) - COALESCE(OLD.stock_quantity, 0);
+  IF v_delta = 0 THEN
+    RETURN NEW;
+  END IF;
+
+  -- Who owns the ledger row is stated by the writer, not inferred from timing. The old
+  -- test ("a movement already exists at now()") only held for writers that inserted
+  -- their movement before updating the product; the three that insert afterwards wrote
+  -- a second, wrong-kind row through this trigger. 983 replaced it; it is stated here
+  -- because this file re-creates the body.
+  v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';
+
+  IF v_delta < 0 THEN
+    PERFORM public._pos_stock_consume(NEW.id, -v_delta,
+              COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'sale'),
+              NULL, 'legacy writer', v_ledger, true);
+  ELSE
+    PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
+              COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),
+              NULL, NULL, 'legacy writer', v_ledger);
+  END IF;
+  PERFORM set_config('pos.stock_kind', '', true);
+  PERFORM set_config('pos.stock_ledger', '', true);
+
+  SELECT t.shelf, t.store INTO v_shelf, v_store
+    FROM public._pos_stock_totals(NEW.id) t;
+  NEW.shelf_qty := v_shelf;
+  NEW.store_qty := v_store;
+  NEW.stock_quantity := round(v_shelf + v_store)::int;
+  NEW.updated_at := now();
+
+  RETURN NEW;
+END;
+$function$;
+
+
+-- ===================== 5. a batch and a receipt have to prove their scope =====================
+
+CREATE OR REPLACE FUNCTION public._pos_stock_apply_internal(
+  p_merchant_id uuid,
+  p_product_id uuid,
+  p_op text,
+  p_qty numeric,
+  p_place text DEFAULT NULL,
+  p_batch_id bigint DEFAULT NULL,
+  p_from_place text DEFAULT NULL,
+  p_reason text DEFAULT NULL,
+  p_note text DEFAULT NULL,
+  p_production_date date DEFAULT NULL,
+  p_expiry_date date DEFAULT NULL,
+  p_unit_cost numeric DEFAULT NULL,
+  p_batch_no text DEFAULT NULL,
+  p_receipt_id bigint DEFAULT NULL,
+  p_client_op_id uuid DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_product public.products%ROWTYPE;
+  v_batch bigint := p_batch_id;
+  v_batch_before numeric;
+  v_prev_ctx text := COALESCE(current_setting('pos.stock_ctx', true), '');
+  v_result jsonb;
+BEGIN
+  SELECT * INTO v_product FROM public.products WHERE id = p_product_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'PRODUCT_NOT_FOUND');
+  END IF;
+  IF v_product.merchant_id IS DISTINCT FROM p_merchant_id THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'WRONG_MERCHANT');
+  END IF;
+  IF v_product.stock_quantity IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'STOCK_NOT_TRACKED');
+  END IF;
+
+  -- A batch named by the caller is proved to be this merchant's and this product's
+  -- before anything moves. Before this check, p_batch_id was taken on trust and passed
+  -- to _pos_stock_move_place, which looks a batch up by id alone, so owning one shop
+  -- was enough to move another shop's batch.
+  IF p_batch_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stock_batches b
+                    WHERE b.id = p_batch_id
+                      AND b.product_id = p_product_id
+                      AND b.merchant_id = p_merchant_id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'BATCH_NOT_IN_SCOPE');
+    END IF;
+  END IF;
+
+  -- The same for the receipt a receive line attaches to.
+  IF p_receipt_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stock_receipts r
+                    WHERE r.id = p_receipt_id
+                      AND r.merchant_id = p_merchant_id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'RECEIPT_NOT_IN_SCOPE');
+    END IF;
+  END IF;
+
+  -- Idempotency for the offline queue: the same client op twice must not move
+  -- stock twice. The key is claimed BEFORE any stock moves, so a replay cannot
+  -- slip between the check and the write. The whole call is one transaction: if it
+  -- fails, the claim goes with it.
+  IF p_client_op_id IS NOT NULL THEN
+    INSERT INTO public.pos_stock_ops (merchant_id, client_op_id, product_id, op, applied_by)
+    VALUES (p_merchant_id, p_client_op_id, p_product_id, p_op, v_uid)
+    ON CONFLICT (merchant_id, client_op_id) DO NOTHING;
+    IF NOT FOUND THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_APPLIED');
+    END IF;
+  END IF;
+
+  PERFORM set_config('pos.stock_ctx', 'apply', true);
+
+  IF p_op = 'receive' THEN
+    INSERT INTO public.pos_stock_batches
+      (merchant_id, product_id, receipt_id, batch_no, production_date, expiry_date, unit_cost, created_by)
+    VALUES (p_merchant_id, p_product_id, p_receipt_id, p_batch_no,
+            p_production_date, p_expiry_date, p_unit_cost, v_uid)
+    RETURNING id INTO v_batch;
+    PERFORM public._pos_stock_raise(p_product_id, p_qty, COALESCE(p_place,'store'),
+                                    'receive', v_batch, p_reason, p_note);
+    IF p_expiry_date IS NOT NULL AND NOT v_product.tracks_expiry THEN
+      UPDATE public.products SET tracks_expiry = true WHERE id = p_product_id;
+    END IF;
+
+  ELSIF p_op = 'move' THEN
+    PERFORM public._pos_stock_move_place(v_batch, p_qty,
+              COALESCE(p_from_place,'store'), COALESCE(p_place,'shelf'), p_note);
+
+  ELSIF p_op = 'count' THEN
+    IF p_reason IS NULL THEN
+      PERFORM set_config('pos.stock_ctx', v_prev_ctx, true);
+      RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED');
+    END IF;
+    -- The baseline is the batches, not the derived columns, so a count cannot be
+    -- committed against a number something else wrote.
+    SELECT t.shelf + t.store INTO v_batch_before
+      FROM public._pos_stock_totals(p_product_id) t;
+    IF p_qty > v_batch_before THEN
+      PERFORM public._pos_stock_raise(p_product_id, p_qty - v_batch_before,
+                                      COALESCE(p_place,'shelf'), 'count_adjustment', v_batch, p_reason, p_note);
+    ELSIF p_qty < v_batch_before THEN
+      -- A physical count covers what is on the shelf, expired or not.
+      PERFORM public._pos_stock_consume(p_product_id, v_batch_before - p_qty,
+                                        'count_adjustment', p_reason, p_note,
+                                        p_allow_expired => true);
+    END IF;
+
+  ELSIF p_op = 'write_off' OR p_op = 'return_supplier' THEN
+    -- These two exist to take expired stock out of the shop.
+    PERFORM public._pos_stock_consume(p_product_id, p_qty, p_op, p_reason, p_note,
+                                      p_allow_expired => true);
+
+  ELSIF p_op = 'sale' THEN
+    -- A sale takes only what can be sold. When all that is left is expired, this
+    -- raises EXPIRED_ONLY and the screen has to withdraw the batch instead.
+    PERFORM public._pos_stock_consume(p_product_id, p_qty, 'sale', p_reason, p_note);
+
+  ELSIF p_op IN ('restock','return') THEN
+    PERFORM public._pos_stock_raise(p_product_id, p_qty, COALESCE(p_place,'shelf'),
+                                    p_op, v_batch, p_reason, p_note);
+
+  ELSE
+    PERFORM set_config('pos.stock_ctx', v_prev_ctx, true);
+    RETURN jsonb_build_object('ok', false, 'code', 'BAD_OP');
+  END IF;
+
+  PERFORM public._pos_stock_write_totals(p_product_id);
+  PERFORM set_config('pos.stock_ctx', v_prev_ctx, true);
+
+  SELECT jsonb_build_object(
+           'ok', true,
+           'shelf', p2.shelf_qty,
+           'store', p2.store_qty,
+           'stock_quantity', p2.stock_quantity,
+           'batch_id', v_batch)
+    INTO v_result
+    FROM public.products p2 WHERE p2.id = p_product_id;
+  RETURN v_result;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._pos_stock_apply_internal(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid) FROM PUBLIC, anon, authenticated;
+
+
+-- ===================== 6. the board forecasts on what can be sold =====================
+
+-- days_left divided the whole stock, so a product whose only stock was expired read as
+-- "enough for two days" while the board's own expiry counter said the batch was dead.
+-- A forecast is only worth showing when there is something behind it: sellable is the
+-- quantity in batches that are undated or still in date, and everything the merchant
+-- reads as "do I have enough" is computed from it.
+CREATE OR REPLACE FUNCTION public.cashier_inventory_board(
+  p_merchant_id uuid,
+  p_default_level integer DEFAULT 3,
+  p_sales_days integer DEFAULT 30
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_days integer := GREATEST(COALESCE(p_sales_days, 30), 1);
+BEGIN
+  IF v_uid IS NULL OR NOT (public.is_admin() OR public.is_merchant_owner(p_merchant_id)) THEN
+    RAISE EXCEPTION 'Not authorized';
+  END IF;
+
+  RETURN (
+    WITH sold AS (
+      SELECT m.product_id, SUM(-m.qty) AS units, count(*) AS moves
+        FROM public.pos_stock_moves m
+       WHERE m.merchant_id = p_merchant_id
+         AND m.kind = 'sale'
+         AND m.qty < 0
+         AND m.created_at >= now() - make_interval(days => v_days)
+       GROUP BY m.product_id
+    ), first_sale AS (
+      SELECT m.product_id, min(m.created_at) AS first_at
+        FROM public.pos_stock_moves m
+       WHERE m.merchant_id = p_merchant_id
+         AND m.kind = 'sale'
+         AND m.qty < 0
+       GROUP BY m.product_id
+    ), batch_tot AS (
+      SELECT b.product_id, b.id AS batch_id, b.expiry_date, b.batch_no, SUM(l.qty) AS qty
+        FROM public.pos_stock_batches b
+        JOIN public.pos_stock_levels l ON l.batch_id = b.id
+       WHERE b.merchant_id = p_merchant_id AND l.qty > 0
+       GROUP BY b.product_id, b.id, b.expiry_date, b.batch_no
+    ), sellable AS (
+      -- The stock a sale can actually take. An expired batch is not in it.
+      SELECT bt.product_id, SUM(bt.qty) AS qty
+        FROM batch_tot bt
+       WHERE bt.expiry_date IS NULL OR bt.expiry_date >= current_date
+       GROUP BY bt.product_id
+    ), flagged AS (
+      -- Units that left the shop out of a batch that was already past its date. The
+      -- merchant sees these on the card; they are the exception the offline path allows.
+      SELECT f.product_id, SUM(f.qty) AS qty
+        FROM public.pos_stock_flags f
+       WHERE f.merchant_id = p_merchant_id
+         AND f.noted_at >= now() - make_interval(days => v_days)
+       GROUP BY f.product_id
+    ), nearest AS (
+      SELECT DISTINCT ON (bt.product_id) bt.product_id, bt.expiry_date, bt.batch_no, bt.qty
+        FROM batch_tot bt
+       WHERE bt.expiry_date IS NOT NULL
+       ORDER BY bt.product_id, bt.expiry_date, bt.batch_id
+    ), rows AS (
+      SELECT p.id, p.name, p.name_ar, p.barcode, p.image_url,
+             p.price, p.is_available,
+             p.shelf_qty, p.store_qty,
+             COALESCE(p.stock_quantity, 0) AS total,
+             COALESCE(sl.qty, 0) AS sellable,
+             CASE WHEN COALESCE(p.stock_quantity, 0) <= 0 THEN 'empty'
+                  WHEN COALESCE(sl.qty, 0) <= 0 THEN 'expired_only'
+                  ELSE 'ok' END AS stock_state,
+             COALESCE(p.reorder_level, p_default_level) AS reorder_level,
+             p.lead_time_days, p.tracks_expiry,
+             n.expiry_date, n.batch_no,
+             (n.expiry_date - current_date) AS days_to_expiry,
+             COALESCE(fl.qty, 0) AS expired_sold,
+             COALESCE(s.units, 0) AS units_sold,
+             COALESCE(s.moves, 0) AS sale_moves,
+             f.first_at AS first_sale_at,
+             -- Two gates, and the second one is new here: enough history to divide by,
+             -- and something sellable to divide. Neither alone earns a confident number.
+             CASE WHEN COALESCE(sl.qty, 0) > 0
+                   AND COALESCE(s.units, 0) > 0
+                   AND COALESCE(s.moves, 0) >= 3
+                   AND f.first_at IS NOT NULL
+                   AND f.first_at <= now() - interval '7 days'
+                  THEN floor(COALESCE(sl.qty, 0) / (s.units::numeric / v_days))
+             END AS days_left,
+             CASE WHEN COALESCE(sl.qty, 0) > 0
+                   AND COALESCE(s.units, 0) > 0
+                   AND COALESCE(s.moves, 0) >= 3
+                   AND f.first_at IS NOT NULL
+                   AND f.first_at <= now() - interval '7 days'
+                  THEN 'ok' ELSE 'not_enough'
+             END AS history_state
+        FROM public.products p
+        LEFT JOIN sold s ON s.product_id = p.id
+        LEFT JOIN first_sale f ON f.product_id = p.id
+        LEFT JOIN sellable sl ON sl.product_id = p.id
+        LEFT JOIN flagged fl ON fl.product_id = p.id
+        LEFT JOIN nearest n ON n.product_id = p.id
+       WHERE p.merchant_id = p_merchant_id
+         AND p.stock_quantity IS NOT NULL
+    )
+    SELECT jsonb_build_object(
+      'ok', true,
+      'generated_at', now(),
+      'counters', jsonb_build_object(
+        'products',      (SELECT count(*) FROM rows),
+        'out_of_stock',  (SELECT count(*) FROM rows WHERE stock_state IN ('empty','expired_only')),
+        'low',           (SELECT count(*) FROM rows WHERE stock_state = 'ok'
+                            AND sellable > 0 AND sellable <= reorder_level),
+        'expiring_soon', (SELECT count(*) FROM rows WHERE days_to_expiry IS NOT NULL
+                            AND days_to_expiry >= 0 AND days_to_expiry <= lead_time_days),
+        'expired',       (SELECT count(*) FROM rows WHERE days_to_expiry IS NOT NULL AND days_to_expiry < 0),
+        'expired_only',  (SELECT count(*) FROM rows WHERE stock_state = 'expired_only'),
+        'expired_sold_units', (SELECT COALESCE(SUM(expired_sold), 0) FROM rows)
+      ),
+      'reconcile_count', (
+        SELECT count(*) FROM public.pos_stock_reconcile r
+         WHERE r.merchant_id = p_merchant_id AND r.resolved_at IS NULL
+      ),
+      'reconcile', (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                 'product_id', r.product_id,
+                 'name', p2.name, 'name_ar', p2.name_ar, 'image_url', p2.image_url,
+                 'till_qty', r.till_qty, 'copy_qty', r.copy_qty, 'delta', r.delta,
+                 'taken_at', r.taken_at) ORDER BY abs(r.delta) DESC, p2.name), '[]'::jsonb)
+          FROM public.pos_stock_reconcile r
+          JOIN public.products p2 ON p2.id = r.product_id
+         WHERE r.merchant_id = p_merchant_id AND r.resolved_at IS NULL
+      ),
+      'items', (
+        SELECT COALESCE(jsonb_agg(
+          jsonb_build_object(
+            'id', r.id, 'name', r.name, 'name_ar', r.name_ar,
+            'barcode', r.barcode, 'image_url', r.image_url,
+            'price', r.price, 'is_available', r.is_available,
+            'shelf', r.shelf_qty, 'store', r.store_qty,
+            'total', r.total, 'sellable', r.sellable, 'stock_state', r.stock_state,
+            'reorder_level', r.reorder_level, 'lead_time_days', r.lead_time_days,
+            'tracks_expiry', r.tracks_expiry,
+            'nearest_expiry', r.expiry_date, 'nearest_batch_no', r.batch_no,
+            'days_to_expiry', r.days_to_expiry,
+            'units_sold', r.units_sold, 'sale_moves', r.sale_moves,
+            'expired_sold_units', r.expired_sold,
+            'first_sale_at', r.first_sale_at,
+            'days_left', r.days_left, 'history_state', r.history_state,
+            -- A product with nothing sellable needs an order whatever its total says.
+            'needs_order', (r.stock_state = 'expired_only'
+                            OR r.sellable <= r.reorder_level
+                            OR (r.days_left IS NOT NULL AND r.days_left <= r.lead_time_days)),
+            'expiry_alert', (r.days_to_expiry IS NOT NULL AND r.days_to_expiry <= r.lead_time_days),
+            'low_stock_key', to_char(current_date, 'YYYY-MM-DD'),
+            'expiry_key', CASE WHEN r.expiry_date IS NOT NULL
+                               THEN to_char(r.expiry_date, 'YYYY-MM-DD') END
+          ) ORDER BY r.stock_state <> 'ok' DESC, r.total ASC, r.name), '[]'::jsonb)
+        FROM rows r
+      )
+    )
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
+
+-- The policy pins are the 471 drift check. A new RLS table that is not pinned shows up
+-- as drift on every deployment, so it is pinned here and asserted.
+DO $$
+DECLARE v_after text;
+BEGIN
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_after FROM public.cashier_policy_pin_drift() d;
+  ASSERT v_after IS NULL,
+    '986: 471 policy pin drift after pinning pos_stock_flags: ' || coalesce(v_after, '(none)');
+END $$;

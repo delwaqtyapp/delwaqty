@@ -1,3 +1,4 @@
+# 983_pos_stock_exact_kinds.sql is WITHDRAWN: the migration lives at 1134_pos_stock_exact_kinds.sql. Do not merge this file.
 # Declared migration dependencies, read by tool/apply_migration.py before an apply.
 #
 # One line per migration: `851 requires 849`. A migration that patches an object
@@ -72,6 +73,19 @@
 # would be a manifest entry for a file this directory does not contain.
 985 requires 984 945
 
+# 1053 requires 985: it composes 983's stock kinds into the body 985 installs, and pins that body
+# (5d9080e5 / 4959) in its preflight before rewriting it, so a target without 985 refuses instead
+# of composing onto a body 985 never installed. It does NOT declare 983: 1053 does not read 983's
+# output, it re-applies 983's two set_config pairs itself, which is the whole reason it exists -
+# 985 rebuilt _pos_void_core from the pre-983 body, so on any database in this chain 983's patch
+# is already gone by the time 1053 runs.
+1053 requires 985
+
+# 1054 requires 1053: 1054 pins the body 1053 composes (8372914b / 5435) and refuses when it is
+# not there, so 1053 must run first on any target that takes both.
+1054 requires 1053
+
+
 # 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
 # _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
 # where 985 has not run, which is what stops the credit fix being silently reverted. The number is
@@ -113,6 +127,13 @@
 # names it only in comments, and a target that satisfies 653 has 577 by construction.
 1208 requires 653
 
+# 1056 requires 1001: its precondition pins 1001's cashier_return_sale and cashier_return_undo by
+# md5 and length, and re-emits both with the ledger declaration 983 gave them and four later files
+# dropped. 984 and 999 are transitive through 1001 and are not declared here. 986 is not declared:
+# the tripwire reads the note string the accounting trigger writes ('legacy writer'), and that
+# literal is installed by 967 and preserved by 986, so the file needs the string and not that file.
+# Nothing in 1056 pins 986's body, and a line naming it would claim a pin this file does not make.
+1056 requires 1001
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

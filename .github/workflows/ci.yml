@@ -489,9 +489,16 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
             base="$BASE_SHA"
           else
-            # A push to the base branch: compare against the commit it replaced, so
-            # the files this push added are the ones judged.
-            git fetch --no-tags --depth=2 origin master
+            # Not a pull request: a push to a base branch, a merge-queue run, or a
+            # manual dispatch. Deepen the head, not master: on a merge-queue run HEAD
+            # is the queue commit, which is not on master, so a depth-2 fetch of
+            # master leaves HEAD^ unresolvable and this step fails on every queued
+            # merge. The base is HEAD's first parent - the queue's base, or the commit
+            # before the tip on a push. On a multi-commit push that judges only what
+            # the tip added; github.event.before is the commit the push replaced and
+            # would cover the whole push, but reading it needs a second fetch with its
+            # own fallback, so it is not done here.
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
             base="$(git rev-parse HEAD^)"
           fi
           python3 tool/check_new_migration_above_master.py --base "$base"

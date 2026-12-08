@@ -15,6 +15,7 @@ using Delwaqty.Pos.Core.Sales;
 using Delwaqty.Pos.Core.Sync;
 using Delwaqty.Pos.Core.Time;
 using System.Windows.Media;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -334,7 +335,9 @@ namespace Delwaqty.Pos.Wpf
                 {
                     ProductId = h.Product.Id,
                     DisplayName = h.Product.NameAr ?? h.Product.Name,
-                    DisplayPrice = h.Product.Price.ToString("0.##"),
+                    DisplayPrice = MoneyText.Money(h.Product.Price),
+                    // A quantity, not money: 0.## on purpose, so a fractional stock reads "2.5" and not
+                    // "2.50". MoneyText.Money is for money; do not fold this line into that sweep.
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
@@ -433,14 +436,14 @@ namespace Delwaqty.Pos.Wpf
                 // back, so the box never shows a discount the sale does not have.
                 // Only on a real clamp — writing back on every keystroke would
                 // eat a "." the cashier is still typing.
-                if (d != _sale.DiscountAmount) DiscountBox.Text = _sale.DiscountAmount.ToString("0.##");
+                if (d != _sale.DiscountAmount) DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
                 RefreshTotal();
             }
         }
 
         private void RefreshTotal()
         {
-            TotalText.Text = _sale.Total.ToString("0.##");
+            TotalText.Text = MoneyText.Money(_sale.Total);
         }
 
         private async void Pay_Click(object sender, RoutedEventArgs e)
@@ -633,7 +636,7 @@ namespace Delwaqty.Pos.Wpf
             if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated
             var row = StockResults.SelectedItem as SearchRow;
             if (row == null || row.ProductId == null) { StatusText.Text = "اختر صنفاً مسجلاً أولاً"; return; }
-            var price = InputDialog.AskAmount(this, "تغيير السعر", "السعر الجديد:", row.Price.ToString("0.##"));
+            var price = InputDialog.AskAmount(this, "تغيير السعر", "السعر الجديد:", MoneyText.Money(row.Price));
             if (!price.HasValue) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.PriceChange(row.ProductId, price.Value, "manual"));
             var cached = _products.ById(row.ProductId);
@@ -682,10 +685,10 @@ namespace Delwaqty.Pos.Wpf
             var c = CustomersGrid.SelectedItem as PullApplier.PosCustomer;
             if (c == null) { StatusText.Text = "اختر عميلاً من القائمة"; return; }
             var amount = InputDialog.AskAmount(this, "تحصيل دفعة",
-                "المبلغ المحصل من " + c.Name + " (دينه الحالي " + c.Balance.ToString("0.##") + "):", "");
+                "المبلغ المحصل من " + c.Name + " (دينه الحالي " + MoneyText.Money(c.Balance) + "):", "");
             if (!amount.HasValue || amount.Value <= 0) return;
             _localDb.Outbox.Enqueue(OutboxPayloads.DebtPayment(c.Id, amount.Value, null));
-            StatusText.Text = "سُجلت دفعة " + amount.Value.ToString("0.##") + " من " + c.Name;
+            StatusText.Text = "سُجلت دفعة " + MoneyText.Money(amount.Value) + " من " + c.Name;
             UpdateSyncBadge();
         }
 
@@ -748,7 +751,7 @@ namespace Delwaqty.Pos.Wpf
         {
             if (_currentShiftId == null) { ExpectedCashText.Text = "-"; return; }
             var result = DailyCloseCalculator.Compute(_currentFloat, _localDb.Sales.CloseRecordsFor(_currentShiftId), null);
-            ExpectedCashText.Text = result.ExpectedCash.ToString("0.##");
+            ExpectedCashText.Text = MoneyText.Money(result.ExpectedCash);
         }
 
         /// <summary>
@@ -824,9 +827,9 @@ namespace Delwaqty.Pos.Wpf
                 RefreshShiftUi();
                 UpdateSyncBadge();
                 StatusText.Text = pending
-                    ? "تعدّلت عهدة الوردية المفتوحة إلى " + floatAmount.ToString("0.##")
-                    : "الوردية اتسجلت على السيرفر بعهدة " + before.ToString("0.##") +
-                      "، والعهدة اللي كتبتها (" + floatAmount.ToString("0.##") + ") هتتسجل على السيرفر عند قفل الوردية.";
+                    ? "تعدّلت عهدة الوردية المفتوحة إلى " + MoneyText.Money(floatAmount)
+                    : "الوردية اتسجلت على السيرفر بعهدة " + MoneyText.Money(before) +
+                      "، والعهدة اللي كتبتها (" + MoneyText.Money(floatAmount) + ") هتتسجل على السيرفر عند قفل الوردية.";
                 return;
             }
             var op = OutboxPayloads.ShiftOpen(floatAmount);
@@ -837,7 +840,7 @@ namespace Delwaqty.Pos.Wpf
             SaveShiftState();
             RefreshShiftUi();
             UpdateSyncBadge();
-            StatusText.Text = "فُتحت وردية بعهدة " + floatAmount.ToString("0.##");
+            StatusText.Text = "فُتحت وردية بعهدة " + MoneyText.Money(floatAmount);
         }
 
         private void CloseShift_Click(object sender, RoutedEventArgs e)
@@ -857,9 +860,9 @@ namespace Delwaqty.Pos.Wpf
             // so a second shift works the same way.
             _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(_serverShiftId ?? _currentShiftId, closing, _currentFloat));
             CloseResultText.Text =
-                "مبيعات: " + result.SalesTotal.ToString("0.##") + " (" + result.SaleCount + " فاتورة)\n" +
-                "متوقع: " + result.ExpectedCash.ToString("0.##") + "  فعلي: " + closing.ToString("0.##") +
-                "  فرق: " + (result.Difference ?? 0).ToString("0.##") + "\n" +
+                "مبيعات: " + MoneyText.Money(result.SalesTotal) + " (" + result.SaleCount + " فاتورة)\n" +
+                "متوقع: " + MoneyText.Money(result.ExpectedCash) + "  فعلي: " + MoneyText.Money(closing) +
+                "  فرق: " + MoneyText.Money(result.Difference ?? 0) + "\n" +
                 "سيُقفل على الخادم عند الاتصال." +
                 // 856: the end of the day is where the owner reads what happened, so a
                 // write the server answered for good is counted here too, not only in a
@@ -895,7 +898,7 @@ namespace Delwaqty.Pos.Wpf
                 {
                     OpId = s.OpId,
                     ShortId = s.OpId.Substring(0, Math.Min(8, s.OpId.Length)),
-                    Total = s.Total.ToString("0.##"),
+                    Total = MoneyText.Money(s.Total),
                     CustomerName = s.CustomerName,
                     StatusAr = s.Status == "voided" ? "ملغاة" : "مكتملة",
                 }).ToList();
@@ -1014,7 +1017,7 @@ namespace Delwaqty.Pos.Wpf
                 StatusText.Text = res.TotalRefund == 0m
                     ? "تم المرتجع رقم " + res.Number + " — بدون مبلغ: الأصناف رجعت للمخزون ولم يُدفع للعميل شيء."
                     : "تم المرتجع رقم " + res.Number + " — نقداً من الدرج: " +
-                      res.RefundCash.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) +
+                      MoneyText.Money(res.RefundCash) +
                       (res.CommissionFlag ? " — راجع ملاحظة العمولة في سجل المرتجعات" : "");
                 var logoFile = Delwaqty.Pos.Core.Sales.ReceiptAssets.LogoPath(dataDir);
                 var header = Delwaqty.Pos.Core.Sales.ReceiptHeader.Resolve(

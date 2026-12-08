@@ -1,0 +1,15 @@
+# Test files that assert on the source text of the object they test.
+#
+# R13 in AGENTS.md. The check fails on any file that joins this list, and fails on
+# a line here whose file is gone or no longer asserts on source text, so the list
+# only shrinks. Each line says what the assertion is for. That is not a claim that
+# it is right: these are the tests that fail when a comment changes, and the reason
+# says why each one was kept anyway.
+#
+# <path>|<what the assertion is for>
+supabase/tests/414_otp_ip_cap_and_promo_read_lockdown_test.sql|asserts the md5 of request_whatsapp_otp's body equals a pinned pre-image, to detect which migration state is installed
+supabase/tests/424_hardening_test.sql|reads the live md5 of two bodies to branch between staging and prod, and asserts it is one of the two known hashes
+supabase/tests/434_whatsapp_otp_number_test.sql|asserts the same pinned pre-image md5 of request_whatsapp_otp, to catch a body that drifted
+supabase/tests/449_customer_surface_hardening_test.sql|asserts the md5 of campaigns_guard_status_change's body, to detect that a later migration replaced it
+supabase/tests/425_driver_locations_post_delivery_test.sql|snapshots a policy's qual text before and after the migration and compares the two
+supabase/tests/quarantine/431_pharmacy_retirement_test.sql|quarantined; asserts md5(prosrc) of a function equals a pinned hash

@@ -170,6 +170,17 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # The chain job asks the registry for an assertion for every file it holds
+          # out, and it asks at the end of a database build. Both of tonight's
+          # failures - 1135 after a rename left the entry under the old stem, and
+          # 1142 because nobody added one - were caught there, at CI, on a head,
+          # after a review. This asks the same question of the tree, in seconds,
+          # with no database: every held file has a non-empty assertion, and every
+          # entry names a file, unless tool/data/chain_registry_pending.tsv names
+          # it with the PR that will bring it. It cannot tell whether an assertion
+          # is the right one; only the chain's own run can.
+          python3 tool/check_chain_registry.py --self-test
+          python3 tool/check_chain_registry.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -220,6 +231,126 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+      - name: Every checker carries a self-test
+        # A checker that has never been shown to fail on a broken input is a note
+        # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and
+        # nothing noticed, because nothing ran them; a pin measured 442's body
+        # while it meant 985's. Both times the missing thing was a fixture that
+        # fails when the guarded thing breaks.
+        #
+        # This refuses a tool/check_*.py with no --self-test, and refuses a
+        # baselined file that has gained one, so the debt list only shrinks.
+        # It proves presence, not that a fixture bites; the --self-test run below
+        # is what proves the fixture bites, one check at a time.
+        run: |
+          python3 tool/check_self_test_coverage.py --self-test
+          python3 tool/check_self_test_coverage.py
+      - name: Rule table names a check
+        # Section 0 of AGENTS.md is the only place that says which rules are
+        # real, and it is written by hand. R9 in that table forbids a row that
+        # neither names a failing check nor says plainly that it is not
+        # enforced; until this step existed, nothing enforced R9 on the table
+        # itself, so the rule about rules was the one rule with no check.
+        #
+        # This step needs the table in the tree. On a branch without section 0 it
+        # fails on purpose rather than reporting a pass over a table it never
+        # read, which is the way a check like this goes quiet.
+        run: |
+          python3 tool/check_rule_table.py --self-test
+          python3 tool/check_rule_table.py
+      - name: Every check refuses an empty input
+        # A check that counts the files it found cannot know the right total, but
+        # it always knows when the total is zero, and zero is the case that goes
+        # green. Two of the checkers in this repo printed a pass on nothing, and a
+        # third fell over with a traceback that a reviewer could read as a refusal.
+        #
+        # This runs every tool/check_*.py against an empty input and requires a
+        # sentence: not a pass, and not a traceback. A checker with no entry in
+        # the table fails too, so a new one cannot skip the question.
+        #
+        # It proves a checker does not pass on nothing. It cannot prove a nonzero
+        # count is the right count, and it says so in its own output rather than
+        # leaving that implied.
+        run: |
+          python3 tool/check_zero_input_refusal.py --self-test
+          python3 tool/check_zero_input_refusal.py
+      - name: Money-path migrations do not read ROW_COUNT
+        # GET DIAGNOSTICS ROW_COUNT describes the last statement executed, not the
+        # statement you are looking at, and the number feeds a branch that decides
+        # whether money moved. Nothing errors when it is wrong.
+        #
+        # The check reads raw text, not parsed statements, because this repo patches
+        # live function bodies by splicing text: that is how a new one actually
+        # arrives, and a statement-only check would be green for that case.
+        #
+        # Every site in the tree today is in the baseline with its reason and an
+        # exact count, so the file only shrinks. It prints the repo-wide number as
+        # well, so the population the rule does not cover stays visible.
+        run: |
+          python3 tool/check_money_rowcount.py --self-test
+          python3 tool/check_money_rowcount.py
+      - name: Rule table's gap paragraph names every gap
+        # R9 applied to the rule table itself. The table reports how many rules are
+        # enforced; the paragraph under it lists the ones that are not. Both are
+        # written by hand in the same file, so they drift, and a partial gap reads
+        # like an enforced row at a glance: R6 says it is enforced inside the
+        # applier and not outside one, and that row went unlisted for a day.
+        #
+        # It fails closed on a row it cannot classify, and its summary says how many
+        # rows it compared against how many exist, so a twelfth row it cannot read
+        # reports "compared 11 of 12" instead of a clean run.
+        run: |
+          python3 tool/check_honest_state.py --self-test
+          python3 tool/check_honest_state.py
+      - name: Test fixtures pin a window, not a date
+        # R12. A fixture that writes a fixed timestamp is a fuse: it is silent until
+        # the morning a window crosses it, and then it fires on everyone at once.
+        # 1115 was green at 04:57 and red at 05:04 on 2026-12-08 with no code change
+        # anywhere, because a seven-day window crossed the fixture's own row.
+        #
+        # This refuses a file under supabase/tests that pins a date or timestamp and
+        # also reads a clock, unless the file is in the baseline, and refuses a
+        # baseline line whose file is gone or no longer mixes, so the list only
+        # shrinks. It also refuses a file that writes a pinned value into a window key
+        # (expires_at and its siblings), which is the same fuse with the period chosen
+        # by the fixture instead of by the code, and that shape has no baseline.
+        #
+        # It proves the population did not grow. It does not know whether a pinned
+        # value meets a clock inside the function the test calls, and it says so in
+        # its own output.
+        run: |
+          python3 tool/check_test_clock_pins.py --self-test
+          python3 tool/check_test_clock_pins.py
+      - name: Every checker is named by a workflow
+        # The checkers are not discovered by anything: a job runs each one by name, so
+        # a checker that ships with a --self-test and refuses an empty input but is
+        # named by no workflow has never run against the repository, and nothing else
+        # says so. check_self_test_coverage proves every checker has a self-test;
+        # check_zero_input_refusal proves every checker refuses an empty input. Both
+        # are true of a checker that runs nowhere.
+        #
+        # This proves presence. It does not prove the step fires on the trigger you are
+        # reading: a checker named in a workflow that runs only on dispatch, or behind
+        # a path filter the change does not match, is wired and still never runs. It
+        # says that in its own output rather than leaving a reader to assume.
+        run: |
+          python3 tool/check_checker_wiring.py --self-test
+          python3 tool/check_checker_wiring.py
+      - name: Tests assert behaviour, not source text
+        # R13. A test that fails when a comment changes and passes when behaviour
+        # breaks is not a test: it trains everyone to edit the expected value, which
+        # is how a real regression gets waved through. Six of the quarantined pgTAP
+        # files fail for exactly this and not for the schema.
+        #
+        # This refuses an md5 of a source object, a pinned hash beside a read of one,
+        # and an assertion on a policy's qual text, unless the file is in the
+        # baseline, and refuses a baseline line whose file is gone or no longer
+        # asserts on source text. The substring shape and the constraint-list shape
+        # are counted and printed, not failed: the fix there is a decision about live
+        # tests, and the output names them.
+        run: |
+          python3 tool/check_test_source_assertions.py --self-test
+          python3 tool/check_test_source_assertions.py
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -255,6 +386,22 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Shape dump boolean parse tests
+        # A dump reads booleans as the strings psql prints ('t'/'f'), and 'f' is
+        # truthy. Read that way the December bundle marked every column NOT NULL
+        # and forced RLS on every table, which is a shape that cannot load its
+        # own rows and still passes an object count. No database needed.
+        run: python3 tool/test_shape_dump_booleans.py
+      - name: Shape dump reloptions and ACL tests
+        run: python3 tool/test_shape_dump.py
+      - name: Restore recipe tests
+        # The recipe applies one file at a time in an order the applier can run -
+        # ascending, because the applier refuses a file at or below the registry
+        # high-water - and it must be runnable twice after a lost response. Both are
+        # asserted by running its main() against a scratch target with a fake
+        # applier that applies the same rule: inspecting the command list it builds
+        # is a test of a test, and it stays green with main() deleted. No database.
+        run: python3 tool/test_restore_recipe.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -
@@ -464,6 +611,30 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: The already-applied refusal fires on a second apply
+        # The proof, not a nicety. The chain applies each migration once, so a second
+        # apply of this file never happens in this job - which left 1208's "already
+        # applied" assertion as a check whose firing nobody had seen. It was an
+        # absence check against deparsed text ('IS NOT TRUE OR') and could never
+        # fire; this step is what makes its replacement a fact instead of a claim.
+        # It applies this one file a second time and requires the refusal by name.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          file=supabase/migrations/1208_deliveries_view_party_mask.sql
+          set +e
+          psql "$DB" -v ON_ERROR_STOP=1 -f "$file" > /tmp/second_apply.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/second_apply.log
+          if [ "$rc" -eq 0 ]; then
+            echo "::error file=$file::a second apply succeeded; the already-applied refusal did not fire"
+            exit 1
+          fi
+          if ! grep -q '1208: already applied' /tmp/second_apply.log; then
+            echo "::error file=$file::the second apply failed, but not with '1208: already applied'"
+            exit 1
+          fi
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
@@ -499,6 +670,16 @@ jobs:
         run: |
           set +e
           set -uo pipefail
+          # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
+          # session setting, so an ASSERT in a file that does not set it is a comment
+          # whenever the setting is off - and 210 of the 215 test files that assert
+          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
+          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # libpq to every connection this shell opens, so the setting is on before the
+          # first file runs and cannot be inherited as off from a runner default.
+          # The control in supabase/tests/000_check_asserts_control_test.sql fails if
+          # this line is removed or stops taking effect.
+          export PGOPTIONS="-c plpgsql.check_asserts=on"
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           EXCLUSION_CEILING=12
           # One entry per line, always <path>|<reason>. The reason is enforced.

@@ -10,6 +10,7 @@ import 'package:delwaqty/features/_shared/order_payments/customer_order_payments
     show parseOrderAmount, statusColor, statusLabel;
 import 'package:delwaqty/features/_shared/order_payments/order_payments_repository.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 Future<void> showMerchantOrderPaymentsSheet(
   BuildContext context, {
@@ -37,10 +38,7 @@ String _errText(BuildContext context, Object e) =>
 
 String _money(AppLocalizations l10n, Object? v) {
   final n = (v as num?)?.toDouble() ?? 0;
-  final s = n == n.roundToDouble()
-      ? n.toStringAsFixed(0)
-      : n.toStringAsFixed(2);
-  return l10n.amountWithCurrency(s, l10n.currencySymbol);
+  return l10n.amountWithCurrency(formatMoney(n), l10n.currencySymbol);
 }
 
 class MerchantOrderPaymentsSheet extends ConsumerStatefulWidget {

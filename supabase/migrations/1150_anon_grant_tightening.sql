@@ -248,9 +248,14 @@ BEGIN
 END
 $postgis1150$;
 
--- 4. one predicate, one name, where the table is there to carry it. DROP POLICY resolves its
---    table name and raises 42P01 on one that is not there, which is the absence every other
---    statement in this file already tolerates.
+-- 4. one predicate, one name, where the table is there to carry it. The guard is not
+--    cosmetic and the version is the reason: on the platform's servers (production 17.11,
+--    staging 17.12) a `drop policy if exists ... on <absent table>` raises 42P01 rather than
+--    skipping - measured on both, against a name that never existed and against one renamed
+--    away inside the transaction - while on 16.2 the same statement emits "relation ... does
+--    not exist, skipping" and continues. IF EXISTS covers the policy, not the table. The
+--    guard is also what makes this statement a no-op on a target without the table, which is
+--    what the header claims for the file.
 DO $rs1150$
 BEGIN
   IF to_regclass('public.restaurant_settings') IS NOT NULL THEN

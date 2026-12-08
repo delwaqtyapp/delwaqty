@@ -76,6 +76,11 @@ Text _text(WidgetTester tester, String data) {
 }
 
 void main() {
+  // The unit is read from the localization, not typed: a literal here pins the
+  // rendering and has to be edited every time the product legitimately changes,
+  // which is how a test stops guarding anything.
+  final String unit = lookupAppLocalizations(const Locale('ar')).currencySymbol;
+
   setUpAll(() async {
     await loadGoldenFonts();
   });
@@ -94,15 +99,15 @@ void main() {
     // The regression the keeper found on #1137: the two decimals pushed the
     // string over the line and the ellipsis took the currency, so the card
     // showed "1250.50 …" with no unit at all.
-    final Text paid = _text(tester, '1250.50 ج.م');
+    final Text paid = _text(tester, '1250.50 $unit');
     expect(paid.overflow, isNot(TextOverflow.ellipsis));
     expect(
-      tester.getSize(find.text('1250.50 ج.م')).height,
+      tester.getSize(find.text('1250.50 $unit')).height,
       lessThan(1.5 * 22),
       reason: 'the price renders on one line, it does not wrap',
     );
     expect(
-      tester.getSize(find.text('1250.50 ج.م')).width,
+      tester.getSize(find.text('1250.50 $unit')).width,
       greaterThan(0.6 * _content),
       reason: 'the price must keep most of the row, not share it in half',
     );
@@ -128,9 +133,9 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(_text(tester, '125 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(_text(tester, '125 $unit').overflow, isNot(TextOverflow.ellipsis));
     expect(
-      tester.getSize(find.text('125 ج.م')).height,
+      tester.getSize(find.text('125 $unit')).height,
       lessThan(1.5 * 22),
       reason: 'the price renders on one line, it does not wrap',
     );
@@ -140,47 +145,54 @@ void main() {
   testWidgets('a pair that fits inside a pixel is not treated as fitting', (
     WidgetTester tester,
   ) async {
-    // The keeper measured about 142dp per tile on a real two-column grid.
-    // A four-digit pair needs 117.5dp and a 142dp tile leaves 118dp, so the
-    // pair lands inside half a pixel. That is a coin flip, not a fit: a font
-    // that resolves a hair wider on one device would drop the comparison
-    // while the phone beside it kept it. Below four logical pixels of spare
-    // room the struck price is left out.
-    // Measured, not assumed: with the paid price at "1250.50 ج.م" and the
-    // struck at "1500", the pair needs 131dp of tile. At 130 it lands inside
-    // the 4dp margin, which is a coin flip rather than a fit - a font that
-    // resolves a hair wider on one device would drop the comparison while the
-    // phone beside it kept it - so the struck price is left out. At 131 it has
-    // room and is shown; the test below pins that side.
+    // Measured, not assumed, and re-measured when the unit changed. With the
+    // paid price at "1250.50" plus the shipped Arabic unit and the struck at
+    // "1500", the pair needs 136dp of tile: the boundary was 131 while the
+    // unit was ج.م and moved to 136 when it became جنيه. The threshold itself
+    // is measured at runtime rather than written down here - the number below
+    // is where that measurement lands on this font - so a label change moves
+    // it rather than breaking it.
+    // At 135 the pair lands inside the 4dp margin, which is a coin flip rather
+    // than a fit: a font that resolves a hair wider on one device would drop
+    // the comparison while the phone beside it kept it. So the struck price is
+    // left out. At 136 it has room and is shown; the test below pins that side.
     setGoldenViewport(tester, size: const Size(400, 400));
     await _pumpCard(
       tester,
       product: _product(price: 1250.50, originalPrice: 1500),
-      tile: 130,
+      tile: 135,
     );
 
     expect(tester.takeException(), isNull);
-    expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      _text(tester, '1250.50 $unit').overflow,
+      isNot(TextOverflow.ellipsis),
+    );
     expect(find.text('1500'), findsNothing);
   });
 
-  testWidgets('at the measured 131dp the struck price has room and is shown', (
+  testWidgets('at the measured 136dp the struck price has room and is shown', (
     WidgetTester tester,
   ) async {
     // The boundary pinned at the number it was measured at, rather than bracketed
-    // by two numbers that both pass: with the paid price at "1250.50 ج.م" and the
-    // struck at "1500" the pair needs 131dp of tile, so at exactly 131 it has room
-    // and is shown. With the 130 case above, a threshold that drifted anywhere
-    // between 131 and 149 now fails one of the two.
+    // by two numbers that both pass: with the paid price at "1250.50" and the
+    // shipped Arabic unit, the pair needs 136dp of tile, so at exactly 136 it has
+    // room and is shown. With the 135 case above, a threshold that drifted
+    // anywhere between 136 and 149 now fails one of the two. The number is a
+    // measurement of the shipped unit, not an inherited constant: it was 131
+    // against ج.م and moved here when the unit became جنيه.
     setGoldenViewport(tester, size: const Size(400, 400));
     await _pumpCard(
       tester,
       product: _product(price: 1250.50, originalPrice: 1500),
-      tile: 131,
+      tile: 136,
     );
 
     expect(tester.takeException(), isNull);
-    expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      _text(tester, '1250.50 $unit').overflow,
+      isNot(TextOverflow.ellipsis),
+    );
     expect(find.text('1500'), findsOneWidget);
   });
 
@@ -195,7 +207,10 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(_text(tester, '1250.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      _text(tester, '1250.50 $unit').overflow,
+      isNot(TextOverflow.ellipsis),
+    );
     expect(find.text('1500'), findsOneWidget);
   });
 
@@ -214,9 +229,12 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(_text(tester, '1234.50 ج.م').overflow, isNot(TextOverflow.ellipsis));
+    expect(
+      _text(tester, '1234.50 $unit').overflow,
+      isNot(TextOverflow.ellipsis),
+    );
 
-    final Rect paid = tester.getRect(find.text('1234.50 ج.م'));
+    final Rect paid = tester.getRect(find.text('1234.50 $unit'));
     // One line of this style at 1.6x is about 32dp; two lines are about 64.
     expect(
       paid.height,

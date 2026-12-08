@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/golden_harness.dart';
+import '../support/shipped_currency_unit.dart';
 
 /// Unified-design Batch 1 showcase goldens (owner-approved proposals 1–3):
 /// default [GlassCard] (radius 24 + [AppElevation.shadowCard]), a primary
@@ -42,7 +43,7 @@ Widget _showcase({required String locale}) {
                 ),
                 const SizedBox(height: AppSpacing.d12),
                 Text(
-                  isAr ? '85.00 ج.م' : 'EGP 85.00',
+                  isAr ? '85.00 $shippedArabicCurrencyUnit' : 'EGP 85.00',
                   style: AppTextStyles.price,
                 ),
                 const SizedBox(height: AppSpacing.d12),

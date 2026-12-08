@@ -10,6 +10,7 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/provider/financial/presentation/providers/financial_providers.dart';
 import 'package:delwaqty/features/driver/financial/presentation/providers/driver_financial_providers.dart';
 import 'package:delwaqty/features/customer/driver/presentation/providers/dispatch_providers.dart';
+import 'package:delwaqty/core/utils/currency_label.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
@@ -35,9 +36,6 @@ String _localizedMethod(AppLocalizations l10n, String method) =>
       'cash' => l10n.cash,
       _ => method,
     };
-
-String _localizedCurrency(AppLocalizations l10n, String currency) =>
-    currency == 'EGP' ? l10n.egp : currency;
 
 class DriverFinancialCenterPage extends ConsumerWidget {
   const DriverFinancialCenterPage({super.key});
@@ -277,7 +275,7 @@ class DriverFinancialCenterPage extends ConsumerWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${t.amount.toStringAsFixed(2)} ${_localizedCurrency(l10n, t.currency)}',
+                                      '${t.amount.toStringAsFixed(2)} ${localizedCurrency(l10n, t.currency)}',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                       ),

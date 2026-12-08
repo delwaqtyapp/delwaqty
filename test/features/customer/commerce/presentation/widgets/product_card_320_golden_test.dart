@@ -121,7 +121,7 @@ void main() {
 
       // The currency is on every card: a price without its unit is the defect
       // this guards.
-      final String symbol = code == 'ar' ? 'ج.م' : 'EGP';
+      final String symbol = lookupAppLocalizations(Locale(code)).currencySymbol;
       expect(find.textContaining(symbol), findsWidgets);
       _expectMoneyOnOneLine(tester, symbol);
 
@@ -140,8 +140,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('ج.م'), findsWidgets);
-    _expectMoneyOnOneLine(tester, 'ج.م');
+    expect(
+      find.textContaining(
+        lookupAppLocalizations(const Locale('ar')).currencySymbol,
+      ),
+      findsWidgets,
+    );
+    _expectMoneyOnOneLine(
+      tester,
+      lookupAppLocalizations(const Locale('ar')).currencySymbol,
+    );
 
     await expectLater(
       find.byType(Scaffold),

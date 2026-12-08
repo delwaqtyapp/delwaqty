@@ -871,7 +871,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get itemCountOther => 'منتجات';
 
   @override
-  String get egp => 'ج.م';
+  String get egp => 'جنيه';
 
   @override
   String get provTabCashier => 'الكاشير';
@@ -2349,7 +2349,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get justNow => 'الآن';
 
   @override
-  String get currencySymbol => 'ج.م';
+  String get currencySymbol => 'جنيه';
 
   @override
   String amountWithCurrency(Object amount, Object currency) {

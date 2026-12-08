@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/shipped_currency_unit.dart';
+
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
@@ -364,7 +366,7 @@ void main() {
               stats: [
                 IntelligenceStat(
                   title: 'إجمالي المبالغ المستحقة',
-                  value: 'ج.م 123457',
+                  value: '$shippedArabicCurrencyUnit 123457',
                   icon: Icons.savings_outlined,
                   color: Colors.green,
                 ),
@@ -382,7 +384,7 @@ void main() {
                 ),
                 IntelligenceStat(
                   title: 'الرصيد المتاح',
-                  value: 'ج.م 1235',
+                  value: '$shippedArabicCurrencyUnit 1235',
                   icon: Icons.savings_outlined,
                   color: Colors.teal,
                 ),
@@ -887,7 +889,7 @@ void _registerDriverDeliveryDetailTest(
       );
       expect(tester.takeException(), isNull);
       expect(find.textContaining('1234.56'), findsWidgets);
-      expect(find.textContaining('ج.م'), findsWidgets);
+      expect(find.textContaining(shippedArabicCurrencyUnit), findsWidgets);
     });
   });
 }

@@ -14,6 +14,7 @@ import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/utils/currency_label.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Widget _app(Widget home, DirectPaymentsApi api, {String locale = 'en'}) =>
@@ -345,10 +346,10 @@ void main() {
   group('the currency a figure is written in', () {
     test('the app currency keeps its symbol, anything else keeps its code', () {
       final l = lookupAppLocalizations(const Locale('ar'));
-      expect(supplyReceiptsCurrency('EGP', l), l.currencySymbol);
-      expect(supplyReceiptsCurrency('', l), l.currencySymbol);
-      expect(supplyReceiptsCurrency(null, l), l.currencySymbol);
-      expect(supplyReceiptsCurrency('usd', l), 'USD');
+      expect(localizedCurrency(l, 'EGP'), l.currencySymbol);
+      expect(localizedCurrency(l, ''), l.currencySymbol);
+      expect(localizedCurrency(l, null), l.currencySymbol);
+      expect(localizedCurrency(l, 'usd'), 'USD');
     });
 
     testWidgets('a USD range prints USD, not the app symbol', (tester) async {
@@ -368,7 +369,12 @@ void main() {
       await tester.pump();
       // The total and the row: two figures, both in USD.
       expect(find.textContaining('USD'), findsNWidgets(2));
-      expect(find.textContaining('ج.م'), findsNothing);
+      expect(
+        find.textContaining(
+          lookupAppLocalizations(const Locale('ar')).currencySymbol,
+        ),
+        findsNothing,
+      );
     });
 
     testWidgets('an EGP range still prints the app symbol', (tester) async {
@@ -384,7 +390,12 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.textContaining('ج.م'), findsNWidgets(2));
+      expect(
+        find.textContaining(
+          lookupAppLocalizations(const Locale('ar')).currencySymbol,
+        ),
+        findsNWidgets(2),
+      );
       expect(find.textContaining('USD'), findsNothing);
     });
   });

@@ -18,6 +18,7 @@ import 'package:delwaqty/features/customer/delivery/data/datasources/remote/deli
 import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.dart';
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
+import 'package:delwaqty/core/utils/currency_label.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/driver_rating_bar.dart';
@@ -695,21 +696,21 @@ class _ReceiptCard extends StatelessWidget {
               label: l10n.deliveryFee,
               value: l10n.amountWithCurrency(
                 (ride.baseFare ?? 0).toStringAsFixed(2),
-                _localizedCurrency(l10n, ride.currency),
+                localizedCurrency(l10n, ride.currency),
               ),
             ),
             if (ride.discountAmount > 0)
               _ReceiptRow(
                 label: l10n.offers,
                 value:
-                    '-${l10n.amountWithCurrency(ride.discountAmount.toStringAsFixed(2), _localizedCurrency(l10n, ride.currency))}',
+                    '-${l10n.amountWithCurrency(ride.discountAmount.toStringAsFixed(2), localizedCurrency(l10n, ride.currency))}',
               ),
             const Divider(),
             _ReceiptRow(
               label: l10n.subtotal,
               value: l10n.amountWithCurrency(
                 (ride.fare ?? 0).toStringAsFixed(2),
-                _localizedCurrency(l10n, ride.currency),
+                localizedCurrency(l10n, ride.currency),
               ),
               bold: true,
             ),
@@ -764,6 +765,3 @@ class _ReceiptRow extends StatelessWidget {
     );
   }
 }
-
-String _localizedCurrency(AppLocalizations l10n, String code) =>
-    code == 'EGP' ? l10n.egp : code;

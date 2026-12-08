@@ -24,6 +24,18 @@
 -- operator removes the version row for 1160, or the environment still records it as
 -- applied and the next deployment will not re-apply it.
 
+-- One rollback at a time, on the object this file restores. Two overlapping runs
+-- both pass the guard below before either commits; the first restores 533 and
+-- commits, and the second then overwrites that with a replacement it prepared
+-- before the guard was even satisfied - which, if a redeploy happened in between,
+-- puts 533 back over a reinstalled 1160 and lets its cleanup delete the version row
+-- the redeploy just wrote. The lock makes that ordering impossible rather than
+-- unlikely. Namespaced by the migration number in the form the tree already uses
+-- (version * 1000 + 1, as 442001 and 856001 do), and it is a transaction-scoped
+-- lock, so it is released when this file's transaction ends.
+SELECT pg_advisory_xact_lock(
+  hashtextextended('rollback:1160_locked_wallet_can_still_sell', 1160001));
+
 -- Guard: the database must hold the 1160 body.
 DO $guard$
 DECLARE

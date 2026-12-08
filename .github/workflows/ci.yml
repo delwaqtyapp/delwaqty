@@ -483,6 +483,22 @@ jobs:
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
+      - name: Shape dump composite proof against the live database
+        # The unit test in the Test job asserts the order inside the COMPOSITES query
+        # text. Only a server can prove PostgreSQL accepts the statement the dump builds,
+        # and that is the failure the 2026-12-08T030500Z backup hit: attributes written
+        # type first are refused with `type "actor_kind" does not exist`, the restore
+        # carries on past it, and the object count still reads complete while every
+        # function using the type fails to install.
+        #
+        # This job has already paid for the database, so the step is a psql round trip
+        # and nothing else - about 0.2s measured, 0.3s with python3 startup. It runs only
+        # when the db gate is true, so a PR that cannot reach the schema pays nothing.
+        # Everything happens in a scratch schema the test drops; nothing is written to
+        # the database under test.
+        env:
+          SHAPE_DUMP_TEST_DSN: postgresql://postgres:postgres@localhost:54322/postgres
+        run: python3 tool/test_shape_dump_booleans.py --live
       - name: Install pgTAP and test helpers
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"

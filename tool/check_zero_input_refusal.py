@@ -74,6 +74,11 @@ TABLE = {
     # refuses rather than passing over nothing: "postcheck check: no migrations under
     # <dir>/supabase/migrations", exit 2.
     'tool/check_postcheck_tokens.py': ['--tree', '{root}'],
+    # Reads every RAISE in supabase/migrations, tests and rollback against the four
+    # shapes the PL/pgSQL parser accepts. Pointed at a tree with no .sql file it
+    # refuses rather than passing over nothing: "no .sql file was found under
+    # supabase/, so nothing was scanned. An empty input is not a pass.", exit 1.
+    'tool/check_raise_syntax.py': ['--root', '{root}'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

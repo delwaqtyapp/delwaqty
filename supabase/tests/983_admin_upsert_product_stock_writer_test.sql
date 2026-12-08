@@ -78,6 +78,12 @@ BEGIN
   -- What this does not assert: that an admin's literal write is refused by the guard. An admin
   -- is not the merchant owner, so RLS filters the row out before the trigger and the statement
   -- updates nothing and raises nothing; that is a different layer and it is not tested here.
+  --
+  -- Named here as a property, not fixed here: for an admin the guard never speaks, and the
+  -- write is refused silently - zero rows, no error. The guard's live audience is the merchant
+  -- owner and anon, and anyone reading products_stock_accounting() later will assume it covers
+  -- admins too. A write that fails silently is the same class of defect as a check that passes
+  -- without running.
   PERFORM set_config('request.jwt.claim.sub', v_mowner::text, true);
   PERFORM set_config('role','authenticated',true);
   v_err := NULL; v_state := NULL;

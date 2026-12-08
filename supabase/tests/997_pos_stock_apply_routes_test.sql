@@ -31,6 +31,12 @@ DECLARE
   v_p     uuid := gen_random_uuid();
   v_res   jsonb;
   v_batch bigint;
+  -- The two dates below are the caller's own, so their values are irrelevant to what this
+  -- file tests: the batch has to carry back what it was handed. They are derived from the
+  -- clock so the fixture cannot age: the sale at the end takes from this batch, so a fixed
+  -- expiry would have turned that assertion red on its own date with no change anywhere.
+  v_prod  date := current_date - 30;
+  v_exp   date := current_date + 210;
   v_op    uuid := gen_random_uuid();
   v_p2    uuid := gen_random_uuid();
   v_op2   uuid := gen_random_uuid();
@@ -66,15 +72,15 @@ BEGIN
   -- ── 1a. receive: a batch with its own dates, cost and number ─────────────
   v_res := public.pos_stock_apply(
              p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
-             p_place => 'store', p_production_date => DATE '2026-12-01',
-             p_expiry_date => DATE '2027-06-30', p_unit_cost => 12, p_batch_no => 'zz986-L1');
+             p_place => 'store', p_production_date => v_prod,
+             p_expiry_date => v_exp, p_unit_cost => 12, p_batch_no => 'zz986-L1');
   ASSERT (v_res->>'ok')::boolean, format('997: the receive was refused: %s', v_res::text);
   v_batch := (v_res->>'batch_id')::bigint;
   ASSERT v_batch IS NOT NULL, '997: the receive returned no batch id';
 
   ASSERT (SELECT batch_no FROM public.pos_stock_batches WHERE id = v_batch) = 'zz986-L1'
-     AND (SELECT expiry_date FROM public.pos_stock_batches WHERE id = v_batch) = DATE '2027-06-30'
-     AND (SELECT production_date FROM public.pos_stock_batches WHERE id = v_batch) = DATE '2026-12-01'
+     AND (SELECT expiry_date FROM public.pos_stock_batches WHERE id = v_batch) = v_exp
+     AND (SELECT production_date FROM public.pos_stock_batches WHERE id = v_batch) = v_prod
      AND (SELECT unit_cost FROM public.pos_stock_batches WHERE id = v_batch) = 12,
     '997: the batch must carry the dates, cost and number the caller gave - only the internal path writes them';
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_batch AND place = 'store') = 5,

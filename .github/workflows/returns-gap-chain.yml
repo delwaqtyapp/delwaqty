@@ -296,6 +296,11 @@ jobs:
               # syntax error instead of saying which file has no assertion.
               1176_pos_stock_consume_named_batch.sql)
                 echo "case when to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)') is not null and to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean)') is null then 'the accountant takes the batch and the seven-argument one is gone' end" ;;
+              # 1177's claim is that the two halves ask one question, so the object it is
+              # certified by is the accountant's own body: if the predicate is not in there,
+              # the file ran and changed nothing that matters.
+              1177_pos_stock_unbatched_sale.sql)
+                echo "case when position('_pos_stock_is_unbatched' in coalesce((select prosrc from pg_proc where proname = '_pos_stock_consume' and pronamespace = 'public'::regnamespace), '')) > 0 then 'the accountant asks the shared unbatched predicate' end" ;;
               *)
                 echo "" ;;
             esac

@@ -190,3 +190,8 @@
 # these edges: 1176 was not held with the returns chain, applied into a database without 1135, and
 # the chain job failed on that refusal rather than on anything about returns.
 1176 requires 1131 1135
+
+# 1177 replaces the accountant body that 1176 installs and patches the unbatched arm of the gate
+# 1135 installs in _price_order_line. Its pre-image guard refuses a body that is not 1176's ("the
+# accountant has no named-batch arm"), so without 1176 there is nothing it is allowed to overwrite.
+1177 requires 1131 1135 1176

@@ -249,6 +249,14 @@ looks exactly like a fix. Two mechanical rules follow.
    before line, and a presence check on the after state would have gone green and
    silently undone 1170.
 
+**A file that creates the function outright has no pre-image, and its body token checks
+cannot fail.** 789 was the tree's one finding of that class: five assertions about text the
+file itself writes. The repair is to delete them and assert what the catalog decides -
+existence, the grants, `prosecdef`, the pinned `search_path` - not to invent a pre-image the
+chain does not have. A `pg_get_functiondef` capture inside the block does not help: the check
+resolves a pre-image from the tree, so only a token some earlier file emits can make a body
+assertion detectable.
+
 `tool/check_postcheck_tokens.py` is the first rule made mechanical: it resolves the
 pre-image of every function body a postcheck reads, and reports each assertion as
 detecting a change, checking the file's own output, satisfied before (a refusal), out of

@@ -89,7 +89,10 @@ void main() {
     WidgetTester tester,
   ) async {
     await pump(tester, GlassFieldData.softLight);
-    expect(fillOf(tester).a, closeTo(GlassFieldData.softLight.panelAlpha, 0.001));
+    expect(
+      fillOf(tester).a,
+      closeTo(GlassFieldData.softLight.panelAlpha, 0.001),
+    );
     expect(blurOf(tester), contains('20.0'));
   });
 }

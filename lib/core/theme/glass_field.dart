@@ -20,6 +20,14 @@ import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 /// below were read off pixels over the login scenes (light_nile, scene_1) with
 /// the login structure and the field's blur in force; a third field is worked
 /// out the same way.
+///
+/// Two kinds of number appear in this file and they are not interchangeable:
+/// panel colours, separations and the 2.04 are pixel readings from a rendered
+/// probe; the ink ratios are composite arithmetic over those readings. Where
+/// the two disagree slightly - primary ink computes to about 10.5:1 on the
+/// light panel and reads 8.56:1 on the rendered pixels - the reading is what
+/// shipped, because it includes the blur and the scene showing through. Do not
+/// correct a reading to arithmetic without re-rendering.
 const double kFlatWhitePanelAlpha = 0.40;
 
 /// The same rule for ink, and it is the same sentence: **ink is chosen against

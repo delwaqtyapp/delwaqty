@@ -26,7 +26,7 @@ void main() {
   }
 
   testWidgets(
-    'the fill moves away from the field in the direction of its ink',
+    'the fill is darker than the field, and darker still under light ink',
     (WidgetTester tester) async {
       // Measured over the login scenes: a light field takes a tint darker than
       // the field under dark ink, a dark field a tint darker still under light

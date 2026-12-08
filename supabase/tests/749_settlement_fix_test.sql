@@ -1759,6 +1759,7 @@ DECLARE
   v jsonb;
   v_bal numeric;
   v_cnt integer;
+  v_prior boolean;
   v_rejected boolean;
 BEGIN
 -- ══════════ §4v — owner toggle: insurance_enabled=false skips the capacity check
@@ -1826,6 +1827,53 @@ IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='good
   RAISE EXCEPTION '§4v: guarantee payouts must be unavailable while insurance is OFF';
 END IF;
 DELETE FROM public.driver_obligations WHERE order_id=o;
+-- §4v (cont.) — the merchant twin of the refusal,
+-- admin_settle_customer_refund_from_merchant_insurance. 1170 moved this
+-- function's guard to the merchant switch; 1172 turns that refusal from
+-- ok=true insurance_disabled=true into ok=false code=MERCHANT_INSURANCE_OFF.
+-- The switch is the MERCHANT key, not the captain one, so it is flipped on its
+-- own here and put back before anything below runs: the QR scan and the stop
+-- remittance cases further down see the merchant side exactly as they did.
+v_prior := (SELECT merchant_insurance_enabled FROM public.insurance_settings WHERE id=1);
+PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.set_platform_feature('insurance_merchant', false, '749 fixture merchant toggle off', true);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4v: the merchant insurance switch must turn off for this case, got %', v::text;
+END IF;
+IF (SELECT merchant_insurance_enabled FROM public.insurance_settings WHERE id=1) THEN
+  RAISE EXCEPTION '§4v: the merchant toggle off must set merchant_insurance_enabled=false';
+END IF;
+v_rejected := false;
+v := NULL;
+PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
+PERFORM set_config('role','authenticated',true);
+BEGIN
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o, 50, '749 fixture merchant toggle off');
+EXCEPTION WHEN OTHERS THEN v_rejected := true;
+END;
+PERFORM set_config('role','none',true);
+-- The toggle's own answer, not "nothing moved": the money RPC's authority gate
+-- runs BEFORE the switch, so a gate refusing this admin must not be allowed to
+-- stand in for the refusal. Before 1172 the same call answered
+-- ok=true insurance_disabled=true, which told the caller a refund had happened.
+IF v_rejected THEN
+  RAISE EXCEPTION '§4v: the merchant-funded refund raised while merchant insurance was OFF instead of returning a refusal';
+END IF;
+IF v->>'ok' IS DISTINCT FROM 'false'
+   OR v->>'code' IS DISTINCT FROM 'MERCHANT_INSURANCE_OFF' THEN
+  RAISE EXCEPTION '§4v: with merchant insurance OFF the refund must return ok=false code=MERCHANT_INSURANCE_OFF, got %', v::text;
+END IF;
+-- and the merchant side goes back before the rest of this case runs
+PERFORM set_config('request.jwt.claim.sub',(SELECT f.v FROM _749_fx f WHERE f.k='ow')::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.set_platform_feature('insurance_merchant', v_prior, '749 fixture merchant toggle restored', true);
+PERFORM set_config('role','none',true);
+IF (SELECT merchant_insurance_enabled FROM public.insurance_settings WHERE id=1) IS DISTINCT FROM v_prior THEN
+  RAISE EXCEPTION '§4v: the merchant switch must be back to % after this case, got %',
+    v_prior, (SELECT merchant_insurance_enabled FROM public.insurance_settings WHERE id=1);
+END IF;
 -- (round 26, LESSON-040) QR scan with the toggle OFF consumes 0: fresh
 -- order o2 (cash, subtotal 100, delivered) + obligation row 100; the
 -- merchant token is for the ACTUAL amount 60, so the shortfall is 40.

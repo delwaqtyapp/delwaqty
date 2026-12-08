@@ -9,15 +9,24 @@ and from then on the file claims a rule it does not have. R9 in that table is
 the rule that forbids exactly that, and until this check existed nothing enforced
 R9 on the table itself.
 
-A row passes when it names a check in this repository (a `tool/` path), says
-plainly that it is not enforced (NOT ENFORCED), or names a check that lives
-outside this repository (outside this repository). R3 is the third shape: the
-merge gate does fail a merge, it is just not in this tree.
+A row passes when it names a check in this repository (a `tool/` path), names a
+test that runs in this repository (a `supabase/tests/` path), says plainly that
+it is not enforced (NOT ENFORCED), or names a check that lives outside this
+repository (outside this repository). R3 is the fourth shape: the merge gate
+does fail a merge, it is just not in this tree.
 
-What this proves, and what it does not: it proves every row names something.
-It does not prove the named thing fails when the guarded thing breaks. That is
-what each check's own --self-test is for, and a table cannot read one. The
-honest limit is written here rather than implied.
+A named test must be in the tree. R7's check is a SQL test rather than a
+`tool/` script, and the first version of this check could not see it: it read
+R7's row as naming nothing and would have forced the row to say NOT ENFORCED
+while a test that does fail was shipping in the same commit. A check whose
+model of "a check" is a directory is the defect this table exists to catch, so
+the marker carries an existence requirement with it.
+
+What this proves, and what it does not: it proves every row names something that
+is in the tree, or says plainly that it is not enforced. It does not prove the
+named thing fails when the guarded thing breaks. That is what each check's own
+--self-test is for, and a table cannot read one. The honest limit is written
+here rather than implied.
 
 Usage:
     python3 tool/check_rule_table.py [--file PATH]
@@ -44,9 +53,16 @@ SECTION = re.compile(r'^##\s+0\.')
 # that has nothing to do with it.
 MARKERS = (
     ('tool/', 'names a check in this repository'),
+    ('supabase/tests/', 'names a test that runs in this repository'),
     ('NOT ENFORCED', 'says plainly that it is not enforced'),
     ('outside this repository', 'names a check that fails, elsewhere'),
 )
+
+# Markers whose named path must be in the tree. Only the test marker: a row may
+# name a `tool/` check that an unmerged PR carries, and it says which PR in the
+# same cell, but a test that ships with the row that names it has no such excuse.
+MUST_EXIST = ('supabase/tests/',)
+TEST_PATH = re.compile(r'supabase/tests/[\w./-]+\.sql')
 
 
 def cells(line):
@@ -59,8 +75,9 @@ def cells(line):
     return [c.strip() for c in body.split('|')]
 
 
-def scan(path):
+def scan(path, root=None):
     """Return (rows, problems). rows is a count, problems is a list of strings."""
+    root = root or ROOT
     with open(path, encoding='utf-8') as fh:
         lines = fh.read().split('\n')
 
@@ -97,6 +114,18 @@ def scan(path):
         if not any(marker in last for marker, _ in MARKERS):
             problems.append('%s: names no check and does not say it is not enforced: %s'
                             % (rule, last[:90]))
+            continue
+        for marker in MUST_EXIST:
+            if marker not in last:
+                continue
+            named = TEST_PATH.findall(last)
+            if not named:
+                problems.append('%s: names %s but no path under it, so nothing can be run'
+                                % (rule, marker))
+            for rel in named:
+                if not os.path.exists(os.path.join(root, rel)):
+                    problems.append('%s: names %s, which is not in the tree'
+                                    % (rule, rel))
     if rows == 0:
         problems.append('section 0 in %s has no rule rows: an empty table passes every '
                         'row it does not have' % os.path.relpath(path, ROOT))
@@ -116,20 +145,37 @@ def self_test():
     drifted = good + '| R9 | A check line names something. | This one is a judgement call. |\n'
     no_table = '# Contributing\n\n## 1. Nothing here\n\n| R1 | x | y |\n'
     empty_table = '## 0. Rules are checks\n\n| # | Rule | What fails |\n|---|---|---|\n'
+    names_a_test = (
+        '## 0. Rules are checks\n\n'
+        '| # | Rule | What fails |\n'
+        '|---|---|---|\n'
+        '| R7 | A sale reaches the books. | `supabase/tests/1116_x_test.sql` fails. |\n'
+    )
+    names_a_missing_test = (
+        '## 0. Rules are checks\n\n'
+        '| # | Rule | What fails |\n'
+        '|---|---|---|\n'
+        '| R7 | A sale reaches the books. | `supabase/tests/9999_nowhere_test.sql` fails. |\n'
+    )
 
     cases = [
         ('a table where every row names a check', good, 0, 3),
         ('a row that names nothing', drifted, 1, 4),
         ('a file with no section 0', no_table, 1, 0),
         ('a section 0 with no rows', empty_table, 1, 0),
+        ('a row that names a test in the tree', names_a_test, 0, 1),
+        ('a row that names a test that is not in the tree', names_a_missing_test, 1, 1),
     ]
     failures = []
     tmp = tempfile.mkdtemp(prefix='rule-table-selftest-')
+    os.makedirs(os.path.join(tmp, 'supabase', 'tests'))
+    with open(os.path.join(tmp, 'supabase', 'tests', '1116_x_test.sql'), 'w') as fh:
+        fh.write('-- fixture\n')
     for i, (label, text, want_problems, want_rows) in enumerate(cases):
         path = os.path.join(tmp, 'case%d.md' % i)
         with open(path, 'w', encoding='utf-8') as fh:
             fh.write(text)
-        rows, problems = scan(path)
+        rows, problems = scan(path, root=tmp)
         if len(problems) != want_problems or rows != want_rows:
             failures.append('%s: expected %d problem(s) and %d row(s), got %d and %d'
                             % (label, want_problems, want_rows, len(problems), rows))

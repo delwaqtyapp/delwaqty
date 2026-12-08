@@ -255,6 +255,14 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Shape dump boolean parse tests
+        # A dump reads booleans as the strings psql prints ('t'/'f'), and 'f' is
+        # truthy. Read that way the December bundle marked every column NOT NULL
+        # and forced RLS on every table, which is a shape that cannot load its
+        # own rows and still passes an object count. No database needed.
+        run: python3 tool/test_shape_dump_booleans.py
+      - name: Shape dump reloptions and ACL tests
+        run: python3 tool/test_shape_dump.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -

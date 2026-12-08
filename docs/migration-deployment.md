@@ -249,6 +249,20 @@ looks exactly like a fix. Two mechanical rules follow.
    before line, and a presence check on the after state would have gone green and
    silently undone 1170.
 
+**A file that creates the function outright has no pre-image, and its body token checks cannot be
+attributed to the migration.** The weaker claim is the true one, and it is worth stating in full
+because the stronger one is tempting: an assertion on text the file itself writes can still go red if
+that text is wrong or missing, so it is not a check that cannot fail. What it cannot do is tell a
+migration that changed something from a migration that changed nothing, because the only body in play
+is the one the file writes - a green there says the file's own text contains the token, not that the
+migration did its work. 789 was the tree's one finding of that class: five assertions about text the
+file itself writes. The repair is to delete them and assert what the catalog decides - existence, the
+grants, `prosecdef`, the pinned `search_path` - not to invent a pre-image the chain does not have. A
+`pg_get_functiondef` capture inside the block does not help: the check resolves a pre-image from the
+tree, so only a token some earlier file emits can make a body assertion attributable. **A missing
+pre-image is a signal about what an assertion is reading. It is not a proof about whether the
+assertion would catch a regression, and it must not be read as one.**
+
 `tool/check_postcheck_tokens.py` is the first rule made mechanical: it resolves the
 pre-image of every function body a postcheck reads, and reports each assertion as
 detecting a change, checking the file's own output, satisfied before (a refusal), out of
@@ -265,7 +279,11 @@ could read (23). **The first line of every run says the same thing before it say
 `scope: ... examined 62 of the 191 that fetch a function body. 129 block(s) that fetch a body were NOT
 examined - nothing below is a statement about them; --discover all examines every one` - because a
 census printed under the findings is technically complete and practically misleading. A block it
-cannot read is counted as out of reach and exits 2, never as a block with nothing wrong in it. The same run reports 301 assertions: 158 detect a change, 33 check the
+cannot read is counted as out of reach and exits 2, never as a block with nothing wrong in it.
+**Every count in this paragraph is what the census printed at the head it names, before the widening
+described under the guarantee below:** the census now reads one more way of fetching a body, so the
+same heads report a larger population than these figures, and the current tree reports 251 blocks that
+fetch a body rather than 191. The same run reports 301 assertions: 158 detect a change, 33 check the
 file's own output, 0 are satisfied before, 82 are out of reach, 3 are preconditions, 25 are
 idempotency checks and 0 are probes.
 
@@ -282,8 +300,10 @@ unreadable. The `SELECT prosrc INTO` form was already read at `bfaecedc`: 1001 i
 yields six detecting assertions there. Do not quote the out-of-reach count as a measure of the tree
 until the reader has been measured against it in the same run.
 
-Widening discovery to every block that fetches a body would consider 191 blocks and 528 assertions,
-and refuse **one file carrying five assertions of the weakest class**: `789_nearby_merchants.sql`.
+Widening discovery to every block that fetches a body considers 251 blocks and 650 assertions at this
+head - 191 and 528 when the change that widened it was written, before the census read the subquery
+form - and it refused **one file carrying five assertions of the weakest class**:
+`789_nearby_merchants.sql`.
 Five is not the same as "one real defect and nothing else", so say what 789 actually carries. Its
 block also checks things that genuinely can fail: `to_regprocedure` existence for the function and for
 `search_merchants_ar`, `has_function_privilege('anon', ...)` and `('authenticated', ...)`, an
@@ -299,15 +319,50 @@ about to replace.
 
 **And the narrow rule does not look at 789 at all.** Its word "postchecks" is a comment on the line
 above `DO $apply$`, and the rule's subject is a block that names itself from the inside, so the narrow
-run never considers it: the finding appears under `--discover all`. The narrow run considers 90 blocks,
-62 of the 191 that fetch a body; the tree's one finding sits in the 129 it does not consider. So the
+run never considers it: the finding appears under `--discover all`. Measured at this head, the narrow
+run considers 95 blocks, 77 of the 251 that fetch a body; the finding this job was built for, 789, sat
+outside the set it considers until the same change that wrote this paragraph fixed it. So the
 narrow count is a statement about blocks that name themselves, not a verdict on the tree, and any run
 that reports it without the coverage line beside it is measuring a subset and calling it the whole.
 
-**The workflow runs both modes.** The narrow one gates: exit 1 blocks, exit 2 warns and passes. The
-whole-tree one runs in the same job as a reporting-only step, `continue-on-error: true`, so the one
-known finding and the 129 are printed in every run without turning the build red on a defect everyone
-already knows about. The commit that fixes 789 deletes that one line and makes it the second gate.
+**The workflow runs both modes, and both gate.** The narrow one examines only the blocks that name
+themselves a postcheck, so it cannot see the ones that do not. The whole-tree scan examines every
+block that fetches a function body - and that is its population, not the tree.
+
+**What that population leaves out, stated here rather than discovered later.** A block that asserts a
+catalog property instead of a token in a body is outside both runs. 789 is one of those after its
+repair: its postcheck now reads `prosecdef` and `proconfig` rather than `pg_get_functiondef`, so it
+fetches no body. Measured at `7260992e7`, `--discover all --file 789_nearby_merchants.sql` prints
+`examined 0 of the 1 DO block(s) here, and 0 of the 0 that fetch a function body`. The guarantee this
+gate gives is **"no block that reads a function body through `pg_get_functiondef` or `SELECT prosrc`
+goes unexamined"**, not "the tree is covered".
+
+The narrow run does consider 789 - the block names itself a postcheck in its own
+comment - and reports it as `OUT OF REACH`, a block it cannot read rather than a block with nothing
+wrong in it.
+
+**That sentence used to be wider than the scan behind it, and the gap was a real file.** The census
+recognised `SELECT prosrc INTO v` but not the parenthesised subquery form, so 674 - which reads
+`v_src := (SELECT prosrc FROM pg_proc WHERE oid = ...)` and then compares three `position(... in
+v_src)` tokens in its postcheck - was counted as a block that fetches nothing: `--discover all --file
+674_campaign_feed_optional_region.sql` printed `examined 0 of the 1 DO block(s) here, and 0 of the 0
+that fetch a function body`, 0 assertions. The census now matches any `SELECT prosrc`, and the same
+command prints `examined 1 of the 1 ... 1 of the 1 that fetch a function body` and 7 assertions. The
+widening was not cosmetic: across the tree it moved the population from 212 blocks to 251 and the
+assertion count from 574 to 650, so **39 blocks that fetch a body had been outside the guarantee while
+the sentence claimed every one of them was inside it**. A guarantee is worth exactly the population
+its census can see, which is why the two forms are now named here instead of summarised.
+
+Both steps now read
+the same way: exit 1 blocks, exit 2 warns and passes. The scan no longer carries
+`continue-on-error`, because with it the step could not fail - it ends `set +e` with a trailing
+echo, so its status was always zero and the flag was decoration on a step that could not go red.
+At the head this paragraph was written against (`4263a7d6`) the scan sat at exit 2 with 574
+assertions, 185 of them out of reach, which is why it warns today rather than blocking: the warning
+is the scan saying it could not answer for those 185, not that it cleared them. With the widened
+census the same run reports 650 assertions, 224 of them out of reach, and still exits 2 - the
+population grew and the number it cannot answer for grew with it, which is the honest direction for
+both to move.
 
 ## Migration numbers and the filename walk
 

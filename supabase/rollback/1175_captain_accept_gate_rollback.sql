@@ -102,8 +102,10 @@ DECLARE
   IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
     RETURN jsonb_build_object('ok', false, 'code', v_accept->>'code', 'detail', v_accept);
   END IF;
-  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;$r$;
-  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;$a$;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object($r$;
+  -- the reverse anchor is the guard's prefix too, so this rollback undoes 1175 on a tree
+  -- that carries 1171's refusal as well as on one that does not
+  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object($a$;
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) = 0 THEN RAISE NOTICE '1175 rollback: driver_accept_batch carries no 1175 block'; RETURN; END IF;
@@ -131,12 +133,8 @@ DECLARE
   IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
     RETURN jsonb_build_object('ok', false, 'code', v_accept->>'code', 'detail', v_accept);
   END IF;
-  IF NOT public._insurance_enabled() THEN
-    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
-  END IF;$r$;
-  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN
-    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
-  END IF;$a$;
+  IF NOT public._insurance_enabled() THEN$r$;
+  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN$a$;
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) = 0 THEN RAISE NOTICE '1175 rollback: driver_reserve_for_order carries no 1175 block'; RETURN; END IF;
@@ -163,6 +161,7 @@ BEGIN
   FOR r IN SELECT p.oid::regprocedure::text AS sig
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = 'public'
+              AND p.prokind = 'f'
               AND p.oid <> to_regprocedure('public._driver_accept_state(uuid)')::oid
               AND position('_driver_accept_state' in pg_get_functiondef(p.oid)) > 0 LOOP
     v_callers := v_callers || r.sig || '; ';

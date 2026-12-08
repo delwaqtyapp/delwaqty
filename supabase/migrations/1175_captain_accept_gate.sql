@@ -186,13 +186,18 @@ DECLARE
   v_sig constant text := 'public.driver_accept_batch(uuid)';
   v_a1 constant text := $a$v_code text; v_tries integer;$a$;
   v_r1 constant text := $r$v_code text; v_tries integer; v_accept jsonb; /* 1175 */$r$;
-  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;$a$;
+  -- The anchor is the guard's PREFIX, not its payload. 1171 changed what this line
+  -- returns (ok=false, code=CAPTAIN_INSURANCE_OFF), and a payload anchor stops
+  -- matching on any tree that carries it, which is what happened when 1171 landed
+  -- after 1175 was written. What 1175 depends on is that the insurance guard exists
+  -- and runs after the gate, not what it answers.
+  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object($a$;
   v_r2 constant text := $r$  -- 1175: the gate, before any insurance arithmetic. /* 1175 */
   v_accept := public._driver_accept_state(v_d);
   IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
     RETURN jsonb_build_object('ok', false, 'code', v_accept->>'code', 'detail', v_accept);
   END IF;
-  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object('ok', true, 'insurance_disabled', true); END IF;$r$;
+  IF NOT public._insurance_enabled() THEN RETURN jsonb_build_object($r$;
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) > 0 THEN RAISE NOTICE '1175: driver_accept_batch already gated'; RETURN; END IF;
@@ -217,17 +222,16 @@ DECLARE
   v_sig constant text := 'public.driver_reserve_for_order(uuid)';
   v_a1 constant text := $a$v_code text; v_tries integer := 0;$a$;
   v_r1 constant text := $r$v_code text; v_tries integer := 0; v_accept jsonb; /* 1175 */$r$;
-  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN
-    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
-  END IF;$a$;
+  -- Same rule as driver_accept_batch: anchor on the guard's first line, never on the
+  -- payload 1171 rewrote. This guard is the multi-line form, so the prefix is the IF
+  -- line alone.
+  v_a2 constant text := $a$  IF NOT public._insurance_enabled() THEN$a$;
   v_r2 constant text := $r$  -- 1175: the gate, before the reservation is attempted. /* 1175 */
   v_accept := public._driver_accept_state(v_d);
   IF (v_accept->>'ok') IS DISTINCT FROM 'true' THEN
     RETURN jsonb_build_object('ok', false, 'code', v_accept->>'code', 'detail', v_accept);
   END IF;
-  IF NOT public._insurance_enabled() THEN
-    RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);
-  END IF;$r$;
+  IF NOT public._insurance_enabled() THEN$r$;
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) > 0 THEN RAISE NOTICE '1175: driver_reserve_for_order already gated'; RETURN; END IF;
@@ -250,6 +254,9 @@ DO $p1175p$
 DECLARE
   v_missing text := '';
   v_sig text;
+  v_def text;
+  v_gate integer;
+  v_ins integer;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY[
     'public.accept_order(uuid,uuid)',
@@ -264,6 +271,25 @@ BEGIN
   IF v_missing <> '' THEN
     RAISE EXCEPTION '1175 postcheck: these accept paths do not ask the gate: %', v_missing;
   END IF;
+  -- Asserting 1175's own outcome rather than another file's text: in the two functions
+  -- that carry an insurance guard, the gate has to run BEFORE it. After it, a captain
+  -- with no cover is told the insurance is off instead of why he is actually refused,
+  -- which is the defect this file exists to close. This is a property of the body 1175
+  -- produces, so it stays true whatever the guard goes on to return.
+  FOREACH v_sig IN ARRAY ARRAY[
+    'public.driver_accept_batch(uuid)',
+    'public.driver_reserve_for_order(uuid)'
+  ] LOOP
+    v_def := pg_get_functiondef(v_sig::regprocedure);
+    v_gate := position('_driver_accept_state' in v_def);
+    v_ins := position('IF NOT public._insurance_enabled()' in v_def);
+    IF v_ins = 0 THEN
+      RAISE EXCEPTION '1175 postcheck: % no longer carries the insurance guard this file inserts the gate before', v_sig;
+    END IF;
+    IF v_gate > v_ins THEN
+      RAISE EXCEPTION '1175 postcheck: % asks the gate after the insurance guard, so a captain without cover is told the wrong reason', v_sig;
+    END IF;
+  END LOOP;
   IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname IN ('aa_driver_lock_rides','aa_driver_lock_orders')) THEN
     RAISE EXCEPTION '1175 postcheck: the lock triggers are missing, so the gate has no backstop';
   END IF;

@@ -44,6 +44,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # it, or a path inside it that does not exist.
 TABLE = {
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
+    'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],

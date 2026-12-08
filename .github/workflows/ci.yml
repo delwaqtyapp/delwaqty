@@ -289,6 +289,19 @@ jobs:
         run: |
           python3 tool/check_money_rowcount.py --self-test
           python3 tool/check_money_rowcount.py
+      - name: Rule table's gap paragraph names every gap
+        # R9 applied to the rule table itself. The table reports how many rules are
+        # enforced; the paragraph under it lists the ones that are not. Both are
+        # written by hand in the same file, so they drift, and a partial gap reads
+        # like an enforced row at a glance: R6 says it is enforced inside the
+        # applier and not outside one, and that row went unlisted for a day.
+        #
+        # It fails closed on a row it cannot classify, and its summary says how many
+        # rows it compared against how many exist, so a twelfth row it cannot read
+        # reports "compared 11 of 12" instead of a clean run.
+        run: |
+          python3 tool/check_honest_state.py --self-test
+          python3 tool/check_honest_state.py
   test:
     name: Test
     runs-on: ubuntu-latest

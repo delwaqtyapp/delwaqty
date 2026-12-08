@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -270,7 +271,7 @@ class SupplyReceiptsCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             if (r?.asOf != null)
               Text(
-                l.supplyReceiptsLastSync(_stamp(r!.asOf!)),
+                l.supplyReceiptsLastSync(isolateLtr(_stamp(r!.asOf!))),
                 textAlign: TextAlign.start,
                 style: theme.textTheme.labelSmall?.copyWith(
                   fontFamily: font,
@@ -361,16 +362,24 @@ class _ReceiptRow extends StatelessWidget {
 
     // A counter sale is a فاتورة, an order is a طلب. The model refuses to let
     // the screen print an order number for a sale the platform never ran.
+    //
+    // The reference and the stamp are isolated, because both are Latin runs
+    // inside an Arabic line and the bidi algorithm is free to move the
+    // neutrals between them. Without the isolate "طلب #ABCD1024 • 05/03 07:40"
+    // draws as "طلب #05/03": the "#" resolves towards the date, so the merchant
+    // reads a date where his order number belongs, and the time can come out
+    // ahead of the day. An isolate per run keeps each one whole and in the
+    // order it was written.
     final ref = receipt.orderRef?.trim() ?? '';
     final refLine = ref.isEmpty
         ? l.supplyReceiptsNoReference
         : receipt.refIsOrder
-        ? l.supplyReceiptsOrderRef(ref)
-        : l.supplyReceiptsInvoiceRef(ref);
+        ? l.supplyReceiptsOrderRef(isolateLtr(ref))
+        : l.supplyReceiptsInvoiceRef(isolateLtr(ref));
 
     final meta = [
       refLine,
-      if (receipt.occurredAt != null) _stamp(receipt.occurredAt!),
+      if (receipt.occurredAt != null) isolateLtr(_stamp(receipt.occurredAt!)),
     ].join(' • ');
 
     final amountText = receipt.amount == null

@@ -1,8 +1,5 @@
--- PENDING NUMBER. The merger assigns this file's number at apply time, from the
--- registry high-water as it stands at that moment, and reports the number it
--- used. Do not pick one here: a number chosen now can be spent by the time it
--- merges, and a number at or below the high-water is a file that never runs.
--- Pending a number rescan.
+-- 1207: number assigned at merge, above the highest allocated on master (1190), on
+-- #1251 (1205), and on every open head at the time it was cut.
 --
 -- pharmacy_merchant_type: 'pharmacy' returns to merchants_type_check, and to the
 -- cashier-type list that has to partition every value in it.
@@ -33,7 +30,7 @@
 -- the new one), so there is no row pre-scan.
 --
 -- No top-level BEGIN/COMMIT: the applier wraps the batch.
--- Rollback: rollback/pending_pharmacy_merchant_type_rollback.sql, exercised
+-- Rollback: rollback/1207_pharmacy_merchant_type_rollback.sql, exercised
 -- against a scratch server before this was sent.
 
 DO $chk$

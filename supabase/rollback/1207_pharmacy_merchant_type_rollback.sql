@@ -1,7 +1,5 @@
--- ROLLBACK for pending_pharmacy_merchant_type. PENDING NUMBER: the migration's
--- number is assigned at apply time, and this file must be renamed to follow it,
--- <stem>_rollback.sql, because tool/check_rollback_coverage.py pairs the two by
--- stem.
+-- ROLLBACK for 1207_pharmacy_merchant_type. It is named <stem>_rollback.sql because
+-- tool/check_rollback_coverage.py pairs the two by stem.
 --
 -- It restores 483's two objects exactly: merchants_type_check without 'pharmacy'
 -- and is_cashier_type without 'pharmacy' in its array. Both texts were diffed byte

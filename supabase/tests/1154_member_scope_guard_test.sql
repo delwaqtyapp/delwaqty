@@ -20,7 +20,7 @@
 --      whose admin arm is this helper), and the driver still reads his own row;
 --   E. the enumeration, and it is the part that keeps the fix honest: 1154 removes one
 --      function from the set that passes the region call as an argument, and leaves
---      twenty-four RPC bodies and fifteen policies in it. Both sets are pinned by name,
+--      twenty-five RPC bodies and twenty policies in it. Both sets are pinned by name,
 --      so the next one written the old way fails here by name and the remaining surface
 --      is a list in the tree rather than a claim in a report;
 --   F. with the second root gone the driver still reads, so the fix is not a fix
@@ -50,7 +50,11 @@ declare
   v_found text;
   v_unpinned text;
   v_absent text;
-  c_pinned_fn constant text[] := ARRAY['add_order_items','admin_create_settlement_code','admin_set_default_delivery_radius','admin_set_delivery_pricing','assign_support_chat','cancel_order','close_support_chat','dispatch_order','driver_order_contacts','escalate_support_chat','get_driver_documents','get_support_room_contact','guard_default_delivery_radius','guard_delivery_pricing','merchant_dispatch_order_driver','merchant_reject_order','modify_reservation','order_has_linked_delivery','pos_void_sale','reopen_support_chat','review_driver_application','route_support_chat','update_order_status','update_reservation_status'];
+  c_pinned_fn constant text[] := ARRAY['_merchant_owner_or_scoped_admin','_storage_doc_admin_scope','add_order_items','admin_create_settlement_code','admin_set_default_delivery_radius','admin_set_delivery_pricing','assign_support_chat','cancel_order','close_support_chat','dispatch_order','driver_order_contacts','escalate_support_chat','get_driver_documents','get_support_room_contact','guard_default_delivery_radius','guard_delivery_pricing','merchant_dispatch_order_driver','merchant_reject_order','modify_reservation','order_has_linked_delivery','pos_void_sale','reopen_support_chat','route_support_chat','update_order_status','update_reservation_status'];
+  -- The shape E1 sweeps for, as a pattern rather than two LIKEs on raw prosrc: a body
+  -- that breaks the line after the parenthesis is the same call and a different string,
+  -- and the LIKEs this replaced matched neither spelling of it.
+  c_call_pattern constant text := '_admin_write_scope[[:space:]]*\([[:space:]]*(public\.)?_ops_scope_region[[:space:]]*\(';
   c_pinned_pol constant text[] := ARRAY['chat_complaint_links.chat_complaint_links_select_admin','chat_messages.admins delete messages','chat_messages.admins insert messages','chat_messages.admins select messages','chat_messages.admins update messages','chat_ratings.chat_ratings_select_admin','chat_rooms.admins delete rooms','chat_rooms.admins insert rooms','chat_rooms.admins select rooms','chat_rooms.admins update rooms','driver_obligations.driver_obligations_read_own','merchant_ledger.merchant_ledger_read_own','merchant_payout_requests.merchant_payout_requests_read_own','order_tracking.ot_insert_participants','order_tracking.ot_view_participants','product_inventory.inventory_delete_scoped_admin','product_inventory.inventory_insert_scoped_admin','product_inventory.inventory_update_scoped_admin','reservations.reservations_select_scoped_admin','reservations.reservations_update_scoped_admin'];
 begin
   select count(*) into v_roots from public.regions where parent_region_id is null;
@@ -71,15 +75,15 @@ begin
 
   -- ---------- fixtures ----------
   insert into auth.users(id, email, raw_user_meta_data) values
-    (v_owner,   'zz1035-owner@example.invalid',    '{"full_name":"zz1035 owner","user_type":"owner"}'::jsonb),
-    (v_mowner,  'zz1035-merchant@example.invalid', '{"full_name":"zz1035 merchant","user_type":"merchant"}'::jsonb),
-    (v_drv_user,'zz1035-driver@example.invalid',   '{"full_name":"zz1035 driver","user_type":"driver"}'::jsonb),
-    (v_cadmin,  'zz1035-cadmin@example.invalid',   '{"full_name":"zz1035 cadmin","user_type":"admin"}'::jsonb);
+    (v_owner,   'zz1154-owner@example.invalid',    '{"full_name":"zz1154 owner","user_type":"owner"}'::jsonb),
+    (v_mowner,  'zz1154-merchant@example.invalid', '{"full_name":"zz1154 merchant","user_type":"merchant"}'::jsonb),
+    (v_drv_user,'zz1154-driver@example.invalid',   '{"full_name":"zz1154 driver","user_type":"driver"}'::jsonb),
+    (v_cadmin,  'zz1154-cadmin@example.invalid',   '{"full_name":"zz1154 cadmin","user_type":"admin"}'::jsonb);
   insert into public.users(id, email, role, account_status) values
-    (v_owner,   'zz1035-owner@example.invalid',    'owner',    'active'),
-    (v_mowner,  'zz1035-merchant@example.invalid', 'merchant', 'active'),
-    (v_drv_user,'zz1035-driver@example.invalid',   'driver',   'active'),
-    (v_cadmin,  'zz1035-cadmin@example.invalid',   'admin',    'active')
+    (v_owner,   'zz1154-owner@example.invalid',    'owner',    'active'),
+    (v_mowner,  'zz1154-merchant@example.invalid', 'merchant', 'active'),
+    (v_drv_user,'zz1154-driver@example.invalid',   'driver',   'active'),
+    (v_cadmin,  'zz1154-cadmin@example.invalid',   'admin',    'active')
   on conflict (id) do update set role = excluded.role, account_status = excluded.account_status;
 
   insert into public.admin_management(admin_id, supervisor_id, is_active) values (v_cadmin, v_owner, true);
@@ -92,8 +96,8 @@ begin
   -- neither the driver nor the merchant owner has a user_region_preferences row, so
   -- _member_region_id is NULL for both - the state that made the call ambiguous
   insert into public.merchants(id, owner_user_id, name, latitude, longitude)
-  values (v_mid, v_mowner, 'zz1035 null-region merchant', null, null);
-  insert into public.drivers(id, user_id, full_name) values (v_did, v_drv_user, 'zz1035 driver');
+  values (v_mid, v_mowner, 'zz1154 null-region merchant', null, null);
+  insert into public.drivers(id, user_id, full_name) values (v_did, v_drv_user, 'zz1154 driver');
   insert into public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at)
   values (v_did, v_mid, 'goods', 5, 'merchant', now() + interval '7 days');
 
@@ -177,21 +181,30 @@ begin
   -- ---------- E. the enumeration ----------
   -- The set of functions that still carry the shape is pinned, not empty, and that is
   -- the honest answer: 1154 removes one of them (_admin_member_scope) and leaves
-  -- twenty-four RPC bodies that call _admin_write_scope(_ops_scope_region(...)) the
+  -- twenty-five RPC bodies that call _admin_write_scope(_ops_scope_region(...)) the
   -- same way. Each needs its own read - some sit inside an IF that tests the admin
   -- first, which is safe because plpgsql IF is lazy, and some do not. They are named
   -- here so the next one written the old way fails this test, and so the remaining
   -- surface is a list in the tree rather than a claim in a report.
+  -- Twenty-five and not the twenty-four an earlier version of this file pinned: that
+  -- version matched the flat spelling of the call on raw prosrc, and
+  -- _merchant_owner_or_scoped_admin and _storage_doc_admin_scope break the line after
+  -- the parenthesis, so two bodies were invisible to it.
+  -- review_driver_application is not in this set, and the reason is the tree rather than
+  -- a measurement: 790 replaced its body and 791 re-created it without the shape, so a
+  -- database built from these migrations does not carry it. A server whose chain stops
+  -- before 790 still runs 394's body and does carry it - that is a fact about that
+  -- server, not about this file, and this pin follows the migrations because that is
+  -- what CI builds.
   -- _admin_scope_guard is excluded by name: the pattern is its selected CASE branch.
   -- The assertion reports the difference in both directions rather than the whole set:
-  -- a pin that prints twenty-four names leaves the reader to run the query again, and
+  -- a pin that prints the whole set leaves the reader to run the query again, and
   -- a pin that prints "unpinned: x / absent: y" is already the fix.
   select string_agg(p.proname, ',' order by p.proname) into v_found
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname <> '_admin_scope_guard'
-     and (p.prosrc like '%_admin_write_scope(_ops_scope_region(%'
-          or p.prosrc like '%_admin_write_scope(public._ops_scope_region(%');
+     and p.prosrc ~ c_call_pattern;
 
   select string_agg(f.x, ', ' order by f.x) into v_unpinned
     from unnest(string_to_array(coalesce(v_found, ''), ',')) as f(x)
@@ -202,6 +215,15 @@ begin
   assert v_unpinned is null and v_absent is null,
     'E1: the set of functions with the argument-before-call shape changed. unpinned: '
       || coalesce(v_unpinned, '<none>') || ' / absent: ' || coalesce(v_absent, '<none>');
+
+  -- The pattern has to match the spelling a LIKE cannot: the same call, broken after the
+  -- parenthesis. Both halves are asserted - that the pattern matches it, and that the two
+  -- LIKEs this file used before do not - because a pattern that matched everything would
+  -- pass the first half on its own.
+  assert E'begin\n  if not _admin_write_scope(\n       public._ops_scope_region(p_region)) then\n    return false;\n  end if;\nend' ~ c_call_pattern
+     and E'begin\n  if not _admin_write_scope(\n       public._ops_scope_region(p_region)) then\n    return false;\n  end if;\nend' not like '%_admin_write_scope(_ops_scope_region(%'
+     and E'begin\n  if not _admin_write_scope(\n       public._ops_scope_region(p_region)) then\n    return false;\n  end if;\nend' not like '%_admin_write_scope(public._ops_scope_region(%',
+    'E3: the E1 pattern matches a call broken across a line break, and the two LIKE patterns it replaced do not - the case the previous pin let through';
 
   -- The twenty policies that carry the bare wrapper in their arm are pinned by name.
   -- They are not fixed here: each is written for an admin, but a permissive policy's arm

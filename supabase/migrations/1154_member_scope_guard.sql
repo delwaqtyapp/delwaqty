@@ -45,16 +45,20 @@
 -- that call this helper keep calling it, and the fix is in the place the defect is.
 -- It does not decide what a NULL region means.
 --
--- WHAT IT LEAVES BEHIND, MEASURED. The defect is not gone from the tree. Twenty-four
+-- WHAT IT LEAVES BEHIND, MEASURED. The defect is not gone from the tree. Twenty-five
 -- RPC bodies still call _admin_write_scope(_ops_scope_region(...)) directly
 -- (add_order_items, cancel_order, dispatch_order, update_order_status,
--- update_reservation_status, modify_reservation, pos_void_sale and seventeen more),
+-- update_reservation_status, modify_reservation, pos_void_sale and eighteen more,
+-- among them _merchant_owner_or_scoped_admin and _storage_doc_admin_scope, which
+-- break the line after the parenthesis and so were invisible to a count that matched
+-- the flat spelling only; review_driver_application is not among them, because 790
+-- replaced its body and 791 re-created it without the shape),
 -- and twenty policies carry the bare wrapper in their arm - the chat set,
 -- product_inventory and reservations, plus five the first draft of this file missed
 -- and 1007's header had already counted: driver_obligations_read_own,
 -- merchant_ledger_read_own, merchant_payout_requests_read_own, ot_insert_participants
 -- and ot_view_participants. Measured with the test's own predicate on staging (877)
--- and on production: twenty on both. Those fifteen are not safe because they were
+-- and on production: twenty on both. Those twenty are not safe because they were
 -- written for an admin: a permissive policy's arm is evaluated for every reader of the
 -- table, so a non-admin covered by a different policy on the same table can still be
 -- raised at. That surface is pinned by name in this file's test, so it cannot grow

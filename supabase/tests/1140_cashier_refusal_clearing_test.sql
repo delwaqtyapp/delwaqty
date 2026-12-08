@@ -145,6 +145,13 @@ BEGIN
   -- a clearing row for a code the sale can no longer raise, a false red about the product
   -- and a true one about this extractor. The word after the code is for whoever reads the
   -- log; the code is the first word.
+  --
+  -- This reads the simple form only, RAISE EXCEPTION '<literal>'. A raise written as
+  -- RAISE EXCEPTION USING MESSAGE = '<code>', or with an escape string E'<code>', is
+  -- invisible to this pattern AND to the loop below it, because the loop iterates the same
+  -- extraction. That is the extractor's bound and it predates the suffix fix: 3761 of the
+  -- 3765 RAISE EXCEPTION sites under supabase/migrations use the simple form, and every
+  -- literal in pos_create_sale's body is one of them.
   SELECT coalesce(array_agg(DISTINCT split_part(m[1], ' ', 1)), '{}') INTO v_codes
     FROM regexp_matches(v_body, 'RAISE EXCEPTION ''([^'']+)''', 'g') AS m
    WHERE split_part(m[1], ' ', 1) ~ '^[A-Z][A-Z0-9_]+$';

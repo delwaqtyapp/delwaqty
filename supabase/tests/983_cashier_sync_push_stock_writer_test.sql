@@ -45,6 +45,13 @@ BEGIN
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, grace_days)
     VALUES (v_mer, 'zz983-'||substr(v_mer::text,1,8), 'trial', 'issued', 3);
 
+  -- 1115 resolves a sale's shift from the cashier and the op's offline time, and refuses with
+  -- SHIFT_UNKNOWN when no shift covers it - which is right: a sale that cannot be placed in a
+  -- shift is a sale nobody can reconcile against the cash. This fixture had no shift at all, so
+  -- the door refused the sale and the stock assertions below were asserting on nothing.
+  INSERT INTO public.pos_shifts(id, merchant_id, opened_by, opened_at, opening_float)
+    VALUES (gen_random_uuid(), v_mer, v_owner, v_offline - interval '1 hour', 0);
+
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)

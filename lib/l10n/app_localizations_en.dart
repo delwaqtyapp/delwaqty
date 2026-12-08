@@ -8540,6 +8540,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get posErrStock => 'Not enough stock for one of the items';
+
+  @override
   String get posErrRecordsIncomplete =>
       'The batch records for this product do not match its stock. Count the product and fix the quantity so you can sell it.';
 

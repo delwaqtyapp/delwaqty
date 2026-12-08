@@ -11,6 +11,23 @@ master. That is not a duplicate, it is the merge-time rule working, and a guard
 that fired on it would turn every open PR numbered under master's high-water
 red for being correct.
 
+What this DOES report, and that paragraph used to cover it by mistake: a number
+that the base branch already carries under a different filename. That is not a
+PR waiting to be renumbered - it is a re-claim, and the merge-time rule does not
+settle it, because the number is not free to reassign to: a registry holds one
+row per number, so the second file either fails to apply or applies over
+something already recorded, and neither shows up as an error anywhere. On
+2026-12-08 `1035_admin_set_merchant_status.sql` landed at 15:12:13 and
+`1035_member_scope_guard.sql` was pushed at 02:24:19 the next morning, eleven
+hours later, with this guard green on it. That is the case `--base` exists for.
+
+What this DOES report, third rule, when given `--refs`: a number this tree claims
+that a different filename claims on another unmerged branch. Two branches that
+both pass this guard can still collide, because each guard run sees one tree.
+`--refs` is off by default because it reads every ref (18 seconds over 2,500 of
+them), and it is scoped to numbers this tree claims so an innocent PR is never
+blocked by two other branches' collision.
+
 What it does report: two files in the same tree that would both land in
 supabase/migrations under one number. That collision the merge-time rule cannot
 settle on its own - both files survive the merge and the chain applies two
@@ -42,7 +59,9 @@ itself, or a start script that stopped calling the chain tool, fails here.
 """
 
 import argparse
+import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -94,6 +113,15 @@ def scan(directory):
     duplicates = {k: v for k, v in seen.items() if len(v) > 1}
     return duplicates, skipped
 
+
+RECLAIM_NOTE = """
+A number the base branch already carries under another name is a re-claim, not a PR
+waiting to be renumbered: the registry holds one row per number, so the second file
+either fails to apply or applies over something already recorded, and neither raises
+anywhere. A number another unmerged branch claims under another name is the same
+collision one step earlier. Renumber the file, and record it where the numbers are
+recorded - a number is claimed by a file, not by an intention.
+"""
 
 BUILD_PATH_NOTE = """
 The database is built by tool/start_local_db.sh, which boots the stack with
@@ -158,12 +186,176 @@ def build_path_findings(root=Path(".")):
     return findings
 
 
+def _git(args):
+    return subprocess.run(["git"] + args, capture_output=True, text=True)
+
+
+def numbers_in(directory):
+    """{key: {filename}} for the tree under check."""
+    numbers = {}
+    for path in sorted(Path(directory).iterdir()):
+        if not path.is_file() or not path.name.endswith(".sql"):
+            continue
+        key = number_key(path.name)
+        if key is not None:
+            numbers.setdefault(key, set()).add(path.name)
+    return numbers
+
+
+def numbers_on(ref, directory):
+    """{key: {filename}} for one ref's copy of the directory, or None if unreadable."""
+    proc = _git(["ls-tree", "-r", "--name-only", ref, "--", str(directory)])
+    if proc.returncode != 0:
+        return None
+    numbers = {}
+    for line in proc.stdout.splitlines():
+        name = os.path.basename(line)
+        key = number_key(name)
+        if key is not None:
+            numbers.setdefault(key, set()).add(name)
+    return numbers
+
+
+def _is_ancestor(ref, base):
+    return _git(["merge-base", "--is-ancestor", ref, base]).returncode == 0
+
+
+def reclaim_findings(numbers, base, directory):
+    """Numbers this tree claims that the base branch already carries another file at.
+
+    Returns None when the base cannot be read: a rule that cannot answer must not
+    answer clean, and the caller turns that into a refusal rather than a pass.
+    """
+    theirs = numbers_on(base, directory)
+    if theirs is None:
+        return None
+    findings = []
+    for key in sorted(numbers):
+        already = theirs.get(key)
+        if not already:
+            continue
+        stray = sorted(numbers[key] - already)
+        if stray:
+            findings.append(
+                "%s claims number %s, which %s already carries as %s"
+                % (", ".join(stray), render(key), base, ", ".join(sorted(already))))
+    return findings
+
+
+def crossref_findings(numbers, refs, base, directory, skip_ref=None):
+    """Numbers this tree claims that a different filename claims on another ref.
+
+    Aggregated by the other filename so 138 refs carrying one file produce one
+    finding rather than 138, and scoped to numbers this tree claims so a branch
+    with no number problem of its own is not blocked by two other branches.
+    """
+    seen = {}
+    for ref in refs:
+        if skip_ref and ref == skip_ref:
+            continue
+        if base and _is_ancestor(ref, base):
+            continue
+        theirs = numbers_on(ref, directory)
+        if not theirs:
+            continue
+        for key in sorted(numbers):
+            others = theirs.get(key)
+            if not others:
+                continue
+            stray = numbers[key] - others
+            if not stray:
+                continue
+            for other in sorted(others):
+                seen.setdefault((key, other), set()).add(ref)
+    findings = []
+    for (key, other), holders in sorted(seen.items()):
+        refs_text = ", ".join(sorted(holders)[:3])
+        if len(holders) > 3:
+            refs_text += " and %d more ref(s)" % (len(holders) - 3)
+        findings.append(
+            "number %s is claimed here as %s and elsewhere as %s (%s)"
+            % (render(key), ", ".join(sorted(numbers[key])), other, refs_text))
+    return findings
+
+
+def census(refs, base, directory, min_number, out=sys.stdout):
+    """Every ref at once: one number claimed by two filenames, anywhere.
+
+    This is the question no per-tree run can ask - two branches that each pass the
+    guard can still collide, and the collision only becomes visible when the second
+    one merges. It reports a number when two filenames hold it and at least one
+    holder is not already contained in the base branch, because a renumbered file
+    leaves its old name on old refs and that is history, not a collision. It also
+    reports a number the base branch already carries under another name.
+
+    The tree under check is not involved: pass the directory the migrations live in.
+
+    `min_number` is the floor, and it is not a nicety: every number below production's
+    high-water has been spent, and the fleet's history carries dozens of two-name
+    numbers from renames and abandoned branches. Without a floor the census reports
+    that history and the real finding is buried in it. Pass the registry's highest
+    numeric version plus one, and print it in the job so a stale floor is visible.
+    Exit 0 when nothing is found, 1 when something is, 2 when the population is
+    empty or the base does not resolve.
+    """
+    if not refs:
+        print("migration number guard: no refs to census; refusing to report a clean "
+              "result over an empty population", file=out)
+        return 2
+    base_numbers = numbers_on(base, directory)
+    if base_numbers is None:
+        print("migration number guard: %s does not resolve, so the census cannot tell "
+              "a collision from a re-claim; refusing to report a clean result" % base,
+              file=out)
+        return 2
+    holders = {}
+    unmerged = 0
+    for ref in refs:
+        numbers = numbers_on(ref, directory)
+        if not numbers:
+            continue
+        if not _is_ancestor(ref, base):
+            unmerged += 1
+        for key, names in numbers.items():
+            for name in names:
+                holders.setdefault(key, {}).setdefault(name, []).append(ref)
+    findings = []
+    for key in sorted(holders):
+        if key[0] < min_number:
+            continue
+        names = sorted(holders[key])
+        if len(names) > 1:
+            live = [name for name in names
+                    if any(not _is_ancestor(ref, base) for ref in holders[key][name])]
+            if live:
+                detail = "; ".join("%s on %d ref(s)" % (name, len(holders[key][name]))
+                                   for name in live)
+                findings.append("number %s is claimed by %d filenames: %s"
+                                % (render(key), len(live), detail))
+        for name in names:
+            already = base_numbers.get(key)
+            if already and name not in already:
+                findings.append("%s claims number %s, which %s already carries as %s"
+                                % (name, render(key), base, ", ".join(sorted(already))))
+    if not findings:
+        print("migration number guard: census ok, %d ref(s) read, floor %d, and no "
+              "number at or above it is claimed by two filenames"
+              % (len(refs), min_number), file=out)
+        return 0
+    print("migration number guard: census found %d finding(s) at or above %d across "
+          "%d ref(s)" % (len(findings), min_number, len(refs)), file=out)
+    for finding in findings:
+        print("migration number guard: %s" % finding, file=out)
+    print(RECLAIM_NOTE, file=out)
+    return 1
+
+
 def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
 
 
-def check(directory, out=sys.stdout, root=None):
+def check(directory, out=sys.stdout, root=None, base=None, refs=None, skip_ref=None):
     duplicates, skipped = scan(directory)
     if skipped:
         print(
@@ -172,11 +364,30 @@ def check(directory, out=sys.stdout, root=None):
             file=out,
         )
     findings = build_path_findings(root) if root is not None else []
+    rules = ["one tree"]
+    if base is not None:
+        rules.append("re-claim against %s" % base)
+    if refs is not None:
+        rules.append("%d ref(s) for the same number under another name" % len(refs))
+    numbers = numbers_in(directory)
+    if base is not None:
+        reclaim = reclaim_findings(numbers, base, directory)
+        if reclaim is None:
+            print(
+                "migration number guard: %s does not resolve, so the re-claim rule "
+                "could not run; refusing to report a clean tree rather than answer a "
+                "narrower question than the one asked" % base,
+                file=out,
+            )
+            return 2
+        findings.extend(reclaim)
+    if refs is not None:
+        findings.extend(crossref_findings(numbers, refs, base, directory, skip_ref))
     if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, and the "
             "database is built by tool/apply_migration_chain.py, which orders "
-            "migrations by number",
+            "migrations by number. Rules that ran: %s" % "; ".join(rules),
             file=out,
         )
         return 0
@@ -191,9 +402,104 @@ def check(directory, out=sys.stdout, root=None):
         print(MERGE_RULE, file=out)
     for finding in findings:
         print("migration number guard: %s" % finding, file=out)
-    if findings:
+    if base is not None or refs is not None:
+        print(RECLAIM_NOTE, file=out)
+    if root is not None and build_path_findings(root):
         print(BUILD_PATH_NOTE, file=out)
     return 1
+
+
+def self_test_rules():
+    """The re-claim and cross-ref rules, on a real repository.
+
+    The 1035 case is the re-claim: a number already landed on the base branch,
+    claimed again under another name, with every one-tree check green on it.
+    """
+    failures = 0
+
+    def case(label, expected, **kwargs):
+        nonlocal failures
+        got = check("supabase/migrations", out=open("/dev/null", "w"), **kwargs)
+        if got != expected:
+            failures += 1
+            print("self-test FAIL: %s (expected %d, got %d)" % (label, expected, got))
+        else:
+            print("self-test ok: %s" % label)
+
+    def commit(repo, name, message):
+        (Path(repo) / "supabase" / "migrations" / name).write_text("-- x\n", encoding="utf-8")
+        _git(["add", "-A"])
+        _git(["commit", "-qm", message])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        (repo / "supabase" / "migrations").mkdir(parents=True)
+        (repo / "tool").mkdir()
+        (repo / "tool" / "start_local_db.sh").write_text(
+            "python3 tool/apply_migration_chain.py\n", encoding="utf-8")
+        cwd = os.getcwd()
+        os.chdir(repo)
+        try:
+            _git(["init", "-q", "-b", "main"])
+            _git(["config", "user.email", "t@example.invalid"])
+            _git(["config", "user.name", "t"])
+            commit(repo, "1000_landed.sql", "landed")
+            # A number the base already carries under another name: the 1035 case.
+            _git(["checkout", "-q", "-b", "lane-a"])
+            commit(repo, "1000_reclaimed.sql", "reclaim")
+            case("a number the base branch already carries is a re-claim", 1,
+                 base="main")
+            # The same file at the same number is not a re-claim.
+            _git(["checkout", "-q", "main"])
+            _git(["checkout", "-q", "-b", "lane-same"])
+            commit(repo, "1000_landed.sql", "same file again")
+            case("the same filename at a landed number is not a re-claim", 0, base="main")
+            # A number below high-water that nobody landed is the merge-time rule.
+            _git(["checkout", "-q", "main"])
+            _git(["checkout", "-q", "-b", "lane-below"])
+            commit(repo, "0900_below.sql", "below high-water")
+            case("a number below high-water that nobody carries is not reported", 0,
+                 base="main")
+            # A base that does not resolve must not answer clean.
+            case("an unresolvable base refuses rather than passing", 2,
+                 base="no-such-ref")
+            # Two branches, one number, two names: the cross-ref rule, scoped to
+            # the numbers this tree claims.
+            _git(["checkout", "-q", "main"])
+            _git(["checkout", "-q", "-b", "lane-b"])
+            commit(repo, "0900_other.sql", "another name for 0900")
+            _git(["checkout", "-q", "lane-below"])
+            case("a number another branch claims under another name is reported", 1,
+                 base="main", refs=["refs/heads/lane-b"], skip_ref="refs/heads/lane-below")
+            case("a branch's own ref is not counted against it", 0,
+                 base="main", refs=["refs/heads/lane-below"], skip_ref="refs/heads/lane-below")
+            _git(["checkout", "-q", "lane-b"])
+            _git(["branch", "-f", "lane-c", "lane-below"])
+            _git(["checkout", "-q", "lane-c"])
+            commit(repo, "0900_below.sql", "same name as lane-below")
+            _git(["checkout", "-q", "lane-below"])
+            case("the same filename on another branch is not a collision", 0,
+                 base="main", refs=["refs/heads/lane-c"], skip_ref="refs/heads/lane-below")
+            # The census reads every ref, including ones this tree is not on.
+            got = census(["refs/heads/lane-below", "refs/heads/lane-b"], "main",
+                         "supabase/migrations", 0, out=open("/dev/null", "w"))
+            if got != 1:
+                failures += 1
+                print("self-test FAIL: the census missed two branches at one number "
+                      "(expected 1, got %d)" % got)
+            else:
+                print("self-test ok: the census reports two branches at one number")
+            got = census(["refs/heads/lane-c", "refs/heads/lane-below"], "main",
+                         "supabase/migrations", 0, out=open("/dev/null", "w"))
+            if got != 0:
+                failures += 1
+                print("self-test FAIL: the census reported one filename on two branches "
+                      "(expected 0, got %d)" % got)
+            else:
+                print("self-test ok: the census passes one filename on two branches")
+        finally:
+            os.chdir(cwd)
+    return failures
 
 
 def self_test():
@@ -252,10 +558,11 @@ def self_test():
             print("self-test FAIL: a start script that stopped calling the chain tool was not reported")
         else:
             print("self-test ok: a start script without the chain tool is reported")
+    failures += self_test_rules()
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d migration cases ok" % len(cases))
+    print("self-test: %d migration cases and 9 rule cases ok" % len(cases))
     return 0
 
 
@@ -296,6 +603,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", default="supabase/migrations")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--base", default=None,
+                        help="ref whose tree this one must not re-claim a number "
+                             "from, usually origin/master")
+    parser.add_argument("--refs", default=None,
+                        help="ref prefix to check for the same number under another "
+                             "name on another unmerged branch, e.g. refs/remotes/origin")
+    parser.add_argument("--skip-ref", default=None,
+                        help="the ref this tree came from, excluded from --refs")
+    parser.add_argument("--min-number", type=int, default=None,
+                        help="census floor: the registry's highest numeric version plus "
+                             "one, below which every number is already spent")
+    parser.add_argument("--census", action="store_true",
+                        help="read every ref under --refs and report any number two "
+                             "filenames hold; the scheduled job runs this")
     parser.add_argument("--next-free", nargs="?", const="origin/master", default=None,
                         metavar="REF",
                         help="print master's highest migration number and the next free one, "
@@ -305,7 +626,23 @@ def main():
         return self_test()
     if args.next_free is not None:
         return next_free(args.next_free)
-    return check(args.dir, root=Path("."))
+    refs = None
+    if args.refs is not None:
+        out = _git(["for-each-ref", "--format=%(refname)", args.refs]).stdout
+        refs = [line for line in out.splitlines() if line.strip()]
+        if not refs:
+            print("migration number guard: no ref matched %s, so the cross-ref rule "
+                  "could not run; refusing to report a clean tree" % args.refs,
+                  file=sys.stderr)
+            return 2
+    if args.census:
+        if args.refs is None or args.base is None or args.min_number is None:
+            print("migration number guard: --census needs --refs, --base and "
+                  "--min-number", file=sys.stderr)
+            return 2
+        return census(refs, args.base, args.dir, args.min_number)
+    return check(args.dir, root=Path("."), base=args.base, refs=refs,
+                 skip_ref=args.skip_ref)
 
 
 if __name__ == "__main__":

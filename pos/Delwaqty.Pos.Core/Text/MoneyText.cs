@@ -38,16 +38,68 @@ namespace Delwaqty.Pos.Core.Text
         }
 
         /// <summary>
-        /// Reads an amount back out of text. MOVE, NOT FIX: this body is exactly what
-        /// every money box did before it had a name - the current culture's parser, and
-        /// a trim - so the behaviour is unchanged by this commit and the test that goes
-        /// with it fails against the defect rather than against a refactor. The fix and
-        /// the rule it enforces land in the next commit, and the rule belongs in this
-        /// comment because this is where the next person adds a box.
+        /// Reads an amount a person typed, or one this app wrote into a box it will read
+        /// back. THE RULE FOR EVERY BOX THAT TAKES AN AMOUNT, and it lives here because
+        /// this is where the next person adds one:
+        ///
+        ///   one optional separator, at most two digits after it, no grouping.
+        ///
+        /// "12.50" and "12,50" both read 12.50, on a Windows whose decimal separator is a
+        /// dot and on one where it is a comma. That is the whole point: a box is prefilled
+        /// from <see cref="Money"/>, which writes a dot, and then typed over with whatever
+        /// separator the keyboard offers, so both have to mean the same thing. The culture
+        /// is deliberately not consulted - a parse that asks the machine is a parse that
+        /// gives two answers to the same keystrokes.
+        ///
+        /// "1,234" is REFUSED rather than guessed. It is 1234 to a comma-decimal reader and
+        /// 1.234 to a dot-decimal one, the two readings differ by a factor of a thousand,
+        /// and no screen can tell them apart afterwards. A cashier who means 1234 types
+        /// 1234, which reads the same everywhere. More than two decimals is refused for the
+        /// same reason: 12.505 is either a typo or a figure this app cannot print.
+        ///
+        /// A refusal the cashier can see beats a number that is silently a hundred times
+        /// wrong, which is what a current-culture parse does to a box this app prefilled
+        /// with a dot on a comma-decimal Windows: 12.50 read as 1250.00.
         /// </summary>
         public static bool TryParse(string text, out decimal value)
         {
-            return decimal.TryParse((text ?? string.Empty).Trim(), out value);
+            value = 0m;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+
+            var s = text.Trim();
+            // U+066B is the Arabic decimal separator; an Arabic keyboard offers it where a
+            // Latin one offers ".". Arabic-Indic digits are deliberately NOT translated:
+            // they are refused, because a box this app prefilled shows Latin digits and a
+            // figure in another digit set is more likely a slip than an intention.
+            s = s.Replace('\u066B', '.');
+
+            var dot = s.LastIndexOf('.');
+            var comma = s.LastIndexOf(',');
+            if (dot >= 0 && comma >= 0) return false;
+            var sep = dot >= 0 ? dot : comma;
+
+            var digits = s;
+            if (sep >= 0)
+            {
+                var fraction = s.Length - sep - 1;
+                if (fraction == 0 || fraction > 2) return false;
+                // The separator stays where it is and becomes a dot, so the digits keep
+                // their place: removing it would turn 12,50 into 1250, which is the very
+                // defect this function exists to stop.
+                digits = s.Substring(0, sep) + "." + s.Substring(sep + 1);
+                // A second separator is a typo or a thousands group this parser refuses to
+                // guess at: "12.50.1" must not quietly become 12.501.
+                if (digits.IndexOf('.') >= 0 && digits.IndexOf('.') != sep) return false;
+            }
+            foreach (var ch in digits)
+            {
+                if (ch == '.' || ch == '-' || ch == '+') continue;
+                // Latin digits only, spelled out rather than left to char.IsDigit: a figure
+                // in Arabic-Indic digits is refused instead of being translated, because a
+                // box this app prefilled shows Latin digits.
+                if (ch < '0' || ch > '9') return false;
+            }
+            return decimal.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
         }
 
         /// <summary>The same figure with the currency mark, for the screens that show one.</summary>

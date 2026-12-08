@@ -20,6 +20,10 @@ What this proves: a non-bot comment on the pull request carries a VERDICT line
 that names the current head in a HEAD field and says GO, with an APPROVED BY
 line. A sha mentioned in the prose is not a named head: a GO that never named one
 must not pass on a token it happened to mention.
+Red rules: if any completed check run named 'PR verdict' on this head has
+conclusion 'failure', the check fails, even if a later run succeeded and even
+if the verdict comment is GO. A head that was red stays red; only a new head
+starts clean. Two runs on one head, one green and one red, read as red.
 What it does not prove: that the verdict is right. It cannot tell a reviewer who
 read the diff from one who read a summary of it - both write the same sentence.
 It also cannot stop the account that writes the workflow from editing it, so it
@@ -39,9 +43,10 @@ Modes:
   --self-test     prove every classification fires, without network
 
 Exit codes:
-  0  a verdict names this head and approves it
-  1  it does not: no verdict, a verdict at another head, a HOLD, or a missing
-     APPROVED BY
+  0  a verdict names this head and approves it, and no completed 'PR verdict'
+     run on this head is red
+  1  it does not: no verdict, a verdict at another head, a HOLD, a missing
+     APPROVED BY, or a red 'PR verdict' run on this head
   3  could not run - no pull request number, no token, or the API did not answer
 """
 
@@ -108,11 +113,27 @@ def verdict_is_go(value):
     return bool(re.match(r'^GO\b', (value or '').strip(), re.I))
 
 
-def classify(pr, comments, body=''):
+def classify(pr, comments, body='', check_runs=None):
     """Return (exit_code, lines). Pure: no network, so --self-test can drive it."""
     head = pr['head']['sha']
     number = pr.get('number')
     lines = []
+    # Red rules: any completed 'PR verdict' run on this head with conclusion
+    # 'failure' makes the check fail, even if a later run succeeded and even if
+    # the verdict comment is GO. A head that was red stays red; only a new head
+    # starts clean. This is checked first, before the verdict comment, because
+    # a red run is a fact about the head, not about what anyone wrote.
+    red_runs = [r for r in (check_runs or [])
+                if (r.get('name') or '') == CHECK_NAME
+                and (r.get('status') or '') == 'completed'
+                and (r.get('conclusion') or '') == 'failure']
+    if red_runs:
+        r = red_runs[0]
+        lines.append('a PR verdict run on head %s is red' % head)
+        lines.append('  run %s concluded failure at %s; a later green run does not clear it'
+                     % (r.get('id'), r.get('completed_at')))
+        lines.append('  the red rules: any red run at the head = the check is red')
+        return 1, lines
     human = [c for c in comments if not is_bot(c.get('user'))]
     bot = len(comments) - len(human)
     verdicts = []
@@ -222,7 +243,10 @@ def gather(number, token, repo):
         if len(batch) < 100:
             break
         page += 1
-    return pr, comments
+    head = pr['head']['sha']
+    runs = api('/repos/%s/commits/%s/check-runs?per_page=100' % (repo, head), token)
+    check_runs = runs.get('check_runs', [])
+    return pr, comments, check_runs
 
 
 def post_check(pr, token, repo, code, lines):
@@ -281,6 +305,14 @@ SELF_TEST_CASES = [
      [{'id': 11, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': '- **VERDICT:** GO\n  **HEAD:** %s\n  **APPROVED BY:** code reviewer' % ('a' * 12)}],
      '', 0, 'self-approval clause was not evaluated'),
+    ('a red PR verdict run rules over a later green one', 1,
+     [{'id': 13, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('a' * 40)}],
+     'PRODUCED BY: the lane', 1, 'a PR verdict run on head',
+     [{'name': 'PR verdict', 'status': 'completed', 'conclusion': 'failure', 'id': 1,
+       'completed_at': '2026-12-08T00:00:00Z'},
+      {'name': 'PR verdict', 'status': 'completed', 'conclusion': 'success', 'id': 2,
+       'completed_at': '2026-12-08T00:01:00Z'}]),
 ]
 
 
@@ -293,9 +325,11 @@ def self_test():
     head = 'a' * 40
     failures = []
     checks = 0
-    for name, number, comments, body, want_code, want_phrase in SELF_TEST_CASES:
+    for case in SELF_TEST_CASES:
+        name, number, comments, body, want_code, want_phrase = case[:6]
+        runs = case[6] if len(case) > 6 else None
         pr = {'number': number, 'head': {'sha': head}, 'base': {'ref': 'master'}, 'draft': False}
-        code, lines = classify(pr, comments, body)
+        code, lines = classify(pr, comments, body, runs)
         text = '\n'.join(lines)
         checks += 1
         ok = code == want_code and want_phrase in text
@@ -380,7 +414,7 @@ def main(argv=None):
         return 3
 
     try:
-        pr, comments = gather(number, token, repo)
+        pr, comments, check_runs = gather(number, token, repo)
     except CouldNotRun as e:
         print('could not read pull request #%d: %s' % (number, e))
         return 3
@@ -390,7 +424,7 @@ def main(argv=None):
               'yet. This check re-runs when the draft is marked ready.' % number)
         return 0
 
-    code, lines = classify(pr, comments)
+    code, lines = classify(pr, comments, check_runs=check_runs)
     print('pull request #%d at head %s' % (number, pr['head']['sha']))
     for line in lines:
         print(line)

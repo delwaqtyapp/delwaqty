@@ -38,6 +38,14 @@ BEGIN
     ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (v_mer, v_owner, 'zz967p store', 10, 0, 'active', true);
+  -- cashier_add_product goes through _cashier_actor, whose entitlement gate requires a live
+  -- cashier licence (471:321; 612 replaced it with a platform-owner exemption that does not
+  -- cover a merchant owner). The fixture had none, so the till path refused the shop with
+  -- NOT_ALLOWED and the assertion read a correct refusal as a broken RPC. adjust_stock and
+  -- set_stock_absolute do not go through the actor, which is why only the third path failed.
+  INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
+    VALUES (v_mer, 'zz967p-lic', 'trial', 'active', now() + interval '30 days');
+
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   INSERT INTO public.products(id, merchant_id, name, price, is_available, stock_quantity)

@@ -155,3 +155,10 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# Why 1142 requires 984, 985, 1001 and 1115: it re-creates four bodies and adds a column, so a
+# target that never ran the files that wrote them would get this file's bodies over nothing -
+# cashier_return_sale and cashier_return_undo come from 1001, cashier_sale_returnable's ledger
+# table and the void core from 984/985, and the push body from 1115. The A0 block would catch a
+# wrong body; the gate is what refuses a target that never ran them at all.
+1142 requires 984 985 1001 1115

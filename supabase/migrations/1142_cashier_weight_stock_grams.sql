@@ -70,7 +70,12 @@ BEGIN
 END;
 $c1142$;
 
--- 2. Pin every body this file replaces.
+-- ───────────────────── A0: preconditions ─────────────────────────────────
+-- Every body this file replaces is pinned to the one it expects to find: a fragment it must
+-- carry and one it must not. A body someone else has already moved means this file was written
+-- against a tree that no longer exists, and emitting it anyway would silently undo their change.
+-- A function that is not on this database yet is named in a NOTICE rather than pinned, because
+-- the returns-gap chain builds a database where the returns series is absent on purpose.
 DO $p1142$
 DECLARE
   v_bad text[] := ARRAY[]::text[];
@@ -104,7 +109,7 @@ BEGIN
     END IF;
   END LOOP;
   IF array_length(v_bad, 1) IS NOT NULL THEN
-    RAISE EXCEPTION '1142: not the body this migration was written against: %', array_to_string(v_bad, '; ');
+    RAISE EXCEPTION '1142 A0: not the body this migration was written against: %', array_to_string(v_bad, '; ');
   END IF;
 END;
 $p1142$;

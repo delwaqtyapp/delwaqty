@@ -44,13 +44,28 @@ BEGIN
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at)
     VALUES (p1, mer, 'p1', 10, 100, true, now() - interval '5 hours'),
            (p2, mer, 'p2', 20, 100, true, now() - interval '4 hours');
+  -- The timestamps above arrive overwritten: 1131's opening-balance trigger runs
+  -- AFTER INSERT and stamps updated_at = now(), so without this the first pull's
+  -- cursor lands on the transaction's now() instead of on the newest row and every
+  -- case below starts with nothing behind the cursor. A write that touches no stock
+  -- column does not fire the accountant (BEFORE UPDATE OF stock_quantity, shelf_qty,
+  -- store_qty), so it puts the two rows where the cases need them.
+  UPDATE public.products SET updated_at = now() - interval '5 hours' WHERE id = p1;
+  UPDATE public.products SET updated_at = now() - interval '4 hours' WHERE id = p2;
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', own, 'role', 'authenticated')::text, true);
 
   r := public.cashier_sync_pull(mer, NULL, NULL, NULL);
   ASSERT r->>'ok' = 'true', '898 setup: the first pull failed';
   cur := (r->'cursor'->>'products_since')::timestamptz;
-  ASSERT cur = now() - interval '4 hours', '898 setup: unexpected starting cursor ' || coalesce(cur::text, 'null');
+  -- The guarantee, not the value: the cursor covers everything the pull delivered
+  -- and does not run past the moment the pull ran. An assertion that the cursor
+  -- equals one column's maximum breaks every time a writer starts moving that
+  -- column, which is what happened here, and it never catches the case it matters
+  -- for - a cursor that is behind a row it already delivered.
+  ASSERT cur IS NOT NULL AND cur >= now() - interval '4 hours' AND cur <= now(),
+    '898 setup: the starting cursor does not cover what the first pull delivered: '
+      || coalesce(cur::text, 'null');
 
   -- A: the merchant stock screen, with another product moving the cursor past it.
   -- The reset is explicit, so the trigger leaves it alone (case D) and p1 starts

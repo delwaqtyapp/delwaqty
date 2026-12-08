@@ -158,10 +158,13 @@ BEGIN
 
   -- ─── the pins ───────────────────────────────────────────────────────────
   SELECT array_agg(table_name ORDER BY table_name) INTO v_pins FROM public.cashier_policy_pins;
+  -- product_inventory is gone from this set on purpose: 1136 drops the table and deletes its
+  -- pin row (1136:325), because a pin on a table that no longer exists is a drift check that
+  -- can only fire for the wrong reason. pos_stock_moves is the series' replacement pin.
   v_wantp := ARRAY['cashier_audit_log', 'cashier_devices', 'cashier_entitlements',
                    'cashier_licenses', 'merchant_staff', 'pos_customers',
                    'pos_debt_ledger', 'pos_price_history', 'pos_sale_payments',
-                   'pos_sales', 'pos_shifts', 'pos_stock_moves', 'product_inventory',
+                   'pos_sales', 'pos_shifts', 'pos_stock_moves',
                    'products', 'reservations'];
   ASSERT v_pins IS NOT DISTINCT FROM v_wantp,
     '906: the pinned set changed: expected ' || v_wantp::text || ', found ' || coalesce(v_pins::text, '{}');

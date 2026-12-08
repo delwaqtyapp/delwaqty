@@ -1,0 +1,20 @@
+# Test files that pin a date or timestamp and also read a clock.
+#
+# R12 in AGENTS.md. The check fails on any file that joins this list, and fails on
+# a line here whose file is gone or no longer mixes, so the list only shrinks.
+# Each line says what the pin is for. That is a statement about the pin, not a
+# claim that the file is safe: whether a pinned value meets a clock inside the
+# function the test calls is not something a file can be read for.
+#
+# <path>|<what the pin is for>
+supabase/tests/1115_cashier_sync_push_shift_resolution_test.sql|v_t0 and v_t2 are the shift clock the sync payloads are driven with (created_offline_at), and the assertions around them compare deltas against now()
+supabase/tests/392_cash_handoff_test.sql|booking and collection times are fixture inputs, and the assertions compare the stored value to the same pin
+supabase/tests/525_area_admin_test.sql|the pinned dates are arguments to owner_compute_area_admin_share, not expected values
+supabase/tests/596_settlement_fail_loud_rest_test.sql|date '2026-01-01' is the effective_from of the commission rules the file seeds, and CURRENT_DATE carries the booking date
+supabase/tests/604_platform_top_vulns_test.sql|the pins are deliberately ancient client timestamps, there to prove a client value is not trusted
+supabase/tests/607_commission_residuals_test.sql|date '2026-01-01' is the effective_from of the commission rules the file seeds
+supabase/tests/803_exec_grant_and_write_gates_test.sql|the pin is a date of birth written and read back; it is not a clock
+supabase/tests/851_wallet_accounting_test.sql|the pins sit one second either side of the Cairo day boundary at 22:00Z, which is the boundary under test
+supabase/tests/898_products_updated_at_test.sql|the pin is an ancient updated_at, there to prove a trigger does not overwrite it
+supabase/tests/reconcile_qa_wallets_reviewed.sql|the date is inside a JSON note string, not a comparison
+supabase/tests/vendor/supabase_test_helpers_0_0_6.sql|the vendored pgTAP helper library (usebasejump, MIT): its clock is the test_overrides.now() helper it defines, and its pin is an example inside a doc comment, not a fixture

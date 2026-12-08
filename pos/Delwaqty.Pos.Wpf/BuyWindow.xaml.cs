@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Delwaqty.Pos.Core.Licensing;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -91,7 +92,7 @@ namespace Delwaqty.Pos.Wpf
 
             // One primary action: the year, when the owner has priced it.
             CtaButton.Content = annual != null && annual.HasPrice
-                ? "اشتراك سنة — " + annual.PriceEgp.Value.ToString("0") + " ج.م"
+                ? "اشتراك سنة — " + MoneyText.Money(annual.PriceEgp.Value) + " ج.م"
                 : "كلّم الدعم للاشتراك";
         }
 
@@ -143,7 +144,7 @@ namespace Delwaqty.Pos.Wpf
 
             var price = new TextBlock
             {
-                Text = plan.HasPrice ? plan.PriceEgp.Value.ToString("0") : "—",
+                Text = plan.HasPrice ? MoneyText.Money(plan.PriceEgp.Value) : "—",
                 FontSize = 22,
                 FontWeight = FontWeights.Black,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -175,7 +176,7 @@ namespace Delwaqty.Pos.Wpf
             if (plan.Months == null || plan.Months <= 0) return "دفعة واحدة";
             var months = plan.Months.Value;
             if (months == 1) return "ج.م / شهر";
-            return Math.Round(plan.PriceEgp.Value / months, 0).ToString("0") + " ج.م / شهر";
+            return MoneyText.Money(plan.PriceEgp.Value / months) + " ج.م / شهر";
         }
 
         /// <summary>

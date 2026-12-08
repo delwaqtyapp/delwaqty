@@ -6,7 +6,18 @@ actually has. Rebuilding that shape from the migration chain rehearses a databas
 that never had the problem - CI does exactly that, and 910's copy branch, the one
 that has to preserve prod's rows, never runs there. So the shape comes from the
 target itself: column definitions, constraints, indexes, row-level security and
-its policies, views, functions, and the rows.
+its policies, reloptions (the storage and security settings that decide whether
+RLS applies to a view at all), views, functions, and the rows.
+
+WHAT THE ACL SECTION COVERS, AND WHAT IT DOES NOT. Every grant on every table
+and view this dump names is emitted, including the owner's own row and the roles
+that hold no grant, because a dump that lists only what `authenticated` can do
+cannot show that a later migration took something away. Coverage stops there:
+grants on functions, sequences and schemas are not dumped, default privileges
+(pg_default_acl) are not dumped, and nothing outside the schema passed on the
+command line is dumped - auth and storage are out of scope. That is written here
+so a reader does not have to infer it from what is missing: an artifact silent
+about a category reads as an artifact where that category is empty.
 
 Read-only. Every query this runs is a catalog or table read; there is no path
 here to a write, and the transport it uses refuses one.
@@ -23,6 +34,28 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+def flag(value):
+    """Read a catalog boolean without trusting its truthiness.
+
+    psql renders a boolean as the one-character string 't' or 'f', and every
+    non-empty string is true in Python, so `if not_null:` is true for a column
+    that is nullable. Read that way, the dump marked every column NOT NULL
+    (2,462 of 2,462 in the public schema of the December bundle) and forced RLS
+    on every table (246 of 246, against 7 in production), which is a shape that
+    cannot load its own rows: a forced policy refuses COPY to the owner and
+    makes `select count(*)` return zero to the owner.
+
+    The existing known-answer test missed this because its fake transport
+    answers with real booleans. Compare against the spellings instead of the
+    value, and keep accepting real booleans for transports that return them.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in ("t", "true", "1", "yes", "on")
 
 
 def _applier():
@@ -107,10 +140,47 @@ SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
 """
 
 VIEWS = """
-SELECT c.relname, pg_get_viewdef(c.oid, true)
+SELECT c.relname, pg_get_viewdef(c.oid, true),
+       coalesce(array_to_string(c.reloptions, ', '), '')
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
  WHERE n.nspname = %s AND c.relname = ANY(%s) AND c.relkind = 'v'
  ORDER BY c.relname
+"""
+
+# A view's reloptions decide whether it runs as its owner or as the caller, and
+# a table's decide how it is stored. pg_get_viewdef and the column list carry
+# neither, so a dump without this row is a dump that cannot answer "does RLS
+# apply to this view" - and an empty grep for security_invoker then reads as
+# "no view is security_invoker" when it means "this file never recorded it".
+RELOPTIONS = """
+SELECT c.relname, coalesce(array_to_string(c.reloptions, ', '), '')
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relname = ANY(%s)
+ ORDER BY c.relname
+"""
+
+# The ACL, in two reads: one row per relation that says whether the relation has
+# an explicit ACL at all, and one row per grant. A NULL relacl means "no explicit
+# grants", which is not the same as "no grants" - the owner's privileges are
+# implicit and the object may have inherited default privileges when it was
+# created. Both are stated in the artifact instead of being left as silence.
+ACL_SUMMARY = """
+SELECT c.relname, c.relkind::text, coalesce(c.relacl::text, '')
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = %s AND c.relname = ANY(%s) AND c.relkind IN ('r', 'v', 'p', 'm')
+ ORDER BY c.relname
+"""
+
+ACL_ROWS = """
+SELECT c.relname,
+       CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
+       a.privilege_type,
+       a.is_grantable
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  CROSS JOIN LATERAL aclexplode(c.relacl) a
+ WHERE n.nspname = %s AND c.relname = ANY(%s) AND c.relkind IN ('r', 'v', 'p', 'm')
+ ORDER BY c.relname, 2, 3
 """
 
 FUNCTIONS = """
@@ -225,16 +295,20 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     # cannot be created until the sequence exists, and a dump without them loses
     # the table rather than the default.
     for name, start, inc, minv, maxv, cycle in transport.read_only_rows(SEQUENCES % quote(schema)):
+        cycle = flag(cycle)
         add('CREATE SEQUENCE IF NOT EXISTS %s.%s START WITH %s INCREMENT BY %s '
             'MINVALUE %s MAXVALUE %s %sCYCLE;'
             % (quote_ident(schema), quote_ident(name), start, inc, minv, maxv,
                "" if cycle else "NO "))
     add("")
 
+    reloptions = dict(transport.read_only_rows(
+        RELOPTIONS % (quote(schema), sql_array(tables)))) if tables else {}
     columns = transport.read_only_rows(COLUMNS % (quote(schema), sql_array(tables)))
     by_table = {}
     for table, column, type_name, not_null, generated, default in columns:
-        by_table.setdefault(table, []).append((column, type_name, not_null, generated, default))
+        by_table.setdefault(table, []).append(
+            (column, type_name, flag(not_null), generated, default))
     for table in tables:
         if table not in by_table:
             add("-- %s.%s: NOT FOUND on this target" % (schema, table))
@@ -257,6 +331,9 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
             parts.append(piece)
         add(",\n".join(parts))
         add(");")
+        if reloptions.get(table):
+            add("ALTER TABLE %s.%s SET (%s);"
+                % (quote_ident(schema), quote_ident(table), reloptions[table]))
         add("")
 
     constraints = list(transport.read_only_rows(
@@ -291,6 +368,7 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
     add("")
 
     for table, enabled, forced in transport.read_only_rows(RLS % (quote(schema), sql_array(tables))):
+        enabled, forced = flag(enabled), flag(forced)
         if enabled:
             add("ALTER TABLE %s.%s ENABLE ROW LEVEL SECURITY;"
                 % (quote_ident(schema), quote_ident(table)))
@@ -321,11 +399,45 @@ def dump(transport, schema, tables, views, functions, out, with_rows=True):
         add("%s;" % definition)
     add("")
 
-    for name, definition in transport.read_only_rows(VIEWS % (quote(schema), sql_array(views))):
+    for name, definition, options in \
+            transport.read_only_rows(VIEWS % (quote(schema), sql_array(views))):
         add("DROP VIEW IF EXISTS %s.%s CASCADE;" % (quote_ident(schema), quote_ident(name)))
-        add("CREATE VIEW %s.%s AS\n%s;" % (quote_ident(schema), quote_ident(name),
-                                           definition.strip()))
+        add("CREATE VIEW %s.%s%s AS\n%s;" % (
+            quote_ident(schema), quote_ident(name),
+            " WITH (%s)" % options if options else "",
+            definition.strip()))
         add("")
+
+    # Who may read or write what. Every grant on the named tables and views is
+    # emitted, unfiltered: the roles that hold nothing and the privileges a later
+    # migration revoked are exactly what a reader needs in order to see that a
+    # revoke did not survive a rebuild.
+    relations = list(tables) + list(views)
+    acl_summary = list(transport.read_only_rows(
+        ACL_SUMMARY % (quote(schema), sql_array(relations)))) if relations else []
+    acl_rows = list(transport.read_only_rows(
+        ACL_ROWS % (quote(schema), sql_array(relations)))) if relations else []
+    grants_by_relation = {}
+    for relname, grantee, privilege, grantable in acl_rows:
+        grants_by_relation.setdefault(relname, []).append((grantee, privilege, grantable))
+    for relname, relkind, acl_text in acl_summary:
+        grants = sorted(grants_by_relation.get(relname, []))
+        # Grouped by role, so the line reads the way the question is asked:
+        # "what does authenticated hold on this view".
+        by_grantee = {}
+        for grantee, privilege, grantable in grants:
+            by_grantee.setdefault(grantee, []).append(privilege + ("*" if grantable else ""))
+        add("-- ACL %s.%s (%s): %s" % (
+            schema, relname, "view" if relkind == "v" else "table",
+            "; ".join("%s=%s" % (grantee, ",".join(sorted(privileges)))
+                      for grantee, privileges in sorted(by_grantee.items()))
+            if grants else "no explicit grants (relacl NULL: owner only, plus any default privileges at creation time)"))
+        for grantee, privilege, grantable in grants:
+            add("GRANT %s ON TABLE %s.%s TO %s%s;" % (
+                privilege, quote_ident(schema), quote_ident(relname),
+                "PUBLIC" if grantee == "PUBLIC" else quote_ident(grantee),
+                " WITH GRANT OPTION" if grantable else ""))
+    add("")
 
     for name, definition in transport.read_only_rows(FUNCTIONS % (quote(schema), sql_array(functions))):
         add(definition.strip().rstrip(";") + ";")

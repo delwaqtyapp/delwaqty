@@ -29,6 +29,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -867,12 +868,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             // pinned basket bar.
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+              // Above 1.3x text a two-column tile is too narrow to show a
+              // price with its currency on one line, and a money string is
+              // never broken or cut, so the grid gives the card the full
+              // width instead. The taller ratio is the square image plus the
+              // text under it, so the card does not become mostly empty.
+              crossAxisCount: textScale > 1.3 ? 1 : 2,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               // Taller cells at large text scales so the product info
               // below the image never clips.
-              childAspectRatio: 0.72 / textScale,
+              childAspectRatio: textScale > 1.3 ? 0.68 : 0.72 / textScale,
             ),
             itemCount: products.length,
             itemBuilder: (context, index) {
@@ -1603,7 +1609,7 @@ class _OfferCard extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
                           style: context.textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: context.colorScheme.primary,
@@ -1612,7 +1618,7 @@ class _OfferCard extends StatelessWidget {
                         if (discount > 0) ...[
                           const SizedBox(width: 4),
                           Text(
-                            product.originalPrice!.toStringAsFixed(0),
+                            formatMoney(product.originalPrice),
                             style: context.textTheme.labelSmall?.copyWith(
                               decoration: TextDecoration.lineThrough,
                               color: context.colorScheme.onSurfaceVariant,
@@ -1943,7 +1949,7 @@ class _StickyCartBar extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${(cart?.total ?? otherTotal).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                    '${formatMoney(cart?.total ?? otherTotal)} ${AppLocalizations.of(context).currencySymbol}',
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: context.colorScheme.primary,

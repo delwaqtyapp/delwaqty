@@ -54,6 +54,12 @@ Migration numbers are assigned at merge time, by whoever merges, in merge order:
 the highest number on live master plus one, skipping numbers already claimed by
 open PRs. Same rule as ADRs, for the same reason.
 
+There is no allocation list to read. Nothing records a number as promised to a
+PR in advance, and an allocation is not a thing anyone holds: a number is
+claimed by a pushed migration file on an open PR, and assigned at the merge. To
+find what is claimed today, list the migration files on open PRs (the command in
+CONTRIBUTING's "Migration numbers" section) and skip those.
+
 A PR body that says "this is 820" is telling you what the file is called today,
 not what it will be called on master - the rename is part of the merge. Two open
 PRs claiming one number is not a conflict to resolve; neither keeps it.
@@ -253,13 +259,52 @@ def self_test():
     return 0
 
 
+def next_free(ref="origin/master"):
+    """Print master's highest migration number and the next free one, from git alone.
+
+    No token and no network: it reads the ref that is already in the clone. It cannot
+    see a migration that an open PR has not pushed, so the number it prints is free as
+    of that ref and nothing more - which is why the merge assigns the number for real.
+    """
+    import subprocess
+
+    try:
+        out = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", ref, "--", "supabase/migrations"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"next free: cannot read {ref} with git ({exc}); "
+              f"fetch it first, e.g. git fetch origin master", file=sys.stderr)
+        return 2
+    numbers = []
+    for line in out.splitlines():
+        m = NUMBER_RE.match(Path(line).name)
+        if m:
+            numbers.append((int(m.group(1)), m.group(2).lower()))
+    if not numbers:
+        print(f"next free: no numbered migration under supabase/migrations on {ref}", file=sys.stderr)
+        return 2
+    highest = max(numbers)[0]
+    print(f"next free: {highest + 1} (highest on {ref} is {highest})")
+    print("next free: this is free as of that ref only - an open PR's file that is not "
+          "pushed yet cannot be seen here, and the merge assigns the number for real")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dir", default="supabase/migrations")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--next-free", nargs="?", const="origin/master", default=None,
+                        metavar="REF",
+                        help="print master's highest migration number and the next free one, "
+                             "reading REF (default origin/master) from git; needs no token")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
+    if args.next_free is not None:
+        return next_free(args.next_free)
     return check(args.dir, root=Path("."))
 
 

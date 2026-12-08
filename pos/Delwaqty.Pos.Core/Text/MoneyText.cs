@@ -99,7 +99,12 @@ namespace Delwaqty.Pos.Core.Text
                 // box this app prefilled shows Latin digits.
                 if (ch < '0' || ch > '9') return false;
             }
-            return decimal.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out value);
+            // AllowDecimalPoint is not optional here: AllowLeadingSign alone refuses "12.50"
+            // outright, so every amount with piastres came back as a refusal and every caller
+            // fell back to zero. Found by running the tests, not by reading the algorithm.
+            return decimal.TryParse(digits,
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out value);
         }
 
         /// <summary>The same figure with the currency mark, for the screens that show one.</summary>

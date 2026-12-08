@@ -1,4 +1,4 @@
--- 1176: every refusal public.pos_create_sale can raise is in cashier_refusal_clearing,
+-- 1190: every refusal public.pos_create_sale can raise is in cashier_refusal_clearing,
 -- names something that clears it, and leaves nothing behind when it fires.
 --
 -- Two halves, and they answer two different questions.
@@ -37,43 +37,43 @@
 BEGIN;
 SET LOCAL plpgsql.check_asserts = on;
 
-CREATE TEMPORARY TABLE _t1176(o1 uuid, o2 uuid, m1 uuid, m2 uuid);
-INSERT INTO _t1176 VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
+CREATE TEMPORARY TABLE _t1190(o1 uuid, o2 uuid, m1 uuid, m2 uuid);
+INSERT INTO _t1190 VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
 
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-SELECT o1, 'zz-test-1176-owner1@example.invalid', '{"full_name":"zz-test-1176-o1","user_type":"merchant"}'::jsonb FROM _t1176;
+SELECT o1, 'zz-test-1190-owner1@example.invalid', '{"full_name":"zz-test-1190-o1","user_type":"merchant"}'::jsonb FROM _t1190;
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-SELECT o2, 'zz-test-1176-owner2@example.invalid', '{"full_name":"zz-test-1176-o2","user_type":"merchant"}'::jsonb FROM _t1176;
+SELECT o2, 'zz-test-1190-owner2@example.invalid', '{"full_name":"zz-test-1190-o2","user_type":"merchant"}'::jsonb FROM _t1190;
 
 UPDATE public.users u
    SET role = a.raw_user_meta_data->>'user_type',
        user_type = a.raw_user_meta_data->>'user_type',
        verification_status = 'approved'
   FROM auth.users a
- WHERE a.id = u.id AND a.email LIKE 'zz-test-1176-%@example.invalid';
+ WHERE a.id = u.id AND a.email LIKE 'zz-test-1190-%@example.invalid';
 
 INSERT INTO public.merchants(owner_user_id, name, email, type, status, is_open,
                              delivery_fee, min_order, delivery_time_min, rating)
-SELECT a.id, 'zz-test-1176 shop', coalesce(a.email, ''), 'grocery', 'active', true, 15, 0, 30, 5.0
+SELECT a.id, 'zz-test-1190 shop', coalesce(a.email, ''), 'grocery', 'active', true, 15, 0, 30, 5.0
   FROM auth.users a
- WHERE a.email LIKE 'zz-test-1176-%@example.invalid'
+ WHERE a.email LIKE 'zz-test-1190-%@example.invalid'
    AND a.raw_user_meta_data->>'user_type' = 'merchant'
    AND NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.owner_user_id = a.id);
 
-UPDATE _t1176 SET m1 = (SELECT id FROM public.merchants WHERE owner_user_id = o1),
+UPDATE _t1190 SET m1 = (SELECT id FROM public.merchants WHERE owner_user_id = o1),
                   m2 = (SELECT id FROM public.merchants WHERE owner_user_id = o2);
 
 -- A real license and an open shift for both shops: without them the entitlement gate or
 -- the shift resolution refuses before the gate under test, and the test would be
 -- asserting something about the wrong refusal.
 INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, status, expires_at)
-SELECT x.m, 'zz-1176-license-' || x.m::text, 'core_lifetime', 'active', NULL
-  FROM (SELECT m1 AS m FROM _t1176 UNION ALL SELECT m2 FROM _t1176) x
+SELECT x.m, 'zz-1190-license-' || x.m::text, 'core_lifetime', 'active', NULL
+  FROM (SELECT m1 AS m FROM _t1190 UNION ALL SELECT m2 FROM _t1190) x
  WHERE NOT EXISTS (SELECT 1 FROM public.cashier_licenses l WHERE l.merchant_id = x.m);
 
 INSERT INTO public.pos_shifts(merchant_id, opened_by, opening_float, client_op_id)
 SELECT x.m, x.o, 100, gen_random_uuid()
-  FROM (SELECT m1 AS m, o1 AS o FROM _t1176 UNION ALL SELECT m2, o2 FROM _t1176) x
+  FROM (SELECT m1 AS m, o1 AS o FROM _t1190 UNION ALL SELECT m2, o2 FROM _t1190) x
  WHERE NOT EXISTS (SELECT 1 FROM public.pos_shifts s WHERE s.merchant_id = x.m AND s.closed_at IS NULL);
 
 -- Row counts for the five tables a sale can touch, so "left nothing behind" is a
@@ -89,13 +89,13 @@ CREATE FUNCTION pg_temp.refusal_counts(p_m uuid, p_o uuid) RETURNS int[] LANGUAG
     (SELECT count(*) FROM public.pos_stock_moves k WHERE k.merchant_id = p_m)::int];
 $fn$;
 
-CREATE TEMPORARY TABLE _t1176_status(exercised int, total int, leak text);
+CREATE TEMPORARY TABLE _t1190_status(exercised int, total int, leak text);
 
 DO $test$
 DECLARE
-  m1 uuid := (SELECT m1 FROM _t1176);
-  m2 uuid := (SELECT m2 FROM _t1176);
-  o1 uuid := (SELECT o1 FROM _t1176);
+  m1 uuid := (SELECT m1 FROM _t1190);
+  m2 uuid := (SELECT m2 FROM _t1190);
+  o1 uuid := (SELECT o1 FROM _t1190);
   pid uuid;
   c_active uuid;
   c_inactive uuid;
@@ -136,7 +136,7 @@ BEGIN
    WHERE p.oid = to_regprocedure(
            'public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, text, uuid)');
   ASSERT v_body IS NOT NULL,
-    '1176: public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, '
+    '1190: public.pos_create_sale(uuid, jsonb, numeric, text, text, text, text, numeric, '
     'text, uuid) is not in the database, so there is nothing to compare';
 
   -- The first word of every literal the body raises, kept when it is code-shaped. A code
@@ -166,10 +166,10 @@ BEGIN
     FROM (SELECT unnest(v_rows) EXCEPT SELECT unnest(v_codes)) s(x);
 
   ASSERT v_missing IS NULL,
-    '1176: the sale can raise a code the clearing table does not list: ' || v_missing
+    '1190: the sale can raise a code the clearing table does not list: ' || v_missing
     || '. Add a row naming what clears it, or fix the code so it cannot be raised.';
   ASSERT v_extra IS NULL,
-    '1176: the clearing table lists a code the sale can no longer raise: ' || v_extra
+    '1190: the clearing table lists a code the sale can no longer raise: ' || v_extra
     || '. Delete the row: a table that keeps a clearing path for a refusal nobody can hit '
     || 'is a table that reads as complete and is not.';
 
@@ -181,7 +181,7 @@ BEGIN
   LOOP
     CONTINUE WHEN v_msg = ANY (v_non_codes);
     ASSERT split_part(v_msg, ' ', 1) = ANY (v_codes),
-      '1176: the sale raises ''' || v_msg || ''', which is neither a code in '
+      '1190: the sale raises ''' || v_msg || ''', which is neither a code in '
       || 'cashier_refusal_clearing nor on the non-code list. A refusal that is not a code '
       || 'cannot name what clears it, so either give it a code and a row, or say in the '
       || 'test why nobody at the till can clear it.';
@@ -203,26 +203,26 @@ BEGIN
                       WHERE n.nspname = 'public' AND p.proname = c.clears_with_rpc
                         AND p.prokind = 'f');
   ASSERT v_missing IS NULL,
-    '1176: the clearing table names functions that do not exist in public as functions: '
+    '1190: the clearing table names functions that do not exist in public as functions: '
     || v_missing || '. A cashier following that instruction would call nothing.';
 
   -- The two shapes are exclusive: a row either names a function or says NOT CLEARABLE.
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_refusal_clearing
                       WHERE clears_with_rpc IS NOT NULL AND clears_with LIKE 'NOT CLEARABLE%'),
-    '1176: a row says NOT CLEARABLE and names a function at the same time';
+    '1190: a row says NOT CLEARABLE and names a function at the same time';
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_refusal_clearing
                       WHERE clears_with_rpc IS NULL AND clears_with NOT LIKE 'NOT CLEARABLE%'),
-    '1176: a row names no function and does not say NOT CLEARABLE';
+    '1190: a row names no function and does not say NOT CLEARABLE';
 
   ---------------------------------------------------------------------------
   -- Half two: every code, exercised, refused, and leaving nothing behind.
   ---------------------------------------------------------------------------
   INSERT INTO public.pos_customers(merchant_id, name, phone, is_active)
-    VALUES (m1, 'zz-1176 live', '01000001176', true) RETURNING id INTO c_active;
+    VALUES (m1, 'zz-1190 live', '01000001176', true) RETURNING id INTO c_active;
   INSERT INTO public.pos_customers(merchant_id, name, phone, is_active)
-    VALUES (m1, 'zz-1176 dormant', '01000001117', false) RETURNING id INTO c_inactive;
+    VALUES (m1, 'zz-1190 dormant', '01000001117', false) RETURNING id INTO c_inactive;
   INSERT INTO public.products(merchant_id, name, price, stock_quantity)
-    VALUES (m1, 'zz-1176 p1', 10, 100) RETURNING id INTO pid;
+    VALUES (m1, 'zz-1190 p1', 10, 100) RETURNING id INTO pid;
 
   PERFORM set_config('request.jwt.claim.sub', o1::text, true);
   v_items := jsonb_build_array(jsonb_build_object('product_id', pid, 'qty', 3));
@@ -230,27 +230,27 @@ BEGIN
   -- 1. INVALID_PAYMENT_METHOD
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'bitcoin', 'zz', NULL, 'k-1176-1', NULL, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'bitcoin', 'zz', NULL, 'k-1190-1', NULL, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'INVALID_PAYMENT_METHOD',
-    '1176 INVALID_PAYMENT_METHOD: expected that code, got ' || v_err;
+    '1190 INVALID_PAYMENT_METHOD: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 INVALID_PAYMENT_METHOD: left rows behind, before ' || v_before::text
+    '1190 INVALID_PAYMENT_METHOD: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 2. EMPTY_CART
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, '[]'::jsonb, 0, 'cash', 'zz', NULL, 'k-1176-2', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, '[]'::jsonb, 0, 'cash', 'zz', NULL, 'k-1190-2', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err = 'EMPTY_CART', '1176 EMPTY_CART: expected that code, got ' || v_err;
+  ASSERT v_err = 'EMPTY_CART', '1190 EMPTY_CART: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 EMPTY_CART: left rows behind, before ' || v_before::text
+    '1190 EMPTY_CART: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
@@ -258,94 +258,94 @@ BEGIN
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
     PERFORM public.pos_create_sale(m1, jsonb_build_array(jsonb_build_object('product_id', pid, 'qty', 0)),
-      0, 'cash', 'zz', NULL, 'k-1176-3', 100, NULL, NULL);
+      0, 'cash', 'zz', NULL, 'k-1190-3', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err = 'INVALID_QTY', '1176 INVALID_QTY: expected that code, got ' || v_err;
+  ASSERT v_err = 'INVALID_QTY', '1190 INVALID_QTY: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 INVALID_QTY: left rows behind, before ' || v_before::text
+    '1190 INVALID_QTY: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 4. CASH_TENDERED_SHORT: three lines at 10 each is 30, so 1 is short
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1176-4', 1, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1190-4', 1, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'CASH_TENDERED_SHORT',
-    '1176 CASH_TENDERED_SHORT: expected that code, got ' || v_err;
+    '1190 CASH_TENDERED_SHORT: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 CASH_TENDERED_SHORT: left rows behind, before ' || v_before::text
+    '1190 CASH_TENDERED_SHORT: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 5. DEFERRED_NEEDS_CUSTOMER
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'deferred', 'zz', NULL, 'k-1176-5', NULL, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'deferred', 'zz', NULL, 'k-1190-5', NULL, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   ASSERT v_err = 'DEFERRED_NEEDS_CUSTOMER',
-    '1176 DEFERRED_NEEDS_CUSTOMER: expected that code, got ' || v_err;
+    '1190 DEFERRED_NEEDS_CUSTOMER: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 DEFERRED_NEEDS_CUSTOMER: left rows behind, before ' || v_before::text
+    '1190 DEFERRED_NEEDS_CUSTOMER: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 6. CUSTOMER_NOT_FOUND: a customer id that belongs to no shop
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'deferred', 'zz', NULL, 'k-1176-6', NULL, NULL,
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'deferred', 'zz', NULL, 'k-1190-6', NULL, NULL,
       gen_random_uuid());
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err = 'CUSTOMER_NOT_FOUND', '1176 CUSTOMER_NOT_FOUND: expected that code, got ' || v_err;
+  ASSERT v_err = 'CUSTOMER_NOT_FOUND', '1190 CUSTOMER_NOT_FOUND: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 CUSTOMER_NOT_FOUND: left rows behind, before ' || v_before::text
+    '1190 CUSTOMER_NOT_FOUND: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 7. CUSTOMER_INACTIVE: the row the clearing table says nothing can reactivate
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'deferred', 'zz', NULL, 'k-1176-7', NULL, NULL, c_inactive);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'deferred', 'zz', NULL, 'k-1190-7', NULL, NULL, c_inactive);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err = 'CUSTOMER_INACTIVE', '1176 CUSTOMER_INACTIVE: expected that code, got ' || v_err;
+  ASSERT v_err = 'CUSTOMER_INACTIVE', '1190 CUSTOMER_INACTIVE: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 CUSTOMER_INACTIVE: left rows behind, before ' || v_before::text
+    '1190 CUSTOMER_INACTIVE: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 8. MERCHANT_NOT_FOUND
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(gen_random_uuid(), v_items, 0, 'cash', 'zz', NULL, 'k-1176-8', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(gen_random_uuid(), v_items, 0, 'cash', 'zz', NULL, 'k-1190-8', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err = 'MERCHANT_NOT_FOUND', '1176 MERCHANT_NOT_FOUND: expected that code, got ' || v_err;
+  ASSERT v_err = 'MERCHANT_NOT_FOUND', '1190 MERCHANT_NOT_FOUND: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 MERCHANT_NOT_FOUND: left rows behind, before ' || v_before::text
+    '1190 MERCHANT_NOT_FOUND: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
   -- 9. NOT_YOUR_STORE: owner 1 calling shop 2
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m2, v_items, 0, 'cash', 'zz', NULL, 'k-1176-9', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(m2, v_items, 0, 'cash', 'zz', NULL, 'k-1190-9', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  ASSERT v_err = 'NOT_YOUR_STORE', '1176 NOT_YOUR_STORE: expected that code, got ' || v_err;
+  ASSERT v_err = 'NOT_YOUR_STORE', '1190 NOT_YOUR_STORE: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 NOT_YOUR_STORE: left rows behind, before ' || v_before::text
+    '1190 NOT_YOUR_STORE: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
@@ -353,14 +353,14 @@ BEGIN
   UPDATE public.merchants SET status = 'suspended' WHERE id = m1;
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1176-10', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1190-10', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   UPDATE public.merchants SET status = 'active' WHERE id = m1;
-  ASSERT v_err = 'MERCHANT_SUSPENDED', '1176 MERCHANT_SUSPENDED: expected that code, got ' || v_err;
+  ASSERT v_err = 'MERCHANT_SUSPENDED', '1190 MERCHANT_SUSPENDED: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 MERCHANT_SUSPENDED: left rows behind, before ' || v_before::text
+    '1190 MERCHANT_SUSPENDED: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
@@ -369,15 +369,15 @@ BEGIN
   UPDATE public.users SET account_status = 'suspended' WHERE id = o1;
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1176-11', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1190-11', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   UPDATE public.users SET account_status = 'active' WHERE id = o1;
   ASSERT v_err = 'MERCHANT_ACCOUNT_SUSPENDED',
-    '1176 MERCHANT_ACCOUNT_SUSPENDED: expected that code, got ' || v_err;
+    '1190 MERCHANT_ACCOUNT_SUSPENDED: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 MERCHANT_ACCOUNT_SUSPENDED: left rows behind, before ' || v_before::text
+    '1190 MERCHANT_ACCOUNT_SUSPENDED: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
@@ -391,16 +391,16 @@ BEGIN
    WHERE merchant_id = m1;
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1176-12', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1190-12', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
   UPDATE public.cashier_licenses SET status = 'active', expires_at = NULL, grace_days = 0
    WHERE merchant_id = m1;
   ASSERT v_err = 'CASHIER_LICENSE_REQUIRED',
-    '1176 CASHIER_LICENSE_REQUIRED: expected that code, got ' || v_err;
+    '1190 CASHIER_LICENSE_REQUIRED: expected that code, got ' || v_err;
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 CASHIER_LICENSE_REQUIRED: left rows behind, before ' || v_before::text
+    '1190 CASHIER_LICENSE_REQUIRED: left rows behind, before ' || v_before::text
     || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
 
@@ -414,25 +414,25 @@ BEGIN
   -- account_type default. There is no account override for this random owner and no
   -- service_category lookup on this path, so removing the account_type 'merchant' row makes
   -- the function return NULL, which is exactly what the sale turns into this refusal.
-  CREATE TEMPORARY TABLE _rate1176 ON COMMIT DROP AS
+  CREATE TEMPORARY TABLE _rate1190 ON COMMIT DROP AS
     SELECT * FROM public.commission_rules
      WHERE entity_type = 'account_type' AND entity_key = 'merchant';
   DELETE FROM public.commission_rules
    WHERE entity_type = 'account_type' AND entity_key = 'merchant';
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1176-13', 100, NULL, NULL);
+    PERFORM public.pos_create_sale(m1, v_items, 0, 'cash', 'zz', NULL, 'k-1190-13', 100, NULL, NULL);
     v_err := 'NO_ERROR';
   EXCEPTION WHEN OTHERS THEN v_err := SQLERRM;
   END;
-  INSERT INTO public.commission_rules SELECT * FROM _rate1176;
+  INSERT INTO public.commission_rules SELECT * FROM _rate1190;
   -- This one raise carries a word after the code ('COMMISSION_RATE_MISSING merchant'), so
   -- it is compared on the first token rather than the whole message.
   ASSERT split_part(v_err, ' ', 1) = 'COMMISSION_RATE_MISSING',
-    '1176 COMMISSION_RATE_MISSING: expected that code, got ' || v_err
+    '1190 COMMISSION_RATE_MISSING: expected that code, got ' || v_err
     || '. If it is not the rate, some other gate fired first.';
   ASSERT pg_temp.refusal_counts(m1, o1) = v_before,
-    '1176 COMMISSION_RATE_MISSING: this refusal fires after pos_sales and pos_sale_payments '
+    '1190 COMMISSION_RATE_MISSING: this refusal fires after pos_sales and pos_sale_payments '
     || 'are written, so a leak here is a sale that was recorded and then refused. before '
     || v_before::text || ' after ' || pg_temp.refusal_counts(m1, o1)::text;
   v_exercised := v_exercised + 1;
@@ -454,17 +454,17 @@ BEGIN
             || ' user=' || current_user;
   v_before := pg_temp.refusal_counts(m1, o1);
   BEGIN
-    PERFORM dblink_connect('zz1176', v_conn);
-    PERFORM dblink_exec('zz1176', format(
+    PERFORM dblink_connect('zz1190', v_conn);
+    PERFORM dblink_exec('zz1190', format(
       'insert into public.pos_sales (merchant_id, cashier_user_id, items, subtotal, discount, '
       || 'total_amount, payment_method, notes) values (%L, %L, ''[]''::jsonb, 1, 0, 1, ''cash'', '
-      || '''zz-1176-negative-control'')', m1, o1));
-    PERFORM dblink_disconnect('zz1176');
+      || '''zz-1190-negative-control'')', m1, o1));
+    PERFORM dblink_disconnect('zz1190');
     v_leak_ok := true;
   EXCEPTION WHEN OTHERS THEN
     v_leak_status := 'the leak half was NOT proved in this run: no second connection ('
                      || SQLERRM || ')';
-    BEGIN PERFORM dblink_disconnect('zz1176'); EXCEPTION WHEN OTHERS THEN NULL; END;
+    BEGIN PERFORM dblink_disconnect('zz1190'); EXCEPTION WHEN OTHERS THEN NULL; END;
   END;
 
   IF v_leak_ok THEN
@@ -472,12 +472,12 @@ BEGIN
     -- Remove the row before asserting, so a failed assertion does not leave it behind for
     -- every test file that runs after this one. The delete goes through the same second
     -- connection, because this transaction cannot see a row it did not write and roll it back.
-    PERFORM dblink_connect('zz1176', v_conn);
-    PERFORM dblink_exec('zz1176', format(
-      'delete from public.pos_sales where merchant_id = %L and notes = ''zz-1176-negative-control''', m1));
-    PERFORM dblink_disconnect('zz1176');
+    PERFORM dblink_connect('zz1190', v_conn);
+    PERFORM dblink_exec('zz1190', format(
+      'delete from public.pos_sales where merchant_id = %L and notes = ''zz-1190-negative-control''', m1));
+    PERFORM dblink_disconnect('zz1190');
     ASSERT v_leak_rows = 1,
-      '1176 negative control: a sale written on a second connection survived the rollback and '
+      '1190 negative control: a sale written on a second connection survived the rollback and '
       || 'the counter did not see it. The leak assertion is blind to the only shape that can '
       || 'leak, which makes every assertion above it a statement about nothing.';
     v_leak_status := 'the leak half was proved: a sale written on a second connection survived '
@@ -492,18 +492,18 @@ BEGIN
   ---------------------------------------------------------------------------
   SELECT count(*) INTO v_total FROM public.cashier_refusal_clearing WHERE entry = 'pos_create_sale';
   ASSERT v_exercised = v_total,
-    '1176: ' || v_exercised || ' of ' || v_total
+    '1190: ' || v_exercised || ' of ' || v_total
     || ' codes exercised. Every row in the table needs a scenario that provokes it, or the '
     || 'row is a claim nothing checked.';
-  INSERT INTO _t1176_status(exercised, total, leak)
+  INSERT INTO _t1190_status(exercised, total, leak)
     VALUES (v_exercised, v_total, coalesce(v_leak_status, 'the leak half was NOT proved in this run'));
-  RAISE NOTICE '1176: % of % codes exercised. %', v_exercised, v_total,
+  RAISE NOTICE '1190: % of % codes exercised. %', v_exercised, v_total,
     coalesce(v_leak_status, 'the leak half was NOT proved in this run');
 END $test$;
 
-SELECT 'PASS1176: ' || s.exercised || ' of ' || s.total
+SELECT 'PASS1190: ' || s.exercised || ' of ' || s.total
     || ' refusal codes enumerated from prosrc, exercised, and refused with no row left behind; '
     || s.leak || '.' result
-  FROM _t1176_status s;
+  FROM _t1190_status s;
 
 ROLLBACK;

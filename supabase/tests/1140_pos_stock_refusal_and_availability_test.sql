@@ -1,4 +1,4 @@
--- 1140: the two things the series must never get wrong again.
+-- 1140: the three things the series must never get wrong again.
 --
 -- 1. A sale past the stock is refused AND the number does not move. This is the test
 --    that would have caught the FOUND clobber in 1134's surgery: the two
@@ -7,7 +7,9 @@
 --    was recorded, nothing was raised, and the count stayed where it was.
 -- 2. Availability follows stock in both directions: sold to zero it goes off sale, and
 --    restocked it comes back. 617's adjust_stock set is_available and 1131's totals
---    write replaced it without the line, so both directions were broken.
+--    write replaced it without the line, so both directions were broken. 3. A value the
+--    merchant set is left alone: the accountant derives availability only where the
+--    number it holds is one the derivation could have produced.
 --
 -- Fixtures are named zz1140. Synthetic only.
 BEGIN;
@@ -57,6 +59,17 @@ BEGIN
     '1140: the restock did not land';
   ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS TRUE,
     '1140: a restocked product stayed off sale, so a shop that counts its stock back in still cannot sell it';
+
+  -- 4) a merchant's own hide is not undone by a stock movement. The value disagrees with
+  --    the stock it had, so it is a person's decision rather than a derived number, and the
+  --    accountant has to leave it alone. Without this case a future "just derive it" edit
+  --    would quietly relist every product a merchant had withdrawn.
+  UPDATE public.products SET is_available = false WHERE id = v_p;
+  UPDATE public.products SET stock_quantity = 3 WHERE id = v_p;
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 3,
+    '1140: the stock movement on a hidden product did not land';
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
+    '1140: a stock movement turned a product the merchant had hidden back on sale';
 END $$;
 
 ROLLBACK;

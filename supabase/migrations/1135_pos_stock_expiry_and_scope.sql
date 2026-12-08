@@ -295,6 +295,32 @@ BEGIN
   NEW.stock_quantity := round(v_shelf + v_store)::int;
   NEW.updated_at := now();
 
+  -- 6c. is_available follows the stock, in both directions. 617's adjust_stock derived it
+  -- from the quantity and this branch replaced that path without carrying the line, so a
+  -- product sold down to zero through _price_order_line - which is the path every till
+  -- sale and every storefront checkout takes - stayed on sale and the shop kept offering
+  -- what it could not fill. _pos_stock_write_totals carries the same line, but only
+  -- pos_stock_apply calls it, which is why the first fix left the main path broken.
+  --
+  -- Both conditions are load-bearing, and neither asks anything of the caller. A statement
+  -- that moved is_available itself (NEW differs from OLD) is a person hiding or archiving
+  -- the product, so the derivation must not undo it. A value that already disagreed with
+  -- the stock it had (OLD.is_available <> OLD.stock_quantity > 0) is also a person's
+  -- decision, because the derivation can never produce it, so it is left alone rather than
+  -- re-derived to whatever the new number implies. A NULL is not a value the derivation
+  -- produces either; it already reads as off sale to every caller that tests IS NOT TRUE,
+  -- so it stays as it is instead of being switched on here.
+  --
+  -- Known limit, stated rather than left to be found: is_available carries two meanings,
+  -- sold out and withdrawn by the merchant, and one boolean cannot hold both. A product
+  -- hidden while it still had stock, then sold down to zero by another path, then
+  -- restocked, comes back on sale, because at zero the two meanings coincide. Separating
+  -- them needs a column of its own rather than a cleverer condition here.
+  IF NEW.is_available IS NOT DISTINCT FROM OLD.is_available
+     AND OLD.is_available IS NOT DISTINCT FROM (COALESCE(OLD.stock_quantity, 0) > 0) THEN
+    NEW.is_available := (round(v_shelf + v_store)::int > 0);
+  END IF;
+
   RETURN NEW;
 END;
 $function$;

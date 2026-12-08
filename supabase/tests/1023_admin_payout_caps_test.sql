@@ -63,6 +63,16 @@ begin
   assert v_start <= now() and v_start > now() - interval '1 day',
     '1023: the day start is not today: '||v_start::text;
 
+  -- The caps have to be in the body that is installed after every migration, not only
+  -- in the one 1023 wrote: 1055 replaces this door, and a re-emission that leaves the
+  -- caps out is a reversion no other assertion here catches until a carried-over
+  -- request is approved on a day already at the limit. That happened; this is the
+  -- assertion that would have said so first.
+  assert position('_payout_daily_used(' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) > 0
+     and position('OVER_DAILY_LIMIT' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) > 0
+     and position('OVER_REQUEST_LIMIT' in pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) > 0,
+    '1023: admin_review_payout does not carry the caps; a later migration re-emitted the door without them';
+
   -- one minute before Cairo midnight is yesterday; one second after is today
   -- 971's approved-region check needs an authority on any approved row, so the
   -- fixture says where the authority sat rather than leaving it NULL.

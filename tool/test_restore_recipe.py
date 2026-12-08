@@ -34,6 +34,12 @@ fail here is deleting main(); section 3 then has nothing to run and this file
 exits non-zero. The applier is a real subprocess, so the rows the assertions read
 were written by a child process, not by the test.
 
+The fake applies the applier's own rule: it refuses a file at or below the
+registry high-water and raises that high-water as it records, because a fake that
+cannot fail the way the real thing fails proves nothing about the real thing. That
+rule is what forces the chain to ascend, and the case that runs a non-ascending
+chain shows main() refusing before it writes anything.
+
   python3 tool/test_restore_recipe.py
 """
 import contextlib
@@ -42,6 +48,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -98,6 +105,7 @@ written by the other role, through the JSON file named by $RESTORE_TEST_REGISTRY
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -133,6 +141,12 @@ def recorded_text(text):
 
 def checksum(text):
     return hashlib.md5(recorded_text(text).encode("utf-8")).hexdigest()
+
+
+def high_water(state):
+    """The registry's high-water, computed the way tool/apply_migration.py computes it."""
+    digits = [int(re.match(r"[0-9]+", version).group(0)) for version in state["rows"]]
+    return max(digits or [0])
 
 
 class Migration:
@@ -202,6 +216,13 @@ def _applier(argv):
         state["calls"][-1]["failed"] = True
         _save(state)
         return int(os.environ.get("RESTORE_TEST_FAIL_CODE", "7"))
+    if int(re.match(r"[0-9]+", version).group(0)) <= high_water(state):
+        # The real applier refuses a file at or below the high-water before it
+        # writes anything, and exits 1. A fake that accepted it would let an order
+        # the real applier cannot run pass this suite.
+        state["calls"][-1]["refused_high_water"] = True
+        _save(state)
+        return 1
     md5 = checksum(path.read_text(encoding="utf-8"))
     if version == os.environ.get("RESTORE_TEST_CORRUPT_MD5", ""):
         md5 = "0" * 32
@@ -215,7 +236,10 @@ if __name__ == "__main__":
 '''
 
 TARGET = "project:restore-fixture"
-ORDER = ("1116", "1154", "1150")
+# The order the suite pins: ascending, because the applier refuses a file at or
+# below the registry high-water and each file raises that high-water to its own
+# number. 1154 before 1150 commits 1154 and then refuses 1150.
+ORDER = ("1116", "1150", "1154")
 FIXTURES = {
     "1116": "1116_restore_fixture_first.sql",
     "1154": "1154_restore_fixture_second.sql",
@@ -283,7 +307,7 @@ class Scratch:
         return ["--target", TARGET, "--dir", str(self.migrations)] + list(extra)
 
 
-def run(scratch, argv, env=None):
+def run(scratch, argv, env=None, order=None):
     """Run the scratch copy's main(). Returns (exit code, stdout, stderr)."""
     for name in ("apply_migration", "restore_recipe_under_test"):
         sys.modules.pop(name, None)
@@ -297,6 +321,10 @@ def run(scratch, argv, env=None):
     module = importlib.util.module_from_spec(spec)
     sys.modules["restore_recipe_under_test"] = module
     spec.loader.exec_module(module)
+    if order is not None:
+        # A future edit that puts the chain back in dependency order: main() has to
+        # refuse before it writes, not at the third file.
+        module.RESTORE_ORDER = order
 
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -337,6 +365,9 @@ def case_full_run(failures):
         want(failures, [call["version"] for call in calls] == list(ORDER),
              "the applier must run once per file in the declared order %s; the child recorded %s"
              % (",".join(ORDER), [call["version"] for call in calls]))
+        want(failures, not any(call.get("refused_high_water") for call in calls),
+             "no file may be refused for being at or below the high-water; the child refused %s"
+             % [call["version"] for call in calls if call.get("refused_high_water")])
         for call in calls:
             version = call["version"]
             want(failures, call["file"] == FIXTURES[version],
@@ -377,7 +408,7 @@ def case_resume_after_a_lost_response(failures):
         want(failures, code == 0,
              "a resume must exit 0, it exited %r (stdout: %s / stderr: %s)"
              % (code, out.strip(), err.strip()))
-        want(failures, scratch.versions_called() == ["1154", "1150"],
+        want(failures, scratch.versions_called() == ["1150", "1154"],
              "a version recorded with the file's own text must be skipped, not re-run; the "
              "applier was run for %s" % scratch.versions_called())
         want(failures, scratch.recorded_versions() == sorted(ORDER),
@@ -432,19 +463,19 @@ def case_applier_stops_at_the_first_failure(failures):
     scratch = Scratch()
     try:
         code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM),
-                             env={"RESTORE_TEST_FAIL_ON": "1154", "RESTORE_TEST_FAIL_CODE": "7"})
+                             env={"RESTORE_TEST_FAIL_ON": "1150", "RESTORE_TEST_FAIL_CODE": "7"})
         want(failures, code == 7,
              "the applier's own exit code must come back out of main(), it returned %r "
              "(stdout: %s / stderr: %s)" % (code, out.strip(), err.strip()))
-        want(failures, scratch.versions_called() == ["1116", "1154"],
-             "a failure at 1154 must stop the chain there; the applier ran for %s"
+        want(failures, scratch.versions_called() == ["1116", "1150"],
+             "a failure at 1150 must stop the chain there; the applier ran for %s"
              % scratch.versions_called())
         want(failures, scratch.recorded_versions() == ["1116"],
              "only what applied before the failure may be recorded; the registry holds %s"
              % scratch.recorded_versions())
         calls = scratch.state()["calls"]
         want(failures, calls and calls[-1].get("failed") is True,
-             "the applier must be the one that refused 1154; the child recorded %s" % calls)
+             "the applier must be the one that refused 1150; the child recorded %s" % calls)
         want(failures, "nothing later in the order was attempted" in err,
              "the failure must say the rest was not attempted; stderr was: %s" % err)
     finally:
@@ -534,12 +565,64 @@ def case_behind_high_water_refused(failures):
         scratch.close()
 
 
+def case_order_is_one_the_applier_can_run(failures):
+    """The chain must ascend, and the reason is the applier's own rule."""
+    order = _recipe().RESTORE_ORDER
+    digits = [int(re.match(r"[0-9]+", version).group(0)) for version in order]
+    want(failures, digits == sorted(digits),
+         "RESTORE_ORDER %s must be numerically ascending. The applier refuses a file at or "
+         "below the registry high-water and every file it applies raises that high-water to "
+         "its own number, so a descending pair commits the first and then has the second "
+         "refused, with the earlier files already written" % (",".join(order),))
+
+
+def case_a_row_without_stored_text_is_unknown(failures):
+    scratch = Scratch()
+    try:
+        # A row with no stored text: recorded, but nothing to compare the file
+        # against. Not done - skipping it would claim a completion nothing can show,
+        # and applying it again would be the double apply this tool prevents.
+        scratch.seed("1116", md5="")
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 2,
+             "a row with no stored text must be refused with 2, it exited %r (stdout: %s)"
+             % (code, out.strip()))
+        want(failures, scratch.versions_called() == [],
+             "nothing may run while a row's text is unknown; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, "no stored text" in out,
+             "the refusal must say the registry holds no text; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+def case_order_refused_before_anything_runs(failures):
+    """A chain the applier cannot run one file at a time is refused up front."""
+    scratch = Scratch()
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", "1116,1154,1150"),
+                             order=("1116", "1154", "1150"))
+        want(failures, code == 2,
+             "a non-ascending chain must be refused with 2 before anything is written, it "
+             "exited %r (stdout: %s / stderr: %s)" % (code, out.strip(), err.strip()))
+        want(failures, scratch.versions_called() == [],
+             "nothing may be applied when the order cannot work; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, "not numerically ascending" in err,
+             "the refusal must say the chain is not ascending; stderr was: %s" % err)
+    finally:
+        scratch.close()
+
+
 CASES = (
+    case_order_is_one_the_applier_can_run,
+    case_order_refused_before_anything_runs,
     case_plan_only,
     case_full_run,
     case_resume_after_a_lost_response,
     case_complete_restore,
     case_conflict_refused,
+    case_a_row_without_stored_text_is_unknown,
     case_applier_stops_at_the_first_failure,
     case_postcheck_catches_foreign_text,
     case_missing_fixture_refused,
@@ -563,7 +646,7 @@ def main():
             failures.append("truthy(%r) must be false" % (value,))
 
     # 2. guard: a present registry must not be refused as absent.
-    migrations = [type("M", (), {"version": v, "name": v, "md5": "", "digits": int(v)})()
+    migrations = [type("M", (), {"version": v, "name": v, "md5": "%s-md5" % v, "digits": int(v)})()
                   for v in recipe.RESTORE_ORDER]
     for value in ("t", "true", True):
         recipe.am = FakeApplier(value, water=0)
@@ -581,14 +664,14 @@ def main():
     # 2b. a restore must be runnable twice: a version recorded with this file's own
     # text is skipped, not refused. This is the half-applied case - a child that
     # committed and lost its response - and refusing it strands the restore.
-    recipe.am = FakeApplier("t", water=0, recorded={"1116": ("1116_x", "")})
+    recipe.am = FakeApplier("t", water=0, recorded={"1116": ("1116_x", "1116-md5")})
     ok, message, pending = recipe.guard(object(), migrations)
-    if not ok or [m.version for m in pending] != ["1154", "1150"]:
-        failures.append("a recorded 1116 must leave 1154,1150 pending and be allowed to run; "
+    if not ok or [m.version for m in pending] != ["1150", "1154"]:
+        failures.append("a recorded 1116 must leave 1150,1154 pending and be allowed to run; "
                         "got ok=%r pending=%r message=%s"
                         % (ok, [m.version for m in pending], message))
     recipe.am = FakeApplier("t", water=0,
-                            recorded={v: ("%s_x" % v, "") for v in recipe.RESTORE_ORDER})
+                            recorded={v: ("%s_x" % v, "%s-md5" % v) for v in recipe.RESTORE_ORDER})
     ok, message, pending = recipe.guard(object(), migrations)
     if not ok or pending:
         failures.append("all three recorded must be a completed restore, not a refusal: %s" % message)
@@ -596,6 +679,13 @@ def main():
     ok, message, pending = recipe.guard(object(), migrations)
     if ok or "different text" not in message:
         failures.append("a version recorded with other text must be refused: %s" % message)
+    # 2c. a row with no stored text is unknown, not done. The guard and the
+    # postcheck read one predicate, so "unknown" has to be one of its answers.
+    recipe.am = FakeApplier("t", water=0, recorded={"1116": ("1116_x", "")})
+    ok, message, pending = recipe.guard(object(), migrations)
+    if ok or "no stored text" not in message:
+        failures.append("a version recorded with no stored text must be refused as unknown, "
+                        "not skipped as done: %s" % message)
 
     # 3. main(): the run itself, one case per behaviour an operator depends on.
     for case in CASES:

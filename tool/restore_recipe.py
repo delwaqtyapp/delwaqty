@@ -15,24 +15,40 @@ WHAT THIS IS FOR
 
 THE ORDER, AND WHY IT IS NOT COMPUTED HERE
 
-  1116, then 1154, then 1150.
-
-  1154's pins read function bodies that 1116 installs, so 1154 cannot go first:
-  applied before 1116, its own preflight refuses and the applier rolls that file
-  back, which is a safe failure but a wasted run. 1150 is last.
-
-  1116 itself needs 1007 - 1007_ops_scope_region_single_root.sql, on
-  sec/1007-ops-scope-single-root, PR #1071 - which is not on master. So the chain
-  as an operator should read it runs 1007, then 1116, then 1154, then 1150. A
-  restored database that carries 1007 needs nothing here; one that does not stops
-  on 1116 with 1116's own refusal, and that refusal means 1007 is missing rather
-  than that this tool is wrong. It is the one edge this recipe cannot resolve for
-  you, so it is named here instead of being discovered at 3am.
+  1116, then 1150, then 1154.
 
   The order is a constant, not a sort. A tool that computed an order from the
   numbers would be asserting that number order is dependency order, which is
   false in this repository - it is false by 1116's own existence. If the chain
   changes, this constant changes, and that is a review, not a runtime guess.
+
+  What the constant does have to satisfy is the applier's own rule, and it is
+  checked rather than assumed. tool/apply_migration.py refuses a file whose number
+  is at or below the registry's high-water, and every file it applies raises that
+  high-water to its own number. So a chain that is not numerically ascending cannot
+  be applied one file at a time: 1116 commits, 1154 commits, and 1150 is then
+  refused at 1150 <= 1154 - after two files have already been written and with no
+  forward path. That is why this is 1116, 1150, 1154 rather than the dependency
+  order it reads like.
+
+  The dependencies hold in that order. 1154's pins read function bodies that 1116
+  installs, so 1154 must follow 1116, and it does. The 1116 here is the admin scope
+  guard (1116_admin_scope_guard.sql, formerly 1034), and DEPENDENCIES.txt declares
+  "1154 requires 1116". 1150 (1150_anon_grant_tightening.sql) declares no
+  dependency there and names neither 1116 nor 1154 in its own header, so nothing
+  orders it after 1154: the only thing that did was this constant's old value, and
+  the applier cannot honour it.
+
+  1116 itself needs 1007 - 1007_ops_scope_region_single_root.sql, on
+  sec/1007-ops-scope-single-root, PR #1071 - which is not on master, and the 1116
+  in this chain is 1116_admin_scope_guard.sql, not the refusal migration another
+  lane numbered 1116. The number alone does not identify the file: the refusal
+  1116 declares "requires 749 849" and has no edge to 1007 at all. So the chain as
+  an operator should read it runs 1007, then 1116, then 1150, then 1154. A restored
+  database that carries 1007 needs nothing here; one that does not stops on 1116
+  with 1116's own refusal, and that refusal means 1007 is missing rather than that
+  this tool is wrong. It is the one edge this recipe cannot resolve for you, so it
+  is named here instead of being discovered at 3am.
 
 THE REFUSAL THAT MATTERS
 
@@ -113,8 +129,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import apply_migration as am
 
 # The chain, fixed by review. See the module docstring: this is a constant
-# because number order is not dependency order.
-RESTORE_ORDER = ("1116", "1154", "1150")
+# because number order is not dependency order - and it is also ascending, because
+# the applier refuses a file at or below the registry high-water and each file
+# raises that high-water to its own number. order_problem() enforces the second
+# half before anything runs.
+RESTORE_ORDER = ("1116", "1150", "1154")
+
+DONE, ABSENT, UNKNOWN, CONFLICT = "done", "absent", "unknown", "conflict"
 
 LEDGER_EXISTS_SQL = ("SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL")
 
@@ -161,6 +182,56 @@ def truthy(value):
     return str(value).strip().lower() in ("t", "true", "1", "yes", "on")
 
 
+def order_problem(order):
+    """None if the chain can be applied one file at a time, else why not.
+
+    tool/apply_migration.py refuses a file whose number is at or below the
+    registry's high-water, and applying a file raises that high-water to its own
+    number. So a chain that is not numerically ascending stops part way through,
+    after the earlier files have committed. This is checked before the first write
+    rather than discovered at the third file.
+    """
+    digits = [int(re.match(r"[0-9]+", version).group(0)) for version in order]
+    for earlier, later in zip(digits, digits[1:]):
+        if later <= earlier:
+            return ("the chain %s is not numerically ascending. The applier refuses a file at "
+                    "or below the registry high-water and each file it applies raises that "
+                    "high-water to its own number, so this order cannot be applied one file "
+                    "at a time: it would stop part way through with the earlier files already "
+                    "committed. Nothing was written." % ",".join(order))
+    return None
+
+
+def recorded_state(migration, existing):
+    """What the registry says about one version: (state, detail).
+
+    One predicate, called by the guard and the postcheck, because they answer one
+    question between them - has this file run? When they read "done" differently the
+    run reports a completion the postcheck then contradicts, or applies a file the
+    guard had already accepted as done. The two disagreeing is the defect this
+    function exists to make impossible.
+
+      done      the row is there and holds this file's text
+      conflict  the row is there and holds different text: someone else's body
+                under our number
+      unknown   the row is there with no stored text, so whether it ran cannot be
+                established. Not done: skipping it would claim a completion nothing
+                can show, and applying it again would be the double apply this tool
+                exists to prevent
+      absent    no row
+    """
+    if migration.version not in existing:
+        return ABSENT, ""
+    name, md5 = existing[migration.version]
+    if not md5:
+        return UNKNOWN, ("%s is recorded as %r with no stored text"
+                         % (migration.version, name or migration.name))
+    if md5 != migration.md5:
+        return CONFLICT, ("%s recorded as %r with different text"
+                          % (migration.version, name or migration.name))
+    return DONE, ""
+
+
 def guard(transport, migrations):
     """Read-only. Returns (ok, message, pending). Nothing here writes.
 
@@ -170,6 +241,13 @@ def guard(transport, migrations):
     refuse. So a version recorded with the file's own text is skipped as done, and
     only a version recorded with DIFFERENT text is a conflict worth refusing: that
     is a database carrying someone else's body under our number.
+
+    A version recorded with no text at all is a third answer and it is not done:
+    nothing in the registry says what ran, so skipping it would claim a completion
+    that cannot be shown and applying it again would be the double apply. All three
+    answers come from recorded_state(), which the postcheck reads too - the guard
+    and the postcheck disagreeing about what "done" means is how a run reports a
+    completion its own postcheck then contradicts.
     """
     rows = am.read(transport, LEDGER_EXISTS_SQL, read_only=True)
     if not rows or not truthy(rows[0][0]):
@@ -180,18 +258,23 @@ def guard(transport, migrations):
     high_water = am.high_water(transport)
     existing = am.recorded(transport, [m.version for m in migrations], read_only=True)
 
-    conflicts, done = [], []
+    conflicts, unknowns, done = [], [], []
     for migration in migrations:
-        if migration.version in existing:
-            name, md5 = existing[migration.version]
-            if md5 and md5 != migration.md5:
-                conflicts.append("%s recorded as %r with different text"
-                                 % (migration.version, name or migration.name))
-            else:
-                done.append(migration.version)
+        state, detail = recorded_state(migration, existing)
+        if state == CONFLICT:
+            conflicts.append(detail)
+        elif state == UNKNOWN:
+            unknowns.append(detail)
+        elif state == DONE:
+            done.append(migration.version)
     if conflicts:
         return False, ("recorded with text this file does not produce: %s. Nothing was written."
                        % "; ".join(conflicts)), []
+    if unknowns:
+        return False, ("%s. The registry holds no text to compare against, so this run cannot "
+                       "tell a version that ran from one that did not: compare the registry row "
+                       "with the file on origin/master before deciding. Nothing was written."
+                       % "; ".join(unknowns)), []
     pending = [m for m in migrations if m.version not in done]
     if not pending:
         return True, ("all of %s already recorded - the restore has already run to completion. "
@@ -223,22 +306,32 @@ def apply_command(applier, path, target, version):
 
 
 def postcheck(transport, migrations):
-    """Exactly three rows, each with the md5 of the file that was applied."""
+    """Exactly three rows, each holding the text of the file that was applied.
+
+    Same predicate as the guard, deliberately: what the guard accepted as done is
+    what this accepts as done, so a run cannot be green here and amber there.
+    """
     existing = am.recorded(transport, [m.version for m in migrations], read_only=True)
-    missing = [m.version for m in migrations if m.version not in existing]
+    missing, unknown, wrong = [], [], []
+    for migration in migrations:
+        state, detail = recorded_state(migration, existing)
+        if state == ABSENT:
+            missing.append(migration.version)
+        elif state == UNKNOWN:
+            unknown.append(detail)
+        elif state == CONFLICT:
+            wrong.append("%s recorded with %r, file is %s"
+                         % (migration.version, existing[migration.version][1], migration.md5))
     if missing:
         return False, ("%d of 3 version(s) are not in the registry after the run: %s. This is "
                        "an unknown outcome, not a failure to retry. Run this and read the "
                        "answer first: %s"
                        % (len(missing), ", ".join(missing),
                           " ".join(am.registry_check(v) for v in missing)))
-
-    wrong = []
-    for migration in migrations:
-        name, md5 = existing[migration.version]
-        if md5 != migration.md5:
-            wrong.append("%s recorded with %r, file is %s"
-                         % (migration.version, md5 or "no stored text", migration.md5))
+    if unknown:
+        return False, ("the registry holds no text for %s, so what was applied cannot be "
+                       "shown. Do not re-run; read the row and compare it with the file on "
+                       "origin/master first." % "; ".join(unknown))
     if wrong:
         return False, ("the registry does not hold the text that was applied: %s. Do not re-run "
                        "the file; compare the registry row with the file on origin/master first."
@@ -248,6 +341,12 @@ def postcheck(transport, migrations):
 
 
 def main(argv):
+    # Before the parser and before any read: an order the applier cannot execute is
+    # not a run to plan.
+    problem = order_problem(RESTORE_ORDER)
+    if problem:
+        return refuse(problem)
+
     parser = argparse.ArgumentParser(
         description="Apply the three pending migrations to a restored database, in order, "
                     "or refuse and write nothing.")

@@ -86,6 +86,18 @@ BEGIN
     '1140: the receive did not reach the total';
   ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
     '1140: a receive through pos_stock_apply put a product the merchant had hidden back on sale';
+  ASSERT (SELECT withdrawn_at IS NOT NULL FROM public.products WHERE id = v_p),
+    '1140: the merchant''s hide was never recorded as a withdrawal, so the next stock movement could relist it';
+
+  -- 6) sold to zero and restocked, a withdrawn product stays off sale. This is the case
+  --    one boolean could not hold: at zero stock "sold out" and "withdrawn" look the same,
+  --    so before withdrawn_at existed the restock relisted it.
+  UPDATE public.products SET stock_quantity = 0 WHERE id = v_p;
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
+    '1140: selling a withdrawn product to zero put it back on sale';
+  UPDATE public.products SET stock_quantity = 5 WHERE id = v_p;
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
+    '1140: a withdrawn product came back on sale when it was restocked, which is the case withdrawn_at exists for';
 END $$;
 
 ROLLBACK;

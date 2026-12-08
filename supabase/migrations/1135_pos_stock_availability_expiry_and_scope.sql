@@ -1,4 +1,4 @@
--- 1135_pos_stock_expiry_and_scope.sql
+-- 1135_pos_stock_availability_expiry_and_scope.sql
 -- Previously 986_pos_stock_expiry_and_scope.sql; renumbered to 1135 so the series can land in order.
 -- Five things the review found, all of them about a number that is confident and wrong.
 --
@@ -31,6 +31,13 @@
 --    days". It now divides what can actually be sold, and a product whose only stock is
 --    expired carries stock_state = 'expired_only' with no days_left at all.
 --
+-- 6. is_available carried two meanings, sold out and withdrawn by the merchant, and one
+--    boolean cannot hold both: at zero stock they coincide and the history is gone, so a
+--    product hidden at five, sold to zero by another path and restocked came back on sale.
+--    A withdrawal is now a recorded fact (products.withdrawn_at) and the availability is
+--    derived from it and the stock. The accountant writes both; a merchant's own switch
+--    still works and is recorded as a withdrawal the first time it is seen.
+--
 -- Numbering: 985 belongs to the cashier team, so this takes 1135.
 
 
@@ -45,6 +52,70 @@ COMMENT ON COLUMN public.products.shelf_qty IS
   'Sum of pos_stock_levels.qty where place=shelf. Maintained by the accounting trigger; a direct write is refused by it.';
 COMMENT ON COLUMN public.products.store_qty IS
   'Sum of pos_stock_levels.qty where place=store. Maintained by the accounting trigger; a direct write is refused by it.';
+
+
+-- ===================== 1b. withdrawn is a fact, sold out is a derivation =====================
+
+-- Until now is_available was both. A merchant withdrawing a product and the accountant
+-- deriving "the shelf is empty" wrote the same false, so nothing could tell them apart, and
+-- the two paths disagreed about what to do next: the derivation relisted a withdrawn
+-- product as soon as stock came back. The column records the merchant's decision; the
+-- derivation reads it. Every caller that tests is_available IS NOT TRUE is unchanged.
+--
+-- A note on the rename, because the next person will be tempted: this file was
+-- 1135_pos_stock_expiry_and_scope.sql until it grew a products column. Renaming it is safe
+-- only because it has never been applied to any target, so no registry row records its
+-- stem. The registry keys identity and high-water on the number, but its `name` column is
+-- compared against the file's stem on reconcile - so renaming a migration that has run
+-- anywhere is a mismatch, and this licence expires the moment this file applies once.
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz;
+COMMENT ON COLUMN public.products.withdrawn_at IS
+  'When the merchant took this product off sale by hand. NULL means no withdrawal on record, and is_available is then derived from the stock. Cleared by putting the product back on sale.';
+
+-- The backfill is an inference and says so. A row that is unavailable while it still holds
+-- stock is one the derivation could not have produced, so a person made it unavailable: the
+-- best reading of history available. It will also catch a row that is unavailable because
+-- of an old bug or a bad import rather than a decision, which is why it is a starting point
+-- and not a record of fact - a merchant reverses it by withdrawing or re-listing.
+--
+-- The asymmetry is deliberate. Unavailable at zero stays sold out (withdrawn_at NULL)
+-- because there the two meanings are already indistinguishable, and defaulting to withdrawn
+-- would hide real stock from customers who could actually buy it. That is the
+-- safer-sounding wrong answer and it is the one this backfill refuses.
+UPDATE public.products
+   SET withdrawn_at = now()
+ WHERE is_available IS FALSE
+   AND COALESCE(stock_quantity, 0) > 0
+   AND withdrawn_at IS NULL;
+
+-- The app's own hide path writes is_available, so it is translated rather than deprecated:
+-- a person's false becomes a recorded withdrawal, a person's true clears it, and the
+-- accountant's derived false at zero stock does not become a withdrawal it never was. It
+-- fires after trg_products_stock_accounting (a before w), so it sees the derived value.
+CREATE OR REPLACE FUNCTION public.products_withdrawn_switch()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.is_available IS NOT DISTINCT FROM OLD.is_available THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.is_available IS FALSE THEN
+    -- Off sale while it still holds stock is a decision; off sale at zero is the
+    -- derivation, and a false that already has a withdrawal on record needs nothing.
+    IF COALESCE(NEW.stock_quantity, 0) > 0 AND NEW.withdrawn_at IS NULL THEN
+      NEW.withdrawn_at := now();
+    END IF;
+  ELSE
+    NEW.withdrawn_at := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+DROP TRIGGER IF EXISTS trg_products_withdrawn_switch ON public.products;
+CREATE TRIGGER trg_products_withdrawn_switch
+  BEFORE UPDATE OF is_available ON public.products
+  FOR EACH ROW EXECUTE FUNCTION public.products_withdrawn_switch();
 
 
 -- ===================== 2. the flag a person reads =====================
@@ -317,8 +388,16 @@ BEGIN
   -- restocked, comes back on sale, because at zero the two meanings coincide. Separating
   -- them needs a column of its own rather than a cleverer condition here.
   IF NEW.is_available IS NOT DISTINCT FROM OLD.is_available
-     AND OLD.is_available IS NOT DISTINCT FROM (COALESCE(OLD.stock_quantity, 0) > 0) THEN
-    NEW.is_available := (round(v_shelf + v_store)::int > 0);
+     AND OLD.is_available IS NOT DISTINCT FROM
+         ((OLD.withdrawn_at IS NULL) AND (COALESCE(OLD.stock_quantity, 0) > 0)) THEN
+    NEW.is_available := (NEW.withdrawn_at IS NULL AND round(v_shelf + v_store)::int > 0);
+  ELSIF NEW.is_available IS NOT DISTINCT FROM OLD.is_available
+        AND NEW.is_available IS FALSE AND NEW.withdrawn_at IS NULL THEN
+    -- Off sale while it held stock, and no withdrawal recorded: this is the value only a
+    -- person can produce, so record it as theirs now. Without this line the decision is
+    -- indistinguishable from "sold out" the moment the stock reaches zero, and the next
+    -- restock would relist the product.
+    NEW.withdrawn_at := now();
   END IF;
 
   RETURN NEW;
@@ -343,23 +422,31 @@ AS $function$
 DECLARE
   v_shelf numeric;
   v_store numeric;
+  v_total int;
   v_prev text := COALESCE(current_setting('pos.stock_ctx', true), '');
   v_was_available boolean;
   v_was_stock int;
+  v_was_withdrawn timestamptz;
+  v_derivable boolean;
 BEGIN
   SELECT t.shelf, t.store INTO v_shelf, v_store FROM public._pos_stock_totals(p_product_id) t;
-  SELECT p.is_available, p.stock_quantity INTO v_was_available, v_was_stock
+  SELECT p.is_available, p.stock_quantity, p.withdrawn_at
+    INTO v_was_available, v_was_stock, v_was_withdrawn
     FROM public.products p WHERE p.id = p_product_id;
+  v_total := round(v_shelf + v_store)::int;
+  v_derivable := v_was_available IS NOT DISTINCT FROM
+                 ((v_was_withdrawn IS NULL) AND (COALESCE(v_was_stock, 0) > 0));
   PERFORM set_config('pos.stock_ctx', 'totals', true);
   UPDATE public.products
      SET shelf_qty = v_shelf,
          store_qty = v_store,
-         stock_quantity = round(v_shelf + v_store)::int,
-         is_available = CASE
-           WHEN v_was_available IS NOT DISTINCT FROM (COALESCE(v_was_stock, 0) > 0)
-             THEN (round(v_shelf + v_store)::int > 0)
-           ELSE is_available
-         END,
+         stock_quantity = v_total,
+         is_available = CASE WHEN v_derivable
+                             THEN (v_was_withdrawn IS NULL AND v_total > 0)
+                             ELSE is_available END,
+         withdrawn_at = CASE WHEN v_derivable THEN withdrawn_at
+                             WHEN v_was_available IS FALSE AND v_was_withdrawn IS NULL THEN now()
+                             ELSE withdrawn_at END,
          updated_at = now()
    WHERE id = p_product_id
      AND stock_quantity IS NOT NULL;

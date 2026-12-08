@@ -5567,5 +5567,8 @@
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
-  "adminPayoutCapsUnknown": "The payout limit could not be read, so the limit on this approval is unknown."
+  "adminPayoutCapsUnknown": "The payout limit could not be read, so the limit on this approval is unknown.",
+  "merchantUnknownTitle": "We could not confirm this shop right now.",
+  "merchantUnknownShort": "Could not confirm the shop",
+  "merchantUnknownRetry": "Try again"
 }

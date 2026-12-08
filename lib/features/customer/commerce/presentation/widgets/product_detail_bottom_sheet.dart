@@ -6,6 +6,7 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_conflict_guard.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_unknown_notice.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -531,84 +532,96 @@ class _ProductDetailBottomSheetState
   }
 
   Widget _buildAddToCartButton(AppLocalizations l10n) {
-    final merchantOpen =
-        ref
-            .watch(merchantOpenStatusProvider(widget.merchantId))
-            .asData
-            ?.value ??
-        true;
+    final openLookup = ref
+        .watch(merchantOpenStatusProvider(widget.merchantId))
+        .asData
+        ?.value;
+    final merchantOpen = openLookup == null
+        ? true
+        : openLookup.valueOrNull ?? false;
+    final merchantUnknown = openLookup?.isUnknown ?? false;
     final canOrder = widget.product.isAvailable && merchantOpen;
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: canOrder
-            ? () async {
-                final messenger = ScaffoldMessenger.of(context);
-                final router = GoRouter.of(context);
-                final item = CartItem(
-                  id: 'ci_${DateTime.now().microsecondsSinceEpoch}',
-                  productId: widget.product.id,
-                  productName: widget.product.name,
-                  variantName: _selectedVariant?.name,
-                  quantity: _quantity,
-                  unitPrice: _unitPrice,
-                  totalPrice: _totalPrice,
-                  specialInstructions: _instructionsController.text.isEmpty
-                      ? null
-                      : _instructionsController.text,
-                );
-                final decision = await confirmCartMerchantSwitch(
-                  context: context,
-                  ref: ref,
-                  merchantId: widget.merchantId,
-                );
-                if (decision == CartSwitchDecision.cancel || !mounted) return;
-                try {
-                  await ref
-                      .read(cartProvider.notifier)
-                      .addToCart(
-                        merchantId: widget.merchantId,
-                        merchantName: widget.merchantName,
-                        keepOtherMerchants: decision.keepsOtherMerchants,
-                        item: item,
-                      );
-                  if (mounted) {
-                    Navigator.of(context).pop();
-                    messenger.showTrackedSnackBar(
-                      SnackBar(
-                        content: Text(l10n.addedToCart),
-                        action: SnackBarAction(
-                          label: l10n.viewCart,
-                          onPressed: () {
-                            messenger.hideCurrentSnackBar();
-                            router.push('/market/cart');
-                          },
-                        ),
-                      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (merchantUnknown)
+          MerchantUnknownNotice(merchantId: widget.merchantId),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: canOrder
+                ? () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final router = GoRouter.of(context);
+                    final item = CartItem(
+                      id: 'ci_${DateTime.now().microsecondsSinceEpoch}',
+                      productId: widget.product.id,
+                      productName: widget.product.name,
+                      variantName: _selectedVariant?.name,
+                      quantity: _quantity,
+                      unitPrice: _unitPrice,
+                      totalPrice: _totalPrice,
+                      specialInstructions: _instructionsController.text.isEmpty
+                          ? null
+                          : _instructionsController.text,
                     );
-                  }
-                } catch (e) {
-                  if (mounted) {
-                    messenger.showTrackedSnackBar(
-                      SnackBar(content: Text(appErrorText(context, e))),
+                    final decision = await confirmCartMerchantSwitch(
+                      context: context,
+                      ref: ref,
+                      merchantId: widget.merchantId,
                     );
+                    if (decision == CartSwitchDecision.cancel || !mounted)
+                      return;
+                    try {
+                      await ref
+                          .read(cartProvider.notifier)
+                          .addToCart(
+                            merchantId: widget.merchantId,
+                            merchantName: widget.merchantName,
+                            keepOtherMerchants: decision.keepsOtherMerchants,
+                            item: item,
+                          );
+                      if (mounted) {
+                        Navigator.of(context).pop();
+                        messenger.showTrackedSnackBar(
+                          SnackBar(
+                            content: Text(l10n.addedToCart),
+                            action: SnackBarAction(
+                              label: l10n.viewCart,
+                              onPressed: () {
+                                messenger.hideCurrentSnackBar();
+                                router.push('/market/cart');
+                              },
+                            ),
+                          ),
+                        );
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        messenger.showTrackedSnackBar(
+                          SnackBar(content: Text(appErrorText(context, e))),
+                        );
+                      }
+                    }
                   }
-                }
-              }
-            : null,
-        icon: const Icon(Icons.shopping_cart_outlined, size: 20),
-        label: Text(
-          merchantOpen
-              ? '${l10n.addToCart} - ${formatMoney(_totalPrice)} ${l10n.currencySymbol}'
-              : l10n.closed,
-        ),
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+                : null,
+            icon: const Icon(Icons.shopping_cart_outlined, size: 20),
+            label: Text(
+              merchantOpen
+                  ? '${l10n.addToCart} - ${formatMoney(_totalPrice)} ${l10n.currencySymbol}'
+                  : merchantUnknown
+                  ? l10n.merchantUnknownShort
+                  : l10n.closed,
+            ),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 }

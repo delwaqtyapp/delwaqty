@@ -148,51 +148,98 @@ final cartItemCountProvider = Provider<int>((ref) {
   return count;
 });
 
+/// What the cart's merchant guards know about a shop: an answer, or an
+/// explicit unknown.
+///
+/// A lookup that fails is an unknown, and unknown is never "open". Answering
+/// open on a failure lets a customer place an order the shop cannot fulfil,
+/// and nothing downstream can tell the failed lookup from a real one - the
+/// order looks legitimate to every later check. Answering "we could not check
+/// this shop" costs the customer a retry.
+sealed class MerchantLookup<T> {
+  const MerchantLookup();
+
+  /// The answer, when there is one. `null` also covers a known absence.
+  T? get valueOrNull => switch (this) {
+    MerchantKnown<T>(:final value) => value,
+    MerchantUnknown<T>() => null,
+  };
+
+  /// True when the lookup failed and we have no answer at all.
+  bool get isUnknown => this is MerchantUnknown<T>;
+}
+
+final class MerchantKnown<T> extends MerchantLookup<T> {
+  const MerchantKnown(this.value);
+
+  final T value;
+}
+
+final class MerchantUnknown<T> extends MerchantLookup<T> {
+  const MerchantUnknown();
+}
+
 /// Whether a merchant currently accepts orders (`merchants.is_open`).
 ///
 /// Powers the closed-merchant guard on the add-to-cart surfaces: the server
 /// already rejects orders from closed merchants (create_order), this keeps
-/// customers from filling a cart they cannot check out. A failed or missing
-/// lookup resolves to `true` so a transient error never blocks ordering.
-final merchantOpenStatusProvider = FutureProvider.family<bool, String>((
-  ref,
-  merchantId,
-) async {
-  try {
-    final merchant = await ref
-        .watch(merchantRepositoryProvider)
-        .getMerchantById(merchantId);
-    return merchant?.isOpenNow ?? true;
-  } catch (_) {
-    return true;
-  }
-});
+/// customers from filling a cart they cannot check out. A failed lookup - or a
+/// merchant the repository cannot find - is [MerchantUnknown], which is never
+/// read as open; the surfaces render it as "could not confirm, retry".
+final merchantOpenStatusProvider =
+    FutureProvider.family<MerchantLookup<bool>, String>((
+      ref,
+      merchantId,
+    ) async {
+      try {
+        final merchant = await ref
+            .watch(merchantRepositoryProvider)
+            .getMerchantById(merchantId);
+        if (merchant == null) return const MerchantUnknown();
+        return MerchantKnown(merchant.isOpenNow);
+      } catch (_) {
+        return const MerchantUnknown();
+      }
+    });
 
 /// A cart merchant's minimum order (EGP), when the merchant sets one.
 /// Powers the "add X more to reach the minimum" indicator in the cart; the
 /// server still enforces the floor at order placement
 /// (create_order -> BELOW_MIN_ORDER), this only surfaces it earlier.
-final cartMerchantMinOrderProvider = FutureProvider.family<double?, String>((
-  ref,
-  merchantId,
-) async {
-  final merchant = await ref
-      .watch(merchantRepositoryProvider)
-      .getMerchantById(merchantId);
-  return merchant?.minimumOrder;
-});
+final cartMerchantMinOrderProvider =
+    FutureProvider.family<MerchantLookup<double?>, String>((
+      ref,
+      merchantId,
+    ) async {
+      try {
+        final merchant = await ref
+            .watch(merchantRepositoryProvider)
+            .getMerchantById(merchantId);
+        if (merchant == null) return const MerchantUnknown();
+        return MerchantKnown(merchant.minimumOrder);
+      } catch (_) {
+        return const MerchantUnknown();
+      }
+    });
 
 /// A cart merchant's estimated delivery time (minutes), when the merchant
 /// sets one (merchants.delivery_time_min). The cart summary shows the
 /// merchant's real time; 30-40 stays the fallback when it is null or zero.
-final cartMerchantDeliveryMinutesProvider = FutureProvider.family<int?, String>(
-  (ref, merchantId) async {
-    final merchant = await ref
-        .watch(merchantRepositoryProvider)
-        .getMerchantById(merchantId);
-    return merchant?.estimatedDeliveryMinutes;
-  },
-);
+final cartMerchantDeliveryMinutesProvider =
+    FutureProvider.family<MerchantLookup<int?>, String>((
+      ref,
+      merchantId,
+    ) async {
+      try {
+        final merchant = await ref
+            .watch(merchantRepositoryProvider)
+            .getMerchantById(merchantId);
+        if (merchant == null) return const MerchantUnknown();
+        return MerchantKnown(merchant.estimatedDeliveryMinutes);
+      } catch (_) {
+        return const MerchantUnknown();
+      }
+    });
 
 /// Amount still missing to reach [minimumOrder], or `null` when there is no
 /// minimum or the subtotal already covers it. Zero counts as "no minimum".

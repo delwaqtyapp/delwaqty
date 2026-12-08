@@ -93,7 +93,12 @@ Future<void> orderAgain(
     final open = await ref.read(
       merchantOpenStatusProvider(order.merchantId).future,
     );
-    if (!open) {
+    if (open.isUnknown) {
+      // A failed lookup is not a closed shop: say so, and let them retry.
+      say(l10n.merchantUnknownTitle);
+      return;
+    }
+    if (open.valueOrNull != true) {
       say(l10n.orderAgainClosed);
       return;
     }

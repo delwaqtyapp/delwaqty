@@ -5270,5 +5270,8 @@
   "supplyReceiptsPayerCounter": "كاشير",
   "supplyReceiptsCaptainName": "كابتن {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
-  "adminPayoutCapsUnknown": "تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف."
+  "adminPayoutCapsUnknown": "تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.",
+  "merchantUnknownTitle": "تعذر التأكد من حالة المتجر الآن.",
+  "merchantUnknownShort": "تعذر التأكد من المتجر",
+  "merchantUnknownRetry": "حاول مرة أخرى"
 }

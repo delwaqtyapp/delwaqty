@@ -332,7 +332,7 @@ BEGIN
   IF md5(v_src) = '47b9f05f7dc5a0cd169a1bbf8b71b5a2' AND length(v_src) = 6964 THEN
     RAISE NOTICE '1135: the installed accountant is already this body (md5 %, % characters), pre-image not re-asserted',
       md5(v_src), length(v_src);
-  ELSIF position($p$NOT (v_stated_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0 THEN
+  ELSIF position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0 THEN
     RAISE EXCEPTION '1135: the live accountant carries this file''s derivation but is not this file''s body (live md5 %, length %; expected md5 47b9f05f7dc5a0cd169a1bbf8b71b5a2, length 6964) - it was changed by something else, and that change needs its own migration',
       md5(v_src), length(v_src);
   ELSE
@@ -354,6 +354,7 @@ DECLARE
   v_store numeric;
   v_ledger boolean;
   v_stated_kind text;
+  v_kind text;
 BEGIN
   -- 6a0. shelf_qty and store_qty are derived. A client that writes them directly
   -- would be writing the number the count RPC then commits against, so they are
@@ -424,16 +425,22 @@ BEGIN
 
   IF v_delta < 0 THEN
     v_stated_kind := NULLIF(current_setting('pos.stock_kind', true), '');
+    v_kind := COALESCE(v_stated_kind, 'sale');
     PERFORM public._pos_stock_consume(NEW.id, -v_delta,
-              COALESCE(v_stated_kind, 'sale'),
+              v_kind,
               NULL, 'legacy writer', v_ledger,
-              -- Derived from the writer, and the discriminator is ledger ownership
-              -- rather than kind: the till's offline push states kind 'sale' exactly
-              -- like the live checkout does, and its money already moved, so a sale
-              -- that happened has to reach the books. Only a writer that states 'sale'
-              -- AND lets the accountant write the movement is the live sale that must
-              -- draw from sellable stock alone.
-              NOT (v_stated_kind = 'sale' AND v_ledger));
+              -- TRUE only for a sale whose movement the ACCOUNTANT writes, which is the offline
+              -- replay the till pushes after the money has already moved: it must reach the
+              -- books even when the batch is dead. The live walk-in states ledger 'caller'
+              -- (1134:284-285), so v_ledger is false there and the allowance is false - a live
+              -- sale draws from sellable stock alone.
+              --
+              -- The first version of this file NEGATED the whole test, which inverted both
+              -- halves: a live sale to a customer could take expired stock, and the offline
+              -- replay it exists for was refused. The discriminator is ledger ownership, not
+              -- kind, because the offline push and the live checkout both state 'sale'; but
+              -- it has to be read in the direction the comment describes.
+              (v_kind = 'sale' AND v_ledger));
   ELSE
     PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
               COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),
@@ -495,8 +502,10 @@ DECLARE
   v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = to_regprocedure('public.products_stock_accounting()');
-  ASSERT position($p$NOT (v_stated_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0,
+  ASSERT position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) > 0,
     '1135: the installed accountant does not derive the expired allowance from ledger ownership';
+  ASSERT position($p$NOT (v_kind = 'sale' AND v_ledger)$p$ IN v_src) = 0,
+    '1135: the installed accountant still negates the allowance, so a live sale can take expired stock and an offline replay is refused';
   ASSERT position($p$v_stated_kind IS DISTINCT FROM 'sale'$p$ IN v_src) = 0,
     '1135: the installed accountant still derives the allowance from the kind alone, so an offline sale of expired stock is refused';
   ASSERT position($p$pos.stock_ledger$p$ IN v_src) > 0,

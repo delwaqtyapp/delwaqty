@@ -87,7 +87,16 @@ begin
   update public.merchant_payout_requests
      set status = 'paid', paid_at = v_start - interval '1 minute', reference = '1023-P1',
          paid_earnings_part = 4000, paid_cash_part = 0
-   where merchant_id = m2 and status = 'approved';
+   where merchant_id = m2 and status = 'approved'
+   returning id into v_id;
+  -- The debit is part of the state, not decoration. 1055's own rollback refusal exists
+  -- for the population "paid, with no debit" - money that moved and nothing records
+  -- which ledger it left from - so a paid row written without one is a state production
+  -- cannot hold. This writes the row admin_mark_payout_paid writes (1055:1133-1138):
+  -- same currency, same amount, stamped with the request id.
+  insert into public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by,payout_request_id)
+    select r.merchant_id,'debit',r.amount,r.currency,'Payout request '||r.id::text,u_owner,r.id
+      from public.merchant_payout_requests r where r.id = v_id;
   -- approved a second after it: today's usage
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
     values (m2,100,u_m,'approved', v_start + interval '1 second', v_start + interval '1 second', v_region);
@@ -96,7 +105,11 @@ begin
   update public.merchant_payout_requests
      set status = 'paid', paid_at = v_start + interval '1 second', reference = '1023-P2',
          paid_earnings_part = 100, paid_cash_part = 0
-   where merchant_id = m2 and status = 'approved';
+   where merchant_id = m2 and status = 'approved'
+   returning id into v_id;
+  insert into public.merchant_ledger(merchant_id,entry_type,amount,currency,description,created_by,payout_request_id)
+    select r.merchant_id,'debit',r.amount,r.currency,'Payout request '||r.id::text,u_owner,r.id
+      from public.merchant_payout_requests r where r.id = v_id;
   -- created yesterday and still pending: not today's usage until it is approved, and
   -- it is now the only live row m2 holds
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at)

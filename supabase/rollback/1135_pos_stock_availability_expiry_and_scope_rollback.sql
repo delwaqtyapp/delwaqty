@@ -22,7 +22,9 @@
 --   cashier_inventory_board    as 1134 emits it
 --   _pos_stock_write_totals    as 1131 emits it
 --   _pos_stock_consume         as 1131 emits it, six arguments, the shape 1135 replaced
---   _pos_stock_apply_internal  as 1131 emits it
+--   _pos_stock_apply_internal  as 1131 emits it, plus the two door checks 1135 added on
+--                              p_batch_id and p_receipt_id - the one thing this rollback
+--                              keeps rather than reverses, and the reason is in the body
 --
 -- The bodies were extracted from 1131 and 1134 by a script, not retyped, and the extractor
 -- was calibrated on products_stock_accounting first: it reproduces md5
@@ -361,6 +363,35 @@ BEGIN
   END IF;
   IF v_product.stock_quantity IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'STOCK_NOT_TRACKED');
+  END IF;
+
+  -- These two checks are NOT 1131's. They are 1135's, kept here on purpose, and this is the
+  -- one place the file restores more than 1131 shipped. 1131 handed p_batch_id and
+  -- p_receipt_id to code that looks them up by id alone - _pos_stock_move_place selects the
+  -- batch by id and writes under the batch's own merchant_id - so a merchant who owned one
+  -- shop could move another shop's batch by naming it, and could attach a new batch to a
+  -- receipt that was not theirs. The path that carries those ids, public.pos_stock_apply,
+  -- stays granted to authenticated across this rollback, so reversing the checks would put
+  -- the hole back on a surface any signed-in merchant can reach.
+  --
+  -- Keeping them costs nothing a rollback is supposed to give back: each check only refuses
+  -- an id that does not belong to this merchant and this product, which 1131's callers could
+  -- not legitimately name anyway, and every path that worked under 1131 still works.
+  IF p_batch_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stock_batches b
+                    WHERE b.id = p_batch_id
+                      AND b.product_id = p_product_id
+                      AND b.merchant_id = p_merchant_id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'BATCH_NOT_IN_SCOPE');
+    END IF;
+  END IF;
+
+  IF p_receipt_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stock_receipts r
+                    WHERE r.id = p_receipt_id
+                      AND r.merchant_id = p_merchant_id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'RECEIPT_NOT_IN_SCOPE');
+    END IF;
   END IF;
 
   -- Idempotency for the offline queue: the same client op twice must not move

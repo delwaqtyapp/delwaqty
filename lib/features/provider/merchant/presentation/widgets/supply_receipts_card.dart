@@ -194,11 +194,21 @@ class SupplyReceiptsCard extends StatelessWidget {
             // Money a captain collected and has not handed in. Its own block,
             // below the total and outside it: a different quantity from the
             // receipts total, and one the merchant would otherwise never see.
-            // Absent when there is nothing to say - no rows and no figure - so
-            // it can never print a 0 where the truth is "nothing held".
-            if (r != null && (r.pending.isNotEmpty || r.pendingTotal != null)) ...[
+            //
+            // Absent when nothing is held. The server coalesces an empty set to
+            // a zero total, so "no rows and a 0" has to draw nothing: a 0.00
+            // block reads as "we checked and it is zero", which is a different
+            // sentence from "there is nothing here", and only the second one is
+            // true. A figure with no rows behind it is still drawn, because a
+            // positive total is money the merchant can go and ask about.
+            if (r != null &&
+                (r.pending.isNotEmpty || (r.pendingTotal ?? 0) > 0)) ...[
               const SizedBox(height: AppSpacing.md),
-              _HeldBlock(receipts: r, l: l),
+              _HeldBlock(
+                receipts: r,
+                l: l,
+                rangeLabel: supplyReceiptsRangeLabel(range, l),
+              ),
             ],
             const SizedBox(height: AppSpacing.md),
             Row(
@@ -300,6 +310,21 @@ class SupplyReceiptsCard extends StatelessWidget {
   String _stamp(DateTime at) => supplyReceiptsClock(at);
 }
 
+/// The words the range toggle already uses for a range. The held block names
+/// its own range with those words rather than a second vocabulary: a held
+/// figure that is true for today must not read like everything the captain
+/// still holds.
+String supplyReceiptsRangeLabel(SupplyReceiptsRange range, AppLocalizations l) {
+  switch (range) {
+    case SupplyReceiptsRange.today:
+      return l.supplyReceiptsRangeToday;
+    case SupplyReceiptsRange.month:
+      return l.supplyReceiptsRangeMonth;
+    case SupplyReceiptsRange.all:
+      return l.supplyReceiptsRangeAll;
+  }
+}
+
 class _RangeToggle extends StatelessWidget {
   const _RangeToggle({required this.range, required this.onRange});
   final SupplyReceiptsRange range;
@@ -309,9 +334,8 @@ class _RangeToggle extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final entries = <SupplyReceiptsRange, String>{
-      SupplyReceiptsRange.today: l.supplyReceiptsRangeToday,
-      SupplyReceiptsRange.month: l.supplyReceiptsRangeMonth,
-      SupplyReceiptsRange.all: l.supplyReceiptsRangeAll,
+      for (final r in SupplyReceiptsRange.values)
+        r: supplyReceiptsRangeLabel(r, l),
     };
     // Wrap, not Row: three chips overflow a 320 dp phone at a large text
     // scale, and a clipped choice is a range the merchant cannot pick.
@@ -493,10 +517,19 @@ class _ReceiptRow extends StatelessWidget {
 /// the captain is the opposite direction, and the delivery-fee block on the
 /// page says "still owed to you", which this is not.
 class _HeldBlock extends StatelessWidget {
-  const _HeldBlock({required this.receipts, required this.l});
+  const _HeldBlock({
+    required this.receipts,
+    required this.l,
+    required this.rangeLabel,
+  });
 
   final MerchantReceipts receipts;
   final AppLocalizations l;
+
+  /// The range this figure is true for, in the toggle's own words. Without it
+  /// the heading is silent about the range, and a total that is right for today
+  /// reads like everything the captain still holds.
+  final String rangeLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -518,7 +551,7 @@ class _HeldBlock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            l.supplyReceiptsHeldHeading,
+            '${l.supplyReceiptsHeldHeading} · $rangeLabel',
             textAlign: TextAlign.start,
             style: theme.textTheme.titleSmall?.copyWith(fontFamily: font),
           ),

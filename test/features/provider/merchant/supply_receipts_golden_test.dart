@@ -369,6 +369,38 @@ void main() {
     expect(en.supplyReceiptsCount(2), '2 receipts');
   });
 
+  // The held heading carries the range it is true for, in the words the toggle
+  // already uses. A total that is right for today and says nothing about the
+  // range reads like everything the captain still holds.
+  testWidgets('receipts: the held heading names its range', (tester) async {
+    setGoldenViewport(tester);
+    await tester.pumpWidget(_wrap(_card(_happy)));
+    await tester.pumpAndSettle();
+    expect(find.text('فلوس لسه مع الكابتن · اليوم'), findsOneWidget);
+  });
+
+  test('the range words are the toggle own words', () async {
+    final ar = await AppLocalizations.delegate.load(const Locale('ar'));
+    expect(supplyReceiptsRangeLabel(SupplyReceiptsRange.today, ar), 'اليوم');
+    expect(supplyReceiptsRangeLabel(SupplyReceiptsRange.month, ar), 'الشهر');
+    expect(supplyReceiptsRangeLabel(SupplyReceiptsRange.all, ar), 'الكل');
+  });
+
+  // The server coalesces an empty held set to a zero total, so a 0.00 block
+  // would say "we checked and it is zero" where the truth is "there is
+  // nothing here". Both are the same fact and have to read the same way.
+  testWidgets('receipts: nothing held draws no block, even at a zero total', (
+    tester,
+  ) async {
+    setGoldenViewport(tester);
+    final zero = Map<String, dynamic>.from(_happy)
+      ..['pending_total'] = 0
+      ..['pending'] = <Map<String, dynamic>>[];
+    await tester.pumpWidget(_wrap(_card(zero)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('لسه مع الكابتن'), findsNothing);
+  });
+
   testWidgets('receipts: a day with three ways money arrived', (tester) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester);

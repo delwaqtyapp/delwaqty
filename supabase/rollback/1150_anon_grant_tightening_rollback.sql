@@ -62,6 +62,7 @@ DECLARE
   v_ledger_state text;
   v_ledger text;
   v_high bigint;
+  v_high_without_1150 bigint;
 BEGIN
   -- The one rule, and it is the whole file: restore what the migration recorded it found.
   -- Never "assume absent", never "assume present" - refuse, and name the record that is missing.
@@ -162,6 +163,15 @@ BEGIN
         INTO v_high
         FROM supabase_migrations.schema_migrations
        WHERE version ~ '^[0-9]';
+      -- The same high-water with the 1150 row removed, because that is the state deleting the
+      -- row would leave: the high-water is the highest recorded version, so when 1150 is that
+      -- version its removal lowers it, and 1150 <= that value is the applier's own select
+      -- condition. One comparison, used by both branches below.
+      SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)
+        INTO v_high_without_1150
+        FROM supabase_migrations.schema_migrations
+       WHERE version ~ '^[0-9]'
+         AND (regexp_match(version, '^([0-9]+)'))[1]::bigint <> 1150;
       IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '1150') THEN
         v_ledger_state := 'recorded';
         v_ledger := format('the 1150 row is still in supabase_migrations.schema_migrations, and the registry high-water here is %s', v_high);
@@ -176,8 +186,13 @@ BEGIN
   END;
 
   IF v_ledger_state = 'recorded' THEN
-    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. With that row present a pending-only deployment has nothing to select for 1150, and because the high-water is necessarily at or above 1150 deleting the row would not make 1150 applicable again either: the applier refuses a version at or below the high-water and a rollback never lowers it. The tightening comes back as a new migration number, reviewed against the state it finds.',
-      v_ledger;
+    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. With that row present a pending-only deployment has nothing to select for 1150. Deleting the row leaves the high-water at %s, the highest version below 1150, and that is the number the applier's own condition compares 1150 against: %s',
+      v_ledger,
+      v_high_without_1150,
+      CASE WHEN 1150 <= v_high_without_1150
+           THEN format('The high-water is %s, at or above 1150, so a pending-only deployment will not select 1150 even without its row: the applier refuses a version at or below the high-water. The tightening comes back only as a new migration number.', v_high_without_1150)
+           ELSE format('The high-water is %s, below 1150, so a pending-only deployment will select 1150 again while its file is in the tree, and the tightening returns with it. That holds only while the high-water stays below 1150: a migration landing above it before that deployment makes the applier refuse 1150 instead.', v_high_without_1150)
+      END;
   ELSIF v_ledger_state = 'absent' THEN
     RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. %s',
       v_ledger,

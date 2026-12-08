@@ -23,6 +23,15 @@
 -- operator removes the version row for 1161, or the environment still records it as
 -- applied and the next deployment will not re-apply it.
 
+-- One rollback at a time, on the object this file restores, for the same reason
+-- the 1160 rollback takes one: two overlapping runs both pass the guard before
+-- either commits, and the second then overwrites the first's restore with a
+-- replacement prepared before the guard was satisfied. Transaction-scoped, so it
+-- ends with this file's transaction. Namespaced by the migration number in the
+-- form the tree already uses (version * 1000 + 1).
+SELECT pg_advisory_xact_lock(
+  hashtextextended('rollback:1161_pull_tombstone_strictly_after_cursor', 1161001));
+
 -- Guard: the database must hold the 1161 body.
 DO $guard$
 DECLARE

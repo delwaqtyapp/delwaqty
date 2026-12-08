@@ -58,6 +58,16 @@ namespace Delwaqty.Pos.Core.Sales
         public string Notes { get; set; }
         public string ShiftId { get; set; }
 
+        /// <summary>
+        /// The shift's client op id: the op id of the shift_open this till queued, which the
+        /// server stores as pos_shifts.client_op_id. Unlike ShiftId it is never rewritten to the
+        /// server id. It is the one name for the shift that exists offline, before the open has
+        /// ever been acknowledged, and it is what lets the server resolve a sale to its own shift
+        /// instead of guessing from the cashier and the clock. Migration 1149 reads it; until
+        /// that lands the server ignores a payload field it does not know.
+        /// </summary>
+        public string ShiftClientOpId { get; set; }
+
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }
 

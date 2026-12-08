@@ -474,6 +474,7 @@ namespace Delwaqty.Pos.Wpf
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
             _sale.ShiftId = _serverShiftId ?? _currentShiftId;
+            _sale.ShiftClientOpId = _currentShiftId;
             var dlg = new PaymentDialog(_sale, () => _customers, _dataDir) { Owner = this };
             if (dlg.ShowDialog() != true) return;
 
@@ -490,6 +491,7 @@ namespace Delwaqty.Pos.Wpf
             // before the commit, means a cancelled sale leaves no empty shift behind.
             var shiftNotice = EnsureShiftForSale();
             _sale.ShiftId = _serverShiftId ?? _currentShiftId;
+            _sale.ShiftClientOpId = _currentShiftId;
 
             // A brand-new customer from the payment dialog gets a stable
             // client id (the op id); the sale already references it (#118).

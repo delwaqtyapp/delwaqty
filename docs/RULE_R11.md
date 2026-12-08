@@ -6,7 +6,9 @@ something else. Nothing errors. The number then feeds a branch that decides whet
 money moved.
 
 The row in section 0 of `AGENTS.md` names the check. This file is the reasoning behind
-it, and the numbers, which were measured rather than estimated.
+it, and the numbers, which were measured rather than estimated at `4b27bdf0` on
+2026-12-08. They move as migrations land: the step prints them on every run, so the run
+is the number and this file records what it said that day.
 
 ## It fixes nothing today
 
@@ -38,9 +40,10 @@ their present count. Neither is renamed: renaming them would change what those
 migrations do, and a rule that forces a behaviour change to satisfy a lint is worse
 than the defect it removes.
 
-**Out of scope: 127 statements across 38 of 439 migration files.** The step prints this
-number on every run. The rule covers fourteen of a hundred and twenty-seven sites, and
-the output says so instead of letting the un-banned population go quiet.
+**Out of scope: 129 statements across 39 of 448 migration files at `4b27bdf0`.** The step
+prints this number on every run. The rule covers fourteen of a hundred and twenty-nine
+sites at that head, and the output says so instead of letting the un-banned population go
+quiet.
 
 ## What replaces it
 

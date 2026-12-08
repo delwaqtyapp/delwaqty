@@ -846,6 +846,26 @@ BEGIN
   END IF;
 
   IF p_approve THEN
+    -- 1023's two caps, restored here. This body replaces the one 1023 installs, and a
+    -- re-emission that leaves them out is a reversion: the request door still refuses
+    -- at creation, but a request created on a day with no usage and approved on a day
+    -- already at the limit pays out, because creation happened on the earlier day and
+    -- nothing refuses at approval. Same order and same codes as 1023, so a caller
+    -- reading the code gets the same answer from either door.
+    IF v_req.amount > public._payout_request_limit() THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'OVER_REQUEST_LIMIT',
+                                'limit', public._payout_request_limit());
+    END IF;
+    -- Measured on the day of approval, not the day of the request. The request being
+    -- approved is taken out of the sum and its amount added back, so a request carried
+    -- over from an earlier day counts in full today rather than twice or not at all.
+    IF public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount
+         > public._payout_daily_limit() THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'OVER_DAILY_LIMIT',
+                                'limit', public._payout_daily_limit(),
+                                'used', public._payout_daily_used(v_req.merchant_id, v_req.id) + v_req.amount,
+                                'remaining', GREATEST(public._payout_daily_limit() - public._payout_daily_used(v_req.merchant_id, v_req.id), 0));
+    END IF;
     -- Re-evaluate the cap at approve time, under the merchant lock. 1055: the
     -- same figures the request used, so approval cannot be more generous than
     -- the door (an earnings-only check here let dues be spent by approving).
@@ -1447,6 +1467,19 @@ BEGIN
      OR position('_payout_daily_used(' in
        pg_get_functiondef('public.merchant_request_payout(numeric,uuid,text)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1055: merchant_request_payout lost 1023''s caps';
+  END IF;
+  -- The same question asked of the approval door, which this file also replaces. It
+  -- went unasked until a fixture approved a carried-over request on a day already at
+  -- the limit and the approval returned ok: true. A cap that lives in a body a later
+  -- migration replaces exists only until someone re-emits it, and the approval door is
+  -- the only place the day total is knowable at the moment it matters.
+  IF position('_payout_daily_used(' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0
+     OR position('OVER_DAILY_LIMIT' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0
+     OR position('OVER_REQUEST_LIMIT' in
+       pg_get_functiondef('public.admin_review_payout(uuid,boolean,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1055: admin_review_payout lost 1023''s caps';
   END IF;
 END
 $check1022_1023$;

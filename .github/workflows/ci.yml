@@ -321,6 +321,21 @@ jobs:
         run: |
           python3 tool/check_test_clock_pins.py --self-test
           python3 tool/check_test_clock_pins.py
+      - name: Every checker is named by a workflow
+        # The checkers are not discovered by anything: a job runs each one by name, so
+        # a checker that ships with a --self-test and refuses an empty input but is
+        # named by no workflow has never run against the repository, and nothing else
+        # says so. check_self_test_coverage proves every checker has a self-test;
+        # check_zero_input_refusal proves every checker refuses an empty input. Both
+        # are true of a checker that runs nowhere.
+        #
+        # This proves presence. It does not prove the step fires on the trigger you are
+        # reading: a checker named in a workflow that runs only on dispatch, or behind
+        # a path filter the change does not match, is wired and still never runs. It
+        # says that in its own output rather than leaving a reader to assume.
+        run: |
+          python3 tool/check_checker_wiring.py --self-test
+          python3 tool/check_checker_wiring.py
   test:
     name: Test
     runs-on: ubuntu-latest

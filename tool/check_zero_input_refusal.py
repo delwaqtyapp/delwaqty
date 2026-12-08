@@ -43,6 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # checker -> argv for an empty input. {root} is a temp directory with nothing in
 # it, or a path inside it that does not exist.
 TABLE = {
+    'tool/check_checker_wiring.py': ['--root', '{root}'],
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],

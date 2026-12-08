@@ -59,16 +59,39 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void Qty_Normaliser_Reads_Arabic_Digits_And_Rejects_Zero_And_Junk()
+        public void Qty_Reader_Rejects_Zero_And_Junk()
         {
-            string q;
-            Assert.True(ReturnMessages.TryParseQty("٢", out q)); Assert.Equal("2", q);
-            Assert.True(ReturnMessages.TryParseQty("١٫٥", out q)); Assert.Equal("1.5", q);
-            Assert.True(ReturnMessages.TryParseQty(" 3 ", out q)); Assert.Equal("3", q);
-            Assert.False(ReturnMessages.TryParseQty("0", out q));
-            Assert.False(ReturnMessages.TryParseQty("", out q));
-            Assert.False(ReturnMessages.TryParseQty("-1", out q));
-            Assert.False(ReturnMessages.TryParseQty("abc", out q));
+            string q, why;
+            Assert.True(ReturnMessages.TryParseQty(" 3 ", out q, out why)); Assert.Equal("3", q);
+            Assert.True(ReturnMessages.TryParseQty("2.50", out q, out why)); Assert.Equal("2.5", q);
+            Assert.False(ReturnMessages.TryParseQty("0", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("-1", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("abc", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("\u0662", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("\u0661\u066B\u0665", out q, out why));
+        }
+
+        [Fact]
+        public void The_Returns_Box_Refuses_An_Ambiguous_Quantity_And_Says_Why()
+        {
+            // The refund screen is the one place the number is money leaving the drawer, and it
+            // used to ACCEPT 1,234 as 1.234 with no message: its own normaliser mapped the comma
+            // to a dot before parsing, so the parser never saw an ambiguity to refuse. It asks the
+            // sale parser now, so the figure is refused here for the same reason it is refused
+            // there, and the reason comes back with it.
+            string q, why;
+            Assert.False(ReturnMessages.TryParseQty("1,234", out q, out why), "1,234 was accepted as a refund quantity");
+            Assert.False(string.IsNullOrEmpty(why), "refused without saying which number it read");
+            Assert.Contains("1.234", why);
+            Assert.Contains("1234", why);
+            Assert.False(ReturnMessages.TryParseQty("1.234", out q, out why));
+
+            // A leading zero settles it, so a weighed return still goes through - and the text
+            // handed to the JSON number is invariant, never what he typed.
+            Assert.True(ReturnMessages.TryParseQty("0,125", out q, out why));
+            Assert.Equal("0.125", q);
+            Assert.DoesNotContain(",", q);
         }
 
         [Fact]

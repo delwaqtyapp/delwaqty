@@ -1,10 +1,10 @@
 using System;
 using System.Globalization;
-using System.Text;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Returns
 {
-    /// <summary>Arabic texts for every way the server can refuse a return (856), and the qty normaliser.</summary>
+    /// <summary>Arabic texts for every way the server can refuse a return (856), and the quantity reader.</summary>
     public static class ReturnMessages
     {
         /// <summary>A return needs the server's answer before any cash leaves the drawer. No queue, nothing written.</summary>
@@ -74,30 +74,30 @@ namespace Delwaqty.Pos.Core.Returns
             }
         }
 
-        /// <summary>Arabic-Indic digits and the Arabic decimal separator to ASCII, so "٢" and "١٫٥" parse.</summary>
-        public static string NormalizeQty(string text)
-        {
-            if (text == null) return "";
-            var sb = new StringBuilder();
-            foreach (var ch in text.Trim())
-            {
-                if (ch >= '\u0660' && ch <= '\u0669') sb.Append((char)('0' + (ch - '\u0660')));
-                else if (ch >= '\u06F0' && ch <= '\u06F9') sb.Append((char)('0' + (ch - '\u06F0')));
-                else if (ch == '\u066B' || ch == '\u060C' || ch == ',') sb.Append('.');
-                else sb.Append(ch);
-            }
-            return sb.ToString();
-        }
-
-        /// <summary>True and the invariant text when the cashier typed a positive quantity.</summary>
-        public static bool TryParseQty(string text, out string invariant)
+        /// <summary>
+        /// True and the invariant text when the cashier typed a positive quantity, and the reason
+        /// when he did not.
+        ///
+        /// ONE parser for every quantity in the till: this asks the same entry point the sale
+        /// quantity box asks, so a figure refused here is a figure the sale would have refused and
+        /// a figure read here is read the same way there. It used to have rules of its own - a
+        /// comma was mapped to a dot before parsing, so "1,234" came out as 1.234 and was ACCEPTED
+        /// with no message, on the one screen where the number is money leaving the drawer. The
+        /// mapping was the whole defect: by the time the parser saw the text, the ambiguity had
+        /// already been resolved by a string replacement, so there was nothing left to refuse.
+        ///
+        /// The text it returns is a decimal printed invariant, not what he typed, because it goes
+        /// into a JSON number (see ReturnLines): "1,234" must never reach that string even if a
+        /// later change lets the figure through.
+        /// </summary>
+        public static bool TryParseQty(string text, out string invariant, out string problem)
         {
             invariant = null;
-            var t = NormalizeQty(text);
-            if (t.Length == 0) return false;
-            decimal d;
-            if (!decimal.TryParse(t, NumberStyles.Number, CultureInfo.InvariantCulture, out d) || d <= 0m) return false;
-            invariant = t;
+            problem = null;
+            decimal v;
+            if (!MoneyText.TryParseQuantity(text, out v, out problem, countedFirst: true)) return false;
+            if (v <= 0m) return false;
+            invariant = v.ToString(CultureInfo.InvariantCulture);
             return true;
         }
     }

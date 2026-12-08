@@ -4,6 +4,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -215,13 +216,13 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       final change = (res as Map)['cash_change'];
       final changeText = change != null && (change as num) > 0
           ? ' — ${l10n.posChangeDue}: '
-                '${(change as num).toStringAsFixed(2)} ${l10n.currencySymbol}'
+                '${formatMoney(change as num)} ${l10n.currencySymbol}'
           : '';
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(
             '${l10n.posSaleComplete} — ${l10n.posSaleTotal}: '
-            '${(total as num).toStringAsFixed(2)} ${l10n.currencySymbol}'
+            '${formatMoney(total as num)} ${l10n.currencySymbol}'
             '$changeText',
           ),
           backgroundColor: AppColors.successLight,
@@ -784,7 +785,7 @@ class _ProductCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${price.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                      '${formatMoney(price)} ${l10n.currencySymbol}',
                       style: AppTextStyles.price.copyWith(
                         color: AppColors.brandPurple,
                       ),
@@ -933,7 +934,7 @@ class _CartPanel extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${(((byId[line.key.split('|').first]!['price'] as num?)?.toDouble() ?? 0) + (surcharges[line.key] ?? 0)).toStringAsFixed(2)} '
+                          '${formatMoney(((byId[line.key.split('|').first]!['price'] as num?)?.toDouble() ?? 0) + (surcharges[line.key] ?? 0))} '
                           '${l10n.currencySymbol}'
                           '${(optionLabels[line.key] ?? '').isEmpty ? '' : ' · ${optionLabels[line.key]}'}',
                           maxLines: 2,
@@ -1054,7 +1055,7 @@ class _CartPanel extends StatelessWidget {
                   Text(
                     tendered >= payable
                         ? '${l10n.posChangeDue}: '
-                              '${(tendered - payable).toStringAsFixed(2)} '
+                              '${formatMoney(tendered - payable)} '
                               '${l10n.currencySymbol}'
                         : l10n.posTenderedShort,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -1084,7 +1085,7 @@ class _CartPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${subtotal.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                    '${formatMoney(subtotal)} ${l10n.currencySymbol}',
                     style: AppTextStyles.titleLarge.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -1281,7 +1282,7 @@ class _ModifierSheetState extends State<_ModifierSheet> {
                   subtitle: o.priceAdjustment == 0
                       ? null
                       : Text(
-                          '+${o.priceAdjustment.toStringAsFixed(2)} '
+                          '+${formatMoney(o.priceAdjustment)} '
                           '${l10n.currencySymbol}',
                         ),
                 ),

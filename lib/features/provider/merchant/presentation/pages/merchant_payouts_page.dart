@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -11,11 +12,11 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 /// what the day has used - and neither number need be whole, so rendering it to the
 /// pound shows the merchant a figure he cannot withdraw. toStringAsFixed(0) also
 /// rounds rather than truncating: a remainder of 1234.5 renders as "1,235", which
-/// overstates the allowance, and overstating is worse than truncating. Two decimals is
-/// what the ledger rows on this page already use (:206, :238, :267), so the cap line is
-/// no longer the only money on the screen shown without its piastres.
-String _payoutCapMoney(AppLocalizations l10n, num? value) => l10n
-    .amountWithCurrency((value ?? 0).toStringAsFixed(2), l10n.currencySymbol);
+/// overstates the allowance, and overstating is worse than truncating. The ledger
+/// rows on this page use the same formatter, so the cap line and the rows below it
+/// agree to the piastre.
+String _payoutCapMoney(AppLocalizations l10n, num? value) =>
+    l10n.amountWithCurrency(formatMoney(value ?? 0), l10n.currencySymbol);
 
 String payoutErrorText(AppLocalizations l10n, Object e) =>
     switch (payoutErrorKey(e)) {
@@ -210,7 +211,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                           Text(l10n.balance),
                           const SizedBox(height: 4),
                           Text(
-                            ledger.balance.toStringAsFixed(2),
+                            formatMoney(ledger.balance),
                             style: Theme.of(context).textTheme.headlineMedium,
                           ),
                           const SizedBox(height: 12),
@@ -242,7 +243,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                   for (final r in _requests)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: Text(r.amount.toStringAsFixed(2)),
+                      title: Text(formatMoney(r.amount)),
                       subtitle: Text(
                         '${payoutStatusLabel(l10n, r.status)}'
                         '${(r.rejectionReason ?? '').isEmpty ? '' : ': ${r.rejectionReason}'}',
@@ -271,7 +272,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                         color: e.isCredit ? Colors.green : cs.error,
                       ),
                       title: Text(
-                        '${e.isCredit ? '+' : '-'}${e.amount.toStringAsFixed(2)}',
+                        '${e.isCredit ? '+' : '-'}${formatMoney(e.amount)}',
                       ),
                       subtitle: Text(e.description ?? ''),
                       trailing: Text(

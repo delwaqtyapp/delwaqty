@@ -142,7 +142,9 @@ void main() {
     await tester.tap(find.text('شاي ليبتون 25 كيس'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('45.00'), findsWidgets);
+    // A whole amount prints whole: the line total is 45, not 45.00. The
+    // trailing space is what separates the two, since "45.00 " has no "45 ".
+    expect(find.textContaining('45 '), findsWidgets);
     await expectLater(
       find.byKey(const ValueKey('capture')),
       matchesGoldenFile('goldens/merchant_pos_cart_ar.png'),

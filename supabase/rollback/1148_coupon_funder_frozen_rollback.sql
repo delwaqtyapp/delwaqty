@@ -13,9 +13,17 @@
 -- record of who funded the coupon on every order that still carries one. For a closed order
 -- that is history: the money has moved and the ledger rows are the record. For an open order
 -- it is the only record of who is owed what, and a rollback that discards it silently turns
--- a future settlement into a guess. So this file counts the open orders that carry a stamp
--- and refuses, naming the number, until someone decides what should happen to them. There is
--- no flag to force it: a flag would be pressed at 3am.
+-- a future settlement into a guess.
+--
+-- Two populations block it, not one. The orders that carry a stamp lose the record outright.
+-- The orders that carry a coupon with NO stamp are the quieter case: their funding goes back
+-- to being a function of coupons.merchant_id, which an admin can edit, so an order the
+-- platform funded today can settle as merchant-funded tomorrow and the shop is charged less
+-- than it owes. That is the defect 1148 exists to close, and a rollback may not reopen it
+-- quietly. Both counts are named, and the guard holds ACCESS EXCLUSIVE on public.orders
+-- across the count and the column drop: without the lock a checkout can commit between the
+-- two and lose its record with the count already printed as zero. There is no flag to force
+-- any of it: a flag would be pressed at 3am.
 --
 -- WHAT IT CANNOT RESTORE. The six fragments are reverted by guarded inverse replacement,
 -- not by installing a pinned pre-image, because a pinned body would delete whatever a later
@@ -27,7 +35,7 @@
 
 -- ─── 0. the refusal ──────────────────────────────────────────────────────────────────────
 DO $guard$
-DECLARE v_open integer; v_all integer;
+DECLARE v_open integer; v_all integer; v_open_coupon integer;
 BEGIN
   IF to_regclass('public.orders') IS NULL THEN
     RAISE EXCEPTION '1148 rollback: public.orders is missing; this is not the database 1148 ran on';
@@ -38,15 +46,24 @@ BEGIN
     RAISE NOTICE '1148 rollback: orders.coupon_funder_merchant_id is already gone';
     RETURN;
   END IF;
-  SELECT count(*) FILTER (WHERE status NOT IN ('delivered', 'cancelled')),
-         count(*)
-    INTO v_open, v_all
-    FROM public.orders
-   WHERE coupon_funder_merchant_id IS NOT NULL;
+  -- The lock is not decoration. The counts below are only true while nothing writes orders,
+  -- and the DROP COLUMN that follows needs the same lock; taking it first closes the window
+  -- in which a checkout could commit between the count and the drop, and lose its record.
+  LOCK TABLE public.orders IN ACCESS EXCLUSIVE MODE;
+  SELECT count(*) FILTER (WHERE coupon_funder_merchant_id IS NOT NULL
+                            AND status NOT IN ('delivered', 'cancelled')),
+         count(*) FILTER (WHERE coupon_funder_merchant_id IS NOT NULL),
+         count(*) FILTER (WHERE coupon_id IS NOT NULL
+                            AND status NOT IN ('delivered', 'cancelled'))
+    INTO v_open, v_all, v_open_coupon
+    FROM public.orders;
   IF v_open > 0 THEN
-    RAISE EXCEPTION '1148 rollback: % open order(s) still carry the funder record (and % in total). Dropping the column would discard who is owed what on orders that have not finished. Settle or close them, or copy the record somewhere first, then run this again. Nothing changed.', v_open, v_all;
+    RAISE EXCEPTION '1148 rollback: % unfinished order(s) still carry the funder record (and % in total). Dropping the column would discard who is owed what on orders that have not finished. Settle or cancel them, or copy the record somewhere first, then run this again. Nothing changed.', v_open, v_all;
   END IF;
-  RAISE NOTICE '1148 rollback: no open order carries a funder record; % closed order(s) will lose theirs', v_all;
+  IF v_open_coupon > 0 THEN
+    RAISE EXCEPTION '1148 rollback: % unfinished order(s) carry a coupon. The column drop does not touch them, but it puts their funding back in the hands of coupons.merchant_id, which an admin can edit: an order the platform funded today would settle as merchant-funded and the shop would be charged less than it owes. Settle or cancel them, or freeze those coupon rows, then run this again. Nothing changed.', v_open_coupon;
+  END IF;
+  RAISE NOTICE '1148 rollback: no unfinished order carries a coupon; % closed order(s) will lose their funder record', v_all;
 END
 $guard$;
 -- inverse surgery generated from 1148, 5 block(s)
@@ -255,7 +272,7 @@ ALTER TABLE public.orders DROP COLUMN IF EXISTS coupon_funder_merchant_id;
 
 -- ─── 8. postchecks: the catalog, not what this file believes ─────────────────────────────
 DO $post$
-DECLARE v_bad integer;
+DECLARE v_bad integer; v_seam_md5 text; v_seam_len integer;
 BEGIN
   SELECT count(*) INTO v_bad FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public'
@@ -279,6 +296,13 @@ BEGIN
   IF position('coupon_funder_merchant_id' in
               pg_get_functiondef('public._order_platform_coupon(uuid)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '1148 rollback: the seam still reads the dropped column';
+  END IF;
+  -- Absence of a column name is a weak check: a body can be wrong in ways that do not mention
+  -- the column. This asserts the definition itself is the one 1096 installed.
+  SELECT md5(prosrc), length(prosrc) INTO v_seam_md5, v_seam_len
+    FROM pg_proc WHERE oid = 'public._order_platform_coupon(uuid)'::regprocedure;
+  IF v_seam_md5 <> '2cfecb8e65f35d5ea526540d8ea3f41c' OR v_seam_len <> 158 THEN
+    RAISE EXCEPTION '1148 rollback: the seam is not 1096''s body (live md5 %, length %; expected 2cfecb8e65f35d5ea526540d8ea3f41c / 158)', v_seam_md5, v_seam_len;
   END IF;
   RAISE NOTICE '1148 rollback: the record, the trigger, the constraint and the column are gone; the seam reads 1096''s text';
 END

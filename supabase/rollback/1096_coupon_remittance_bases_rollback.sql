@@ -7,11 +7,23 @@
 -- 1148 is still installed these anchors do not match; the guard at the top of this file
 -- refuses in that case rather than leaving a half-reverted body behind.
 --
--- WHAT IT REFUSES. Dropping 'platform_coupon' from merchant_cash_ledger's kind check would
--- leave every row that already carries that kind violating the constraint, and PostgreSQL
--- would then refuse the ALTER with a message about a failing row rather than about the
--- decision. So this file counts those rows and refuses by name until they are dealt with.
+-- WHAT IT REFUSES, AND WHY. Dropping 'platform_coupon' from merchant_cash_ledger's kind check
+-- would leave every row that already carries that kind violating the constraint, and
+-- PostgreSQL would then refuse the ALTER with a message about a failing row rather than about
+-- the decision. So this file counts those rows and refuses by name until they are dealt with.
 -- A rollback is allowed to be impossible; it is not allowed to be surprising.
+--
+-- It also refuses while any unfinished order carries a platform-funded coupon. A posted
+-- ledger row is evidence that a credit happened; it is not evidence that every credit still
+-- owed has happened. 1096 is what pays the shop that coupon at settlement, so an accepted
+-- order that has not settled yet is an obligation with no row behind it, and removing the
+-- posting path would leave the shop never credited for a discount it granted.
+--
+-- WHAT IT REINSTATES. Rolling 1096 back puts the commission back on the pre-coupon subtotal
+-- for coupon orders, which is the under-charge 1096 was written to fix, and it stops the
+-- platform's coupon being paid at settlement. That is what a rollback of this file means, and
+-- the round trip proves it: re-applying 1096 and 1148 afterwards reproduces their four bodies
+-- byte for byte. Nobody should read this file as a way to keep the fix and drop the schema.
 --
 -- WHAT IT CANNOT RESTORE. Same shape as 1148's: guarded inverse replacement, each fragment
 -- counted before it is removed, never a pinned pre-image, because a pinned body would delete
@@ -27,7 +39,7 @@
 
 -- ─── 0. the prerequisites ───────────────────────────────────────────────────────────────
 DO $guard$
-DECLARE v_1148 integer; v_rows integer;
+DECLARE v_1148 integer; v_rows integer; v_owed integer;
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'orders'
@@ -45,6 +57,21 @@ BEGIN
   SELECT count(*) INTO v_rows FROM public.merchant_cash_ledger WHERE kind = 'platform_coupon';
   IF v_rows > 0 THEN
     RAISE EXCEPTION '1096 rollback: merchant_cash_ledger holds % row(s) with kind = platform_coupon. Removing that kind from the check would leave them violating it. Reverse or reclassify them first, then run this again. Nothing changed.', v_rows;
+  END IF;
+  -- A posted ledger row is evidence that a credit happened. It is not evidence that every
+  -- credit that is still owed has happened: 1096 is what pays the shop a platform-funded
+  -- coupon at settlement, so an order that has been accepted and not yet settled carries the
+  -- obligation and no row. Rolling back removes the posting path, and the shop is never paid.
+  IF to_regclass('public.coupons') IS NOT NULL THEN
+    SELECT count(*) INTO v_owed
+      FROM public.orders o
+      JOIN public.coupons c ON c.id = o.coupon_id
+     WHERE o.status NOT IN ('delivered', 'cancelled')
+       AND COALESCE(o.discount, 0) > 0
+       AND c.merchant_id IS NULL;
+    IF v_owed > 0 THEN
+      RAISE EXCEPTION '1096 rollback: % unfinished order(s) carry a platform-funded coupon. 1096 is what pays the shop that coupon at settlement, and this rollback removes that posting path: those orders would settle with the shop never credited. Settle or cancel them first, or record the credit by hand, then run this again. Nothing changed.', v_owed;
+    END IF;
   END IF;
 END
 $guard$;

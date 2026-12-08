@@ -331,14 +331,17 @@ DECLARE
 BEGIN
   ASSERT v_oid IS NOT NULL, '1215: products_stock_accounting is missing (1211 not applied)';
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  -- This pin covers the comments inside the body too. Comments in it name other migrations
+  -- by number; when one of those numbers changes (a renumber) the length stays the same and
+  -- the digest moves, so recompute the pin whenever a number in those comments changes.
   -- Skip only when the live body IS this file's body. A body that merely carries the
   -- derivation is not this body, and skipping it would replace it below with the
   -- pre-image never checked.
-  IF md5(v_src) = '6435edae592999268d14b8c6878a8b10' AND length(v_src) = 7485 THEN
+  IF md5(v_src) = '51d579c51388afb681d8ed4c599983d2' AND length(v_src) = 7485 THEN
     RAISE NOTICE '1215: the installed accountant is already this body (prosrc md5 %, % characters), pre-image not re-asserted',
       md5(v_src), length(v_src);
   ELSIF position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0 THEN
-    RAISE EXCEPTION '1215: the live accountant carries this file''s derivation but is not this file''s body (live prosrc md5 %, prosrc length %; expected prosrc md5 6435edae592999268d14b8c6878a8b10, prosrc length 7485) - it was changed by something else, and that change needs its own migration',
+    RAISE EXCEPTION '1215: the live accountant carries this file''s derivation but is not this file''s body (live prosrc md5 %, prosrc length %; expected prosrc md5 51d579c51388afb681d8ed4c599983d2, prosrc length 7485) - it was changed by something else, and that change needs its own migration',
       md5(v_src), length(v_src);
   ELSE
     ASSERT position($p$v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';$p$ IN v_src) > 0,

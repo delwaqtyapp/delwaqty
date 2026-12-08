@@ -105,6 +105,7 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+1057 requires 528 749 984
 
 
 # 1080 does NOT declare a requires line for 837, on purpose. It pins cashier_sync_push as the

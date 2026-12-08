@@ -530,7 +530,11 @@ GRANT EXECUTE ON FUNCTION public.admin_list_cash_settlement_queue(text) TO servi
 -- ─────────────────────────────────────────────────────────────────────────────
 DO $cron1174$
 BEGIN
-  PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'cash-settlement-queue';
+  -- No cron.unschedule before this: cron.schedule(jobname, ...) replaces the existing job
+  -- in place and keeps its jobid, while unschedule-then-schedule deletes the row and inserts
+  -- a new jobid - and cron.job_run_details has no foreign key to cron.job, so the old run
+  -- rows stop joining to anything. That is an active job that never runs, with its history
+  -- orphaned: the exact symptom tool/check_cron_reschedule.py was written from.
   PERFORM cron.schedule('cash-settlement-queue', '*/30 * * * *',
                         $cmd$SELECT public._cash_settlement_queue_sweep()$cmd$);
 END;

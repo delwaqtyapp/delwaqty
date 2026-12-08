@@ -182,3 +182,11 @@
 # 1139 is written against the bodies 1134 composes (its composed output is byte-identical to what
 # 1139 emits), so 1134 runs first and 1139's guard finds the bodies already right and skips.
 1139 requires 1001 1131 1134
+# 1176 drops the seven-argument _pos_stock_consume that 1135 installs - after asserting that the
+# installed body IS 1135's (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters) - and patches
+# _pos_stock_apply_internal, which 1135 re-creates. Without 1135 there is nothing to replace, and
+# 1176's own pre-image guard refuses: "the seven-argument accountant is missing (1135 not applied)".
+# Declared here because the returns-gap harness derives what to hold out of the startup set from
+# these edges: 1176 was not held with the returns chain, applied into a database without 1135, and
+# the chain job failed on that refusal rather than on anything about returns.
+1176 requires 1131 1135

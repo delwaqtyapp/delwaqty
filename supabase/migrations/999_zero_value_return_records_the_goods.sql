@@ -477,6 +477,18 @@ BEGIN
   ASSERT position('sum(rl.stock_restored)' IN v_src) > 0,
     '999 post-check: the restore does not read what is already back on the shelf - measured md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  -- GUARDS the outcome this file exists for. These are the only checks in this block
+  -- that are false of the body 985 installs: 985 already carries the trunc, already
+  -- lacks the per-step rounding, and already reads the ledger, so a body without the
+  -- zero-value outcome would pass every check above and fail these two. That is the
+  -- difference between a pin and a postcheck. Two statements rather than one AND:
+  -- each names one defect, and a combined condition cannot say which one went missing.
+  ASSERT position('ZERO_VALUE_LINE' IN v_src) > 0,
+    '999 post-check: the body does not refuse a zero-value line by name - measured cashier_return_sale md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
+  ASSERT position('ZERO_VALUE_NOT_ZERO' IN v_src) > 0,
+    '999 post-check: the body does not refuse a zero-value flag on a line that carries money - measured md5 '
+      || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
   -- THIS FILE INSTALLS TWO BODIES, SO IT VERIFIES TWO, and the second is asserted LAST because it
   -- re-selects v_src. The block-void trigger is not decoration: it stops reading the money and asks
   -- whether a live return exists, because a goods-only return followed by a void would otherwise put

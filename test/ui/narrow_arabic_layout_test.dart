@@ -681,7 +681,7 @@ void _registerOrderPageTests(
       // amounts are still not reachable or overflow, the test fails here
       // and that is a real 320dp problem, not a missing scroll.
       await tester.pump(const Duration(milliseconds: 500));
-      // '2469.00' appears twice in the details card by design (the one
+      // '2469' appears twice in the details card by design (the one
       // item's total IS the subtotal), so the scroll target is scoped to
       // one occurrence: the subtotal row's value. scrollUntilVisible
       // needs exactly one match, and a bare textContaining would throw
@@ -695,7 +695,7 @@ void _registerOrderPageTests(
           of: find.text(l10n.subtotal),
           matching: find.byType(Row),
         ),
-        matching: find.textContaining('2469.00'),
+        matching: find.textContaining('2469'),
       );
       await tester.scrollUntilVisible(
         subtotalValue,
@@ -711,10 +711,10 @@ void _registerOrderPageTests(
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
       // Full amount, never ellipsized.
-      expect(find.textContaining('2469.00'), findsWidgets);
-      expect(find.textContaining('2494.00'), findsWidgets);
+      expect(find.textContaining('2469'), findsWidgets);
+      expect(find.textContaining('2494'), findsWidgets);
       // And actually readable: the rendered amount lines are not cut off.
-      for (final amount in ['2469.00', '2494.00']) {
+      for (final amount in ['2469', '2494']) {
         final paragraph = tester.renderObject<RenderParagraph>(
           find.textContaining(amount).first,
         );

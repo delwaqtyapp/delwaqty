@@ -155,3 +155,18 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# ─── 1173 patches a body 1057 creates, and 1057 is held out of the startup set ────────────────
+#
+# 1173 replaces one predicate inside merchant_receipts, which 1057 creates. The
+# returns-gap-chain job holds 1057 out of `supabase db start` (1057 requires 984, and 984 is a
+# chain root), so on the database that job builds at startup the function does not exist at all,
+# and 1173 refuses by name - "public.merchant_receipts(uuid,date,date) is missing" - which reads
+# as a broken migration rather than as the hold-out order it is. The edge puts 1173 into the
+# derivation's closure: it is held with 1057 and applied by the remainder step, after 1057 has
+# been restored, which is the only order in which its pin can pass.
+#
+# The pin is why plain numeric ordering is not enough here: 1173 refuses any body but 1057's
+# (md5 a935de9f2e475f4c73ce98316459c96c, length 10235), so "applied at startup without 1057" is
+# not a degraded run, it is a refusal.
+1173 requires 1057

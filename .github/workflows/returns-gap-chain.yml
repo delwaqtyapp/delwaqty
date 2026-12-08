@@ -273,6 +273,8 @@ jobs:
                 echo "to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)')" ;;
               1057_merchant_receipts.sql)
                 echo "to_regprocedure('public.merchant_receipts(uuid,date,date)')" ;;
+              1173_merchant_receipts_waived_is_not_held.sql)
+                echo "case when md5((select prosrc from pg_proc where proname = 'merchant_receipts' and pronamespace = 'public'::regnamespace)) = '3c5600ecc12a38a7c9b6e5146070cf51' then 'merchant_receipts carries the 1173 body' end" ;;
               1134_pos_stock_exact_kinds.sql)
                 echo "to_regclass('public.pos_stock_reconcile')" ;;
               1136_pos_stock_drop_product_inventory.sql)

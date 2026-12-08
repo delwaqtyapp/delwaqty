@@ -290,6 +290,12 @@ jobs:
                 echo "case when position('void restore (legacy)' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core records the legacy restore' end" ;;
               1139_pos_stock_ledger_ownership.sql)
                 echo "(select tgname from pg_trigger where tgname = 'trg_pos_stock_moves_no_double')" ;;
+              # 1176 is certified by the signature set it changes, because that is the whole claim
+              # the file makes: the accountant takes the batch and the seven-argument one is gone.
+              # Without an entry the loop runs `coalesce(::text,'MISSING')` and the step fails on a
+              # syntax error instead of saying which file has no assertion.
+              1176_pos_stock_consume_named_batch.sql)
+                echo "case when to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)') is not null and to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean)') is null then 'the accountant takes the batch and the seven-argument one is gone' end" ;;
               *)
                 echo "" ;;
             esac

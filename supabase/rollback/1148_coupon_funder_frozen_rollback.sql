@@ -15,7 +15,11 @@
 -- it is the only record of who is owed what, and a rollback that discards it silently turns
 -- a future settlement into a guess.
 --
--- Two populations block it, not one. The orders that carry a stamp lose the record outright.
+-- Two populations block it, not one, and the population is every order that can still settle:
+-- not cancelled, and either not delivered yet or delivered with its cash not yet collected
+-- (708 returns early for a cash order whose cash_collected_at is NULL and replays the
+-- settlement when the stamp lands, so such an order is waiting, not history).
+-- The orders that carry a stamp lose the record outright.
 -- The orders that carry a coupon with NO stamp are the quieter case: their funding goes back
 -- to being a function of coupons.merchant_id, which an admin can edit, so an order the
 -- platform funded today can settle as merchant-funded tomorrow and the shop is charged less
@@ -50,20 +54,27 @@ BEGIN
   -- and the DROP COLUMN that follows needs the same lock; taking it first closes the window
   -- in which a checkout could commit between the count and the drop, and lose its record.
   LOCK TABLE public.orders IN ACCESS EXCLUSIVE MODE;
-  SELECT count(*) FILTER (WHERE coupon_funder_merchant_id IS NOT NULL
-                            AND status NOT IN ('delivered', 'cancelled')),
+  -- "Open" is the wrong population and it was the first version's bug: a delivered CASH
+  -- order whose cash_collected_at stamp is still NULL has not settled - 708 returns early and
+  -- the stamp replays the settlement when it lands - so it is waiting, not history. The
+  -- population below is every order that can still settle: not cancelled, and either not
+  -- delivered yet or delivered and uncollected on cash.
+  SELECT count(*) FILTER (WHERE coupon_funder_merchant_id IS NOT NULL AND settleable),
          count(*) FILTER (WHERE coupon_funder_merchant_id IS NOT NULL),
-         count(*) FILTER (WHERE coupon_id IS NOT NULL
-                            AND status NOT IN ('delivered', 'cancelled'))
+         count(*) FILTER (WHERE coupon_id IS NOT NULL AND settleable)
     INTO v_open, v_all, v_open_coupon
-    FROM public.orders;
+    FROM (SELECT coupon_funder_merchant_id, coupon_id,
+                 (status <> 'cancelled'
+                  AND (status <> 'delivered'
+                       OR (payment_method = 'cash' AND cash_collected_at IS NULL))) AS settleable
+            FROM public.orders) o;
   IF v_open > 0 THEN
-    RAISE EXCEPTION '1148 rollback: % unfinished order(s) still carry the funder record (and % in total). Dropping the column would discard who is owed what on orders that have not finished. Settle or cancel them, or copy the record somewhere first, then run this again. Nothing changed.', v_open, v_all;
+    RAISE EXCEPTION '1148 rollback: % order(s) that have not settled yet still carry the funder record (and % in total). Dropping the column would discard who is owed what on orders that have not finished. Settle or cancel them, or copy the record somewhere first, then run this again. Nothing changed.', v_open, v_all;
   END IF;
   IF v_open_coupon > 0 THEN
-    RAISE EXCEPTION '1148 rollback: % unfinished order(s) carry a coupon. The column drop does not touch them, but it puts their funding back in the hands of coupons.merchant_id, which an admin can edit: an order the platform funded today would settle as merchant-funded and the shop would be charged less than it owes. Settle or cancel them, or freeze those coupon rows, then run this again. Nothing changed.', v_open_coupon;
+    RAISE EXCEPTION '1148 rollback: % order(s) that have not settled yet carry a coupon. The column drop does not touch them, but it puts their funding back in the hands of coupons.merchant_id, which an admin can edit: an order the platform funded today would settle as merchant-funded and the shop would be charged less than it owes. Settle or cancel them, or freeze those coupon rows, then run this again. Nothing changed.', v_open_coupon;
   END IF;
-  RAISE NOTICE '1148 rollback: no unfinished order carries a coupon; % closed order(s) will lose their funder record', v_all;
+  RAISE NOTICE '1148 rollback: no unsettled order carries a coupon; % settled order(s) will lose their funder record', v_all;
 END
 $guard$;
 -- inverse surgery generated from 1148, 5 block(s)

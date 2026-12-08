@@ -13,7 +13,7 @@
 -- the decision. So this file counts those rows and refuses by name until they are dealt with.
 -- A rollback is allowed to be impossible; it is not allowed to be surprising.
 --
--- It also refuses while any unfinished order carries a platform-funded coupon. A posted
+-- It also refuses while any order that has not settled yet carries a platform-funded coupon. A posted
 -- ledger row is evidence that a credit happened; it is not evidence that every credit still
 -- owed has happened. 1096 is what pays the shop that coupon at settlement, so an accepted
 -- order that has not settled yet is an obligation with no row behind it, and removing the
@@ -54,6 +54,12 @@ BEGIN
   IF to_regclass('public.merchant_cash_ledger') IS NULL THEN
     RAISE EXCEPTION '1096 rollback: public.merchant_cash_ledger is missing; this is not the database 1096 ran on';
   END IF;
+  -- 1148's lock is in another transaction and cannot protect this one. SHARE blocks writes
+  -- to these two tables without blocking reads, which is what a count-then-act needs: after it
+  -- is granted, no checkout can add an order and no settlement can post a ledger row behind
+  -- the counts below. Both are released when this file's transaction ends.
+  LOCK TABLE public.orders IN SHARE MODE;
+  LOCK TABLE public.merchant_cash_ledger IN SHARE MODE;
   SELECT count(*) INTO v_rows FROM public.merchant_cash_ledger WHERE kind = 'platform_coupon';
   IF v_rows > 0 THEN
     RAISE EXCEPTION '1096 rollback: merchant_cash_ledger holds % row(s) with kind = platform_coupon. Removing that kind from the check would leave them violating it. Reverse or reclassify them first, then run this again. Nothing changed.', v_rows;
@@ -66,11 +72,13 @@ BEGIN
     SELECT count(*) INTO v_owed
       FROM public.orders o
       JOIN public.coupons c ON c.id = o.coupon_id
-     WHERE o.status NOT IN ('delivered', 'cancelled')
+     WHERE o.status <> 'cancelled'
+       AND (o.status <> 'delivered'
+            OR (o.payment_method = 'cash' AND o.cash_collected_at IS NULL))
        AND COALESCE(o.discount, 0) > 0
        AND c.merchant_id IS NULL;
     IF v_owed > 0 THEN
-      RAISE EXCEPTION '1096 rollback: % unfinished order(s) carry a platform-funded coupon. 1096 is what pays the shop that coupon at settlement, and this rollback removes that posting path: those orders would settle with the shop never credited. Settle or cancel them first, or record the credit by hand, then run this again. Nothing changed.', v_owed;
+      RAISE EXCEPTION '1096 rollback: % order(s) that have not settled yet carry a platform-funded coupon. 1096 is what pays the shop that coupon at settlement, and this rollback removes that posting path: those orders would settle with the shop never credited. Settle or cancel them first, or record the credit by hand, then run this again. Nothing changed.', v_owed;
     END IF;
   END IF;
 END

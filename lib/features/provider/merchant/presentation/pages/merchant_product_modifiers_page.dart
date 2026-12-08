@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Merchant modifier-group management for one product: groups (name,
@@ -466,7 +467,7 @@ class _MerchantProductModifiersPageState
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    '+${((o['price_adjustment'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} '
+                                    '+${formatMoney(((o['price_adjustment'] as num?)?.toDouble() ?? 0))} '
                                     '${l10n.currencySymbol}',
                                   ),
                                   Align(

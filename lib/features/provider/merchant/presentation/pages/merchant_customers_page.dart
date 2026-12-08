@@ -1,6 +1,7 @@
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/provider/merchant/data/pos_customers_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pos_customer_text.dart';
@@ -352,5 +353,5 @@ class _NewCustomerDialogState extends State<_NewCustomerDialog> {
   }
 }
 
-/// Two decimals, no currency symbol: the label next to it carries the unit.
-String _money(num value) => value.toStringAsFixed(2);
+/// The currency's own decimals, no symbol: the label next to it carries the unit.
+String _money(num value) => formatMoney(value);

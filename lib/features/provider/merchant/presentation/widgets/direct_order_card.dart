@@ -6,6 +6,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/features/_shared/order_payments/customer_order_payments_card.dart'
@@ -146,9 +147,7 @@ class _DirectOrderCardState extends ConsumerState<DirectOrderCard> {
   }
 
   String _money(AppLocalizations l, Object? amount) => amount is num
-      ? isolateLtr(
-          l.amountWithCurrency(amount.toStringAsFixed(2), l.currencySymbol),
-        )
+      ? isolateLtr(l.amountWithCurrency(formatMoney(amount), l.currencySymbol))
       : l.directUnknown;
   @override
   Widget build(BuildContext context) {

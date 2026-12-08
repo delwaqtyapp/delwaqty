@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/provider/capability/domain/provider_profile.dart';
@@ -338,7 +339,7 @@ class _ProductCard extends ConsumerWidget {
                   children: [
                     Flexible(
                       child: Text(
-                        '${l10n.currencySymbol} ${price.toStringAsFixed(2)}',
+                        '${l10n.currencySymbol} ${formatMoney(price)}',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: theme.colorScheme.primary,
                           fontWeight: FontWeight.bold,

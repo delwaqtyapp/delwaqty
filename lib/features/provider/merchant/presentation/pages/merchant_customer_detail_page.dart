@@ -1,5 +1,6 @@
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/provider/merchant/data/pos_customers_api.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pos_customer_text.dart';
@@ -166,7 +167,7 @@ class _BalanceCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.d8),
           Text(l10n.posCustomerTotalOutstanding),
           Text(
-            '${customer.balance.toStringAsFixed(2)} ${l10n.egp}',
+            '${formatMoney(customer.balance)} ${l10n.egp}',
             style: theme.textTheme.headlineSmall?.copyWith(
               fontWeight: FontWeight.w700,
               color: customer.owes ? theme.colorScheme.error : null,
@@ -204,7 +205,7 @@ class _LedgerTile extends StatelessWidget {
         style: theme.textTheme.bodySmall,
       ),
       trailing: Text(
-        '$sign${entry.amount.toStringAsFixed(2)} ${l10n.egp}',
+        '$sign${formatMoney(entry.amount)} ${l10n.egp}',
         style: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w700,
           color: entry.isCharge ? theme.colorScheme.error : null,

@@ -1,3 +1,4 @@
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/insurance/presentation/widgets/order_shortfall_card.dart';
 import 'package:delwaqty/features/_shared/order_payments/merchant_order_payments_sheet.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
@@ -572,7 +573,7 @@ class _OrderCard extends StatelessWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: ReadableFitText(
                   atomic: true,
-                  '${l10n.currencySymbol} ${order.totalAmount.toStringAsFixed(2)}',
+                  '${l10n.currencySymbol} ${formatMoney(order.totalAmount)}',
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontWeight: FontWeight.bold,
                     color: theme.colorScheme.primary,
@@ -728,16 +729,12 @@ class OrderCommissionLines extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         children: [
-          row(l10n.merchantOrderGoods, '${c.gross.toStringAsFixed(2)} $sym'),
+          row(l10n.merchantOrderGoods, '${formatMoney(c.gross)} $sym'),
           row(
             l10n.merchantOrderCommission(formatRatePercent(c.rate)),
-            '-${c.commission.toStringAsFixed(2)} $sym',
+            '-${formatMoney(c.commission)} $sym',
           ),
-          row(
-            l10n.merchantOrderNet,
-            '${c.net.toStringAsFixed(2)} $sym',
-            bold: true,
-          ),
+          row(l10n.merchantOrderNet, '${formatMoney(c.net)} $sym', bold: true),
         ],
       ),
     );

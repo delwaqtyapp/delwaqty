@@ -702,23 +702,22 @@ namespace Delwaqty.Pos.Wpf
             {
                 if (File.Exists(ShiftPath))
                 {
-                    var parts = File.ReadAllText(ShiftPath).Split('|');
-                    if (parts.Length >= 2)
+                    // The write and the read of this file are one pair, in Core, so a machine
+                    // whose decimal separator is a comma cannot turn 12.50 into 1250 on the way
+                    // through it. ShiftStateFileTests writes on one culture and reads on another.
+                    ShiftState state;
+                    if (ShiftStateFile.TryParse(File.ReadAllText(ShiftPath), out state))
                     {
-                        _currentShiftId = parts[0].Length > 0 ? parts[0] : null;
-                        MoneyText.TryParse(parts[1], out _currentFloat);
-                        if (parts.Length >= 3) _serverShiftId = parts[2].Length > 0 ? parts[2] : null;
+                        _currentShiftId = state.ShiftId;
+                        _currentFloat = state.OpeningFloat;
+                        _serverShiftId = state.ServerShiftId;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
-                        if (parts.Length >= 4)
+                        if (state.LegacyPendingClose.HasValue &&
+                            (_serverShiftId ?? _currentShiftId) != null)
                         {
-                            decimal pc;
-                            if (MoneyText.TryParse(parts[3], out pc) &&
-                                (_serverShiftId ?? _currentShiftId) != null)
-                            {
-                                _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
-                                    _serverShiftId ?? _currentShiftId, pc));
-                            }
+                            _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
+                                _serverShiftId ?? _currentShiftId, state.LegacyPendingClose.Value));
                         }
                     }
                 }
@@ -735,8 +734,7 @@ namespace Delwaqty.Pos.Wpf
                 return;
             }
             File.WriteAllText(ShiftPath,
-                (_currentShiftId ?? "") + "|" + _currentFloat + "|" +
-                (_serverShiftId ?? ""));
+                ShiftStateFile.Serialize(_currentShiftId, _currentFloat, _serverShiftId));
         }
 
         private void RefreshShiftUi()

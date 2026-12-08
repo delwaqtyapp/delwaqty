@@ -1,0 +1,121 @@
+using System;
+using System.Globalization;
+using System.Threading;
+using Delwaqty.Pos.Core.Sales;
+using Xunit;
+
+namespace Delwaqty.Pos.Core.Tests
+{
+    /// <summary>
+    /// The till's shift file, written on one machine and read on another.
+    ///
+    /// This is the test that could not exist while the pair lived in MainWindow, and it is the only
+    /// test that could have caught the defect: the file was written with `_currentFloat + "|"`
+    /// (current culture) and read with a current-culture parse, so both halves were wrong in the
+    /// same direction on the same machine and round-tripped perfectly. It breaks when the file
+    /// moves - a restored backup, an adopted till, a second till on the same login with a different
+    /// Windows locale - and then 12.50 reads back as 1250.
+    /// </summary>
+    public class ShiftStateFileTests
+    {
+        private const string CommaDecimal = "de-DE";
+        private const string DotDecimal = "en-US";
+
+        private static T In<T>(string culture, Func<T> body)
+        {
+            var previous = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo(culture);
+                return body();
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = previous;
+            }
+        }
+
+        private static ShiftState Read(string text, string culture)
+        {
+            return In(culture, () =>
+            {
+                ShiftState state;
+                Assert.True(ShiftStateFile.TryParse(text, out state), "the file did not read on " + culture);
+                return state;
+            });
+        }
+
+        [Fact]
+        public void A_File_Written_On_A_Comma_Decimal_Machine_Reads_On_A_Dot_Decimal_One()
+        {
+            var text = In(CommaDecimal, () => ShiftStateFile.Serialize("op-1", 12.50m, "srv-1"));
+            var state = Read(text, DotDecimal);
+            Assert.Equal(12.50m, state.OpeningFloat);
+            Assert.Equal("op-1", state.ShiftId);
+            Assert.Equal("srv-1", state.ServerShiftId);
+        }
+
+        [Fact]
+        public void A_File_Written_On_A_Dot_Decimal_Machine_Reads_On_A_Comma_Decimal_One()
+        {
+            var text = In(DotDecimal, () => ShiftStateFile.Serialize("op-1", 12.50m, null));
+            var state = Read(text, CommaDecimal);
+            Assert.Equal(12.50m, state.OpeningFloat);
+            Assert.Null(state.ServerShiftId);
+        }
+
+        [Fact]
+        public void The_Amount_Is_Written_With_A_Dot_Whatever_The_Machine()
+        {
+            var onComma = In(CommaDecimal, () => ShiftStateFile.Serialize("op-1", 12.50m, null));
+            var onDot = In(DotDecimal, () => ShiftStateFile.Serialize("op-1", 12.50m, null));
+            Assert.Equal(onDot, onComma);
+        }
+
+        [Fact]
+        public void A_File_An_Older_Build_Wrote_In_Its_Own_Culture_Still_Reads()
+        {
+            // What the previous writer produced on a comma-decimal machine: 12,5 and a legacy
+            // fourth field holding a pending close cash.
+            var state = Read("op-1|12,5|srv-1|100,25", DotDecimal);
+            Assert.Equal(12.5m, state.OpeningFloat);
+            Assert.Equal("srv-1", state.ServerShiftId);
+            Assert.Equal(100.25m, state.LegacyPendingClose);
+        }
+
+        [Fact]
+        public void A_Whole_Float_And_No_Server_Id_Read_Back()
+        {
+            var state = Read(ShiftStateFile.Serialize("op-2", 25m, null), DotDecimal);
+            Assert.Equal(25m, state.OpeningFloat);
+            Assert.Null(state.ServerShiftId);
+            Assert.Null(state.LegacyPendingClose);
+        }
+
+        [Fact]
+        public void A_Zero_Float_Is_A_Real_Value()
+        {
+            var state = Read(ShiftStateFile.Serialize("op-3", 0m, null), CommaDecimal);
+            Assert.Equal(0m, state.OpeningFloat);
+        }
+
+        [Fact]
+        public void An_Unreadable_Amount_Reads_As_Zero_Rather_Than_Losing_The_Shift()
+        {
+            // A self-opened shift carries a zero float, so zero is a real value; refusing the
+            // whole file over a corrupt amount would lose the open shift and every sale naming it.
+            var state = Read("op-4|abc|srv-4", DotDecimal);
+            Assert.Equal(0m, state.OpeningFloat);
+            Assert.Equal("op-4", state.ShiftId);
+        }
+
+        [Fact]
+        public void Nothing_Useful_Is_Not_A_Shift()
+        {
+            ShiftState state;
+            Assert.False(ShiftStateFile.TryParse(null, out state));
+            Assert.False(ShiftStateFile.TryParse("", out state));
+            Assert.False(ShiftStateFile.TryParse("only-one-field", out state));
+        }
+    }
+}

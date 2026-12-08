@@ -1,0 +1,71 @@
+using System;
+using Delwaqty.Pos.Core.Text;
+
+namespace Delwaqty.Pos.Core.Sales
+{
+    /// <summary>The till's own record of the open shift, as it sits in shift.json.</summary>
+    public sealed class ShiftState
+    {
+        /// <summary>The shift's local op id - the same value the server stores as pos_shifts.client_op_id.</summary>
+        public string ShiftId;
+        public decimal OpeningFloat;
+        /// <summary>The server's id, once the open has been acknowledged. Null until then.</summary>
+        public string ServerShiftId;
+        /// <summary>A single pending close cash, which older builds stored in the fourth field.</summary>
+        public decimal? LegacyPendingClose;
+    }
+
+    /// <summary>
+    /// The write and the read of the till's shift file, as one pair, because they have to agree.
+    ///
+    /// They did not. The file was written with `_currentFloat + "|"`, which formats in the current
+    /// culture, and read back with a current-culture parse - so it round-tripped only while both
+    /// halves were wrong on the same machine. A file that moved between machines, which happens on
+    /// a restored backup, an adopted till, or two tills on one login with different Windows
+    /// locales, read 12.50 back as 1250. Nothing in a test could see it, because MainWindow is not
+    /// executable by any test.
+    ///
+    /// Both halves now go through <see cref="MoneyText"/>, so the amount is written with a dot and
+    /// read by a parser that accepts a dot or a comma and consults no culture. A file written on a
+    /// comma-decimal machine still reads on a dot-decimal one, and the reverse.
+    /// </summary>
+    public static class ShiftStateFile
+    {
+        /// <summary>`id|float|serverId`. The float goes through MoneyText.Money, never through string concatenation.</summary>
+        public static string Serialize(string shiftId, decimal openingFloat, string serverShiftId)
+        {
+            return (shiftId ?? "") + "|" + MoneyText.Money(openingFloat) + "|" + (serverShiftId ?? "");
+        }
+
+        /// <summary>
+        /// Reads what <see cref="Serialize"/> wrote, and what older builds wrote. A fourth field
+        /// carries a pending close cash that #117 replaced with a queued op; it is returned rather
+        /// than acted on here, because enqueuing is the caller's business.
+        ///
+        /// An unreadable amount reads as zero, which is what the till did before this pair existed:
+        /// a self-opened shift carries a zero float, so zero is a real value and refusing the whole
+        /// file over it would lose the open shift and every sale that names it.
+        /// </summary>
+        public static bool TryParse(string text, out ShiftState state)
+        {
+            state = null;
+            if (text == null) return false;
+            var parts = text.Split('|');
+            if (parts.Length < 2) return false;
+
+            var s = new ShiftState();
+            s.ShiftId = parts[0].Length > 0 ? parts[0] : null;
+            decimal openingFloat;
+            MoneyText.TryParse(parts[1], out openingFloat);
+            s.OpeningFloat = openingFloat;
+            if (parts.Length >= 3) s.ServerShiftId = parts[2].Length > 0 ? parts[2] : null;
+            if (parts.Length >= 4)
+            {
+                decimal pendingClose;
+                if (MoneyText.TryParse(parts[3], out pendingClose)) s.LegacyPendingClose = pendingClose;
+            }
+            state = s;
+            return true;
+        }
+    }
+}

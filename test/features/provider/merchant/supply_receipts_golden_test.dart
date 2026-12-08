@@ -403,6 +403,21 @@ void main() {
     expect(find.textContaining('لسه مع الكابتن'), findsNothing);
   });
 
+  // Two opposite sums sit one screen apart: customer cash the captain is
+  // holding for the shop, and the delivery fee the shop still owes the captain.
+  // The Arabic words differ; the English ones were identical, which is how a
+  // merchant reading in English takes the held figure for a debt he owes.
+  test('the held heading cannot be read as the fee the shop owes', () async {
+    for (final loc in const [Locale('ar'), Locale('en')]) {
+      final l = await AppLocalizations.delegate.load(loc);
+      expect(
+        l.supplyReceiptsHeldHeading,
+        isNot(l.supplyReceiptsWithCaptain),
+        reason: 'held heading must differ from the handoff heading in $loc',
+      );
+    }
+  });
+
   testWidgets('receipts: a day with three ways money arrived', (tester) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester);

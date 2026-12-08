@@ -24264,12 +24264,6 @@ abstract class AppLocalizations {
   /// **'Still with the captain'**
   String get supplyReceiptsWithCaptain;
 
-  /// No description provided for @supplyReceiptsCaptainTotal.
-  ///
-  /// In en, this message translates to:
-  /// **'Still with the captain'**
-  String get supplyReceiptsCaptainTotal;
-
   /// No description provided for @supplyReceiptsWithCaptainNote.
   ///
   /// In en, this message translates to:
@@ -24303,7 +24297,7 @@ abstract class AppLocalizations {
   /// Heading for money a captain collected from customers and has not handed to the shop. Not the delivery fee the shop owes the captain - that is supplyReceiptsWithCaptain.
   ///
   /// In en, this message translates to:
-  /// **'Still with the captain'**
+  /// **'Customer cash the captain still holds'**
   String get supplyReceiptsHeldHeading;
 
   /// Says what the figure is, where it is going and that it is not lost. Must not read as money the shop already has, nor as money missing from the total above.

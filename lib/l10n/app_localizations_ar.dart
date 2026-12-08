@@ -13036,9 +13036,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get supplyReceiptsWithCaptain => 'لسه مع الكابتن';
 
   @override
-  String get supplyReceiptsCaptainTotal => 'إجمالي اللي لسه مع الكابتن';
-
-  @override
   String get supplyReceiptsWithCaptainNote =>
       'أجرة التوصيل اللي لسه ما اتدفعتش للكابتن. أكّد لما تدفعهاله.';
 

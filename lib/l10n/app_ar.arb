@@ -5263,7 +5263,6 @@
   "supplyReceiptsNoReference": "بدون مرجع",
   "supplyReceiptsReference": "مرجع: {ref}",
   "supplyReceiptsWithCaptain": "لسه مع الكابتن",
-  "supplyReceiptsCaptainTotal": "إجمالي اللي لسه مع الكابتن",
   "supplyReceiptsWithCaptainNote": "أجرة التوصيل اللي لسه ما اتدفعتش للكابتن. أكّد لما تدفعهاله.",
   "supplyReceiptsDriverHeading": "أجرة توصيل لسه مستحقة لك",
   "supplyReceiptsDriverNote": "أجرة التوصيل اللي لسه ما استلمتهاش من المحل. أكّد لما تستلمها.",

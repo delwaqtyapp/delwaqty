@@ -13190,9 +13190,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get supplyReceiptsWithCaptain => 'Still with the captain';
 
   @override
-  String get supplyReceiptsCaptainTotal => 'Still with the captain';
-
-  @override
   String get supplyReceiptsWithCaptainNote =>
       'Delivery fees not yet paid to the captain. Confirm once you pay them.';
 
@@ -13211,7 +13208,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'This period holds more than one currency, so there is no single total.';
 
   @override
-  String get supplyReceiptsHeldHeading => 'Still with the captain';
+  String get supplyReceiptsHeldHeading =>
+      'Customer cash the captain still holds';
 
   @override
   String get supplyReceiptsHeldNote =>

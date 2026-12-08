@@ -1,7 +1,25 @@
--- 1080: a pushed sale refuses a line that is not a sale.
--- Migration number assigned by Main; 1080 is a placeholder cut clear of every lane
--- (highest file on master is 1001, the merchant lane holds 1014 and 1017, the fixture
--- lane 1020), so a collision is unlikely. Renamed at merge on Main's number.
+-- 1151: a pushed sale refuses a line that is not a sale.
+--
+-- Number: written and reviewed as 1080, re-cut as 1151 on Main's allocation. The number is
+-- not cosmetic. Master's top migration is 1115, so 1080 sat BELOW a file it has to sit
+-- above: applied in number order 1115 lands first, and 1080 would then replace its body
+-- with one carrying these guards and NOT the shift resolution - a merged migration quietly
+-- reverted by a lower-numbered file written before it existed. The preflight below pins the
+-- body it replaces, so that failure is loud instead of quiet.
+--
+-- Body: 1115's landed body with the five guards below merged into it, three-way with 837 as
+-- the common ancestor (837 -> 1115, 837 -> 1080). The two deltas do not touch the same
+-- lines, and the postcheck asserts both sides survive in the one body: every refusal code
+-- and SHIFT_CLOSED.
+--
+-- Order hazard, named so the next reader does not have to find it. 1134 (the pos_stock
+-- series) also rewrites this function in place and pins the body it expects at
+-- 96bd192dcf027a7e07e33eb1ffd9032c / 39744, which is 1115's. If 1134 applies first, the
+-- preflight here refuses. If this file applies first, 1134 refuses its own pin and needs one
+-- line changed: its md5 and length re-pinned to the body this file installs. 1134 skips by
+-- itself when the body already states pos.stock_kind, and both of its anchor statements are
+-- still in this body byte for byte, so the re-pin is the whole of the fix. Neither file may
+-- be merged without that check.
 --
 -- The defect, measured against 837's body in a fixture, not reasoned about:
 --   1. A line with qty -1 on a real product reduced the sale total by NOTHING. The
@@ -38,8 +56,8 @@
 -- client's price is the only price there is; refusing it would break a path that
 -- earns. A positive client price is accepted exactly as before, and a test proves it.
 --
--- Pre-image, pinned: cashier_sync_push 9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534, the body 837 installs. The
--- gate refuses on any drift. No top-level BEGIN/COMMIT (the applier wraps the batch).
+-- Pre-image, pinned: cashier_sync_push 96bd192dcf027a7e07e33eb1ffd9032c / 39744, the body 1115 installs and
+-- the body this file was merged into. The gate refuses on any drift. No top-level BEGIN/COMMIT (the applier wraps the batch).
 -- DDL is top-level so the Management API does not split it.
 --
 -- The checks raise instead of ASSERT, for the reason 984's do: ASSERT is silent when
@@ -58,16 +76,16 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   IF v_src IS NULL THEN
-    RAISE EXCEPTION '1080 preflight: cashier_sync_push(uuid,jsonb,uuid,text) is missing';
+    RAISE EXCEPTION '1151 preflight: cashier_sync_push(uuid,jsonb,uuid,text) is missing';
   END IF;
-  IF md5(v_src) <> '9eefe3f5d4983c5801d31aaa22a4a7f1' OR length(v_src) <> 32534 THEN
-    RAISE EXCEPTION '1080 preflight: cashier_sync_push is not the body 837 installs (md5 %, length %)',
+  IF md5(v_src) <> '96bd192dcf027a7e07e33eb1ffd9032c' OR length(v_src) <> 39744 THEN
+    RAISE EXCEPTION '1151 preflight: cashier_sync_push is not the body 1115 installs, which this file was merged into (md5 %, length %) - if 1134 has applied here, re-pin to its output and re-apply its two anchors inside this body',
       md5(v_src), length(v_src);
   END IF;
 END
 $guard$;
 
--- A pushed sale can no longer declare itself a return. Until 1080 the body carried
+-- A pushed sale can no longer declare itself a return. Until 1151 the body carried
 -- `IF v_qty < 0 THEN v_has_return := true`, and a negative line from a staff actor without
 -- can_return appended that token to v_perm. The qty refusal below raises before the line can
 -- be reached, so the flag could only ever be false: a dead branch with a live reader, which
@@ -82,6 +100,7 @@ CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops js
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+
 DECLARE
   -- 631: per-op flags and the quarantine list; body derived from the
   -- 615-reviewed definition.
@@ -93,6 +112,10 @@ DECLARE
   v_sale_id uuid;
   v_sale_status text;
   v_shift_id uuid;
+  -- 1115: the shift this sale is resolved to, and the count that decides whether
+  -- a resolution is a derivation or an ambiguity.
+  v_sale_shift uuid;
+  v_shift_open_count integer;
   v_merchant public.merchants%ROWTYPE;
   v_item jsonb;
   v_pay jsonb;
@@ -165,7 +188,27 @@ BEGIN
   IF jsonb_typeof(p_ops) <> 'array' THEN RAISE EXCEPTION 'ops must be an array'; END IF;
   SELECT * INTO v_merchant FROM public.merchants WHERE id = p_merchant_id;
 
-  FOR v_op IN SELECT * FROM jsonb_array_elements(p_ops) LOOP
+  -- 1115: every shift_open op in the batch is applied before any op that needs a shift.
+  --
+  -- The outbox is ordered by the till's created_offline_at, and a batch can carry a sale
+  -- ahead of the shift_open it belongs to - a shift_open that was rejected once and
+  -- re-queued behind sales already waiting. Without this, the sale is processed while its
+  -- shift row does not exist yet and is refused for a reason the same batch was about to
+  -- fix.
+  --
+  -- The limit, stated so nobody widens it by accident: this reorders EXACTLY ONE op type
+  -- for EXACTLY ONE dependency. shift_close is not hoisted, because a close that jumps
+  -- ahead of the sales it should follow would move them out of their own shift. Every
+  -- other op keeps its outbox order, and a sale that still lands outside its shift after
+  -- the hoist is a contradiction and is refused as one.
+  --
+  -- A hoisted shift_open that fails keeps its own result in this batch, so the sale it was
+  -- hoisted for is refused beside the cause rather than on its own.
+  FOR v_op IN
+    SELECT t.value
+      FROM jsonb_array_elements(p_ops) WITH ORDINALITY AS t(value, ord)
+     ORDER BY (t.value->>'type' <> 'shift_open'), t.ord
+  LOOP
     v_type := v_op->>'type';
     v_op_id := (v_op->>'op_id')::uuid;
     -- 419 v2: while locked, refuse everything except the recovery ops;
@@ -224,9 +267,36 @@ BEGIN
           'perm_violation', NULLIF(v_perm, '[]'::jsonb));
       WHEN 'shift_open' THEN
         v_shift_id := NULL;
-        INSERT INTO public.pos_shifts (merchant_id, client_op_id, opened_by, opening_float, created_offline_at, perm_violation)
-        VALUES (p_merchant_id, v_op_id, v_uid, COALESCE((v_op->'payload'->>'opening_float')::numeric, 0),
-                (v_op->>'created_offline_at')::timestamptz, NULLIF(v_perm, '[]'::jsonb))
+        -- 1115: record both clocks, and refuse only the absurd.
+        --
+        -- A cheap till with no NTP drifts by hours routinely, and hours of skew must be
+        -- tolerated rather than refused - that is the whole reason opened_at is the till's
+        -- time. Seven days is not clock skew, it is a device whose date is wrong, and every
+        -- sale in that shift would be dated into a meaningless window. So the guard is
+        -- wide on purpose: narrow it and the refusals nobody can clear come back.
+        IF (v_op->>'created_offline_at') IS NOT NULL
+           AND abs(extract(epoch from ((v_op->>'created_offline_at')::timestamptz - now()))) > 604800 THEN
+          v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
+            'reason', 'SHIFT_TIME_INVALID:this till''s date is '
+                      || to_char((v_op->>'created_offline_at')::timestamptz, 'YYYY-MM-DD HH24:MI')
+                      || ' but the server''s is ' || to_char(now(), 'YYYY-MM-DD HH24:MI')
+                      || ' - set the till''s date and time, then push the batch again');
+          CONTINUE;
+        END IF;
+        INSERT INTO public.pos_shifts (merchant_id, client_op_id, opened_by, opened_at, opening_float, created_offline_at, perm_violation, pushed_at)
+        VALUES (p_merchant_id, v_op_id, v_uid,
+                -- 1115: the shift is dated on the TILL's clock, from the op's own
+                -- created_offline_at, and only an online op with none falls back to now().
+                -- The default was now(), the server's clock at the moment the op arrived,
+                -- which made the sale-resolution window a comparison between two clocks:
+                -- a till running behind, or a shift pushed after the sales it covers, put
+                -- every sale of that flush outside its own shift. opened_at must mean what
+                -- it says - when the till opened the shift - for the window below to be
+                -- a fact rather than an accident of arrival order.
+                COALESCE((v_op->>'created_offline_at')::timestamptz, now()),
+                COALESCE((v_op->'payload'->>'opening_float')::numeric, 0),
+                (v_op->>'created_offline_at')::timestamptz, NULLIF(v_perm, '[]'::jsonb),
+                now())
         ON CONFLICT (merchant_id, client_op_id) DO UPDATE
           SET opening_float = EXCLUDED.opening_float
           WHERE pos_shifts.closed_at IS NULL
@@ -247,7 +317,7 @@ BEGIN
         v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true, 'shift_id', v_shift_id,
           'perm_violation', NULLIF(v_perm, '[]'::jsonb));
       WHEN 'sale' THEN
-        -- 1080 (review): one push at a time per (merchant, op id), taken before anything
+        -- 1151 (review): one push at a time per (merchant, op id), taken before anything
         -- is read. Two pushes carrying the same op id used to race here: the first books
         -- the sale, the second's duplicate lookup runs before that commit is visible, it
         -- walks into a line guard, and the server answers a refusal the till reads as
@@ -263,9 +333,9 @@ BEGIN
         -- at once. The push's line guards run before its insert, so it could answer a
         -- permanent refusal for a sale the online call was committing - the exact failure
         -- this lock exists to prevent. If either expression changes, change both:
-        -- 1080_pos_sync_lock_key_matches_online_test.sql fails when they differ.
+        -- 1151_pos_sync_lock_key_matches_online_test.sql fails when they differ.
         PERFORM pg_advisory_xact_lock(hashtext(p_merchant_id::text || ':' || v_op_id::text));
-        -- 1080 (M1): a replay of a sale the server already booked is answered as
+        -- 1151 (M1): a replay of a sale the server already booked is answered as
         -- booked, whatever its payload carries, and BEFORE any line is judged - and
         -- before the foreign-product scan, so a replay carrying a foreign product id
         -- or a malformed line list answers duplicate instead of a refusal. The line
@@ -334,7 +404,7 @@ BEGIN
         FOR v_item IN SELECT * FROM jsonb_array_elements(v_op->'payload'->'items') LOOP
           v_prod := NULLIF(v_item->>'product_id','')::uuid;
           v_qty := (v_item->>'qty')::numeric;
-          -- 1080 (M2): NaN and +/-Infinity are numbers to numeric and not money. A
+          -- 1151 (M2): NaN and +/-Infinity are numbers to numeric and not money. A
           -- NaN qty passes the <= 0 test below, because NaN sorts above every other
           -- numeric, so it died later in a ::int conversion with an unnamed error
           -- that the till retries forever and shows in English. A NaN price went
@@ -344,7 +414,7 @@ BEGIN
             RAISE EXCEPTION 'NON_FINITE_QTY:%',
               COALESCE(NULLIF(v_item->>'product_id',''), NULLIF(v_item->>'name',''), '?');
           END IF;
-          -- 1080: a line that is not a sale never reaches the money maths. A
+          -- 1151: a line that is not a sale never reaches the money maths. A
           -- non-positive qty used to fall through the discount clamp below,
           -- LEAST(GREATEST(discount,0), v_unit * v_qty): for a negative qty the
           -- clamp returns the negative line value, so the subtotal added zero
@@ -387,7 +457,7 @@ BEGIN
             -- Offline-only drug with no store product row: only the client
             -- could price it. Keep the claimed price, flag the line.
             v_unit := (v_item->>'unit_price')::numeric;
-            -- 1080: the fallback stays - a catalog-only drug sold offline has no
+            -- 1151: the fallback stays - a catalog-only drug sold offline has no
             -- server price, and refusing it would break a path that earns. What it
             -- may not carry is a price of its own making that is absent or
             -- negative. Absent is the worse of the two: pos_sales.subtotal is NOT
@@ -407,12 +477,12 @@ BEGIN
             v_cp := true;
             v_client_priced := v_client_priced + 1;
           END IF;
-          -- 1080 (M2): the price that is multiplied into the total must be a finite
+          -- 1151 (M2): the price that is multiplied into the total must be a finite
           -- number, whether it came from the products row or from the payload. A
           -- non-finite price is refused here, after the resolution above, so a NaN
           -- product price cannot ride in through the server-price branch either.
           --
-          -- 1080 (review): which refusal it is depends on who can fix it. A price the
+          -- 1151 (review): which refusal it is depends on who can fix it. A price the
           -- client sent is the till's own number: the cashier can correct the line, so
           -- it is refused for good and he is told to re-enter. A price resolved from
           -- the products row is the shop's catalog, which nobody standing at the till
@@ -461,6 +531,67 @@ BEGIN
             v_perm := v_perm || to_jsonb('can_discount_pct'::text);
           END IF;
         END IF;
+        -- 1115: the shift is RESOLVED, not trusted. The refusal shape is 1151's:
+        -- The rule every refusal in this branch answers to: a refusal has to be clearable at
+        -- the till. If nobody standing at it can clear the refusal, the refusal is a defect
+        -- however correct the validation is - so each one names the action that clears it.
+        -- 'REASON:detail' in one string, so the till parses one thing.
+        --
+        -- The payload's shift_id is a claim by the till. It is used only if it names a
+        -- shift of THIS merchant that exists and is still open. A claim naming a closed
+        -- shift is a late sale and belongs on the repair path (SHIFT_CLOSED); a claim
+        -- naming nothing is resolved from the sale's own cashier and created_offline_at,
+        -- which are the only facts about the sale the payload does not get to choose.
+        --
+        -- It resolves by CASHIER and TIME because no table in the tree records which till
+        -- opened a shift: pos_shifts has no device column, and neither does pos_sales.
+        -- That is the limit of what is derivable today, not a design choice.
+        --
+        -- pos_shifts_one_open_per_staff_uq (442) does not prevent the ambiguity this
+        -- guards: it is keyed on opened_by_staff, and a shift opened with opened_by alone
+        -- has opened_by_staff NULL, which the partial index excludes. Two such shifts can
+        -- be open for one cashier at one instant, so "more than one" is reachable and is
+        -- refused with the count named rather than picked between.
+        v_sale_shift := NULLIF(v_op->'payload'->>'shift_id','')::uuid;
+        IF v_sale_shift IS NOT NULL THEN
+          IF NOT EXISTS (SELECT 1 FROM public.pos_shifts s
+                          WHERE s.id = v_sale_shift AND s.merchant_id = p_merchant_id) THEN
+            -- A claim that names nothing this merchant owns is not a shift. Fall through
+            -- to derivation rather than refusing on a stale local id.
+            v_sale_shift := NULL;
+          ELSIF EXISTS (SELECT 1 FROM public.pos_shifts s
+                         WHERE s.id = v_sale_shift AND s.closed_at IS NOT NULL) THEN
+            v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
+              'reason', 'SHIFT_CLOSED:' || v_sale_shift::text);
+            CONTINUE;
+          END IF;
+        END IF;
+        IF v_sale_shift IS NULL THEN
+          SELECT count(*) INTO v_shift_open_count
+            FROM public.pos_shifts s
+           WHERE s.merchant_id = p_merchant_id
+             AND s.opened_by = v_uid
+             AND s.opened_at <= (v_op->>'created_offline_at')::timestamptz
+             AND (s.closed_at IS NULL OR s.closed_at > (v_op->>'created_offline_at')::timestamptz);
+          IF v_shift_open_count = 0 THEN
+            -- The sentence names the action, because a refusal nobody at the till can
+            -- clear is a defect however correct the validation is.
+            v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
+              'reason', 'SHIFT_UNKNOWN:no shift covers this sale - open a shift on this till and push the batch again');
+            CONTINUE;
+          ELSIF v_shift_open_count > 1 THEN
+            v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', false,
+              'reason', 'SHIFT_UNKNOWN:' || v_shift_open_count::text
+                        || ' shifts cover this sale for this cashier - close all but the right one and push the batch again');
+            CONTINUE;
+          END IF;
+          SELECT s.id INTO v_sale_shift
+            FROM public.pos_shifts s
+           WHERE s.merchant_id = p_merchant_id
+             AND s.opened_by = v_uid
+             AND s.opened_at <= (v_op->>'created_offline_at')::timestamptz
+             AND (s.closed_at IS NULL OR s.closed_at > (v_op->>'created_offline_at')::timestamptz);
+        END IF;
         INSERT INTO public.pos_sales
           (merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
            payment_method, customer_name, notes, idempotency_key,
@@ -472,7 +603,7 @@ BEGIN
            COALESCE(v_op->'payload'->'payments'->0->>'method', 'cash'),
            v_op->'payload'->>'customer_name',
            v_op->'payload'->>'notes', v_op_id::text,
-           NULLIF(v_op->'payload'->>'shift_id','')::uuid,
+           v_sale_shift,
            v_cust,
            (v_op->>'created_offline_at')::timestamptz,
            now(),
@@ -787,34 +918,40 @@ BEGIN
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   -- These two pins are the body's, comments included: editing a comment inside $function$ moves
   -- both, so an edit that looks like prose still has to recompute them.
-  IF md5(v_src) <> '45276ed6249500a026bc233737c33c22' OR length(v_src) <> 39509 THEN
-    RAISE EXCEPTION '1080 post: the installed body is not the one this migration carries (md5 %, length %)',
+  IF md5(v_src) <> '82d1d4f0302e461403505ce3e5df472a' OR length(v_src) <> 46719 THEN
+    RAISE EXCEPTION '1151 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;
   v_clamp := position('v_line_disc :=' in v_src);
   IF v_clamp = 0 THEN
-    RAISE EXCEPTION '1080 post: the discount clamp is gone from the body';
+    RAISE EXCEPTION '1151 post: the discount clamp is gone from the body';
   END IF;
   IF position('NON_POSITIVE_QTY' in v_src) = 0 OR position('NON_POSITIVE_QTY' in v_src) > v_clamp THEN
-    RAISE EXCEPTION '1080 post: the qty refusal is missing, or sits after the money maths';
+    RAISE EXCEPTION '1151 post: the qty refusal is missing, or sits after the money maths';
   END IF;
   IF position('MISSING_CLIENT_PRICE' in v_src) = 0 OR position('MISSING_CLIENT_PRICE' in v_src) > v_clamp THEN
-    RAISE EXCEPTION '1080 post: the absent-price refusal is missing, or sits after the money maths';
+    RAISE EXCEPTION '1151 post: the absent-price refusal is missing, or sits after the money maths';
   END IF;
   IF position('NEGATIVE_CLIENT_PRICE' in v_src) = 0 OR position('NEGATIVE_CLIENT_PRICE' in v_src) > v_clamp THEN
-    RAISE EXCEPTION '1080 post: the client-price refusal is missing, or sits after the money maths';
+    RAISE EXCEPTION '1151 post: the client-price refusal is missing, or sits after the money maths';
   END IF;
   IF position('v_has_return' in v_src) <> 0 THEN
-    RAISE EXCEPTION '1080 post: the negative-line return flag is back in the body - a pushed sale must not be able to declare itself a return';
+    RAISE EXCEPTION '1151 post: the negative-line return flag is back in the body - a pushed sale must not be able to declare itself a return';
+  END IF;
+  IF position('pg_advisory_xact_lock' in v_src) = 0 THEN
+    RAISE EXCEPTION '1151 post: the per-op advisory lock is gone from the body - two pushes carrying one op id can race again';
+  END IF;
+  IF position('SHIFT_CLOSED' in v_src) = 0 OR position('v_sale_shift' in v_src) = 0 THEN
+    RAISE EXCEPTION '1151 post: the shift resolution 1115 installs is gone from the body - this file must install both sides of the merge';
   END IF;
   IF position('v_cp := true;' in v_src) = 0 THEN
-    RAISE EXCEPTION '1080 post: the client-priced fallback is gone - a positive offline price must still sell';
+    RAISE EXCEPTION '1151 post: the client-priced fallback is gone - a positive offline price must still sell';
   END IF;
   IF has_function_privilege('anon', 'public.cashier_sync_push(uuid,jsonb,uuid,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '1080 post: anon can push ops';
+    RAISE EXCEPTION '1151 post: anon can push ops';
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.cashier_sync_push(uuid,jsonb,uuid,text)', 'EXECUTE') THEN
-    RAISE EXCEPTION '1080 post: authenticated lost EXECUTE on the push';
+    RAISE EXCEPTION '1151 post: authenticated lost EXECUTE on the push';
   END IF;
 END
 $post$;

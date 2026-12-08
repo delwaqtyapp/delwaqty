@@ -1,7 +1,7 @@
--- Run after 1000 and 1080. DISPOSABLE-DATABASE-ONLY.
+-- Run after 1000 and 1151. DISPOSABLE-DATABASE-ONLY.
 --
 -- The push and the online sale write the same (merchant_id, idempotency_key) row, so
--- they have to wait on the same advisory lock key. They did not: 1080 took
+-- they have to wait on the same advisory lock key. They did not: 1151 took
 -- hashtextextended(merchant||':'||op_id, 0) and 1000:175 takes
 -- hashtext(merchant||':'||idempotency_key). Two hash functions, two different numbers
 -- for the same string, so the lock excluded nothing across the two paths.
@@ -28,12 +28,12 @@ DECLARE
   v_locks integer;
 BEGIN
   -- Both bodies, comments stripped: a commented-out expression must never satisfy this,
-  -- and the prose above the line in 1080 names the other function by path.
+  -- and the prose above the line in 1151 names the other function by path.
   SELECT pg_get_functiondef('public.cashier_sync_push(uuid,jsonb,uuid,text)'::regprocedure) INTO v_push;
   SELECT pg_get_functiondef('public.pos_create_sale(uuid,jsonb,numeric,text,text,text,text,numeric,text,uuid)'::regprocedure) INTO v_online;
 
-  ASSERT v_push IS NOT NULL, '1080 lock test: cashier_sync_push is missing';
-  ASSERT v_online IS NOT NULL, '1080 lock test: pos_create_sale is missing';
+  ASSERT v_push IS NOT NULL, '1151 lock test: cashier_sync_push is missing';
+  ASSERT v_online IS NOT NULL, '1151 lock test: pos_create_sale is missing';
 
   v_push := regexp_replace(v_push, '/\*.*?\*/', ' ', 'gs');
   v_push := regexp_replace(v_push, '--[^\n]*', ' ', 'g');
@@ -59,7 +59,7 @@ BEGIN
   ASSERT v_push_expr = 'hashtext(p_merchant_id::text || '':'' || v_op_id::text)',
     'the push lock expression is not the online one: ' || v_push_expr;
   ASSERT v_online_expr = 'hashtext(p_merchant_id::text || '':'' || p_idempotency_key)',
-    'pos_create_sale:175 changed its lock expression, so 1080:255 has to change with it: ' || v_online_expr;
+    'pos_create_sale:175 changed its lock expression, so 1151:337 has to change with it: ' || v_online_expr;
 
   -- And the property that makes them the same key space, derived rather than repeated:
   -- the hash function each one calls.

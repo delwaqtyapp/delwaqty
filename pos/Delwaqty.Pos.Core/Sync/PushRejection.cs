@@ -33,7 +33,7 @@ namespace Delwaqty.Pos.Core.Sync
         public const string ShiftNotOpen = "SHIFT_NOT_OPEN";
 
         /// <summary>
-        /// 1080: a sale the server refuses outright - a line whose quantity is zero or
+        /// 1151: a sale the server refuses outright - a line whose quantity is zero or
         /// negative, a client-priced line with no price, a client-priced line priced
         /// below zero. Each reason carries a detail after the first colon: a product id
         /// for the quantity refusal, a line name for the two price refusals. The suffix
@@ -46,7 +46,7 @@ namespace Delwaqty.Pos.Core.Sync
         public const string NonFinitePrice = "NON_FINITE_PRICE";
 
         /// <summary>
-        /// 1080 (review): a line whose price came from the products row and is not a finite
+        /// 1151 (review): a line whose price came from the products row and is not a finite
         /// number. Unlike the refusals above, the till did not send this number and cannot
         /// change it - the shop's catalog owns it - so this one is deliberately NOT terminal.
         /// The op stays in the queue and the next flush after the price is corrected books
@@ -113,7 +113,7 @@ namespace Delwaqty.Pos.Core.Sync
             if (string.Equals(opType, "rpc:daily_close", StringComparison.Ordinal) &&
                 string.Equals(r, ShiftNotOpen, StringComparison.Ordinal))
                 return true;
-            // 1080: a sale the server will not take, whatever the retry. The code is
+            // 1151: a sale the server will not take, whatever the retry. The code is
             // compared, not the whole reason, because the reason carries a detail
             // suffix. A reason that merely starts with one of these codes is a
             // different code and keeps retrying.
@@ -192,7 +192,7 @@ namespace Delwaqty.Pos.Core.Sync
                        "وقد أُزيل من طابور المزامنة. قد يكون إغلاقك وصل إليه قبل أن تنقطع الإجابة، " +
                        "فيكون الإغلاق قد تم؛ وقد تكون الوردية أُغلقت من جهاز آخر. راجع الوردية في " +
                        "سجل الورديات على الخادم قبل أن تحسب النقدية فاشلة، ولو فيه فرق سجّله.";
-            // 1080: a sale the server refused outright. The sentence says what happened
+            // 1151: a sale the server refused outright. The sentence says what happened
             // and what to do; the line itself is named in the sync panel from the local
             // record, so no identifier and no detail suffix appears here.
             if (string.Equals(opType, "sale", StringComparison.Ordinal))
@@ -207,7 +207,7 @@ namespace Delwaqty.Pos.Core.Sync
                 if (string.Equals(saleCode, NegativeClientPrice, StringComparison.Ordinal))
                     return "الفاتورة فيها صنف بسعر سالب، فلم يقبلها الخادم. لم تُسجَّل على الخادم ولم تُعَد المحاولة. " +
                            "صحّح سعر الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
-                // 1080 (M2): a quantity or a price that is not a finite number. Its own
+                // 1151 (M2): a quantity or a price that is not a finite number. Its own
                 // sentence, matched on its own code: "zero or less" is false for NaN,
                 // and reusing it would tell the cashier something that is not true.
                 if (string.Equals(saleCode, NonFiniteQty, StringComparison.Ordinal))
@@ -216,7 +216,7 @@ namespace Delwaqty.Pos.Core.Sync
                 if (string.Equals(saleCode, NonFinitePrice, StringComparison.Ordinal))
                     return "الفاتورة فيها صنف بسعر غير صالح، فلم يقبلها الخادم. لم تُسجَّل على الخادم ولم تُعَد المحاولة. " +
                            "صحّح سعر الصنف وأعد إدخال الفاتورة، والصنف المرفوض مذكور في تفاصيل المزامنة.";
-                // 1080 (review): the same non-finite price, but this one came from the
+                // 1151 (review): the same non-finite price, but this one came from the
                 // catalog. The cashier cannot fix it, so the sentence names the owner and
                 // says the sale will go by itself; telling him to correct and re-enter
                 // would be asking for something he has no way to do.

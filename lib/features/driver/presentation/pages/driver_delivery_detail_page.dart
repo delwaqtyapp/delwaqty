@@ -12,7 +12,7 @@ import 'package:delwaqty/features/admin/support_chat/presentation/open_order_cha
 
 import 'package:flutter/material.dart';
 
-import 'package:delwaqty/shared/widgets/adaptive_button_pair.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/driver_contact_actions.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -525,20 +525,12 @@ class _DriverDeliveryDetailPageState
                   ),
                   if (customerPhone != null && customerPhone.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    AdaptiveButtonPair(
-                      first: OutlinedButton.icon(
-                        onPressed: () => _callPhone(customerPhone),
-                        icon: const Icon(Icons.call_rounded, size: 18),
-                        label: Text(l10n.callCustomer),
-                      ),
-                      second: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.successLight,
-                        ),
-                        onPressed: () => _openWhatsApp(customerPhone),
-                        icon: const Icon(Icons.chat_rounded, size: 18),
-                        label: Text(l10n.whatsappCustomer),
-                      ),
+                    DriverContactActions(
+                      callLabel: l10n.callCustomer,
+                      whatsappLabel: l10n.whatsappCustomer,
+                      onCall: () => _callPhone(customerPhone),
+                      onWhatsApp: () => _openWhatsApp(customerPhone),
+                      whatsappColor: AppColors.successLight,
                     ),
                   ],
                   const SizedBox(height: 16),

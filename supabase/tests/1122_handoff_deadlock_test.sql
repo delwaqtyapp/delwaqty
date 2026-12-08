@@ -1,5 +1,6 @@
 -- 1122 HANDOFF DEADLOCK: the first confirmer can report, the merchant can report, and a
--- handoff that has sat past the line announces itself once.
+-- handoff that has sat past the line announces itself to both the merchant and the owner,
+-- once each, on the screen each of them can open.
 --
 -- The fixture drives the real delivery transition, as 894_handoff_settlement_test.sql
 -- does, so the handoff rows are the ones the producer writes rather than rows the test
@@ -12,8 +13,9 @@ DECLARE
   ow uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid(); o3 uuid := gen_random_uuid();
+  o4 uuid := gen_random_uuid(); o5 uuid := gen_random_uuid();
   ox uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
-  r jsonb; st text; n integer; v_key text;
+  r jsonb; st text; n integer;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du,ow]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
@@ -123,17 +125,53 @@ BEGIN
   ASSERT (r->>'ok')::boolean IS FALSE AND (r->>'code') = 'RATE_LIMITED',
     'the merchant complaint limit did not hold: ' || r::text;
 
-  -- ── the list announces itself, once ──
+  -- ── the list announces itself, to both audiences, once ──
   -- the clock moves instead of the row: 25 hours on the two stuck handoffs
   UPDATE public.direct_handoffs SET delivered_at = now() - interval '25 hours'
    WHERE order_id IN (o1, o2);
+  -- and the 24-hour branch on its own terms, because o1 and o2 are already complaints and
+  -- would be swept by the complaint branch whatever their age: o4 has sat past the line
+  -- without a complaint, o5 has not.
+  INSERT INTO public.orders(id,user_id,merchant_id,merchant_name,driver_id,status,payment_status,payment_method,subtotal,delivery_fee,total_amount)
+    VALUES (o4, c, m1, 'Handoff deadlock fixture', dr, 'pending', 'pending', 'cash', 100, 20, 120),
+           (o5, c, m1, 'Handoff deadlock fixture', dr, 'pending', 'pending', 'cash', 100, 20, 120);
+  INSERT INTO public.direct_handoffs(order_id, merchant_id, driver_id, amount, state, merchant_confirmed_at, delivered_at)
+    VALUES (o4, m1, dr, 100, 'merchant_confirmed', now() - interval '25 hours', now() - interval '25 hours'),
+           (o5, m1, dr, 100, 'merchant_confirmed', now(), now());
   PERFORM public._handoff_followup_announce();
-  v_key := 'handoff_followup:' || o1::text;
-  SELECT count(*) INTO n FROM public.notifications WHERE idempotency_key = v_key;
-  ASSERT n = 1, 'the sweep wrote ' || n || ' notices for the captain''s stuck handoff, not one';
-  ASSERT EXISTS (SELECT 1 FROM public.notifications
-                  WHERE idempotency_key = 'handoff_followup:' || o2::text),
-    'the sweep did not announce the merchant''s stuck handoff';
+
+  ASSERT (SELECT count(*) FROM public.notifications
+           WHERE idempotency_key LIKE 'handoff_followup:%'
+             AND (data->>'entity_id')::uuid = o4) = 2,
+    'a handoff past 24 hours with no complaint was not announced to both audiences';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.notifications
+                      WHERE idempotency_key LIKE 'handoff_followup:%'
+                        AND (data->>'entity_id')::uuid = o5),
+    'a handoff inside the 24 hours was announced';
+
+  -- The recipient is the assertion, not the key. A sweep that told only the merchant, or
+  -- only the owner, passes a key-and-count test; it does not pass these.
+  ASSERT (SELECT count(*) FROM public.notifications
+           WHERE user_id = mo
+             AND idempotency_key = 'handoff_followup:merchant:' || o1::text
+             AND deep_link = '/merchant-dashboard/wallet') = 1,
+    'the sweep did not reach the merchant on the screen where he confirms or complains';
+  ASSERT (SELECT count(*) FROM public.notifications
+           WHERE user_id = ow
+             AND idempotency_key = 'handoff_followup:owner:' || ow::text || ':' || o1::text
+             AND deep_link = '/admin/handoffs') = 1,
+    'the sweep did not reach the platform owner whose follow-up list this is';
+  -- two people, two routes, one order: the key carries the audience so neither notice
+  -- can be swallowed as a duplicate of the other
+  ASSERT (SELECT count(*) FROM public.notifications
+           WHERE idempotency_key LIKE 'handoff_followup:%'
+             AND (data->>'entity_id')::uuid = o1) = 2,
+    'one stuck handoff did not produce exactly two notices, one per audience';
+  ASSERT (SELECT count(DISTINCT deep_link) FROM public.notifications
+           WHERE idempotency_key LIKE 'handoff_followup:%'
+             AND (data->>'entity_id')::uuid = o1) = 2,
+    'both audiences were sent to the same route';
+
   SELECT count(*) INTO n FROM public.notifications WHERE idempotency_key LIKE 'handoff_followup:%';
   PERFORM public._handoff_followup_announce();
   ASSERT (SELECT count(*) FROM public.notifications WHERE idempotency_key LIKE 'handoff_followup:%') = n,

@@ -45,9 +45,23 @@
 -- captain who never filed anything.
 --
 -- PART 3, the list announces itself. admin_list_handoff_followups (533:701-713) returns
--- the rows and nobody is told they exist. A sweep notifies the owner once per order
+-- the rows and nobody is told they exist. A sweep notifies TWO audiences once per order,
 -- through _notify_user (489:2-22), whose idempotency key makes a repeat sweep a no-op
 -- against the partial unique index at 000_baseline.sql:765.
+--
+--   The merchant, because he is the one who can confirm or complain. The first cut of this
+--   sweep told only him, which left the follow-up list's own audience uninformed. His link
+--   is /merchant-dashboard/wallet, where the pending handoffs are rendered
+--   (merchant_module.dart:107-111 -> MerchantWalletPage -> PendingHandoffsSection);
+--   /admin/handoffs is not his screen and a link there is a refusal, worse than no link.
+--   The platform owner, because admin_list_handoff_followups is his (533:706) and he is the
+--   only side that can escalate. His link is /admin/handoffs, his screen.
+--
+--   One key per audience, and per owner: 'handoff_followup:merchant:<order>' and
+--   'handoff_followup:owner:<owner id>:<order>'. A single shared key makes the second
+--   _notify_user call a duplicate, so exactly one of the two people is ever told, depending
+--   on which ran first - and a test that asserts the key rather than the recipient reads
+--   that as green. That is how the first cut passed its own test.
 --
 -- WHY ITS OWN CRON JOB. It could be added to the 10-minute chain at 533:845-849, and it
 -- is not: that chain is money sweeps, an exception in this one would abort them for the
@@ -195,13 +209,14 @@ $function$;
 REVOKE ALL ON FUNCTION public._direct_handoff_captain_change() FROM PUBLIC, anon, authenticated;
 
 -- ---------------------------------------------------------------- part 3 --
--- One notice per order, ever, for a handoff that has sat past the 24-hour line or is in
--- complaint. The key is what makes a repeat sweep a no-op; the list itself is unchanged.
+-- One notice per order, per audience, ever, for a handoff that has sat past the 24-hour
+-- line or is in complaint. The key is what makes a repeat sweep a no-op; the list itself is
+-- unchanged.
 CREATE OR REPLACE FUNCTION public._handoff_followup_announce()
  RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
 AS $function$
-DECLARE r RECORD; v_owner uuid; v_n integer := 0;
+DECLARE r RECORD; v_owner uuid; v_merchant_user uuid; v_n integer := 0;
 BEGIN
   FOR r IN
     SELECT h.order_id, h.merchant_id, h.state, h.delivered_at
@@ -210,17 +225,36 @@ BEGIN
         OR (h.state IN ('pending', 'merchant_confirmed', 'driver_confirmed')
             AND h.delivered_at < now() - interval '24 hours')
   LOOP
-    SELECT m.owner_user_id INTO v_owner FROM public.merchants m WHERE m.id = r.merchant_id;
-    CONTINUE WHEN v_owner IS NULL;
-    PERFORM public._notify_user(
-      v_owner,
-      'تسليم مستني تأكيد من أكتر من ٢٤ ساعة',
-      'الطلب ' || left(r.order_id::text, 8) || ' لسه ' || r.state || '. راجعه من قائمة المتابعة.',
-      'A handoff has been waiting over 24 hours',
-      'Order ' || left(r.order_id::text, 8) || ' is still ' || r.state || '. Review it in the follow-up list.',
-      'handoff_followup', 'handoff', r.order_id, 'review', '/admin/handoffs',
-      'handoff_followup:' || r.order_id::text);
-    v_n := v_n + 1;
+    -- The merchant: he can confirm or complain, and the pending handoffs are on his wallet
+    -- screen. Not /admin/handoffs - that is the owner's screen and would refuse him.
+    SELECT m.owner_user_id INTO v_merchant_user FROM public.merchants m WHERE m.id = r.merchant_id;
+    IF v_merchant_user IS NOT NULL THEN
+      PERFORM public._notify_user(
+        v_merchant_user,
+        'تسليم مستني تأكيد من أكتر من ٢٤ ساعة',
+        'الطلب ' || left(r.order_id::text, 8) || ' لسه ' || r.state || '. افتح المحفظة و أكّد التسليم أو قدّم شكوى.',
+        'A handoff has been waiting over 24 hours',
+        'Order ' || left(r.order_id::text, 8) || ' is still ' || r.state || '. Open your wallet to confirm it or report a problem.',
+        'handoff_followup', 'handoff', r.order_id, 'review',
+        '/merchant-dashboard/wallet',
+        'handoff_followup:merchant:' || r.order_id::text);
+      v_n := v_n + 1;
+    END IF;
+    -- The platform owner: the audience of the follow-up list itself (533:706). One key per
+    -- owner, because a key shared by several owners would let the first insert swallow the
+    -- rest through the partial unique index.
+    FOR v_owner IN SELECT u.id FROM public.users u WHERE u.role = 'owner' LOOP
+      PERFORM public._notify_user(
+        v_owner,
+        'تسليم مستني تأكيد من أكتر من ٢٤ ساعة',
+        'الطلب ' || left(r.order_id::text, 8) || ' لسه ' || r.state || '. راجعه من قائمة المتابعة.',
+        'A handoff has been waiting over 24 hours',
+        'Order ' || left(r.order_id::text, 8) || ' is still ' || r.state || '. Review it in the follow-up list.',
+        'handoff_followup', 'handoff', r.order_id, 'review',
+        '/admin/handoffs',
+        'handoff_followup:owner:' || v_owner::text || ':' || r.order_id::text);
+      v_n := v_n + 1;
+    END LOOP;
   END LOOP;
   RETURN v_n;
 END;
@@ -254,5 +288,12 @@ BEGIN
                   WHERE table_schema = 'public' AND table_name = 'direct_handoffs'
                     AND column_name = 'complaint_side') THEN
     RAISE EXCEPTION 'complaint_side was not added';
+  END IF;
+  SELECT pg_get_functiondef('public._handoff_followup_announce()'::regprocedure) INTO v_def;
+  IF position('/merchant-dashboard/wallet' in v_def) = 0 OR position('/admin/handoffs' in v_def) = 0 THEN
+    RAISE EXCEPTION 'the follow-up sweep does not reach both audiences: the merchant''s screen or the owner''s list is missing';
+  END IF;
+  IF position('handoff_followup:owner:' in v_def) = 0 OR position('handoff_followup:merchant:' in v_def) = 0 THEN
+    RAISE EXCEPTION 'the follow-up sweep shares one key across two audiences, so only the first notice lands';
   END IF;
 END $pc$;

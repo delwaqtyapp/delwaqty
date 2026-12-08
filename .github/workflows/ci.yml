@@ -302,6 +302,25 @@ jobs:
         run: |
           python3 tool/check_honest_state.py --self-test
           python3 tool/check_honest_state.py
+      - name: Test fixtures pin a window, not a date
+        # R12. A fixture that writes a fixed timestamp is a fuse: it is silent until
+        # the morning a window crosses it, and then it fires on everyone at once.
+        # 1115 was green at 04:57 and red at 05:04 on 2026-12-08 with no code change
+        # anywhere, because a seven-day window crossed the fixture's own row.
+        #
+        # This refuses a file under supabase/tests that pins a date or timestamp and
+        # also reads a clock, unless the file is in the baseline, and refuses a
+        # baseline line whose file is gone or no longer mixes, so the list only
+        # shrinks. It also refuses a file that writes a pinned value into a window key
+        # (expires_at and its siblings), which is the same fuse with the period chosen
+        # by the fixture instead of by the code, and that shape has no baseline.
+        #
+        # It proves the population did not grow. It does not know whether a pinned
+        # value meets a clock inside the function the test calls, and it says so in
+        # its own output.
+        run: |
+          python3 tool/check_test_clock_pins.py --self-test
+          python3 tool/check_test_clock_pins.py
   test:
     name: Test
     runs-on: ubuntu-latest

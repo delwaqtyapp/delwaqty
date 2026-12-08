@@ -57,6 +57,7 @@ TABLE = {
     'tool/check_rule_table.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_self_test_coverage.py': ['--root', '{root}'],
     'tool/check_sql_parse.py': ['{root}/none.sql'],
+    'tool/check_test_clock_pins.py': ['--root', '{root}'],
     # This file is a checker too, and it gets the same question: pointed at a
     # tree with no checkers in it, it must refuse rather than report a clean run
     # over nothing. Its probe finds no files, which is exactly the case below.

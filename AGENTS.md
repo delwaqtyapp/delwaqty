@@ -34,6 +34,7 @@ Every rule below names the check that fails when it is broken. Where no such che
 | R9 | A check that reports a count reports what it examined against what exists, and fails when the two differ. | **NOT ENFORCED by a check, and the reviewer is what enforces it.** A reviewer reads the count line and asks what the denominator was. Nothing fails on a wrong non-zero total, because a wrong non-zero total is not something a runner can see. R10 is the floor this stands on: the one case a runner can settle is that the count was zero. |
 | R10 | A check must refuse an empty input rather than pass on it. | `tool/check_zero_input_refusal.py` runs every `tool/check_*.py` against an empty input and fails on any that exits 0, on any that exits nonzero with a traceback instead of a sentence, and on any checker with no entry in its table. **Does not enforce:** whether a non-zero count is the right count. That is R9's half and it stays with the reviewer. |
 | R11 | A money-path migration does not read `GET DIAGNOSTICS ... = ROW_COUNT`. | `tool/check_money_rowcount.py` reads the raw text of every migration whose name matches the money pattern, statement and string literal alike, and fails on a site that is not in `tool/check_money_rowcount_baseline.txt`. Fourteen sites in thirteen files, plus ten spliced sites in two files, each with an exact count and its reason, and the baseline only shrinks. **NOT ENFORCED:** a migration whose name does not match the money pattern, which is why the step prints `14 in scope, 127 statements across 38 of 439 migration files`. Reasoning and numbers in `docs/RULE_R11.md`. |
+| R12 | A test that can pass or fail depending on when it runs is not a test. Pin the window, not the date. | `tool/check_test_clock_pins.py` fails on a file under `supabase/tests` that pins a date or timestamp and also reads a clock, unless the file is in `tool/check_test_clock_pins_baseline.txt`, and fails on a baseline line whose file is gone or no longer mixes, so the list only shrinks. It also fails on any file that writes a pinned value into a window key (`expires_at`, `valid_until`, `confirm_deadline`, `support_until`, `deadline`, `ends_at`, `end_at`, `expires_on`, `due_at`), which has no baseline: the first one is a failure to fix, not a line to add. **Does not enforce:** whether a pinned value meets a clock inside the function a test calls, which is why each baseline line says what its pin is for. There is no maximum-window bound to reason from either: a window is created by comparison or by arithmetic, the arithmetic ones can be longer than any comparison in the tree, and a bound taken from the largest number you can find is right about the tree and can be wrong about the file. Check the file, not the tree. |
 
 ### R7 in full
 
@@ -45,9 +46,40 @@ No code path may take money from a customer and leave a bill that cannot reach t
 
 One state cannot be cleared at all today. `pos_customers.is_active` is read by four functions and updated by none, so `CUSTOMER_INACTIVE` can neither be set nor cleared through an RPC. That is R7's own defect, found by building R7's instrument, and its repair path is unimplemented.
 
+### R12 in full
+
+**A test that can pass or fail depending on when it runs is not a test. It is a calendar.**
+
+- **Pin the window, not the date.** A fixture that writes a fixed timestamp is a fuse: silent until the
+  morning a window crosses it, and then it fires on everyone at once. On 2026-12-08 the fixture in
+  `1115_cashier_sync_push_shift_resolution_test.sql` pinned `v_t0 := '2026-12-01 10:00:00+00'` and opened
+  a shift five hours before it; the assertion counted shifts older than seven days and required zero; at
+  05:00:00 UTC the count became one and master went red with no code change anywhere (green at 04:57, red
+  at 05:04). Where a test needs a value relative to a boundary, compute it from `now()`, so the
+  relationship holds at every run.
+- **The same fuse from the other end: a period chosen by the fixture.** Two functions let a caller supply
+  the end of a stored window (`expires_at = p_expires_at` in `000_baseline.sql`,
+  `expires_at = (p_offer->>'expires_at')::timestamptz` in `617_platform_discovery_8_25.sql`). A test that
+  pins an `expires_at` in a payload and then asserts the row is still active has built 1115's fuse with
+  the period set by the fixture instead of by the code, and it is the shape most likely to be written
+  next by someone who never read this. The check fails on it with no baseline to hide behind.
+- **Assert a delta, not the state of the world.** 1115's fix counts before the push and after it and
+  asserts the two are equal, which takes the merchant's fixture history out of the assertion entirely. A
+  delta cannot age. A snapshot can.
+- **There is no maximum-window bound to reason from.** A window is created by a comparison or by
+  arithmetic, and the arithmetic ones can be longer than any comparison in the tree: a support date
+  computed as `now() + interval '12 months'` is a window a pinned timestamp can sit inside. The
+  instrument that replaces a bound is a population anyone can enumerate: the columns that can receive a
+  clock-relative end, from `confirm_deadline` to `support_until`, and the question whether any test
+  writes one with a pinned value. That is checkable by the next person. A maximum-window number is not.
+- **The same family, not a fuse yet:** several test files put `CURRENT_DATE` beside a fixed time of day
+  (`392`, `596` and `803` among them, for bookings). No assertion compares a booking's date and time
+  against the clock today. The day one does, those go intermittently red through the day rather than at
+  one moment, which is harder to find, not easier.
+
 ### The honest state of this table
 
-R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. Those are the gaps, named rather than implied.
+R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. Those are the gaps, named rather than implied.
 
 ---
 

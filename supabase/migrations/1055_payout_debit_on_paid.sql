@@ -1391,6 +1391,15 @@ BEGIN
              -- the truth is that we cannot say, which is a fact about us. A screen that
              -- turns our ignorance into a number about them is the defect this row was
              -- built to end, one layer down.
+             --
+             -- This branch is unreachable through this list today: account_wallet_balances
+             -- is built FROM merchants with LEFT JOINs, so every merchant has figures, and
+             -- the cap's only refusal is an id that is not a merchant - which cannot appear
+             -- here, because this list JOINs merchants. It stays because it is a defence
+             -- against a future, not a description of the present: if the cap ever grows a
+             -- second refusal - a DUES_UNKNOWN, say - the row cannot print a 0 for it. Do
+             -- not delete it as dead code; the test asserts the refusal so it cannot be
+             -- deleted quietly either.
              CASE WHEN COALESCE((mc.cap ->> 'ok')::boolean, false) THEN
                LEAST(public._payout_request_limit(),
                      GREATEST(public._payout_daily_limit()

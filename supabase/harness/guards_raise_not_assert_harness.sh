@@ -67,11 +67,18 @@ hostport="$hostpart"
 case "$hostport" in
   *,*) refuse "the connection URL names more than one host ('$hostport'); libpq tries each in turn, so the database this harness creates could land on any of them. Give exactly one local host" ;;
 esac
-# [::1] carries colons of its own, so the bracket form is split before the port is dropped.
-case "$hostport" in
-  \[*\]*) host="${hostport%%]*}]" ;;
-  *) host="${hostport%%:*}" ;;
-esac
+# [::1] carries colons of its own, so the two forms are parsed separately and
+# anything that is neither is refused rather than guessed at: a bracketed host
+# with an optional port, or a bare host with an optional port. `[::1]:5432` used
+# to be left whole by a suffix strip and then refused as a bad host, which fails
+# closed but makes the comment above a promise the code did not keep.
+if [[ "$hostport" =~ ^(\[[0-9a-fA-F:.]+\])(:[0-9]+)?$ ]]; then
+  host="${BASH_REMATCH[1]}"
+elif [[ "$hostport" =~ ^([^:]*)(:[0-9]+)?$ ]]; then
+  host="${BASH_REMATCH[1]}"
+else
+  refuse "the host part of the connection URL ('$hostport') is neither host:port nor [ipv6]:port; give exactly one local host"
+fi
 case "$host" in
   ""|"localhost"|"127.0.0.1"|"[::1]") : ;;
   *) refuse "host must be localhost, 127.0.0.1, ::1 or a unix socket; got '$host'" ;;

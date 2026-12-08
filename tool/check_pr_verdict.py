@@ -299,6 +299,20 @@ def self_test():
     if failures:
         print('\nSELF-TEST FAILED - a case that should have fired did not:\n' + '\n'.join(failures))
         return 1
+    # The argument path, which is where the gate failed on every comment: an empty --pr must
+    # reach the exit-3 sentence rather than argparse's usage error. GITHUB_EVENT_PATH is cleared
+    # so the case is the same on a developer machine and inside a pull_request run.
+    saved = os.environ.pop('GITHUB_EVENT_PATH', None)
+    try:
+        code = main(['--pr', ''])
+    finally:
+        if saved is not None:
+            os.environ['GITHUB_EVENT_PATH'] = saved
+    ok = code == 3
+    print('%-4s %-46s exit=%d want=3' % ('ok' if ok else 'FAIL', 'an empty --pr refuses with a sentence', code))
+    if not ok:
+        failures.append('an empty --pr returned %d, wanted 3' % code)
+
     print('\nself-test: %d cases, %d red and %d green, every one fired as expected'
           % (len(SELF_TEST_CASES),
              sum(1 for c in SELF_TEST_CASES if c[4] != 0),
@@ -308,7 +322,11 @@ def self_test():
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='Refuse a pull request head no verdict names.')
-    p.add_argument('--pr', type=int, default=0, help='pull request number')
+    # Taken as text and parsed here, not by argparse as an int: an empty value must reach the
+    # sentence below rather than argparse's usage error and exit 2. That is how the job went red
+    # on every comment - an issue_comment run passed --pr "" and died in argument parsing, so
+    # the exit-3 sentences this file is careful about never ran.
+    p.add_argument('--pr', default='0', help='pull request number')
     p.add_argument('--repo', default=os.environ.get('GITHUB_REPOSITORY', ''),
                    help='owner/name; defaults to GITHUB_REPOSITORY')
     p.add_argument('--post-check', action='store_true',
@@ -319,7 +337,12 @@ def main(argv=None):
     if args.self_test:
         return self_test()
 
-    number = args.pr
+    raw = str(args.pr).strip()
+    if raw and not raw.isdigit():
+        print('--pr was given %r, which is not a pull request number. An unreadable input is not '
+              'a pass.' % raw)
+        return 3
+    number = int(raw) if raw else 0
     if not number:
         event_path = os.environ.get('GITHUB_EVENT_PATH', '')
         if event_path and os.path.exists(event_path):

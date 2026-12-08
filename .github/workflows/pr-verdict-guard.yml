@@ -58,6 +58,14 @@ concurrency:
 jobs:
   verdict:
     name: PR verdict
+    # The guard that reads a pull request runs only for pull_request. Without this line the
+    # issue_comment trigger in `on:` also starts this job, whose only pull request number is
+    # github.event.pull_request.number - empty on an issue_comment event - so the step becomes
+    # `--pr ""`, argparse refuses the empty int with exit 2, and the job goes red on every
+    # comment anywhere in the repository. A false red on the one check this repository is
+    # trying to make people trust, and it fails in argument parsing so the exit-3 sentences
+    # never run.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

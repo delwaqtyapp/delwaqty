@@ -16,6 +16,14 @@ on:
       pr:
         description: 'Pull request number to check'
         required: true
+  # A dispatch-only workflow cannot bootstrap itself from a branch: GitHub only
+  # learns a workflow exists when an event creates its first run, so a file whose
+  # only trigger is workflow_dispatch returns 404 to dispatch until it is on the
+  # default branch. This trigger exists so the harness registers when it is
+  # changed, and a run on that pull request is a real check of the same tool.
+  pull_request:
+    paths:
+      - '.github/workflows/pr-verdict-proof.yml'
 
 permissions:
   contents: read
@@ -35,5 +43,5 @@ jobs:
       - name: Check the pull request named by the dispatch input
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr }}
+          PR_NUMBER: ${{ inputs.pr || github.event.pull_request.number }}
         run: python3 tool/check_pr_verdict.py --pr "$PR_NUMBER"

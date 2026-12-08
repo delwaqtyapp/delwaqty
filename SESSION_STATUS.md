@@ -333,7 +333,8 @@
   - `opencode` (OpenCode Free, noauth) — primary free backend, routes to `big-pickle`/Claude/etc.
   - `openrouter` — using the real valid key `sk-or-v1-435…` previously embedded in the stale `oxalpha` provider in `opencode.json`.
   - `auggie` (noauth).
-- **Gateway verified:** `GET /v1/models` (Bearer `sk-f6ed4d7ee178e258-1a3aa6-12a74cb1`) → HTTP 200, **1796 models**.
+- **Gateway verified:** `GET /v1/models` (Bearer `[REDACTED: leaked gateway key]`) → HTTP 200, **1796 models**.
+- **Note:** the gateway key above was removed from this line as a leaked credential. It remains in this repository's history, so it must be treated as compromised and rotated; removing it here does not remove it from any clone.
 - **Model smoke tests** (chat completion, `max_tokens=20`):
   | Model | Result |
   |---|---|

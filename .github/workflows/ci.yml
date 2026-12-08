@@ -274,6 +274,21 @@ jobs:
         run: |
           python3 tool/check_zero_input_refusal.py --self-test
           python3 tool/check_zero_input_refusal.py
+      - name: Money-path migrations do not read ROW_COUNT
+        # GET DIAGNOSTICS ROW_COUNT describes the last statement executed, not the
+        # statement you are looking at, and the number feeds a branch that decides
+        # whether money moved. Nothing errors when it is wrong.
+        #
+        # The check reads raw text, not parsed statements, because this repo patches
+        # live function bodies by splicing text: that is how a new one actually
+        # arrives, and a statement-only check would be green for that case.
+        #
+        # Every site in the tree today is in the baseline with its reason and an
+        # exact count, so the file only shrinks. It prints the repo-wide number as
+        # well, so the population the rule does not cover stays visible.
+        run: |
+          python3 tool/check_money_rowcount.py --self-test
+          python3 tool/check_money_rowcount.py
   test:
     name: Test
     runs-on: ubuntu-latest

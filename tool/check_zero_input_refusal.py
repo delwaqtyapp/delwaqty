@@ -48,6 +48,7 @@ TABLE = {
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
+    'tool/check_money_rowcount.py': ['--root', '{root}'],
     'tool/check_pr_base.py': ['--pr', '0'],
     'tool/check_rollback_coverage.py': ['{root}/none.sql'],
     'tool/check_rollback_file.py': ['{root}/none.sql'],

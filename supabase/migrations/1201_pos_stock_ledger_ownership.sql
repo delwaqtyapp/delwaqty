@@ -70,7 +70,7 @@
 -- Precondition: this file emits both return bodies itself, and refuses unless the body in front of
 -- it is one it knows: either the body it emits or the body 1001 installs. It has to accept two
 -- shapes because 1196 rewrites both functions first, and 1196's composed bodies are byte-identical
--- to the ones here - 46df094b / 18110 for the sale, a194bbeb / 8366 for the undo - so on the chain
+-- to the ones here - f3036730 / 18297 for the sale, a9239208 / 8447 for the undo - so on the chain
 -- the normal path is the skip branch, and nothing is skipped that this file would have changed.
 -- 1001's own bodies, b17ac9a0 / 17878 and 4d062d63 / 8129, stay accepted so the file still stands
 -- on its own if it is ever applied without 1196.
@@ -85,10 +85,10 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is missing, so 856 has not run';
   END IF;
-  IF md5(v_src) = '46df094bfdfe4aa77b816a4ddb408d08' AND length(v_src) = 18110 THEN
+  IF md5(v_src) = 'f30367303e8454e651f93987ac44dca6' AND length(v_src) = 18297 THEN
     RAISE NOTICE '1201: cashier_return_sale already declares ledger ownership, skipped';
   ELSIF md5(v_src) <> 'b17ac9a0d521c736189fa8ee90e27a05' OR length(v_src) <> 17878 THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is neither the body 1196 composes and this file emits (46df094bfdfe4aa77b816a4ddb408d08 / 18110) nor 1001''s body (b17ac9a0d521c736189fa8ee90e27a05 / 17878) - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is neither the body 1196 composes and this file emits (f30367303e8454e651f93987ac44dca6 / 18297) nor 1001''s body (b17ac9a0d521c736189fa8ee90e27a05 / 17878) - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
@@ -96,10 +96,10 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is missing, so 856 has not run';
   END IF;
-  IF md5(v_src) = 'a194bbebc8e7dd08f2041647005d01a7' AND length(v_src) = 8366 THEN
+  IF md5(v_src) = 'a9239208889bdce423b5a021638283cb' AND length(v_src) = 8447 THEN
     RAISE NOTICE '1201: cashier_return_undo already declares ledger ownership, skipped';
   ELSIF md5(v_src) <> '4d062d63966b8371263b147ce264124c' OR length(v_src) <> 8129 THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is neither the body 1196 composes and this file emits (a194bbebc8e7dd08f2041647005d01a7 / 8366) nor 1001''s body (4d062d63966b8371263b147ce264124c / 8129) - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is neither the body 1196 composes and this file emits (a9239208889bdce423b5a021638283cb / 8447) nor 1001''s body (4d062d63966b8371263b147ce264124c / 8129) - live md5 %, length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 END
 $precondition$;
@@ -611,8 +611,8 @@ BEGIN
 
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
-  IF md5(v_src) <> 'a194bbebc8e7dd08f2041647005d01a7' OR length(v_src) <> 8366 THEN
-    v_bad := v_bad || format('cashier_return_undo is not the body this file installs (md5 %s, length %s; expected a194bbebc8e7dd08f2041647005d01a7 / 8366)', md5(v_src), length(v_src));
+  IF md5(v_src) <> 'a9239208889bdce423b5a021638283cb' OR length(v_src) <> 8447 THEN
+    v_bad := v_bad || format('cashier_return_undo is not the body this file installs (md5 %s, length %s; expected a9239208889bdce423b5a021638283cb / 8447)', md5(v_src), length(v_src));
   END IF;
   IF position($o$      PERFORM set_config('pos.stock_ledger', 'caller', true);$o$ IN v_src) = 0 THEN
     v_bad := v_bad || format('cashier_return_undo does not declare ledger ownership (md5 %s, length %s)', md5(v_src), length(v_src));

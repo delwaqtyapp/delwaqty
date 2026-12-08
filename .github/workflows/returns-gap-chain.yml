@@ -382,19 +382,19 @@ jobs:
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1201 (final body)     46df094b / 18110  - 1001 installed b17ac9a0 /
+          #   cashier_return_sale         1201 (final body)     f3036730 / 18297  - 1001 installed b17ac9a0 /
           #                                                                       17878; 1196 composes the body with
           #                                                                       the kind and ledger markers and 1201
           #                                                                       emits the same bytes, so the final
-          #                                                                       body is 46df094b, not 1001's
-          #   cashier_return_undo         1201 (final body)      a194bbeb / 8366   - 1001 installed 4d062d63 /
+          #                                                                       body is f3036730, not 1001's
+          #   cashier_return_undo         1201 (final body)      a9239208 / 8447   - 1001 installed 4d062d63 /
           #                                                                       8129; 1196 puts the kind and
           #                                                                       ledger markers around the UPDATE
           #                                                                       and 1201 emits the same bytes
           #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' '46df094b/18110'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a194bbeb/8366'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'f30367303e8454e651f93987ac44dca6/18297'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208889bdce423b5a021638283cb/8447'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 

@@ -1,4 +1,4 @@
--- Run after 1096 and 1148. Synthetic fixtures, rolled back.
+-- Run after 1168 and 1169. Synthetic fixtures, rolled back.
 --   A. the record exists: the column, the pair CHECK, the trigger and its shape, the seam.
 --   B. a merchant-funded coupon is stamped at insert, and the seam says the shop funded it.
 --   C. a platform-funded coupon stamps NULL, and the seam returns the coupon amount.

@@ -1,15 +1,15 @@
--- 1148, who funded a coupon is decided when the order is created and recorded on the order.
+-- 1169, who funded a coupon is decided when the order is created and recorded on the order.
 --
--- 1096 decided the merchant's commission base and the platform's coupon credit from the
+-- 1168 decided the merchant's commission base and the platform's coupon credit from the
 -- coupon's funder, and asked that question of the live public.coupons row at five places:
 --
---   * _record_order_settlement  merchant base        (1096 section 4)
---   * _record_order_settlement  platform coupon paid (1096 section 4b, inferred from the base)
---   * _record_delivery_earnings merchant base        (1096 section 5)
---   * _749_post_remittance_commissions platform coupon (1096 section 7, inferred from the base)
---   * _749_post_remittance_commissions fallback base (1096 section 7, the no-commission-row case)
+--   * _record_order_settlement  merchant base        (1168 section 4)
+--   * _record_order_settlement  platform coupon paid (1168 section 4b, inferred from the base)
+--   * _record_delivery_earnings merchant base        (1168 section 5)
+--   * _749_post_remittance_commissions platform coupon (1168 section 7, inferred from the base)
+--   * _749_post_remittance_commissions fallback base (1168 section 7, the no-commission-row case)
 --
--- 1096's own header records coupons.merchant_id as admin-editable, and its section 7 protects the
+-- 1168's own header records coupons.merchant_id as admin-editable, and its section 7 protects the
 -- scan by reading the frozen base off platform_commissions. The places that WRITE that base have
 -- nothing frozen to read yet, so between order creation and settlement a single admin edit to
 -- coupons.merchant_id moves the merchant's commission and the platform's coupon credit, silently,
@@ -26,7 +26,7 @@
 --     has exactly one writer today, create_order's INSERT (221:156-162), and nothing updates it.
 --     The trigger covers the day that stops being true, and it does not fire on this file's own
 --     backfill, which writes only the new column.
---   * public._order_platform_coupon, which 1096 created and nothing called, becomes the single
+--   * public._order_platform_coupon, which 1168 created and nothing called, becomes the single
 --     seam. Its contract is unchanged: 0 when there is no coupon or the shop funded it, the
 --     coupon amount when the platform did.
 --   * the two inferences (a frozen base at or above the subtotal means the platform funded it)
@@ -46,7 +46,7 @@
 -- their bases are frozen in platform_commissions and this file does not invent a history for
 -- them. An open order whose coupon row is gone raises, and the file changes nothing.
 --
--- Order of application: this file reads the bodies 1096 writes, so 1096 must be applied first.
+-- Order of application: this file reads the bodies 1168 writes, so 1168 must be applied first.
 -- Every patch below is anchored string surgery on the body the target actually has: each anchor
 -- must appear exactly once or the file refuses and changes nothing. Re-running it is a NOTICE,
 -- not a second patch. No top-level BEGIN/COMMIT. Rollback at the end.
@@ -113,7 +113,7 @@ CREATE TRIGGER orders_stamp_coupon_funder
   FOR EACH ROW EXECUTE FUNCTION public.orders_stamp_coupon_funder();
 
 -- ─── 3. the seam reads the record ────────────────────────────────────────────────────────
--- Contract unchanged from 1096: 0 when there is no coupon or the shop funded it, the coupon
+-- Contract unchanged from 1168: 0 when there is no coupon or the shop funded it, the coupon
 -- amount when the platform did. A missing order still returns NULL, and every call site
 -- coalesces.
 CREATE OR REPLACE FUNCTION public._order_platform_coupon(p_order uuid)
@@ -131,7 +131,7 @@ REVOKE ALL ON FUNCTION public._order_platform_coupon(uuid) FROM PUBLIC, anon, au
 -- An admin edit to coupons.merchant_id between creation and settlement moved this base.
 DO $s4$
 DECLARE v_defs text[]; v_def text; v_new text; v_cnt int;
-  v_a constant text := $q$      -- 1096: a merchant-funded coupon means the shop set a lower
+  v_a constant text := $q$      -- 1168: a merchant-funded coupon means the shop set a lower
       -- price, so the platform charges its rate on what the customer actually paid for goods.
       -- A platform-funded coupon is the platform's own money, so the base stays the full
       -- goods value.
@@ -139,7 +139,7 @@ DECLARE v_defs text[]; v_def text; v_new text; v_cnt int;
       IF o.coupon_id IS NOT NULL AND COALESCE(o.discount, 0) > 0
          AND EXISTS (SELECT 1 FROM public.coupons c
                       WHERE c.id = o.coupon_id AND c.merchant_id IS NOT NULL) THEN$q$;
-  v_r constant text := $q$      -- 1148: the funder is recorded on this order at creation, not asked of the coupon row
+  v_r constant text := $q$      -- 1169: the funder is recorded on this order at creation, not asked of the coupon row
       -- at settlement. coupons.merchant_id is admin-editable, so asking the row let one edit
       -- move the merchant's base and the platform's coupon credit with no record that
       -- either had moved.
@@ -156,12 +156,12 @@ BEGIN
   END IF;
   v_def := v_defs[1];
   IF position(v_r in v_def) > 0 THEN
-    RAISE NOTICE '1148: _record_order_settlement already patched';
+    RAISE NOTICE '1169: _record_order_settlement already patched';
     RETURN;
   END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '_record_order_settlement: anchor appears % times in _record_order_settlement, expected 1; nothing changed. 1096 must be applied first.', v_cnt;
+    RAISE EXCEPTION '_record_order_settlement: anchor appears % times in _record_order_settlement, expected 1; nothing changed. 1168 must be applied first.', v_cnt;
   END IF;
   v_new := replace(v_def, v_a, v_r);
   EXECUTE v_new;
@@ -170,11 +170,11 @@ END $s4$;
 -- This credit was inferred from the base equalling the subtotal; the record decides it.
 DO $s5$
 DECLARE v_defs text[]; v_def text; v_new text; v_cnt int;
-  v_a constant text := $q$      -- 1096: the platform's coupon is paid to the shop here, at settlement, and not only
+  v_a constant text := $q$      -- 1168: the platform's coupon is paid to the shop here, at settlement, and not only
       -- at the remittance scan: a fully coupon-funded order has no goods obligation, so no
       -- token is issued for it and the scan never runs.
       IF COALESCE(v_gross, 0) >= COALESCE(o.subtotal, 0) AND COALESCE(o.discount, 0) > 0 THEN$q$;
-  v_r constant text := $q$      -- 1148: the platform's coupon is paid to the shop here, at settlement, and not only
+  v_r constant text := $q$      -- 1169: the platform's coupon is paid to the shop here, at settlement, and not only
       -- at the remittance scan: a fully coupon-funded order has no goods obligation, so no
       -- token is issued for it and the scan never runs. Whether the platform funded it is
       -- read from this order's own record, not inferred from the base computed above.
@@ -189,12 +189,12 @@ BEGIN
   END IF;
   v_def := v_defs[1];
   IF position(v_r in v_def) > 0 THEN
-    RAISE NOTICE '1148: _record_order_settlement already patched';
+    RAISE NOTICE '1169: _record_order_settlement already patched';
     RETURN;
   END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '_record_order_settlement: anchor appears % times in _record_order_settlement, expected 1; nothing changed. 1096 must be applied first.', v_cnt;
+    RAISE EXCEPTION '_record_order_settlement: anchor appears % times in _record_order_settlement, expected 1; nothing changed. 1168 must be applied first.', v_cnt;
   END IF;
   v_new := replace(v_def, v_a, v_r);
   EXECUTE v_new;
@@ -203,13 +203,13 @@ END $s5$;
 -- The cash path had the same exposure as section 1.
 DO $s6$
 DECLARE v_defs text[]; v_def text; v_new text; v_cnt int;
-  v_a constant text := $q$        -- 1096: a merchant-funded coupon means the shop set a lower
+  v_a constant text := $q$        -- 1168: a merchant-funded coupon means the shop set a lower
         -- price; the platform charges its rate on what the customer actually paid for goods.
         v_gross := COALESCE(v_order.subtotal, 0);
         IF v_order.coupon_id IS NOT NULL AND COALESCE(v_order.discount, 0) > 0
            AND EXISTS (SELECT 1 FROM public.coupons c
                         WHERE c.id = v_order.coupon_id AND c.merchant_id IS NOT NULL) THEN$q$;
-  v_r constant text := $q$        -- 1148: the funder is recorded on this order at creation, not asked of the coupon row
+  v_r constant text := $q$        -- 1169: the funder is recorded on this order at creation, not asked of the coupon row
         -- at settlement, for the same reason as in _record_order_settlement.
         v_gross := COALESCE(v_order.subtotal, 0);
         IF v_order.coupon_id IS NOT NULL AND COALESCE(v_order.discount, 0) > 0
@@ -224,12 +224,12 @@ BEGIN
   END IF;
   v_def := v_defs[1];
   IF position(v_r in v_def) > 0 THEN
-    RAISE NOTICE '1148: _record_delivery_earnings already patched';
+    RAISE NOTICE '1169: _record_delivery_earnings already patched';
     RETURN;
   END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '_record_delivery_earnings: anchor appears % times in _record_delivery_earnings, expected 1; nothing changed. 1096 must be applied first.', v_cnt;
+    RAISE EXCEPTION '_record_delivery_earnings: anchor appears % times in _record_delivery_earnings, expected 1; nothing changed. 1168 must be applied first.', v_cnt;
   END IF;
   v_new := replace(v_def, v_a, v_r);
   EXECUTE v_new;
@@ -238,7 +238,7 @@ END $s6$;
 -- The scan inferred the funder from a frozen base; the record decides it.
 DO $s7$
 DECLARE v_defs text[]; v_def text; v_new text; v_cnt int;
-  v_a constant text := $q$  -- 1096: the platform's coupon is money the platform owes the shop for goods nobody paid
+  v_a constant text := $q$  -- 1168: the platform's coupon is money the platform owes the shop for goods nobody paid
   -- for, so it is paid here, above the zero-goods return. Who funded it is read from the
   -- frozen base on this order's commission row (a platform-funded base is the full
   -- subtotal) and the amount from orders.discount, because coupons.merchant_id is an
@@ -251,7 +251,7 @@ DECLARE v_defs text[]; v_def text; v_new text; v_cnt int;
     LEFT JOIN public.platform_commissions pc
       ON pc.reference_type = 'order' AND pc.reference_id = o.id
    WHERE o.id = p_order;$q$;
-  v_r constant text := $q$  -- 1148: the platform's coupon is money the platform owes the shop for goods nobody paid
+  v_r constant text := $q$  -- 1169: the platform's coupon is money the platform owes the shop for goods nobody paid
   -- for, so it is paid here, above the zero-goods return. Who funded it is read from this
   -- order's own record, written when the order was created, and the amount from
   -- orders.discount. Neither moves when an admin edits coupons.merchant_id.
@@ -269,12 +269,12 @@ BEGIN
   END IF;
   v_def := v_defs[1];
   IF position(v_r in v_def) > 0 THEN
-    RAISE NOTICE '1148: _749_post_remittance_commissions already patched';
+    RAISE NOTICE '1169: _749_post_remittance_commissions already patched';
     RETURN;
   END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '_749_post_remittance_commissions: anchor appears % times in _749_post_remittance_commissions, expected 1; nothing changed. 1096 must be applied first.', v_cnt;
+    RAISE EXCEPTION '_749_post_remittance_commissions: anchor appears % times in _749_post_remittance_commissions, expected 1; nothing changed. 1168 must be applied first.', v_cnt;
   END IF;
   v_new := replace(v_def, v_a, v_r);
   EXECUTE v_new;
@@ -297,12 +297,12 @@ BEGIN
   END IF;
   v_def := v_defs[1];
   IF position(v_r in v_def) > 0 THEN
-    RAISE NOTICE '1148: _749_post_remittance_commissions already patched';
+    RAISE NOTICE '1169: _749_post_remittance_commissions already patched';
     RETURN;
   END IF;
   v_cnt := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '_749_post_remittance_commissions: anchor appears % times in _749_post_remittance_commissions, expected 1; nothing changed. 1096 must be applied first.', v_cnt;
+    RAISE EXCEPTION '_749_post_remittance_commissions: anchor appears % times in _749_post_remittance_commissions, expected 1; nothing changed. 1168 must be applied first.', v_cnt;
   END IF;
   v_new := replace(v_def, v_a, v_r);
   EXECUTE v_new;
@@ -318,7 +318,7 @@ END $s8$;
 --   settled orders, a commission row exists: the base on that row was frozen when it was
 --     computed, and it carries the answer. subtotal minus discount means the shop funded the
 --     coupon and was charged on the discounted goods; subtotal means the platform funded it,
---     because a platform-funded coupon leaves the merchant base at the full goods value (1096
+--     because a platform-funded coupon leaves the merchant base at the full goods value (1168
 --     section 4). For a shop-funded row the shop is the order's own merchant: create_order
 --     refuses a coupon whose merchant_id is not the order's merchant (221, COUPON_WRONG_MERCHANT),
 --     so on any order create_order wrote, the shop that funded the coupon is orders.merchant_id,
@@ -405,7 +405,7 @@ BEGIN
       v_odd + v_conflict + v_nomerch + v_gone, v_detail;
   END IF;
 
-  RAISE NOTICE '1148: stamped % open orders from today''s coupon row (best available answer, not necessarily the funder at creation) and % settled orders from their frozen commission base. % settled orders are provably platform-funded and % carry a coupon with no discount, so their funder moves no money; both keep NULL, which is the platform-funded encoding.',
+  RAISE NOTICE '1169: stamped % open orders from today''s coupon row (best available answer, not necessarily the funder at creation) and % settled orders from their frozen commission base. % settled orders are provably platform-funded and % carry a coupon with no discount, so their funder moves no money; both keep NULL, which is the platform-funded encoding.',
                v_open, v_shop, v_platform, v_inert;
 END $bf$;
 
@@ -419,7 +419,7 @@ BEGIN
      AND a.attname  = 'coupon_funder_merchant_id'
      AND NOT a.attisdropped;
   IF v_t IS DISTINCT FROM 'uuid' THEN
-    RAISE EXCEPTION '1148: orders.coupon_funder_merchant_id is %, expected uuid', coalesce(v_t, 'missing');
+    RAISE EXCEPTION '1169: orders.coupon_funder_merchant_id is %, expected uuid', coalesce(v_t, 'missing');
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
@@ -427,14 +427,14 @@ BEGIN
                     AND conname  = 'orders_coupon_funder_requires_coupon'
                     AND contype  = 'c'
                     AND convalidated) THEN
-    RAISE EXCEPTION '1148: orders_coupon_funder_requires_coupon is missing or not validated';
+    RAISE EXCEPTION '1169: orders_coupon_funder_requires_coupon is missing or not validated';
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.orders'::regclass
                     AND tgname  = 'orders_stamp_coupon_funder'
                     AND tgenabled = 'O') THEN
-    RAISE EXCEPTION '1148: trigger orders_stamp_coupon_funder is missing or disabled';
+    RAISE EXCEPTION '1169: trigger orders_stamp_coupon_funder is missing or disabled';
   END IF;
 
   -- the seam reads the column and no longer joins the coupon row
@@ -444,7 +444,7 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = '_order_platform_coupon';
   IF v_ok IS NOT TRUE THEN
-    RAISE EXCEPTION '1148: _order_platform_coupon does not read the recorded funder';
+    RAISE EXCEPTION '1169: _order_platform_coupon does not read the recorded funder';
   END IF;
 
   -- every patched body calls the seam
@@ -453,7 +453,7 @@ BEGIN
          AND p.proname IN ('_record_order_settlement', '_record_delivery_earnings',
                            '_749_post_remittance_commissions')
          AND position('public._order_platform_coupon(' in p.prosrc) > 0) <> 3 THEN
-    RAISE EXCEPTION '1148: not all three money bodies call _order_platform_coupon';
+    RAISE EXCEPTION '1169: not all three money bodies call _order_platform_coupon';
   END IF;
 
   -- and none of them still asks the coupon row who funded it
@@ -463,7 +463,7 @@ BEGIN
                            '_749_post_remittance_commissions')
          AND (position('c.merchant_id IS NOT NULL' in p.prosrc) > 0
               OR position('c.merchant_id IS NULL' in p.prosrc) > 0)) <> 0 THEN
-    RAISE EXCEPTION '1148: a money body still asks the coupon row who funded it';
+    RAISE EXCEPTION '1169: a money body still asks the coupon row who funded it';
   END IF;
 
   -- the invariant the backfill exists to leave behind: no order with a coupon carries an
@@ -478,7 +478,7 @@ BEGIN
                                WHERE pc.reference_type = 'order' AND pc.reference_id = o.id)
                   AND EXISTS (SELECT 1 FROM public.coupons c
                                WHERE c.id = o.coupon_id AND c.merchant_id IS NULL))) <> 0 THEN
-    RAISE EXCEPTION '1148: an order with a coupon still carries an ambiguous NULL funder';
+    RAISE EXCEPTION '1169: an order with a coupon still carries an ambiguous NULL funder';
   END IF;
 
   -- each base block still reduces the base, which a patch that swallows the statement would drop
@@ -488,7 +488,7 @@ BEGIN
                AND position('v_gross := GREATEST(v_gross - o.discount, 0);' in p.prosrc) > 0)
            OR (p.proname = '_record_delivery_earnings'
                AND position('v_gross := GREATEST(v_gross - v_order.discount, 0);' in p.prosrc) > 0))) <> 2 THEN
-    RAISE EXCEPTION '1148: a merchant base block lost its reduction statement';
+    RAISE EXCEPTION '1169: a merchant base block lost its reduction statement';
   END IF;
 END $pc$;
 

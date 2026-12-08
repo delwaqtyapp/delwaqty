@@ -1,4 +1,4 @@
--- 1096 — a coupon is money already taken off the bill, everywhere the money is computed.
+-- 1168 — a coupon is money already taken off the bill, everywhere the money is computed.
 --
 -- create_order (221:137-148) prices the coupon into orders.discount and sets
 -- orders.total_amount = subtotal + delivery_fee - discount, so the customer handed the
@@ -63,7 +63,7 @@ BEGIN
    WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
      AND conname = 'merchant_cash_ledger_kind_check';
   IF v_def IS NOT NULL AND position('platform_coupon' in v_def) > 0 THEN
-    RAISE NOTICE '1096: merchant_cash_ledger already accepts platform_coupon';
+    RAISE NOTICE '1168: merchant_cash_ledger already accepts platform_coupon';
   ELSE
     FOR c IN SELECT conname FROM pg_constraint
               WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
@@ -82,17 +82,17 @@ $ck$;
 DO $p1$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$        v_goods_pre := GREATEST(COALESCE(o.subtotal, 0), 0);$q$;
-  v_r constant text := $q$        -- 1096: a coupon is money someone already took off the bill.
+  v_r constant text := $q$        -- 1168: a coupon is money someone already took off the bill.
         -- The captain only ever collected the discounted goods, so his obligation
         -- is what he holds, never the pre-coupon subtotal.
         v_goods_pre := GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0), 0);$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('1096: a coupon is money' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _record_order_settlement goods base already patched';
+  IF position('1168: a coupon is money' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _record_order_settlement goods base already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-      RAISE EXCEPTION '1096: _record_order_settlement anchor (goods base) not found exactly once - is 749 the body this target has?';
+      RAISE EXCEPTION '1168: _record_order_settlement anchor (goods base) not found exactly once - is 749 the body this target has?';
     END IF;
     v_new := replace(v_def, v_a, v_r);
     EXECUTE v_new;
@@ -104,7 +104,7 @@ $p1$;
 DO $p2$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$      v_gross := COALESCE(o.subtotal, 0);$q$;
-  v_r constant text := $q$      -- 1096: a merchant-funded coupon means the shop set a lower
+  v_r constant text := $q$      -- 1168: a merchant-funded coupon means the shop set a lower
       -- price, so the platform charges its rate on what the customer actually paid for goods.
       -- A platform-funded coupon is the platform's own money, so the base stays the full
       -- goods value.
@@ -116,11 +116,11 @@ DECLARE v_def text; v_new text;
       END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('1096: a merchant-funded coupon means' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _record_order_settlement merchant base already patched';
+  IF position('1168: a merchant-funded coupon means' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _record_order_settlement merchant base already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-      RAISE EXCEPTION '1096: _record_order_settlement anchor (merchant base) not found exactly once - review by hand';
+      RAISE EXCEPTION '1168: _record_order_settlement anchor (merchant base) not found exactly once - review by hand';
     END IF;
     v_new := replace(v_def, v_a, v_r);
     EXECUTE v_new;
@@ -150,7 +150,7 @@ DECLARE v_def text;
       VALUES (v_merchant_uid, 'order', p_order_id, v_gross, v_rate, v_commission,
               v_gross - v_commission, v_currency, 'computed')
       ON CONFLICT (reference_type, reference_id) DO NOTHING;
-      -- 1096: the platform's coupon is paid to the shop here, at settlement, and not only
+      -- 1168: the platform's coupon is paid to the shop here, at settlement, and not only
       -- at the remittance scan: a fully coupon-funded order has no goods obligation, so no
       -- token is issued for it and the scan never runs.
       IF COALESCE(v_gross, 0) >= COALESCE(o.subtotal, 0) AND COALESCE(o.discount, 0) > 0 THEN
@@ -159,11 +159,11 @@ DECLARE v_def text;
       END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('1096: the platform''s coupon is paid to the shop here' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _record_order_settlement platform coupon credit already patched';
+  IF position('1168: the platform''s coupon is paid to the shop here' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _record_order_settlement platform coupon credit already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-      RAISE EXCEPTION '1096: settlement merchant commission row anchor not found exactly once';
+      RAISE EXCEPTION '1168: settlement merchant commission row anchor not found exactly once';
     END IF;
     EXECUTE replace(v_def, v_a, v_r);
   END IF;
@@ -174,25 +174,25 @@ $p2b$;
 -- 749 writes the captain's delivery earnings GROSS only where the QR scan will carry the
 -- commission debit, and the scan needs an open 'goods' obligation to exist. Its test asked
 -- whether the goods money net of the platform gift was above zero, which was the whole of
--- the obligation before 1096. After 1096 the obligation is net of the coupon as well, so a
+-- the obligation before 1168. After 1168 the obligation is net of the coupon as well, so a
 -- fully coupon-funded order - obligation zero, no token, no scan - was still written GROSS:
 -- the captain kept a delivery fee with no commission charged against it anywhere, and the
 -- platform paid that commission out of its own pocket.
 DO $p2c$
 DECLARE v_def text;
   v_a constant text := $q$  IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - v_credit, 0) > 0 THEN$q$;
-  v_r constant text := $q$  -- 1096: the scan needs a goods obligation to exist, and the obligation is now
+  v_r constant text := $q$  -- 1168: the scan needs a goods obligation to exist, and the obligation is now
   -- net of the coupon as well as the platform gift. A fully coupon-funded order has no
   -- obligation, so it never gets a token: writing GROSS there would record the delivery fee
   -- with no commission charged against it anywhere.
   IF v_is_cash AND GREATEST(COALESCE(o.subtotal, 0) - COALESCE(o.discount, 0) - v_credit, 0) > 0 THEN$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('1096: the scan needs a goods obligation to exist' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _record_order_settlement gross/net test already patched';
+  IF position('1168: the scan needs a goods obligation to exist' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _record_order_settlement gross/net test already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-      RAISE EXCEPTION '1096: gross/net anchor not found exactly once - 749 may have moved it';
+      RAISE EXCEPTION '1168: gross/net anchor not found exactly once - 749 may have moved it';
     END IF;
     EXECUTE replace(v_def, v_a, v_r);
   END IF;
@@ -205,7 +205,7 @@ $p2c$;
 DO $p3$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$        v_gross := COALESCE(v_order.subtotal, 0);$q$;
-  v_r constant text := $q$        -- 1096: a merchant-funded coupon means the shop set a lower
+  v_r constant text := $q$        -- 1168: a merchant-funded coupon means the shop set a lower
         -- price; the platform charges its rate on what the customer actually paid for goods.
         v_gross := COALESCE(v_order.subtotal, 0);
         IF v_order.coupon_id IS NOT NULL AND COALESCE(v_order.discount, 0) > 0
@@ -215,11 +215,11 @@ DECLARE v_def text; v_new text;
         END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('1096: a merchant-funded coupon means the shop set a lower' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _record_delivery_earnings merchant base already patched';
+  IF position('1168: a merchant-funded coupon means the shop set a lower' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _record_delivery_earnings merchant base already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-      RAISE EXCEPTION '1096: _record_delivery_earnings anchor (merchant base) not found exactly once - review by hand';
+      RAISE EXCEPTION '1168: _record_delivery_earnings anchor (merchant base) not found exactly once - review by hand';
     END IF;
     v_new := replace(v_def, v_a, v_r);
     EXECUTE v_new;
@@ -231,15 +231,15 @@ $p3$;
 DO $p4$
 DECLARE v_def text; v_new text;
   v_a constant text := $q$          v_goods_pre := GREATEST(COALESCE(v_order.subtotal, 0), 0);$q$;
-  v_r constant text := $q$          -- 1096: the captain collected the discounted goods.
+  v_r constant text := $q$          -- 1168: the captain collected the discounted goods.
           v_goods_pre := GREATEST(COALESCE(v_order.subtotal, 0) - COALESCE(v_order.discount, 0), 0);$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('1096: the captain collected the discounted goods' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _record_delivery_earnings goods base already patched';
+  IF position('1168: the captain collected the discounted goods' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _record_delivery_earnings goods base already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a) <> 1 THEN
-      RAISE EXCEPTION '1096: _record_delivery_earnings anchor (goods base) not found exactly once - review by hand';
+      RAISE EXCEPTION '1168: _record_delivery_earnings anchor (goods base) not found exactly once - review by hand';
     END IF;
     v_new := replace(v_def, v_a, v_r);
     EXECUTE v_new;
@@ -252,7 +252,7 @@ $p4$;
 -- whatever the coupon row says today:
 --
 --   * the merchant's base is read off this order's own commission row, written at delivery,
---     so an obligation written before 1096 (which stores the pre-coupon subtotal) is never
+--     so an obligation written before 1168 (which stores the pre-coupon subtotal) is never
 --     charged the discount twice, and an admin edit to coupons.merchant_id after delivery
 --     cannot change what the shop is charged;
 --   * the platform's coupon is paid above the zero-goods return, because a fully
@@ -270,7 +270,7 @@ DECLARE v_def text; v_new text;
   v_r0 constant text := $q$  IF p_order IS NULL OR p_goods_total IS NULL THEN
     RETURN jsonb_build_object('ok', true, 'skipped', true);
   END IF;
-  -- 1096: the platform's coupon is money the platform owes the shop for goods nobody paid
+  -- 1168: the platform's coupon is money the platform owes the shop for goods nobody paid
   -- for, so it is paid here, above the zero-goods return. Who funded it is read from the
   -- frozen base on this order's commission row (a platform-funded base is the full
   -- subtotal) and the amount from orders.discount, because coupons.merchant_id is an
@@ -293,9 +293,9 @@ DECLARE v_def text; v_new text;
   v_a4 constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
   v_mc := round(p_goods_total * v_mr / 100, 2);$q$;
   v_r4 constant text := $q$  v_mr := public._resolve_commission_rate('merchant', p_merchant, public._merchant_region(p_merchant));
-  -- 1096: the merchant's base is decided once, at delivery, and written on this order's
+  -- 1168: the merchant's base is decided once, at delivery, and written on this order's
   -- commission row. The scan reads that base instead of recomputing it from p_goods_total
-  -- plus today's coupon: an obligation written before 1096 already stores the pre-coupon
+  -- plus today's coupon: an obligation written before 1168 already stores the pre-coupon
   -- subtotal, so adding the coupon to it counts the discount twice (90 + 9 = 99, a
   -- commission of 2.97 on a bill of 81), and coupons.merchant_id is editable, so
   -- recomputing here would let an edit after delivery change what the shop is charged.
@@ -325,23 +325,23 @@ DECLARE v_def text; v_new text;
           v_mc, v_m_base - v_mc, 'EGP', 'settled', now())$q$;
 BEGIN
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
-  IF position('1096: the merchant''s base is decided once' in v_def) > 0 THEN
-    RAISE NOTICE '1096: _749_post_remittance_commissions already patched';
+  IF position('1168: the merchant''s base is decided once' in v_def) > 0 THEN
+    RAISE NOTICE '1168: _749_post_remittance_commissions already patched';
   ELSE
     IF (length(v_def) - length(replace(v_def, v_a0, ''))) / length(v_a0) <> 1 THEN
-      RAISE EXCEPTION '1096: remittance anchor 0 (zero-goods return) not found exactly once';
+      RAISE EXCEPTION '1168: remittance anchor 0 (zero-goods return) not found exactly once';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_a3, ''))) / length(v_a3) <> 1 THEN
-      RAISE EXCEPTION '1096: remittance anchor 1 (declare) not found exactly once';
+      RAISE EXCEPTION '1168: remittance anchor 1 (declare) not found exactly once';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_a4, ''))) / length(v_a4) <> 1 THEN
-      RAISE EXCEPTION '1096: remittance anchor 2 (merchant base) not found exactly once';
+      RAISE EXCEPTION '1168: remittance anchor 2 (merchant base) not found exactly once';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_a5, ''))) / length(v_a5) <> 1 THEN
-      RAISE EXCEPTION '1096: remittance anchor 3 (merchant debit) not found exactly once - 894 may have moved it again';
+      RAISE EXCEPTION '1168: remittance anchor 3 (merchant debit) not found exactly once - 894 may have moved it again';
     END IF;
     IF (length(v_def) - length(replace(v_def, v_a6, ''))) / length(v_a6) <> 1 THEN
-      RAISE EXCEPTION '1096: remittance anchor 4 (commission row) not found exactly once';
+      RAISE EXCEPTION '1168: remittance anchor 4 (commission row) not found exactly once';
     END IF;
     v_new := replace(replace(replace(replace(v_def, v_a3, v_r3), v_a0, v_r0), v_a4, v_r4), v_a6, v_r6);
     EXECUTE v_new;
@@ -354,40 +354,40 @@ DO $post$
 DECLARE v_def text; v_kinds text; v_n int;
 BEGIN
   IF to_regprocedure('public._order_platform_coupon(uuid)') IS NULL THEN
-    RAISE EXCEPTION '1096 postcheck: _order_platform_coupon is missing';
+    RAISE EXCEPTION '1168 postcheck: _order_platform_coupon is missing';
   END IF;
 
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('1096: a coupon is money' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: _record_order_settlement goods base was not patched';
+  IF position('1168: a coupon is money' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: _record_order_settlement goods base was not patched';
   END IF;
-  IF position('1096: a merchant-funded coupon means' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: _record_order_settlement merchant base was not patched';
+  IF position('1168: a merchant-funded coupon means' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: _record_order_settlement merchant base was not patched';
   END IF;
-  IF position('1096: the platform''s coupon is paid to the shop here' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the settlement platform coupon credit was not patched';
+  IF position('1168: the platform''s coupon is paid to the shop here' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: the settlement platform coupon credit was not patched';
   END IF;
-  IF position('1096: the scan needs a goods obligation to exist' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the gross/net test still ignores the coupon';
+  IF position('1168: the scan needs a goods obligation to exist' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: the gross/net test still ignores the coupon';
   END IF;
 
   v_def := pg_get_functiondef('public._record_delivery_earnings(uuid)'::regprocedure);
-  IF position('1096: a merchant-funded coupon means the shop set a lower' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: _record_delivery_earnings merchant base was not patched';
+  IF position('1168: a merchant-funded coupon means the shop set a lower' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: _record_delivery_earnings merchant base was not patched';
   END IF;
-  IF position('1096: the captain collected the discounted goods' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: _record_delivery_earnings goods base was not patched';
+  IF position('1168: the captain collected the discounted goods' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: _record_delivery_earnings goods base was not patched';
   END IF;
 
   v_def := pg_get_functiondef('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure);
-  IF position('1096: the merchant''s base is decided once' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the remittance merchant base was not patched';
+  IF position('1168: the merchant''s base is decided once' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: the remittance merchant base was not patched';
   END IF;
   IF position('v_m_base := COALESCE(v_m_base, 0)' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the merchant base is not read from the order''s own commission row';
+    RAISE EXCEPTION '1168 postcheck: the merchant base is not read from the order''s own commission row';
   END IF;
-  IF position('1096: the platform''s coupon is money the platform owes the shop' in v_def) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the platform coupon credit does not sit above the zero-goods return';
+  IF position('1168: the platform''s coupon is money the platform owes the shop' in v_def) = 0 THEN
+    RAISE EXCEPTION '1168 postcheck: the platform coupon credit does not sit above the zero-goods return';
   END IF;
 
   SELECT pg_get_constraintdef(oid) INTO v_kinds
@@ -395,16 +395,16 @@ BEGIN
    WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
      AND pg_get_constraintdef(oid) LIKE '%platform_coupon%';
   IF v_kinds IS NULL THEN
-    RAISE EXCEPTION '1096 postcheck: merchant_cash_ledger does not accept a platform_coupon row';
+    RAISE EXCEPTION '1168 postcheck: merchant_cash_ledger does not accept a platform_coupon row';
   END IF;
   IF position('gift_cover' in v_kinds) = 0 THEN
-    RAISE EXCEPTION '1096 postcheck: the kind check lost gift_cover, which 851 adds (851_wallet_accounting.sql:159-176)';
+    RAISE EXCEPTION '1168 postcheck: the kind check lost gift_cover, which 851 adds (851_wallet_accounting.sql:159-176)';
   END IF;
   SELECT count(*) INTO v_n FROM pg_constraint
    WHERE conrelid = 'public.merchant_cash_ledger'::regclass AND contype = 'c'
      AND pg_get_constraintdef(oid) LIKE '%platform_coupon%';
   IF v_n <> 1 THEN
-    RAISE EXCEPTION '1096 postcheck: % constraints allow platform_coupon, expected exactly 1', v_n;
+    RAISE EXCEPTION '1168 postcheck: % constraints allow platform_coupon, expected exactly 1', v_n;
   END IF;
 END
 $post$;
@@ -434,7 +434,7 @@ BEGIN
     SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), ' | ') INTO v_found
       FROM pg_constraint
      WHERE conrelid = 'public.platform_commissions'::regclass AND contype = 'u';
-    RAISE EXCEPTION '1096: % unique constraints on platform_commissions cover exactly (reference_type, reference_id), expected 1 - the scan reads one commission row per order only while that holds. Found: %',
+    RAISE EXCEPTION '1168: % unique constraints on platform_commissions cover exactly (reference_type, reference_id), expected 1 - the scan reads one commission row per order only while that holds. Found: %',
       v_n, COALESCE(v_found, 'no unique constraint at all');
   END IF;
 END

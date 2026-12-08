@@ -23,9 +23,19 @@ Five classes per assertion, printed separately because they answer different que
                      apply 648 first"), which is meant to be satisfied before the file
                      runs. Not a postcheck, and not a refusal.
 
+Every comparison is read with the polarity of the construct it sits in. ASSERT passes
+when its condition is true; IF <cond> THEN RAISE passes when it is false, so the same
+comparison text means opposite things in the two. A classifier that reads every
+comparison as a failure condition certifies an ASSERT that was already satisfied as
+one that detects a change, which is the false clean this check exists to catch.
+
 Exit 0 when every assertion detects a change, checks the file's own output, or is a
-precondition; 1 when any assertion is satisfied before its file ran; 2 when the check
-could not answer.
+precondition; 1 when any assertion is satisfied before its file ran, or a file's only
+postcheck asserts what that file itself writes; 2 when the check could not answer.
+
+A file with no assertion that can fail and one it could not answer is neither: it is
+unresolved, and it exits 2. Saying "not one of them can fail" about an assertion the
+check never read is the same false clean in a smaller place.
 
 Known limitation, deliberate: a token that appears in the pre-image for an unrelated
 reason, in a body the file does not touch, still reads as "satisfied before". The tool
@@ -195,6 +205,101 @@ def postcheck_blocks(text, discover="named"):
     return blocks, total, fetching, considered_fetching
 
 
+def mask_sql(text):
+    """`text` with the insides of comments and single-quoted literals blanked.
+
+    Same length, so offsets still line up. A token like 'IF v_uid IS NOT NULL THEN'
+    is a string a postcheck looks for, not the construct the comparison sits in, and
+    an apostrophe in a comment ("the file's own postcheck") otherwise opens a literal
+    that swallows the rest of the block. A literal with no closing quote is left
+    alone rather than swallowing everything after it.
+    """
+    out = list(text)
+    i = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "-" and text[i:i + 2] == "--":
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+            continue
+        if c == "/" and text[i:i + 2] == "/*":
+            close = text.find("*/", i + 2)
+            if close == -1:
+                i += 2
+                continue
+            while i < close + 2:
+                if text[i] != "\n":
+                    out[i] = " "
+                i += 1
+            continue
+        if c == "'":
+            j = i + 1
+            while j < n:
+                if text[j] == "'":
+                    if j + 1 < n and text[j + 1] == "'":
+                        j += 2
+                        continue
+                    break
+                j += 1
+            if j < n:
+                for k in range(i + 1, j):
+                    if text[k] != "\n":
+                        out[k] = " "
+                i = j + 1
+                continue
+            i += 1
+            continue
+        i += 1
+    return "".join(out)
+
+
+def construct_of(seg, pos):
+    """The construct the comparison at `pos` sits in: "assert", "if", or "unknown".
+
+    ASSERT and IF ... THEN RAISE have opposite truth conditions, so which one a
+    comparison belongs to decides what it requires of the body. The statement it is
+    in starts after the last ; THEN BEGIN LOOP or ELSE before it, and the last of
+    ASSERT or IF in that statement names it. Comments and literals are blanked
+    first: a token a postcheck searches for can contain the word IF or THEN, and a
+    comment can contain either.
+    """
+    flat = mask_sql(seg)
+    cut = 0
+    for m in re.finditer(r";|\bTHEN\b|\bBEGIN\b|\bLOOP\b|\bELSE\b", flat[:pos], re.I):
+        cut = m.end()
+    head = flat[cut:pos]
+    kw = None
+    for m in re.finditer(r"\b(ASSERT|IF)\b", head, re.I):
+        kw = m.group(1).upper()
+    return {"ASSERT": "assert", "IF": "if"}.get(kw, "unknown")
+
+
+def requirement(construct, op, value):
+    """What the assertion requires of the body: "presence", "absence", or None.
+
+    Inside IF <cond> THEN RAISE the comparison is the FAILURE condition: "= 0"
+    fails when the token is absent, so the assertion requires its presence. Inside
+    ASSERT the comparison is the condition that must HOLD, so the same "= 0"
+    requires the token's absence. Reading both as failure conditions is how a
+    satisfied ASSERT gets reported as one that detects a change.
+    """
+    if construct == "assert":
+        if op == "=" and value == 0:
+            return "absence"
+        if op == ">" and value == 0:
+            return "presence"
+        return None
+    if construct == "if":
+        if op == "=" and value == 0:
+            return "presence"
+        if op in (">", ">=") and value == 0:
+            return "absence"
+        return None
+    return None
+
+
 def assertions(seg, tables, offset=0, whole=None):
     """Every position(X IN pg_get_functiondef(...)) comparison in a postcheck block."""
     out = []
@@ -231,6 +336,7 @@ def assertions(seg, tables, offset=0, whole=None):
             then_body = seg[then_pos:end_if if end_if != -1 else then_pos + 400]
         idempotent = bool(re.search(r"\bRETURN\b", then_body, re.I)) and not re.search(r"RAISE\s+EXCEPTION", then_body, re.I)
         out.append({"first": first, "op": op, "value": value, "fname": fname, "raise": raise_text,
+                    "construct": construct_of(seg, m.start()),
                     "probe": probe, "either_or": either_or, "idempotent": idempotent,
                     "target": second, "off": m.start(),
                     "loop_sig": loop_sig, "line": (whole[:offset + m.start()].count("\n") + 1) if whole else 0})
@@ -352,6 +458,7 @@ def main():
     counts = {"detects a change": 0, "own output": 0, "satisfied before": 0, "out of reach": 0,
               "precondition": 0, "probe": 0, "idempotency": 0}
     refusals, unreached, notes, preconditions, cannot_fail, exempt = [], [], [], [], [], []
+    unresolved_files = []
     census = {"blocks": 0, "fetching": 0, "considered": 0, "considered_fetching": 0, "unparsed": 0}
 
     for number, path in targets:
@@ -453,18 +560,15 @@ def main():
                             unreached.append((os.path.basename(path), ass["line"], fname, tok[:40]))
                         continue
                     present = tok in body
-                    # the comparison is the FAILURE condition, because it sits inside
-                    # IF <comparison> THEN RAISE. "= 0" fails when the token is absent,
-                    # so the assertion requires its presence; "> 0" fails when it is
-                    # present, so the assertion requires its absence.
-                    if ass["op"] == "=" and ass["value"] == 0:
-                        requires = "presence"
-                    elif ass["op"] in (">", ">=") and ass["value"] == 0:
-                        requires = "absence"
-                    else:
+                    # Which construct the comparison sits in decides what it requires:
+                    # in IF <cond> THEN RAISE the comparison is the failure condition,
+                    # in ASSERT it is the condition that must hold.
+                    requires = requirement(ass["construct"], ass["op"], ass["value"])
+                    if requires is None:
                         counts["out of reach"] += 1
                         unreached.append((os.path.basename(path), ass["line"], fname,
-                                          "unhandled comparison %s %d" % (ass["op"], ass["value"])))
+                                          "unhandled comparison %s %d in %s"
+                                          % (ass["op"], ass["value"], ass["construct"])))
                         continue
                     true_now = present if requires == "presence" else (not present)
                     if not true_now:
@@ -485,8 +589,14 @@ def main():
         # out-of-reach assertions are not a verdict on the file: a file the check
         # cannot read must exit 2, not be told its postcheck cannot fail.
         total = d["detects a change"] + d["own output"] + d["satisfied before"]
-        if total and not d["detects a change"]:
-            cannot_fail.append((os.path.basename(path), total, d["own output"], d["satisfied before"]))
+        # A file already refused for a satisfied-before assertion is refused; saying
+        # its postcheck also cannot fail adds a second name for one finding.
+        if total and not d["detects a change"] and not d["satisfied before"]:
+            if d["out of reach"]:
+                unresolved_files.append((os.path.basename(path), total, d["out of reach"],
+                                         d["own output"], d["satisfied before"]))
+            else:
+                cannot_fail.append((os.path.basename(path), total, d["own output"], d["satisfied before"]))
 
     # exemptions are applied by file and line, and printed either way
     kept = []
@@ -506,6 +616,9 @@ def main():
     for r in cannot_fail:
         print("CANNOT FAIL       %s: %d assertion(s), not one of them can fail "
               "(own output %d, satisfied before %d)" % r)
+    for r in unresolved_files:
+        print("UNRESOLVED        %s: %d assertion(s), none of them can fail, and %d could "
+              "not be answered (own output %d, satisfied before %d)" % r)
 
     for r in refusals:
         print("SATISFIED BEFORE  %s:%d  %s  [%s]  already true of the body in %s" % r)
@@ -528,7 +641,7 @@ def main():
              counts["probe"], counts["idempotency"]))
     if refusals or cannot_fail:
         return 1
-    if counts["out of reach"]:
+    if unresolved_files or counts["out of reach"]:
         return 2
     return 0
 

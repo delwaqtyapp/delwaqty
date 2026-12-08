@@ -13,7 +13,8 @@ name: Postcheck token guard
 #      only postcheck asserts what that file itself writes. This BLOCKS. It is
 #      the class the tool can answer confidently.
 #   2  the tool could not answer - a token, a target or a pre-image it cannot
-#      resolve. This WARNS and passes. A check that blocks on a question it
+#      resolve, including a file whose assertions none can fail and one the check
+#      never read. This WARNS and passes. A check that blocks on a question it
 #      cannot answer is a check that gets switched off in a week.
 #
 # The fixture proves both refusal classes and the out-of-reach class separately,
@@ -83,6 +84,56 @@ jobs:
           fi
           if ! grep -q "OUT OF REACH.*1006_out_of_reach.sql" unreachable.txt; then
             echo "::error::1006 was not reported as out of reach"
+            exit 1
+          fi
+
+      - name: Fixture - ASSERT is read with its own polarity
+        run: |
+          set +e
+          # ASSERT passes when its condition is true, IF ... THEN RAISE when it is
+          # false, so the same comparison means opposite things in the two. 1008 is
+          # satisfied before its file runs and must be refused; 1009 introduces the
+          # token it requires and must not be. A classifier that inverts both ways
+          # fails one of these two, whichever way it is written.
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1008_assert_satisfied_before.sql --verbose > assert-refusal.txt 2>&1
+          code=$?
+          cat assert-refusal.txt
+          if [ "$code" -ne 1 ]; then
+            echo "::error::1008 (ASSERT already true of the pre-image) must exit 1, got $code"
+            exit 1
+          fi
+          if ! grep -q "SATISFIED BEFORE.*1008_assert_satisfied_before.sql" assert-refusal.txt; then
+            echo "::error::1008 was not reported as satisfied before - ASSERT is being read with IF polarity"
+            exit 1
+          fi
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1009_assert_detects.sql --verbose > assert-detects.txt 2>&1
+          code=$?
+          cat assert-detects.txt
+          if [ "$code" -ne 0 ]; then
+            echo "::error::1009 (ASSERT on a token the file introduces) must exit 0, got $code - ASSERT inverted the wrong way"
+            exit 1
+          fi
+
+      - name: Fixture - an unanswerable assertion is not rounded to cannot-fail
+        run: |
+          set +e
+          # 1010 has one assertion about its own output and one about a function the
+          # tree never emits. Neither can fail, but the second could not be answered,
+          # so "not one of them can fail" would be a claim about an assertion the
+          # check never read. It exits 2, and it does not say CANNOT FAIL.
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1010_own_output_and_unresolved.sql --verbose > unresolved.txt 2>&1
+          code=$?
+          cat unresolved.txt
+          if [ "$code" -ne 2 ]; then
+            echo "::error::1010 (own output plus an unanswerable assertion) must exit 2, got $code"
+            exit 1
+          fi
+          if grep -q "CANNOT FAIL" unresolved.txt; then
+            echo "::error::1010 was told its postcheck cannot fail while one assertion could not be answered"
+            exit 1
+          fi
+          if ! grep -q "UNRESOLVED.*1010_own_output_and_unresolved.sql" unresolved.txt; then
+            echo "::error::1010 was not reported as unresolved"
             exit 1
           fi
 

@@ -13058,4 +13058,52 @@ class AppLocalizationsAr extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'كابتن $name';
   }
+
+  @override
+  String get pharmaciesTitle => 'الصيدليات';
+
+  @override
+  String get pharmaciesIntro =>
+      'كلّم الصيدلية على طول. هي اللي بتحدد السعر وتجهّز الطلب وتديك الفاتورة، وإحنا بنوصّل الطلب مقفول.';
+
+  @override
+  String get pharmacyCall => 'اتصل بالصيدلية';
+
+  @override
+  String get pharmacyNoPhone => 'مفيش رقم للاتصال';
+
+  @override
+  String get pharmacyNoPhoneHint =>
+      'الصيدلية دي مش حاطة رقم تواصل على المنصة. جرّب صيدلية تانية.';
+
+  @override
+  String get pharmaciesEmptyTitle => 'مفيش صيدليات مسجّلة لسه';
+
+  @override
+  String get pharmaciesEmptyMessage =>
+      'الصيدليات بتظهر هنا لما تنضم لدلوقتي في منطقتك. لسه مفيش صيدلية مسجّلة قريب منك.';
+
+  @override
+  String get pharmaciesErrorTitle => 'تعذر تحميل الصيدليات';
+
+  @override
+  String pharmacyCallFailed(Object phone) {
+    return 'تعذر فتح الاتصال. رقم الصيدلية $phone.';
+  }
+
+  @override
+  String get pharmacyCopyNumber => 'انسخ';
+
+  @override
+  String get pharmacyNumberCopied => 'تم نسخ رقم الصيدلية';
+
+  @override
+  String get pharmacyNotFoundTitle => 'الصيدلية مش موجودة';
+
+  @override
+  String get pharmacyNotFoundMessage => 'يمكن اتشالت، أو الرابط قديم.';
+
+  @override
+  String get pharmacyAtPharmacyNote =>
+      'الطلب بيتم مع الصيدلية نفسها. إحنا بنوصّل الطلب المقفول بس.';
 }

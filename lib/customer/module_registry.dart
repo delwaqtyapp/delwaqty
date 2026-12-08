@@ -14,6 +14,7 @@ import 'package:delwaqty/features/customer/delivery/delivery_module.dart';
 import 'package:delwaqty/features/customer/search/search_module.dart';
 import 'package:delwaqty/features/customer/orders/orders_module.dart';
 import 'package:delwaqty/features/customer/home_services/home_services_module.dart';
+import 'package:delwaqty/features/customer/pharmacy/pharmacy_module.dart';
 import 'package:delwaqty/features/_shared/complaints/complaints_module.dart';
 import 'package:delwaqty/features/_shared/suggestions/suggestions_module.dart';
 import 'package:delwaqty/features/_shared/regions/regions_module.dart';
@@ -45,6 +46,7 @@ void registerAllModules() {
     CommerceModule(),
     RestaurantModule(),
     HomeServicesModule(),
+    PharmacyModule(),
     SettingsModule(),
     SupportChatModule(),
     SearchModule(),

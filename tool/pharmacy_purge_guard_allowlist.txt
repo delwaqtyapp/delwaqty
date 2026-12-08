@@ -1,17 +1,19 @@
-lib/data/datasources/remote/supabase_category_data_source.dart:58:973bb80fe7a285db4a983f0505239adae3e064a4
-lib/data/datasources/remote/supabase_category_data_source.dart:61:b4ac95e1e8e75be536a4373ac76eeb89944784ed
-lib/data/datasources/remote/supabase_category_data_source.dart:63:3b1add984452a9b97455b780dca8b1326a9b7de8
-lib/features/customer/commerce/domain/entities/merchant.dart:120:06677a05312b3e2a6c14a35f8e76e965610c0d96
-test/data/datasources/remote/supabase_merchant_data_source_test.dart:45:cf903ddf467ff5c1fc0c6dac34267b9e55a9d92e
-test/data/datasources/remote/supabase_merchant_data_source_test.dart:46:bfb046ff8cb0538080e094351c48c655e71efc59
-test/data/datasources/remote/supabase_merchant_data_source_test.dart:47:abe5272d962b3e33378f890bfa38bbf6e642e44c
-test/data/datasources/remote/supabase_merchant_data_source_test.dart:77:e15d69a968746ed0d0fe961d6103ab27b2e918ea
-test/features/customer/delivery/delivery_service_types_test.dart:8:21214aab99596cd1995706b3c4dd5e42c0db5000
-test/features/customer/delivery/delivery_service_types_test.dart:41:86446e6d9c675b759c6a829eb2ae133aa47ff24f
-test/features/customer/delivery/delivery_service_types_test.dart:42:3a8cb08d6e72512d97ba739ba3db9ba029e92d34
-lib/data/datasources/remote/supabase_merchant_data_source.dart:73:f19479f516ac5df9f97aebbeca475661fcc0c18c
-lib/data/datasources/remote/supabase_merchant_data_source.dart:158:e38d9aaf683669888d9c2b750afa5da82ac022bf
-lib/data/datasources/remote/supabase_merchant_data_source.dart:177:e38d9aaf683669888d9c2b750afa5da82ac022bf
-lib/data/datasources/remote/supabase_merchant_data_source.dart:197:e38d9aaf683669888d9c2b750afa5da82ac022bf
-lib/data/datasources/remote/supabase_merchant_data_source.dart:216:e38d9aaf683669888d9c2b750afa5da82ac022bf
-lib/data/datasources/remote/supabase_merchant_data_source.dart:231:e568a38dc54b9896b079cee23fe15d11162a49fc
+lib/data/datasources/remote/supabase_category_data_source.dart:58:973bb80fe7a285db4a983f0505239adae3e064a4:retired-category filter: doc comment naming the pre-purge pharmacy row
+lib/data/datasources/remote/supabase_category_data_source.dart:61:b4ac95e1e8e75be536a4373ac76eeb89944784ed:retired-category filter: doc comment pointing at this guard
+lib/data/datasources/remote/supabase_category_data_source.dart:63:3b1add984452a9b97455b780dca8b1326a9b7de8:retired-category filter: the term list itself (client-side purge guard)
+lib/features/customer/commerce/domain/entities/merchant.dart:120:06677a05312b3e2a6c14a35f8e76e965610c0d96:entity doc comment: a retired type decodes fail-closed, never as a generic merchant
+test/data/datasources/remote/supabase_merchant_data_source_test.dart:45:cf903ddf467ff5c1fc0c6dac34267b9e55a9d92e:test name: a retired pharmacy row must not parse
+test/data/datasources/remote/supabase_merchant_data_source_test.dart:46:bfb046ff8cb0538080e094351c48c655e71efc59:test comment: the pre-purge row must never surface as a generic merchant
+test/data/datasources/remote/supabase_merchant_data_source_test.dart:47:abe5272d962b3e33378f890bfa38bbf6e642e44c:assertion: parseMerchantRow(pharmacy) is null
+test/data/datasources/remote/supabase_merchant_data_source_test.dart:77:e15d69a968746ed0d0fe961d6103ab27b2e918ea:assertion: a pharmacy payload decodes as an unsupported type
+test/features/customer/delivery/delivery_service_types_test.dart:8:21214aab99596cd1995706b3c4dd5e42c0db5000:test comment: the retired pharmacy_delivery service type is filtered
+test/features/customer/delivery/delivery_service_types_test.dart:41:86446e6d9c675b759c6a829eb2ae133aa47ff24f:test name: retired delivery types are filtered
+test/features/customer/delivery/delivery_service_types_test.dart:42:3a8cb08d6e72512d97ba739ba3db9ba029e92d34:test data: the retired pharmacy_delivery value
+lib/data/datasources/remote/supabase_merchant_data_source.dart:73:f19479f516ac5df9f97aebbeca475661fcc0c18c:commerce read excludes the retired pharmacy type
+lib/data/datasources/remote/supabase_merchant_data_source.dart:158:e38d9aaf683669888d9c2b750afa5da82ac022bf:commerce read excludes the retired pharmacy type
+lib/data/datasources/remote/supabase_merchant_data_source.dart:177:e38d9aaf683669888d9c2b750afa5da82ac022bf:commerce read excludes the retired pharmacy type
+lib/data/datasources/remote/supabase_merchant_data_source.dart:197:e38d9aaf683669888d9c2b750afa5da82ac022bf:commerce read excludes the retired pharmacy type
+lib/data/datasources/remote/supabase_merchant_data_source.dart:216:e38d9aaf683669888d9c2b750afa5da82ac022bf:commerce read excludes the retired pharmacy type
+lib/data/datasources/remote/supabase_merchant_data_source.dart:231:e568a38dc54b9896b079cee23fe15d11162a49fc:doc comment: an unknown or retired type is not found, never a generic merchant
+lib/customer/module_registry.dart:17:87214c7d818234459104f4c341355806444150a8:the customer registry imports the pharmacy module (registration is required here)
+lib/customer/module_registry.dart:49:3ad3091a49395db089ae2b66396bc8fd8bdb5a48:the customer registry registers the pharmacy module

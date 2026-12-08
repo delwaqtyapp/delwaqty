@@ -5566,5 +5566,20 @@
   "@supplyReceiptsRefreshFailed": {"description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."},
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
-  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}}
+  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
+  "pharmaciesTitle": "Pharmacies",
+  "pharmaciesIntro": "Call the pharmacy directly. The pharmacy prices and prepares the order and gives you the receipt; we deliver the sealed package.",
+  "pharmacyCall": "Call the pharmacy",
+  "pharmacyNoPhone": "No number to call",
+  "pharmacyNoPhoneHint": "This pharmacy has no contact number on the platform. Try another one.",
+  "pharmaciesEmptyTitle": "No pharmacies listed yet",
+  "pharmaciesEmptyMessage": "Pharmacies appear here once they join Delwaqty in your area. We are not listing any near you yet.",
+  "pharmaciesErrorTitle": "Could not load pharmacies",
+  "pharmacyCallFailed": "Could not open the dialler. The pharmacy number is {phone}.",
+  "@pharmacyCallFailed": {"phone": {"type": "String"}},
+  "pharmacyCopyNumber": "Copy",
+  "pharmacyNumberCopied": "Pharmacy number copied",
+  "pharmacyNotFoundTitle": "Pharmacy not found",
+  "pharmacyNotFoundMessage": "It may have been removed, or the link is old.",
+  "pharmacyAtPharmacyNote": "Ordering happens with the pharmacy itself. We only deliver the sealed package."
 }

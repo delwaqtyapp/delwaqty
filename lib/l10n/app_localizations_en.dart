@@ -13215,4 +13215,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'Captain $name';
   }
+
+  @override
+  String get pharmaciesTitle => 'Pharmacies';
+
+  @override
+  String get pharmaciesIntro =>
+      'Call the pharmacy directly. The pharmacy prices and prepares the order and gives you the receipt; we deliver the sealed package.';
+
+  @override
+  String get pharmacyCall => 'Call the pharmacy';
+
+  @override
+  String get pharmacyNoPhone => 'No number to call';
+
+  @override
+  String get pharmacyNoPhoneHint =>
+      'This pharmacy has no contact number on the platform. Try another one.';
+
+  @override
+  String get pharmaciesEmptyTitle => 'No pharmacies listed yet';
+
+  @override
+  String get pharmaciesEmptyMessage =>
+      'Pharmacies appear here once they join Delwaqty in your area. We are not listing any near you yet.';
+
+  @override
+  String get pharmaciesErrorTitle => 'Could not load pharmacies';
+
+  @override
+  String pharmacyCallFailed(Object phone) {
+    return 'Could not open the dialler. The pharmacy number is $phone.';
+  }
+
+  @override
+  String get pharmacyCopyNumber => 'Copy';
+
+  @override
+  String get pharmacyNumberCopied => 'Pharmacy number copied';
+
+  @override
+  String get pharmacyNotFoundTitle => 'Pharmacy not found';
+
+  @override
+  String get pharmacyNotFoundMessage =>
+      'It may have been removed, or the link is old.';
+
+  @override
+  String get pharmacyAtPharmacyNote =>
+      'Ordering happens with the pharmacy itself. We only deliver the sealed package.';
 }

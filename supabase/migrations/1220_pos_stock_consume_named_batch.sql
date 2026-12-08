@@ -190,14 +190,16 @@ BEGIN
   -- The pin, taken from real runs rather than computed by hand. If a later file rewrites this
   -- function, this refuses instead of replacing nothing and asserting nothing - the silent no-op
   -- this file's own first application was one line away from.
+  -- Re-measured again at the +18 renumber: one comment in 1215's body names 1211 now (was 1193),
+  -- same length, new digest; 0a1d3cb2 / 6215 is the value CI measured (chain job 147349756998).
   -- Re-measured after the renumber (14e8ac4f), which swapped the migration numbers embedded in
   -- this body: same length, different text, so the previous pin still agreed on length and
   -- only the digest had moved. Measured twice, from two orders: the chain run 48014195977 and
   -- the pgTAP job 147300467410, both d348ea23 / 6215. THIS IS A pg_get_functiondef DIGEST: 6215
   -- is comparable only to another def length, never to the 5555 prosrc figure for the same
   -- function - 615 characters of signature and footer ride along.
-  IF md5(v_def) <> 'd348ea236cac346b9aa564f5a3c0cea8' OR length(v_def) <> 6215 THEN
-    RAISE EXCEPTION '1220: pg_get_functiondef(_pos_stock_apply_internal) is not the definition this file was written against (live md5 %, def length %; expected md5 d348ea236cac346b9aa564f5a3c0cea8, def length 6215 - a def length is not comparable to a prosrc length) - re-pin before patching', md5(v_def), length(v_def);
+  IF md5(v_def) <> '0a1d3cb28779bc02f861103d2e5191de' OR length(v_def) <> 6215 THEN
+    RAISE EXCEPTION '1220: pg_get_functiondef(_pos_stock_apply_internal) is not the definition this file was written against (live md5 %, def length %; expected md5 0a1d3cb28779bc02f861103d2e5191de, def length 6215 - a def length is not comparable to a prosrc length) - re-pin before patching', md5(v_def), length(v_def);
   END IF;
   v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
   ASSERT v_n = 1,

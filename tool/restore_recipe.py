@@ -284,8 +284,8 @@ def main(argv):
     print("restore:")
     print("restore:   as a role that owns public.geography_columns, public.geometry_columns")
     print("restore:   and public.spatial_ref_sys, and read its verification block's output.")
-    print("restore:   Until that runs, this database holds 26 write-class privileges on")
-    print("restore:   those three relations that production does not.")
+    print("restore:   Until that runs, this database holds the write-class privileges on")
+    print("restore:   those three relations that the revoke removes.")
     return 0
 
 

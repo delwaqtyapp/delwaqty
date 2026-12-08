@@ -132,7 +132,7 @@ DECLARE
   v_cstat text := 'none'; v_flag boolean := false; v_comm numeric; v_msg text; v_pc_rate numeric;
   v_remaining jsonb;
   v_zero boolean; v_has_zero boolean := false; v_note text;
-  v_rows int;
+  v_moved uuid;
 BEGIN
   -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
   -- device-registered sale path are not shipped). This refusal is that gap, not a
@@ -325,25 +325,28 @@ BEGIN
     IF NULLIF(v_row->>'product_id', '') IS NOT NULL AND (v_row->>'restore')::numeric > 0 THEN
       PERFORM set_config('pos.stock_kind', 'return', true);
       PERFORM set_config('pos.stock_ledger', 'caller', true);
+      -- Reset per line: an unreset RETURNING INTO lets the next iteration read the previous
+      -- line's row, which is the same defect as reading a count.
+      v_moved := NULL;
       UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
-       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
-      GET DIAGNOSTICS v_rows = ROW_COUNT;
+       WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL
+      RETURNING id INTO v_moved;
       PERFORM set_config('pos.stock_kind', '', true);
       PERFORM set_config('pos.stock_ledger', '', true);
-      -- Zero rows is CORRECT when the product row is untracked or gone: the return still records the
+      -- No row is CORRECT when the product row is untracked or gone: the return still records the
       -- goods and the money, no movement row is written, and stock_restored records 0, so the ledger
       -- stays true. Refusing a return of goods the shop still has to take back because the shelf was
-      -- never counted would be the worse bug. Zero is WRONG when the row exists, is in this merchant,
+      -- never counted would be the worse bug. No row is WRONG when the row exists, is in this merchant,
       -- and is tracked: then the update should have matched and did not, and saying nothing would
       -- report stock moved when it did not.
-      IF v_rows = 0 THEN
+      IF v_moved IS NULL THEN
         IF EXISTS (SELECT 1 FROM public.products p
                     WHERE p.id = (v_row->>'product_id')::uuid
                       AND p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL) THEN
           RAISE EXCEPTION 'RETURN_STOCK_NOT_MOVED: product % is tracked and in this merchant but its stock did not move', (v_row->>'product_id');
         END IF;
       END IF;
-      IF v_rows > 0 THEN
+      IF v_moved IS NOT NULL THEN
         v_restore := (v_row->>'restore')::numeric;
         INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
         VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, v_note, v_uid, v_sale.id);
@@ -411,7 +414,7 @@ DECLARE
   v_rbefore numeric; v_rafter numeric;
   v_item jsonb; v_pid uuid;
   v_q numeric; v_applied numeric;
-  v_q_all numeric; v_s_all numeric; v_q_live numeric; v_mirror numeric; v_rows int;
+  v_q_all numeric; v_s_all numeric; v_q_live numeric; v_mirror numeric; v_moved uuid;
 BEGIN
   -- STAFF ARE NOT WIRED INTO THE TILL YET (the staff sign-in / switch-staff UI and the
   -- device-registered sale path are not shipped). This refusal is that gap, not a
@@ -491,21 +494,22 @@ BEGIN
     IF v_mirror <> 0 AND v_pid IS NOT NULL THEN
       PERFORM set_config('pos.stock_kind', 'return_undo', true);
       PERFORM set_config('pos.stock_ledger', 'caller', true);
+      v_moved := NULL;   -- per line, same reason as the restore above
       UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
-       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
-      GET DIAGNOSTICS v_rows = ROW_COUNT;
+       WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid
+      RETURNING p.id INTO v_moved;
       PERFORM set_config('pos.stock_kind', '', true);
       PERFORM set_config('pos.stock_ledger', '', true);
-      -- Same rule as the restore: zero is correct for an untracked or missing product, and wrong when
+      -- Same rule as the restore: no row is correct for an untracked or missing product, and wrong when
       -- the row is here, is tracked, and did not move.
-      IF v_rows = 0 THEN
+      IF v_moved IS NULL THEN
         IF EXISTS (SELECT 1 FROM public.products p
                     WHERE p.id = v_pid
                       AND p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL) THEN
           RAISE EXCEPTION 'RETURN_STOCK_NOT_MOVED: product % is tracked and in this merchant but the undo did not move its stock', v_pid;
         END IF;
       END IF;
-      IF v_rows > 0 THEN
+      IF v_moved IS NOT NULL THEN
         INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
         VALUES (p_merchant_id, v_pid, 'return_undo', v_mirror, 'إلغاء مرتجع رقم ' || v_r.number, v_uid, v_sale.id);
       END IF;

@@ -918,7 +918,7 @@ BEGIN
    WHERE oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)');
   -- These two pins are the body's, comments included: editing a comment inside $function$ moves
   -- both, so an edit that looks like prose still has to recompute them.
-  IF md5(v_src) <> '82d1d4f0302e461403505ce3e5df472a' OR length(v_src) <> 46719 THEN
+  IF md5(v_src) <> '9a98dc5f06a774388846af87aefacc60' OR length(v_src) <> 46720 THEN
     RAISE EXCEPTION '1151 post: the installed body is not the one this migration carries (md5 %, length %)',
       md5(v_src), length(v_src);
   END IF;

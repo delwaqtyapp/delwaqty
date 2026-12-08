@@ -7,8 +7,8 @@
 -- above it did not exist - the defect the 1055 rollback was rejected for - and shipping it
 -- next to the fix would ship the fix and its undo together.
 --
--- So this file pins the body it would have removed (82d1d4f0302e461403505ce3e5df472a /
--- 46719) and then refuses unconditionally. It installs nothing and restores nothing on
+-- So this file pins the body it would have removed (9a98dc5f06a774388846af87aefacc60 /
+-- 46720) and then refuses unconditionally. It installs nothing and restores nothing on
 -- purpose: the way back from 1151 is a forward migration above it that restores 837's
 -- behaviour WITH the finite-price guard, not a restore of the unguarded body. There is no
 -- override: an acknowledgement cannot repair a body.
@@ -24,7 +24,7 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1151 rollback: cashier_sync_push(uuid,jsonb,uuid,text) is missing - this rollback is only for a target where 1151 was applied';
   END IF;
-  IF md5(v_src) <> '82d1d4f0302e461403505ce3e5df472a' OR length(v_src) <> 46719 THEN
+  IF md5(v_src) <> '9a98dc5f06a774388846af87aefacc60' OR length(v_src) <> 46720 THEN
     RAISE EXCEPTION '1151 rollback: this is not the body 1151 installed (md5 %, length %) - refusing', md5(v_src), length(v_src);
   END IF;
 

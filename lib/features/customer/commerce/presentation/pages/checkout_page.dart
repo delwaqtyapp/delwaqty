@@ -27,6 +27,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class CheckoutPage extends ConsumerStatefulWidget {
   const CheckoutPage({super.key});
@@ -613,7 +614,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             _SummaryRow(
                               label: l10n.subtotal,
                               value:
-                                  '${active[i].subtotal.toStringAsFixed(0)} ${l10n.egp}',
+                                  '${formatMoney(active[i].subtotal)} ${l10n.egp}',
                             ),
                             if (_storeFee(ref, active[i]) > 0)
                               _SummaryRow(
@@ -621,13 +622,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                                 // Stores after the first show the
                                 // server-computed +5 (672) in their fee.
                                 value:
-                                    '${(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0)).toStringAsFixed(0)} ${l10n.egp}',
+                                    '${formatMoney(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0))} ${l10n.egp}',
                               ),
                             if (active[i].discount > 0)
                               _SummaryRow(
                                 label: l10n.discount,
                                 value:
-                                    '-${active[i].discount.toStringAsFixed(0)} ${l10n.egp}',
+                                    '-${formatMoney(active[i].discount)} ${l10n.egp}',
                                 color: colorScheme.primary,
                               ),
                             if (active.length > 1) ...[
@@ -664,7 +665,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             _SummaryRow(
                               label: l10n.platformCredit,
                               value:
-                                  '-${creditApplied.toStringAsFixed(0)} ${l10n.egp}',
+                                  '-${formatMoney(creditApplied)} ${l10n.egp}',
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
@@ -683,8 +684,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
                             label: l10n.total,
-                            value:
-                                '${orderTotal.toStringAsFixed(0)} ${l10n.egp}',
+                            value: '${formatMoney(orderTotal)} ${l10n.egp}',
                             isBold: true,
                           ),
                           if (grouped) ...[
@@ -826,7 +826,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
               content: Text(
-                '${l10n.couponApplied} -${discount.toStringAsFixed(0)} ${l10n.egp}',
+                '${l10n.couponApplied} -${formatMoney(discount)} ${l10n.egp}',
               ),
               backgroundColor: colorScheme.primary,
             ),
@@ -1519,7 +1519,7 @@ class _CheckoutActionBar extends StatelessWidget {
                               duration: const Duration(milliseconds: 450),
                               curve: Curves.easeOutCubic,
                               builder: (context, value, _) => Text(
-                                '${value.toStringAsFixed(0)} ${l10n.egp}',
+                                '${formatMoney(value)} ${l10n.egp}',
                                 style: tt.headlineSmall?.copyWith(
                                   color: AppColors.textPrimary,
                                   fontWeight: FontWeight.bold,
@@ -1552,7 +1552,7 @@ class _CheckoutActionBar extends StatelessWidget {
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerEnd,
                             child: Text(
-                              '${deliveryFee.toStringAsFixed(0)} ${l10n.egp}',
+                              '${formatMoney(deliveryFee)} ${l10n.egp}',
                               style: tt.bodyLarge?.copyWith(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/features/customer/delivery/domain/entities/cash_collection.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 /// The captain's cash-handoff card (migration 392).
 ///
@@ -31,7 +32,7 @@ class CashCollectionCard extends StatelessWidget {
     final cs = theme.colorScheme;
     final amount = state.amount == null
         ? null
-        : '${state.amount!.toStringAsFixed(0)} ${state.currency}';
+        : '${formatMoney(state.amount)} ${state.currency}';
 
     return Card(
       key: const ValueKey('cashCollectionCard'),

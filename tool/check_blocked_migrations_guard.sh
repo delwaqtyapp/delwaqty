@@ -34,6 +34,10 @@
 #     variable. Anyone else who must mention the directory should write `blocked/`
 #     without the `supabase/` prefix, which is what this file does.
 #
+# THE RULE THIS FILE ANSWERS TO, and it is the reason for every count below: a guard prints
+# its count, including zero, and it belongs inside its own population. If a guard can report
+# clean without saying how many things it looked at, the clean means nothing.
+#
 # THE FIRST HALF IS INERT ON MASTER AND SAYS SO. The blocked directory does not exist in
 # the trunk today, so the naming check runs on zero files. It prints that in those words
 # instead of a bare `ok`, because "no duplicates found" and "nothing was looked at" are
@@ -72,16 +76,31 @@ check_tree() {
 
   # 1. No blocked file may share a name with a chain file.
   if [ -d "$blocked_dir" ]; then
-    local n=0 dup=0 base
+    local n=0 dup=0 base links=0 list
+    # A symlink is a second name for a file that can live anywhere, including inside
+    # supabase/migrations/, so it is in the population rather than behind it: -type f alone
+    # would omit it and the guard would report clean on a directory it had not fully read.
+    # find's exit status is checked before the list is used: a partial list is not a count.
+    list="$(mktemp)"
+    if ! find "$blocked_dir" -maxdepth 1 -name '*.sql' \( -type f -o -type l \) -print > "$list" 2>/dev/null; then
+      fail "find over the blocked directory failed, so its contents cannot be enumerated and the naming check cannot run"
+      rm -f "$list"
+      return "$rc"
+    fi
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       n=$((n + 1))
+      if [ -L "$f" ]; then
+        links=$((links + 1))
+        fail "$f is a symlink: the blocked directory is asserted to hold real files only, so that a name here means one file and not a pointer to another"
+      fi
       base="$(basename "$f")"
       if [ -f "$migrations_dir/$base" ]; then
         fail "$base is in the blocked directory AND in supabase/migrations/ - one of them must go"
         dup=$((dup + 1))
       fi
-    done < <(find "$blocked_dir" -maxdepth 1 -name '*.sql' -type f 2>/dev/null | sort)
+    done < "$list"
+    rm -f "$list"
     if [ "$n" -eq 0 ]; then
       note "the blocked directory exists and holds no .sql file: the naming check ran on zero files"
     elif [ "$dup" -eq 0 ]; then
@@ -95,7 +114,13 @@ check_tree() {
   # Readability is tested BEFORE the search, because grep silently skips a file it cannot
   # read: a walker made unreadable would otherwise drop out of the population and the
   # guard would report clean on a set it had just lost a member of.
-  local scanned=0 binaries=0 walkers=0 f
+  local scanned=0 binaries=0 walkers=0 self_walker=0 f list
+  list="$(mktemp)"
+  if ! find "$root/tool" \( -type f -o -type l \) -print > "$list" 2>/dev/null; then
+    fail "find over tool/ failed, so the walker population is incomplete: a number whose provenance is a pipe that might have failed is not a number"
+    rm -f "$list"
+    return "$rc"
+  fi
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     scanned=$((scanned + 1))
@@ -109,16 +134,23 @@ check_tree() {
     fi
     grep -q -- "$MIGRATIONS_PATH" "$f" 2>/dev/null || continue
     walkers=$((walkers + 1))
+    # This guard names the migrations path in its own header, so it must not be the file that
+    # satisfies "some walker exists": that check would then pass on the guard's own text after
+    # a runner refactor removed the real usage. It stays in the population for the blocked-path
+    # scan, and it does not count toward the population it asserts.
+    if [ "$f" = "$SELF_PATH" ]; then self_walker=$((self_walker + 1)); fi
     if grep -n -- "$BLOCKED_PAT" "$f" >/dev/null 2>&1; then
       fail "$f names the blocked directory - the chain must not read it"
       grep -n -- "$BLOCKED_PAT" "$f" | sed 's/^/    /'
     fi
-  done < <(find "$root/tool" -type f 2>/dev/null | sort)
+  done < "$list"
+  rm -f "$list"
 
-  if [ "$walkers" -eq 0 ]; then
-    fail "found no file under tool/ that names supabase/migrations (scanned $scanned, skipped $binaries as binary): a check that examines nothing must not pass, so this is a failure and not a clean tree"
+  local walkers_other=$((walkers - self_walker))
+  if [ "$walkers_other" -le 0 ]; then
+    fail "found no file under tool/ OTHER than this guard that names supabase/migrations (scanned $scanned, skipped $binaries as binary, $self_walker of the matches is this guard's own header): a check that examines nothing must not pass, and this guard's own text must not be what satisfies it"
   else
-    note "checked $walkers program(s) that name supabase/migrations, out of $scanned file(s) under tool/, $binaries skipped as binary"
+    note "checked $walkers program(s) that name supabase/migrations ($walkers_other of them something other than this guard), out of $scanned file(s) under tool/, $binaries skipped as binary"
   fi
 
   return "$rc"
@@ -190,6 +222,17 @@ printf '%s\n' 'P = \"$mig\"' > tool/walk.py
     "mkdir -p tool supabase/migrations
 printf '%s\n' 'P = \"$mig\"' > tool/walk.py
 : > supabase/migrations/1001_a.sql"
+
+  run_case "a SYMLINK in the blocked directory fails, rather than being omitted from the population" 1 "is a symlink" \
+    "mkdir -p tool supabase/migrations $blk
+printf '%s\n' 'P = \"$mig\"' > tool/walk.py
+: > supabase/migrations/1001_a.sql
+ln -s ../migrations/1001_a.sql $blk/1001_link.sql"
+
+  run_case "an unreadable subtree under tool/ fails instead of yielding a partial count" 1 "find over tool/ failed" \
+    "mkdir -p tool/sub/secret supabase/migrations
+printf '%s\n' 'P = \"$mig\"' > tool/walk.py
+chmod 000 tool/sub/secret"
 
   run_case "an unreadable walker fails instead of being skipped" 1 "cannot be read" \
     "mkdir -p tool supabase/migrations

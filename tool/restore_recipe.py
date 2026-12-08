@@ -21,6 +21,14 @@ THE ORDER, AND WHY IT IS NOT COMPUTED HERE
   applied before 1116, its own preflight refuses and the applier rolls that file
   back, which is a safe failure but a wasted run. 1150 is last.
 
+  1116 itself needs 1007 - 1007_ops_scope_region_single_root.sql, on
+  sec/1007-ops-scope-single-root, PR #1071 - which is not on master. So the chain
+  as an operator should read it runs 1007, then 1116, then 1154, then 1150. A
+  restored database that carries 1007 needs nothing here; one that does not stops
+  on 1116 with 1116's own refusal, and that refusal means 1007 is missing rather
+  than that this tool is wrong. It is the one edge this recipe cannot resolve for
+  you, so it is named here instead of being discovered at 3am.
+
   The order is a constant, not a sort. A tool that computed an order from the
   numbers would be asserting that number order is dependency order, which is
   false in this repository - it is false by 1116's own existence. If the chain

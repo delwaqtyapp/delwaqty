@@ -27,6 +27,13 @@ database gets the treatment it has always had for them. A failure here fails the
 job and the whole database is discarded, so there is no half-applied state for the
 registry to disagree with.
 
+A file that carries its own transaction is not the same as a file whose whole
+body is inside it. 000_baseline.sql opens its transaction at the fourth
+statement, and the three ALTER DEFAULT PRIVILEGES before it autocommit, so a
+rollback of the baseline's transaction would leave that default-ACL change
+behind. "One transaction per file" is a claim about this wrapper, not about
+every file's body.
+
 The registry table is created here when the CLI did not get to create it, in
 production's shape (version text primary key, statements text[], name text). One
 psql process for the whole chain: psql runs each file's transaction as it reaches

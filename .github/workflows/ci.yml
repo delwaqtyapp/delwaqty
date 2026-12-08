@@ -701,6 +701,7 @@ jobs:
           errored=()
           still_failing=()
           now_passing=()
+          unreadable=()
           passed=0
           handed=0
           # Print what a failing file actually captured. The reason sits in the
@@ -804,8 +805,22 @@ jobs:
             # file's assert statements, not a claim that they executed. The tool's
             # --self-test runs in the same step, so a broken counter is a red here and
             # not a quiet zero in the log.
-            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
+            # The count is a gate, not a note. `|| true` made it a check that could not
+            # fail: a file whose assertions printed nothing was recorded as a plan
+            # mismatch in a summary nobody greps, and the job stayed green. That is a
+            # test that passes while asserting nothing anyone can read - PERFORM'd
+            # pgTAP assertions count towards finish() and print no ok line. It fails
+            # here now. mode=none is not a failure: those files raise on failure and
+            # their verdict is the psql exit code, which is a real gate this cannot read.
+            if ! python3 tool/count_test_assertions.py --gate --output "$out" \
+                 --record "$RUNNER_TEMP/assertion_counts.tsv" "$f"; then
+              unreadable+=("$f")
+            fi
           done
+          gate_bad=0
+          # Printed on every run, including when every number is zero, so "found
+          # nothing" and "did not run" cannot look alike in the log.
+          python3 tool/count_test_assertions.py --gate-report "$RUNNER_TEMP/assertion_counts.tsv" || gate_bad=1
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
           # old guard compared two numbers derived from the same hand-written list,
@@ -834,6 +849,11 @@ jobs:
               echo "**Errors**"
               printf -- '- %s\n' "${errored[@]}"
             fi
+            if [ "${#unreadable[@]}" -gt 0 ]; then
+              echo ""
+              echo "**Counts that cannot be read**"
+              printf -- '- %s\n' "${unreadable[@]}"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "${#now_passing[@]}" -gt 0 ]; then
             echo "::error::${#now_passing[@]} quarantined file(s) now pass. Delete their lines and lower QUARANTINE_CEILING: the quarantine only shrinks."
@@ -842,6 +862,6 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ]; then
             echo "::error::${#failed[@]} file(s) with failing assertions and ${#errored[@]} file(s) with errors, not counting the ${#still_failing[@]} quarantined"
           fi
-          if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
+          if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#unreadable[@]}" -gt 0 ] || [ "$gate_bad" -ne 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi

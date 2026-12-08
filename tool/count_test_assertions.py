@@ -25,9 +25,30 @@ What can honestly be counted, and where each number comes from:
   * A file with neither is mode=none, reported as such rather than as zero, because
     zero would read as "ran and checked nothing".
 
+The count is also a gate, and the gate is the point of the file. A count that
+cannot be read is not a count of zero:
+
+  * `--gate`, per file, fails the run when the captured output could not be read at
+    all, when a pgTAP file's plan disagrees with the ok lines it printed, or when a
+    pgTAP file declares an empty plan. The first shape is what a file full of
+    assertions that print nothing looks like from the outside - PERFORM'd pgTAP
+    assertions count towards `finish()` and print no ok line - and it is the shape
+    that went green while asserting nothing until the failure it was written to
+    detect happened to be present.
+
+  * `--gate-report`, once per run, prints the mode breakdown including the zeroes,
+    because "found nothing" and "did not run" have to look different in a log, and
+    fails when any recorded row is unreadable or when no row was recorded at all.
+
+  * mode=none is deliberately NOT a gate failure. Those files raise on failure and
+    their verdict is the psql exit code under ON_ERROR_STOP, which is a real gate
+    that no counter can read. 72 files in this suite are that shape and they assert
+    plenty; failing them for being unreadable would teach the team to ignore this.
+
 Usage:
-  count_test_assertions.py --output <captured psql output> [--record <tsv>] <test file>
+  count_test_assertions.py --output <captured psql output> [--record <tsv>] [--gate] <test file>
   count_test_assertions.py --summarize <tsv>
+  count_test_assertions.py --gate-report <tsv>
   count_test_assertions.py --self-test
 """
 
@@ -122,6 +143,50 @@ def record_row(test_file, c):
     return "\t".join(["none", test_file, "", "", ""])
 
 
+def gate_verdict(c, output_file):
+    """Why this file's count cannot be trusted, or None when it can."""
+    if output_file and read_text(output_file) is None:
+        return "the run's captured output could not be read: %s" % output_file
+    if c["mode"] != "tap":
+        return None
+    if c["mismatch"]:
+        return "planned %s assertion(s) but printed %d ok and %d not ok" % (
+            "none" if c["plan"] is None else c["plan"], c["ok"], c["not_ok"])
+    if c["plan"] == 0:
+        return "declared an empty plan (1..0)"
+    return None
+
+
+def gate_report(path):
+    """(line, error): the breakdown printed on every run, and what makes it a failure."""
+    text = read_text(path)
+    if text is None:
+        return None, "the recorded counts could not be read: %s" % path
+    rows = [r.split("\t") for r in text.splitlines() if r.strip()]
+    rows = [r for r in rows if len(r) >= 5]
+    if not rows:
+        return None, "no per-file counts were recorded: %s" % path
+    assert_files = tap_files = none_files = bad = 0
+    for mode, _name, plan, ok, not_ok in rows:
+        if mode == "tap":
+            tap_files += 1
+            expected = int(plan) if plan else int(ok or 0)
+            if expected != int(ok or 0) + int(not_ok or 0):
+                bad += 1
+            elif plan and int(plan) == 0:
+                bad += 1
+        elif mode == "assert":
+            assert_files += 1
+        else:
+            none_files += 1
+    line = ("gate: %d file(s) - %d assert-mode, %d pgTAP, %d exit-code-only; "
+            "%d unreadable count(s)"
+            % (len(rows), assert_files, tap_files, none_files, bad))
+    if bad:
+        return line, "%d file(s) have a count that cannot be read" % bad
+    return line, None
+
+
 def summarize(path):
     text = read_text(path)
     if not text:
@@ -208,7 +273,59 @@ def self_test():
                 "verdict is the exit code")
         cases.append((got, want))
 
+        # The gate: the shapes that must fail it, and the shapes that must not.
+        gate_cases = []
+
+        def gate(label, verdict, want_none):
+            gate_cases.append((label, verdict is None, want_none))
+
+        gate("plan matches the ok lines",
+             gate_verdict(classify(tap_src, tap_out), tap_out), True)
+        gate("plan 5, printed 2",
+             gate_verdict(classify(tap_src, short_out), short_out), False)
+        gate("a failing file still plans what it ran",
+             gate_verdict(classify(tap_src, bad_out), bad_out), True)
+        # The shape that would have passed silently: the assertions are there in the
+        # output, but not where the counter looks. A pgTAP assertion reached through
+        # RAISE NOTICE prints this way, and a PERFORM'd one prints nothing at all.
+        notice_out = write(tmp, "n.out", "1..5\n" + "".join(
+            "NOTICE:  ok %d - via notice\n" % n for n in range(1, 6)))
+        gate("five ok lines the counter cannot read",
+             gate_verdict(classify(tap_src, notice_out), notice_out), False)
+        zero_src = write(tmp, "z.sql", "select plan(0);\n")
+        zero_out = write(tmp, "z.out", "1..0\n")
+        gate("an empty plan", gate_verdict(classify(zero_src, zero_out), zero_out), False)
+        gate("exit-code-only is allowed",
+             gate_verdict(classify(plain_src, plain_out), plain_out), True)
+        gate("assert-mode is allowed",
+             gate_verdict(classify(assert_src, empty_out), empty_out), True)
+        gate("output that could not be read",
+             gate_verdict(classify(tap_src, os.path.join(tmp, "absent.out")),
+                          os.path.join(tmp, "absent.out")), False)
+
+        # The report prints its breakdown including the zeroes, and fails on a bad row.
+        line, err = gate_report(tsv)
+        cases.append((line,
+                      "gate: 3 file(s) - 1 assert-mode, 1 pgTAP, 1 exit-code-only; "
+                      "0 unreadable count(s)"))
+        cases.append((str(err), "None"))
+        bad_tsv = write(tmp, "bad.tsv", record_row("s.sql", classify(tap_src, short_out)) + "\n")
+        line, err = gate_report(bad_tsv)
+        cases.append((line,
+                      "gate: 1 file(s) - 0 assert-mode, 1 pgTAP, 0 exit-code-only; "
+                      "1 unreadable count(s)"))
+        cases.append((str(err), "1 file(s) have a count that cannot be read"))
+        cases.append((str(gate_report(os.path.join(tmp, "absent.tsv"))[0]), "None"))
+
     failed = 0
+    for label, got, want in gate_cases:
+        if got != want:
+            failed += 1
+            print("SELF-TEST FAILED (gate)")
+            print("  case: %s" % label)
+            print("  got:  %s" % got)
+            print("  want: %s" % want)
+    cases = [(str(a), str(b)) for a, b in cases]
     for got, want in cases:
         if got != want:
             failed += 1
@@ -216,9 +333,10 @@ def self_test():
             print("  got:  %s" % got)
             print("  want: %s" % want)
     if failed:
-        print("self-test: %d of %d case(s) failed" % (failed, len(cases)))
+        print("self-test: %d of %d case(s) failed"
+              % (failed, len(cases) + len(gate_cases)))
         return 1
-    print("self-test: ok, %d case(s)" % len(cases))
+    print("self-test: ok, %d case(s)" % (len(cases) + len(gate_cases)))
     return 0
 
 
@@ -228,6 +346,8 @@ def main():
     ap.add_argument("--output", default=None)
     ap.add_argument("--record", default=None)
     ap.add_argument("--summarize", default=None)
+    ap.add_argument("--gate-report", default=None)
+    ap.add_argument("--gate", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
@@ -235,6 +355,14 @@ def main():
         return self_test()
     if args.summarize:
         print(summarize(args.summarize))
+        return 0
+    if args.gate_report:
+        line, err = gate_report(args.gate_report)
+        if line:
+            print(line)
+        if err:
+            print("gate failed: %s" % err, file=sys.stderr)
+            return 1
         return 0
     if not args.test_file:
         ap.error("a test file is required unless --summarize or --self-test is used")
@@ -248,6 +376,11 @@ def main():
         except OSError as exc:
             # A count that cannot be recorded must not fail the suite it describes.
             print("count record failed: %s" % exc, file=sys.stderr)
+    if args.gate:
+        reason = gate_verdict(c, args.output)
+        if reason:
+            print("gate failed: %s: %s" % (args.test_file, reason), file=sys.stderr)
+            return 2
     return 0
 
 

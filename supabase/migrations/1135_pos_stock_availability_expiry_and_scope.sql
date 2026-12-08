@@ -10,14 +10,15 @@
 --    to all three columns here. The body needs no change: the refusal is the first thing
 --    it does.
 --
--- 2. A batch id has to prove it belongs to this product and this merchant. Before this
---    file, _pos_stock_apply_internal took p_batch_id on trust and passed it to
---    _pos_stock_move_place, which looks the batch up by id alone, so a caller who owned
---    one shop could move another shop's batch by naming it. The check is made at the door,
---    once, for every op that names a batch.
+-- 2. A batch id has to prove it belongs to this product and this merchant. 1131 now carries
+--    this check itself, at its own door, because public.pos_stock_apply is granted to
+--    authenticated and hands the helper the caller's own ids; this file keeps it in the body it
+--    re-emits and adds the expiry and availability work below. Without it, _pos_stock_move_place
+--    looks a batch up by id alone, so a caller who owned one shop could move another shop's
+--    batch by naming it.
 --
--- 3. A receipt id has to prove the same thing. The receive branch attached a new batch to
---    p_receipt_id without asking whose receipt it was.
+-- 3. A receipt id has to prove the same thing, for the same reason: the receive branch attaches
+--    a new batch to p_receipt_id.
 --
 -- 4. Expired stock is not sellable. _pos_stock_consume took the earliest expiry first,
 --    which for a dead batch means it sold the dead one before the live one, and nothing
@@ -618,10 +619,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'STOCK_NOT_TRACKED');
   END IF;
 
-  -- A batch named by the caller is proved to be this merchant's and this product's
-  -- before anything moves. Before this check, p_batch_id was taken on trust and passed
-  -- to _pos_stock_move_place, which looks a batch up by id alone, so owning one shop
-  -- was enough to move another shop's batch.
+  -- A batch named by the caller is proved to be this merchant's and this product's before
+  -- anything moves - the check 1131 carries, kept here because this file replaces the body.
+  -- _pos_stock_move_place looks a batch up by id alone, so owning one shop was enough to move
+  -- another shop's batch without it.
   IF p_batch_id IS NOT NULL THEN
     IF NOT EXISTS (SELECT 1 FROM public.pos_stock_batches b
                     WHERE b.id = p_batch_id

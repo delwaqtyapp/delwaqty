@@ -29,6 +29,15 @@
 --
 -- stock_quantity NULL keeps its existing meaning: the product is not stock-tracked.
 -- Nothing here invents a second flag for it.
+--
+-- The door. pos_stock_apply is granted to authenticated, so the ids it passes on are the
+-- caller's own, and p_batch_id and p_receipt_id are proved to belong to this merchant (and,
+-- for a batch, to this product) inside _pos_stock_apply_internal before anything moves. The
+-- check is there rather than in the RPC because the helper is what acts on the ids, and a
+-- second caller of it must not be able to skip them. Without it a merchant who owns one shop
+-- can move another shop's batch by naming it: _pos_stock_move_place looks a batch up by id
+-- alone and writes under the batch's own merchant_id, and batch ids are an identity column,
+-- so they are enumerable rather than secret.
 
 -- ===================== 1. batches, levels, receipts =====================
 
@@ -715,6 +724,27 @@ BEGIN
   END IF;
   IF v_product.stock_quantity IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'STOCK_NOT_TRACKED');
+  END IF;
+
+  -- A batch named by the caller is proved to be this merchant's and this product's before
+  -- anything moves. _pos_stock_move_place looks a batch up by id alone and writes under the
+  -- batch's own merchant_id, so without this an owner of one shop moves another shop's stock.
+  IF p_batch_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stock_batches b
+                    WHERE b.id = p_batch_id
+                      AND b.product_id = p_product_id
+                      AND b.merchant_id = p_merchant_id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'BATCH_NOT_IN_SCOPE');
+    END IF;
+  END IF;
+
+  -- The same for the receipt a receive line attaches to.
+  IF p_receipt_id IS NOT NULL THEN
+    IF NOT EXISTS (SELECT 1 FROM public.pos_stock_receipts r
+                    WHERE r.id = p_receipt_id
+                      AND r.merchant_id = p_merchant_id) THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'RECEIPT_NOT_IN_SCOPE');
+    END IF;
   END IF;
 
   -- Idempotency for the offline queue: the same client op twice must not move

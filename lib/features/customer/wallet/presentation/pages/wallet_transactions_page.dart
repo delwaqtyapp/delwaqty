@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 
 class WalletTransactionsPage extends ConsumerWidget {
@@ -178,7 +179,7 @@ class _TransactionTile extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: isCredit

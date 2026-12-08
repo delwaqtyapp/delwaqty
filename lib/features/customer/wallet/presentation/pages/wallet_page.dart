@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
@@ -116,7 +117,7 @@ class WalletPage extends ConsumerWidget {
                       const SizedBox(height: AppSpacing.d8),
                       Text(
                         l10n.amountWithCurrency(
-                          balance.balance.toStringAsFixed(2),
+                          formatMoney(balance.balance),
                           l10n.currencySymbol,
                         ),
                         style: AppTextStyles.priceHero.copyWith(
@@ -370,7 +371,7 @@ class _TransactionTile extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
                   style: AppTextStyles.price.copyWith(color: amountColor),
                   maxLines: 1,
                 ),

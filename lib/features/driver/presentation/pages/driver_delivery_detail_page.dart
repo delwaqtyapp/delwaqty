@@ -29,10 +29,12 @@ import 'package:delwaqty/features/customer/driver/presentation/providers/dispatc
 import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/presentation/widgets/cash_collection_card.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/customer_refused_button.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/maps/maps_service.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/features/_shared/privacy/phone_share_prompt.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 /// The driver may cancel only while the delivery is still theirs to act on.
 /// Once it is delivered (proof submitted) or completed, cancel is support's
@@ -176,7 +178,7 @@ class _DriverDeliveryDetailPageState
     final message = fare == null
         ? l10n.deliveryCompletedSuccess
         : l10n.deliveryCompletedEarnings(
-            '${fare.toStringAsFixed(0)} ${order.currency}',
+            '${formatMoney(fare)} ${order.currency}',
           );
     // Batch 24 #2: pop FIRST, then show the snackbar through the captured
     // messenger (showing before the pop dismissed it with the route), and
@@ -586,7 +588,7 @@ class _DriverDeliveryDetailPageState
                             _row(
                               l10n.fare,
                               l10n.amountWithCurrency(
-                                order.fare!.toStringAsFixed(0),
+                                formatMoney(order.fare),
                                 order.currency == 'EGP'
                                     ? l10n.egp
                                     : order.currency,
@@ -698,6 +700,29 @@ class _DriverDeliveryDetailPageState
                               }
                             },
                       child: Text(l10n.podNoCode),
+                    ),
+                  // The customer will not take the delivery: the captain is
+                  // the only person at the door, so the report is his. The
+                  // server records it, keeps the fee with the customer and pays
+                  // the captain the fee; nothing here decides any of that.
+                  if (status == 'inTrip')
+                    CustomerRefusedButton(
+                      busy: _busy,
+                      onReport: (note) async {
+                        final result = await ref
+                            .read(deliveryRepositoryProvider)
+                            .reportCustomerRefused(order.id, note: note);
+                        if (result.recorded || result.alreadyReported) {
+                          ref.invalidate(deliveryOrderByIdProvider(order.id));
+                          ref.invalidate(activeDeliveryProvider(driverId));
+                          ref.invalidate(cashCollectionStateProvider(order.id));
+                        }
+                        if (result.deliveryProven) {
+                          ref.invalidate(deliveryOrderByIdProvider(order.id));
+                          ref.invalidate(activeDeliveryProvider(driverId));
+                        }
+                        return result;
+                      },
                     ),
                   if (status == 'completed')
                     DeliveryProofCard(rideId: order.id),

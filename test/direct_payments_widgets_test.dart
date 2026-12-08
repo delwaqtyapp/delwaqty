@@ -107,6 +107,27 @@ void main() {
             ],
           };
         }
+        if (name == 'my_wallet_summary') {
+          // 851's wallet: the 42.50 owed is the shop's dues, not a balance.
+          return {
+            'ok': true,
+            'code': 'OK',
+            'account_type': 'merchant',
+            'account_id': 'm',
+            'available': 0,
+            'shortfall': 42.5,
+            'owed_to_you': 0,
+            'earnings': 0,
+            'compensations': 0,
+            'dues': 42.5,
+            'prepaid_credit': 0,
+            'earnings_direct': 0,
+            'dues_known': true,
+            'has_activity': true,
+            'currency': 'EGP',
+            'as_of': '2026-12-01T00:00:00+02:00',
+          };
+        }
         return {
           'ok': true,
           'merchant_id': 'm',
@@ -142,7 +163,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('You owe the platform'), findsOneWidget);
+    expect(find.text('You owe'), findsOneWidget);
+    expect(find.textContaining('42.50'), findsOneWidget);
     expect(find.text('InstaPay'), findsOneWidget);
     expect(find.text('Vodafone Cash'), findsOneWidget);
     expect(find.textContaining('ACCT_'), findsWidgets);
@@ -1229,6 +1251,46 @@ void main() {
       await t.pumpAndSettle();
       expect(calls, contains('merchant_wallet_status'));
       await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  test('every account the platform lists is shown, whatever its method', () {
+    const accounts = [
+      PlatformAccount(method: 'instapay', name: '', identifier: 'a@b'),
+      PlatformAccount(method: 'vodafone_cash', name: '', identifier: '0101'),
+      PlatformAccount(method: 'bank_transfer', name: '', identifier: 'EG38'),
+      PlatformAccount(method: 'other', name: 'محفظة الشركة', identifier: '555'),
+      PlatformAccount(method: 'instapay', name: '', identifier: ''),
+    ];
+    final shown = visiblePlatformAccounts(accounts);
+    expect(shown.map((a) => a.method).toList(), [
+      'instapay',
+      'vodafone_cash',
+      'bank_transfer',
+      'other',
+    ]);
+  });
+
+  test(
+    'an unknown method is named by the platform, never by a guess',
+    () async {
+      final l = await AppLocalizations.delegate.load(const Locale('ar'));
+      PlatformAccount acc(String method, String name) =>
+          PlatformAccount(method: method, name: name, identifier: 'x');
+      expect(platformAccountLabel(acc('bank_transfer', ''), l), l.bankTransfer);
+      expect(
+        platformAccountLabel(acc('instapay', ''), l),
+        l.walletAccountInstapay,
+      );
+      expect(
+        platformAccountLabel(acc('vodafone_cash', ''), l),
+        l.walletAccountVodafone,
+      );
+      expect(
+        platformAccountLabel(acc('other', 'محفظة الشركة'), l),
+        'محفظة الشركة',
+      );
+      expect(platformAccountLabel(acc('other', ''), l), 'other');
     },
   );
 }

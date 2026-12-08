@@ -1,0 +1,32 @@
+# Migrations in this repository that production never ran, and why the gap job hides them.
+#
+# Established 2026-12-07 by comparing production's supabase_migrations.schema_migrations
+# (557 rows over the read-only pooler, max version 877) against the 428 .sql files in
+# supabase/migrations at 0c2b6268, by leading number. 56 numbers at or below 877 have no
+# production row.
+#
+# ONE ENTRY, DELIBERATELY. This list started at 55 and is now 856 alone. Hiding the others
+# cannot build a database, because migrations written after the gap depend on files production
+# skipped. Two refusals, both artefacts of the harness and neither a finding about production:
+#
+#   - the 26 geo seed files 301-326: 328_geo_seed_29 inserts geo_admin_boundaries with a
+#     region_id that 301_geo_seed_01 creates, so hiding the block builds a database where 328
+#     violates geo_admin_boundaries_region_id_fkey (SQLSTATE 23503, run 47735127546).
+#   - 875_admin_default_permissions_by_level: 885_admin_appointment_hierarchy requires
+#     public._admin_level_uid(uuid), and 875 is the only file in the tree that defines it
+#     (run 146354339133). 885 is above production's max version 877, so production never ran
+#     885 either - the refusal says nothing about production.
+#
+# WHAT THIS JOB THEREFORE TESTS, and the limit worth remembering: a database where 856 never
+# ran, with every other migration applied - including everything above 877. So the database is
+# AHEAD of production by the 28 other skipped files and by roughly 120 migrations above 877.
+# Green means the returns chain applies to a database with production's returns gap. It does
+# not mean the chain applies to production's exact schema.
+#
+# NOT listed, deliberately: 000_baseline.sql. Production has no "0" row because its rows are
+# 001_initial_schema .. 214_*, which is that file's content under its own version strings.
+# Hiding the baseline would build a database with no baseline at all, where every later
+# migration fails for a reason that has nothing to do with the gap.
+#
+# Format: <leading number>|<file>|<reason>
+856|856_cashier_returns.sql|the returns feature production skipped; 984 restores its content

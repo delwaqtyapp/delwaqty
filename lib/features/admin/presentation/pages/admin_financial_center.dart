@@ -195,6 +195,19 @@ class AdminFinancialCenter extends ConsumerWidget {
                       onTap: () => context.push('/admin/commission-topups'),
                     ),
                   FinanceTool(
+                    icon: Icons.shield_outlined,
+                    label: l10n.insInsurance,
+                    color: AppColors.brandTeal,
+                    onTap: () => context.push('/admin/insurance'),
+                  ),
+                  if (ref.watch(adminIsOwnerProvider).value ?? false)
+                    FinanceTool(
+                      icon: Icons.toggle_on_outlined,
+                      label: l10n.pswitchPlatformSwitches,
+                      color: AppColors.brandViolet,
+                      onTap: () => context.push('/admin/platform-switches'),
+                    ),
+                  FinanceTool(
                     icon: Icons.menu_book_rounded,
                     label: l10n.adminTransactionLedger,
                     color: AppColors.warningLight,
@@ -206,8 +219,20 @@ class AdminFinancialCenter extends ConsumerWidget {
                     color: AppColors.warningLight,
                     onTap: () => context.push('/admin/refund-requests'),
                   ),
-                  // The payout RPCs need FINANCIAL_SETTLEMENT_APPROVE (owner
-                  // passes), so the tile is hidden from admins without it.
+                  // 1022: merchant payout approval is owner only, so the tile
+                  // is the owner's alone. It used to show for any admin holding
+                  // FINANCIAL_SETTLEMENT_APPROVE, which the server no longer
+                  // accepts as sufficient.
+                  if (ref.watch(adminIsOwnerProvider).value ?? false)
+                    FinanceTool(
+                      icon: Icons.payments_rounded,
+                      label: l10n.adminPayoutRequests,
+                      color: AppColors.successLight,
+                      onTap: () => context.push('/admin/payout-requests'),
+                    ),
+                  // 1022: the captain withdrawal queue needs the same
+                  // permission its RPCs require (605, 601), so its tile follows
+                  // the payout tile's old rule.
                   if ((ref.watch(adminIsOwnerProvider).value ?? false) ||
                       (ref
                               .watch(myAdminPermissionsProvider)
@@ -215,17 +240,11 @@ class AdminFinancialCenter extends ConsumerWidget {
                               ?.contains('FINANCIAL_SETTLEMENT_APPROVE') ??
                           false))
                     FinanceTool(
-                      icon: Icons.payments_rounded,
-                      label: l10n.adminPayoutRequests,
-                      color: AppColors.successLight,
-                      onTap: () => context.push('/admin/payout-requests'),
+                      icon: Icons.call_made_rounded,
+                      label: l10n.pendingWithdrawals,
+                      color: AppColors.brandBlue,
+                      onTap: () => context.push('/admin/withdrawal-requests'),
                     ),
-                  FinanceTool(
-                    icon: Icons.call_made_rounded,
-                    label: l10n.pendingWithdrawals,
-                    color: AppColors.brandBlue,
-                    onTap: () => context.push('/admin/withdrawal-requests'),
-                  ),
                   FinanceTool(
                     icon: Icons.receipt_long_rounded,
                     label: l10n.regionalCollections,

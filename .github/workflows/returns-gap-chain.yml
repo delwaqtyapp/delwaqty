@@ -1,0 +1,381 @@
+name: Returns chain against the production gap
+
+# WHY THIS JOB EXISTS
+#
+# Production skipped 856 and then applied 877 over the hole. CI cannot see that
+# defect: `supabase db start` applies every migration from scratch, so 856 runs
+# there and the returns objects exist before 984 ever touches them. A green CI run
+# is therefore not evidence about production - CI is the only place this chain has
+# ever worked, because CI is the only place 856 ran.
+#
+# This job builds the other database: every migration in numeric order except the
+# one that production never ran (tool/prod_gap_skip_list.txt - 856 alone, see that
+# file for why the other 54 cannot be hidden), so the gap exists, then applies the
+# returns chain on top of it. The chain's own preconditions pin function bodies by
+# md5 and length; if the database is the wrong shape for what they expect, they
+# refuse, and the refusal is the answer.
+#
+# THE CHAIN IS HELD OUT OF THE STARTUP SET, DELIBERATELY. `supabase db start`
+# applies every migration in the tree, so once 984/985/999 are on master it would
+# apply them too - and "The gap is real" would then assert the absence of objects
+# that were just created, failing on a database that is fine. So the chain files are
+# moved aside before startup, the gap is asserted on a database that has neither
+# 856's content nor the chain, and only then are they restored and applied
+# explicitly. Without this the job would go red within minutes of the chain landing,
+# for the one reason it is not meant to test.
+#
+# WHAT THIS JOB DOES NOT PROVE ABOUT PRODUCTION'S SEQUENCE. 985 pins pos_create_sale to
+# 945's body (ffef6bf2, 9870). Production runs 693's body (b5e4ff8c, 7005), and its max
+# version is 877, so 945 was never applied there. 985 therefore refuses on production,
+# and applying the returns chain to production requires the above-877 migrations in
+# order, with the 55 registry holes placed correctly. The chain is the last step of
+# that, not the first.
+#
+# What that makes the job prove, in both states:
+#   before the chain lands: the gap database builds, and the chain is absent.
+#   after the chain lands:  the gap database builds, the gap is real, and the chain
+#                           applies to it.
+#
+# WHAT THIS JOB DOES NOT CLAIM
+#
+# It is not a copy of production. Production's seed data, grants state and the
+# 588 skip are not reproduced, and the geo-seed block is asserted rather than
+# gated (see the last step). The condition under test is narrow and that is
+# deliberate: a database where pos_returns, pos_return_lines and
+# _pos_return_commission do not exist, so that 984 has to create them.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gap-chain:
+    name: returns chain against the gap
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Hide the migrations production never ran
+        # The list is data, not code, and it fails closed: a listed file that is not
+        # in the tree stops the job instead of hiding nothing. A stale list that
+        # silently skips the wrong migrations would produce a database that looks
+        # like production and is not, which is the failure this whole job exists to
+        # stop happening.
+        run: |
+          set -euo pipefail
+          list=tool/prod_gap_skip_list.txt
+          test -f "$list"
+          mkdir -p .gap-hidden
+          n=0
+          while IFS='|' read -r num file reason; do
+            case "$num" in ''|'#'*) continue;; esac
+            if [ -z "${reason:-}" ]; then
+              echo "::error::skip-list line without a reason: $num|$file"; exit 1
+            fi
+            path=$(ls supabase/migrations/"${num}"_*.sql 2>/dev/null | head -1 || true)
+            if [ -z "$path" ]; then
+              echo "::error::skip list names $num but no supabase/migrations/${num}_*.sql exists. The list is stale; fix it before trusting this job."
+              exit 1
+            fi
+            if [ "$(basename "$path")" != "$file" ]; then
+              echo "::error::$num resolves to $(basename "$path") but the list says $file. Renumbering or a rename: update the list deliberately."
+              exit 1
+            fi
+            mv "$path" .gap-hidden/
+            n=$((n+1))
+          done < "$list"
+          echo "hid $n migrations; $(ls supabase/migrations/*.sql | wc -l) remain"
+
+      - name: Hold the returns chain out of the startup set
+        # `supabase db start` applies every migration in the tree. The chain is the
+        # subject under test, not part of the database this job is trying to build, so
+        # it is held aside until after "The gap is real" has looked at a database that
+        # has never seen it. On a ref without the chain this step finds nothing and
+        # says so, which is the state this branch is in.
+        #
+        # 1000 is held with the chain because it depends on 985: it re-emits the
+        # ten-argument pos_create_sale and refuses if that function is not already the
+        # body 985 installed. Left in the startup set it would be applied by
+        # `supabase db start` while 985 is still hidden, and refuse - a red job about
+        # the hold-out order, not about the migration. 1001 is held for the same reason
+        # one step further on: it refuses unless cashier_return_sale is 999's body and
+        # cashier_return_undo is 984's, so it cannot run before the chain it replaces.
+        # Anything else that depends on a held file is picked up by the derivation for the
+        # same reason, so the list below is computed rather than written here.
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p .chain-held
+          n=0
+          # Derived, not hand-maintained: the closure of 984/985/999/1000/1001 under the
+          # `requires` edges in DEPENDENCIES.txt. A file that requires a held file cannot be
+          # applied while that file is hidden, so it is held with it.
+          #
+          # 1057 is in the set for a production-ordering reason and the declaration must not be
+          # "tidied" by dropping 984: 1057's merchant_receipts() reads public.pos_returns, which
+          # 856 creates (hidden by tool/prod_gap_skip_list.txt) and 984 restores (held here), so
+          # 1057 is applied at startup into a database without its table and works only because
+          # plpgsql does not resolve bodies at CREATE. Holding it out is only half the job: the
+          # apply step below is what puts it back, AFTER the five. Until 2026-12-07 that step
+          # restored the held files and applied only the hardcoded five, so 1057 was restored and
+          # never applied and this job certified four files of five while this comment claimed
+          # otherwise. The apply step now applies the derived remainder and counts it.
+          #
+          # The status is captured explicitly: process substitution does not propagate the
+          # tool's exit status, so `mapfile < <(tool)` would report success when the tool
+          # refused, apply all six files at startup, and surface the failure one step later as
+          # "The skip list is wrong" - blaming the wrong file.
+          set +e
+          HELD_OUT=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only)
+          HELD_RC=$?
+          set -e
+          if [ "$HELD_RC" -ne 0 ]; then
+            echo "::error::the hold-out derivation refused (exit $HELD_RC); DEPENDENCIES.txt is the thing to fix, and the startup set is wrong until it is"
+            exit 1
+          fi
+          mapfile -t HELD <<< "$HELD_OUT"
+          for f in "${HELD[@]}"; do
+            [ -n "$f" ] || continue
+            if [ ! -e "$f" ]; then
+              echo "::error::the derivation named $f and it does not exist; a file this check decided not to check must not pass silently"
+              exit 1
+            fi
+            mv "$f" .chain-held/
+            n=$((n+1))
+          done
+          if [ "$n" -eq 0 ]; then
+            echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref; startup builds the gap with nothing held back"
+          else
+            echo "held $n chain files out of the startup set: $(ls .chain-held | tr '\n' ' ')"
+          fi
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
+      - name: Start local database
+        run: tool/start_local_db.sh --debug
+
+      - name: The gap is real
+        # Before the chain runs, the three objects production lacks must not exist
+        # here either. If they do, the list above is wrong and everything after this
+        # step is meaningless.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for obj in "to_regclass('public.pos_returns')" "to_regclass('public.pos_return_lines')" "to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)')"; do
+            v=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
+            if [ "$v" != "MISSING" ]; then
+              echo "::error::$obj exists ($v) on a database that is supposed to have the gap. The skip list is wrong."
+              exit 1
+            fi
+          done
+          echo "gap confirmed: pos_returns, pos_return_lines and _pos_return_commission are absent"
+
+      - name: The held-file assertion registry names every gap
+        # A check nobody has seen fail is an assertion, not a check. This extracts the registry
+        # and the completeness pass from this workflow and runs them against holdouts that are
+        # complete, one short, and several short.
+        run: python3 tool/test_chain_holdout_assertions.py
+      - name: Apply the returns chain
+        # 984 -> 985 -> 999 -> 1000 -> 1001, in that order, each in its own transaction.
+        # ON_ERROR_STOP is the point: a precondition that refuses must fail this job
+        # with its own message, not be swallowed and reported as a partial apply. 1000
+        # comes after 985 because it re-emits 985's function and pins its body; 1001
+        # comes last because it pins 999's cashier_return_sale and 984's
+        # cashier_return_undo and replaces both.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          shopt -s nullglob
+          if [ -d .chain-held ] && [ -n "$(ls -A .chain-held 2>/dev/null || true)" ]; then
+            mv .chain-held/*.sql supabase/migrations/
+            echo "restored the held chain into supabase/migrations"
+          fi
+          chain=(supabase/migrations/984_*.sql supabase/migrations/985_*.sql supabase/migrations/999_*.sql supabase/migrations/1000_*.sql supabase/migrations/1001_*.sql)
+          if [ ${#chain[@]} -eq 0 ]; then
+            echo "::notice::the returns chain (984/985/999/1000) and 1001 are not on this ref yet; nothing to apply. This job starts testing the moment they land."
+            exit 0
+          fi
+          if [ ${#chain[@]} -ne 5 ]; then
+            echo "::error::expected exactly 984, 985, 999, 1000 and 1001; found: ${chain[*]}"
+            exit 1
+          fi
+          # The rest of the derived set: files held out because they require a held file. 1057 is
+          # the case that exposed the gap - it was restored above and never applied, so the run
+          # certified four files of five. Applied here in numeric order, after the five, each in
+          # its own transaction, and the count is checked against the derivation rather than
+          # assumed, because a hold-out set whose remainder is silently skipped is decoration.
+          held=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only)
+          REST=()
+          if [ -n "$held" ]; then
+            mapfile -t REST < <(printf '%s\n' "$held" | grep -vE '/(984|985|999|1000|1001)_[^/]*\.sql$' | awk -F/ '{n=$NF; sub(/_.*/,"",n); print n"\t"$0}' | sort -n | cut -f2-)
+          fi
+          for f in "${chain[@]}"; do
+            echo "::group::applying $f"
+            # -1 wraps the file in one transaction, so a postcheck that refuses
+            # leaves nothing half applied. Safe here because none of 984, 985,
+            # 999, 1000 or 1001 carries its own BEGIN/COMMIT; the applier's contract
+            # for files that do is unchanged.
+            psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
+            echo "::endgroup::"
+          done
+          applied=0
+          for f in "${REST[@]}"; do
+            [ -n "$f" ] || continue
+            if [ ! -e "$f" ]; then
+              echo "::error::the derivation named $f and it is not in the tree after the restore"
+              exit 1
+            fi
+            echo "::group::applying $f (held out because it requires a held file)"
+            psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
+            applied=$((applied+1))
+            echo "::endgroup::"
+          done
+          # THE CHECK THAT MATTERS ASSERTS THE DATABASE, NOT THE PLAN. A count of
+          # |chain| + |REST| is the derivation compared with itself through a filter: it catches a
+          # plan that dropped an entry, and it cannot catch an application that never ran - with
+          # psql replaced by `true` the old check still printed "applied 6 file(s)" and exited 0.
+          # So each derived remainder file has to name the object it is supposed to leave behind,
+          # and the object is looked up in the database. A remainder file with no assertion here is
+          # an error rather than a silent pass, which is what keeps this from rotting.
+          # THE REGISTRY IS NOT A SECOND LIST. The required set is the holdout this step already
+          # computed, so when the holdout grows this change demands the assertion in the same run
+          # instead of a generation later. That is the defect this replaces: the assertions were a
+          # hand-kept list beside a computed holdout, two copies of one fact, and the run that
+          # added 1134/1136/1137/1138/1139 to the holdout found the list one generation behind.
+          #
+          # A held file with no entry fails the run, and the message names EVERY held file without
+          # one rather than the first it reaches, so a single run reports the whole gap.
+          registry_obj() {
+            case "$1" in
+              984_cashier_returns_gap_restore.sql)
+                echo "to_regclass('public.pos_returns')" ;;
+              985_pos_credit_sale.sql)
+                echo "to_regprocedure('public._pos_void_core(uuid,text,uuid)')" ;;
+              999_zero_value_return_records_the_goods.sql)
+                echo "to_regprocedure('public._pos_block_void_returned()')" ;;
+              1000_pos_create_sale_stamps_stock_applied.sql)
+                echo "case when position('stock_applied' in coalesce((select prosrc from pg_proc where proname = 'pos_create_sale' and pronamespace = 'public'::regnamespace), '')) > 0 then 'pos_create_sale stamps stock_applied' end" ;;
+              1001_return_stock_rowcount.sql)
+                echo "to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)')" ;;
+              1057_merchant_receipts.sql)
+                echo "to_regprocedure('public.merchant_receipts(uuid,date,date)')" ;;
+              1134_pos_stock_exact_kinds.sql)
+                echo "to_regclass('public.pos_stock_reconcile')" ;;
+              1136_pos_stock_drop_product_inventory.sql)
+                echo "case when to_regclass('public.product_inventory') is null then 'product_inventory dropped' end" ;;
+              1137_pos_void_core_stock_and_deferred.sql)
+                echo "case when position('pos.stock_ledger' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core carries pos.stock_ledger' end" ;;
+              1138_pos_void_restore_ledger.sql)
+                echo "case when position('void restore (legacy)' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core records the legacy restore' end" ;;
+              1139_pos_stock_ledger_ownership.sql)
+                echo "(select tgname from pg_trigger where tgname = 'trg_pos_stock_moves_no_double')" ;;
+              *)
+                echo "" ;;
+            esac
+          }
+
+          # Every held file needs an entry, not only the derived remainder: the five roots are held
+          # and applied here too, so they are certified by the same rule.
+          missing=""
+          for h in $(ls .chain-held 2>/dev/null); do
+            if [ -z "$(registry_obj "$h")" ]; then missing="$missing $h"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::held out and applied but no object assertion in this step:$missing - add one entry per file to registry_obj, so the run certifies the database rather than the plan"
+            exit 1
+          fi
+
+          for f in "${REST[@]}"; do
+            [ -n "$f" ] || continue
+            base=$(basename "$f")
+            obj=$(registry_obj "$base")
+            got=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
+            # Non-empty AND not MISSING. `[ "$got" = "MISSING" ]` alone passes when the query
+            # exits 0 and prints nothing, so an empty result reads as a satisfied assertion -
+            # the empty-versus-zero shape that produced three wrong answers today.
+            if [ -z "$got" ] || [ "$got" = "MISSING" ]; then
+              echo "::error::$base applied but $obj does not exist; the file ran without creating the thing the run is supposed to certify"
+              exit 1
+            fi
+            echo "asserted $obj after $base"
+          done
+          derived=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only | grep -c . || true)
+          echo "applied the five roots, then $applied of ${#REST[@]} derived remainder file(s) in numeric order (derivation names $derived in total)"
+          # What this run still does not prove, stated here so it is not discovered later: 1057 is
+          # one CREATE OR REPLACE FUNCTION plus REVOKE/GRANT, pos_returns appears only inside the
+          # body, so creation cannot fail for want of the table in either order, and nothing in
+          # this job calls merchant_receipts(). The run certifies the function exists, not that it
+          # works.
+
+      - name: The chain's own pins, re-checked from outside
+        # The migrations assert these themselves; this step asserts them again from
+        # a fresh session so a migration that printed a notice instead of raising
+        # cannot pass. Skipped when the chain is not on this ref.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          if ! ls supabase/migrations/984_*.sql >/dev/null 2>&1; then
+            echo "::notice::chain not on this ref; pin check skipped"
+            exit 0
+          fi
+          check() {
+            # length(), not octet_length(): every migration in the chain pins characters, and a
+            # cross-check measured in a different unit from the thing it cross-checks is not a
+            # cross-check. This body carries 185 non-ASCII characters (the Arabic note strings), so
+            # octet_length reported 17040 for a body the migrations call 16855 - two correct numbers
+            # that can never agree. md5 is the exact check; the length is the sanity check on top.
+            got=$(psql "$DB" -AtF'|' -c "select substr(md5(prosrc),1,8)||'/'||length(prosrc) from pg_proc where oid = to_regprocedure('$1')")
+            if [ "$got" != "$2" ]; then
+              echo "::error::$1 is $got (md5/characters), expected $2 (md5/characters)"
+              return 1
+            fi
+            echo "$1 = $got"
+          }
+          # Each expectation is the hash the LAST migration installing that function asserts in its
+          # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
+          # Source of each number, read from the file that installs it:
+          #   cashier_return_sale         1001 (post-check)     b17ac9a0 / 17878  - 999 installed d5f5a9ab /
+          #                                                                       16855; 1001 replaces it
+          #   cashier_return_undo         1001 (post-check)     4d062d63 / 8129   - 984 installed 6a571b0f /
+          #                                                                       7533; 985 and 999 do
+          #                                                                       not install it
+          #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
+          #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'b17ac9a0/17878'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' '4d062d63/8129'
+          check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
+          check 'public._pos_block_void_returned()' '55c3d194/582'
+
+      - name: Gap seed counts against production
+        # NOT A GATE. Production at 2026-12-07 had geo_places 237, geo_aliases 11322,
+        # regions 6157. The 26 geo_seed files 301-326 are in the skip list because
+        # production has no row for them, but the registry cannot distinguish
+        # "deliberately dropped when the seeds were renumbered" from "reached
+        # production another way". If these counts diverge, that is a finding about
+        # the migration registry, not a reason to fail the returns chain.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for pair in "geo_places:237" "geo_aliases:11322" "regions:6157"; do
+            tbl=${pair%%:*}; want=${pair##*:}
+            got=$(psql "$DB" -Atc "select count(*) from public.$tbl" 2>/dev/null || echo "absent")
+            if [ "$got" = "$want" ]; then
+              echo "$tbl $got (matches production)"
+            else
+              echo "::warning::$tbl is $got here, production has $want - report it, do not gate on it"
+            fi
+          done

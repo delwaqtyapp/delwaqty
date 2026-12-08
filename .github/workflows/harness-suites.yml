@@ -1,11 +1,15 @@
 name: Harness suites
 
-# The harness suites (439/441/442/444) are DISPOSABLE-DATABASE-ONLY: each one
+# The harness suites are DISPOSABLE-DATABASE-ONLY: each one
 # is applied by supabase/harness/<n>_harness.sh against a throwaway clone of a
 # template database that holds migrations 000..430, and each needs state the
 # generic pgTAP job does not build. They cannot run in that job, and until this
 # workflow existed they ran nowhere. This job builds the template and runs them
 # for real.
+#
+# The suite list is the loop in "Run the harness suites" below, not this header:
+# the header used to enumerate four names and went stale the first time a fifth
+# was added.
 #
 # The template is the postgres database itself after a normal `supabase db
 # start` limited to migrations 000..430, cloned into h435_template. Building it
@@ -22,7 +26,12 @@ on:
       - 'supabase/**'
       - '.github/workflows/harness-suites.yml'
   pull_request:
-    branches: [master]
+    # Any base branch, not just master. A pull request into a stacked branch
+    # matched nothing here, so a stack could land with no CI on it at all and
+    # master's push run was the only gate - after the merge, which is not a
+    # gate. This repository is public, so the full matrix on a stacked PR costs
+    # runner time and no money. If the repository is ever made private, Actions
+    # minutes become a bill and this decision has to be revisited.
     paths:
       - 'supabase/**'
       - '.github/workflows/harness-suites.yml'
@@ -39,7 +48,7 @@ concurrency:
 
 jobs:
   harness:
-    name: Harness suites (439/441/442/444)
+    name: Harness suites
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -57,6 +66,28 @@ jobs:
         with:
           version: 3.2.0
 
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database, for the same reason as the pgTAP job:
+        # `supabase db start` skips a non-conforming filename and exits 0. The step
+        # below moves files by their number, which would leave a skipped file
+        # sitting in the directory exactly as it found it.
+        #
+        # This reads the whole directory and refuses it before that staging step,
+        # so a bad filename anywhere in the tree stops the harness before it moves
+        # anything, including files the template would never have applied. That is
+        # deliberate, not a side effect: a tree carrying a migration the CLI will
+        # skip should not get to stage or test anything, and the failure names the
+        # file so the fix is obvious. Do not move this check below the staging
+        # step to let the rest of the harness run.
+        run: python3 tool/check_migration_filenames.py
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
       - name: Start local Supabase at migration 430
         run: |
           set -euo pipefail
@@ -73,8 +104,11 @@ jobs:
             fi
           done
           echo "held back $(ls /tmp/later-migrations | wc -l) later migration files"
-          supabase db start
-          # Put them back: the harness scripts apply 439, 441 and the rest by
+          # The same probe, reclaim and retry the pgTAP job uses. The old loop
+          # retried a start that had left its own port reservation behind, so a
+          # single collision became three failures.
+          tool/start_local_db.sh
+          # Put them back: the harness scripts apply their own migrations by
           # path, so the working tree has to carry them again.
           mv /tmp/later-migrations/* supabase/migrations/
           rmdir /tmp/later-migrations
@@ -141,7 +175,26 @@ jobs:
           # the harness template holds back migrations after 430, so 483 (which
           # adds that type to merchants_type_check) never applies here and the
           # suite's partition walk rejected it (#1421).
-          for suite in 439 441 442 444; do
+          # 877 proves a LOCK ORDER, not a behaviour: two real sessions, the
+          # 749 body deadlocking (40P01) and the 877 body blocking then
+          # completing. It builds its own stubs, so the template's hold-back at
+          # 430 does not matter.
+          # The loop takes SCRIPT names, not numbers: 877's harness is named
+          # for what it proves, and a number-only loop looked for
+          # 877_harness.sh, found nothing, and failed the job with 127 (#738).
+          # 945 proves an IDEMPOTENCY RACE, not a lock order: two real sessions,
+          # the same idempotency key, the 693 body (master today) letting the
+          # loser die on 23505 and the 945 body replaying the winner's sale with
+          # the loser's stock decrement rolled back. Like 877 it extracts the
+          # function bodies from the migration files and builds its own stubs, so
+          # the 430 hold-back does not matter.
+          # 907 proves the REASSIGN aftermath, and it is the only evidence that migration has: it
+          # has no pgTAP test, so until this loop ran it its proof was the assertions it makes about
+          # itself. Like 877 and 945 it extracts the bodies from 749, 877, 907 and 909 and builds its
+          # own stubs, so the template's hold-back at 430 does not matter. Its arm 0 is an assertion
+          # that the leak exists on the pre-907 state, so the cases after it cannot pass for a reason
+          # that has nothing to do with the fix.
+          for suite in 439_harness 441_harness 442_harness 444_harness 877_lock_order_harness 945_idempotent_sale_harness 907_insurance_reassign_harness; do
             echo "== harness $suite"
-            bash "supabase/harness/${suite}_harness.sh" "$ADMIN_URL"
+            bash "supabase/harness/${suite}.sh" "$ADMIN_URL"
           done

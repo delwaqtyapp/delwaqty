@@ -26,6 +26,11 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 
 import '../../../../../helpers/golden_harness.dart';
 
+// Money strings in this file follow the owner's rule of 17:21 and his choice
+// of per amount over uniform decimals at 17:25: a whole amount prints with no
+// decimal point, an amount with any fraction prints exactly two. The goldens
+// were regenerated when the formatter stopped padding whole amounts.
+
 final _merchant = Merchant(
   id: 'm1',
   name: 'شومصر ShowMasr',
@@ -237,6 +242,12 @@ void main() {
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
+      // The button sits below the 390x844 viewport after the tracking
+      // reorder (ETA + map on top) and the ListView builds lazily, so it
+      // is not built until the list is scrolled to it. Scroll first;
+      // the button itself exists and the screen is not touched.
+      await tester.scrollUntilVisible(find.byType(CancelOrderButton), 200);
+      await tester.pump();
       await tester.tap(find.byType(CancelOrderButton));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -264,6 +275,10 @@ void main() {
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 500));
       }
+      // Same lazy-ListView reason as the cancel button above: the
+      // section is below the fold until the list is scrolled to it.
+      await tester.scrollUntilVisible(find.byType(RefundRequestSection), 200);
+      await tester.pump();
       await tester.tap(find.byType(RefundRequestSection));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

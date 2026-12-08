@@ -22,6 +22,114 @@ and classify:
   SUPERSEDED versions), since a 434-applied environment has diverged
   from the canonical history anyway. See "Staging" below.
 
+## The applier: `tool/apply_migration.py`
+
+Production was advanced by `apply_one.py`, a file that was never in this
+repository. What it did was reconstructed from the database on 2026-12-06;
+`tool/apply_migration.py` is that behaviour with the guarantees the
+reconstruction could not show.
+
+### What the registry actually is
+
+    supabase_migrations.schema_migrations
+      version     text NOT NULL, PRIMARY KEY
+      statements  text[]
+      name        text
+
+Read from production on 2026-12-06: 557 rows, no duplicate versions, the
+primary key on `version`, and no column recording when or by whom a row was
+written. Two conventions sit in it:
+
+- the 295 rows backfilled by 212 use `version` = the whole file stem
+  (`001_initial_schema`) and `name` = the stem without its number;
+- the 262 rows from 357 upward use the CLI's shape: `version` = the number
+  alone (`877`), `name` = the whole stem (`877_insurance_release_lock_order`).
+
+240 rows carry the applied file text in `statements`, as a single element,
+byte for byte minus the file's trailing newline: 675 is stored as 9746 bytes
+with md5 `3934eac7e0e27642d9d6d57edc316225`, which is the repository file with
+its final newline removed. The 22 rows from 676 upward carry no `statements`,
+so for those there is nothing left to compare a file against.
+
+That absence is not a passed check. A version with no recorded text cannot be
+verified at all, and `--verify` says exactly that for it ("recorded, no text
+kept") rather than reporting a match. Do not read a clean verify run over those
+versions as evidence that the file is the one that was applied: for 357, 430,
+431, 471, 676, 681, 687, 690, 691, 692, 693, 704, 706, 708, 726, 744, 749,
+757, 789, 849, 853 and 877, nobody can say.
+
+`max(version)` is not the high-water. As text, `877` sorts above `675` and
+below `945_x`, so the high-water has to be computed from the digits.
+
+### What it guarantees
+
+- One file, one transaction, with the registry row written inside it. The
+  INSERT is the last statement before COMMIT, so a schema change and its row
+  cannot disagree: a failure anywhere rolls both back, and a commit leaves
+  both. A half-applied migration is not a state this tool can produce.
+- The high-water and the already-recorded check are repeated inside the
+  transaction, not only before it, so two operators running at once cannot
+  both apply one version.
+- After any failure the tool asks the database whether the row landed instead
+  of inferring it from an exit code, and names one of three states: nothing
+  applied, applied and recorded, or outcome unknown because the database could
+  not be asked.
+
+### Usage
+
+    # Plan only. Reads the registry, prints what would happen, writes nothing.
+    tool/apply_migration.py --target postgresql://... supabase/migrations/878_x.sql
+
+    # Apply, restating the versions on purpose.
+    tool/apply_migration.py --target postgresql://... --apply --confirm 878 \
+      supabase/migrations/878_x.sql
+
+    # Same, through the management API, on a machine with no psql.
+    SUPABASE_ACCESS_TOKEN=... tool/apply_migration.py --target project:bttnlkmwhorjamzemwda \
+      --apply --confirm 878 supabase/migrations/878_x.sql
+
+    # Do the files still match the text recorded for them? Read-only, and the
+    # check that would have caught the substituted apply of 704.
+    tool/apply_migration.py --target ... --verify supabase/migrations/*.sql
+
+    tool/apply_migration.py --self-test
+
+There is no default target, no fallback to `DATABASE_URL` or
+`SUPABASE_DB_URL`, and no write without `--apply --confirm`. A run that ends
+without `--apply` is a plan. `--print-sql` shows the exact transaction.
+
+### What it refuses
+
+- a number at or below the recorded high-water. Production is at 877 while
+  master is at 945, so this is not a formality: it means a skipped migration
+  cannot be slipped in under the current history. A repair for a skipped
+  number is a new migration at the top, the way 910 is a renumbered 752;
+- a version already in the registry;
+- a file whose text differs from what is recorded for its version (`--verify`);
+- a file that is not the one on `origin/master`, or that differs from it in the
+  working tree, because applying an unmerged or edited file is how 704 reached
+  production with two expressions substituted;
+- a file with its own top-level BEGIN, COMMIT, ROLLBACK, END or ABORT, or with
+  a psql meta-command;
+- a target that does not name both a host and a database.
+
+### Before the first real use
+
+There is no restore point: the organisation is on the Free plan, the backups
+page is empty and no dump exists, so anything applied to production today
+cannot be undone. Take a dump first (`.github/workflows/nightly-pg-dump.yml` is
+written and disabled until its secrets exist) and restore it into a scratch
+database before applying anything.
+
+Two gaps in the dump tool itself, recorded here so nobody plans a recovery on the assumption that a
+restore from it is complete. `tool/shape_dump.py` emits no `GRANT` or `REVOKE` statements at all, so
+a database built from its output has the objects and none of the table privileges for
+`authenticated` or `anon`. And its auth schema is a six-column stub against production's
+thirty-five, with no auth triggers, so `handle_new_user` never fires and a signup produces no
+`public.users` row. Objects and function bodies come back; permissions and auth do not. That is
+enough to rehearse a migration against production's shapes and not enough to recover from a loss,
+and the tool has to close both before this section can stop saying there is no restore point.
+
 ## Applying
 
 1. Apply pending files from `supabase/migrations/` in version order,
@@ -32,9 +140,49 @@ and classify:
    live functions it replaces, column-absence checks) abort BEFORE any
    mutation when the live state drifted. An abort means stop and
    reconcile, never force.
-3. After each apply, record the version in `schema_migrations` (the
-   apply tool does this) and run that migration's harness locally
-   against a fresh clone when one exists.
+3. The apply tool records the version in `schema_migrations` in the same
+   transaction as the file (see "The applier" above); run that migration's
+   harness locally against a fresh clone when one exists.
+
+## Rolling back a migration
+
+Rollback files live in `supabase/rollback/`, one per migration. None of them
+writes `supabase_migrations.schema_migrations`: that table belongs to the apply
+tool, and a rollback that edited it would fight the tool for one migration while
+every other rollback stayed silent.
+
+The consequence is worth stating plainly. After a rollback the environment still
+records the version as applied, so the pending-only procedure above will not
+re-apply it, and the migration's effect never comes back on its own. The operator
+removes the version row before the next deployment. 892's rollback prints that step
+as an `ACTION REQUIRED` notice at the end, because a rollback that restores the
+schema and leaves the ledger saying "applied" looks like success and behaves like
+a silent reversal. The other rollback files print nothing, so their silence is not
+a statement that no ledger action is needed.
+
+That manual step has an order and a precondition, and both matter:
+
+1. **The rollback must have finished clean.** Every file in `supabase/rollback/`
+   verifies the state it restored before it ends. A run that raised, or that
+   stopped on a verification, leaves the schema between the two shapes; removing
+   the row then makes the next deployment apply a migration whose effects are
+   partly still there, which is the half-applied state the applier exists to
+   make impossible.
+2. **Only then remove the row, as its own statement, and read the count:**
+
+       DELETE FROM supabase_migrations.schema_migrations WHERE version = '892';
+
+   `DELETE 1` is the only answer that means the operator changed something.
+   `DELETE 0` means the row was already gone, and someone should ask why.
+3. **Never remove a row to clear an unknown outcome from an apply.** Unknown
+   means the COMMIT may have landed. The tool prints the query that answers it,
+   and the answer is either a row (applied) or no row (not applied). Deleting a
+   row an apply wrote separates a schema change from its registry entry in the
+   other direction, and the tool cannot detect that from the file.
+
+If the ledger should ever be the rollback's, it is one change across every
+rollback plus a contract with the apply tool, never a special case inside one
+file.
 
 ## Verified unapplied set on prod (2026-11-25)
 
@@ -80,3 +228,29 @@ chain, it cannot take 442 or 443, and results from it do not represent
 the prod apply path. Rebuild when a faithful staging mirror is needed;
 there is no supported incremental repair for a 434-applied
 environment.
+
+## Migration numbers and the filename walk
+
+Numbers are decimal and compared as numbers everywhere that applies a migration:
+`tool/apply_migration_chain.py` sorts on the integer prefix and refuses a chain that is
+not ascending, and `tool/apply_migration.py` takes its high-water from the digits of
+`version` cast to bigint. There is no ceiling at 999. The next number is the highest on
+master plus one, skipping numbers claimed by open PRs.
+
+The one place a migration number is read as text is the Supabase CLI's own walk:
+`supabase db start` reads `supabase/migrations` in filename order, and in that order
+`1000_x.sql` sits between `000_baseline.sql` and `215_y.sql`. `tool/start_local_db.sh`
+keeps it away from the files - it moves every `*.sql` into a temp directory, starts the
+CLI against an empty directory, puts the files back, and applies them with
+`tool/apply_migration_chain.py`. `tool/check_migration_numbers.py` fails if a workflow
+runs `supabase db start` itself, or if the start script stops invoking the chain tool.
+
+That leaves one way to hit the walk: running `supabase db start` by hand in a checkout.
+The guard reads workflows and the start script, not a terminal. If you need the local
+stack, run `tool/start_local_db.sh`; do not run the CLI directly, because a four-digit
+migration will be applied in the wrong place and the failure is silent - the schema
+builds, with the newer migration's objects missing behind it.
+
+Restoring the CLI walk would require either renumbering every four-digit migration or
+replacing the walk, and neither is worth doing while the chain applier is the only path
+that writes a database.

@@ -5,8 +5,28 @@ import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
+/// 1023: a cap rendered the way the rest of the payout copy renders money.
+///
+/// Two decimals, not zero. The remaining allowance is a subtraction - the limit minus
+/// what the day has used - and neither number need be whole, so rendering it to the
+/// pound shows the merchant a figure he cannot withdraw. toStringAsFixed(0) also
+/// rounds rather than truncating: a remainder of 1234.5 renders as "1,235", which
+/// overstates the allowance, and overstating is worse than truncating. Two decimals is
+/// what the ledger rows on this page already use (:206, :238, :267), so the cap line is
+/// no longer the only money on the screen shown without its piastres.
+String _payoutCapMoney(AppLocalizations l10n, num? value) => l10n
+    .amountWithCurrency((value ?? 0).toStringAsFixed(2), l10n.currencySymbol);
+
 String payoutErrorText(AppLocalizations l10n, Object e) =>
     switch (payoutErrorKey(e)) {
+      // 1023: the caps, with the number the server refused on.
+      'OVER_REQUEST_LIMIT' => l10n.payoutErrorOverRequestLimit(
+        _payoutCapMoney(l10n, e is PayoutException ? e.limit : null),
+      ),
+      'OVER_DAILY_LIMIT' => l10n.payoutErrorOverDailyLimit(
+        _payoutCapMoney(l10n, e is PayoutException ? e.limit : null),
+        _payoutCapMoney(l10n, e is PayoutException ? e.remaining : null),
+      ),
       'INSUFFICIENT_BALANCE' => l10n.payoutErrorBalance,
       'PENDING_EXISTS' => l10n.payoutErrorPending,
       'AMBIGUOUS_MERCHANT' ||

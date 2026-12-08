@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/product.dart';
-import 'package:delwaqty/features/customer/commerce/domain/entities/catalog_category.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/review.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_card.dart';
@@ -30,6 +29,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -48,7 +48,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
 
   late Future<Merchant?> _merchantFuture;
   late Future<List<Product>> _allProductsFuture;
-  late Future<List<CatalogCategory>> _categoriesFuture;
+  late Future<List<String>> _categoriesFuture;
   late Future<List<Product>> _filteredProductsFuture;
   late Future<List<Review>> _reviewsFuture;
   Future<List<Merchant>>? _similarMerchantsFuture;
@@ -72,12 +72,11 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   void _initFutures() {
     final merchantRepo = ref.read(merchantRepositoryProvider);
     final productRepo = ref.read(productRepositoryProvider);
-    final categoryRepo = ref.read(catalogCategoryRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
 
     _merchantFuture = merchantRepo.getMerchantById(widget.merchantId);
     _allProductsFuture = productRepo.getProducts(merchantId: widget.merchantId);
-    _categoriesFuture = categoryRepo.getCategories(widget.merchantId);
+    _categoriesFuture = _loadCategories();
     _filteredProductsFuture = productRepo.getProducts(
       merchantId: widget.merchantId,
       categoryId: _selectedCategoryId,
@@ -86,6 +85,16 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       widget.merchantId,
       limit: 10,
     );
+  }
+
+  /// 721 (R4-09): the chips come from the merchant's full distinct category
+  /// set, loaded independently of the displayed product list — never from
+  /// the first product page, so the chips survive selection and cover
+  /// categories that appear past the first 20 products.
+  Future<List<String>> _loadCategories() {
+    return ref
+        .read(productRepositoryProvider)
+        .getProductCategories(widget.merchantId);
   }
 
   @override
@@ -700,7 +709,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       padding: const EdgeInsets.only(top: 16),
       child: AnimatedFadeIn(
         delay: const Duration(milliseconds: 400),
-        child: FutureBuilder<List<CatalogCategory>>(
+        child: FutureBuilder<List<String>>(
           future: _categoriesFuture,
           builder: (context, catSnap) {
             if (catSnap.hasError) {
@@ -710,9 +719,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   art: GenieKind.error,
                   message: appErrorMessage(l10n, catSnap.error),
                   onRetry: () => setState(() {
-                    _categoriesFuture = ref
-                        .read(catalogCategoryRepositoryProvider)
-                        .getCategories(widget.merchantId);
+                    _categoriesFuture = _loadCategories();
                   }),
                 ),
               );
@@ -740,13 +747,13 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                       }),
                     );
                   }
-                  final cat = categories[index - 1];
-                  final isSelected = _selectedCategoryId == cat.id;
+                  final category = categories[index - 1];
+                  final isSelected = _selectedCategoryId == category;
                   return _CategoryChip(
-                    label: cat.name,
+                    label: category,
                     isSelected: isSelected,
                     onTap: () => setState(() {
-                      _selectedCategoryId = isSelected ? null : cat.id;
+                      _selectedCategoryId = isSelected ? null : category;
                       _filteredProductsFuture = ref
                           .read(productRepositoryProvider)
                           .getProducts(
@@ -861,12 +868,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             // pinned basket bar.
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 90),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
+              // Above 1.3x text a two-column tile is too narrow to show a
+              // price with its currency on one line, and a money string is
+              // never broken or cut, so the grid gives the card the full
+              // width instead. The taller ratio is the square image plus the
+              // text under it, so the card does not become mostly empty.
+              crossAxisCount: textScale > 1.3 ? 1 : 2,
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
               // Taller cells at large text scales so the product info
               // below the image never clips.
-              childAspectRatio: 0.72 / textScale,
+              childAspectRatio: textScale > 1.3 ? 0.68 : 0.72 / textScale,
             ),
             itemCount: products.length,
             itemBuilder: (context, index) {
@@ -1597,7 +1609,7 @@ class _OfferCard extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          '${product.price.toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
                           style: context.textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: context.colorScheme.primary,
@@ -1606,7 +1618,7 @@ class _OfferCard extends StatelessWidget {
                         if (discount > 0) ...[
                           const SizedBox(width: 4),
                           Text(
-                            product.originalPrice!.toStringAsFixed(0),
+                            formatMoney(product.originalPrice),
                             style: context.textTheme.labelSmall?.copyWith(
                               decoration: TextDecoration.lineThrough,
                               color: context.colorScheme.onSurfaceVariant,
@@ -1937,7 +1949,7 @@ class _StickyCartBar extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    '${(cart?.total ?? otherTotal).toStringAsFixed(0)} ${AppLocalizations.of(context).currencySymbol}',
+                    '${formatMoney(cart?.total ?? otherTotal)} ${AppLocalizations.of(context).currencySymbol}',
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: context.colorScheme.primary,

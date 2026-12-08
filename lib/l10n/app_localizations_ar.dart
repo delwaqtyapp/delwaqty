@@ -1640,7 +1640,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get enterDiscountValue => 'أدخل قيمة الخصم';
 
   @override
-  String get minimumOrder => 'الحد الأدنى للطلب';
+  String get minimumOrder => 'أقل طلب';
 
   @override
   String get enterMinimumOrder => 'أدخل الحد الأدنى لمبلغ الطلب';
@@ -4934,6 +4934,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get regionSelectionFailed => 'تعذر حفظ المنطقة';
 
   @override
+  String get regionUnavailable => 'هذه المنطقة لم تعد متاحة. اختر منطقة أخرى.';
+
+  @override
   String get selectPlace => 'اختر هذا المكان';
 
   @override
@@ -6849,7 +6852,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get paymentWallet => 'المحفظة';
 
   @override
-  String get walletPaymentFailed => 'رصيد المحفظة مش كافي';
+  String get walletPaymentFailed => 'رصيد المحفظة مش كافي، اشحن الأول';
 
   @override
   String get paymentCash => 'كاش';
@@ -7001,25 +7004,35 @@ class AppLocalizationsAr extends AppLocalizations {
   String get confirmDeleteMerchant =>
       'حذف المتجر سيحذف كل منتجاته وتقييماته نهائيًا. متابعة؟';
 
+  @override
   String get demoShop => 'متجر تجريبي';
 
+  @override
   String get markDemoShop => 'تعليم كمتجر تجريبي';
 
+  @override
   String get unmarkDemoShop => 'إلغاء التعليم كمتجر تجريبي';
 
+  @override
   String get purgeDemoShop => 'حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get purgeDemoShopConfirm =>
       'سيؤدي هذا إلى حذف المتجر نهائيًا وكل ما تحته: المنتجات والطلبات والرحلات والتقييمات والمدفوعات وقيود الحسابات. لا يمكن التراجع عن هذا. اكتب اسم المتجر بالأسفل للتأكيد.';
 
+  @override
   String get purgeDemoShopTypeName => 'اكتب اسم المتجر';
 
+  @override
   String get demoShopPurged => 'تم حذف المتجر التجريبي نهائيًا';
 
+  @override
   String get demoShopPurgeFailed => 'تعذّر حذف المتجر التجريبي';
 
+  @override
   String get demoShopMarked => 'تم التعليم كمتجر تجريبي';
 
+  @override
   String get demoShopUnmarked => 'تم إلغاء التعليم كمتجر تجريبي';
 
   @override
@@ -8325,6 +8338,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get checkoutAccountSuspended => 'حسابك لا يمكنه إتمام الطلبات حالياً';
 
   @override
+  String get checkoutRecipientPhoneRequired =>
+      'أضف رقم موبايل يقدر الكابتن يتصل بيه، وجرب تاني';
+
+  @override
+  String get checkoutRecipientNameRequired =>
+      'أضف اسم اللي هيستلم الطلب، وجرب تاني';
+
+  @override
   String get checkoutItemOutOfStock => 'هذا الصنف غير متوفر في المخزون حالياً';
 
   @override
@@ -8451,6 +8472,37 @@ class AppLocalizationsAr extends AppLocalizations {
   String get posErrInvalidQty => 'الكمية غير صالحة لأحد الأصناف';
 
   @override
+  String get posErrMerchantSuspended =>
+      'المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrMerchantAccountSuspended =>
+      'حساب صاحب المتجر موقوف — البيع متوقف. تواصل مع الإدارة.';
+
+  @override
+  String get posErrLicenseRequired =>
+      'اشتراك الكاشير منتهي أو غير موجود — جدد الاشتراك عشان تكمّل بيع.';
+
+  @override
+  String get posCashReceived => 'المبلغ المستلم (كاش)';
+
+  @override
+  String get posChangeDue => 'الباقي للعميل';
+
+  @override
+  String get posTenderedShort => 'المبلغ المستلم أقل من الإجمالي';
+
+  @override
+  String get posErrTenderedShort => 'المبلغ المستلم أقل من إجمالي البيع';
+
+  @override
+  String get posTransferRef => 'رقم العملية (التحويل)';
+
+  @override
+  String get posErrTransferRef =>
+      'اكتب رقم العملية (من 6 لـ 64 حرف) عشان نعرف نطابق التحويل';
+
+  @override
   String get posScanBarcode => 'مسح الباركود';
 
   @override
@@ -8469,7 +8521,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get barcodeFieldLabel => 'الباركود';
 
   @override
-  String get barcodeFieldHint => 'اكتب أو امسح باركود المنتج';
+  String get barcodeFieldHint => 'كود المنتج';
 
   @override
   String get barcodeUniqueHint => 'باركود واحد لكل منتج في هذا المحل';
@@ -9213,6 +9265,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
+
+  @override
+  String get referralTitle => 'ادعُ أصدقاءك';
+
+  @override
+  String get referralInviteCodeHint => 'كود الدعوة (اختياري)';
+
+  @override
+  String get referralCopyCode => 'نسخ الكود';
+
+  @override
+  String get referralCodeCopied => 'تم نسخ الكود';
+
+  @override
+  String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
 
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
@@ -11088,6 +11155,29 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletOwed => 'عليك للمنصة';
 
   @override
+  String get walletAvailable => 'المتاح';
+
+  @override
+  String get walletAvailableUnknown => 'مش متاح دلوقتي';
+
+  @override
+  String get walletDues => 'اللي عليك';
+
+  @override
+  String walletDuesLine(String amount) {
+    return 'اللي عليك $amount';
+  }
+
+  @override
+  String get walletDuesUnknown => 'لسه مش نهائي';
+
+  @override
+  String get walletCompensations => 'تعويضات';
+
+  @override
+  String get walletPrepaidCredit => 'رصيد مدفوع مقدمًا';
+
+  @override
   String get walletCredit => 'رصيدك';
 
   @override
@@ -11829,7 +11919,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
+      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي الخاص بمستواهم داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الافتراضي يختلف بحسب المستوى: مشرف القرية لديه الطلبات في قريته فقط، ومشرف المركز أو المحافظة لديه مجموعة التشغيل، فالعمود يخص مستواك أنت. ومنع المالك يلغي الصلاحية حتى لو كان الافتراضي يمنحها، والمنح لا يرفع المنع. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
 
   @override
   String get rolesMatrixColPermission => 'الصلاحية';
@@ -11838,10 +11928,43 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixColOwner => 'المالك';
 
   @override
-  String get rolesMatrixColAdmin => 'المشرف (افتراضي)';
+  String get rolesMatrixColAdmin => 'الافتراضي لمستواك';
 
   @override
   String get rolesMatrixColGrant => 'من يمكنه منحها';
+
+  @override
+  String get rolesMatrixColYouHold => 'تملكها الآن';
+
+  @override
+  String get rolesMatrixYouHoldYes => 'نعم';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'لا';
+
+  @override
+  String get rolesMatrixYouHoldFailed =>
+      'تعذّرت قراءة صلاحياتك، لذلك العمود الذي يبيّن ما تملكه مخفي.';
+
+  @override
+  String get permissionReachMemberChanged =>
+      'تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.';
+
+  @override
+  String get permissionReachReplaceEverywhere =>
+      'هذه الصلاحية سارية في كل مصر الآن. إضافة منطقة تستبدل ذلك: تبقى للمشرف في تلك المنطقة فقط، لا في كل مكان.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'فشل منح المنطقة، فأُعيد منح كل مصر. لم يتغيّر شيء.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'فشل منح المنطقة وتعذّرت إعادة منح كل مصر. فقد هذا المشرف الصلاحية؛ امنحها له من جديد.';
+
+  @override
+  String get permissionReachChanged =>
+      'تغيّر منح هذا المشرف أثناء التأكيد، فلم يُحذف شيء. راجع القائمة وأكّد من جديد.';
 
   @override
   String get rolesMatrixYes => 'نعم';
@@ -11987,4 +12110,952 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get notAcceptingDeliveries => 'لا تقبل التوصيلات الجديدة';
+
+  @override
+  String get driverApplicationTitle => 'طلب انضمام الكابتن';
+
+  @override
+  String get plateOnRegistration => 'اللوحة على رخصة السيارة';
+
+  @override
+  String get plateOnProfile => 'اللوحة على البروفايل';
+
+  @override
+  String get plateMismatch =>
+      'اللوحة اللي على البروفايل مش مطابقة للوحة اللي في صورة الرخصة';
+
+  @override
+  String get duplicateIdentityBanner => 'يمكن يكون كابتن مكرر';
+
+  @override
+  String get duplicatePhoneMatches => 'في كابتن تاني بنفس رقم الموبايل';
+
+  @override
+  String get duplicateNationalIdMatches => 'في كابتن تاني بنفس رقم البطاقة';
+
+  @override
+  String get identityReviewTitle => 'مراجعة البطاقة';
+
+  @override
+  String get nationalIdHint => '14 رقم من صورة البطاقة';
+
+  @override
+  String get nationalIdInvalid => 'رقم البطاقة لازم يكون 14 رقم';
+
+  @override
+  String get nationalIdRequired => 'سجّل رقم البطاقة قبل الموافقة';
+
+  @override
+  String get identityDocumentMissing => 'مفيش صورة بطاقة على الملف';
+
+  @override
+  String get duplicateNationalId => 'رقم البطاقة ده مسجّل لكابتن تاني';
+
+  @override
+  String get duplicateIdentity => 'في كابتن تاني بنفس الموبايل أو رقم البطاقة';
+
+  @override
+  String get identityOnFile => 'صورة البطاقة';
+
+  @override
+  String get identityGraceUntil => 'مهلة البطاقة لحد';
+
+  @override
+  String get identitySuspended => 'الطلبات الجديدة واقفة لحد ما البطاقة تتقبل';
+
+  @override
+  String get backgroundCheckTitle => 'الفحص الجنائي';
+
+  @override
+  String get backgroundCheckNotChecked => 'لم يتم الفحص';
+
+  @override
+  String get backgroundCheckInProgress => 'جاري الفحص';
+
+  @override
+  String get backgroundCheckClean => 'تم الفحص - سليم';
+
+  @override
+  String get backgroundCheckNotClean => 'تم الفحص - غير سليم';
+
+  @override
+  String get backgroundCheckRecord => 'تسجيل نتيجة الفحص';
+
+  @override
+  String get backgroundCheckStatus => 'النتيجة';
+
+  @override
+  String get backgroundCheckNote => 'ملاحظة';
+
+  @override
+  String get backgroundNoteMissing => 'ملاحظة الفحص مطلوبة';
+
+  @override
+  String get rejectReasonMissing => 'لازم تكتب سبب الرفض';
+
+  @override
+  String get insuranceExpires => 'ينتهي';
+
+  @override
+  String get insuranceExpired => 'التأمين منتهي';
+
+  @override
+  String get readyToApproveHint => 'الطلب ناقصه مستندات مطلوبة';
+
+  @override
+  String get activeVehicleRequired => 'لازم عربية نشطة';
+
+  @override
+  String get driverNotFound => 'الكابتن مش موجود';
+
+  @override
+  String get noPermission => 'مالكش صلاحية تعمل كده';
+
+  @override
+  String get backgroundStatusInvalid => 'اختار نتيجة فحص صحيحة';
+
+  @override
+  String get notRecorded => 'غير مسجل';
+
+  @override
+  String get rereviewRequired => 'محتاج مراجعة تانية';
+
+  @override
+  String get expiryRequired => 'حدّد تاريخ انتهاء المستند قبل الموافقة';
+
+  @override
+  String get plateShared => 'اللوحة دي موجودة كمان على عربية كابتن تاني';
+
+  @override
+  String get documentExpiryMissing => 'مفيش تاريخ انتهاء';
+
+  @override
+  String get offersOnHold => 'ضيف رقم موبايل أو جدّد مستندك عشان الطلبات ترجع';
+
+  @override
+  String get addPhoneNumber => 'ضيف رقم الموبايل';
+
+  @override
+  String get renewDocument => 'جدّد المستند';
+
+  @override
+  String get setExpiryDate => 'حدّد تاريخ الانتهاء';
+
+  @override
+  String get missingDocuments => 'مستندات ناقصة';
+
+  @override
+  String homeMoreCategories(int count) {
+    return '+$count';
+  }
+
+  @override
+  String get customerRefusedAction => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedTitle => 'العميل رفض الاستلام';
+
+  @override
+  String get customerRefusedBody =>
+      'العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.';
+
+  @override
+  String get customerRefusedNoteHint => 'ملاحظة (اختياري، 300 حرف كحد أقصى)';
+
+  @override
+  String get customerRefusedRecorded =>
+      'اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.';
+
+  @override
+  String get customerRefusedAlready =>
+      'الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.';
+
+  @override
+  String get customerRefusedDeliveryProven =>
+      'العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.';
+
+  @override
+  String get customerRefusedFailed => 'مقدرناش نسجل الرفض. جرب تاني.';
+
+  @override
+  String get insInsuranceIsStoppedRightNow => 'التأمين واقف دلوقتي.';
+
+  @override
+  String get insTheAmountIsNotValid => 'المبلغ مش صح.';
+
+  @override
+  String get insAddTheTransferScreenshotFirst => 'لازم تضيف صورة التحويل.';
+
+  @override
+  String get insTheTransferImageWasNot =>
+      'صورة التحويل مش مقبولة. ارفعها تاني.';
+
+  @override
+  String get insTheAmountIsBelowThe => 'المبلغ أقل من الحد الأدنى للتأمين.';
+
+  @override
+  String get insYouHaveTooManyTop =>
+      'عندك طلبات شحن كتير لسه بتتراجع. استنى لما تخلص.';
+
+  @override
+  String get insThereIsNoFreeBalance => 'مفيش رصيد فاضي تطلب تسويته.';
+
+  @override
+  String get insYouAlreadyHaveASettlement => 'عندك طلب تسوية لسه بيتراجع.';
+
+  @override
+  String get insEnterTheAccountNumberThe => 'اكتب رقم الحساب اللي هيتحول عليه.';
+
+  @override
+  String get insTheTimeYouPickedHas => 'الوقت اللي اخترته عدّى.';
+
+  @override
+  String get insTheHalfHourForEditing => 'نص الساعة بتاعة التعديل خلصت.';
+
+  @override
+  String get insThisOrderHasNoCaptain => 'الطلب لسه مالوش كابتن.';
+
+  @override
+  String get insThisOrderIsInsideA => 'الطلب ده جوه دفعة. وافق من شاشة الدفعة.';
+
+  @override
+  String get insNotAMerchant => 'الحساب ده مش تاجر.';
+
+  @override
+  String get insNotACaptain => 'الحساب ده مش كابتن.';
+
+  @override
+  String get insTheOrderChangedRefreshThe => 'الطلب اتغيّر. حدّث الشاشة.';
+
+  @override
+  String get insSomethingWentWrongTryAgain => 'حصلت مشكلة. جرب تاني.';
+
+  @override
+  String get insCaptain => 'كابتن';
+
+  @override
+  String get insMerchant => 'تاجر';
+
+  @override
+  String get insCancel => 'إلغاء';
+
+  @override
+  String get insConfirm => 'تأكيد';
+
+  @override
+  String get insInsuranceManagement => 'إدارة التأمين';
+
+  @override
+  String get insTryAgain => 'حاول تاني';
+
+  @override
+  String get insInsuranceIsOn => 'التأمين شغال';
+
+  @override
+  String get insStoppedBalancesStillOut =>
+      'التأمين واقف (الأرصدة لسه بتتسحب بالتسوية)';
+
+  @override
+  String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {
+    return 'فلوس الكباتن: $p1 جنيه · فلوس التجار: $p2 جنيه';
+  }
+
+  @override
+  String get insTopUpRequests => 'طلبات الشحن';
+
+  @override
+  String get insOnlyTheOwnerCanApprove => 'الموافقة على الشحن للمالك بس.';
+
+  @override
+  String insPartyLine(String p1, String p2, String p3) {
+    return '$p1: $p2 · $p3 جنيه';
+  }
+
+  @override
+  String insReferenceNumber(String p1) {
+    return 'رقم العملية: $p1';
+  }
+
+  @override
+  String get insTopUpApproved => 'اتقبل الشحن.';
+
+  @override
+  String get insRejectTopUp => 'رفض الشحن';
+
+  @override
+  String get insReason => 'السبب';
+
+  @override
+  String get insTopUpRejected => 'اترفض الشحن.';
+
+  @override
+  String get insSettlementRequests => 'طلبات التسوية';
+
+  @override
+  String insAccountRequestedTime(String p1, String p2) {
+    return 'الحساب: $p1\nالميعاد المطلوب: $p2';
+  }
+
+  @override
+  String get insApproveSettlement => 'موافقة على التسوية';
+
+  @override
+  String get insTransferTimeForExampleToday =>
+      'ميعاد التحويل (مثال: النهاردة بعد العصر)';
+
+  @override
+  String get insSettlementApproved => 'اتقبلت التسوية.';
+
+  @override
+  String get insPostponeSettlement => 'تأجيل التسوية';
+
+  @override
+  String get insReasonForPostponing => 'سبب التأجيل';
+
+  @override
+  String get insSettlementPostponed => 'اتأجلت التسوية.';
+
+  @override
+  String get insTransfersWaiting => 'تحويلات مستنية';
+
+  @override
+  String insAccountPromisedTime(String p1, String p2) {
+    return 'الحساب: $p1\nالميعاد: $p2';
+  }
+
+  @override
+  String get insTransferRecorded => 'اتسجل التحويل.';
+
+  @override
+  String get insRejectTransfer => 'رفض التحويل';
+
+  @override
+  String get insTransferRejected => 'اترفض التحويل.';
+
+  @override
+  String get insOrdersWithoutFullCover14 => 'طلبات من غير تغطية كاملة (14 يوم)';
+
+  @override
+  String insOrdersShortByEgp(String p1, String p2) {
+    return '$p1 طلب · الناقص $p2 جنيه';
+  }
+
+  @override
+  String get insCaptainInsurance => 'تأمين الكابتن';
+
+  @override
+  String get insShopInsurance => 'تأمين المحل';
+
+  @override
+  String get insInsurance => 'التأمين';
+
+  @override
+  String insBalanceEgp(String p1) {
+    return 'الرصيد $p1 جنيه';
+  }
+
+  @override
+  String insStoppedYourBalanceIsEgp(String p1) {
+    return 'واقف. رصيدك $p1 جنيه وتقدر تسحبه';
+  }
+
+  @override
+  String insMoneyEgp(String p1) {
+    return '$p1 جنيه';
+  }
+
+  @override
+  String get insTopUp => 'شحن';
+
+  @override
+  String get insWithdrawal => 'سحب';
+
+  @override
+  String get insHeldForAnOrder => 'حجز لطلب';
+
+  @override
+  String get insHoldReleased => 'فك حجز';
+
+  @override
+  String get insGuaranteePaidToTheMerchant => 'ضمان اتدفع للتاجر';
+
+  @override
+  String get insRefundToACustomer => 'استرداد لعميل';
+
+  @override
+  String get insSettlement => 'تسوية';
+
+  @override
+  String get insUnderReview => 'قيد المراجعة';
+
+  @override
+  String get insApproved => 'اتقبل';
+
+  @override
+  String get insRejected => 'اترفض';
+
+  @override
+  String get insTransferred => 'اتحوّل';
+
+  @override
+  String get insPostponed => 'اتأجل';
+
+  @override
+  String get insEnterAValidAmount => 'اكتب مبلغ صح.';
+
+  @override
+  String get insAttachTheTransferImageFirst => 'ضيف صورة التحويل الأول.';
+
+  @override
+  String get insTheTopUpRequestWas =>
+      'طلب الشحن اتبعت. هيتراجع وبعدها الرصيد يزيد.';
+
+  @override
+  String get insSettlementRequestTitle => 'طلب تسوية';
+
+  @override
+  String insAmountLine(String p1) {
+    return 'المبلغ: $p1';
+  }
+
+  @override
+  String get insAccountNumberForTheTransfer => 'رقم الحساب اللي هيتحول عليه';
+
+  @override
+  String get insNow => 'دلوقتي';
+
+  @override
+  String get insTomorrow => 'بكرة';
+
+  @override
+  String get insAnotherDay => 'يوم تاني';
+
+  @override
+  String get insContinue => 'كمّل';
+
+  @override
+  String get insConfirmTheNumber => 'تأكيد الرقم';
+
+  @override
+  String insTheMoneyWillBeSent(String p1) {
+    return 'الفلوس هتتحول على الرقم ده بالظبط:\n$p1\nمتأكد إنه صح؟';
+  }
+
+  @override
+  String get insFinalConfirmation => 'تأكيد أخير';
+
+  @override
+  String insYouAreAskingToSettle(String p1) {
+    return 'هتطلب تسوية $p1. بعد التحويل عندك مهلة تشحن فيها تاني، وإلا الحساب يوقف.';
+  }
+
+  @override
+  String get insTheSettlementRequestWasSent =>
+      'طلب التسوية اتبعت. تقدر تعدّل الرقم خلال نص ساعة.';
+
+  @override
+  String get insNo => 'لا';
+
+  @override
+  String get insYes => 'أيوه';
+
+  @override
+  String get insEditAccountNumber => 'تعديل رقم الحساب';
+
+  @override
+  String get insSave => 'احفظ';
+
+  @override
+  String get insTheNumberWasUpdated => 'الرقم اتعدّل.';
+
+  @override
+  String get insThisServiceIsNotAvailable => 'الخدمة دي مش متاحة دلوقتي.';
+
+  @override
+  String get insStoppedBanner =>
+      'التأمين واقف دلوقتي. فلوسك محفوظة وتقدر تطلب تسوية وتسحبها. مفيش شحن ولا تغطية جديدة لحد ما يرجع يشتغل.';
+
+  @override
+  String get insInsuranceBalance => 'رصيد التأمين';
+
+  @override
+  String insHeldForActiveOrders(String p1) {
+    return 'محجوز لطلبات شغالة: $p1';
+  }
+
+  @override
+  String insFreeForNewOrders(String p1) {
+    return 'فاضي للطلبات الجديدة: $p1';
+  }
+
+  @override
+  String insMinimum(String p1) {
+    return 'الحد الأدنى: $p1';
+  }
+
+  @override
+  String get insBelowMinimumCaptain =>
+      'رصيدك تحت الحد الأدنى. اشحن عشان تستلم طلبات كاش.';
+
+  @override
+  String get insBelowMinimumMerchant =>
+      'رصيدك تحت الحد الأدنى. اشحن عشان التأمين يفضل شغال.';
+
+  @override
+  String get insAfterTheLastSettlementThe =>
+      'بعد آخر تسوية فاتت مهلة الشحن. اشحن للحد الأدنى.';
+
+  @override
+  String get insTopUpInsurance => 'اشحن التأمين';
+
+  @override
+  String get insInstapay => 'إنستاباي';
+
+  @override
+  String get insVodafoneCash => 'فودافون كاش';
+
+  @override
+  String get insSendTheAmountToOne =>
+      'حوّل المبلغ على أحد الحسابات دي، وارفع صورة التحويل. الرصيد بيزيد بعد ما المالك يراجع.';
+
+  @override
+  String get insAmountEgp => 'المبلغ (جنيه)';
+
+  @override
+  String get insReferenceNumberOptional => 'رقم العملية (اختياري)';
+
+  @override
+  String get insAddTheTransferScreenshot => 'ضيف صورة التحويل';
+
+  @override
+  String insScreenshotAdded(String p1) {
+    return 'الصورة اتضافت: $p1';
+  }
+
+  @override
+  String get insSendTheTopUpRequest => 'ابعت طلب الشحن';
+
+  @override
+  String get insWithdrawBalance => 'سحب الرصيد';
+
+  @override
+  String get insYouCanRequestASettlement =>
+      'تقدر تطلب تسوية الرصيد الفاضي. المالك بيراجع ويحدد ميعاد التحويل.';
+
+  @override
+  String get insRequestASettlement => 'اطلب تسوية';
+
+  @override
+  String insSettlementRequestAmount(String p1) {
+    return 'طلب تسوية $p1';
+  }
+
+  @override
+  String get insEditTheNumber => 'عدّل الرقم';
+
+  @override
+  String get insTransfers => 'التحويلات';
+
+  @override
+  String get insOrdersDeliveredToYouWithout =>
+      'طلبات اتسلمت لك من غير تغطية كاملة';
+
+  @override
+  String insShortBy(String p1) {
+    return 'الناقص $p1';
+  }
+
+  @override
+  String insFromGoodsValue(String p1, String p2) {
+    return 'من $p1 · $p2';
+  }
+
+  @override
+  String get insActivity => 'الحركة';
+
+  @override
+  String get insNoActivityYet => 'مفيش حركة لسه.';
+
+  @override
+  String get insAcceptedTheShortfallIsOn =>
+      'وافقت. النقص عليك لو الكابتن ورّد أقل.';
+
+  @override
+  String get insCaptainCoverIncomplete => 'تأمين الكابتن مش مغطي الطلب كله';
+
+  @override
+  String insCoverLine(String p1, String p2, String p3) {
+    return 'مغطي $p1 من $p2 جنيه. الناقص $p3 جنيه.';
+  }
+
+  @override
+  String get insYouAcceptedThisDifference => 'وافقت على الفرق ده.';
+
+  @override
+  String get insAcceptAndCarryTheDifference => 'أوافق وأتحمل الفرق';
+
+  @override
+  String pswitchTurnOnQuestion(String p1) {
+    return 'تشغيل $p1؟';
+  }
+
+  @override
+  String pswitchStopQuestion(String p1) {
+    return 'إيقاف $p1؟';
+  }
+
+  @override
+  String get pswitchReasonRequired => 'السبب (مطلوب)';
+
+  @override
+  String get pswitchTurnOnAction => 'شغّل';
+
+  @override
+  String get pswitchStopAction => 'أوقف';
+
+  @override
+  String pswitchCaptainsHoldEgp(String p1, String p2) {
+    return '$p1 كابتن عندهم $p2 جنيه';
+  }
+
+  @override
+  String pswitchMerchantsHoldEgp(String p1, String p2) {
+    return '$p1 تاجر عندهم $p2 جنيه';
+  }
+
+  @override
+  String get pswitchPeopleStillHoldMoneyInside =>
+      'فيه فلوس عند ناس جوه الخدمة دي';
+
+  @override
+  String pswitchIfYouStopItTheir(String p1) {
+    return '$p1\n\nلو وقفتها: محفظتهم تختفي من عندهم ومفيش شحن ولا تغطية جديدة. فلوسهم متتلمسش، وكل واحد منهم لسه يقدر يفتح محفظته ويطلب تسوية ويسحب رصيده.\n\nتكمّل الإيقاف؟';
+  }
+
+  @override
+  String get pswitchNoKeepItRunning => 'لا، سيبها شغالة';
+
+  @override
+  String pswitchStopNamed(String p1) {
+    return 'أوقف $p1';
+  }
+
+  @override
+  String pswitchTurnedOnDone(String p1) {
+    return 'اتشغّلت $p1';
+  }
+
+  @override
+  String pswitchStoppedDone(String p1) {
+    return 'اتوقفت $p1';
+  }
+
+  @override
+  String get pswitchNothingChangedTryAgain => 'ماتغيّرتش. جرب تاني.';
+
+  @override
+  String pswitchLastChange(String p1, String p2) {
+    return 'آخر تغيير: $p1، $p2';
+  }
+
+  @override
+  String get pswitchPlatformSwitches => 'صلاحيات تشغيل المنصة';
+
+  @override
+  String get pswitchRefresh => 'تحديث';
+
+  @override
+  String get pswitchCouldNotLoadTheSwitches => 'مقدرناش نحمّل الصلاحيات';
+
+  @override
+  String get pswitchOn => 'شغّال';
+
+  @override
+  String get pswitchStopped => 'واقف';
+
+  @override
+  String pswitchWhenOn(String p1) {
+    return 'لو شغّال: $p1';
+  }
+
+  @override
+  String pswitchWhenStopped(String p1) {
+    return 'لو واقف: $p1';
+  }
+
+  @override
+  String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
+    return 'فلوس عند الناس دلوقتي: $p1 جنيه في $p2 حساب';
+  }
+
+  @override
+  String get denialCardTitle => 'صلاحيات ممنوعة';
+
+  @override
+  String get denialCardEmpty => 'مفيش صلاحية ممنوعة للأدمن ده';
+
+  @override
+  String get denialDeny => 'امنع صلاحية';
+
+  @override
+  String get denialDenyTitle => 'منع صلاحية';
+
+  @override
+  String get denialDenied => 'الصلاحية اتمنعت';
+
+  @override
+  String get denialLift => 'الغاء المنع';
+
+  @override
+  String get denialLiftTitle => 'الغاء منع صلاحية';
+
+  @override
+  String denialLiftBody(String permission) {
+    return 'هيتم الغاء منع $permission للأدمن ده. متأكد؟';
+  }
+
+  @override
+  String get denialLifted => 'المنع اتلغى';
+
+  @override
+  String get denialReasonLabel => 'السبب';
+
+  @override
+  String get denialReasonHelper => 'اكتب السبب، عشان القرار يتفهم بعدين';
+
+  @override
+  String get denialPermissionLabel => 'الصلاحية';
+
+  @override
+  String get denialReplaced =>
+      'فيه منع أحدث لنفس الصلاحية. افتح الشاشة تاني وحدد المنع الصح';
+
+  @override
+  String get denialNotIdentified =>
+      'المنع اللي بتحاول تلغيه مش محدد. افتح الشاشة تاني';
+
+  @override
+  String get denialOwnerCannotBeDenied => 'مش ممكن تمنع صلاحية عن المالك';
+
+  @override
+  String get denialUnknownPermission => 'الصلاحية دي مش موجودة';
+
+  @override
+  String get appointmentCardTitle => 'حقوق التعيين';
+
+  @override
+  String get appointmentCardEmpty => 'الأدمن ده مش معاه حقوق تعيين';
+
+  @override
+  String get appointmentGrant => 'امنح حق';
+
+  @override
+  String get appointmentGrantTitle => 'منح حق تعيين';
+
+  @override
+  String get appointmentGranted => 'الحق اتمنح';
+
+  @override
+  String get appointmentRevokePathMissing =>
+      'نسخة السيرفر الحالية لا تستطيع سحب صلاحية التعيين بعد، فمنحها سيكون بلا رجعة. حدّث السيرفر أولًا.';
+
+  @override
+  String get appointmentRevoke => 'اسحب';
+
+  @override
+  String get appointmentRevokeTitle => 'سحب حق تعيين';
+
+  @override
+  String appointmentRevokeBody(String permission, String region) {
+    return 'هيتم سحب صلاحية $permission على $region من الأدمن ده. متأكد؟';
+  }
+
+  @override
+  String get appointmentRevoked => 'الحق اتسحب';
+
+  @override
+  String get appointmentAllRegions => 'كل المناطق';
+
+  @override
+  String get appointmentUnknownRegion => 'منطقة غير معروفة';
+
+  @override
+  String get appointmentGrantChanged =>
+      'حق التعيين ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.';
+
+  @override
+  String get ownerCheckFailed => 'مش عارفين نتأكد إن ده حساب المالك.';
+
+  @override
+  String get appointmentChooseRegion => 'اختار منطقة';
+
+  @override
+  String get appointmentRightLabel => 'الحق';
+
+  @override
+  String get appointmentNoSuchRight => 'الحق ده مش موجود خلاص';
+
+  @override
+  String get posCustomersTitle => 'العملاء والديون';
+
+  @override
+  String get posCustomersEmpty =>
+      'لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.';
+
+  @override
+  String get posCustomersSearchHint => 'ابحث بالاسم أو رقم الهاتف';
+
+  @override
+  String get posCustomerNew => 'عميل جديد';
+
+  @override
+  String get posCustomerSaved => 'تم حفظ العميل';
+
+  @override
+  String get posCustomerOwes => 'عليه';
+
+  @override
+  String get posCustomerTotalOutstanding => 'إجمالي المستحق';
+
+  @override
+  String get posDebtLedgerTitle => 'حركة الحساب';
+
+  @override
+  String get posDebtEmpty => 'لا توجد حركات على هذا الحساب بعد';
+
+  @override
+  String get posDebtCharge => 'بيع آجل';
+
+  @override
+  String get posDebtPayment => 'دفعة';
+
+  @override
+  String get posDebtReversal => 'عكس قيد';
+
+  @override
+  String get posCustomerErrorGeneric => 'تعذر تحميل البيانات. حاول مرة أخرى.';
+
+  @override
+  String get posCustomerErrorSave => 'تعذر حفظ العميل. حاول مرة أخرى.';
+
+  @override
+  String get posCustomerErrorNoShop => 'لا يوجد متجر مرتبط بحسابك.';
+
+  @override
+  String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
+
+  @override
+  String payoutErrorOverRequestLimit(String amount) {
+    return 'أقصى مبلغ لطلب السحب الواحد $amount.';
+  }
+
+  @override
+  String payoutErrorOverDailyLimit(String limit, String remaining) {
+    return 'الحد اليومي للسحب $limit. المتبقي لك اليوم $remaining.';
+  }
+
+  @override
+  String adminPayoutCapsLine(String perRequest, String perDay) {
+    return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم.';
+  }
+
+  @override
+  String get supplyReceiptsTotalLabel => 'إجمالي المستلم';
+
+  @override
+  String get supplyReceiptsTotalNote =>
+      'محسوب من الإيصالات وقت القراءة — مش رصيد مخزّن';
+
+  @override
+  String get supplyReceiptsRangeToday => 'اليوم';
+
+  @override
+  String get supplyReceiptsRangeMonth => 'الشهر';
+
+  @override
+  String get supplyReceiptsRangeAll => 'الكل';
+
+  @override
+  String get supplyReceiptsFresh => 'محدثة';
+
+  @override
+  String get supplyReceiptsStale => 'قديمة';
+
+  @override
+  String supplyReceiptsLastSync(String when) {
+    return 'آخر مزامنة: $when';
+  }
+
+  @override
+  String get supplyReceiptsSection => 'الإيصالات';
+
+  @override
+  String supplyReceiptsCount(int count) {
+    return '$count إيصالات';
+  }
+
+  @override
+  String get supplyReceiptsEmptyTitle => 'مفيش إيصالات في الفترة دي';
+
+  @override
+  String get supplyReceiptsEmptyBody =>
+      'لسه مفيش فلوس مستلمة في الفترة دي. ده مش معناه إن مفيش مبيعات — بس لسه مفيش إيصال اتسجّل هنا.';
+
+  @override
+  String supplyReceiptsOrderRef(String ref) {
+    return 'طلب #$ref';
+  }
+
+  @override
+  String supplyReceiptsInvoiceRef(String ref) {
+    return 'فاتورة #$ref';
+  }
+
+  @override
+  String get supplyReceiptsNoReference => 'بدون مرجع';
+
+  @override
+  String supplyReceiptsReference(String ref) {
+    return 'مرجع: $ref';
+  }
+
+  @override
+  String get supplyReceiptsWithCaptain => 'لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsCaptainTotal => 'إجمالي اللي لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsWithCaptainNote =>
+      'أجرة التوصيل اللي لسه ما اتدفعتش للكابتن. أكّد لما تدفعهاله.';
+
+  @override
+  String get supplyReceiptsDriverHeading => 'أجرة توصيل لسه مستحقة لك';
+
+  @override
+  String get supplyReceiptsDriverNote =>
+      'أجرة التوصيل اللي لسه ما استلمتهاش من المحل. أكّد لما تستلمها.';
+
+  @override
+  String get supplyReceiptsMethodVodafoneCash => 'فودافون كاش';
+
+  @override
+  String get supplyReceiptsTotalMixed =>
+      'أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.';
+
+  @override
+  String get supplyReceiptsRangeFailed =>
+      'تعذر تحميل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.';
+
+  @override
+  String get supplyReceiptsPayerCounter => 'كاشير';
+
+  @override
+  String supplyReceiptsCaptainName(String name) {
+    return 'كابتن $name';
+  }
 }

@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/insurance/presentation/widgets/order_shortfall_card.dart';
 import 'package:delwaqty/features/_shared/order_payments/merchant_order_payments_sheet.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
@@ -570,6 +571,7 @@ class _OrderCard extends StatelessWidget {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: ReadableFitText(
+                  atomic: true,
                   '${l10n.currencySymbol} ${order.totalAmount.toStringAsFixed(2)}',
                   style: theme.textTheme.bodyLarge?.copyWith(
                     fontWeight: FontWeight.bold,
@@ -579,6 +581,8 @@ class _OrderCard extends StatelessWidget {
               ),
               if (order.status == 'delivered')
                 OrderCommissionLines(orderId: order.id),
+              if (order.status == 'ready' || order.status == 'delivering')
+                OrderShortfallCard(orderId: order.id),
               const SizedBox(height: 8),
               Wrap(
                 alignment: WrapAlignment.end,

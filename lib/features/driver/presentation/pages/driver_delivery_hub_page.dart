@@ -25,6 +25,7 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_profile.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class DriverDeliveryHubPage extends ConsumerWidget {
   const DriverDeliveryHubPage({super.key});
@@ -646,7 +647,7 @@ class _StatsRow extends StatelessWidget {
           child: _MiniStat(
             label: l10n.todayEarnings,
             value: l10n.amountWithCurrency(
-              stats.todayEarnings.toStringAsFixed(0),
+              formatMoney(stats.todayEarnings),
               l10n.currencySymbol,
             ),
           ),
@@ -732,7 +733,7 @@ class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
     final cs = theme.colorScheme;
     final offer = widget.offer;
     final fareText = l10n.amountWithCurrency(
-      offer.fare.toStringAsFixed(0),
+      formatMoney(offer.fare),
       offer.currency,
     );
 
@@ -1083,6 +1084,35 @@ class _CapabilitiesBottomSheetState
       ref.invalidate(driverCapabilitiesProvider(widget.driverId));
       navigator.pop();
     } catch (e) {
+      if (!mounted) return;
+      if (isOffersOnHoldError(e)) {
+        // Offers stay off until the captain fixes the two things he controls:
+        // the phone on his profile, or the expired document.
+        final l10n = AppLocalizations.of(context);
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            content: Text(appErrorMessage(l10n, e)),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  context.push('/driver/profile');
+                },
+                child: Text(l10n.addPhoneNumber),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  context.push('/driver/documents');
+                },
+                child: Text(l10n.renewDocument),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       if (mounted) {
         messenger.showTrackedSnackBar(
           SnackBar(content: Text(appErrorText(context, e))),

@@ -33,7 +33,7 @@ DECLARE
   d2  uuid := gen_random_uuid();
   fr1 uuid := gen_random_uuid();   -- funding request (self-approval probe)
   fr2 uuid := gen_random_uuid();   -- funding request (happy path)
-  w1  uuid; w2 uuid; w3 uuid; w4 uuid; w5 uuid;
+  w1  uuid; w2 uuid; w3 uuid; w4 uuid; w5 uuid; w6 uuid;
   j   jsonb; j2 jsonb;
   n   int; bal numeric; ref uuid; tx uuid;
   masked boolean;
@@ -54,13 +54,27 @@ BEGIN
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (root,'T601-R','country','اختبار ٦٠١',NULL),
     (child,'T601-C','city','اختبار ٦٠١ ج',root);
+  -- 805: admin_review_withdrawal resolves the captain's region from users.region_id,
+  -- and _ops_scope_region falls back to the OLDEST root region, which is not this
+  -- test's root. Give both fixture captains the root region explicitly so the gate
+  -- resolves to the region cg is actually assigned to: d1's user du for the approve
+  -- path, and d2's user du2 for the self-review probe, which otherwise answers
+  -- FORBIDDEN at the scope gate before the self-review check can run. Same class as
+  -- the 610 M2 note below: once a function is region-scoped, every fixture that
+  -- calls it has to set up the region it now needs.
+  UPDATE public.users SET region_id = root WHERE id IN (du, du2);
   INSERT INTO public.admin_region_assignments(admin_id,region_id,scope,created_by) VALUES
     (cg,root,'descendants',o),(ca,root,'descendants',o),
     (ra,child,'descendants',o),(mu2,root,'descendants',o),(du2,root,'descendants',o);
   -- 610 M2: payout review is region-scoped and a merchant whose region cannot
   -- be resolved fails closed, so the fixture merchants' owners get a region.
+  -- 971: the payout exits read the AUTHORITY helper, which counts only a
+  -- 'verified' row; a 'manual' row is the owner's own choice and no longer
+  -- decides which admin may approve their money. The product path that writes
+  -- 'verified' is admin_assign_region_by_id (baseline:3837); the fixture writes
+  -- it directly because there is no admin session here.
   INSERT INTO public.user_region_preferences(user_id,region_id,source) VALUES
-    (mu2,root,'manual'),(mo,root,'manual');
+    (mu2,root,'verified'),(mo,root,'verified');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o),
@@ -105,6 +119,15 @@ BEGIN
   PERFORM pg_temp.as_user(c1);
   j := public.admin_review_withdrawal(w1, true, NULL);
   IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '601 H1: customer must be refused, got %', j; END IF;
+
+  -- 805: a grant scoped to another region must not approve this captain's money.
+  -- ra holds FINANCIAL_SETTLEMENT_APPROVE but is assigned to the child region,
+  -- which is not an ancestor of the captain's root region. This assertion did not
+  -- exist before 805, because the old one-argument gate treated a NULL region as
+  -- "any grant row counts" and let exactly this caller through.
+  PERFORM pg_temp.as_user(ra);
+  j := public.admin_review_withdrawal(w1, true, NULL);
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '601 H1: region-mismatched admin must be refused, got %', j; END IF;
 
   -- approve: status flips, the hold stands (money still owed, not yet sent)
   PERFORM pg_temp.as_user(cg);
@@ -323,37 +346,38 @@ BEGIN
   -- back to authenticated: the payout sections below run as the client role
   PERFORM set_config('role','authenticated',true);
 
-  -- ============ M1: payout self-review + reject needs a reason ============
-  -- mu2 owns m2 and is a country admin with the grant: may not review own
+  -- ============ M1: payout fixtures, approved and rejected by the owner ============
+  -- 1022 (2026-12-07): payouts are the owner's alone. Two guarantees died here
+  -- and were replaced, not lost: that a country admin's region scope decided
+  -- which payouts it could review, and that an admin could not review its own.
+  -- Both are asserted in supabase/tests/1022_admin_payout_owner_only_test.sql,
+  -- which has the owner review his own payout and get SELF_REVIEW_NOT_ALLOWED.
+  -- What survives here is the fixture M3 runs on, and the reject-needs-a-reason
+  -- rule, which no other suite asserts.
   PERFORM pg_temp.as_user(mu2);
   j := public.merchant_request_payout(20);
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: fixture payout request failed: %', j; END IF;
   w4 := (j->>'id')::uuid;
-  j := public.admin_review_payout(w4, true, NULL);
-  IF j->>'code' <> 'SELF_REVIEW_NOT_ALLOWED' THEN RAISE EXCEPTION '601 M1: self-review must be blocked, got %', j; END IF;
-  -- another admin approves it
-  PERFORM pg_temp.as_user(cg);
-  j := public.admin_review_payout(w4, true, '601 ok');
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: another admin must approve, got %', j; END IF;
-  -- a fresh request: reject without a reason is refused server-side now
   PERFORM pg_temp.as_user(mo);
   j := public.merchant_request_payout(50);
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: fixture payout 2 failed: %', j; END IF;
   w5 := (j->>'id')::uuid;
-  PERFORM pg_temp.as_user(cg);
+  PERFORM pg_temp.as_user(o);
+  j := public.admin_review_payout(w4, true, '601 ok');
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: the owner must approve, got %', j; END IF;
   j := public.admin_review_payout(w5, false, NULL);
   IF j->>'code' <> 'NOTE_REQUIRED' THEN RAISE EXCEPTION '601 M1: reject without reason must need a note, got %', j; END IF;
   j := public.admin_review_payout(w5, false, '601 no funds proof');
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: reject with reason failed: %', j; END IF;
-  -- the list RPC accepts the new statuses
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: reject with reason failed, got %', j; END IF;
+  -- the list RPC accepts the new statuses (the owner lists everything).
   j := public.admin_list_payout_requests('paid', 5);
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list paid failed: %', j; END IF;
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list paid failed, got %', j; END IF;
   j := public.admin_list_payout_requests('reversed', 5);
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list reversed failed: %', j; END IF;
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list reversed failed, got %', j; END IF;
 
   -- ============ M3: payout paid + reversal ============
-  -- w4 was approved by cg above: the approve-time debit (20) is posted
-  PERFORM pg_temp.as_user(cg);
+  -- w4 was approved by the owner above: the approve-time debit (20) is posted
+  PERFORM pg_temp.as_user(o);
   IF NOT EXISTS (SELECT 1 FROM public.merchant_ledger
                   WHERE merchant_id = m2 AND entry_type = 'debit' AND amount = 20) THEN
     RAISE EXCEPTION '601 M3: approve-time debit missing'; END IF;
@@ -361,7 +385,7 @@ BEGIN
   j := public.admin_mark_payout_paid(w4, '601 bank sent');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M3: mark paid failed: %', j; END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = w4) <> 'paid'
-     OR (SELECT paid_by FROM public.merchant_payout_requests WHERE id = w4) IS DISTINCT FROM cg
+     OR (SELECT paid_by FROM public.merchant_payout_requests WHERE id = w4) IS DISTINCT FROM o
      OR (SELECT paid_at FROM public.merchant_payout_requests WHERE id = w4) IS NULL THEN
     RAISE EXCEPTION '601 M3: not paid / paid_by/paid_at not recorded'; END IF;
   SELECT count(*) INTO n FROM public.merchant_ledger WHERE merchant_id = m2 AND entry_type = 'debit';
@@ -409,6 +433,18 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public'
                   AND indexname = 'wallet_transactions_credit_ref_uniq') THEN
     RAISE EXCEPTION '601: credit-ref backstop index missing'; END IF;
+
+  -- 805: the owner approves across regions. The owner holds every permission and is
+  -- assigned to no region; a gate that stops the owner is a gate that gets worked
+  -- around. Placed at the end so the extra hold does not disturb the balance
+  -- assertions above.
+  PERFORM pg_temp.as_user(du);
+  j := public.request_withdrawal(d1, 25, 'bank', 'k601w6');
+  IF (j->>'success')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: owner-probe request failed: %', j; END IF;
+  w6 := (j->>'withdrawal_id')::uuid;
+  PERFORM pg_temp.as_user(o);
+  j := public.admin_review_withdrawal(w6, true, '601 owner approve');
+  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 H1: the owner must approve across regions, got %', j; END IF;
 
   PERFORM set_config('role','none',true);
 END

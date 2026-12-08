@@ -23,6 +23,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../helpers/golden_harness.dart';
 
+// Money strings in this file follow the owner's rule of 17:21 and his choice
+// of per amount over uniform decimals at 17:25: a whole amount prints with no
+// decimal point, an amount with any fraction prints exactly two. The goldens
+// were regenerated when the formatter stopped padding whole amounts.
+
 /// Goldens for the glass home search panel (owner bug 3, revised glass spec):
 /// AR/EN x light/dark x empty-query/with-query, at 360dp with text scale 1,
 /// plus one results shot at text scale 1.3. The product row carries a real
@@ -141,6 +146,9 @@ class _FakeProductRepository implements ProductRepository {
   @override
   Future<List<Product>> getFeaturedProducts(String merchantId) =>
       throw UnimplementedError();
+
+  @override
+  Future<List<String>> getProductCategories(String merchantId) async => [];
 }
 
 List<Override> _overrides(AuthStateNotifier auth) => [

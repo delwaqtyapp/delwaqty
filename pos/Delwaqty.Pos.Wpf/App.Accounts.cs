@@ -102,6 +102,62 @@ namespace Delwaqty.Pos.Wpf
                     shop = resolution.Shop;
                     shopError = resolution.Error;
                 }
+                // No shop yet: name it here, once (migration 796). Without this a
+                // new buyer stays a standalone account forever, which is the second
+                // road into silent local-only mode. "بعدين" is a real choice: the
+                // till opens, the badge says it is not linked, and this returns at
+                // the next launch.
+                if (shop == null && shopError == null && resolution != null && resolution.NoShop)
+                {
+                    // A shop this PC already created for this account is only being
+                    // asked for again because resolve_my_merchant cannot see it (it
+                    // answers nothing for a provider-role account with no approved
+                    // provider_business_profiles link). Read it back instead of
+                    // prompting: the profile RPC authorizes the caller, so a stale id
+                    // resolves to nothing and the prompt still happens.
+                    var remembered = accounts.RememberedCreatedShop();
+                    if (remembered != null)
+                    {
+                        var back = RunBlocking(accounts.LoadShopProfileAsync(remembered), 10);
+                        if (back != null && back.Resolved)
+                        {
+                            shop = back.Shop;
+                        }
+                        else if (back != null && (back.Error == null || back.Error == "PROFILE_NOT_READABLE"))
+                        {
+                            // The server answered and this account cannot have that
+                            // shop any more: the hint is dead, stop carrying it.
+                            accounts.ForgetCreatedShop();
+                        }
+                        else
+                        {
+                            // No answer at all (offline, timeout, refusal). The shop may
+                            // well exist, so do NOT ask for its name here: naming it
+                            // again would create a second one. Open unlinked and say so.
+                            shopError = back == null ? "انتهت مهلة قراءة بيانات المتجر" : back.Error;
+                        }
+                    }
+                }
+                if (shop == null && shopError == null && resolution != null && resolution.NoShop)
+                {
+                    var createShop = new CreateShopWindow(accounts);
+                    if (createShop.ShowDialog() == true)
+                    {
+                        // The id the server answered with, not a second resolve:
+                        // resolve_my_merchant returns nothing for a provider-role
+                        // account, and a shop that exists but cannot be resolved is
+                        // a till that runs local-only with no message.
+                        var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
+                        if (again == null)
+                            shopError = "انتهت مهلة قراءة بيانات المتجر";
+                        else
+                        {
+                            shop = again.Shop;
+                            shopError = again.Error;
+                            if (shop != null) accounts.RememberCreatedShop(shop.Id);
+                        }
+                    }
+                }
                 if (shopError != null)
                     // One plain line: the shop owner is the reader, not support. The
                     // technical reason stays in the sync line and the badge.

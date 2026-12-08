@@ -1,7 +1,12 @@
 -- Run after migration 651. Fixtures rolled back.
 --   A. _default_admin_permissions has 22 codes, no ADMIN_CREATE, all valid;
---   B. get_admin_permissions for an active admin lists every default code
---      (display matches what has_permission grants);
+--   B. get_admin_permissions for an active admin lists the ladder's set for his
+--      level, and nothing above it (display matches what has_permission grants).
+--      Before 875 (December 5, 2026) B asserted the flat 22-code list, because
+--      every active admin held all 22 from _default_admin_permissions(). 875
+--      replaced that list with a ladder by level, so the expectation moved with
+--      the contract: the set is now the level's own, and no level carries an
+--      appointing code.
 --   C. get_permission_matrix: admins only, 49 codes, owner_only split right.
 BEGIN;
 
@@ -31,7 +36,7 @@ BEGIN
   UPDATE public.users SET role = 'admin' WHERE id = a1;
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES (a1,o,true,o);
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES (r1,'T651-1','city','اختبار',NULL);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES (a1,r1,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES (a1,r1,o,'descendants');
 
   d := public._default_admin_permissions();
   IF array_length(d,1) <> 22 THEN
@@ -46,7 +51,19 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- B. the admin sees exactly its defaults as effective
+  -- B. the admin sees exactly his level's set as effective.
+  --    A city assignment sits at the center level, which holds 10 codes.
+  IF public._admin_level_uid(a1) <> 'center' THEN
+    RAISE EXCEPTION '651 B: an admin assigned to a city must sit at the center level, got %',
+      public._admin_level_uid(a1);
+  END IF;
+  d := public._default_admin_permissions_for(a1);
+  IF array_length(d,1) <> 10 THEN
+    RAISE EXCEPTION '651 B: the center level holds 10 codes, got %', array_length(d,1);
+  END IF;
+  IF 'ADMIN_ASSIGN' = ANY(d) OR 'ADMIN_CREATE' = ANY(d) THEN
+    RAISE EXCEPTION '651 B: no level hands an admin an appointing code (875)';
+  END IF;
   PERFORM pg_temp.as_user(a1);
   j := public.get_admin_permissions(a1);
   FOREACH c IN ARRAY d LOOP
@@ -54,8 +71,9 @@ BEGIN
       RAISE EXCEPTION '651 B: effective set is missing default code %', c;
     END IF;
   END LOOP;
-  IF jsonb_array_length(j->'effective') <> 22 THEN
-    RAISE EXCEPTION '651 B: expected 22 effective codes, got %', jsonb_array_length(j->'effective');
+  IF jsonb_array_length(j->'effective') <> array_length(d,1) THEN
+    RAISE EXCEPTION '651 B: expected % effective codes, got %', array_length(d,1),
+      jsonb_array_length(j->'effective');
   END IF;
   -- and has_permission agrees for a default code in the admin's region
   IF NOT public.has_permission('ORDER_VIEW', r1) THEN

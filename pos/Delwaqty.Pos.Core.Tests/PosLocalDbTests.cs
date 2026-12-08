@@ -45,6 +45,29 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void IsPending_Tracks_An_Op_Until_It_Syncs()
+        {
+            // The till asks this before correcting a drawer float: the queued
+            // shift_open can still be rewritten, a synced one cannot, and
+            // UpdatePayload silently ignores a synced row.
+            using (var db = new PosLocalDb(DbPath))
+            {
+                var op = OutboxPayloads.ShiftOpen(0);
+                db.Outbox.Enqueue(op);
+                Assert.True(db.Outbox.IsPending(op.OpId));
+
+                db.Outbox.UpdatePayload(op.OpId, OutboxPayloads.ShiftOpen(150).PayloadJson);
+                var pending = db.Outbox.Pending(10);
+                Assert.Single(pending);
+                Assert.Contains("150", pending[0].PayloadJson);
+
+                db.Outbox.MarkSynced(op.OpId);
+                Assert.False(db.Outbox.IsPending(op.OpId));
+                Assert.Empty(db.Outbox.Pending(10));
+            }
+        }
+
+        [Fact]
         public void VoidSale_Enqueues_Op_And_Marks_Journal_Atomically()
         {
             using (var db = new PosLocalDb(DbPath))

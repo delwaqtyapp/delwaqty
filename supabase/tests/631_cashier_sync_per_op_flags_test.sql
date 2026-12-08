@@ -63,13 +63,21 @@ BEGIN
     '631A: the 4-arg sync_push is missing';
   ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric)') IS NULL,
     '631A: the 3-arg daily_close survived';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NOT NULL,
-    '631A: the 5-arg daily_close is missing';
+  -- 837 added a trailing defaulted p_opening_float and dropped the 5-arg form, so a
+  -- call with five arguments still resolves, to the one function.
+  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NOT NULL,
+    '631A: the daily_close is missing';
   ASSERT NOT has_function_privilege('anon','public.cashier_sync_push(uuid,jsonb,uuid,text)','EXECUTE'),
     '631A: anon can sync';
   ASSERT NOT has_function_privilege('authenticated','public._cashier_actor(uuid,text,uuid,text,boolean)','EXECUTE'),
     '631A: clients can call the actor helper';
 
+  -- ── 631B: owner, no device, client-priced line (old 2-arg call) ────────
+  -- 1115: a sale resolves to a shift. The shift this file opens later is opened by a
+  -- different cashier in a later call, so the owner's sale needs one of its own here;
+  -- nothing in 631B is about shifts.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (v_m, v_owner, now() - interval '1 hour', 0);
   -- ── 631B: owner, no device, client-priced line (old 2-arg call) ────────
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_owner,'role','authenticated')::text, true);
   v_owner_saleop := gen_random_uuid();   -- the OP id, which is what the client sends
@@ -84,6 +92,10 @@ BEGIN
   v_owner_sale := (v_r->'results'->0->>'sale_id')::uuid;
   ASSERT v_owner_sale IS NOT NULL, '631B: owner sale not written';
 
+  -- ── 631C: cashier with a verified device sells clean ──────────────────
+  -- 1115: a sale resolves to a shift; the cashier needs one of their own.
+  INSERT INTO public.pos_shifts(merchant_id, opened_by, opened_at, opening_float)
+    VALUES (v_m, v_cashier, now() - interval '1 hour', 0);
   -- ── 631C: cashier with a verified device sells clean ──────────────────
   PERFORM set_config('request.jwt.claims', json_build_object('sub',v_cashier,'role','authenticated')::text, true);
   v_sale := gen_random_uuid();

@@ -11,6 +11,7 @@ insert into public.users(id,email,full_name,role,user_type,verification_status)
 select customer_id,'zz-test-398-c@example.invalid','zz-test-398-c','customer','customer','approved' from _t398 union all
 select merchant_user,'zz-test-398-m@example.invalid','zz-test-398-m','merchant','merchant','approved' from _t398 union all
 select writer_user,'zz-test-398-w@example.invalid','zz-test-398-w','merchant','merchant','approved' from _t398;
+update public.users set phone='+201000000398' where id=(select customer_id from _t398);
 insert into public.merchants(id,owner_user_id,name,type,status,is_open)
 select store,merchant_user,'zz-test-398-store','restaurant','active',true from _t398 union all
 select store2,merchant_user,'zz-test-398-allclosed','restaurant','active',true from _t398 union all

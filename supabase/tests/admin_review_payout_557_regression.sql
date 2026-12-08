@@ -38,8 +38,8 @@ BEGIN
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
     (root,'T557-R','country','اختبار ٥٥٧',NULL),
     (child,'T557-C','city','اختبار ٥٥٧ ج',root);
-  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by) VALUES
-    (ca,root,o),(cg,root,o),(ra,child,o);
+  INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
+    (ca,root,o,'descendants'),(cg,root,o,'descendants'),(ra,child,o,'descendants');
   INSERT INTO public.admin_permission_grants(admin_id,permission,granted_by) VALUES
     (cg,'FINANCIAL_SETTLEMENT_APPROVE',o),
     (ra,'FINANCIAL_SETTLEMENT_APPROVE',o);
@@ -49,10 +49,12 @@ BEGIN
   j := public.admin_review_payout(nope, true, NULL);
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION 'owner should pass the gate, got %', j; END IF;
 
-  -- country admin WITH the explicit grant passes
+  -- 1022: the gate is the owner now, so a granted country admin is refused
+  -- too. The grant stays in the fixture on purpose: it proves the refusal is
+  -- about who may approve, not about a missing permission code.
   PERFORM pg_temp.as_user(cg);
   j := public.admin_review_payout(nope, false, 'x');
-  IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION 'granted country admin should pass the gate, got %', j; END IF;
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '1022: a granted country admin must be refused, got %', j; END IF;
 
   -- country admin WITHOUT the grant is refused (approve and reject)
   PERFORM pg_temp.as_user(ca);
@@ -80,7 +82,7 @@ BEGIN
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'owner list should work, got %', j; END IF;
   PERFORM pg_temp.as_user(cg);
   j := public.admin_list_payout_requests('pending', 5);
-  IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'granted country admin list should work, got %', j; END IF;
+  IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION '1022: a granted country admin must not list payouts, got %', j; END IF;
   PERFORM pg_temp.as_user(ca);
   j := public.admin_list_payout_requests('pending', 5);
   IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION 'list without grant must be refused, got %', j; END IF;
@@ -91,7 +93,11 @@ BEGIN
   j := public.admin_list_payout_requests('pending', 5);
   IF j->>'code' <> 'FORBIDDEN' THEN RAISE EXCEPTION 'customer list must be refused, got %', j; END IF;
 
-  -- revoking the grant takes the access away again
+  -- 1022: this case used to prove that revoking the grant removed access. The
+  -- grant no longer decides who may approve, so the refusal after the revoke
+  -- no longer proves the revoke did it; it is kept as a guard that a revoked
+  -- admin is not re-admitted by accident. The rule itself is asserted in
+  -- supabase/tests/1022_admin_payout_owner_only_test.sql.
   DELETE FROM public.admin_permission_grants WHERE admin_id = cg AND permission = 'FINANCIAL_SETTLEMENT_APPROVE';
   PERFORM pg_temp.as_user(cg);
   j := public.admin_review_payout(nope, true, NULL);

@@ -899,7 +899,17 @@ jobs:
           # old guard compared two numbers derived from the same hand-written list,
           # so a mistake in the list was invisible to it; this one derives the list
           # from the tree and then proves every file in it reached psql.
-          if [ "$handed" -ne "${#run[@]}" ]; then
+          # One-file mode asks a different question and says so. The list is still the
+          # whole tree - every bucket above and every count below is a claim about the
+          # tree, and narrowing the list would quietly change what those claims measure.
+          # The work is one file, so the handoff is proven to be exactly that file, once,
+          # and the message names the mode instead of comparing two different questions.
+          if [ -n "${ONLY_TEST_FILE:-}" ]; then
+            if [ "$handed" -ne 1 ] || ! printf '%s\n' "${run[@]}" | grep -qxF -- "$ONLY_TEST_FILE"; then
+              echo "::error::ONE FILE, NOT THE FULL SUITE: asked for $ONLY_TEST_FILE, psql was handed $handed file(s) and the tree list has ${#run[@]}"
+              exit 1
+            fi
+          elif [ "$handed" -ne "${#run[@]}" ]; then
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
@@ -909,6 +919,9 @@ jobs:
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            if [ -n "${ONLY_TEST_FILE:-}" ]; then
+              echo "- **ONE FILE, NOT THE FULL SUITE**: $ONLY_TEST_FILE. The counts on this page describe the tree; this run executed that one file."
+            fi
             echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"

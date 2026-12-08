@@ -164,6 +164,12 @@ and the tool has to close both before this section can stop saying there is no r
      checked. A skip written to be careful became the thing that removed the
      check.
 
+   A test that asserts a guard held is only a test if assertions are on:
+   `ASSERT` in a plain psql file does nothing unless `plpgsql.check_asserts` is
+   set, and the CI step forces it through `PGOPTIONS` for every file. A file of
+   asserts that run nowhere is the same defect as a guard that answers the wrong
+   question - it reports success having checked nothing.
+
    Every measured claim about database behaviour carries the server version it
    was measured on. Where CI and production differ, the measurement on the
    production version decides.

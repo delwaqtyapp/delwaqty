@@ -338,6 +338,61 @@ BEGIN
 END
 $d906_revoked$;
 
+-- The surface record has to cover the pinned set, and 906's test says so: every pinned table
+-- needs a recorded surface, or a re-pin would have had nothing to compare against. The
+-- pos_stock_* tables this series pinned arrived without one, and product_inventory's row
+-- outlives the table. Rather than name the tables here - a list that is wrong the next time
+-- one is pinned - record every pinned table that has no row, and drop the rows of tables that
+-- are no longer pinned. That lands the record on the pinned set by construction.
+--
+-- pg_temp._906_surface is 906's own definition, copied verbatim: a temporary function does not
+-- survive the session that applied 906, and a hand-rewritten copy of its shape is a copy that
+-- drifts. The mask is 906's too: REFERENCES and TRIGGER are recorded as absent, because they
+-- are the privileges 906's revoke took from every public table. The record is the requirement,
+-- not a snapshot - a table that somehow holds them differs from its record and the re-pin
+-- refuses rather than adopting it.
+CREATE OR REPLACE FUNCTION pg_temp._906_surface(p_oid oid, p_mask boolean)
+RETURNS text[] LANGUAGE sql STABLE AS $q$
+  SELECT array_agg(x ORDER BY x) FROM (
+    SELECT 'priv:' || r || '.' || p || '=' ||
+           (CASE WHEN p_mask AND p IN ('REFERENCES', 'TRIGGER') THEN false
+                 ELSE has_table_privilege(r, p_oid, p) END)::text AS x
+      FROM unnest(ARRAY['anon', 'authenticated']) AS r,
+           unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) AS p
+    UNION ALL
+    SELECT 'col:' || r || '.' || a.attname || '.' || p || '=' ||
+           (CASE WHEN p_mask AND p = 'REFERENCES' THEN false
+                 ELSE has_column_privilege(r, p_oid, a.attnum, p) END)::text
+      FROM unnest(ARRAY['anon', 'authenticated']) AS r, pg_attribute a,
+           unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) AS p
+     WHERE a.attrelid = p_oid AND a.attnum > 0 AND NOT a.attisdropped
+    UNION ALL
+    SELECT 'pol:' || policyname || ':' || cmd || ':' || permissive || ':' || roles::text || ':' ||
+           coalesce(qual, '<null>') || ':' || coalesce(with_check, '<null>')
+      FROM pg_policies
+     WHERE schemaname = 'public'
+       AND tablename = (SELECT c.relname FROM pg_class c WHERE c.oid = p_oid)
+    UNION ALL
+    SELECT 'rls:' || relrowsecurity::text || ':' || relforcerowsecurity::text
+      FROM pg_class WHERE oid = p_oid
+  ) AS s
+$q$;
+
+DO $d906_surface$
+BEGIN
+  IF to_regclass('public._906_surface_before') IS NOT NULL THEN
+    DELETE FROM public._906_surface_before b
+     WHERE NOT EXISTS (SELECT 1 FROM public.cashier_policy_pins p WHERE p.table_name = b.table_name);
+    INSERT INTO public._906_surface_before (table_name, surface)
+    SELECT p.table_name, pg_temp._906_surface(to_regclass(format('public.%I', p.table_name)), true)
+      FROM public.cashier_policy_pins p
+     WHERE NOT EXISTS (SELECT 1 FROM public._906_surface_before b WHERE b.table_name = p.table_name);
+  END IF;
+END
+$d906_surface$;
+
+DROP FUNCTION IF EXISTS pg_temp._906_surface(oid, boolean);
+
 DROP TABLE IF EXISTS public.product_inventory;
 
 DO $d989$

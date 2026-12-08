@@ -67,6 +67,11 @@ class FakeTransport:
             return []
         if "pg_get_viewdef" in sql:
             return []
+        if "typtype = 'c'" in sql:
+            # The composites read. Without this branch the query falls through to the
+            # pg_attribute answer below, which is seven columns wide, so the dump
+            # unpacks it into two names and raises instead of asserting anything.
+            return [("cashier_actor_t", "actor_kind text, user_id uuid")]
         if "pg_attribute" in sql:
             # table, column, type, attnotnull, attgenerated, default
             return [
@@ -162,11 +167,45 @@ def check(text, label):
     want_not('"fare" numeric GENERATED',
              "an ordinary column must not be rendered generated")
 
+    # The composite type reaches the dump. This half is about the dump carrying what
+    # the transport gives it; the order of name and type inside the SQL is checked
+    # separately below, because a fake cannot see it.
+    want('CREATE TYPE "public"."cashier_actor_t" AS (actor_kind text, user_id uuid)',
+         "a standalone composite type must reach the dump with its attributes")
+
     # Sequences: cycle false must render NO CYCLE, cycle true must render CYCLE.
     want("MAXVALUE 9223372036854775807 NO CYCLE;",
          "cycle=false must render NO CYCLE")
     want("MAXVALUE 100 CYCLE;", "cycle=true must render CYCLE")
 
+    return failures
+
+
+def check_query_order():
+    """The one thing a fake transport cannot test: the order inside the SQL.
+
+    Every fixture in this repo answers the composites read with attribute text that is
+    already formatted, so none of them can tell
+    `format_type(...) || ' ' || quote_ident(attname)` from the reverse: the dump would
+    copy the fake's string into a correct CREATE TYPE either way. The expression that
+    builds that string runs in SQL, so the query text is the only unit-level place the
+    ordering can be pinned.
+
+    It is worth pinning because the wrong order is not a cosmetic defect. Composite
+    attributes are written name then type; with type first the statement is
+    `CREATE TYPE ... AS (text actor_kind, ...)`, and PostgreSQL answers
+    `ERROR: type "actor_kind" does not exist`. The dump's wrapper catches only
+    duplicate_object, so the type is simply never created and every function that uses
+    it fails to install - which is what happened to the 2026-12-08T030500Z backup.
+    """
+    sql = " ".join(_shape_dump().COMPOSITES.split())
+    failures = []
+    if "quote_ident(a.attname) || ' ' || format_type(" not in sql:
+        failures.append("COMPOSITES must write the attribute name before its type; "
+                        "composite attributes are name then type")
+    if "format_type(a.atttypid, a.atttypmod) || ' ' || quote_ident(" in sql:
+        failures.append("COMPOSITES puts the attribute type before its name, which "
+                        "produces a CREATE TYPE that PostgreSQL refuses")
     return failures
 
 
@@ -176,6 +215,7 @@ def main():
     # A transport that returns real booleans must keep working: the fix accepts
     # both, and this half is the regression guard for that.
     failures += check(run(False), "typed booleans True/False")
+    failures += check_query_order()
 
     if failures:
         print("FAIL")

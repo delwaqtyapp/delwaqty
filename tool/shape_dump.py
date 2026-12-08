@@ -78,7 +78,7 @@ SELECT t.typname,
 
 COMPOSITES = """
 SELECT t.typname,
-       string_agg(format_type(a.atttypid, a.atttypmod) || ' ' || quote_ident(a.attname),
+       string_agg(quote_ident(a.attname) || ' ' || format_type(a.atttypid, a.atttypmod),
                   ', ' ORDER BY a.attnum)
   FROM pg_type t
   JOIN pg_namespace n ON n.oid = t.typnamespace

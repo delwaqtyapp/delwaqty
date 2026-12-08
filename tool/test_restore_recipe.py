@@ -37,15 +37,16 @@ def _recipe():
 class FakeApplier:
     """The three reads guard() makes, answered without a database."""
 
-    def __init__(self, ledger_value, water=1023):
+    def __init__(self, ledger_value, water=1023, recorded=None):
         self.ledger_value = ledger_value
         self.water = water
+        self.recorded_rows = recorded or {}
 
     def read(self, transport, sql, read_only=False):
         return [(self.ledger_value,)]
 
     def recorded(self, transport, versions, read_only=False):
-        return {}
+        return self.recorded_rows
 
     def high_water(self, transport):
         return self.water
@@ -69,16 +70,35 @@ def main():
                   for v in recipe.RESTORE_ORDER]
     for value in ("t", "true", True):
         recipe.am = FakeApplier(value, water=0)
-        ok, message = recipe.guard(object(), migrations)
+        ok, message, pending = recipe.guard(object(), migrations)
         if "is absent on this target" in message:
             failures.append("guard refused a PRESENT registry answered with %r: %s"
                             % (value, message))
     for value in ("f", "false", False, None):
         recipe.am = FakeApplier(value)
-        ok, message = recipe.guard(object(), migrations)
+        ok, message, pending = recipe.guard(object(), migrations)
         if "is absent on this target" not in message:
             failures.append("guard must refuse when the registry reads %r, got: %s"
                             % (value, message))
+
+    # 2b. a restore must be runnable twice: a version recorded with this file's own
+    # text is skipped, not refused. This is the half-applied case - a child that
+    # committed and lost its response - and refusing it strands the restore.
+    recipe.am = FakeApplier("t", water=0, recorded={"1116": ("1116_x", "")})
+    ok, message, pending = recipe.guard(object(), migrations)
+    if not ok or [m.version for m in pending] != ["1154", "1150"]:
+        failures.append("a recorded 1116 must leave 1154,1150 pending and be allowed to run; "
+                        "got ok=%r pending=%r message=%s"
+                        % (ok, [m.version for m in pending], message))
+    recipe.am = FakeApplier("t", water=0,
+                            recorded={v: ("%s_x" % v, "") for v in recipe.RESTORE_ORDER})
+    ok, message, pending = recipe.guard(object(), migrations)
+    if not ok or pending:
+        failures.append("all three recorded must be a completed restore, not a refusal: %s" % message)
+    recipe.am = FakeApplier("t", water=0, recorded={"1116": ("1116_x", "deadbeef")})
+    ok, message, pending = recipe.guard(object(), migrations)
+    if ok or "different text" not in message:
+        failures.append("a version recorded with other text must be refused: %s" % message)
 
     # 3. the apply order is the declared order, one applier run per file.
     resolved = [(v, Path("/tmp/%s_x.sql" % v)) for v in recipe.RESTORE_ORDER]

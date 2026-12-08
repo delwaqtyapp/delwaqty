@@ -151,37 +151,51 @@ def truthy(value):
 
 
 def guard(transport, migrations):
-    """Read-only. Returns (ok, message). Nothing here writes."""
+    """Read-only. Returns (ok, message, pending). Nothing here writes.
+
+    A restore must be runnable twice. If a child commits and its success response is
+    lost - a dropped connection, a killed process, a timeout after the commit - the
+    next run finds the version recorded and must carry on with the rest rather than
+    refuse. So a version recorded with the file's own text is skipped as done, and
+    only a version recorded with DIFFERENT text is a conflict worth refusing: that
+    is a database carrying someone else's body under our number.
+    """
     rows = am.read(transport, LEDGER_EXISTS_SQL, read_only=True)
     if not rows or not truthy(rows[0][0]):
         return False, ("supabase_migrations.schema_migrations is absent on this target. "
                        "That is not a restored Delwaqty database, or the dump is incomplete; "
-                       "'none of the three is applied' would be true here for the wrong reason.")
+                       "'none of the three is applied' would be true here for the wrong reason."), []
 
     high_water = am.high_water(transport)
     existing = am.recorded(transport, [m.version for m in migrations], read_only=True)
 
-    already = []
+    conflicts, done = [], []
     for migration in migrations:
         if migration.version in existing:
             name, md5 = existing[migration.version]
-            already.append("%s recorded as %r%s"
-                           % (migration.version, name or migration.name,
-                              " with different text" if md5 and md5 != migration.md5 else ""))
-    if already:
-        return False, ("already applied: %s. A restore run against a half-migrated database "
-                       "is how a restore becomes a second migration. Nothing was written."
-                       % "; ".join(already))
+            if md5 and md5 != migration.md5:
+                conflicts.append("%s recorded as %r with different text"
+                                 % (migration.version, name or migration.name))
+            else:
+                done.append(migration.version)
+    if conflicts:
+        return False, ("recorded with text this file does not produce: %s. Nothing was written."
+                       % "; ".join(conflicts)), []
+    pending = [m for m in migrations if m.version not in done]
+    if not pending:
+        return True, ("all of %s already recorded - the restore has already run to completion. "
+                      "Nothing to do." % ", ".join(RESTORE_ORDER)), []
 
-    behind = [m.version for m in migrations if m.digits <= high_water]
+    behind = [m.version for m in pending if m.digits <= high_water]
     if behind:
         return False, ("%s at or below the registry high-water %d. This database has moved "
                        "past %s without them, and applying them would insert history rather "
                        "than extend it. Nothing was written."
-                       % (", ".join(behind), high_water, "it" if len(behind) == 1 else "them"))
+                       % (", ".join(behind), high_water, "it" if len(behind) == 1 else "them")), []
 
-    return True, ("registry high-water %d, none of %s recorded"
-                  % (high_water, ", ".join(RESTORE_ORDER)))
+    return True, ("registry high-water %d; %s recorded and skipped, %s to apply"
+                  % (high_water, ", ".join(done) or "none",
+                     ", ".join(m.version for m in pending))), pending
 
 
 def apply_command(applier, path, target, version):
@@ -262,7 +276,7 @@ def main(argv):
     print("restore: connected - %s" % (proved,))
 
     try:
-        ok, message = guard(transport, migrations)
+        ok, message, pending = guard(transport, migrations)
     except am.Refused as exc:
         return refuse(str(exc))
     print("restore: guard %s - %s" % ("ok" if ok else "refused", message))

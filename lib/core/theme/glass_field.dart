@@ -2,24 +2,24 @@ import 'package:flutter/material.dart';
 
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
-/// How a glass panel's fill is painted.
+/// The field a screen sits on: a scene, a scrim over it, and the values its
+/// panels and ink are painted with.
 ///
-/// The owner named the login screen as the reference on Dec 8 01:37, and the
-/// login's fields are white at 0.93 with no blur at all (auth_kit.dart:420-421,
-/// and no BackdropFilter anywhere in that file). He also said twice that the
-/// glass is not transparent enough. Those two point in different directions, so
-/// the choice is a token with two values and nothing else different between
-/// them: the reference's fill, or the translucent blurred panel GlassCard
-/// shipped with. Picking one is one constant.
-/// How a panel fill is chosen, and it is one rule rather than one number:
-/// **the fill moves away from the field in the direction of its ink.** On a
-/// light field that means a tinted fill darker than the field under dark ink;
-/// on a dark field a tint darker still under light ink. A white fill on a light
-/// field is fog - it hides the scene and washes out at once - and a white fill
-/// on a dark field is worse: measured 2.04:1 for light ink on a mid-grey panel,
-/// which is a legibility failure, not a taste question. The numbers below were
-/// read off pixels over the login scenes (light_nile, scene_1) with the login
-/// structure and the blur in force; a third field is worked out the same way.
+/// The owner named the login screen as the reference on Dec 8 01:37 and then
+/// said twice that the glass was not transparent enough. Both hold: the
+/// structure is the login's (a scene, a scrim, panels floating on it, read from
+/// lib/shared/widgets/auth/auth_kit.dart:129-206), and the fill is measured
+/// against the field rather than copied from the login's near-opaque 0.93.
+/// How a panel fill is chosen, and it is one clause: **the fill is always
+/// darker than the field, and darker still when the ink is light.**
+///
+/// That is what makes a panel read as glass instead of fog. A white fill on a
+/// light field hides the scene and washes out at once; a white fill on a dark
+/// field is worse - measured 2.04:1 for light ink on the mid-grey panel it
+/// produces, a legibility failure rather than a taste question. The numbers
+/// below were read off pixels over the login scenes (light_nile, scene_1) with
+/// the login structure and the field's blur in force; a third field is worked
+/// out the same way.
 const double kFlatWhitePanelAlpha = 0.40;
 
 /// The same rule for ink, and it is the same sentence: **ink is chosen against
@@ -89,6 +89,11 @@ class GlassFieldData {
   /// The app as it stands today: the scaffold's own surface, panels on the
   /// color scheme's default tint. Landing this file with [current] set here
   /// changes no pixels; picking a field is one value.
+  ///
+  /// This row is the legacy baseline and not an instance of the rule above:
+  /// white 0.40 on a near-white field is exactly the fog that rule exists to
+  /// replace. It is here so the app keeps its exact pixels until a field is
+  /// picked, and it is not a candidate for one.
   static const GlassFieldData flatWhite = GlassFieldData(
     kind: GlassFieldKind.flatWhite,
     sceneAsset: null,

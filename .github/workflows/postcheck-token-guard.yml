@@ -1,0 +1,168 @@
+name: Postcheck token guard
+
+# A postcheck that asserts a property already true before the file ran cannot
+# fail: it goes green whether the migration did its work or did nothing at all.
+# tool/check_postcheck_tokens.py asks that question of every assertion that
+# compares a token against a function body, and this job runs it on every PR that
+# touches a migration.
+#
+# Exit codes, and the split matters:
+#   0  every assertion can fail, or is a precondition, or checks the file's own
+#      output. Nothing to say.
+#   1  an assertion cannot fail: it is satisfied before the file runs, or a file's
+#      only postcheck asserts what that file itself writes. This BLOCKS. It is
+#      the class the tool can answer confidently.
+#   2  the tool could not answer - a token, a target or a pre-image it cannot
+#      resolve, including a file whose assertions none can fail and one the check
+#      never read. This WARNS and passes. A check that blocks on a question it
+#      cannot answer is a check that gets switched off in a week.
+#
+# The fixture proves both refusal classes and the out-of-reach class separately,
+# and each step requires its own file to be named, not merely a non-zero exit: a
+# second bad file could otherwise be added and neither be the one meant.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/check_postcheck_tokens.py'
+      - 'tool/fixtures/postcheck_tokens/**'
+      - '.github/workflows/postcheck-token-guard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  postchecks:
+    name: Every postcheck can fail
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs tool/check_postcheck_tokens.py from the checked out tree,
+          # which on a pull_request is the PR's merge commit, so the PR author
+          # controls that code. Nothing here runs an authenticated git command.
+          persist-credentials: false
+
+      - name: Fixture - a postcheck that cannot fail is refused
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --verbose > fixture.txt 2>&1
+          code=$?
+          cat fixture.txt
+          if [ "$code" -ne 1 ]; then
+            echo "::error::the fixture tree must be refused with exit 1, got $code"
+            exit 1
+          fi
+          if ! grep -q "CANNOT FAIL.*1004_nothing_can_fail.sql" fixture.txt; then
+            echo "::error::1004 (own output that cannot fail) was not the file refused"
+            exit 1
+          fi
+          if ! grep -q "SATISFIED BEFORE.*1005_satisfied_before.sql" fixture.txt; then
+            echo "::error::1005 (satisfied before) was not the file refused - that class would not catch 925"
+            exit 1
+          fi
+          if ! grep -q "OUT OF REACH.*1007_unreadable_block.sql" fixture.txt; then
+            echo "::error::1007 (a postcheck block the check cannot read) was not reported as out of reach"
+            exit 1
+          fi
+          if grep -q "CANNOT FAIL.*1003" fixture.txt; then
+            echo "::error::1003 can fail and must not be refused"
+            exit 1
+          fi
+          echo "both refusal classes fired, and the file that can fail was left alone"
+
+      - name: Fixture - a question the check cannot answer exits 2
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1006_out_of_reach.sql --verbose > unreachable.txt 2>&1
+          code=$?
+          cat unreachable.txt
+          if [ "$code" -ne 2 ]; then
+            echo "::error::1006 must exit 2, got $code"
+            exit 1
+          fi
+          if ! grep -q "OUT OF REACH.*1006_out_of_reach.sql" unreachable.txt; then
+            echo "::error::1006 was not reported as out of reach"
+            exit 1
+          fi
+
+      - name: Fixture - ASSERT is read with its own polarity
+        run: |
+          set +e
+          # ASSERT passes when its condition is true, IF ... THEN RAISE when it is
+          # false, so the same comparison means opposite things in the two. 1008 is
+          # satisfied before its file runs and must be refused; 1009 introduces the
+          # token it requires and must not be. A classifier that inverts both ways
+          # fails one of these two, whichever way it is written.
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1008_assert_satisfied_before.sql --verbose > assert-refusal.txt 2>&1
+          code=$?
+          cat assert-refusal.txt
+          if [ "$code" -ne 1 ]; then
+            echo "::error::1008 (ASSERT already true of the pre-image) must exit 1, got $code"
+            exit 1
+          fi
+          if ! grep -q "SATISFIED BEFORE.*1008_assert_satisfied_before.sql" assert-refusal.txt; then
+            echo "::error::1008 was not reported as satisfied before - ASSERT is being read with IF polarity"
+            exit 1
+          fi
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1009_assert_detects.sql --verbose > assert-detects.txt 2>&1
+          code=$?
+          cat assert-detects.txt
+          if [ "$code" -ne 0 ]; then
+            echo "::error::1009 (ASSERT on a token the file introduces) must exit 0, got $code - ASSERT inverted the wrong way"
+            exit 1
+          fi
+
+      - name: Fixture - an unanswerable assertion is not rounded to cannot-fail
+        run: |
+          set +e
+          # 1010 has one assertion about its own output and one about a function the
+          # tree never emits. Neither can fail, but the second could not be answered,
+          # so "not one of them can fail" would be a claim about an assertion the
+          # check never read. It exits 2, and it does not say CANNOT FAIL.
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1010_own_output_and_unresolved.sql --verbose > unresolved.txt 2>&1
+          code=$?
+          cat unresolved.txt
+          if [ "$code" -ne 2 ]; then
+            echo "::error::1010 (own output plus an unanswerable assertion) must exit 2, got $code"
+            exit 1
+          fi
+          if grep -q "CANNOT FAIL" unresolved.txt; then
+            echo "::error::1010 was told its postcheck cannot fail while one assertion could not be answered"
+            exit 1
+          fi
+          if ! grep -q "UNRESOLVED.*1010_own_output_and_unresolved.sql" unresolved.txt; then
+            echo "::error::1010 was not reported as unresolved"
+            exit 1
+          fi
+
+      # The narrow mode examines the blocks that name themselves a postcheck. The tree's
+      # one known finding sits outside that set, so this mode runs too - and does not
+      # gate. A gate that fails on a defect everyone already knows about is a red light
+      # people learn to drive through; the commit that fixes 789 removes
+      # continue-on-error and makes this the second gate.
+      - name: Whole-tree scan - every block that fetches a body (reporting only)
+        continue-on-error: true
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree . --discover all --verbose > all-blocks.txt 2>&1
+          code=$?
+          cat all-blocks.txt
+          echo "::notice::all-discovery exit $code - reporting only until 789 is fixed"
+
+      - name: Check every postcheck in the tree
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree . --verbose > postcheck.txt 2>&1
+          code=$?
+          cat postcheck.txt
+          if [ "$code" -eq 1 ]; then
+            echo "::error::a postcheck cannot fail - see the CANNOT FAIL and SATISFIED BEFORE lines above"
+            exit 1
+          fi
+          if [ "$code" -eq 2 ]; then
+            echo "::warning::the postcheck check could not answer for some assertion (exit 2) - see the OUT OF REACH lines. Not blocking."
+            exit 0
+          fi
+          exit "$code"

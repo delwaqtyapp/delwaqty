@@ -72,6 +72,12 @@ namespace Delwaqty.Pos.Wpf
         private string _currentShiftId;   // local grouping id (op id until adopted)
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
+        /// <summary>The shift file's float could not be read. Not the same as a zero float: see ShiftStateFile.</summary>
+        private bool _floatUnreadable;
+        /// <summary>The float field exactly as the file carried it, written back verbatim while it is unreadable.</summary>
+        private string _rawFloatText;
+        /// <summary>The legacy fourth field, kept only while it cannot be read so a save does not drop it.</summary>
+        private string _rawLegacyClose;
         private readonly DispatcherTimer _syncTimer;
         /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
         /// push and the license refresh keep their 60-second cadence.</summary>
@@ -388,7 +394,7 @@ namespace Delwaqty.Pos.Wpf
             if (string.IsNullOrWhiteSpace(name)) return;
             var price = InputDialog.AskAmount(this, "صنف سريع", "السعر:", "");
             if (!price.HasValue) return;
-            var qty = InputDialog.AskAmount(this, "صنف سريع", "الكمية (للوزن: بالكيلو مثل 0.5):", "1");
+            var qty = InputDialog.AskQuantity(this, "صنف سريع", "الكمية (للوزن: بالكيلو مثل 0.5):", "1");
             if (!qty.HasValue || qty.Value <= 0) return;
             var line = new SaleLine
             {
@@ -429,7 +435,7 @@ namespace Delwaqty.Pos.Wpf
         private void Discount_Changed(object sender, TextChangedEventArgs e)
         {
             decimal d;
-            if (decimal.TryParse(DiscountBox.Text, out d))
+            if (MoneyText.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
                 // SetDiscount clamps to the subtotal: show the clamped value
@@ -437,6 +443,30 @@ namespace Delwaqty.Pos.Wpf
                 // Only on a real clamp — writing back on every keystroke would
                 // eat a "." the cashier is still typing.
                 if (d != _sale.DiscountAmount) DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+                RefreshTotal();
+            }
+        }
+
+        private void Discount_LostFocus(object sender, RoutedEventArgs e)
+        {
+            // A figure nobody can read must not stay in the box while the sale holds another
+            // number: the operator would be looking at a discount that is not the one applied.
+            // Reverting when the edit ENDS rather than on every keystroke keeps "12." typeable -
+            // the point of failure is the end of the edit, not the middle of it.
+            decimal d = 0m;
+            var blank = string.IsNullOrWhiteSpace(DiscountBox.Text);
+            if (!blank && !MoneyText.TryParse(DiscountBox.Text, out d))
+            {
+                DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+                StatusText.Text = "الخصم مش رقم مفهوم — رجع زي ما كان (" + MoneyText.Money(_sale.DiscountAmount) + ")";
+                return;
+            }
+            // Empty means no discount, not "keep the old one": a stale discount cleared out of
+            // the box is cleared out of the sale, and the total follows.
+            if (blank || d != _sale.DiscountAmount)
+            {
+                try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
+                DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
                 RefreshTotal();
             }
         }
@@ -470,6 +500,33 @@ namespace Delwaqty.Pos.Wpf
                 CartNote.Text = "الفاتورة فارغة";
                 return;
             }
+            // The discount box and the sale have to be the same number when the payment
+            // opens. Discount_Changed ignores text it cannot read, so a half-typed or
+            // malformed figure leaves the sale holding the previous discount while the box
+            // shows another one, and the operator pays a total they are not looking at.
+            var discountText = DiscountBox.Text;
+            var typedDiscount = 0m;
+            if (!string.IsNullOrWhiteSpace(discountText) && !MoneyText.TryParse(discountText, out typedDiscount))
+            {
+                StatusText.Text = "الخصم في الخانة مش رقم مفهوم — صحّحه أو امسح الخانة قبل الدفع";
+                DiscountBox.Focus();
+                return;
+            }
+            if (typedDiscount != _sale.DiscountAmount)
+            {
+                // The same rule from the other side: the box parses, but the sale never took
+                // it - a clamp to the subtotal, or a change the handler has not applied.
+                try { _sale.SetDiscount(typedDiscount); } catch (ArgumentOutOfRangeException) { }
+                if (typedDiscount != _sale.DiscountAmount)
+                {
+                    DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+                    RefreshTotal();
+                    StatusText.Text = "الخصم أكبر من الإجمالي — اتصحّح إلى " + MoneyText.Money(_sale.DiscountAmount);
+                    return;
+                }
+                RefreshTotal();
+            }
+
             // The payload carries the server shift id when known, else the
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
@@ -602,9 +659,19 @@ namespace Delwaqty.Pos.Wpf
         {
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
-            if (row == null || row.ProductId == null || !decimal.TryParse(CountedBox.Text, out counted))
+            if (row == null || row.ProductId == null)
             {
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
+                return;
+            }
+            // A count is a quantity, not money: a shop selling by weight counts 0.125 kg, and
+            // the money parser's two decimals refused it and blamed the selection instead.
+            string problem;
+            if (!MoneyText.TryParseQuantity(CountedBox.Text, out counted, out problem, countedFirst: true))
+            {
+                // countedFirst: this is the count box, so the pieces reading leads in the
+                // message the parser writes - it still shows both and still lets him choose.
+                StatusText.Text = problem ?? "أدخل كمية صحيحة — للوزن بالكيلو مثل 0.125";
                 return;
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
@@ -702,24 +769,35 @@ namespace Delwaqty.Pos.Wpf
             {
                 if (File.Exists(ShiftPath))
                 {
-                    var parts = File.ReadAllText(ShiftPath).Split('|');
-                    if (parts.Length >= 2)
+                    // The write and the read of this file are one pair, in Core, so a machine
+                    // whose decimal separator is a comma cannot turn 12.50 into 1250 on the way
+                    // through it. ShiftStateFileTests writes on one culture and reads on another.
+                    ShiftState state;
+                    if (ShiftStateFile.TryParse(File.ReadAllText(ShiftPath), out state))
                     {
-                        _currentShiftId = parts[0].Length > 0 ? parts[0] : null;
-                        decimal.TryParse(parts[1], out _currentFloat);
-                        if (parts.Length >= 3) _serverShiftId = parts[2].Length > 0 ? parts[2] : null;
+                        _currentShiftId = state.ShiftId;
+                        _currentFloat = state.OpeningFloat;
+                        _floatUnreadable = state.OpeningFloatUnreadable;
+                        _rawFloatText = state.RawOpeningFloat;
+                        // The box shows the shift's own float, or nothing at all. It is never
+                        // left holding a number this app invented: an untouched box must not be
+                        // able to pass for a figure the cashier entered.
+                        FloatBox.Text = _floatUnreadable ? "" : MoneyText.Money(_currentFloat);
+                        _serverShiftId = state.ServerShiftId;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
-                        if (parts.Length >= 4)
+                        if (state.LegacyPendingClose.HasValue &&
+                            (_serverShiftId ?? _currentShiftId) != null)
                         {
-                            decimal pc;
-                            if (decimal.TryParse(parts[3], out pc) &&
-                                (_serverShiftId ?? _currentShiftId) != null)
-                            {
-                                _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
-                                    _serverShiftId ?? _currentShiftId, pc));
-                            }
+                            _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
+                                _serverShiftId ?? _currentShiftId, state.LegacyPendingClose.Value));
                         }
+                        // An unreadable fourth field is a close cash someone typed on an older
+                        // build. It stays in the file and the till says so; dropping it would be
+                        // this app discarding a number a person entered.
+                        _rawLegacyClose = state.LegacyPendingCloseUnreadable ? state.RawLegacyPendingClose : null;
+                        if (state.LegacyPendingCloseUnreadable)
+                            StatusText.Text = "قيمة إقفال قديمة في ملف shift.json مش مفهومة — محفوظة زي ما هي، راجعها";
                     }
                 }
             }
@@ -727,29 +805,41 @@ namespace Delwaqty.Pos.Wpf
             RefreshShiftUi();
         }
 
-        private void SaveShiftState()
+        private void SaveShiftState(bool newShift = false)
         {
             if (_currentShiftId == null)
             {
                 if (File.Exists(ShiftPath)) File.Delete(ShiftPath);
                 return;
             }
-            File.WriteAllText(ShiftPath,
-                (_currentShiftId ?? "") + "|" + _currentFloat + "|" +
-                (_serverShiftId ?? ""));
+            // An unreadable float is written back verbatim rather than replaced: the figure
+            // stays recoverable, and the shift and server ids keep moving, because an id that
+            // stops being persisted is a reconciliation pointed at the wrong sales.
+            var rawFloat = _floatUnreadable ? _rawFloatText : MoneyText.Money(_currentFloat);
+            // A shift that has just opened writes its own line and cannot carry the previous
+            // shift's legacy close. The field is cleared on close as well; this is the structural
+            // half, because a field that is only cleared in the right order is a field the next
+            // person moves a line away from being wrong again.
+            File.WriteAllText(ShiftPath, newShift
+                ? ShiftStateFile.SerializeNewShift(_currentShiftId, rawFloat, _serverShiftId)
+                : ShiftStateFile.SerializeRaw(_currentShiftId, rawFloat, _serverShiftId, _rawLegacyClose));
         }
 
         private void RefreshShiftUi()
         {
             ShiftStateText.Text = _currentShiftId == null
                 ? "لا توجد وردية مفتوحة — افتح وردية لتجميع مبيعات اليوم"
-                : "وردية مفتوحة (مرجع " + _currentShiftId.Substring(0, Math.Min(8, _currentShiftId.Length)) + ")";
+                : "وردية مفتوحة (مرجع " + _currentShiftId.Substring(0, Math.Min(8, _currentShiftId.Length)) + ")"
+                  + (_floatUnreadable ? " — عهدة الوردية غير مقروءة من shift.json" : "");
             RefreshExpectedCash();
         }
 
         private void RefreshExpectedCash()
         {
             if (_currentShiftId == null) { ExpectedCashText.Text = "-"; return; }
+            // A float nobody could read is not a float of zero, and an expected cash computed
+            // from a made-up zero is a money figure the owner would act on.
+            if (_floatUnreadable) { ExpectedCashText.Text = "غير معروفة"; return; }
             var result = DailyCloseCalculator.Compute(_currentFloat, _localDb.Sales.CloseRecordsFor(_currentShiftId), null);
             ExpectedCashText.Text = MoneyText.Money(result.ExpectedCash);
         }
@@ -809,9 +899,25 @@ namespace Delwaqty.Pos.Wpf
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
             decimal floatAmount;
-            if (!decimal.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            var typed = MoneyText.TryParse(FloatBox.Text, out floatAmount) && floatAmount >= 0;
+            // Blank and unreadable are different inputs. Blank is a legitimate "no float" for a
+            // shift that is being opened, and there is nothing to overwrite; a figure nobody can
+            // read is refused in both branches rather than quietly becoming zero.
+            var blank = string.IsNullOrWhiteSpace(FloatBox.Text);
+            if (!typed) floatAmount = 0;
             if (_currentShiftId != null)
             {
+                // The box holds the shift's own float or nothing - LoadShiftState writes it and
+                // the XAML supplies no default - so reaching here with nothing in it means no
+                // figure was entered. Correcting an open shift writes to the queued payload, to
+                // _currentFloat and to shift.json, so refusing is the only reading that cannot
+                // move money. The earlier guard tested a flag that a prefilled "0" could clear;
+                // this one tests whether a number would move.
+                if (!typed)
+                {
+                    StatusText.Text = "الخانة فاضية أو الرقم مش مفهوم — العهدة ما اتغيرتش";
+                    return;
+                }
                 // A shift that opened itself on the first sale carries a zero float, and
                 // the drawer's starting cash was lost from expected cash at close. While
                 // the opening has not been uploaded the queued payload is rewritten, so
@@ -819,10 +925,21 @@ namespace Delwaqty.Pos.Wpf
                 // rides on the close itself (DailyClose carries _currentFloat), so the
                 // server takes the corrected one when the shift ends.
                 var before = _currentFloat;
+                // An untouched box parses to the value it was prefilled with. Writing that back
+                // would rewrite the payload, the file and the status line for no change at all.
+                if (!_floatUnreadable && floatAmount == before)
+                {
+                    StatusText.Text = "العهدة زي ما هي (" + MoneyText.Money(before) + ") — مافيش تغيير";
+                    return;
+                }
                 var pending = _localDb.Outbox.IsPending(_currentShiftId);
                 if (pending)
                     _localDb.Outbox.UpdatePayload(_currentShiftId, OutboxPayloads.ShiftOpen(floatAmount).PayloadJson);
                 _currentFloat = floatAmount;
+                // While the float is unreadable the box is empty, so a value that parses here is
+                // one the cashier entered. That is the only thing that clears the flag.
+                if (typed) _floatUnreadable = false;
+                FloatBox.Text = MoneyText.Money(floatAmount);
                 TrySaveShiftState();
                 RefreshShiftUi();
                 UpdateSyncBadge();
@@ -832,12 +949,19 @@ namespace Delwaqty.Pos.Wpf
                       "، والعهدة اللي كتبتها (" + MoneyText.Money(floatAmount) + ") هتتسجل على السيرفر عند قفل الوردية.";
                 return;
             }
+            if (!typed && !blank)
+            {
+                StatusText.Text = "الرقم مش مفهوم — اكتب مبلغ صحيح أو سيب الخانة فاضية";
+                return;
+            }
             var op = OutboxPayloads.ShiftOpen(floatAmount);
             _localDb.Outbox.Enqueue(op);
             _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
             _serverShiftId = null;
             _currentFloat = floatAmount;
-            SaveShiftState();
+            _floatUnreadable = false;
+            FloatBox.Text = MoneyText.Money(floatAmount);
+            SaveShiftState(newShift: true);
             RefreshShiftUi();
             UpdateSyncBadge();
             StatusText.Text = "فُتحت وردية بعهدة " + MoneyText.Money(floatAmount);
@@ -846,8 +970,16 @@ namespace Delwaqty.Pos.Wpf
         private void CloseShift_Click(object sender, RoutedEventArgs e)
         {
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
+            if (_floatUnreadable)
+            {
+                // Closing would queue a DailyClose carrying a float of zero, and the books would
+                // take it. The sale path stays open - a taken sale still reaches the books - but
+                // the close waits for someone to fix shift.json.
+                CloseResultText.Text = "عهدة الوردية غير مقروءة من ملف shift.json — أصلح الملف قبل الإقفال";
+                return;
+            }
             decimal closing;
-            if (!decimal.TryParse(ClosingCashBox.Text, out closing))
+            if (!MoneyText.TryParse(ClosingCashBox.Text, out closing))
             {
                 CloseResultText.Text = "أدخل النقدية الفعلية أولاً";
                 return;
@@ -875,6 +1007,10 @@ namespace Delwaqty.Pos.Wpf
             _currentShiftId = null;
             _serverShiftId = null;
             _currentFloat = 0;
+            // The legacy close belongs to the shift that is closing. Kept, it would be written
+            // into the next shift's file and queued by the next close, which is a figure a person
+            // typed on an older build arriving at the books a shift late.
+            _rawLegacyClose = null;
             SaveShiftState();
             ClosingCashBox.Clear();
             RefreshShiftUi();
@@ -1300,6 +1436,7 @@ namespace Delwaqty.Pos.Wpf
                 // the expected-cash line - and the next close would go out saying the
                 // drawer started empty. The server holds the figure in open_shift.
                 _currentFloat = summary.OpenShiftFloat ?? 0m;
+                _floatUnreadable = false;
                 SaveShiftState();
                 RefreshShiftUi();
             }

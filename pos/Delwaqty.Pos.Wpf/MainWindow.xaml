@@ -422,7 +422,7 @@
                                     <DockPanel Grid.Row="0" Margin="0,2">
                                         <TextBox x:Name="DiscountBox" DockPanel.Dock="Left" Text="0" Width="110" Height="38" Padding="6,4" FontSize="18" VerticalContentAlignment="Center"
                                                  Background="{DynamicResource SearchPillBg}" Foreground="{DynamicResource TextMain}" CaretBrush="{DynamicResource TextMain}" BorderBrush="{StaticResource Gold}"
-                                                 TextChanged="Discount_Changed"/>
+                                                 TextChanged="Discount_Changed" LostFocus="Discount_LostFocus"/>
                                         <TextBlock Text="خصم:" Foreground="{DynamicResource TextMain}" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                     </DockPanel>
                                     </Grid>
@@ -538,7 +538,7 @@
                         <TextBlock x:Name="ShiftStateText" FontWeight="Bold" TextWrapping="Wrap"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8">
                             <TextBlock Text="عهدة البداية:" VerticalAlignment="Center"/>
-                            <TextBox x:Name="FloatBox" Width="100" Padding="6" Margin="8,0" Text="0"/>
+                            <TextBox x:Name="FloatBox" Width="100" Padding="6" Margin="8,0"/>
                             <Button Content="فتح وردية" Padding="14,8" Click="OpenShift_Click" Background="#2E7D32" Foreground="White"/>
                         </StackPanel>
                         <TextBlock Text="النقدية المتوقعة في الدرج:" FontWeight="Bold" Margin="0,12,0,0"/>

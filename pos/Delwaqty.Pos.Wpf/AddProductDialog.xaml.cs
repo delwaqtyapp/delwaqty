@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Sales;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -31,7 +32,7 @@ namespace Delwaqty.Pos.Wpf
         {
             decimal price;
             int stock;
-            if (!decimal.TryParse(PriceBox.Text, out price) || price < 0)
+            if (!MoneyText.TryParse(PriceBox.Text, out price) || price < 0)
             {
                 MessageBox.Show(this, "أدخل سعراً صحيحاً", "إضافة صنف",
                     MessageBoxButton.OK, MessageBoxImage.Warning);

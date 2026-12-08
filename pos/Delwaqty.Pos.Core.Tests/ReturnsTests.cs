@@ -59,16 +59,71 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void Qty_Normaliser_Reads_Arabic_Digits_And_Rejects_Zero_And_Junk()
+        public void Qty_Reader_Reads_Arabic_Digits_And_Rejects_Zero_And_Junk()
         {
-            string q;
-            Assert.True(ReturnMessages.TryParseQty("٢", out q)); Assert.Equal("2", q);
-            Assert.True(ReturnMessages.TryParseQty("١٫٥", out q)); Assert.Equal("1.5", q);
-            Assert.True(ReturnMessages.TryParseQty(" 3 ", out q)); Assert.Equal("3", q);
-            Assert.False(ReturnMessages.TryParseQty("0", out q));
-            Assert.False(ReturnMessages.TryParseQty("", out q));
-            Assert.False(ReturnMessages.TryParseQty("-1", out q));
-            Assert.False(ReturnMessages.TryParseQty("abc", out q));
+            // Restored, not new: this test existed before the culture fix and was rewritten
+            // without its Arabic cases, which is how a parser that refuses ١٢٫٥ reached a review
+            // looking green. Our merchants type on Arabic keyboards; a figure in Arabic-Indic
+            // digits is a figure, not a slip.
+            string q, why;
+            Assert.True(ReturnMessages.TryParseQty("\u0662", out q, out why)); Assert.Equal("2", q);
+            Assert.True(ReturnMessages.TryParseQty("\u0661\u066B\u0665", out q, out why)); Assert.Equal("1.5", q);
+            Assert.True(ReturnMessages.TryParseQty(" 3 ", out q, out why)); Assert.Equal("3", q);
+            // Arabic digits with a Latin comma: still one separator, still 12.5.
+            Assert.True(ReturnMessages.TryParseQty("\u0661\u0662,\u0665", out q, out why));
+            Assert.Equal(12.5m, decimal.Parse(q, System.Globalization.CultureInfo.InvariantCulture));
+            // And the ambiguous shape is refused in Arabic digits too, with the message naming
+            // both readings - the refusal is not a property of the digit set.
+            Assert.False(ReturnMessages.TryParseQty("\u0661,\u0662\u0663\u0664", out q, out why));
+            Assert.Contains("1234", why);
+            Assert.Contains("1.234", why);
+            Assert.False(ReturnMessages.TryParseQty("0", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("-1", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("abc", out q, out why));
+        }
+
+        [Fact]
+        public void Qty_Reader_Rejects_Zero_And_Junk()
+        {
+            string q, why;
+            Assert.True(ReturnMessages.TryParseQty(" 3 ", out q, out why)); Assert.Equal("3", q);
+            // The value, not the scale: a decimal keeps the scale it was parsed with, so "2.50"
+            // comes back as "2.50". Both are valid invariant numbers and the column is numeric,
+            // so pinning the digits would be asserting a formatting choice rather than the rule.
+            Assert.True(ReturnMessages.TryParseQty("2.50", out q, out why));
+            Assert.Equal(2.5m, decimal.Parse(q, System.Globalization.CultureInfo.InvariantCulture));
+            Assert.DoesNotContain(",", q);
+            Assert.False(ReturnMessages.TryParseQty("0", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("-1", out q, out why));
+            Assert.False(ReturnMessages.TryParseQty("abc", out q, out why));
+            // Inverted, not deleted: these two asserted the refusal of Arabic-Indic digits, which
+            // was the regression. The suite is the same size and now says what the till does.
+            Assert.True(ReturnMessages.TryParseQty("\u0662", out q, out why)); Assert.Equal("2", q);
+            Assert.True(ReturnMessages.TryParseQty("\u0661\u066B\u0665", out q, out why)); Assert.Equal("1.5", q);
+        }
+
+        [Fact]
+        public void The_Returns_Box_Refuses_An_Ambiguous_Quantity_And_Says_Why()
+        {
+            // The refund screen is the one place the number is money leaving the drawer, and it
+            // used to ACCEPT 1,234 as 1.234 with no message: its own normaliser mapped the comma
+            // to a dot before parsing, so the parser never saw an ambiguity to refuse. It asks the
+            // sale parser now, so the figure is refused here for the same reason it is refused
+            // there, and the reason comes back with it.
+            string q, why;
+            Assert.False(ReturnMessages.TryParseQty("1,234", out q, out why), "1,234 was accepted as a refund quantity");
+            Assert.False(string.IsNullOrEmpty(why), "refused without saying which number it read");
+            Assert.Contains("1.234", why);
+            Assert.Contains("1234", why);
+            Assert.False(ReturnMessages.TryParseQty("1.234", out q, out why));
+
+            // A leading zero settles it, so a weighed return still goes through - and the text
+            // handed to the JSON number is invariant, never what he typed.
+            Assert.True(ReturnMessages.TryParseQty("0,125", out q, out why));
+            Assert.Equal("0.125", q);
+            Assert.DoesNotContain(",", q);
         }
 
         [Fact]

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Sync
 {
@@ -205,7 +206,22 @@ namespace Delwaqty.Pos.Core.Sync
         {
             if (!el.TryGetProperty(name, out var v)) return null;
             if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-            if (v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), out var s)) return s;
+            // Server JSON carries both money and quantities: price, balance and opening_float
+            // are money, stock is a quantity and a shop selling by weight stocks 0.125. The
+            // money parser's two decimals silently dropped that figure to null, so the till kept
+            // a stale stock. The two-decimal rule is about what a person types, not about what
+            // the server sends.
+            //
+            // INTENDED, not an oversight: money and quantity share three decimals on this path.
+            // A server price of 12.505 now lands where it used to be dropped, which is the right
+            // direction - a value the server sent is not this app's to discard - and the till
+            // rounds for display with MoneyText.Money as it always has. One rule here, two
+            // decimals where a person types, three where the server speaks.
+            //
+            // The SERVER parser, not the one for a typed box: that one refuses the shape 1.234
+            // because a person could have meant 1234, and the server cannot have. Reading the
+            // server's own 1.234 as an ambiguity would drop a weight the shop sells by.
+            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParseServerQuantity(v.GetString(), out var s)) return s;
             return null;
         }
     }

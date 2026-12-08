@@ -86,11 +86,15 @@ namespace Delwaqty.Pos.Wpf
             {
                 var text = _boxes[i].Text;
                 if (string.IsNullOrWhiteSpace(text)) continue;
-                string qty;
-                if (!ReturnMessages.TryParseQty(text, out qty))
+                string qty, problem;
+                if (!ReturnMessages.TryParseQty(text, out qty, out problem))
                 {
-                    MessageBox.Show(this, "الكمية غير صحيحة للصنف: " + _lines[i].Name, "مرتجع",
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    // The parser's own line when it has one - "1,234" reads two ways - then the
+                    // line it is about, because a return can carry several lines and the figure
+                    // alone does not say which one he is fixing.
+                    MessageBox.Show(this,
+                        (problem != null ? problem + "\n" + _lines[i].Name : "الكمية غير صحيحة للصنف: " + _lines[i].Name),
+                        "مرتجع", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
                 Picks.Add(new ReturnPick

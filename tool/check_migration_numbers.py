@@ -164,6 +164,13 @@ def render(key):
 
 
 def check(directory, out=sys.stdout, root=None):
+    if not sorted(Path(directory).glob("*.sql")):
+        print(
+            "migration number guard: no .sql file was found under %s, so nothing was "
+            "checked. An empty input is not a pass." % directory,
+            file=out,
+        )
+        return 1
     duplicates, skipped = scan(directory)
     if skipped:
         print(

@@ -62,6 +62,12 @@
 -- answer, and it is stated here rather than left to be found later from a query
 -- plan. It is not a reason to keep the guess: an inlined guess is still a guess.
 --
+-- DO NOT EDIT THE BODY BELOW CASUALLY. 1116 (sec/1034-admin-scope-guard) pins this
+-- function's prosrc at a283d18a / 1142 and refuses to run if it has moved, so a comment
+-- change inside the function is not free even when it only corrects a number: it breaks
+-- the file after this one and the refusal will name 1116 rather than this file. The three
+-- comments inside the body are part of that pinned text.
+--
 -- Test: supabase/tests/1007_ops_scope_region_single_root_test.sql
 
 -- ---------- preflight: the pre-image is 361's body, or nothing happens ----------
@@ -94,7 +100,7 @@ BEGIN
   IF v_md5 = c_1007 THEN
     RAISE NOTICE '1007: already applied - the installed body is byte for byte the one this file writes (md5 %, % chars)', c_1007, length(v_body);
   ELSIF v_md5 <> c_361 THEN
-    RAISE EXCEPTION '1007 preflight: public._ops_scope_region(uuid) is not the definition 1007 was written against: md5 % (% chars) is neither 361''s approved body (md5 %, 259 chars) nor this file''s own (md5 %, 1125 chars). Refusing to overwrite it. Found: %',
+    RAISE EXCEPTION '1007 preflight: public._ops_scope_region(uuid) is not the definition 1007 was written against: md5 % (% chars) is neither 361''s approved body (md5 %, 259 chars) nor this file''s own (md5 %, 1142 chars). Refusing to overwrite it. Found: %',
       v_md5, length(v_body), c_361, c_1007, left(v_body, 300)
       USING ERRCODE = 'raise_exception';
   END IF;
@@ -140,3 +146,25 @@ BEGIN
   RETURN v_roots[1];
 END
 $function$;
+
+-- ---------- post-pin: what got installed is what this file wrote ----------
+-- The preflight pins the body this file was cut against. This pins the body it installs,
+-- and it is the only thing that will ever assert it: nothing above 1007 re-emits
+-- _ops_scope_region, so a body that went stale after a restore or a hand-edit would
+-- otherwise never be noticed. Refusal names actual and expected, the shape 1115 uses.
+DO $post1007$
+DECLARE
+  v_md5 text;
+  v_len int;
+  c_new CONSTANT text := 'a283d18a2f3422ea38a3a788d8dcbe36';
+  c_len CONSTANT int := 1142;
+BEGIN
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
+    FROM pg_proc p WHERE p.oid = to_regprocedure('public._ops_scope_region(uuid)');
+
+  IF v_md5 IS DISTINCT FROM c_new OR v_len IS DISTINCT FROM c_len THEN
+    RAISE EXCEPTION '1007 post-pin: public._ops_scope_region(uuid) is % / %, expected % / %. The body that got installed is not the one this file wrote - do not record 1007 as applied.',
+      coalesce(v_md5, '<missing>'), coalesce(v_len, -1), c_new, c_len;
+  END IF;
+END
+$post1007$;

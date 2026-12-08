@@ -1483,3 +1483,39 @@ $function$;$m1142b$;
 END;
 $gm1142b$;
 
+-- ───────────────────── A9: post-check ──────────────────────────────────────
+-- The returns-gap chain cross-checks these two bodies by hash, and its rule is that the number it
+-- checks against is the one the LAST file to install the body asserts in its own post-check. 1142
+-- is now that file for both, so the assertion has to live here or the chain would be checking the
+-- migrations against a number it wrote for itself. Both numbers below were measured on a database
+-- that had run this file: md5(prosrc) and length(prosrc) of the body as installed, not of the text
+-- between the outer dollar tags in this file, which is the enclosing statement, not the body.
+-- Skipped when pos_returns is absent: the guard above decides that the bodies are not installed
+-- there, and a post-check that demanded them would refuse a target this file is written to accept.
+DO $pc1142$
+DECLARE
+  v_src text;
+BEGIN
+  IF to_regclass('public.pos_returns') IS NULL THEN
+    RETURN;
+  END IF;
+
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1142 post-check: cashier_return_sale is missing after this migration';
+  END IF;
+  IF md5(v_src) <> '63f643507aa6cb3bdf4b9d2bf161d983' OR length(v_src) <> 20262 THEN
+    RAISE EXCEPTION '1142 post-check: cashier_return_sale is not the body this file installs (md5 %, length %; expected 63f643507aa6cb3bdf4b9d2bf161d983 / 20262)', md5(v_src), length(v_src);
+  END IF;
+
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1142 post-check: cashier_return_undo is missing after this migration';
+  END IF;
+  IF md5(v_src) <> '1a10efab1905114e43fd4400a4056b8b' OR length(v_src) <> 9122 THEN
+    RAISE EXCEPTION '1142 post-check: cashier_return_undo is not the body this file installs (md5 %, length %; expected 1a10efab1905114e43fd4400a4056b8b / 9122)', md5(v_src), length(v_src);
+  END IF;
+END
+$pc1142$;

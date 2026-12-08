@@ -326,6 +326,48 @@ END;
 $function$;
 
 
+-- ===================== 4b. the same rule at the other door =====================
+
+-- _pos_stock_write_totals is the apply path's version of 6c, and it derived is_available
+-- unconditionally: a merchant who withdrew a product and then booked stock in through
+-- pos_stock_apply had it put back on sale. Re-created here rather than edited in 1131
+-- because 1131's body is what the chain pins, and a pinned body that changes underneath
+-- its pin leaves the pin meaning nothing. The guard is the consistency test alone: there
+-- is no incoming statement to compare against here, this function is the writer, so it
+-- derives when the value the row already holds is one the derivation could have produced
+-- and leaves a value that disagrees with its own stock alone. The rest is 1131's body.
+CREATE OR REPLACE FUNCTION public._pos_stock_write_totals(p_product_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_shelf numeric;
+  v_store numeric;
+  v_prev text := COALESCE(current_setting('pos.stock_ctx', true), '');
+  v_was_available boolean;
+  v_was_stock int;
+BEGIN
+  SELECT t.shelf, t.store INTO v_shelf, v_store FROM public._pos_stock_totals(p_product_id) t;
+  SELECT p.is_available, p.stock_quantity INTO v_was_available, v_was_stock
+    FROM public.products p WHERE p.id = p_product_id;
+  PERFORM set_config('pos.stock_ctx', 'totals', true);
+  UPDATE public.products
+     SET shelf_qty = v_shelf,
+         store_qty = v_store,
+         stock_quantity = round(v_shelf + v_store)::int,
+         is_available = CASE
+           WHEN v_was_available IS NOT DISTINCT FROM (COALESCE(v_was_stock, 0) > 0)
+             THEN (round(v_shelf + v_store)::int > 0)
+           ELSE is_available
+         END,
+         updated_at = now()
+   WHERE id = p_product_id
+     AND stock_quantity IS NOT NULL;
+  PERFORM set_config('pos.stock_ctx', v_prev, true);
+END;
+$function$;
+
+
 -- ===================== 5. a batch and a receipt have to prove their scope =====================
 
 CREATE OR REPLACE FUNCTION public._pos_stock_apply_internal(

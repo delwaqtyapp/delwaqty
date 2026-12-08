@@ -20,6 +20,7 @@ DECLARE
   v_mer   uuid := gen_random_uuid();
   v_p     uuid := gen_random_uuid();
   v_err   text;
+  v_res   jsonb;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@example.invalid')
     ON CONFLICT DO NOTHING;
@@ -70,6 +71,21 @@ BEGIN
     '1140: the stock movement on a hidden product did not land';
   ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
     '1140: a stock movement turned a product the merchant had hidden back on sale';
+
+  -- 5) the same hide survives a receive through the app's door. pos_stock_apply ends in
+  --    _pos_stock_write_totals, which derived is_available unconditionally, so a merchant
+  --    who withdrew a product and then booked stock in had it relisted - the same defect
+  --    as case 2, at the other entry point. Both halves are one mechanism, so both are
+  --    tested here rather than in a file of their own.
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  v_res := public.pos_stock_apply(
+    p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 4,
+    p_place => 'store', p_batch_no => 'zz1140-L1');
+  ASSERT (v_res->>'ok')::boolean, format('1140: the receive failed: %s', v_res);
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 7,
+    '1140: the receive did not reach the total';
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
+    '1140: a receive through pos_stock_apply put a product the merchant had hidden back on sale';
 END $$;
 
 ROLLBACK;

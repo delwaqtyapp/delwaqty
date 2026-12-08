@@ -13,6 +13,10 @@
 --   D. the ordinary case still passes: a clean captain accepts the order and the
 --      ride, and a remittance that is not yet due does not block him.
 BEGIN;
+-- The 33 ASSERTs below are live only when plpgsql.check_asserts is on. Set it here rather
+-- than inheriting it from PGOPTIONS, so the file is not one of the 177 that depend on the
+-- step exporting it.
+SET LOCAL plpgsql.check_asserts = on;
 DO $$
 DECLARE
   cu uuid := gen_random_uuid();
@@ -56,8 +60,11 @@ BEGIN
   -- ── fixtures ─────────────────────────────────────────────────────────────
   INSERT INTO auth.users(id,email)
     SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[cu,mu,du1,du2,du3]) x;
-  INSERT INTO public.users(id,email,full_name,role)
-    SELECT x, x::text||'@example.invalid','1175 fixture','customer' FROM unnest(ARRAY[cu,mu,du1,du2,du3]) x;
+  -- The public.users rows come from on_auth_user_created (000_baseline:19451 ->
+  -- handle_new_user), which runs on the auth.users insert above. Inserting them here as
+  -- well collides with public.users.email UNIQUE (users_email_key, 000_baseline:441).
+  -- ON CONFLICT DO NOTHING would hide whether the trigger fired, and that trigger is the
+  -- mechanism this fixture stands on, so the duplicate insert is gone instead.
   UPDATE public.users SET role='merchant' WHERE id=mu;
   UPDATE public.users SET role='driver' WHERE id IN (du1,du2,du3);
   INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
@@ -73,8 +80,8 @@ BEGIN
   UPDATE public.drivers SET active_vehicle_id=v3 WHERE id=d3;
 
   -- the shop's money captain three has not remitted, one hour past the window
-  INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
-    VALUES (d3,NULL,m1,'goods',150,'merchant',now()-interval '1 hour');
+  INSERT INTO public.driver_obligations(id,driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+    VALUES (ob3,d3,NULL,m1,'goods',150,'merchant',now()-interval '1 hour');
 
   -- orders: two for the late captain (one to accept, one to reserve), one for the clean one
   INSERT INTO public.orders(id,user_id,merchant_id,status,payment_status,payment_method,
@@ -102,14 +109,16 @@ BEGIN
     VALUES (b3,m1,d3,'assigned');
 
   -- ── B. the predicate answers with a reason ───────────────────────────────
-  ASSERT public._driver_lock_state(d3)->>'state' = 'clear',
+  -- 749's lock vocabulary is open / grace / warning / locked (_driver_lock_state,
+  -- 749 §4f); it has no 'clear' state, so this asserts the one a clean wallet gets.
+  ASSERT public._driver_lock_state(d3)->>'state' = 'open',
     '1175 B: the late-captain fixture is wallet-locked ('||COALESCE(public._driver_lock_state(d3)->>'state','null')||'), so B cannot test the remittance code';
   ASSERT public._driver_insurance_withdrawal_suspended(d3) IS FALSE,
     '1175 B: the late-captain fixture is withdrawal-suspended, so B cannot test the remittance code';
 
   v := public._driver_accept_state(d1);
   ASSERT (v->>'ok')::boolean IS TRUE, '1175 B: a clean captain must pass, got '||v::text;
-  ASSERT v->>'lock_state' = 'clear', '1175 B: clean captain lock_state must be clear, got '||COALESCE(v->>'lock_state','null');
+  ASSERT v->>'lock_state' = 'open', '1175 B: clean captain lock_state must be open, got '||COALESCE(v->>'lock_state','null');
   ASSERT (v->>'next_remittance_due_at') IS NULL, '1175 B: clean captain has nothing outstanding, got '||COALESCE(v->>'next_remittance_due_at','null');
 
   v := public._driver_accept_state(d2);

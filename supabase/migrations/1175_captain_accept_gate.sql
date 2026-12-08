@@ -28,7 +28,13 @@
 -- _driver_insurance_withdrawal_suspended and reads 749's obligation rows). It changes no
 -- money: it refuses work, it never moves a balance, and it does not touch due_at.
 -- Rollback: supabase/rollback/1175_captain_accept_gate_rollback.sql
--- Static-checked only. Not applied to any database by the author.
+-- Pins: each of the four bodies is pinned by md5 and length as the chain leaves it -
+-- accept_order (230), accept_ride_request (217 as 706 left it), driver_accept_batch (749
+-- as 907 and 1171 left it), driver_reserve_for_order (749 as 1171 left it). A body that does
+-- not match is refused by name, with what was found, before anything is changed: a body that
+-- moved is a body this patch was not written against.
+-- Applied only to throwaway local databases, for the pin refusal and the rollback round trip.
+-- Not applied to any shared or production database.
 
 DO $g1175$
 BEGIN
@@ -112,6 +118,9 @@ DO $p1175a$
 DECLARE
   v_def text;
   v_sig constant text := 'public.accept_order(uuid,uuid)';
+  v_src text;
+  v_md5 constant text := 'd3c9f93951dbbd7d1e0ebd50fabaf117';
+  v_len constant int := 2336;
   v_a1 constant text := $a$DECLARE
   v_order orders%ROWTYPE;$a$;
   v_r1 constant text := $r$DECLARE
@@ -127,6 +136,11 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) > 0 THEN RAISE NOTICE '1175: accept_order already gated'; RETURN; END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_sig);
+  IF v_src IS NULL OR md5(v_src) <> v_md5 OR length(v_src) <> v_len THEN
+    RAISE EXCEPTION '1175: % is not the body this patch was written against (expected % / %, found % / %). Nothing has been changed by this part',
+      v_sig, v_md5, v_len, coalesce(md5(v_src), 'absent'), coalesce(length(v_src), 0);
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
     RAISE EXCEPTION '1175: accept_order declare anchor not found exactly once';
   END IF;
@@ -146,6 +160,9 @@ DO $p1175b$
 DECLARE
   v_def text;
   v_sig constant text := 'public.accept_ride_request(uuid,uuid)';
+  v_src text;
+  v_md5 constant text := 'f4511102d6c5fb78b6551e7989b001e9';
+  v_len constant int := 4307;
   v_a1 constant text := $a$  drv drivers%ROWTYPE;$a$;
   v_r1 constant text := $r$  drv drivers%ROWTYPE;
   v_accept jsonb; /* 1175 */$r$;
@@ -165,6 +182,11 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) > 0 THEN RAISE NOTICE '1175: accept_ride_request already gated'; RETURN; END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_sig);
+  IF v_src IS NULL OR md5(v_src) <> v_md5 OR length(v_src) <> v_len THEN
+    RAISE EXCEPTION '1175: % is not the body this patch was written against (expected % / %, found % / %). Nothing has been changed by this part',
+      v_sig, v_md5, v_len, coalesce(md5(v_src), 'absent'), coalesce(length(v_src), 0);
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
     RAISE EXCEPTION '1175: accept_ride_request declare anchor not found exactly once';
   END IF;
@@ -184,6 +206,9 @@ DO $p1175c$
 DECLARE
   v_def text;
   v_sig constant text := 'public.driver_accept_batch(uuid)';
+  v_src text;
+  v_md5 constant text := 'd884d113c98ba50e4d07d1e1b4848ae6';
+  v_len constant int := 2766;
   v_a1 constant text := $a$v_code text; v_tries integer;$a$;
   v_r1 constant text := $r$v_code text; v_tries integer; v_accept jsonb; /* 1175 */$r$;
   -- The anchor is the guard's PREFIX, not its payload. 1171 changed what this line
@@ -201,6 +226,11 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) > 0 THEN RAISE NOTICE '1175: driver_accept_batch already gated'; RETURN; END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_sig);
+  IF v_src IS NULL OR md5(v_src) <> v_md5 OR length(v_src) <> v_len THEN
+    RAISE EXCEPTION '1175: % is not the body this patch was written against (expected % / %, found % / %). Nothing has been changed by this part',
+      v_sig, v_md5, v_len, coalesce(md5(v_src), 'absent'), coalesce(length(v_src), 0);
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
     RAISE EXCEPTION '1175: driver_accept_batch declare anchor not found exactly once';
   END IF;
@@ -220,6 +250,9 @@ DO $p1175d$
 DECLARE
   v_def text;
   v_sig constant text := 'public.driver_reserve_for_order(uuid)';
+  v_src text;
+  v_md5 constant text := 'f71ca08ea12e43e3a14ae084c5c7fd55';
+  v_len constant int := 1735;
   v_a1 constant text := $a$v_code text; v_tries integer := 0;$a$;
   v_r1 constant text := $r$v_code text; v_tries integer := 0; v_accept jsonb; /* 1175 */$r$;
   -- Same rule as driver_accept_batch: anchor on the guard's first line, never on the
@@ -235,6 +268,11 @@ DECLARE
 BEGIN
   v_def := pg_get_functiondef(v_sig::regprocedure);
   IF position('/* 1175 */' in v_def) > 0 THEN RAISE NOTICE '1175: driver_reserve_for_order already gated'; RETURN; END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure(v_sig);
+  IF v_src IS NULL OR md5(v_src) <> v_md5 OR length(v_src) <> v_len THEN
+    RAISE EXCEPTION '1175: % is not the body this patch was written against (expected % / %, found % / %). Nothing has been changed by this part',
+      v_sig, v_md5, v_len, coalesce(md5(v_src), 'absent'), coalesce(length(v_src), 0);
+  END IF;
   IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
     RAISE EXCEPTION '1175: driver_reserve_for_order declare anchor not found exactly once';
   END IF;

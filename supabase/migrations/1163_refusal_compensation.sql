@@ -55,7 +55,7 @@
 --   the merchant charge), 749 (_749_post_remittance_commissions, _dwallet_post),
 --   849 (the incident write). It cannot merge before 1159 does; the A0 block says so
 --   by name rather than failing at runtime.
--- ROLLBACK: 1118_refusal_compensation_rollback.sql restores 1159's capture body,
+-- ROLLBACK: 1163_refusal_compensation_rollback.sql restores 1159's capture body,
 --   recreates the order-block trigger, restores 749's commission function, and
 --   refuses to run while any waiver has been spent - a spent waiver is the record
 --   that a captain was not charged, and dropping it would invent a charge.

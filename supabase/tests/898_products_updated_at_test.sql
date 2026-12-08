@@ -91,7 +91,12 @@ BEGIN
   cur := (r->'cursor'->>'products_since')::timestamptz;
 
   -- D: a deliberate timestamp is kept.
-  UPDATE public.products SET stock_quantity = 4,
+  -- The vehicle is a non-stock column, not stock_quantity: 1131's accounting trigger stamps
+  -- updated_at = now() on every stock write, so a stock write is no longer the plain products
+  -- UPDATE this case is about. The property being tested - 898's trigger fills the column only
+  -- when the writer left it alone - is unchanged, and a writer who sets it on a stock write is
+  -- now overridden by the accountant by design.
+  UPDATE public.products SET name = 'p1 renamed',
          updated_at = timestamptz '2020-01-01 00:00:00+00' WHERE id = p1;
   IF (SELECT updated_at FROM public.products WHERE id = p1) <> timestamptz '2020-01-01 00:00:00+00' THEN
     bad := array_append(bad, 'D: the trigger overwrote a timestamp the writer set on purpose');

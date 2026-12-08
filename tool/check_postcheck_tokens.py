@@ -181,7 +181,14 @@ def loop_tables(text):
     return out
 
 
-FETCHES_BODY_RE = re.compile(r"pg_get_functiondef|SELECT\s+prosrc\s+INTO", re.I)
+# A body can be fetched two ways and the census has to see both, or it undercounts the
+# population it claims to have examined: `SELECT prosrc INTO v` and the parenthesised
+# subquery form `v := (SELECT prosrc FROM pg_proc WHERE oid = ...)`, which is what 674
+# uses and what a pattern requiring INTO missed. Any SELECT of prosrc is a fetch here,
+# whether or not the tool can then name the function it came from - naming is the
+# attribution step's problem, and a block it cannot name is reported as out of reach
+# rather than left out of the census.
+FETCHES_BODY_RE = re.compile(r"pg_get_functiondef|SELECT\s+prosrc", re.I)
 
 
 def postcheck_blocks(text, discover="named"):

@@ -1,14 +1,14 @@
--- Run after 1035 (which runs after 1034). Synthetic fixtures, rolled back.
+-- Run after 1154 (which runs after 1116). Synthetic fixtures, rolled back.
 -- DISPOSABLE-DATABASE-ONLY.
 --
--- 1035: public._admin_member_scope must not evaluate the region call for a caller
+-- 1154: public._admin_member_scope must not evaluate the region call for a caller
 -- who is not an admin. Its old body passed _ops_scope_region's result as an argument
 -- to _admin_write_scope, so the call ran for everyone - including a member reading
 -- their own row through one of the twenty-six policies that use this helper - and
 -- with two root regions present it raised.
 --
 -- What this file proves:
---   A. the installed body is the one 1035 writes (md5), and it calls the guard and
+--   A. the installed body is the one 1154 writes (md5), and it calls the guard and
 --      no longer names the region call;
 --   B. control: with two roots and a member with no region, the old body's
 --      expression raises for that member, and the raise names both roots;
@@ -18,7 +18,7 @@
 --   D. the symptom: an unfiltered scan of driver_obligations as the driver no longer
 --      raises (it used to raise inside the EXISTS subquery's read of public.drivers,
 --      whose admin arm is this helper), and the driver still reads his own row;
---   E. the enumeration, and it is the part that keeps the fix honest: 1035 removes one
+--   E. the enumeration, and it is the part that keeps the fix honest: 1154 removes one
 --      function from the set that passes the region call as an argument, and leaves
 --      twenty-four RPC bodies and fifteen policies in it. Both sets are pinned by name,
 --      so the next one written the old way fails here by name and the remaining surface
@@ -47,19 +47,23 @@ declare
   v_n bigint;
   v_b boolean;
   v_err text;
-  v_bad text;
+  v_found text;
+  v_unpinned text;
+  v_absent text;
+  c_pinned_fn constant text[] := ARRAY['add_order_items','admin_create_settlement_code','admin_set_default_delivery_radius','admin_set_delivery_pricing','assign_support_chat','cancel_order','close_support_chat','dispatch_order','driver_order_contacts','escalate_support_chat','get_driver_documents','get_support_room_contact','guard_default_delivery_radius','guard_delivery_pricing','merchant_dispatch_order_driver','merchant_reject_order','modify_reservation','order_has_linked_delivery','pos_void_sale','reopen_support_chat','review_driver_application','route_support_chat','update_order_status','update_reservation_status'];
+  c_pinned_pol constant text[] := ARRAY['chat_complaint_links.chat_complaint_links_select_admin','chat_messages.admins delete messages','chat_messages.admins insert messages','chat_messages.admins select messages','chat_messages.admins update messages','chat_ratings.chat_ratings_select_admin','chat_rooms.admins delete rooms','chat_rooms.admins insert rooms','chat_rooms.admins select rooms','chat_rooms.admins update rooms','driver_obligations.driver_obligations_read_own','merchant_ledger.merchant_ledger_read_own','merchant_payout_requests.merchant_payout_requests_read_own','order_tracking.ot_insert_participants','order_tracking.ot_view_participants','product_inventory.inventory_delete_scoped_admin','product_inventory.inventory_insert_scoped_admin','product_inventory.inventory_update_scoped_admin','reservations.reservations_select_scoped_admin','reservations.reservations_update_scoped_admin'];
 begin
   select count(*) into v_roots from public.regions where parent_region_id is null;
   select id into v_root from public.regions where parent_region_id is null limit 1;
   assert v_roots = 1,
     'A0: this test needs exactly one root region to start from, found ' || v_roots;
 
-  -- ---------- A. the installed body is 1035's ----------
+  -- ---------- A. the installed body is 1154's ----------
   select p.prosrc into v_body from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.proname = '_admin_member_scope';
   assert v_body is not null, 'A1: public._admin_member_scope(uuid) does not exist';
-  assert md5(v_body) = 'b456505101f71e3966f5d7ebe71f3bf5',
-    'A1: the installed body is not the one 1035 writes, md5 ' || md5(v_body);
+  assert md5(v_body) = 'd8736918bd56b38fbd1f84a65c376ed8',
+    'A1: the installed body is not the one 1154 writes, md5 ' || md5(v_body);
   assert position('_admin_scope_guard(' in v_body) > 0,
     'A2: the body does not call the guard';
   assert position('_ops_scope_region(' in v_body) = 0,
@@ -104,7 +108,7 @@ begin
   end;
   reset role;
   assert v_err is not null,
-    'B CONTROL: the pre-1035 body expression must raise for a member with no region and two roots, but it answered ' || coalesce(v_b::text, 'null');
+    'B CONTROL: the pre-1154 body expression must raise for a member with no region and two roots, but it answered ' || coalesce(v_b::text, 'null');
   assert v_err like '%2 root regions%', 'B CONTROL: the raise must name the ambiguity, got: ' || v_err;
 
   -- ---------- C. the new body ----------
@@ -142,7 +146,7 @@ begin
   end;
   reset role;
   assert v_err is not null,
-    'C3: a country admin on a member with no region and two roots must still raise, as before 1035, got ' || coalesce(v_b::text, 'null');
+    'C3: a country admin on a member with no region and two roots must still raise, as before 1154, got ' || coalesce(v_b::text, 'null');
   assert v_err like '%2 root regions%', 'C3: the refusal must name the ambiguity, got: ' || v_err;
 
   -- ---------- D. the symptom ----------
@@ -172,28 +176,43 @@ begin
 
   -- ---------- E. the enumeration ----------
   -- The set of functions that still carry the shape is pinned, not empty, and that is
-  -- the honest answer: 1035 removes one of them (_admin_member_scope) and leaves
+  -- the honest answer: 1154 removes one of them (_admin_member_scope) and leaves
   -- twenty-four RPC bodies that call _admin_write_scope(_ops_scope_region(...)) the
   -- same way. Each needs its own read - some sit inside an IF that tests the admin
   -- first, which is safe because plpgsql IF is lazy, and some do not. They are named
   -- here so the next one written the old way fails this test, and so the remaining
   -- surface is a list in the tree rather than a claim in a report.
   -- _admin_scope_guard is excluded by name: the pattern is its selected CASE branch.
-  select string_agg(p.proname, ',' order by p.proname) into v_bad
+  -- The assertion reports the difference in both directions rather than the whole set:
+  -- a pin that prints twenty-four names leaves the reader to run the query again, and
+  -- a pin that prints "unpinned: x / absent: y" is already the fix.
+  select string_agg(p.proname, ',' order by p.proname) into v_found
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
      and p.proname <> '_admin_scope_guard'
      and (p.prosrc like '%_admin_write_scope(_ops_scope_region(%'
           or p.prosrc like '%_admin_write_scope(public._ops_scope_region(%');
-  assert v_bad is not distinct from (select string_agg(x, ',' order by x) from unnest(ARRAY['add_order_items','admin_create_settlement_code','admin_set_default_delivery_radius','admin_set_delivery_pricing','assign_support_chat','cancel_order','close_support_chat','dispatch_order','driver_order_contacts','escalate_support_chat','get_driver_documents','get_support_room_contact','guard_default_delivery_radius','guard_delivery_pricing','merchant_dispatch_order_driver','merchant_reject_order','modify_reservation','order_has_linked_delivery','pos_void_sale','reopen_support_chat','review_driver_application','route_support_chat','update_order_status','update_reservation_status']::text[]) x),
-    'E1: the set of functions with the argument-before-call shape changed. Pinned: ' || ARRAY['add_order_items','admin_create_settlement_code','admin_set_default_delivery_radius','admin_set_delivery_pricing','assign_support_chat','cancel_order','close_support_chat','dispatch_order','driver_order_contacts','escalate_support_chat','get_driver_documents','get_support_room_contact','guard_default_delivery_radius','guard_delivery_pricing','merchant_dispatch_order_driver','merchant_reject_order','modify_reservation','order_has_linked_delivery','pos_void_sale','reopen_support_chat','review_driver_application','route_support_chat','update_order_status','update_reservation_status']::text || ' - found: ' || coalesce(v_bad, '<none>');
 
-  -- The fifteen policies whose whole arm is the bare wrapper are pinned by name. They
-  -- are not fixed here: each is written for an admin, but a permissive policy's arm is
-  -- evaluated for every reader of the table, not only for the admin it was written
-  -- for, so the same refusal can reach a non-admin covered by a different policy on
-  -- the same table. Pinned so the set cannot grow quietly.
-  select string_agg(t.tbl || '.' || t.pol, ',' order by t.tbl || '.' || t.pol) into v_bad
+  select string_agg(f.x, ', ' order by f.x) into v_unpinned
+    from unnest(string_to_array(coalesce(v_found, ''), ',')) as f(x)
+   where f.x <> '' and f.x <> all (c_pinned_fn);
+  select string_agg(p.x, ', ' order by p.x) into v_absent
+    from unnest(c_pinned_fn) as p(x)
+   where p.x <> all (string_to_array(coalesce(v_found, ''), ','));
+  assert v_unpinned is null and v_absent is null,
+    'E1: the set of functions with the argument-before-call shape changed. unpinned: '
+      || coalesce(v_unpinned, '<none>') || ' / absent: ' || coalesce(v_absent, '<none>');
+
+  -- The twenty policies that carry the bare wrapper in their arm are pinned by name.
+  -- They are not fixed here: each is written for an admin, but a permissive policy's arm
+  -- is evaluated for every reader of the table, not only for the admin it was written
+  -- for, so the same refusal can reach a non-admin covered by a different policy on the
+  -- same table. Twenty, not the fifteen an earlier draft of this file named: the five it
+  -- missed are driver_obligations_read_own, merchant_ledger_read_own,
+  -- merchant_payout_requests_read_own, ot_insert_participants and ot_view_participants,
+  -- which 1007's header had already counted as part of the same surface. Measured with
+  -- this predicate on staging (877) and on production: twenty on both.
+  select string_agg(t.tbl || '.' || t.pol, ',' order by t.tbl || '.' || t.pol) into v_found
     from (
       select c.relname tbl, x.polname pol,
              coalesce(pg_get_expr(x.polqual, x.polrelid), '') || coalesce(pg_get_expr(x.polwithcheck, x.polrelid), '') e
@@ -201,8 +220,16 @@ begin
        where n.nspname = 'public'
     ) t
    where position('_admin_write_scope(_ops_scope_region(' in t.e) > 0;
-  assert v_bad is not distinct from (select string_agg(x, ',' order by x) from unnest(ARRAY['chat_complaint_links.chat_complaint_links_select_admin','chat_messages.admins delete messages','chat_messages.admins insert messages','chat_messages.admins select messages','chat_messages.admins update messages','chat_ratings.chat_ratings_select_admin','chat_rooms.admins delete rooms','chat_rooms.admins insert rooms','chat_rooms.admins select rooms','chat_rooms.admins update rooms','product_inventory.inventory_delete_scoped_admin','product_inventory.inventory_insert_scoped_admin','product_inventory.inventory_update_scoped_admin','reservations.reservations_select_scoped_admin','reservations.reservations_update_scoped_admin']::text[]) x),
-    'E2: the set of policies whose arm is the bare wrapper changed. Pinned: ' || ARRAY['chat_complaint_links.chat_complaint_links_select_admin','chat_messages.admins delete messages','chat_messages.admins insert messages','chat_messages.admins select messages','chat_messages.admins update messages','chat_ratings.chat_ratings_select_admin','chat_rooms.admins delete rooms','chat_rooms.admins insert rooms','chat_rooms.admins select rooms','chat_rooms.admins update rooms','product_inventory.inventory_delete_scoped_admin','product_inventory.inventory_insert_scoped_admin','product_inventory.inventory_update_scoped_admin','reservations.reservations_select_scoped_admin','reservations.reservations_update_scoped_admin']::text || ' - found: ' || coalesce(v_bad, '<none>');
+
+  select string_agg(f.x, ', ' order by f.x) into v_unpinned
+    from unnest(string_to_array(coalesce(v_found, ''), ',')) as f(x)
+   where f.x <> '' and f.x <> all (c_pinned_pol);
+  select string_agg(p.x, ', ' order by p.x) into v_absent
+    from unnest(c_pinned_pol) as p(x)
+   where p.x <> all (string_to_array(coalesce(v_found, ''), ','));
+  assert v_unpinned is null and v_absent is null,
+    'E2: the set of policies whose arm carries the bare wrapper changed. unpinned: '
+      || coalesce(v_unpinned, '<none>') || ' / absent: ' || coalesce(v_absent, '<none>');
 
   -- ---------- F. with the second root gone ----------
   delete from public.regions where id = v_second;

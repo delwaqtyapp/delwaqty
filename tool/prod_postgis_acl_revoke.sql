@@ -74,9 +74,15 @@
 --   inherited by every role - the grant 864 warns about, because a per-role ACL
 --   listing does not show it and has_table_privilege still says true.
 --
---   The m in arwdDxtm is Postgres 17's MAINTAIN. If this file is ever run
---   against an older server it still works: REVOKE ALL is version-proof, which
---   is the other reason it is written that way.
+--   The m in arwdDxtm is Postgres 17's MAINTAIN. REVOKE ALL is version-proof,
+--   which is why the revoke is written that way. The verification has to be
+--   version-proof too, and it was not: a privilege list naming MAINTAIN handed
+--   to has_table_privilege() raises 'unrecognized privilege type: "MAINTAIN"'
+--   on a server before 17, and this file is one transaction, so the whole run
+--   aborted and the three REVOKEs rolled back with it - measured on 16.2 on
+--   2026-12-08. The list block 4 verifies against is therefore built from
+--   server_version_num: seven privileges from 17 on, six before it, where
+--   MAINTAIN does not exist to be checked. REVOKE ALL itself is unchanged.
 --
 -- WHAT IT PROTECTS, AND WHAT IT DOES NOT DO
 --
@@ -223,6 +229,16 @@ DECLARE
   v_held      int;
   v_list      text;
   v_read_ok   boolean;
+  -- The privilege list this block verifies against, built from the server rather
+  -- than written once. MAINTAIN exists from 17 (server_version_num 170000) and
+  -- has_table_privilege() raises 'unrecognized privilege type' for it before
+  -- that, which aborted this file on 16.2 and rolled the revokes back. A literal
+  -- list here made the verification less portable than the REVOKE ALL it checks.
+  v_write     text[] := CASE
+                          WHEN current_setting('server_version_num')::int >= 170000
+                          THEN ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']
+                          ELSE ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']
+                        END;
 BEGIN
   WITH rel AS (
     SELECT c.oid, c.relname, c.relkind
@@ -234,7 +250,7 @@ BEGIN
       FROM rel
       CROSS JOIN LATERAL (
         SELECT unnest(CASE WHEN rel.relkind = 'r'
-                           THEN ARRAY['INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']
+                           THEN v_write
                            ELSE ARRAY['INSERT','UPDATE','DELETE'] END) AS priv
       ) p
   ), held AS (
@@ -248,7 +264,7 @@ BEGIN
       CROSS JOIN LATERAL aclexplode(
         (SELECT relacl FROM pg_class WHERE oid = rel.oid)) a
      WHERE a.grantee = 0
-       AND a.privilege_type IN ('INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN')
+       AND a.privilege_type = ANY(v_write)
   )
   SELECT (SELECT count(*) FROM rel),
          (SELECT count(*) FROM held),

@@ -22,6 +22,14 @@ in DEPENDENCIES.txt names a migration with no file in the tree, whether or not t
 is in the closure. That is fail-closed on purpose, but it means an unrelated renumbering
 anywhere in the tree reds this job with a message about the hold-out set.
 
+WHY THE REFUSAL NAMES THE LINE AND THE TREE. A number on its own cannot tell a reader
+whether the branch is stale or the registry is wrong, and on 2026-12-08 it told two lanes
+the wrong one: a stale base reds on a number its author never touched, and the number was
+read as a fault in the registry. So the refusal keeps its first clause verbatim and then
+prints the declaring line and the commit it was measured on, e.g.
+`DEPENDENCIES.txt:109 declares `1116 requires 1007`` on tree 1741ddf4. The test itself is
+unchanged: this is the message, not the rule.
+
 Fails loudly, and refuses to print a set, when:
   * a declared dependency names a migration with no file in the tree;
   * the requires graph has a cycle (a defect in the declaration, not something to
@@ -31,6 +39,7 @@ Fails loudly, and refuses to print a set, when:
 import argparse
 import os
 import re
+import subprocess
 import sys
 
 ROOTS = ("984", "985", "999", "1000", "1001")
@@ -38,7 +47,14 @@ LINE = re.compile(r"^\s*(\d{3,4})\s+requires\s+(.+?)\s*$")
 
 
 def parse(path):
+    """Return (deps, where): the edges, and for each declared target the line that names it.
+
+    `where` exists so a refusal can point at the line instead of only the number. A
+    number names nothing a reader can act on: it does not say who declared it, on which
+    line, or whether the declaration is the stale half.
+    """
     deps = {}
+    where = {}
     with open(path, encoding="utf-8") as fh:
         for n, line in enumerate(fh, 1):
             s = line.split("#", 1)[0].strip()
@@ -50,7 +66,9 @@ def parse(path):
             num, rest = m.group(1), m.group(2)
             targets = [t for t in re.split(r"[\s,]+", rest) if t]
             deps.setdefault(num, set()).update(targets)
-    return deps
+            for t in targets:
+                where.setdefault(t, (n, num))
+    return deps, where
 
 
 def files_by_number(migrations):
@@ -99,14 +117,25 @@ def main():
                     help="on a ref that does not carry the returns chain, print nothing and exit 0")
     args = ap.parse_args()
 
-    deps = parse(args.dependencies)
+    deps, where = parse(args.dependencies)
     present = files_by_number(args.migrations)
     roots = [r for r in re.split(r"[\s,]+", args.roots) if r]
 
     missing = sorted({t for ts in deps.values() for t in ts if t not in present}, key=int)
     if missing:
+        # The first clause is the message this check has always printed and is kept
+        # verbatim, so a log that greps it still matches. What follows it is the evidence
+        # a reader needs to act: which line declares the edge, and which tree was measured.
+        tree = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+                              capture_output=True, text=True, check=False).stdout.strip()
+        detail = "; ".join(
+            "%s:%d declares `%s requires %s`"
+            % (args.dependencies, where[t][0], where[t][1], " ".join(sorted(deps[where[t][1]])))
+            for t in missing if t in where)
         sys.exit("refusing: DEPENDENCIES.txt names migrations with no file in %s: %s"
-                 % (args.migrations, ", ".join(missing)))
+                 "\n  measured on tree %s"
+                 "\n  %s"
+                 % (args.migrations, ", ".join(missing), tree or "(git HEAD unreadable)", detail))
 
     absent_roots = [r for r in roots if r not in present]
     if absent_roots:

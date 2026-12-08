@@ -93,6 +93,21 @@ ALTER TABLE public.products ADD COLUMN IF NOT EXISTS withdrawn_at timestamptz;
 COMMENT ON COLUMN public.products.withdrawn_at IS
   'When the merchant took this product off sale by hand. NULL means no withdrawal on record, and is_available is then derived from the stock. Cleared by putting the product back on sale.';
 
+-- The pin is re-taken here, and the reason is the column and nothing else. 471's md5 is
+-- three inputs - the policy set, the RLS flags, and the anon/authenticated privileges
+-- enumerated per column - so adding a column changes the hash while no policy body and no
+-- table grant moved. 1131 wrote the same note for the same reason when it widened this
+-- table, and its postcheck failed with '471 policy pin drift after the re-pin: products'
+-- the first time it ran without one. Nothing in 1131-1135 issues a GRANT, REVOKE, CREATE
+-- POLICY or ALTER POLICY naming public.products, and the only ALTER TABLE on it since
+-- 1131's pin is this one, so the drift CI reported is the new column appearing in the
+-- column list. Re-taking a pin is the one act here that can make a real privilege change
+-- look like maintenance, so: if the drift ever names products again and no column was
+-- added, that is a finding and not a re-pin.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
 -- The backfill is an inference and says so. A row that is unavailable while it still holds
 -- stock is one the derivation could not have produced, so a person made it unavailable: the
 -- best reading of history available. It will also catch a row that is unavailable because
@@ -813,7 +828,10 @@ GRANT EXECUTE ON FUNCTION public.cashier_inventory_board(uuid, integer, integer)
 -- gate and the customer was shown stock he could not be sold. The gate is now the same sum
 -- the consumption draws from: the batch levels whose date has not passed. A tracked product
 -- with no batch rows at all is left to stock_quantity, so a backfill gap cannot make every
--- order fail.
+-- order fail. That fallback is a deliberate hole in the expiry check, and it is temporary by
+-- intent: it closes when every tracked product has batch rows, at which point it becomes a
+-- refusal. A backfill that never runs must not become a permanent permission to sell expired
+-- stock, so the condition is written here rather than left to be rediscovered.
 CREATE OR REPLACE FUNCTION public._pos_stock_sellable(p_product_id uuid)
 RETURNS integer
 LANGUAGE sql
@@ -861,6 +879,9 @@ BEGIN
        -- The same notion of stock the consumption uses. Without this the gate passes a
        -- product whose only stock is dead, and the accountant then refuses the write -
        -- a wrong order turned into a failed one at submit instead of a closed door.
+       -- The OR is a named hole: a tracked product with no batch rows at all is still
+       -- measured by stock_quantity, because a backfill gap must not take the shop
+       -- offline. It becomes a refusal once every tracked product has batch rows.
        AND (public._pos_stock_sellable(v_product.id) >= v_qty
             OR NOT EXISTS (SELECT 1 FROM public.pos_stock_levels l
                             WHERE l.product_id = v_product.id));

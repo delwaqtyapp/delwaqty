@@ -30,6 +30,7 @@ No database and no network.
   python3 tool/test_shape_dump_booleans.py
 """
 import importlib.util
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -195,8 +196,15 @@ def check_query_order():
     attributes are written name then type; with type first the statement is
     `CREATE TYPE ... AS (text actor_kind, ...)`, and PostgreSQL answers
     `ERROR: type "actor_kind" does not exist`. The dump's wrapper catches only
-    duplicate_object, so the type is simply never created and every function that uses
-    it fails to install - which is what happened to the 2026-12-08T030500Z backup.
+    duplicate_object, so the error is not swallowed there: the restore carries on past
+    it, which is why the object count still read complete while every function that uses
+    the type failed to install - what happened to the 2026-12-08T030500Z backup.
+
+    Verifying this by hand means flipping that order back and re-running in the same
+    checkout. Delete tool/__pycache__ first: the two spellings are the same length, so an
+    edit landing inside the same second leaves the cached .pyc valid and the run reports
+    "ok" from the module Python already imported. A procedure that can silently verify
+    the old code is worse than no procedure.
     """
     sql = " ".join(_shape_dump().COMPOSITES.split())
     failures = []
@@ -209,6 +217,67 @@ def check_query_order():
     return failures
 
 
+def live_failures(dsn):
+    """Run the dump's own CREATE TYPE on a real server and read the result back.
+
+    The fixture and the query check above are both statements about the string the dump
+    builds. This is the only check that proves PostgreSQL accepts that string and that
+    the attribute pairs come back in the order the dump meant: written type first, the
+    statement is refused with `ERROR: type "actor_kind" does not exist`, and the type is
+    then absent because the restore carries on past the refusal - the wrapper does not
+    swallow it, it catches only duplicate_object.
+
+    It needs psql and a database, so it does not run by default. Name one:
+
+      SHAPE_DUMP_TEST_DSN=postgres://... python3 tool/test_shape_dump_booleans.py --live
+
+    Everything happens in a scratch schema that is dropped afterwards.
+    """
+    import subprocess
+
+    sd = _shape_dump()
+    schema = "shape_dump_proof"
+
+    def psql(sql):
+        cmd = ["psql", dsn, "-v", "ON_ERROR_STOP=0", "-X", "-At", "-c", sql]
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        return (done.stdout + done.stderr).strip()
+
+    failures = []
+    psql("DROP SCHEMA IF EXISTS %s CASCADE;" % sd.quote_ident(schema))
+    psql("CREATE SCHEMA %s;" % sd.quote_ident(schema))
+    try:
+        psql("CREATE TYPE %s.%s AS (actor_kind text, user_id uuid, amount numeric);"
+             % (sd.quote_ident(schema), sd.quote_ident("cashier_actor_t")))
+        row = psql(sd.COMPOSITES % sd.quote(schema))
+        if "|" not in row:
+            return ["the composites read returned no typname|attributes row: %r" % row[:200]]
+        typname, attributes = row.split("|", 1)
+        psql("DROP TYPE %s.%s;" % (sd.quote_ident(schema), sd.quote_ident(typname)))
+        out = psql("DO $do$ BEGIN CREATE TYPE %s.%s AS (%s); EXCEPTION WHEN duplicate_object "
+                   "THEN NULL; END $do$;"
+                   % (sd.quote_ident(schema), sd.quote_ident(typname), attributes))
+        if "ERROR" in out:
+            failures.append("the dump's own CREATE TYPE does not execute: %s"
+                            % out.splitlines()[0])
+            return failures
+        present = psql("SELECT count(*) FROM pg_type t JOIN pg_namespace n "
+                       "ON n.oid = t.typnamespace WHERE n.nspname = '%s' AND t.typname = '%s';"
+                       % (schema, typname))
+        if present != "1":
+            failures.append("the type is absent after executing the dump's statement")
+        pairs = psql("SELECT a.attname || ' ' || format_type(a.atttypid, a.atttypmod) "
+                     "FROM pg_type t JOIN pg_attribute a ON a.attrelid = t.typrelid "
+                     "WHERE t.typname = '%s' AND a.attnum > 0 ORDER BY a.attnum;" % typname)
+        want = "actor_kind text\nuser_id uuid\namount numeric"
+        if pairs != want:
+            failures.append("attributes read back through pg_type.typrelid are %r, expected %r"
+                            % (pairs, want))
+    finally:
+        psql("DROP SCHEMA IF EXISTS %s CASCADE;" % sd.quote_ident(schema))
+    return failures
+
+
 def main():
     failures = []
     failures += check(run(True), "psql strings 't'/'f'")
@@ -217,6 +286,14 @@ def main():
     failures += check(run(False), "typed booleans True/False")
     failures += check_query_order()
 
+    if "--live" in sys.argv[1:]:
+        dsn = os.environ.get("SHAPE_DUMP_TEST_DSN")
+        if not dsn:
+            print("FAIL")
+            print("  - --live was asked for and no database was named; set SHAPE_DUMP_TEST_DSN")
+            return 2
+        failures += live_failures(dsn)
+
     if failures:
         print("FAIL")
         for failure in failures:
@@ -224,7 +301,9 @@ def main():
         return 1
 
     print("ok: catalog booleans read from both 't'/'f' strings and typed booleans "
-          "(NOT NULL both ways, RLS enable/force/off, CYCLE/NO CYCLE)")
+          "(NOT NULL both ways, RLS enable/force/off, CYCLE/NO CYCLE); composite "
+          "attributes written name then type%s"
+          % (", executed on a live server" if "--live" in sys.argv[1:] else ""))
     return 0
 
 

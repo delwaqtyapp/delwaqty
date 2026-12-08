@@ -27,9 +27,9 @@
 -- 1131's body. The composed form above is that body with 1134's two literal replacements
 -- applied in the same order 1134 applies them.
 --
--- Exercised, not just parsed. The rollback has been exercised against a WASM Postgres 19 with
--- stubbed roles and no pgcrypto, which proves the SQL is reversible in the shapes it touches
--- and does not prove it will run clean against production's version. Two limits on that run
+-- Exercised against a WASM PostgreSQL 19 with stubbed roles and no pgcrypto: this proves the
+-- statements reverse the shapes they touch, and it does not prove the file runs clean against
+-- production's version. Two limits on that run
 -- worth naming: the state it was applied to was a reconstruction of what 1135 leaves behind
 -- (the objects listed above, the pins row, and the four bodies at the digests above), not a
 -- replay of the chain from 000_baseline, so a dependency this file inherits from a migration

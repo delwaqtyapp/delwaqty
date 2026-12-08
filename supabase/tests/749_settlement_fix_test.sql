@@ -206,10 +206,10 @@ IF abs(extract(epoch FROM (v_ts - (v_ts2 + interval '2 hours')))) > 5 THEN
   RAISE EXCEPTION '§4a: due_at must be collection + 2h, due % vs collection %', v_ts, v_ts2;
 END IF;
 -- the captain must be told the same window the row carries: the body is built
--- from v_due_hours, so the message must say 2h (Elsayed's rule; 1209 confirms 749).
+-- from v_due_hours, so a 3h message over a 2h due_at is a lie no other case catches.
 IF NOT EXISTS (SELECT 1 FROM public.notifications n
   WHERE n.type='settlement' AND n.data->>'order_id' = o::text
-    AND n.body LIKE '%مستحق خلال 3 ساعة%') THEN
+    AND n.body LIKE '%مستحق خلال 2 ساعة%') THEN
   RAISE EXCEPTION '§4a: the settlement notification must tell the captain 2h, got %',
     (SELECT body FROM public.notifications WHERE type='settlement' AND data->>'order_id'=o::text);
 END IF;
@@ -218,7 +218,7 @@ IF EXISTS (SELECT 1 FROM public.driver_obligations WHERE order_id=o AND kind='co
 END IF;
 
 -- ══════════ §4a — the extension belongs to the merchant: the captain asks,
---   the request moves nothing, the merchant grants exactly +1 hour; one
+--   the request moves nothing, the merchant grants exactly +60 minutes; one
 --   request per Cairo day; an overdue obligation can be neither asked for nor
 --   granted ══════════
 PERFORM set_config('request.jwt.claim.sub',du::text,true);
@@ -247,7 +247,7 @@ END IF;
 IF (SELECT count(*) FROM public.driver_remittance_extensions WHERE driver_id=d1) <> 1 THEN
   RAISE EXCEPTION '§4a: a refused request must record nothing';
 END IF;
--- the merchant grants: exactly 1 hour, stamped
+-- the merchant grants: exactly one hour, stamped
 PERFORM set_config('request.jwt.claim.sub',mu::text,true);
 PERFORM set_config('role','authenticated',true);
 v := public.merchant_grant_remittance_extension(ob);
@@ -256,7 +256,7 @@ IF v->>'ok' IS DISTINCT FROM 'true' THEN
   RAISE EXCEPTION '§4a: the merchant must be able to grant, got %', v::text;
 END IF;
 IF (SELECT due_at FROM public.driver_obligations WHERE id=ob) <> v_ts + interval '1 hour' THEN
-  RAISE EXCEPTION '§4a: the grant must move due_at +1 hour, got %',
+  RAISE EXCEPTION '§4a: the grant must move due_at +60 min, got %',
     (SELECT due_at FROM public.driver_obligations WHERE id=ob);
 END IF;
 IF (SELECT granted_at FROM public.driver_remittance_extensions WHERE obligation_id=ob) IS NULL THEN

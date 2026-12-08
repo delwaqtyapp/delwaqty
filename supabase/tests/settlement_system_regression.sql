@@ -1,6 +1,6 @@
 -- Run after migration 390. Every fixture and resulting row is rolled back.
 -- Verifies: cash completion creates the goods obligation (owed to the
--- merchant, due at collection + 2h) and the settlement notification — and,
+-- merchant, due at collection + 3h) and the settlement notification — and,
 -- after 749 (§4e/§4b, Q-5): NO 'commission' obligation row and NO merchant
 -- ledger credit for cash goods; the dispatch gate excludes overdue/
 -- over-ceiling drivers from CASH dispatches only; the admin-code and
@@ -131,8 +131,9 @@ BEGIN
   END;
 
   -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n), due at
-  -- collection + 2h — 1209 confirms the 749 fixed 2h (Elsayed's rule, confirmed 22:58 EET 8 Dec 2026)
-  -- fixed 2h stands (749:3749 was the 2h; 1209 changes no numbers).
+  -- collection + 2h — 749 §4a replaced the old settings-driven window with the
+  -- owner's fixed 2h (749:3749, owner 2026-12-03 00:48:51, Q-1). This line
+  -- asked for 3h, which no migration has ever written.
   SELECT cash_collected_at INTO v_ts FROM public.orders WHERE id=o;
   SELECT id INTO v_ob FROM public.driver_obligations
    WHERE order_id=o AND kind='goods';

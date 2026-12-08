@@ -381,6 +381,9 @@ jobs:
           }
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
+          # EIGHT characters, not thirty-two: check() reads substr(md5,1,8), so a full digest here
+          # can never equal it and the job fails with two identical-looking values - the same unit
+          # mismatch the length() note above is about, one line further down.
           # Source of each number, read from the file that installs it:
           #   cashier_return_sale         1201 (final body)     f3036730 / 18297  - 1001 installed b17ac9a0 /
           #                                                                       17878; 1196 composes the body with
@@ -393,8 +396,8 @@ jobs:
           #                                                                       and 1201 emits the same bytes
           #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'f30367303e8454e651f93987ac44dca6/18297'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208889bdce423b5a021638283cb/8447'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'f3036730/18297'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208/8447'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 

@@ -128,7 +128,17 @@ jobs:
         # A file under supabase/blocked/ must not also exist in supabase/migrations/,
         # and no tool that walks the chain may name that directory: either one puts a
         # deliberately refused file into a deployment. Same shape as the guard above.
-        run: bash tool/check_blocked_migrations_guard.sh
+        #
+        # The population is every file under tool/, any depth, any extension, whose
+        # content names the migrations path - not a list of three names, and not a glob
+        # of top-level *.py. Both of those were tried and both were defeated by a walker
+        # they did not describe: a renamed one, and a shell one. Zero files found is a
+        # failure, an unreadable file is a failure, and binaries are skipped with the
+        # count printed. The self-test proves each of those, including the shell-walker
+        # case that the earlier version passed.
+        run: |
+          bash tool/check_blocked_migrations_guard.sh --self-test
+          bash tool/check_blocked_migrations_guard.sh
 
       - name: Migration transaction lint
         run: bash tool/migration_txn_lint.sh

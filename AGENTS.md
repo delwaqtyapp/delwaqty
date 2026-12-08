@@ -15,6 +15,35 @@ If any conflict exists between this file and the Constitution, **the Constitutio
 
 ---
 
+## 0. Rules are checks, not sentences
+
+**No agent is guaranteed to read this file before it acts, and none is guaranteed to understand it if it does.** A rule that depends on being read is not a rule. A rule is a check that goes red.
+
+Every rule below names the check that fails when it is broken. Where no such check exists, the row says so and says why - those rows are notes, not rules, and nothing should be built on them. If you are about to add a rule here, add the check first.
+
+| # | Rule | What fails when it is broken |
+|---|------|------------------------------|
+| R1 | Every migration ships a rollback. | `tool/check_rollback_presence.py` fails on a migration with no `supabase/rollback/<stem>_rollback.sql` that is not named in `tool/rollback_presence_baseline.txt`. The baseline is the debt that existed at e43453b9 and it only shrinks. **Not on master yet: PR #1245.** Until it lands, nothing fails. |
+| R2 | A pin is proved by running the file, not by review. | `tool/pin_refusal_harness.py` runs the pinned file and asserts it refuses a body it did not pin. **Not on master yet: PR #1246.** |
+| R3 | A verdict names the exact head it covers, and a head that moves voids it. | The merge gate refuses unless a GO verdict names the current head, or `--carry-from` names a full 40-character verdict head that carries a GO and every path the PR touches has a byte-identical blob at both heads. It now also refuses a carry head with no GO on it (exit 12), proven on #1245 and #1235 on 2026-12-08. **Enforced outside this repository:** it binds every merge made through the gate, and nothing here stops a merge made by hand. |
+| R4 | No copy stands in for a committed file. | Partial: the pin harness reads migrations by path from `supabase/migrations`, so a copy is refused where a file is expected. **NOT ENFORCED elsewhere:** nothing detects a test that pastes a function body instead of reading the file, or a rollback that duplicates one. |
+| R5 | A number in a report comes from a tool, not from arithmetic on two other numbers. | **NOT ENFORCED, and no check will be built for it.** What replaces enforcement is a discipline: a load-bearing number names the command that produced it, or it is reported as unknown. This rule exists because "master is at 1115, production at 1023" was reported as a 92-migration backlog when the count of files above 1023 was three. A checker over PR bodies was considered and rejected on 2026-12-08 for two reasons: a check that fires on counts teaches lanes to write "a handful" instead of a number, and a vague claim cannot be checked at all while a wrong one can; and the error that prompted the rule was spoken aloud, not written in a PR body, so the checker would not have covered its own case. |
+| R6 | Production is migrated only by something this repository contains. | The applier (`tool/apply_migration.py`, `tool/apply_migration_chain.py`) and the `apply_migration.py --self-test` job. **NOT ENFORCED outside the applier:** a hand-run psql in production leaves no trace this repository can check. |
+| R7 | A sale that has been taken must reach the shop's books. | Two tests, not written yet (cashier lane): one enumerates every terminal refusal code and asserts a clearing path reachable from the app, the other asserts the till refuses each bad state at entry. **NOT ENFORCED until they exist.** |
+
+### R7 in full
+
+No code path may take money from a customer and leave a bill that cannot reach the shop's records and cannot be cleared.
+
+- **(a) Refused at entry.** The till may not record a sale in a state it cannot upload: a payment line of zero, payments that do not sum to the total, a credit amount above the total, or a payment method the app does not know. It refuses before the sale is recorded, not at upload.
+- **(b) Clearable, or not refused.** Any state that can still refuse a sale after it has been recorded must have a visible, clearable path, and whoever clears it must see the invoice and the mismatch. A refusal with no way back is worse than the defect it replaces.
+
+### The honest state of this table
+
+R7 has no check yet; the cashier lane is writing it. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. Those are the gaps, named rather than implied.
+
+---
+
 ## 1. Pre-Development Protocol
 
 Before writing ANY code:

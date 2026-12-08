@@ -11,6 +11,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -256,7 +257,7 @@ class _OfferCard extends StatelessWidget {
     final isPercentage = offer.discountType == 'percentage';
     final discountText = isPercentage
         ? '${offer.discountValue.toStringAsFixed(0)}% OFF'
-        : '${offer.discountValue.toStringAsFixed(0)} ${l10n.currencySymbol} OFF';
+        : '${formatMoney(offer.discountValue)} ${l10n.currencySymbol} OFF';
 
     final isExpired =
         offer.expiresAt != null && offer.expiresAt!.isBefore(DateTime.now());
@@ -366,7 +367,7 @@ class _OfferCard extends StatelessWidget {
                       if (offer.minimumOrder > 0)
                         Text(
                           l10n.minOrderRequired(
-                            offer.minimumOrder.toStringAsFixed(0),
+                            formatMoney(offer.minimumOrder),
                             l10n.currencySymbol,
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(

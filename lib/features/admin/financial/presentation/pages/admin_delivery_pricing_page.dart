@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
@@ -112,7 +113,10 @@ double sampleDeliveryFare(
       (p['per_km'] as double) * km +
       (p['per_kg'] as double) * kg;
   final min = p['minimum_fee'] as double;
-  return double.parse((fee < min ? min : fee).toStringAsFixed(2));
+  // The server rounds `numeric` with round(x, 2), halves away from zero.
+  // `double.parse(...toStringAsFixed(2))` rounded the binary double instead and
+  // charged a piastre less on an exact half.
+  return roundMoney(fee < min ? min : fee);
 }
 
 /// Validates and parses the edited values. Returns null when invalid.

@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 String _money(AppLocalizations l10n, num v) =>
     l10n.insMoneyEgp((v.toStringAsFixed(2)).toString());
@@ -405,7 +406,7 @@ class _InsuranceWalletViewState extends ConsumerState<InsuranceWalletView> {
           final seed = widget.captain
               ? (o.minimum - o.balance).clamp(0, double.infinity)
               : (o.suggested ?? o.minimum);
-          if (seed > 0) _amount.text = seed.toStringAsFixed(0);
+          if (seed > 0) _amount.text = formatMoney(seed);
         }
         final pending = o.settlements.where((s) => s['status'] == 'pending');
         final canSettle =

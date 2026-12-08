@@ -43,15 +43,16 @@
 --    p_allow_expired = true to every writer, and _pos_stock_consume orders shelf before
 --    store, undated before dated, then earliest expiry first, so the checkout drew the
 --    expired batch ahead of the live one and the order completed. The allowance is now
---    derived from the writer rather than passed blind, and the discriminator is ledger
---    ownership rather than kind, because kind alone cannot tell the two sales apart: a
---    LIVE sale (the checkout through _price_order_line, the till's walk-in sale) states
---    kind 'sale' and lets the accountant write the movement, so it draws only from
---    sellable batches; the OFFLINE push also states kind 'sale', but it wrote the
---    movement itself - its money already moved at the till - so it keeps the allowance
---    and the consume raises the readable flag instead of refusing a sale the shop has
---    already taken; the ops that exist to clear dead stock state their kind and keep it
---    too.
+--    derived from the writer rather than passed blind: a movement that is not a sale may
+--    reach dead stock, because a write-off, a supplier return and a downward count all
+--    exist to move it out, and a sale may reach it only when the replay marker
+--    pos.stock_replay is set - which 1134's cashier_sync_push patch sets and nothing else
+--    does. Neither kind nor ledger ownership can be the discriminator: 1134 gives the live
+--    walk-in sale and the offline push the identical pair, kind 'sale' with ledger
+--    'caller', so no formula over those two facts separates them. A writer that states
+--    nothing is a live sale and is refused, which is the direction a default has to fall.
+--    The offline replay keeps the allowance and the consume raises the readable flag
+--    instead of refusing a sale the shop has already taken.
 --
 -- 8. Authorisation and consumption now agree on what is sellable. _price_order_line
 --    authorised against products.stock_quantity, which counts expired units, so the gate

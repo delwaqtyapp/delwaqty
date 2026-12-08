@@ -1,8 +1,8 @@
--- 1118: a refused delivery pays the captain in waived commission, and the
+-- 1163: a refused delivery pays the captain in waived commission, and the
 -- customer is asked for the fee instead of being charged it.
 --
 -- WHAT THIS SUPERSEDES, AND WHY IT MUST NOT SIT BESIDE IT
---   1116 pays the captain a driver_earnings row, type cancellation_compensation,
+--   1159 pays the captain a driver_earnings row, type cancellation_compensation,
 --   amount = the order's delivery fee, and treats the customer's delivery fee as a
 --   debt that blocks his next order. The owner replaced that model on Dec 6:
 --     * the captain is compensated by waiving commission, not by a wallet credit;
@@ -31,7 +31,7 @@
 --                            collected_by - never as a debt.
 --
 --   customer_delivery_debts is not written any more, and the trigger that turned a
---   debt into an order block comes off. 1116's _orders_refuse_while_indebted
+--   debt into an order block comes off. 1159's _orders_refuse_while_indebted
 --   function is left in place, unreferenced, because other files name it and
 --   dropping it is a wider change than this one needs.
 --
@@ -51,11 +51,11 @@
 --     delivery; the waiver tables are the record of what was given up, and netting
 --     it out of revenue reporting is a reporting change, not a silent edit here.
 --
--- DEPENDS ON: 1116 (delivery_incidents.refusal_reason_code, the refusal trigger,
+-- DEPENDS ON: 1159 (delivery_incidents.refusal_reason_code, the refusal trigger,
 --   the merchant charge), 749 (_749_post_remittance_commissions, _dwallet_post),
---   849 (the incident write). It cannot merge before 1116 does; the A0 block says so
+--   849 (the incident write). It cannot merge before 1159 does; the A0 block says so
 --   by name rather than failing at runtime.
--- ROLLBACK: 1118_refusal_compensation_rollback.sql restores 1116's capture body,
+-- ROLLBACK: 1118_refusal_compensation_rollback.sql restores 1159's capture body,
 --   recreates the order-block trigger, restores 749's commission function, and
 --   refuses to run while any waiver has been spent - a spent waiver is the record
 --   that a captain was not charged, and dropping it would invent a charge.
@@ -66,18 +66,18 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM information_schema.columns
                      WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                        AND column_name = 'refusal_reason_code') THEN
-    RAISE EXCEPTION '1118 A0: delivery_incidents.refusal_reason_code is missing; 1116 must land first';
+    RAISE EXCEPTION '1163 A0: delivery_incidents.refusal_reason_code is missing; 1159 must land first';
   END IF;
   IF to_regprocedure('public._capture_customer_refusal_debt()') IS NULL THEN
-    RAISE EXCEPTION '1118 A0: the 1116 refusal capture trigger function is missing';
+    RAISE EXCEPTION '1163 A0: the 1159 refusal capture trigger function is missing';
   END IF;
   IF to_regprocedure('public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)') IS NULL THEN
-    RAISE EXCEPTION '1118 A0: _749_post_remittance_commissions is missing; 749 must land first';
+    RAISE EXCEPTION '1163 A0: _749_post_remittance_commissions is missing; 749 must land first';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'orders'
                     AND column_name = 'driver_id') THEN
-    RAISE EXCEPTION '1118 A0: orders.driver_id is missing';
+    RAISE EXCEPTION '1163 A0: orders.driver_id is missing';
   END IF;
 END
 $a0$;
@@ -145,7 +145,7 @@ GRANT SELECT, INSERT, UPDATE ON public.refusal_waivers, public.refusal_waiver_us
 -- makes decisions on. public.refusal_waiver_uses is the record of what was given
 -- up; a report that wants the foregone figure computes it from there.
 --
--- This supersedes 1116's cancellation_compensation row: the captain is no longer
+-- This supersedes 1159's cancellation_compensation row: the captain is no longer
 -- paid a flat credit into a wallet, and after this migration that row must not
 -- exist.
 
@@ -153,8 +153,8 @@ GRANT SELECT, INSERT, UPDATE ON public.refusal_waivers, public.refusal_waiver_us
 -- courtesy, so nothing may follow a customer who does not pay it. These are the
 -- places that could, each checked, each unable to fire:
 --   1. customer_delivery_debts - the refusal path writes no row (the test proves
---      it). Its only readers are 970's pay_my_delivery_debt, 1116's admin settle
---      and write-off, and 1116's lock-clock exclusions; all four need a row or an
+--      it). Its only readers are 970's pay_my_delivery_debt, 1159's admin settle
+--      and write-off, and 1159's lock-clock exclusions; all four need a row or an
 --      id that no longer exists.
 --   2. trg_orders_refuse_while_indebted - dropped here, so no next order is
 --      blocked for an unpaid fee.
@@ -173,7 +173,7 @@ GRANT SELECT, INSERT, UPDATE ON public.refusal_waivers, public.refusal_waiver_us
 -- captain's earnings must go through that function, or the waiver will be spent
 -- somewhere the commission is not.
 -- ─────────── the refusal outcome: the captain is paid, the customer is asked ──
--- Same trigger and same function name as 1116, deliberately: the trigger on orders
+-- Same trigger and same function name as 1159, deliberately: the trigger on orders
 -- already points here, and a new name would leave the old one reachable. What the
 -- body does is different, and the name is now historical - it records an outcome,
 -- not a debt.
@@ -231,7 +231,7 @@ BEGIN
   END IF;
 
   -- (2) The merchant's fault stays the merchant's: short, wrong and damaged are a
-  -- named charge on the merchant wallet, reversible, exactly as 1116 wrote it.
+  -- named charge on the merchant wallet, reversible, exactly as 1159 wrote it.
   IF v_reason IN ('short', 'wrong', 'damaged') THEN
     IF NEW.merchant_id IS NOT NULL AND v_fee > 0 THEN
       PERFORM public._mwallet_post(
@@ -306,7 +306,7 @@ BEGIN
 END;
 $function$;
 
--- Nothing blocks a new order for an unpaid courtesy ask, so the 1116 trigger that
+-- Nothing blocks a new order for an unpaid courtesy ask, so the 1159 trigger that
 -- turned a debt into an order block comes off. The function it called is left in
 -- place, unreferenced, because dropping a function another file may name is a
 -- bigger change than this one needs; the header says so.
@@ -380,7 +380,7 @@ BEGIN
   end if;
   v_driver_commission := v_commission;
 
-  -- 1118: a refused delivery pays the captain back as waived commission, and this
+  -- 1163: a refused delivery pays the captain back as waived commission, and this
   -- is where it happens: the earnings row and the platform's commission row are
   -- both written here, so a waiver decided anywhere else would leave one of them
   -- claiming money the platform never charged. Two commissions per entitlement,
@@ -419,7 +419,7 @@ BEGIN
   VALUES (r.driver_id, p_ride_id, 'trip', v_gross - v_commission, v_currency,
           'Delivery fare ' || v_gross::text || ' less ' || v_rate::text || '% platform commission');
 
-  -- 1118: a waived commission posts NO commission row. A row here would say the
+  -- 1163: a waived commission posts NO commission row. A row here would say the
   -- platform collected money it never charged, and revenue is the one figure the
   -- owner makes decisions on. refusal_waiver_uses is the record of what was given
   -- up; a report that wants the foregone figure computes it from there.
@@ -626,7 +626,7 @@ BEGIN
   v_base := COALESCE(v_base, 0);
   v_dc := round(v_base * v_dr / 100, 2);
   IF v_dc > 0 THEN
-    -- 1118: the waiver is consumed at delivery, where the earnings and the
+    -- 1163: the waiver is consumed at delivery, where the earnings and the
     -- platform's commission row are written. By the time the captain scans the
     -- remittance QR, an order whose commission was waived already has a use row,
     -- and charging here would take back what the ledger said he kept.
@@ -719,26 +719,26 @@ BEGIN
   SELECT prosrc INTO v_cap FROM pg_proc
    WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure;
   IF position('cancellation_compensation' in v_cap) > 0 THEN
-    RAISE EXCEPTION '1118 postcheck: the refusal path still pays a wallet compensation';
+    RAISE EXCEPTION '1163 postcheck: the refusal path still pays a wallet compensation';
   END IF;
   IF position('customer_delivery_debts' in v_cap) > 0 THEN
-    RAISE EXCEPTION '1118 postcheck: the refusal path still writes a customer debt';
+    RAISE EXCEPTION '1163 postcheck: the refusal path still writes a customer debt';
   END IF;
   IF position('refusal_waivers' in v_cap) = 0 OR position('refusal_fee_asks' in v_cap) = 0 THEN
-    RAISE EXCEPTION '1118 postcheck: the refusal path does not grant the waiver or record the ask';
+    RAISE EXCEPTION '1163 postcheck: the refusal path does not grant the waiver or record the ask';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger
               WHERE tgname = 'trg_orders_refuse_while_indebted'
                 AND tgrelid = 'public.orders'::regclass) THEN
-    RAISE EXCEPTION '1118 postcheck: the order block on an unpaid fee is still armed';
+    RAISE EXCEPTION '1163 postcheck: the order block on an unpaid fee is still armed';
   END IF;
   SELECT prosrc INTO v_rem FROM pg_proc
    WHERE oid = 'public._749_post_remittance_commissions(uuid,uuid,uuid,numeric)'::regprocedure;
   IF position('refusal_waiver_uses' in v_rem) = 0 THEN
-    RAISE EXCEPTION '1118 postcheck: the commission charge does not consult the waiver';
+    RAISE EXCEPTION '1163 postcheck: the commission charge does not consult the waiver';
   END IF;
   IF position('_dwallet_post(p_driver, ''commission''' in v_rem) = 0 THEN
-    RAISE EXCEPTION '1118 postcheck: the commission charge was removed instead of made conditional';
+    RAISE EXCEPTION '1163 postcheck: the commission charge was removed instead of made conditional';
   END IF;
 END
 $post$;
@@ -749,7 +749,7 @@ BEGIN
   SELECT prosrc INTO v_rem FROM pg_proc
    WHERE oid = 'public._record_delivery_earnings(uuid)'::regprocedure;
   IF position('refusal_waiver_uses' in v_rem) = 0 THEN
-    RAISE EXCEPTION '1118 postcheck: the earnings writer does not spend the waiver';
+    RAISE EXCEPTION '1163 postcheck: the earnings writer does not spend the waiver';
   END IF;
 END
 $pc1118$;

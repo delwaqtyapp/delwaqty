@@ -1,4 +1,4 @@
--- 1118: a refusal pays the captain in waived commission and asks the customer
+-- 1163: a refusal pays the captain in waived commission and asks the customer
 -- instead of charging him.
 --
 -- It must: write no driver_earnings compensation row and no customer debt; grant
@@ -9,7 +9,7 @@
 -- waived order, and charge nothing at the remittance - two commissions, then the
 -- charge comes back.
 --
--- Run after 1118.
+-- Run after 1163.
 BEGIN;
 SELECT plan(13);
 

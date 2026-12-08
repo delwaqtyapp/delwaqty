@@ -1,4 +1,4 @@
--- 1118 rollback: the refusal pays a wallet compensation again, and the fee is a
+-- 1163 rollback: the refusal pays a wallet compensation again, and the fee is a
 -- debt again.
 --
 -- It refuses to run while any waiver has been spent. A spent waiver is the record
@@ -9,18 +9,18 @@ DO $g$
 BEGIN
   IF to_regclass('public.refusal_waiver_uses') IS NOT NULL
      AND EXISTS (SELECT 1 FROM public.refusal_waiver_uses) THEN
-    RAISE EXCEPTION '1118 rollback refused: a waiver has been spent; those rows are the only record that a captain was not charged';
+    RAISE EXCEPTION '1163 rollback refused: a waiver has been spent; those rows are the only record that a captain was not charged';
   END IF;
   IF to_regclass('public.refusal_fee_asks') IS NOT NULL
      AND EXISTS (SELECT 1 FROM public.refusal_fee_asks WHERE collected_at IS NOT NULL) THEN
-    RAISE EXCEPTION '1118 rollback refused: a courtesy ask was recorded as collected';
+    RAISE EXCEPTION '1163 rollback refused: a courtesy ask was recorded as collected';
   END IF;
 END
 $g$;
 
 DROP TRIGGER IF EXISTS trg_orders_refuse_while_indebted ON public.orders;
 
--- 1116's capture body, verbatim.
+-- 1159's capture body, verbatim.
 CREATE OR REPLACE FUNCTION public._capture_customer_refusal_debt()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -235,12 +235,12 @@ END;
 $function$;
 
 
--- 1116's order block comes back with the debt.
+-- 1159's order block comes back with the debt.
 CREATE TRIGGER trg_orders_refuse_while_indebted
   BEFORE INSERT ON public.orders
   FOR EACH ROW EXECUTE FUNCTION public._orders_refuse_while_indebted();
 
--- the earnings writer goes back to its pre-1118 body (595): the waiver is no
+-- the earnings writer goes back to its pre-1163 body (595): the waiver is no
 -- longer spent here, and nothing may reference the tables below once they go.
 CREATE OR REPLACE FUNCTION public._record_delivery_earnings(p_ride_id uuid)
  RETURNS void

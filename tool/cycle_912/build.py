@@ -1,8 +1,8 @@
 import sys,re
 import os
 W=os.environ.get('REPO','.')+'/'
-mig=open(W+'supabase/migrations/1116_refusal_debt_and_reversal.sql').read().split('\n')
-rb=open(W+'supabase/rollback/1116_refusal_debt_and_reversal_rollback.sql').read().split('\n')
+mig=open(W+'supabase/migrations/1159_refusal_debt_and_reversal.sql').read().split('\n')
+rb=open(W+'supabase/rollback/1159_refusal_debt_and_reversal_rollback.sql').read().split('\n')
 b533=open(W+'supabase/migrations/533_merchant_commission_wallet.sql').read().split('\n')
 def L(a,b,n): return '\n'.join(n[a-1:b])+'\n'
 def find(n,pat,start=0):
@@ -79,5 +79,5 @@ for n,sg in [('_ensure_wallet',''),('wallet_pay','p_user_id uuid')]:
     real+=subprocess.check_output([sys.executable,os.path.dirname(os.path.abspath(__file__))+'/extract_fn.py',n,sg],env=dict(os.environ,REPO=W.rstrip('/'))).decode()+'\n'
 open(out+'p_real.sql','w').write(real)
 import shutil
-shutil.copy(W+'supabase/migrations/1117_pay_my_delivery_debt.sql',out+'p_970.sql')
-shutil.copy(W+'supabase/rollback/1117_pay_my_delivery_debt_rollback.sql',out+'p_970_rb.sql')
+shutil.copy(W+'supabase/migrations/1162_pay_my_delivery_debt.sql',out+'p_970.sql')
+shutil.copy(W+'supabase/rollback/1162_pay_my_delivery_debt_rollback.sql',out+'p_970_rb.sql')

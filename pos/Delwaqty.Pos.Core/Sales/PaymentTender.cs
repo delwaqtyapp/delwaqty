@@ -85,7 +85,7 @@ namespace Delwaqty.Pos.Core.Sales
                     return new TenderDecision
                     {
                         Accept = true,
-                        RecordedAmount = remainder,
+                        RecordedAmount = tendered, // MUTATION: records the tendered amount
                         Change = Math.Round(tendered - remainder, 2, MidpointRounding.AwayFromZero),
                     };
                 }

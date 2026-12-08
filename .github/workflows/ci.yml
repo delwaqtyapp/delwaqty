@@ -17,6 +17,19 @@ on:
   # request must pass changed; Build APK was never one of the required contexts.
   merge_group:
   workflow_dispatch:
+    # A manual run can name ONE test file, so a single test can be run alone in its own
+    # process instead of waiting behind three hundred. It narrows nothing that gates a
+    # merge: the input is empty on every push, every pull request and every ordinary manual
+    # run, and the job keeps its required-check name exactly then. When it is set, the run
+    # says so in the JOB NAME and in the step summary, because a one-file green that reads
+    # as a suite green is a way to pass a pull request by running the file that already
+    # passes.
+    inputs:
+      only_test_file:
+        description: 'Run only this pgTAP file, e.g. supabase/tests/1115_cashier_sync_push_shift_resolution_test.sql. Empty runs the whole suite.'
+        required: false
+        default: ''
+        type: string
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -457,7 +470,10 @@ jobs:
     # every .sql test under supabase/tests, 247 files as of this commit. Rename
     # it deliberately, in a change that updates the required-check list in the
     # same PR, on a quiet master.
-    name: pgTAP RLS negative tests
+    # The base name is a required check on master and stays byte-identical whenever the
+    # input is empty, which is every push and every pull request. A manual one-file run
+    # appends its own marker, so a narrowed green cannot be mistaken for a suite green.
+    name: pgTAP RLS negative tests${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.only_test_file != '') && ' - ONE FILE, NOT THE FULL SUITE' || '' }}
     needs: changes
     if: ${{ always() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
@@ -513,6 +529,8 @@ jobs:
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
       - name: Run every SQL test under supabase/tests
+        env:
+          ONLY_TEST_FILE: ${{ github.event.inputs.only_test_file }}
         # Every .sql file under supabase/tests runs because it exists. There is no
         # list of tests to keep in step with the tree: adding a test is adding a
         # file, and a branch that merges master inherits this step unchanged
@@ -632,6 +650,53 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # A manual run can narrow this to one file. The name is checked against the list
+          # above, so the input cannot become a path this step never considered, and the
+          # narrowing is announced in the step summary - the place a person looks when they
+          # are deciding whether the gate passed - and not only in the log body.
+          if [ -n "${ONLY_TEST_FILE:-}" ]; then
+            # Three cases, not two. A file this job would run is narrowed to, as usual. A file
+            # that is quarantined or excluded is ALSO accepted, alone, because that is the run
+            # the quarantine triage needs: the evidence for a decision to promote it. Anything
+            # else is refused by name, so the input can never name a path this job never
+            # considered.
+            narrowed=0
+            for f in "${run[@]}"; do
+              if [ "$f" = "$ONLY_TEST_FILE" ]; then narrowed=1; break; fi
+            done
+            note=""
+            if [ "$narrowed" -ne 1 ]; then
+              if [ -f "$ONLY_TEST_FILE" ] && [ -n "${quarantined[$ONLY_TEST_FILE]:-}" ]; then
+                narrowed=1
+                note="This file is quarantined (${quarantined[$ONLY_TEST_FILE]}): a green here does not unquarantine it, it is the evidence for a decision to."
+                # Its verdict is the whole point of the run, so it is judged like any other
+                # file - not excused as a known failure. Without this the job would report
+                # QUARANTINED, as recorded, and pass, which is the opposite of what triage
+                # asked for.
+                unset 'quarantined[$ONLY_TEST_FILE]'
+              else
+                for e in "${excluded[@]}"; do
+                  if [ "$e" = "$ONLY_TEST_FILE" ] && [ -f "$ONLY_TEST_FILE" ]; then
+                    narrowed=1
+                    note="This file is on the exclusion list: a green here is evidence about the file, not a change to what this job runs."
+                    break
+                  fi
+                done
+              fi
+            fi
+            if [ "$narrowed" -ne 1 ]; then
+              echo "::error::$ONLY_TEST_FILE is not a file this job would run: it is not under supabase/tests, or it does not exist. Name one of the ${#run[@]} files this job runs, or a quarantined or excluded file by its exact path, or leave the input empty for the full suite."
+              exit 1
+            fi
+            {
+              echo "## ONE FILE: \`$ONLY_TEST_FILE\` - this is NOT the full suite"
+              echo ""
+              echo "This run checked 1 of the ${#run[@]} files this job would otherwise run. A green here says nothing about the other $(( ${#run[@]} - 1 ))."
+              if [ -n "$note" ]; then echo ""; echo "$note"; fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "manual run: only $ONLY_TEST_FILE, of ${#run[@]} this job would otherwise run. $note"
+            run=("$ONLY_TEST_FILE")
+          fi
           # The counter that reports the counts below is tested here first: a counter
           # that silently returns zero would look exactly like a suite that checks
           # nothing, which is the defect the counts exist to make impossible. The step

@@ -1,17 +1,17 @@
--- Rollback for 1055: restore the deliveries view to the 653 shape.
+-- Rollback for 1208: restore the deliveries view to the 653 shape.
 --
--- 1055 masked recipient name, dropoff address, exact dropoff coordinates and
+-- 1208 masked recipient name, dropoff address, exact dropoff coordinates and
 -- notes by identity. This restores 653's status-based mask on those five
--- columns, which is the pre-1055 body, verbatim. customer_phone is untouched
--- in both directions: 653 owns it and 1055 does not change it.
+-- columns, which is the pre-1208 body, verbatim. customer_phone is untouched
+-- in both directions: 653 owns it and 1208 does not change it.
 --
--- This is the weaker copy on purpose: it is what the database held before 1055,
+-- This is the weaker copy on purpose: it is what the database held before 1208,
 -- and restoring it puts the five columns back under rides RLS alone. Say so in
 -- the run book when it is used.
 --
 -- Method mirrors 653's: DROP VIEW + CREATE VIEW, trigger and ACL recreated. A0
--- refuses unless the view is the 1055 shape, so a rollback cannot silently run
--- twice or run on a database that never took 1055.
+-- refuses unless the view is the 1208 shape, so a rollback cannot silently run
+-- twice or run on a database that never took 1208.
 -- No top-level BEGIN/COMMIT here (the applier wraps the batch).
 
 DO $a0$
@@ -26,12 +26,12 @@ BEGIN
   -- Counted on 'IS NOT TRUE', not on 'IS NOT TRUE OR'. pg_get_viewdef is a
   -- deparser: it parenthesises a BooleanTest inside an OR, so the contiguous
   -- phrase 'IS NOT TRUE OR' never appears in deparsed text. As written this
-  -- refusal could never fire, so it would have blocked every rollback. 1055
+  -- refusal could never fire, so it would have blocked every rollback. 1208
   -- writes the five party conditions as IS NOT TRUE and the 653 pre-image writes
-  -- no BooleanTest at all, so 5 is 1055 applied and 0 is 653. Do not restore the
+  -- no BooleanTest at all, so 5 is 1208 applied and 0 is 653. Do not restore the
   -- readable phrase: it does not survive deparsing.
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 5,
-    'A0: 1055 is not applied - nothing to roll back';
+    'A0: 1208 is not applied - nothing to roll back';
   ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
            WHERE oid = 'public.deliveries'::regclass) = 'postgres',
     'A0: deliveries view owner is not postgres';
@@ -45,14 +45,14 @@ BEGIN
   -- drops WITH GRANT OPTION silently, and the equality assertions at the end of
   -- this file compare these same columns. Measured on both targets: every grant
   -- on deliveries today has is_grantable = false.
-  CREATE TEMP TABLE acl_1055_rb AS
+  CREATE TEMP TABLE acl_1208_rb AS
   SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END AS grantee,
          a.privilege_type,
          a.is_grantable
     FROM pg_class c, aclexplode(c.relacl) a
    WHERE c.oid = 'public.deliveries'::regclass
      AND a.grantee <> c.relowner;
-  ASSERT (SELECT count(*) FROM acl_1055_rb) > 0,
+  ASSERT (SELECT count(*) FROM acl_1208_rb) > 0,
     'A0: deliveries has no grants to replay - refusing to rebuild it blind';
 END $a0$;
 
@@ -159,7 +159,7 @@ DO $acl$
 DECLARE
   r record;
 BEGIN
-  FOR r IN SELECT grantee, privilege_type, is_grantable FROM acl_1055_rb ORDER BY grantee, privilege_type LOOP
+  FOR r IN SELECT grantee, privilege_type, is_grantable FROM acl_1208_rb ORDER BY grantee, privilege_type LOOP
     -- %s, not %I: grantee is the keyword PUBLIC or regrole::text, which is already
     -- a correctly quoted identifier; %I would quote it a second time.
     EXECUTE format('GRANT %s ON public.deliveries TO %s%s',
@@ -178,39 +178,39 @@ BEGIN
   -- Same measure as the preflight, and as the forward file: count IS NOT TRUE, not
   -- the contiguous phrase, which deparsing never produces (see the preflight).
   ASSERT (length(v_def) - length(replace(v_def, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 0,
-  'rollback 1055: the party mask is still in the viewdef';
+  'rollback 1208: the party mask is still in the viewdef';
   ASSERT position('_admin_write_scope' in v_def) > 0,
-    'rollback 1055: the 653 phone branch is missing';
+    'rollback 1208: the 653 phone branch is missing';
   ASSERT position('_offer_area_only' in v_def) > 0,
-    'rollback 1055: the 577 address mask is missing';
+    'rollback 1208: the 577 address mask is missing';
   ASSERT has_table_privilege('authenticated', 'public.deliveries', 'SELECT'),
-    'rollback 1055: authenticated lost SELECT on deliveries';
+    'rollback 1208: authenticated lost SELECT on deliveries';
   ASSERT NOT EXISTS (
     (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
        FROM pg_class c, aclexplode(c.relacl) a
       WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)
     EXCEPT
-    (SELECT grantee, privilege_type, is_grantable FROM acl_1055_rb)),
-    'rollback 1055: the rebuilt view granted something the pre-image did not';
+    (SELECT grantee, privilege_type, is_grantable FROM acl_1208_rb)),
+    'rollback 1208: the rebuilt view granted something the pre-image did not';
   ASSERT NOT EXISTS (
-    (SELECT grantee, privilege_type, is_grantable FROM acl_1055_rb)
+    (SELECT grantee, privilege_type, is_grantable FROM acl_1208_rb)
     EXCEPT
     (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END, a.privilege_type, a.is_grantable
        FROM pg_class c, aclexplode(c.relacl) a
       WHERE c.oid = 'public.deliveries'::regclass AND a.grantee <> c.relowner)),
-    'rollback 1055: the rebuilt view lost a grant the pre-image had';
+    'rollback 1208: the rebuilt view lost a grant the pre-image had';
   ASSERT NOT has_table_privilege('anon', 'public.deliveries', 'SELECT'),
-    'rollback 1055: anon can read deliveries';
+    'rollback 1208: anon can read deliveries';
   ASSERT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.deliveries'::regclass
                     AND tgname = 'deliveries_view_update'),
-    'rollback 1055: deliveries_view_update trigger not recreated';
+    'rollback 1208: deliveries_view_update trigger not recreated';
   ASSERT (SELECT pg_get_userbyid(relowner) FROM pg_class
            WHERE oid = 'public.deliveries'::regclass) = 'postgres',
-    'rollback 1055: deliveries owner drifted';
+    'rollback 1208: deliveries owner drifted';
   ASSERT (SELECT reloptions::text FROM pg_class
            WHERE oid = 'public.deliveries'::regclass) LIKE '%security_invoker%',
-    'rollback 1055: security_invoker lost';
+    'rollback 1208: security_invoker lost';
 END $do$;
 
-DROP TABLE IF EXISTS acl_1055_rb;
+DROP TABLE IF EXISTS acl_1208_rb;

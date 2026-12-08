@@ -104,10 +104,10 @@ BEGIN
   SELECT customer_phone INTO v FROM public.deliveries WHERE id = r_match;
   ASSERT v = '', format('653: non-party got the recipient phone (%s)', coalesce(v,'<null>'));
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_match;
-  -- 1055 masks the name by identity, so a non-party reads '' here. This assertion used
+  -- 1208 masks the name by identity, so a non-party reads '' here. This assertion used
   -- to expect 'Recip': the name was left on 577's status rule alone, and the decision
   -- to mask it - with 577's searching window kept as the first branch - is recorded in
-  -- 1055's header. A party's name is unchanged and 1055's own test asserts it.
+  -- 1208's header. A party's name is unchanged and 1208's own test asserts it.
   ASSERT v = '', format('653: non-party got the recipient name (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 

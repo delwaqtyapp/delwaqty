@@ -1,6 +1,6 @@
--- Run after 577 + 653 + 1055. Fixtures rolled back.
+-- Run after 577 + 653 + 1208. Fixtures rolled back.
 --
--- 1055 keys the recipient name, the dropoff address, the exact dropoff coordinates
+-- 1208 keys the recipient name, the dropoff address, the exact dropoff coordinates
 -- and the notes on IDENTITY instead of on ride status. 577's searching window is
 -- kept as the first term of the name's condition, so no party loses a value 577
 -- gave them. This test proves both halves:
@@ -8,7 +8,7 @@
 --      policy in place - the "future policy" that 577 says is expected for the
 --      merchant owner and staff - a caller who is not a party reads a COMPLETED
 --      delivery and gets '' for the name, the area-only address, the rounded
---      coordinates and NULL notes. Before 1055 that same caller got the real
+--      coordinates and NULL notes. Before 1208 that same caller got the real
 --      name, address, coordinates and notes, because the CASEs only masked while
 --      status = 'searching'.
 --   B. no party lost anything. The rider, the assigned driver, the platform
@@ -20,13 +20,13 @@
 --      and 653 already gives them '' for customer_phone.
 --   D. the view definition carries the four identity branches, still carries
 --      577's status guard and phone mask, and the ACL still lets authenticated
---      SELECT (1055 replays the pre-image ACL, so UPDATE's state is 966's
+--      SELECT (1208 replays the pre-image ACL, so UPDATE's state is 966's
 --      business and is not asserted here).
 BEGIN;
 
 -- A caller who can read any rides row, standing in for a future/scoped policy
 -- that admits more than a party to the delivery.
-CREATE POLICY rides_1055_test_permissive_read ON public.rides
+CREATE POLICY rides_1208_test_permissive_read ON public.rides
   AS PERMISSIVE FOR SELECT TO authenticated USING (true);
 
 DO $$
@@ -88,9 +88,9 @@ BEGIN
      30.55555555, 31.66666666, '3 Pick St, Nasr City, Cairo',
      30.12345678, 31.23456789, '12 Some St, Maadi, Cairo', 'note 2', NULL);
 
-  INSERT INTO public.merchants(id,name,owner_user_id) VALUES (m_id,'1055 merchant',mo_u);
+  INSERT INTO public.merchants(id,name,owner_user_id) VALUES (m_id,'1208 merchant',mo_u);
   INSERT INTO public.merchant_staff(merchant_id,user_id,username,full_name,role,is_active)
-  VALUES (m_id,mst_u,'mst1055','1055 staff','branch_manager',true);
+  VALUES (m_id,mst_u,'mst1055','1208 staff','branch_manager',true);
   INSERT INTO public.rides(id,rider_id,driver_id,ride_type,service_type,status,fare,merchant_id,
                             recipient_name,recipient_phone,order_id,
                             pickup_latitude,pickup_longitude,pickup_address,
@@ -109,10 +109,10 @@ BEGIN
   IF root_r IS NULL THEN
     root_r := gen_random_uuid();
     INSERT INTO public.regions(id,code,type,name_ar,parent_region_id)
-    VALUES (root_r,'ZZ1055ROOT','country','1055 root',NULL);
+    VALUES (root_r,'ZZ1055ROOT','country','1208 root',NULL);
   END IF;
   INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id)
-  VALUES (leaf_r,'ZZ1055LEAF','area','1055 leaf','zz1055leaf',root_r);
+  VALUES (leaf_r,'ZZ1055LEAF','area','1208 leaf','zz1055leaf',root_r);
 
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active)
   VALUES (cadm_u, own_u, true), (oadm_u, own_u, true);
@@ -125,23 +125,23 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',oth_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT count(*) INTO n FROM public.rides WHERE id = r_done;
-  ASSERT n = 1, format('1055: fixture policy did not admit the row (%s)', n);
+  ASSERT n = 1, format('1208: fixture policy did not admit the row (%s)', n);
   SELECT customer_name, delivery_address, customer_latitude, customer_longitude, notes
     INTO v_name, v_addr, vlat, vlon, v_notes
     FROM public.deliveries WHERE id = r_done;
   -- The name is masked by identity too, so a non-party reads '' here. This
   -- assertion used to expect 'Recip', when the name was left on 577's status rule
   -- alone; the decision to mask it, with 577's searching window kept first, is
-  -- recorded in 1055's header. A2 still asserts the searching window on its own,
+  -- recorded in 1208's header. A2 still asserts the searching window on its own,
   -- and B4/B5 assert that every party keeps the name.
   ASSERT v_name = '',
-    format('1055: non-party got the recipient name on a completed ride (%s)', coalesce(v_name,'<null>'));
-  ASSERT v_addr = 'Maadi, Cairo', format('1055: non-party got the full address (%s)', coalesce(v_addr,'<null>'));
+    format('1208: non-party got the recipient name on a completed ride (%s)', coalesce(v_name,'<null>'));
+  ASSERT v_addr = 'Maadi, Cairo', format('1208: non-party got the full address (%s)', coalesce(v_addr,'<null>'));
   ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
-    format('1055: non-party got exact coordinates (%s,%s)', vlat, vlon);
-  ASSERT v_notes IS NULL, format('1055: non-party got the notes (%s)', coalesce(v_notes,'<null>'));
+    format('1208: non-party got exact coordinates (%s,%s)', vlat, vlon);
+  ASSERT v_notes IS NULL, format('1208: non-party got the notes (%s)', coalesce(v_notes,'<null>'));
   SELECT customer_phone INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '', format('1055: non-party got the phone (%s)', coalesce(v,'<null>'));
+  ASSERT v = '', format('1208: non-party got the phone (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- A2. a non-party on the searching ride stays masked, 577 branch preserved.
@@ -150,9 +150,9 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_search;
   ASSERT v = '',
-    format('1055: non-party kept the name inside the searching window (%s)', coalesce(v,'<null>'));
+    format('1208: non-party kept the name inside the searching window (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_search;
-  ASSERT v = 'Maadi, Cairo', format('1055: 577 area mask lost (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Maadi, Cairo', format('1208: 577 area mask lost (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- B1. the rider keeps every real value, on a completed ride and a searching one.
@@ -160,16 +160,16 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',rider,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'Recip', format('1055: rider lost the name on a completed ride (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Recip', format('1208: rider lost the name on a completed ride (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: rider lost the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1208: rider lost the address (%s)', coalesce(v,'<null>'));
   SELECT customer_latitude INTO vlat FROM public.deliveries WHERE id = r_done;
-  ASSERT abs(vlat - 30.12345678) < 0.00000001, format('1055: rider lost exact latitude (%s)', vlat);
+  ASSERT abs(vlat - 30.12345678) < 0.00000001, format('1208: rider lost exact latitude (%s)', vlat);
   SELECT notes INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'call 01999999999', format('1055: rider lost the notes (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'call 01999999999', format('1208: rider lost the notes (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_search;
   ASSERT v = '12 Some St, Maadi, Cairo',
-    format('1055: rider lost the address on a searching ride (%s)', coalesce(v,'<null>'));
+    format('1208: rider lost the address on a searching ride (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- B2. the assigned driver keeps every real value after acceptance.
@@ -177,11 +177,11 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',dr_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'Recip', format('1055: assigned driver lost the name (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Recip', format('1208: assigned driver lost the name (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: assigned driver lost the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1208: assigned driver lost the address (%s)', coalesce(v,'<null>'));
   SELECT notes INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'call 01999999999', format('1055: assigned driver lost the notes (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'call 01999999999', format('1208: assigned driver lost the notes (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- B3. the platform owner and an in-scope country admin keep the real values.
@@ -189,43 +189,43 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',own_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: owner lost the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1208: owner lost the address (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   PERFORM set_config('request.jwt.claim.sub', cadm_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',cadm_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: in-scope admin lost the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1208: in-scope admin lost the address (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   PERFORM set_config('request.jwt.claim.sub', mo_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',mo_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = 'Recip3', format('1055: merchant owner lost the name (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Recip3', format('1208: merchant owner lost the name (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: merchant owner lost the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1208: merchant owner lost the address (%s)', coalesce(v,'<null>'));
   SELECT notes INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = 'note 3', format('1055: merchant owner lost the notes (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'note 3', format('1208: merchant owner lost the notes (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   PERFORM set_config('request.jwt.claim.sub', mst_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',mst_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = 'Recip3', format('1055: active staff lost the name (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Recip3', format('1208: active staff lost the name (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = '12 Some St, Maadi, Cairo', format('1055: active staff lost the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = '12 Some St, Maadi, Cairo', format('1208: active staff lost the address (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   PERFORM set_config('request.jwt.claim.sub', oth_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',oth_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = '', format('1055: non-party got the merchant delivery name (%s)', coalesce(v,'<null>'));
+  ASSERT v = '', format('1208: non-party got the merchant delivery name (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_merch;
-  ASSERT v = 'Maadi, Cairo', format('1055: non-party got the merchant delivery address (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Maadi, Cairo', format('1208: non-party got the merchant delivery address (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
   -- B6. the merchant owner and active staff on a delivery their merchant does NOT
   -- own. This is the branch the mask exists for: 577's header says a rides SELECT
@@ -236,30 +236,30 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',mo_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '', format('1055: merchant owner got another shop''s name (%s)', coalesce(v,'<null>'));
+  ASSERT v = '', format('1208: merchant owner got another shop''s name (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'Maadi, Cairo', format('1055: merchant owner got another shop''s address (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Maadi, Cairo', format('1208: merchant owner got another shop''s address (%s)', coalesce(v,'<null>'));
   SELECT customer_latitude INTO vlat FROM public.deliveries WHERE id = r_done;
   SELECT customer_longitude INTO vlon FROM public.deliveries WHERE id = r_done;
   ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
-    format('1055: merchant owner got another shop''s exact coordinates (%s,%s)', vlat, vlon);
+    format('1208: merchant owner got another shop''s exact coordinates (%s,%s)', vlat, vlon);
   SELECT notes INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v IS NULL, format('1055: merchant owner got another shop''s notes (%s)', coalesce(v,'<null>'));
+  ASSERT v IS NULL, format('1208: merchant owner got another shop''s notes (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   PERFORM set_config('request.jwt.claim.sub', mst_u::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',mst_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT customer_name INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = '', format('1055: active staff got another shop''s name (%s)', coalesce(v,'<null>'));
+  ASSERT v = '', format('1208: active staff got another shop''s name (%s)', coalesce(v,'<null>'));
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'Maadi, Cairo', format('1055: active staff got another shop''s address (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Maadi, Cairo', format('1208: active staff got another shop''s address (%s)', coalesce(v,'<null>'));
   SELECT customer_latitude INTO vlat FROM public.deliveries WHERE id = r_done;
   SELECT customer_longitude INTO vlon FROM public.deliveries WHERE id = r_done;
   ASSERT abs(vlat - 30.12) < 0.0001 AND abs(vlon - 31.23) < 0.0001,
-    format('1055: active staff got another shop''s exact coordinates (%s,%s)', vlat, vlon);
+    format('1208: active staff got another shop''s exact coordinates (%s,%s)', vlat, vlon);
   SELECT notes INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v IS NULL, format('1055: active staff got another shop''s notes (%s)', coalesce(v,'<null>'));
+  ASSERT v IS NULL, format('1208: active staff got another shop''s notes (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- C. an active admin whose scope does not cover the delivery stays masked.
@@ -267,28 +267,28 @@ BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub',oadm_u,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   SELECT delivery_address INTO v FROM public.deliveries WHERE id = r_done;
-  ASSERT v = 'Maadi, Cairo', format('1055: out-of-scope admin got the address (%s)', coalesce(v,'<null>'));
+  ASSERT v = 'Maadi, Cairo', format('1208: out-of-scope admin got the address (%s)', coalesce(v,'<null>'));
   PERFORM set_config('role','none',true);
 
   -- D. definition and ACL
   SELECT pg_get_viewdef('public.deliveries'::regclass) INTO v;
   ASSERT (length(v) - length(replace(v, 'IS NOT TRUE', ''))) / length('IS NOT TRUE') = 4,
-    '1055: the four party conditions are not in the viewdef';
-  ASSERT position('_admin_write_scope' in v) > 0, '1055: viewdef lost the row-scoped admin branch';
-  ASSERT position('_merchant_region_id' in v) > 0, '1055: viewdef lost the region argument';
-  ASSERT position('user_id = auth.uid()' in v) > 0, '1055: viewdef lost the assigned-driver branch';
-  ASSERT position('_offer_area_only' in v) > 0, '1055: viewdef lost the 577 address mask';
+    '1208: the four party conditions are not in the viewdef';
+  ASSERT position('_admin_write_scope' in v) > 0, '1208: viewdef lost the row-scoped admin branch';
+  ASSERT position('_merchant_region_id' in v) > 0, '1208: viewdef lost the region argument';
+  ASSERT position('user_id = auth.uid()' in v) > 0, '1208: viewdef lost the assigned-driver branch';
+  ASSERT position('_offer_area_only' in v) > 0, '1208: viewdef lost the 577 address mask';
   ASSERT position('COALESCE(r.recipient_phone, u.phone, ''''::text)' in v) > 0,
-    '1055: viewdef lost 653''s phone expression';
+    '1208: viewdef lost 653''s phone expression';
   ASSERT has_table_privilege('authenticated','public.deliveries','SELECT')
      AND NOT has_table_privilege('anon','public.deliveries','SELECT'),
-    '1055: deliveries ACL moved (authenticated SELECT kept, anon refused)';
+    '1208: deliveries ACL moved (authenticated SELECT kept, anon refused)';
   ASSERT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.deliveries'::regclass
                     AND tgname = 'deliveries_view_update'),
-    '1055: deliveries_view_update trigger missing';
+    '1208: deliveries_view_update trigger missing';
 END $$;
 
-DROP POLICY rides_1055_test_permissive_read ON public.rides;
+DROP POLICY rides_1208_test_permissive_read ON public.rides;
 
 ROLLBACK;

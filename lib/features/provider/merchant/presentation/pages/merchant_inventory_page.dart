@@ -93,7 +93,7 @@ class _InventoryBodyState extends ConsumerState<_InventoryBody> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final stockAsync = ref.watch(merchantStockProvider(widget.merchantId));
-    final total = ref
+    final rawTotal = ref
         .watch(merchantStockTotalProvider(widget.merchantId))
         .value;
 
@@ -127,6 +127,14 @@ class _InventoryBodyState extends ConsumerState<_InventoryBody> {
         // lowest stock comes first, so a product past the cap cannot be
         // reached from this screen. Saying so is the difference between a
         // limit and a silent lie.
+        // A count below the rows already loaded cannot be true: the page is a
+        // subset of the catalog. It is a failed seed or a count read before a
+        // product was added, and a number that cannot be reconciled with the
+        // list is not shown as a number. It becomes "unavailable", which says
+        // so, instead of a zero that looks like an answer.
+        final total = (rawTotal != null && rawTotal < items.length)
+            ? null
+            : rawTotal;
         final capped = total != null && total > items.length;
         // The catalog total, not the page. Everything the cap cuts is the
         // HIGHEST stock, because the read sorts stock_quantity ascending,

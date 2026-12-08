@@ -165,6 +165,18 @@ void main() {
     expect(totalReads, 2);
   });
 
+  testWidgets('a total below the loaded rows is unavailable, not a number', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      items: [_item('1', 'شاي'), _item('2', 'قهوة'), _item('3', 'سكر')],
+      total: 0,
+    );
+    expect(find.text(l10n.inventoryTotalUnavailable(3)), findsOneWidget);
+    expect(find.text(l10n.inventoryShownOfTotal(3, 0)), findsNothing);
+  });
+
   testWidgets('while a query is up the chips go quiet and the notice stays', (
     tester,
   ) async {

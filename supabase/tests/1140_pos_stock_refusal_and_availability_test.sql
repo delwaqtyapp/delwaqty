@@ -131,6 +131,108 @@ BEGIN
   UPDATE public.products SET name = 'zz1140-renamed' WHERE id = v_p;
   ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
     '1140: renaming a withdrawn product put it back on sale';
+  -- 9) 1131: an insert that names its own updated_at keeps it. updated_at is the till's pull
+  --    cursor (929 reads max(updated_at) as products_since), so a trigger that re-stamps the
+  --    row on insert moves the cursor past rows the till has never been sent - which is how a
+  --    tombstone written in the same instant came to be dropped. The value is printed as well
+  --    as asserted, because the next person to touch that trigger needs to see what it wrote.
+  DECLARE
+    v_p3    uuid := gen_random_uuid();
+    v_stamp timestamptz := now() - interval '1 minute';
+    v_after timestamptz;
+    v_moved timestamptz;
+  BEGIN
+    INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available, updated_at)
+      VALUES (v_p3, v_mer, 'zz1140-oil', 'زيت', 60, 7, true, v_stamp);
+    SELECT updated_at INTO v_after FROM public.products WHERE id = v_p3;
+    RAISE NOTICE '1140: insert named updated_at=%, row holds %, shelf_qty=%, store_qty=%',
+      v_stamp, v_after,
+      (SELECT shelf_qty FROM public.products WHERE id = v_p3),
+      (SELECT store_qty FROM public.products WHERE id = v_p3);
+    ASSERT v_after = v_stamp,
+      format('1140: inserting a product with stock moved its own updated_at from %s to %s, and that column is the till''s pull cursor',
+             v_stamp, v_after);
+    ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p3) = 7,
+      '1140: shelf_qty was not filled on insert, so the derived columns now wait for a later write';
+    ASSERT (SELECT store_qty FROM public.products WHERE id = v_p3) = 0,
+      '1140: store_qty was not zeroed on insert';
+
+    PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+    v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p3, p_op => 'receive',
+                                    p_qty => 3, p_place => 'store', p_batch_no => 'zz1140-oil-1');
+    ASSERT (v_res->>'ok')::boolean, format('1140: the receive on the new product failed: %s', v_res);
+    SELECT updated_at INTO v_moved FROM public.products WHERE id = v_p3;
+    RAISE NOTICE '1140: after a real receive updated_at=%, advanced=%', v_moved, v_moved > v_after;
+    ASSERT v_moved > v_after,
+      '1140: a real stock movement no longer advances updated_at, so the till would never hear about the new stock';
+  END;
+
+  -- 10) 1135: the refusal has to name what actually stopped the sale. The first version of that
+  --     patch raised EXPIRED_ONLY whenever the sellable quantity fell short, so every over-stock
+  --     sale of a batched product told the cashier its batch was past its date and to withdraw
+  --     it. All four boundaries are pinned here, plus the unbatched product the OR in the gate
+  --     exists for.
+  DECLARE
+    v_p4 uuid := gen_random_uuid();
+    v_p5 uuid := gen_random_uuid();
+    v_p6 uuid := gen_random_uuid();
+    v_e  text;
+  BEGIN
+    -- (a) sellable = qty: it sells
+    INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
+      VALUES (v_p4, v_mer, 'zz1140-tea', 'شاي', 50, 4, true);
+    PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p4, 'quantity', 4), true);
+    ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p4) = 0,
+      '1140: selling exactly the sellable quantity was refused or did not land';
+
+    -- (b) total = qty, sellable < qty: there IS enough and it is dead, so EXPIRED_ONLY is true
+    INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
+      VALUES (v_p5, v_mer, 'zz1140-coffee', 'قهوة', 80, 0, true);
+    v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p5, p_op => 'receive',
+                                    p_qty => 5, p_place => 'shelf', p_batch_no => 'zz1140-cof-1',
+                                    p_expiry_date => current_date + 30);
+    ASSERT (v_res->>'ok')::boolean, format('1140: the receive failed: %s', v_res);
+    UPDATE public.pos_stock_batches SET expiry_date = current_date - 1 WHERE product_id = v_p5;
+    v_e := NULL;
+    BEGIN
+      PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p5, 'quantity', 5), true);
+    EXCEPTION WHEN raise_exception THEN v_e := SQLERRM; END;
+    ASSERT v_e LIKE 'EXPIRED_ONLY%',
+      format('1140: a sale covered only by an expired batch was not refused as expired (got %s)', coalesce(v_e, 'no error'));
+
+    -- (c) total < qty: not enough, and nothing to blame on a date
+    v_e := NULL;
+    BEGIN
+      PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p4, 'quantity', 1), true);
+    EXCEPTION WHEN raise_exception THEN v_e := SQLERRM; END;
+    ASSERT v_e LIKE 'INSUFFICIENT_STOCK%',
+      format('1140: a sale past the total stock was not refused as insufficient (got %s)', coalesce(v_e, 'no error'));
+
+    -- (d) qty = 0 is never a claim about expiry
+    v_e := NULL;
+    BEGIN
+      PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p4, 'quantity', 0), true);
+    EXCEPTION WHEN raise_exception THEN v_e := SQLERRM; END;
+    ASSERT v_e IS NULL OR v_e NOT LIKE 'EXPIRED_ONLY%',
+      format('1140: a zero-quantity line was refused as expired (got %s)', v_e);
+
+    -- (e) a product with no batch rows still sells. This is the backfill gap the OR in the
+    --     sellable gate exists for, and it is the case a stricter condition would take offline.
+    INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
+      VALUES (v_p6, v_mer, 'zz1140-salt', 'ملح', 10, 5, true);
+    DELETE FROM public.pos_stock_levels  WHERE product_id = v_p6;
+    DELETE FROM public.pos_stock_batches WHERE product_id = v_p6;
+    DELETE FROM public.pos_stock_moves   WHERE product_id = v_p6;
+    v_e := NULL;
+    BEGIN
+      PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p6, 'quantity', 2), true);
+    EXCEPTION WHEN raise_exception THEN v_e := SQLERRM; END;
+    RAISE NOTICE '1140: unbatched sale: sellable=%, err=%',
+      public._pos_stock_sellable(v_p6), coalesce(v_e, 'none');
+    ASSERT v_e IS NULL,
+      format('1140: a product with no batch rows can no longer be sold (got %s)', v_e);
+  END;
+
 END $$;
 
 ROLLBACK;

@@ -549,7 +549,19 @@ BEGIN
                              ELSE withdrawn_at END,
          updated_at = now()
    WHERE id = p_product_id
-     AND stock_quantity IS NOT NULL;
+     AND stock_quantity IS NOT NULL
+     -- updated_at means "this row changed", and 898's stamp moves it on any UPDATE. A write
+     -- that leaves every column where it already was must not date the row to now(): the till
+     -- reads max(updated_at) as its pull cursor, so a no-op moved the cursor past rows it had
+     -- never been sent. Write only when something actually differs.
+     AND (   shelf_qty      IS DISTINCT FROM v_shelf
+          OR store_qty      IS DISTINCT FROM v_store
+          OR stock_quantity IS DISTINCT FROM v_total
+          OR (v_derivable
+              AND is_available IS DISTINCT FROM (v_was_withdrawn IS NULL AND v_total > 0))
+          OR (NOT v_derivable
+              AND v_was_available IS FALSE
+              AND v_was_withdrawn IS NULL));
   PERFORM set_config('pos.stock_ctx', v_prev, true);
 END;
 $function$;
@@ -948,7 +960,16 @@ BEGIN
   IF (length(v_src) - length(replace(v_src, v_raise, ''))) <> length(v_raise) THEN
     RAISE EXCEPTION '1135: the insufficient-stock raise in _price_order_line appears more than once';
   END IF;
-  v_raise_new := $n$      IF public._pos_stock_sellable(v_product.id) < v_qty THEN
+  -- EXPIRED_ONLY is a claim about WHY there is not enough, so it may only be made when the
+  -- shop does hold enough and some of it is dead. The first version of this patch raised it
+  -- whenever the sellable quantity fell short, which is every over-stock sale of a batched
+  -- product: a shop with two on the shelf and a customer wanting three was told its batch was
+  -- past its date and to withdraw it, when the truth was that it had two. The rule the
+  -- consumption path already uses (see _pos_stock_consume's v_dead): enough in total but not
+  -- enough sellable is expired stock; not enough in total is simply not enough.
+  v_raise_new := $n$      IF public._pos_stock_sellable(v_product.id) < v_qty
+         AND (SELECT COALESCE(SUM(l.qty), 0) FROM public.pos_stock_levels l
+               WHERE l.product_id = v_product.id AND l.qty > 0) >= v_qty THEN
         RAISE EXCEPTION 'EXPIRED_ONLY %', coalesce(v_product.name_ar, v_product.name);
       END IF;
       RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$n$;

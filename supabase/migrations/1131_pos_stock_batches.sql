@@ -442,6 +442,9 @@ BEGIN
   -- function without carrying the line, so a product sold down to zero stayed on sale and
   -- the storefront kept offering what the shelf could not fill. Untracked products
   -- (stock_quantity IS NULL) are left alone: the merchant owns that switch.
+  -- updated_at means "this row changed". 898's stamp moves it on any UPDATE, so a write that
+  -- changes nothing still dated the row to now() and carried the till's cursor with it. Skip
+  -- the update entirely when every column already holds the value about to be written.
   UPDATE public.products
      SET shelf_qty = v_shelf,
          store_qty = v_store,
@@ -449,7 +452,10 @@ BEGIN
          is_available = (round(v_shelf + v_store)::int > 0),
          updated_at = now()
    WHERE id = p_product_id
-     AND stock_quantity IS NOT NULL;
+     AND stock_quantity IS NOT NULL
+     AND (shelf_qty, store_qty, stock_quantity, is_available)
+         IS DISTINCT FROM (v_shelf, v_store, round(v_shelf + v_store)::int,
+                           round(v_shelf + v_store)::int > 0);
   PERFORM set_config('pos.stock_ctx', v_prev, true);
 END;
 $function$;
@@ -601,7 +607,13 @@ BEGIN
   VALUES (NEW.merchant_id, NEW.id, v_batch, 'shelf', 'opening', NEW.stock_quantity,
           'opening balance', auth.uid());
 
-  PERFORM public._pos_stock_write_totals(NEW.id);
+  -- The derived columns are filled by trg_products_stock_derived before this row is written,
+  -- so the totals do not need re-deriving here - and re-deriving them here is what moved the
+  -- row's updated_at to now(). updated_at is the till's pull cursor (929 reads max(updated_at)
+  -- as products_since), so an insert that names a historical timestamp - a backfill, an
+  -- import, a data repair - had that timestamp silently overwritten and the cursor pushed
+  -- past rows the till had never been sent. The row was just inserted; its clock is the
+  -- caller's, not this trigger's to move.
   RETURN NULL;
 END;
 $function$;
@@ -610,6 +622,27 @@ DROP TRIGGER IF EXISTS trg_products_stock_accounting ON public.products;
 CREATE TRIGGER trg_products_stock_accounting
   BEFORE UPDATE OF stock_quantity ON public.products
   FOR EACH ROW EXECUTE FUNCTION public.products_stock_accounting();
+
+-- shelf_qty and store_qty are derived from the levels. On insert there are no levels yet, so
+-- they come from the number the caller inserted, in the same row version - not from a later
+-- UPDATE, which 898's stamp would read as a change and date to now().
+CREATE OR REPLACE FUNCTION public.products_stock_derived_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.stock_quantity IS NOT NULL THEN
+    NEW.shelf_qty := NEW.stock_quantity;
+    NEW.store_qty := 0;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_products_stock_derived ON public.products;
+CREATE TRIGGER trg_products_stock_derived
+  BEFORE INSERT ON public.products
+  FOR EACH ROW EXECUTE FUNCTION public.products_stock_derived_columns();
 
 DROP TRIGGER IF EXISTS trg_products_stock_opening ON public.products;
 CREATE TRIGGER trg_products_stock_opening

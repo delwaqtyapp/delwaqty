@@ -58,9 +58,12 @@ WHAT A RUN DOES
   1. resolves the three files and prints each version, name and sha256, so the
      log names exactly what ran;
   2. runs the guard above (read-only);
-  3. applies the three through tool/apply_migration.py - the same batch, the
-     same registry row, the same in-transaction re-check production gets - with
-     --confirm restated, in this order, stopping at the first failure;
+  3. applies the pending ones through tool/apply_migration.py - the same batch,
+     the same registry row, the same in-transaction re-check production gets -
+     with --confirm restated, in this order, stopping at the first failure. A
+     version the guard found already recorded with this file's own text is not
+     among them: it is skipped, so a restore whose response was lost can be run
+     again without executing a file twice;
   4. re-reads the registry and requires exactly three rows, each with the md5 of
      the file that was applied. Anything else is reported as an unknown outcome
      with the registry query to run, never as a success and never retried.
@@ -294,7 +297,14 @@ def main(argv):
                       % (args.confirm, ",".join(RESTORE_ORDER)))
 
     applier = Path(__file__).resolve().with_name("apply_migration.py")
-    for version, path in resolved:
+    paths = {version: path for version, path in resolved}
+    # pending, not resolved: a version the guard found recorded with this file's
+    # own text has already run, and running it again is the double apply this tool
+    # exists to prevent - the applier would execute the file's SQL a second time,
+    # and if that file is not idempotent the resumed run stops on a version that
+    # was already done. The guard decides what is pending; this loop obeys it.
+    for migration in pending:
+        version, path = migration.version, paths[migration.version]
         command = apply_command(applier, path, args.target, version)
         print("restore: applying %s (%s)" % (version, path.name))
         completed = subprocess.run(command, cwd=str(applier.parent.parent))
@@ -309,7 +319,13 @@ def main(argv):
     if not ok:
         return 3
 
-    print("restore: 3 of 3 applied and recorded: %s" % message)
+    if pending:
+        print("restore: 3 of 3 applied and recorded: %s" % message)
+    else:
+        # A resumed run that found everything recorded applied nothing, and its log
+        # must say that rather than claim three files were applied.
+        print("restore: nothing to apply - all 3 were already recorded with this file's own "
+              "text: %s" % message)
 
     # Required, not advisory, and printed on every successful run rather than
     # written down once in a docstring. A restore is built from 000_baseline.sql,

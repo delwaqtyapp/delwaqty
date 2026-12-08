@@ -83,8 +83,10 @@ BEGIN
     -- success.
     ASSERT position($p$- 'updated_at') IS NOT DISTINCT FROM$p$ IN v_src) = 0,
       'locked wallet: the installed body still carries the narrow exemption';
-    ASSERT length(v_src) = 2624,
-      format('locked wallet: the installed body is %s characters, expected 2624', length(v_src));
+    -- The exact body, not a fragment count: this is what the rollback pins too.
+    ASSERT md5(v_src) = 'c85715d5872f9043841e9da022f01ae3' AND length(v_src) = 2624,
+      format('locked wallet: the installed body is md5 %s / %s characters, expected c85715d5872f9043841e9da022f01ae3 / 2624',
+        md5(v_src), length(v_src));
     ASSERT v_src LIKE '%does not stop the shop trading%',
       'locked wallet: the installed body lost the comment that says why the set is what it is';
   END IF;

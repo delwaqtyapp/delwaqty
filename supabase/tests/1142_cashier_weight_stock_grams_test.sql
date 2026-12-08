@@ -185,8 +185,9 @@ DECLARE
 BEGIN
   v_sale := (SELECT v::uuid FROM t1142 WHERE k = 'sale_two');
   v_ref := v_sale::text;
-  v_r := public.cashier_return_sale(v_m, v_ref,
-    jsonb_build_array(jsonb_build_object('line_index', 0, 'qty', 0.5)));
+  v_r := public.cashier_return_sale(p_merchant_id => v_m, p_sale_ref => v_ref,
+    p_lines => jsonb_build_array(jsonb_build_object('line_index', 0, 'qty', 0.5)),
+    p_client_op_id => gen_random_uuid());
   IF NOT COALESCE((v_r->>'ok')::boolean, false) THEN
     RAISE EXCEPTION '1142 sentinel: the half-kilo return was refused: %', v_r::text;
   END IF;

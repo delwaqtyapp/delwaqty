@@ -1001,7 +1001,13 @@ END;
 $function$;
 
 -- 5. The return: the target arithmetic is in grams for a weight line, and the ledger names the unit.
-CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
+DO $gm1142a$
+BEGIN
+  IF to_regclass('public.pos_returns') IS NULL THEN
+    RAISE NOTICE '1142: % is not on this database, so this body lands where the ledger does', 'public.pos_returns';
+    RETURN;
+  END IF;
+  EXECUTE $m1142a$CREATE OR REPLACE FUNCTION public.cashier_return_sale(p_merchant_id uuid, p_sale_ref text, p_lines jsonb,
                                            p_reason text DEFAULT NULL, p_client_op_id uuid DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
@@ -1303,10 +1309,19 @@ BEGIN
     'remaining', v_remaining, 'commission_flag', v_flag, 'zero_value', v_has_zero,
     'returned_total', v_rnew, 'sale_total', v_t);
 END;
-$function$;
+$function$;$m1142a$;
+END;
+$gm1142a$;
+
 
 -- 6. The undo: the mirror is computed and applied in the domain the return recorded.
-CREATE OR REPLACE FUNCTION public.cashier_return_undo(p_merchant_id uuid, p_return_id uuid, p_client_op_id uuid)
+DO $gm1142b$
+BEGIN
+  IF to_regclass('public.pos_returns') IS NULL THEN
+    RAISE NOTICE '1142: % is not on this database, so this body lands where the ledger does', 'public.pos_returns';
+    RETURN;
+  END IF;
+  EXECUTE $m1142b$CREATE OR REPLACE FUNCTION public.cashier_return_undo(p_merchant_id uuid, p_return_id uuid, p_client_op_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -1448,4 +1463,7 @@ BEGIN
     'total_refund', -v_r.total_refund, 'refund_cash', -v_r.refund_cash, 'refund_debt', -v_r.refund_debt,
     'refund_other', -v_r.refund_other, 'returned_total', v_rafter, 'sale_total', v_sale.total_amount);
 END;
-$function$;
+$function$;$m1142b$;
+END;
+$gm1142b$;
+

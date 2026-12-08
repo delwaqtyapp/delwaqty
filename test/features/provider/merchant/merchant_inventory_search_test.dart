@@ -47,7 +47,12 @@ void main() {
     });
 
     test('the Arabic name and the category match, like the cashier search', () {
-      final item = _item('1', 'Ahmed Tea', nameAr: 'شاي أحمد', category: 'مشروبات');
+      final item = _item(
+        '1',
+        'Ahmed Tea',
+        nameAr: 'شاي أحمد',
+        category: 'مشروبات',
+      );
       expect(stockItemMatchesQuery(item, 'شاي'), isTrue);
       expect(stockItemMatchesQuery(item, 'مشروب'), isTrue);
     });
@@ -229,13 +234,14 @@ void main() {
     );
   });
 
-  testWidgets('a query that matches nothing says so, and says where it looked', (
-    tester,
-  ) async {
-    await pump(tester, items: [_item('1', 'شاي')], total: 1);
-    await tester.enterText(find.byType(TextField).first, 'zzz');
-    await tester.pump();
-    expect(find.text('شاي'), findsNothing);
-    expect(find.text(l10n.inventoryNoSearchResults), findsOneWidget);
-  });
+  testWidgets(
+    'a query that matches nothing says so, and says where it looked',
+    (tester) async {
+      await pump(tester, items: [_item('1', 'شاي')], total: 1);
+      await tester.enterText(find.byType(TextField).first, 'zzz');
+      await tester.pump();
+      expect(find.text('شاي'), findsNothing);
+      expect(find.text(l10n.inventoryNoSearchResults), findsOneWidget);
+    },
+  );
 }

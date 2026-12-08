@@ -215,10 +215,7 @@ class _InventoryBodyState extends ConsumerState<_InventoryBody> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              notice,
-                              style: AppTextStyles.bodySmall,
-                            ),
+                            child: Text(notice, style: AppTextStyles.bodySmall),
                           ),
                         ],
                       ),

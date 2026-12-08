@@ -11,6 +11,8 @@ import 'dart:async';
 import 'package:delwaqty/features/admin/support_chat/presentation/open_order_chat.dart';
 
 import 'package:flutter/material.dart';
+
+import 'package:delwaqty/shared/widgets/adaptive_button_pair.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -523,33 +525,20 @@ class _DriverDeliveryDetailPageState
                   ),
                   if (customerPhone != null && customerPhone.isNotEmpty) ...[
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _callPhone(customerPhone),
-                            icon: const Icon(Icons.call_rounded, size: 18),
-                            label: Text(
-                              l10n.callCustomer,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
+                    AdaptiveButtonPair(
+                      first: OutlinedButton.icon(
+                        onPressed: () => _callPhone(customerPhone),
+                        icon: const Icon(Icons.call_rounded, size: 18),
+                        label: Text(l10n.callCustomer),
+                      ),
+                      second: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.successLight,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.successLight,
-                            ),
-                            onPressed: () => _openWhatsApp(customerPhone),
-                            icon: const Icon(Icons.chat_rounded, size: 18),
-                            label: Text(
-                              l10n.whatsappCustomer,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                      ],
+                        onPressed: () => _openWhatsApp(customerPhone),
+                        icon: const Icon(Icons.chat_rounded, size: 18),
+                        label: Text(l10n.whatsappCustomer),
+                      ),
                     ),
                   ],
                   const SizedBox(height: 16),

@@ -2,6 +2,10 @@
 -- Runs against the fully migrated database: pharmacy type/delivery
 -- taxonomy gone, pharmacy-only objects gone, all pharmacy data gone,
 -- driver canonical set {food, grocery, parcel}.
+--
+-- AMENDED by 1141: the merchants_type_check assertion below now requires pharmacy to be
+-- LISTED, because the owner reversed the purge for the cashier on 8 December. The rest of
+-- this file is unchanged and still holds.
 BEGIN;
 
 -- CHECK constraint definitions at the exact target state
@@ -14,8 +18,17 @@ BEGIN
    WHERE conname = 'merchants_type_check' AND conrelid = 'public.merchants'::regclass;
   SELECT pg_get_constraintdef(oid) INTO v_rides FROM pg_constraint
    WHERE conname = 'rides_service_type_check' AND conrelid = 'public.rides'::regclass;
-  ASSERT v_merchants IS NOT NULL AND v_merchants NOT LIKE '%pharmacy%',
-    '435: merchants_type_check missing or still lists pharmacy: ' || coalesce(v_merchants, 'NULL');
+  -- 435 purged pharmacy on 24 November, for a Google Play reason: an app with pharmacy
+  -- services needs an organization developer account and company papers, and there were
+  -- none. On 8 December the owner reversed it for the cashier - a pharmacy is a valid
+  -- cashier merchant type, with its catalogue, units, stock and till behaviour. What
+  -- stays off is anything customer-facing that takes a prescription, which waits on the
+  -- licensing question.
+  --
+  -- So this assertion is now the opposite of what 435 wrote, on purpose, and it is the
+  -- one that goes red if pharmacy is dropped from the constraint again.
+  ASSERT v_merchants IS NOT NULL AND v_merchants LIKE '%pharmacy%',
+    '435/1141: merchants_type_check must list pharmacy (owner decision 8 Dec): ' || coalesce(v_merchants, 'NULL');
   ASSERT v_rides IS NOT NULL AND v_rides NOT LIKE '%pharmacy%',
     '435: rides_service_type_check missing or still lists pharmacy_delivery: ' || coalesce(v_rides, 'NULL');
 END $$;

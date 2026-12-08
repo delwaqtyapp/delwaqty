@@ -206,7 +206,12 @@ namespace Delwaqty.Pos.Core.Sync
         {
             if (!el.TryGetProperty(name, out var v)) return null;
             if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParse(v.GetString(), out var s)) return s;
+            // Server JSON carries both money and quantities: price, balance and opening_float
+            // are money, stock is a quantity and a shop selling by weight stocks 0.125. The
+            // money parser's two decimals silently dropped that figure to null, so the till kept
+            // a stale stock. The two-decimal rule is about what a person types, not about what
+            // the server sends.
+            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParseQuantity(v.GetString(), out var s)) return s;
             return null;
         }
     }

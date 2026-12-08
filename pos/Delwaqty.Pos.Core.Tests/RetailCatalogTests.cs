@@ -154,6 +154,24 @@ namespace Delwaqty.Pos.Core.Tests
 
         // 858: a product the server stops returning must stop being sellable at the till,
         // and a bad pull must never empty the catalogue.
+        [Fact]
+        public void A_Fractional_Stock_Arrives_From_The_Server_As_A_String()
+        {
+            // A shop selling by weight stocks 0.125 kg. The pull read every decimal through the
+            // money parser, whose two decimals dropped the figure to null, so the till kept
+            // whatever stock it had and never learned the real one.
+            var path = Path.Combine(Path.GetTempPath(), "retail-stock-" + System.Guid.NewGuid() + ".db");
+            var cache = new RetailCatalogCache(path);
+            try
+            {
+                var payload = "{\"ok\":true,\"products\":[{\"id\":\"w\",\"name\":\"Rice\",\"price\":10," +
+                              "\"stock\":\"0.125\",\"updated_at\":\"2026-12-08T00:00:00Z\"}]}";
+                PullApplier.Apply(payload, cache);
+                Assert.Equal(0.125m, cache.ById("w").Stock.GetValueOrDefault());
+            }
+            finally { cache.Dispose(); Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(path); }
+        }
+
         private static string Prod(string id, string name)
         {
             return "{\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"name_ar\":null,\"price\":10,\"stock\":5,\"barcode\":null,\"updated_at\":\"2026-12-05T00:00:00Z\"}";

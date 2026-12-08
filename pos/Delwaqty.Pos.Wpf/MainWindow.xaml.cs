@@ -606,9 +606,16 @@ namespace Delwaqty.Pos.Wpf
         {
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
-            if (row == null || row.ProductId == null || !MoneyText.TryParse(CountedBox.Text, out counted))
+            if (row == null || row.ProductId == null)
             {
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
+                return;
+            }
+            // A count is a quantity, not money: a shop selling by weight counts 0.125 kg, and
+            // the money parser's two decimals refused it and blamed the selection instead.
+            if (!MoneyText.TryParseQuantity(CountedBox.Text, out counted))
+            {
+                StatusText.Text = "أدخل كمية صحيحة — للوزن بالكيلو مثل 0.125";
                 return;
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
@@ -827,6 +834,10 @@ namespace Delwaqty.Pos.Wpf
         {
             decimal floatAmount;
             var typed = MoneyText.TryParse(FloatBox.Text, out floatAmount) && floatAmount >= 0;
+            // Blank and unreadable are different inputs. Blank is a legitimate "no float" for a
+            // shift that is being opened, and there is nothing to overwrite; a figure nobody can
+            // read is refused in both branches rather than quietly becoming zero.
+            var blank = string.IsNullOrWhiteSpace(FloatBox.Text);
             if (!typed) floatAmount = 0;
             if (_currentShiftId != null)
             {
@@ -870,6 +881,11 @@ namespace Delwaqty.Pos.Wpf
                     ? "تعدّلت عهدة الوردية المفتوحة إلى " + MoneyText.Money(floatAmount)
                     : "الوردية اتسجلت على السيرفر بعهدة " + MoneyText.Money(before) +
                       "، والعهدة اللي كتبتها (" + MoneyText.Money(floatAmount) + ") هتتسجل على السيرفر عند قفل الوردية.";
+                return;
+            }
+            if (!typed && !blank)
+            {
+                StatusText.Text = "الرقم مش مفهوم — اكتب مبلغ صحيح أو سيب الخانة فاضية";
                 return;
             }
             var op = OutboxPayloads.ShiftOpen(floatAmount);

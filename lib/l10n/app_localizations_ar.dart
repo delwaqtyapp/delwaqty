@@ -13058,4 +13058,26 @@ class AppLocalizationsAr extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'كابتن $name';
   }
+
+  @override
+  String get adminHandoffFollowups => 'متابعة التسليمات المعلّقة';
+
+  @override
+  String get handoffFollowupsEmpty => 'مفيش حاجة محتاجة متابعة';
+
+  @override
+  String get handoffFollowupsEmptyBody =>
+      'أي شكوى، أو تسليم أكّده طرف ونسييه التاني أكتر من ٢٤ ساعة، بيظهر هنا.';
+
+  @override
+  String get handoffFollowupOrder => 'طلب';
+
+  @override
+  String get handoffFollowupResolve => 'إغلاق المتابعة';
+
+  @override
+  String get handoffFollowupResolveHint => 'ملاحظة (اختياري)';
+
+  @override
+  String get handoffFollowupResolved => 'تم إغلاق المتابعة';
 }

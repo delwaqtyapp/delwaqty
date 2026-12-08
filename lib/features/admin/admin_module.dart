@@ -12,6 +12,7 @@ import 'package:delwaqty/features/admin_management/presentation/pages/admin_prof
 import 'package:delwaqty/features/admin/presentation/pages/admin_merchants_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_reviews_moderation_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_orders_page.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_handoff_followups_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_settings_page.dart';
 import 'package:delwaqty/features/admin/presentation/pages/admin_settings_menu_page.dart';
 import 'package:delwaqty/features/customer/settings/presentation/pages/privacy/fingerprint_login_page.dart';
@@ -169,6 +170,13 @@ class AdminModule extends FeatureModule {
         GoRoute(
           path: 'orders',
           pageBuilder: (context, state) => _adminPage(const AdminOrdersPage()),
+        ),
+        // 1122's sweep points the owner at this list; the path is pinned in
+        // that migration's postcheck, so it is '/admin/handoffs' here.
+        GoRoute(
+          path: 'handoffs',
+          pageBuilder: (context, state) =>
+              _adminPage(const AdminHandoffFollowupsPage()),
         ),
         GoRoute(
           path: 'settings',

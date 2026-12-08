@@ -5566,5 +5566,12 @@
   "@supplyReceiptsRefreshFailed": {"description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."},
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
-  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}}
+  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
+  "adminHandoffFollowups": "Handoff follow-ups",
+  "handoffFollowupsEmpty": "Nothing needs a follow-up",
+  "handoffFollowupsEmptyBody": "A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.",
+  "handoffFollowupOrder": "Order",
+  "handoffFollowupResolve": "Close the follow-up",
+  "handoffFollowupResolveHint": "Note (optional)",
+  "handoffFollowupResolved": "Follow-up closed"
 }

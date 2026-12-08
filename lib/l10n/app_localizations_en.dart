@@ -13215,4 +13215,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'Captain $name';
   }
+
+  @override
+  String get adminHandoffFollowups => 'Handoff follow-ups';
+
+  @override
+  String get handoffFollowupsEmpty => 'Nothing needs a follow-up';
+
+  @override
+  String get handoffFollowupsEmptyBody =>
+      'A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.';
+
+  @override
+  String get handoffFollowupOrder => 'Order';
+
+  @override
+  String get handoffFollowupResolve => 'Close the follow-up';
+
+  @override
+  String get handoffFollowupResolveHint => 'Note (optional)';
+
+  @override
+  String get handoffFollowupResolved => 'Follow-up closed';
 }

@@ -1,6 +1,14 @@
 -- 1207: number assigned at merge, above the highest allocated on master (1190), on
 -- #1251 (1205), and on every open head at the time it was cut.
 --
+-- The run rule is the recorded registry high-water of the TARGET database, not
+-- master's newest file: tool/apply_migration.py refuses a version at or below the
+-- high-water it reads from supabase_migrations.schema_migrations. A file above every
+-- open head but at or below the target's own record merges, reports success and
+-- never runs - which is how 906 and the other ten dead migrations came to exist.
+-- 1207 clears every figure in circulation for production's registry (877 and 1023);
+-- the scheduled registry read replaces this paragraph with the measured value.
+--
 -- pharmacy_merchant_type: 'pharmacy' returns to merchants_type_check, and to the
 -- cashier-type list that has to partition every value in it.
 --

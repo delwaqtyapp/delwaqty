@@ -22,7 +22,7 @@
 
 begin;
 
-select plan(37);
+select plan(40);
 
 select tests.create_supabase_user('gate_customer', 'gate-customer@example.invalid');
 
@@ -295,6 +295,94 @@ select is(
   ), ''),
   '',
   'no policy reads a revoked table through a view that is not security_invoker');
+
+-- ------------------------------------------------------------------
+-- 10. the two fixtures that record what section 9 cannot do (3 tests).
+--
+-- The test above is a regex over prosrc. That makes it a detector, not a guard:
+-- text that does no harm can trip it, and a read spelled differently can walk
+-- past it. It still counts in the plan, because a pgTAP assertion is a plan entry
+-- whether or not it establishes anything, and finish(true) fails on arithmetic
+-- alone; counting it and trusting it are different questions, and a green run
+-- settles only the first. Both directions are recorded here rather than fixed,
+-- because the fix is a parser, and the point of this section is that nobody
+-- later reads a green run of section 9 as proof that no policy reaches a
+-- revoked table through a function.
+--
+-- Fixture A is the harmless direction: a definer function that returns rows of
+-- merchants and reads none of them, with the words "from public.merchants" in a
+-- comment. The regex cannot tell a comment from code, so it reports it. Noise,
+-- recorded, not fixed.
+--
+-- Fixture B is the real direction: a definer function that does read rows of
+-- merchants, spelled with a quoted identifier. The regex wants the table name
+-- straight after from or join, so the quote walks past it and section 9 stays
+-- green over a genuine indirection. That is the limitation this section keeps
+-- on the record.
+--
+-- The third test keeps fixture B honest: rewrite it into a spelling the regex
+-- catches and that test fails, so this section cannot go on documenting a
+-- limitation it no longer has.
+-- ------------------------------------------------------------------
+create function public.redteam_probe_comment_only() returns setof public.merchants
+language sql security definer set search_path = public, pg_temp as $$
+  -- from public.merchants: the fixture is this line, not a read
+  select null::public.merchants where false
+$$;
+
+create table public.redteam_probe_a (id uuid primary key, merchant_id uuid);
+alter table public.redteam_probe_a enable row level security;
+create policy redteam_probe_a_read on public.redteam_probe_a for select
+  using (merchant_id in (select id from public.redteam_probe_comment_only()));
+
+create function public.redteam_probe_quoted_rows() returns setof public.merchants
+language sql security definer set search_path = public, pg_temp as $$
+  select * from "merchants"
+$$;
+
+create table public.redteam_probe_b (id uuid primary key, merchant_id uuid);
+alter table public.redteam_probe_b enable row level security;
+create policy redteam_probe_b_read on public.redteam_probe_b for select
+  using (merchant_id in (select id from public.redteam_probe_quoted_rows()));
+
+-- section 9's query, run once with the two fixtures in place
+create temporary table redteam_s10 as
+select coalesce((
+    select string_agg(distinct format('policy %s on %s calls SECURITY DEFINER %s, which returns rows of %s',
+                                      pol.polname, pol.pol_table, f.proname, r.tbl), '; ')
+    from (
+      select p.polname, pc.relname as pol_table,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    cross join (values ('merchants', 'public.merchants'::regclass),
+                       ('products', 'public.products'::regclass),
+                       ('service_providers', 'public.service_providers'::regclass)) as r(tbl, rel)
+    join pg_proc f on f.pronamespace = 'public'::regnamespace
+         and f.prosecdef
+         and (f.proretset or f.prorettype = (select t.typrelid::regtype::oid from pg_type t where t.typrelid = r.rel))
+         and f.prosrc ~* ('(from|join)[[:space:]]+(public\.)?' || r.tbl || '([^_a-z]|$)')
+    where pol.q ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+       or pol.wc ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+  ), '') as offenders;
+
+select ok(
+  position('redteam_probe_comment_only' in (select offenders from redteam_s10)) > 0,
+  'fixture A: a comment that reads like a join trips the prosrc test - recorded, harmless direction');
+
+select is(
+  position('redteam_probe_quoted_rows' in (select offenders from redteam_s10)),
+  0,
+  'fixture B: KNOWN LIMITATION - a policy reaches rows of merchants through a quoted identifier, and the prosrc test does not see it');
+
+select ok(
+  (select prosrc from pg_proc where proname = 'redteam_probe_quoted_rows') ~ 'from[[:space:]]+"merchants"',
+  'fixture B still reads merchants with a quoted identifier, so it still documents the limitation');
+
 
 -- finish(true) raises on any failure or plan mismatch: without it a
 -- "not ok" line still lets psql exit 0 and the CI gate would be hollow

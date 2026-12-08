@@ -99,7 +99,7 @@ BEGIN
     END IF;
     -- The exact body, not a fragment count: this is what the rollback pins too.
     IF NOT (md5(v_src) = 'c85715d5872f9043841e9da022f01ae3' AND length(v_src) = 2624) THEN
-      RAISE EXCEPTION format('locked wallet: the installed body is md5 %s / %s characters, expected c85715d5872f9043841e9da022f01ae3 / 2624',
+      RAISE EXCEPTION '%', format('locked wallet: the installed body is md5 %s / %s characters, expected c85715d5872f9043841e9da022f01ae3 / 2624',
         md5(v_src), length(v_src));
     END IF;
     IF NOT (v_src LIKE '%does not stop the shop trading%') THEN

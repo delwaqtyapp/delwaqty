@@ -199,6 +199,21 @@ jobs:
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
 
+      - name: RAISE grammar guard
+        # pglast reads a DO body as an opaque string, so the plpgsql inside it is
+        # never parsed by the step above: a converted guard wrote
+        # `RAISE EXCEPTION 'msg' || v_x` and `RAISE EXCEPTION format(...)`, both
+        # syntax errors, and every check here passed them. The applier is what
+        # finally read them, on a migration that then failed to apply.
+        #
+        # This check reads the four shapes RAISE accepts and nothing else, over
+        # every RAISE in supabase/migrations, tests and rollback, descending into
+        # dollar-quoted bodies.
+        run: |
+          set -euo pipefail
+          python3 tool/check_raise_syntax.py --self-test
+          python3 tool/check_raise_syntax.py
+
       - name: Cron reschedule guard
         # A migration that unschedules a cron job by name and schedules the same
         # name again gives the job a NEW jobid with an EMPTY run history on every

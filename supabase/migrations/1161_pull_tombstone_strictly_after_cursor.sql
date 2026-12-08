@@ -89,7 +89,7 @@ BEGIN
     END IF;
     -- The exact body, not a fragment count: this is what the rollback pins too.
     IF NOT (md5(v_src) = 'b995e2c3405a48809e856e16f7d40b94' AND length(v_src) = 9754) THEN
-      RAISE EXCEPTION format('pull tombstone: the installed body is md5 %s / %s characters, expected b995e2c3405a48809e856e16f7d40b94 / 9754',
+      RAISE EXCEPTION '%', format('pull tombstone: the installed body is md5 %s / %s characters, expected b995e2c3405a48809e856e16f7d40b94 / 9754',
         md5(v_src), length(v_src));
     END IF;
   END IF;

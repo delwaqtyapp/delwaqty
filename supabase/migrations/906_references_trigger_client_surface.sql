@@ -168,7 +168,7 @@ BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
   IF NOT (v_drift IS NULL) THEN
-    RAISE EXCEPTION '906: a cashier policy pin had already drifted before this migration (' || v_drift
+    RAISE EXCEPTION '%', '906: a cashier policy pin had already drifted before this migration (' || v_drift
     || '); re-pinning it here would make someone else''s change the new baseline';
   END IF;
 END
@@ -321,7 +321,7 @@ BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
   IF NOT (v_drift IS NULL) THEN
-    RAISE EXCEPTION '906: a cashier policy pin drifted between the first check and the surface capture ('
+    RAISE EXCEPTION '%', '906: a cashier policy pin drifted between the first check and the surface capture ('
     || v_drift || '); the captured surface would have adopted that change';
   END IF;
 END
@@ -551,7 +551,7 @@ BEGIN
   END LOOP;
 
   IF NOT (v_other = '{}') THEN
-    RAISE EXCEPTION '906: these pins moved for a reason this migration did not cause, and writing them '
+    RAISE EXCEPTION '%', '906: these pins moved for a reason this migration did not cause, and writing them '
     || 'would hide it: ' || array_to_string(v_other, ', ');
   END IF;
   RAISE NOTICE '906: re-pinned % of % pinned tables',
@@ -599,11 +599,11 @@ BEGIN
      AND p.privilege_type = 'REFERENCES'
      AND g.rolname IN ('anon', 'authenticated');
   IF NOT (v_leftcol IS NULL) THEN
-    RAISE EXCEPTION '906: these column-level REFERENCES grants survived the revoke: ' || coalesce(v_leftcol, '');
+    RAISE EXCEPTION '%', '906: these column-level REFERENCES grants survived the revoke: ' || coalesce(v_leftcol, '');
   END IF;
 
   IF NOT (v_left IS NULL) THEN
-    RAISE EXCEPTION '906: these relations still grant REFERENCES/TRIGGER to a client role: ' || coalesce(v_left, '');
+    RAISE EXCEPTION '%', '906: these relations still grant REFERENCES/TRIGGER to a client role: ' || coalesce(v_left, '');
   END IF;
 
   -- the residue is exactly what the header names, in both directions: a sixth
@@ -645,7 +645,7 @@ BEGIN
   END IF;
 
   IF NOT (v_res IS NOT DISTINCT FROM v_want) THEN
-    RAISE EXCEPTION '906: the measured residue changed: expected ' || v_want::text || ', found ' || coalesce(v_res::text, '{}');
+    RAISE EXCEPTION '%', '906: the measured residue changed: expected ' || v_want::text || ', found ' || coalesce(v_res::text, '{}');
   END IF;
 
   -- supabase_admin's default ACLs are the reason this can come back: 4 rows
@@ -660,7 +660,7 @@ BEGIN
      AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
      AND g.rolname IN ('anon', 'authenticated');
   IF NOT (v_def = 16) THEN
-    RAISE EXCEPTION '906: supabase_admin default ACL rows for REFERENCES/TRIGGER changed, expected 16, found ' || v_def;
+    RAISE EXCEPTION '%', '906: supabase_admin default ACL rows for REFERENCES/TRIGGER changed, expected 16, found ' || v_def;
   END IF;
 
   IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
@@ -677,7 +677,7 @@ BEGIN
     JOIN public._906_pin_before b ON b.table_name = r.relname
    WHERE r.schema_name = 'public';
   IF NOT (v_moved IS NOT DISTINCT FROM v_should) THEN
-    RAISE EXCEPTION '906: the pins that moved are not the pinned tables this migration revoked on: moved '
+    RAISE EXCEPTION '%', '906: the pins that moved are not the pinned tables this migration revoked on: moved '
     || coalesce(v_moved::text, '{}') || ', revoked ' || coalesce(v_should::text, '{}');
   END IF;
 

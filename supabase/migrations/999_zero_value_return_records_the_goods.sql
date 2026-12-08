@@ -450,7 +450,7 @@ BEGIN
     RAISE EXCEPTION '999 post-check: cashier_return_sale is missing after this migration';
   END IF;
   IF NOT (md5(v_src) = 'd5f5a9abe587dbba8a10fc1816d8b4dd' AND length(v_src) = 16855) THEN
-    RAISE EXCEPTION '999 post-check: cashier_return_sale is not the body this file installs (md5 '
+    RAISE EXCEPTION '%', '999 post-check: cashier_return_sale is not the body this file installs (md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>') || ')';
   END IF;
   -- THESE TWO SHAPE CHECKS READ THE BODY SELECTED ABOVE, AND NOTHING MAY RE-SELECT BEFORE THEY RUN.
@@ -466,7 +466,7 @@ BEGIN
   -- GUARDS 984's 3dp defect: the restore must be the truncated cumulative target. Without trunc the
   -- target carries the scale of sum(numeric(12,3)) and the restore's ::int cast raises 22P02 on "3.000".
   IF NOT (position('v_target := trunc(v_applied * (v_cprev + v_qty) / v_q)' IN v_src) > 0) THEN
-    RAISE EXCEPTION '999 post-check: the restore is not the truncated cumulative target - measured cashier_return_sale md5 '
+    RAISE EXCEPTION '%', '999 post-check: the restore is not the truncated cumulative target - measured cashier_return_sale md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
   END IF;
   -- GUARDS 856's original arithmetic: two independently rounded terms. It overstates the shelf
@@ -474,14 +474,14 @@ BEGIN
   -- happened, so a clamped restore leaves the shelf short forever. This absence check is the one
   -- that names the regression rather than describing the code.
   IF NOT (position('round(v_applied * (v_cprev + v_qty) / v_q, 0)' IN v_src) = 0) THEN
-    RAISE EXCEPTION '999 post-check: the body still carries the per-step rounding this file replaces - measured md5 '
+    RAISE EXCEPTION '%', '999 post-check: the body still carries the per-step rounding this file replaces - measured md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
   END IF;
   -- GUARDS the same 856 defect from the other side: the restore must be reconciled against what
   -- pos_return_lines already records, not against a re-derivation of it. A body that computes the
   -- restore without reading the ledger drifts from it by one truncation per partial return.
   IF NOT (position('sum(rl.stock_restored)' IN v_src) > 0) THEN
-    RAISE EXCEPTION '999 post-check: the restore does not read what is already back on the shelf - measured md5 '
+    RAISE EXCEPTION '%', '999 post-check: the restore does not read what is already back on the shelf - measured md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
   END IF;
   -- GUARDS the outcome this file exists for. These are the only checks in this block
@@ -491,11 +491,11 @@ BEGIN
   -- difference between a pin and a postcheck. Two statements rather than one AND:
   -- each names one defect, and a combined condition cannot say which one went missing.
   IF NOT (position('ZERO_VALUE_LINE' IN v_src) > 0) THEN
-    RAISE EXCEPTION '999 post-check: the body does not refuse a zero-value line by name - measured cashier_return_sale md5 '
+    RAISE EXCEPTION '%', '999 post-check: the body does not refuse a zero-value line by name - measured cashier_return_sale md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
   END IF;
   IF NOT (position('ZERO_VALUE_NOT_ZERO' IN v_src) > 0) THEN
-    RAISE EXCEPTION '999 post-check: the body does not refuse a zero-value flag on a line that carries money - measured md5 '
+    RAISE EXCEPTION '%', '999 post-check: the body does not refuse a zero-value flag on a line that carries money - measured md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>');
   END IF;
   -- THIS FILE INSTALLS TWO BODIES, SO IT VERIFIES TWO, and the second is asserted LAST because it
@@ -509,7 +509,7 @@ BEGIN
     RAISE EXCEPTION '999 post-check: _pos_block_void_returned is missing after this migration';
   END IF;
   IF NOT (md5(v_src) = '55c3d19468dbc191658bcb7f8aa98745' AND length(v_src) = 582) THEN
-    RAISE EXCEPTION '999 post-check: _pos_block_void_returned is not the body this file installs (md5 '
+    RAISE EXCEPTION '%', '999 post-check: _pos_block_void_returned is not the body this file installs (md5 '
       || coalesce(md5(v_src), '<null>') || ', length ' || coalesce(length(v_src)::text, '<null>') || ')';
   END IF;
 END

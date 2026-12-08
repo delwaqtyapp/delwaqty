@@ -218,7 +218,20 @@ def assertions(seg, tables, offset=0, whole=None):
         loop_sig = "v_sig" in target or "v_def" in target
         rpos = seg.find("RAISE", m.start())
         raise_text = seg[rpos:rpos + 240] if rpos != -1 else ""
+        probe = bool(re.search(r":=\s*$", seg[max(0, m.start() - 40):m.start()]))
+        if_pos = seg.rfind("IF", 0, m.start())
+        then_pos = seg.find("THEN", m.end()) if if_pos != -1 else -1
+        cond = seg[if_pos:then_pos] if (if_pos != -1 and then_pos != -1) else ""
+        cu = cond.upper()
+        either_or = (len(re.findall(r"position\s*\(", cond, re.I)) >= 2
+                     and " AND " in cu and " OR " not in cu)
+        then_body = ""
+        if then_pos != -1:
+            end_if = seg.find("END IF", then_pos)
+            then_body = seg[then_pos:end_if if end_if != -1 else then_pos + 400]
+        idempotent = bool(re.search(r"\bRETURN\b", then_body, re.I)) and not re.search(r"RAISE\s+EXCEPTION", then_body, re.I)
         out.append({"first": first, "op": op, "value": value, "fname": fname, "raise": raise_text,
+                    "probe": probe, "either_or": either_or, "idempotent": idempotent,
                     "target": second, "off": m.start(),
                     "loop_sig": loop_sig, "line": (whole[:offset + m.start()].count("\n") + 1) if whole else 0})
     return out
@@ -243,12 +256,16 @@ def block_locals(seg):
         else:
             consts.append((m.start(), m.group(1), val[1:-1].replace("''", "'")))
     fetches = []
-    for m in re.finditer(r"(v_[A-Za-z0-9_]+)\s*:=\s*pg_get_functiondef\s*\([^;]*?'public\.([A-Za-z0-9_]+)\s*\(", seg, re.I | re.S):
+    for m in re.finditer(r"(v_[A-Za-z0-9_]+)(?:\s+text)?\s*:=\s*pg_get_functiondef\s*\([^;]*?'public\.([A-Za-z0-9_]+)\s*\(", seg, re.I | re.S):
         fetches.append((m.start(), m.group(1), m.group(2)))
     for m in re.finditer(r"SELECT\s+prosrc\s+INTO\s+(v_[A-Za-z0-9_]+)\s+FROM\s+pg_proc[^;]*?public\.([A-Za-z0-9_]+)",
                          seg, re.I | re.S):
         fetches.append((m.start(), m.group(1), m.group(2)))
     for m in re.finditer(r"SELECT\s+prosrc\s+INTO\s+(v_[A-Za-z0-9_]+)\s+FROM\s+pg_proc[^;]*?proname\s*=\s*'([A-Za-z0-9_]+)'",
+                         seg, re.I | re.S):
+        fetches.append((m.start(), m.group(1), m.group(2)))
+    # the parenthesised subquery form: v_src := (SELECT prosrc FROM pg_proc WHERE oid = ...)
+    for m in re.finditer(r"(v_[A-Za-z0-9_]+)(?:\s+text)?\s*:=\s*\(\s*SELECT\s+prosrc\s+FROM\s+pg_proc[^;]*?public\.([A-Za-z0-9_]+)",
                          seg, re.I | re.S):
         fetches.append((m.start(), m.group(1), m.group(2)))
     regprocs = {}
@@ -314,8 +331,26 @@ def main():
         return 2
 
     targets = [(n, p) for n, p in files if a.file is None or os.path.basename(p) == a.file]
+
+    # A run that examined a fraction of the blocks that could hold this defect has to say so
+    # before it says anything else. The census at the bottom is complete and misleading: a
+    # reader who does not already know the arithmetic reads "no findings" as "clean tree".
+    pre = {"blocks": 0, "fetching": 0, "considered": 0, "considered_fetching": 0}
+    for _n, _p in targets:
+        _b, _t, _f, _cf = postcheck_blocks(open(_p, encoding="utf-8").read(), a.discover)
+        pre["blocks"] += _t
+        pre["fetching"] += _f
+        pre["considered"] += len(_b)
+        pre["considered_fetching"] += _cf
+    skipped = pre["fetching"] - pre["considered_fetching"]
+    print("scope: %s discovery examined %d of the %d DO block(s) here, and %d of the %d that fetch "
+          "a function body. %d block(s) that fetch a body were NOT examined%s"
+          % (a.discover, pre["considered"], pre["blocks"], pre["considered_fetching"],
+             pre["fetching"], skipped,
+             "" if not skipped else
+             " - nothing below is a statement about them; --discover all examines every one"))
     counts = {"detects a change": 0, "own output": 0, "satisfied before": 0, "out of reach": 0,
-              "precondition": 0}
+              "precondition": 0, "probe": 0, "idempotency": 0}
     refusals, unreached, notes, preconditions, cannot_fail, exempt = [], [], [], [], [], []
     census = {"blocks": 0, "fetching": 0, "considered": 0, "considered_fetching": 0, "unparsed": 0}
 
@@ -332,6 +367,9 @@ def main():
         own = emitted_functions(text)
         own.update({n: 'patched-by-replace' for n in patched_functions(text)})
         snap = dict(counts)
+        emit_pos = {}
+        for em in re.finditer(r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([A-Za-z0-9_]+)", text, re.I):
+            emit_pos.setdefault(em.group(1), em.start())
         for start, end, seg in blocks:
             block_assertions = assertions(seg, tables, start, text)
             if not block_assertions:
@@ -344,7 +382,21 @@ def main():
                 # A block that refuses when a PRIOR state is missing is a
                 # precondition: it is meant to be satisfied before the file runs.
                 # Only a postcheck has to be produced by the file itself.
-                if re.search(r"abort|is not the \d+ body|apply \d+ first|must be applied", ass["raise"], re.I) \
+                if ass["probe"]:
+                    counts["probe"] += 1
+                    continue
+                if ass["idempotent"]:
+                    counts["idempotency"] += 1
+                    preconditions.append((os.path.basename(path), ass["line"], ass["fname"] or "?",
+                                          "idempotency: " + (unquote(ass["first"]) or ass["first"])[:50]))
+                    continue
+                if ass["either_or"]:
+                    counts["precondition"] += 1
+                    preconditions.append((os.path.basename(path), ass["line"], ass["fname"] or "?",
+                                          "either/or: " + (unquote(ass["first"]) or ass["first"])[:50]))
+                    continue
+                if re.search(r"abort|is not the \d+ body|apply \d+ first|must be applied|"
+                             r"changed since review|re-review", ass["raise"], re.I) \
                    and not re.search(r"postcheck", ass["raise"], re.I):
                     counts["precondition"] += 1
                     preconditions.append((os.path.basename(path), ass["line"], ass["fname"] or "?",
@@ -418,8 +470,14 @@ def main():
                     if not true_now:
                         counts["detects a change"] += 1
                     elif fname in own:
-                        counts["own output"] += 1
-                        notes.append((os.path.basename(path), ass["line"], fname, tok[:60]))
+                        emit_at = emit_pos.get(fname)
+                        if emit_at is not None and (start + ass["off"]) < emit_at:
+                            counts["precondition"] += 1
+                            preconditions.append((os.path.basename(path), ass["line"], fname,
+                                                  "guards the body it is about to replace"))
+                        else:
+                            counts["own output"] += 1
+                            notes.append((os.path.basename(path), ass["line"], fname, tok[:60]))
                     else:
                         counts["satisfied before"] += 1
                         refusals.append((os.path.basename(path), ass["line"], fname, tok[:80], os.path.basename(src)))
@@ -464,9 +522,10 @@ def main():
           % (census["blocks"], census["fetching"], census["considered"], a.discover,
              census["fetching"] - census["considered_fetching"], census["unparsed"]))
     print("postcheck tokens: %d assertion(s) - detects a change %d, own output %d, satisfied before %d, "
-          "out of reach %d, precondition %d"
+          "out of reach %d, precondition %d, probe %d, idempotency %d"
           % (sum(counts.values()), counts["detects a change"], counts["own output"],
-             counts["satisfied before"], counts["out of reach"], counts["precondition"]))
+             counts["satisfied before"], counts["out of reach"], counts["precondition"],
+             counts["probe"], counts["idempotency"]))
     if refusals or cannot_fail:
         return 1
     if counts["out of reach"]:

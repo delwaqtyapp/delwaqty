@@ -86,6 +86,20 @@ jobs:
             exit 1
           fi
 
+      # The narrow mode examines the blocks that name themselves a postcheck. The tree's
+      # one known finding sits outside that set, so this mode runs too - and does not
+      # gate. A gate that fails on a defect everyone already knows about is a red light
+      # people learn to drive through; the commit that fixes 789 removes
+      # continue-on-error and makes this the second gate.
+      - name: Whole-tree scan - every block that fetches a body (reporting only)
+        continue-on-error: true
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree . --discover all --verbose > all-blocks.txt 2>&1
+          code=$?
+          cat all-blocks.txt
+          echo "::notice::all-discovery exit $code - reporting only until 789 is fixed"
+
       - name: Check every postcheck in the tree
         run: |
           set +e

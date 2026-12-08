@@ -261,16 +261,53 @@ names itself a postcheck, by the word "postcheck" or the tag `$postcheck$`. On m
 that fetch a body are **out of scope rather than clean**. The coverage line says so on every run:
 how many blocks the tree has (683), how many fetch a body (191), how many were considered (90), how
 many fetching blocks were not (129), and how many considered blocks yielded no assertion the tool
-could read (23). A block it cannot read is counted as out of reach and exits 2, never as a block
-with nothing wrong in it. The same run reports 301 assertions: 127 detect a change, 36 check the
-file's own output, 0 are satisfied before, 122 are out of reach, 16 are preconditions.
+could read (23). **The first line of every run says the same thing before it says any finding** -
+`scope: ... examined 62 of the 191 that fetch a function body. 129 block(s) that fetch a body were NOT
+examined - nothing below is a statement about them; --discover all examines every one` - because a
+census printed under the findings is technically complete and practically misleading. A block it
+cannot read is counted as out of reach and exits 2, never as a block with nothing wrong in it. The same run reports 301 assertions: 158 detect a change, 33 check the
+file's own output, 0 are satisfied before, 82 are out of reach, 3 are preconditions, 25 are
+idempotency checks and 0 are probes.
+
+**Nothing was out of reach when this guard landed, and that zero was the defect.** At `6180cb92`,
+the commit this guard arrived in, the same tree reports 158 assertions - 111 detecting a change, 31
+own output, **0 out of reach**, 16 preconditions - and exit 0: blocks it could not read passed in
+silence and nothing counted them. Out of reach rose to 122 at `bfaecedc`, where the guard began
+counting what it could not answer for. From there, two changes moved it to 82, and they are different
+mechanisms. Reading the third fetch shape - the subquery assignment `v_src := (SELECT prosrc FROM
+pg_proc WHERE oid = to_regprocedure('public.fn(...)'))`, 28 blocks across 9 files, 17 of them in 985 -
+takes 122 to 99, so 23 of the 40. The other 17 are the four classification fixes, which stopped
+counting legitimate either/or preconditions, idempotency checks, probes and guards-before-the-emit as
+unreadable. The `SELECT prosrc INTO` form was already read at `bfaecedc`: 1001 is that form, and it
+yields six detecting assertions there. Do not quote the out-of-reach count as a measure of the tree
+until the reader has been measured against it in the same run.
 
 Widening discovery to every block that fetches a body would consider 191 blocks and 528 assertions,
-and refuse **10 findings across 7 files** (6 assertions satisfied before in 607, 616 and 861, and 4
-files whose only postcheck cannot fail: 789, 894, 896, 1023). That is a small refusal count, and the
-cost is noise: out of reach goes from 122 to 223 and unreadable blocks from 23 to 53. Until those
-forms are resolved, the narrow rule with an honest coverage line is what this guard does, and the
-run says which fraction of the tree it examined.
+and refuse **one file carrying five assertions of the weakest class**: `789_nearby_merchants.sql`.
+Five is not the same as "one real defect and nothing else", so say what 789 actually carries. Its
+block also checks things that genuinely can fail: `to_regprocedure` existence for the function and for
+`search_merchants_ar`, `has_function_privilege('anon', ...)` and `('authenticated', ...)`, an
+`aclexplode` check that PUBLIC holds no EXECUTE, and a `proargnames` check that `reach_km` is not
+published. The five, at :211, :214, :215, :218 and :223, are `position(...)` checks for strings the
+same file writes into the body it re-emits. They are tautological only on the assumption that the
+file's own `CREATE OR REPLACE` took effect, so they can fail, but only in the narrow case where the
+file failed to do what it says it does. A count of one is a count of assertions of that class; it is
+not evidence that the rest of the tree is clean. Everything the earlier count of eleven named has
+since been classified correctly: the either/or preconditions in 607 and 616, the idempotency checks in
+603, 861, 894, 896 and 1023, the probe in 861:306, and the guard at 603:475 that checks the body it is
+about to replace.
+
+**And the narrow rule does not look at 789 at all.** Its word "postchecks" is a comment on the line
+above `DO $apply$`, and the rule's subject is a block that names itself from the inside, so the narrow
+run never considers it: the finding appears under `--discover all`. The narrow run considers 90 blocks,
+62 of the 191 that fetch a body; the tree's one finding sits in the 129 it does not consider. So the
+narrow count is a statement about blocks that name themselves, not a verdict on the tree, and any run
+that reports it without the coverage line beside it is measuring a subset and calling it the whole.
+
+**The workflow runs both modes.** The narrow one gates: exit 1 blocks, exit 2 warns and passes. The
+whole-tree one runs in the same job as a reporting-only step, `continue-on-error: true`, so the one
+known finding and the 129 are printed in every run without turning the build red on a defect everyone
+already knows about. The commit that fixes 789 deletes that one line and makes it the second gate.
 
 ## Migration numbers and the filename walk
 

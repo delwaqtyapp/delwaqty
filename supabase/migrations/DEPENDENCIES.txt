@@ -107,6 +107,17 @@
 1001 requires 984 999
 1057 requires 528 749 984
 
+
+1151 requires 1115
+
+# 1151 installs cashier_sync_push as 1115's body with five line guards merged into it, and its
+# preflight pins that body (96bd192d.../39744) and refuses any other. 1115 is the file that
+# re-emits the function and it applies before 1151 by number, so the dependency is real and
+# satisfiable. This replaces the 1080 file, which pinned 837's body and could not declare a
+# dependency on 837 on targets where 881 had already installed that same body: the pin proved
+# the dependency the manifest could not demand.
+# Named hazard: 1134 (pos_stock) also rewrites this function in place and pins 1115's body.
+# Whichever of the two lands second re-pins to the other's output, and the pins make that loud.
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each
@@ -129,6 +140,11 @@
 # obligation and then releases, and the release took the captain from the order rather than from
 # the reservation, so a reassigned order released the second captain's cover for goods the first
 # captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+# 32332a09 is a commit reference, not a declaration. It sat here as a bare line, which
+# load_dependencies rejects - it accepts only comments and nonblank declarations - and a
+# manifest it cannot parse blocks every apply through the tool before a single write.
+# References stay commented.
+# 32332a09
 
 # ─── 1023 needs four numbers below it, and it names all four ─────────────────────────────────
 #

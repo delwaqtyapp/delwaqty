@@ -208,5 +208,148 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.Equal(1, store.RejectedCount());
             }
         }
+
+        [Fact]
+        public void A_Sale_Refused_For_A_Line_That_Is_Not_A_Sale_Is_Terminal()
+        {
+            // 1080: the server refuses the whole op and will refuse it the same way on
+            // every retry. The reason carries a detail after the first colon, so the code
+            // is what decides.
+            Assert.True(PushRejection.IsTerminal("sale", "NON_POSITIVE_QTY:9f2c-11"));
+            Assert.True(PushRejection.IsTerminal("sale", "MISSING_CLIENT_PRICE:ghost"));
+            Assert.True(PushRejection.IsTerminal("sale", "NEGATIVE_CLIENT_PRICE:ghost"));
+            Assert.True(PushRejection.IsTerminal("sale", "NON_POSITIVE_QTY"));
+            // Same code on another op type, an unknown code on a sale, a code that merely
+            // starts with one of these, and no reason at all all keep retrying: those can
+            // still land later, and dropping a write the server might accept is worse than
+            // one extra attempt.
+            Assert.False(PushRejection.IsTerminal("sale_void", "NON_POSITIVE_QTY:9f2c-11"));
+            Assert.False(PushRejection.IsTerminal("sale", "PRODUCT_NOT_FOUND"));
+            Assert.False(PushRejection.IsTerminal("sale", "NON_POSITIVE_QTY_EXTRA:x"));
+            Assert.False(PushRejection.IsTerminal("sale", null));
+        }
+
+        [Fact]
+        public void The_Sale_Refusal_Names_What_To_Do_And_Never_Shows_The_Detail()
+        {
+            var reasons = new[]
+            {
+                "NON_POSITIVE_QTY:9f2c-11",
+                "MISSING_CLIENT_PRICE:ghost",
+                "NEGATIVE_CLIENT_PRICE:ghost",
+                "NON_FINITE_QTY:9f2c-11",
+                "NON_FINITE_PRICE:ghost",
+            };
+            foreach (var reason in reasons)
+            {
+                var text = PushRejection.Arabic("sale", reason);
+                Assert.Matches("[\u0621-\u064A]", text);
+                // The detail is a product id for a quantity refusal. An identifier in an
+                // Arabic sentence is noise, so it is a lookup key and never rendered; the
+                // panel row names the line from the local record instead.
+                Assert.DoesNotContain("9f2c-11", text);
+                Assert.DoesNotContain("ghost", text);
+                Assert.DoesNotContain(PushRejection.CodeOf(reason), text);
+                Assert.Contains("أعد إدخال الفاتورة", text);
+                // A sale the server refused has no return on it. Telling the owner to
+                // cancel a return would send him looking for one that does not exist.
+                Assert.DoesNotContain("سجل المرتجعات", text);
+            }
+            // 1080 (M2): the non-finite sentences are their own, and each says only its
+            // own half. "The quantity is zero or less" is false for NaN, so reusing that
+            // sentence would tell the cashier something that is not true.
+            var nanQty = PushRejection.Arabic("sale", "NON_FINITE_QTY:9f2c-11");
+            var nanPrice = PushRejection.Arabic("sale", "NON_FINITE_PRICE:ghost");
+            Assert.Contains("كمية", nanQty);
+            Assert.DoesNotContain("سعر", nanQty);
+            Assert.Contains("سعر", nanPrice);
+            Assert.DoesNotContain("كمية", nanPrice);
+            Assert.DoesNotContain("صفر أو أقل", nanQty);
+            Assert.NotEqual(nanQty, nanPrice);
+            Assert.True(PushRejection.IsTerminal("sale", "NON_FINITE_QTY:9f2c-11"));
+            Assert.True(PushRejection.IsTerminal("sale", "NON_FINITE_PRICE:ghost"));
+            Assert.Equal("9f2c-11", PushRejection.DetailOf("NON_POSITIVE_QTY:9f2c-11"));
+            Assert.Equal("ghost", PushRejection.DetailOf("MISSING_CLIENT_PRICE:ghost"));
+            Assert.Null(PushRejection.DetailOf("NON_POSITIVE_QTY"));
+            Assert.Null(PushRejection.DetailOf("NON_POSITIVE_QTY:"));
+            Assert.Null(PushRejection.DetailOf(null));
+        }
+
+        [Fact]
+        public void A_Refused_Sale_Leaves_The_Queue_And_The_Queue_Moves_Past_It()
+        {
+            using (var store = new OutboxStore(_path))
+            {
+                var keep = OutboxPayloads.BulkPricePct(10);
+                var refused = SaleOp();
+                store.Enqueue(keep);
+                store.Enqueue(refused);
+                Assert.Equal(2, store.PendingCount());
+
+                store.MarkRejected(refused.OpId, "NON_POSITIVE_QTY:9f2c-11", DateTimeOffset.UtcNow);
+
+                Assert.Equal(1, store.PendingCount());          // not waiting to upload any more
+                Assert.Equal(1, store.RejectedCount());
+                Assert.Equal("sale", store.Rejected(10)[0].Type);
+                Assert.DoesNotContain(store.Pending(50), o => o.OpId == refused.OpId);
+                Assert.Contains(store.Pending(50), o => o.OpId == keep.OpId);
+            }
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task A_Refused_Sale_Is_Not_Sent_Again_On_The_Next_Flush()
+        {
+            // The whole point of the classification: without it this sale is pushed on
+            // every flush forever, the cashier is told nothing, and the sale is on neither
+            // the server nor the screen.
+            var op = SaleOp();
+            var answer = "{\"ok\":true,\"results\":[{\"op_id\":\"" + op.OpId +
+                         "\",\"ok\":false,\"reason\":\"NON_POSITIVE_QTY:9f2c-11\"}]}";
+            var stub = new StubHandler().Ok(answer);
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            using (var store = new OutboxStore(_path))
+            {
+                store.Enqueue(op);
+                var engine = new SyncEngine(store, client, "m-1");
+
+                var first = await engine.FlushAsync();
+                Assert.Single(first.Rejected);
+                Assert.Equal("NON_POSITIVE_QTY:9f2c-11", first.Rejected[0].Reason);
+                Assert.Equal("sale", first.Rejected[0].Type);
+                Assert.Equal(0, first.Failed);                  // not a failure of this flush
+                Assert.Equal(0, store.PendingCount());
+                Assert.Equal(1, store.RejectedCount());
+
+                var second = await engine.FlushAsync();
+                Assert.Equal(1, stub.Requests.Count);            // never sent a second time
+                Assert.Empty(second.Rejected);
+            }
+        }
+
+        /// <summary>
+        /// A sale payload only as far as the queue is concerned: this file tests the answer
+        /// the server gives, not the sale. shift_id carries a server shift id, which the
+        /// engine passes through untouched (no shift_open is queued behind it here).
+        /// </summary>
+        private static OutboxOp SaleOp()
+        {
+            return new OutboxOp("sale",
+                "{\"items\":[{\"product_id\":\"p-1\",\"name\":\"widget\",\"qty\":-1,\"unit_price\":100}]," +
+                "\"total\":100,\"payments\":[{\"method\":\"cash\",\"amount\":100}]," +
+                "\"shift_id\":\"srv-shift-1\"}");
+        }
+
+        [Fact]
+        public void A_Catalog_Price_Refusal_Names_The_Owner_Who_Can_Fix_It()
+        {
+            var reason = "CATALOG_PRICE_UNUSABLE:كونتافيفير";
+            var text = PushRejection.Arabic("sale", reason);
+            // The sentence must not tell the cashier to correct and re-enter: the price is the
+            // shop's catalog, not his line, and he has no way to change it.
+            Assert.DoesNotContain("أعد إدخال", text);
+            Assert.Contains("المخزن", text);
+            Assert.Contains("الطابور", text);
+            Assert.Equal("كونتافيفير", PushRejection.DetailOf(reason));
+        }
     }
 }

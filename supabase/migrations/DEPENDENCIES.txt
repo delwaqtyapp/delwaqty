@@ -155,3 +155,9 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# 1020 requires 1000: it re-emits pos_create_sale on 1000's body and pins that body in its preflight,
+# so a target without 1000 refuses instead of installing a second copy of the function built from text
+# nobody reviewed. The ten-argument signature, the 945 advisory lock and the 690/691 checks it reorders
+# all arrive with 1000, so they are transitive through it and are not declared here.
+1020 requires 1000

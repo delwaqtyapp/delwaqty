@@ -161,11 +161,18 @@ BEGIN
   -- product_inventory is gone from this set on purpose: 1136 drops the table and deletes its
   -- pin row (1136:325), because a pin on a table that no longer exists is a drift check that
   -- can only fire for the wrong reason. pos_stock_moves is the series' replacement pin.
+  -- Seven tables joined this set after the last update, from two lanes, and both
+  -- are named here on purpose: six pos_stock_* from the stock series (batches,
+  -- flags, levels, ops, receipts, reconcile) and pos_alert_dismissals from the
+  -- alerts lane. A pin that changes without saying who changed it is a pin the
+  -- next person updates by copying whatever the database says.
   v_wantp := ARRAY['cashier_audit_log', 'cashier_devices', 'cashier_entitlements',
-                   'cashier_licenses', 'merchant_staff', 'pos_customers',
-                   'pos_debt_ledger', 'pos_price_history', 'pos_sale_payments',
-                   'pos_sales', 'pos_shifts', 'pos_stock_moves',
-                   'products', 'reservations'];
+                   'cashier_licenses', 'merchant_staff', 'pos_alert_dismissals',
+                   'pos_customers', 'pos_debt_ledger', 'pos_price_history',
+                   'pos_sale_payments', 'pos_sales', 'pos_shifts',
+                   'pos_stock_batches', 'pos_stock_flags', 'pos_stock_levels',
+                   'pos_stock_moves', 'pos_stock_ops', 'pos_stock_receipts',
+                   'pos_stock_reconcile', 'products', 'reservations'];
   ASSERT v_pins IS NOT DISTINCT FROM v_wantp,
     '906: the pinned set changed: expected ' || v_wantp::text || ', found ' || coalesce(v_pins::text, '{}');
   -- The function is called here the way the migrations call it, with its output

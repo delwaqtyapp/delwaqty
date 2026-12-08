@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Known-answer tests for tool/restore_recipe.py's guard and its apply order.
+"""Tests for tool/restore_recipe.py: the guard's decisions, and what a run does.
 
 Two defects this exists to keep fixed:
 
@@ -15,13 +15,36 @@ Two defects this exists to keep fixed:
      could never start. The fix applies one file at a time, in the declared order,
      rather than sorting to satisfy the applier.
 
-No database, no network, no subprocess: a fake transport answers the guard's reads
-and the apply commands are built and inspected as lists.
+SECTIONS 1 AND 2 test pure functions: truthy() against the values the transports
+really return, and guard() against a stub that answers its three reads. No
+database, no network, no subprocess.
+
+SECTION 3 runs main() - the tool, not a helper - against a scratch target: a
+temporary migrations directory holding three fixture files, a fake applier
+binary beside a copy of the recipe, and a stub transport. It asserts the recorded
+state afterwards, which is the thing an operator relies on: after a run, the
+registry holds exactly the files that were applied, with the text that was
+applied.
+
+That section exists because of how this file went wrong. It used to build command
+lists from apply_command() and inspect them: the shape of a list, not the
+behaviour of the tool. It stayed green with main() deleted from the module,
+because the lists were still built by the test itself. The mutation that must
+fail here is deleting main(); section 3 then has nothing to run and this file
+exits non-zero. The applier is a real subprocess, so the rows the assertions read
+were written by a child process, not by the test.
 
   python3 tool/test_restore_recipe.py
 """
+import contextlib
+import hashlib
 import importlib.util
+import io
+import json
+import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -50,6 +73,480 @@ class FakeApplier:
 
     def high_water(self, transport):
         return self.water
+
+
+# ---------------------------------------------------------------------------
+# 3. main(), run against a scratch target.
+# ---------------------------------------------------------------------------
+
+# The fake stands in for tool/apply_migration.py, and it has to be one file with
+# two roles because the real one is: restore_recipe imports it as `am` for the
+# transport reads and runs it as a subprocess for the apply. Both roles go
+# through $RESTORE_TEST_REGISTRY, a JSON file, so the parent's postcheck reads
+# rows that the child process wrote.
+FAKE_APPLIER = r'''#!/usr/bin/env python3
+"""Fake tool/apply_migration.py: a transport for the reads, an applier for the run.
+
+Imported by the recipe under test for the three reads, and executed by it as the
+applier subprocess. Nothing here talks to a database: every row it reports was
+written by the other role, through the JSON file named by $RESTORE_TEST_REGISTRY.
+
+  RESTORE_TEST_FAIL_ON=<version>      exit non-zero for that version, record no row
+  RESTORE_TEST_FAIL_CODE=<n>          the exit code it uses (default 7)
+  RESTORE_TEST_CORRUPT_MD5=<version>  record a row whose md5 is not the file's text
+"""
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MIGRATIONS_DIR = ROOT / "supabase" / "migrations"
+
+
+class Refused(Exception):
+    """A decision not to proceed, with the reason."""
+
+
+def _path():
+    value = os.environ.get("RESTORE_TEST_REGISTRY", "")
+    if not value:
+        raise Refused("RESTORE_TEST_REGISTRY is not set: the fake has nowhere to read or write")
+    return Path(value)
+
+
+def _load():
+    path = _path()
+    if not path.exists():
+        return {"ledger": True, "high_water": 0, "rows": {}, "calls": []}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _save(state):
+    _path().write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def recorded_text(text):
+    return text[:-1] if text.endswith("\n") else text
+
+
+def checksum(text):
+    return hashlib.md5(recorded_text(text).encode("utf-8")).hexdigest()
+
+
+class Migration:
+    def __init__(self, path):
+        self.path = path
+        self.version = path.name.split("_", 1)[0]
+        self.name = path.name[:-4]
+        self.digits = int(self.version)
+        self.md5 = checksum(path.read_text(encoding="utf-8"))
+
+
+def resolve_input(arg, allow_uncommitted=False, check_transactions=True):
+    path = Path(arg)
+    if not path.exists():
+        raise Refused("no such file: %s" % arg)
+    if not path.name.endswith(".sql"):
+        raise Refused("%s is not a .sql file" % arg)
+    return Migration(path)
+
+
+class StubTransport:
+    def __init__(self, target):
+        self.target = target
+        self.name = "stub"
+
+
+def transport_for(target):
+    if not (target.startswith("project:") or target.startswith("postgresql://")):
+        raise Refused("--target must be postgresql://... or project:<ref>")
+    return StubTransport(target)
+
+
+def prove_target(transport):
+    return "database restore_fixture on stub as restore_fixture (%s)" % transport.target
+
+
+def read(transport, sql, read_only=False):
+    return [("t",)] if _load()["ledger"] else []
+
+
+def high_water(transport):
+    return int(_load()["high_water"])
+
+
+def recorded(transport, versions, read_only=False):
+    rows = _load()["rows"]
+    return {version: tuple(rows[version]) for version in versions if version in rows}
+
+
+def registry_check(version):
+    return ("SELECT version, name, md5(statements[1]) FROM supabase_migrations.schema_migrations "
+            "WHERE version = '%s';" % version)
+
+
+def _applier(argv):
+    path = Path(argv[0])
+    version = path.name.split("_", 1)[0]
+    state = _load()
+    state["calls"].append({
+        "version": version,
+        "file": path.name,
+        "target": argv[argv.index("--target") + 1] if "--target" in argv else "",
+        "confirm": argv[argv.index("--confirm") + 1] if "--confirm" in argv else "",
+        "apply": "--apply" in argv,
+    })
+    if version == os.environ.get("RESTORE_TEST_FAIL_ON", ""):
+        state["calls"][-1]["failed"] = True
+        _save(state)
+        return int(os.environ.get("RESTORE_TEST_FAIL_CODE", "7"))
+    md5 = checksum(path.read_text(encoding="utf-8"))
+    if version == os.environ.get("RESTORE_TEST_CORRUPT_MD5", ""):
+        md5 = "0" * 32
+    state["rows"][version] = [path.name[:-4], md5]
+    _save(state)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_applier(sys.argv[1:]))
+'''
+
+TARGET = "project:restore-fixture"
+ORDER = ("1116", "1154", "1150")
+FIXTURES = {
+    "1116": "1116_restore_fixture_first.sql",
+    "1154": "1154_restore_fixture_second.sql",
+    "1150": "1150_restore_fixture_last.sql",
+}
+# The fake applier records the version and the text, never the SQL, so a fixture
+# only has to be a .sql file whose bytes differ from its neighbours'.
+FIXTURE_SQL = "-- fixture for %s. The fake applier records this file's text.\nSELECT %s;\n"
+
+CONFIRM = ",".join(ORDER)
+
+
+class Scratch:
+    """A target to run against: the recipe, a fake applier beside it, three files, a registry."""
+
+    def __init__(self, rows=None, high_water=0, ledger=True, drop=()):
+        self.root = Path(tempfile.mkdtemp(prefix="restore-recipe-"))
+        self.tool = self.root / "tool"
+        self.migrations = self.root / "supabase" / "migrations"
+        self.tool.mkdir()
+        self.migrations.mkdir(parents=True)
+        # A copy, so the module under test imports the fake applier that sits
+        # beside it instead of the repository's own tool/apply_migration.py.
+        shutil.copy2(HERE / "restore_recipe.py", self.tool / "restore_recipe.py")
+        (self.tool / "apply_migration.py").write_text(FAKE_APPLIER, encoding="utf-8")
+        for version, filename in FIXTURES.items():
+            if version in drop:
+                continue
+            (self.migrations / filename).write_text(FIXTURE_SQL % (version, version),
+                                                    encoding="utf-8")
+        self.registry = self.root / "registry.json"
+        self.write_state({"ledger": ledger, "high_water": high_water,
+                          "rows": rows or {}, "calls": []})
+
+    def close(self):
+        sys.path[:] = [entry for entry in sys.path if entry != str(self.tool)]
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write_state(self, state):
+        self.registry.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+
+    def state(self):
+        return json.loads(self.registry.read_text(encoding="utf-8"))
+
+    def versions_called(self):
+        return [call["version"] for call in self.state()["calls"]]
+
+    def recorded_versions(self):
+        return sorted(self.state()["rows"])
+
+    def fixture_md5(self, version):
+        text = (self.migrations / FIXTURES[version]).read_text(encoding="utf-8")
+        if text.endswith("\n"):
+            text = text[:-1]
+        return hashlib.md5(text.encode("utf-8")).hexdigest()
+
+    def seed(self, version, md5=None):
+        """Record a version as if an earlier run had applied it."""
+        state = self.state()
+        state["rows"][version] = [FIXTURES[version][:-4],
+                                  self.fixture_md5(version) if md5 is None else md5]
+        self.write_state(state)
+
+    def argv(self, *extra):
+        return ["--target", TARGET, "--dir", str(self.migrations)] + list(extra)
+
+
+def run(scratch, argv, env=None):
+    """Run the scratch copy's main(). Returns (exit code, stdout, stderr)."""
+    for name in ("apply_migration", "restore_recipe_under_test"):
+        sys.modules.pop(name, None)
+    os.environ["RESTORE_TEST_REGISTRY"] = str(scratch.registry)
+    for key in ("RESTORE_TEST_FAIL_ON", "RESTORE_TEST_FAIL_CODE", "RESTORE_TEST_CORRUPT_MD5"):
+        os.environ.pop(key, None)
+    os.environ.update(env or {})
+
+    spec = importlib.util.spec_from_file_location(
+        "restore_recipe_under_test", scratch.tool / "restore_recipe.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["restore_recipe_under_test"] = module
+    spec.loader.exec_module(module)
+
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = module.main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+def want(failures, condition, message):
+    if not condition:
+        failures.append(message)
+
+
+def case_plan_only(failures):
+    scratch = Scratch()
+    try:
+        code, out, err = run(scratch, scratch.argv())
+        want(failures, code == 0,
+             "a plan-only run must exit 0, it exited %r (stdout: %s)" % (code, out.strip()))
+        want(failures, scratch.versions_called() == [],
+             "a plan-only run must not run the applier; it ran for %s" % scratch.versions_called())
+        want(failures, scratch.recorded_versions() == [],
+             "a plan-only run must write nothing; the registry holds %s" % scratch.recorded_versions())
+        want(failures, "plan only" in out,
+             "a plan-only run must say so; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+def case_full_run(failures):
+    scratch = Scratch()
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 0,
+             "a full run must exit 0, it exited %r (stdout: %s / stderr: %s)"
+             % (code, out.strip(), err.strip()))
+
+        calls = scratch.state()["calls"]
+        want(failures, [call["version"] for call in calls] == list(ORDER),
+             "the applier must run once per file in the declared order %s; the child recorded %s"
+             % (",".join(ORDER), [call["version"] for call in calls]))
+        for call in calls:
+            version = call["version"]
+            want(failures, call["file"] == FIXTURES[version],
+                 "the run for %s must name %s; it named %r"
+                 % (version, FIXTURES[version], call["file"]))
+            want(failures, call["target"] == TARGET,
+                 "the run for %s must carry --target %s; it carried %r"
+                 % (version, TARGET, call["target"]))
+            want(failures, call["confirm"] == version,
+                 "the run for %s must restate --confirm %s; it restated %r"
+                 % (version, version, call["confirm"]))
+            want(failures, call["apply"] is True,
+                 "the run for %s must carry --apply; it did not" % version)
+
+        rows = scratch.state()["rows"]
+        want(failures, sorted(rows) == sorted(ORDER),
+             "after a full run the registry must hold %s; it holds %s"
+             % (",".join(ORDER), sorted(rows)))
+        for version in ORDER:
+            want(failures, rows.get(version, [None, None])[1] == scratch.fixture_md5(version),
+                 "%s must be recorded with the md5 of the file that was applied (%s); it was "
+                 "recorded with %r" % (version, scratch.fixture_md5(version), rows.get(version)))
+        want(failures, "postcheck ok" in out,
+             "a full run must report its postcheck; stdout was: %s" % out)
+        want(failures, "REQUIRED NEXT STEP" in out,
+             "a full run must print the PostGIS revoke as the next step; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+def case_resume_after_a_lost_response(failures):
+    scratch = Scratch()
+    try:
+        # A child that committed and lost its response: 1116 is recorded with this
+        # file's own text, so it is done and the run must carry on with the rest.
+        scratch.seed("1116")
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 0,
+             "a resume must exit 0, it exited %r (stdout: %s / stderr: %s)"
+             % (code, out.strip(), err.strip()))
+        want(failures, scratch.versions_called() == ["1154", "1150"],
+             "a version recorded with the file's own text must be skipped, not re-run; the "
+             "applier was run for %s" % scratch.versions_called())
+        want(failures, scratch.recorded_versions() == sorted(ORDER),
+             "a resume must leave all three recorded; the registry holds %s"
+             % scratch.recorded_versions())
+    finally:
+        scratch.close()
+
+
+def case_complete_restore(failures):
+    scratch = Scratch()
+    try:
+        for version in ORDER:
+            scratch.seed(version)
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 0,
+             "a completed restore must exit 0, it exited %r (stdout: %s / stderr: %s)"
+             % (code, out.strip(), err.strip()))
+        want(failures, scratch.versions_called() == [],
+             "a completed restore must not run the applier again; it ran for %s"
+             % scratch.versions_called())
+        want(failures, "already run to completion" in out,
+             "a completed restore must say so; stdout was: %s" % out)
+        want(failures, "nothing to apply" in out,
+             "a run that applied nothing must not claim it applied three files; stdout was: %s"
+             % out)
+    finally:
+        scratch.close()
+
+
+def case_conflict_refused(failures):
+    scratch = Scratch()
+    try:
+        # A database carrying someone else's body under our number.
+        scratch.seed("1116", md5="0" * 32)
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 2,
+             "a version recorded with different text must be refused with 2, it exited %r "
+             "(stdout: %s)" % (code, out.strip()))
+        want(failures, scratch.versions_called() == [],
+             "a refusal must run nothing; the applier ran for %s" % scratch.versions_called())
+        want(failures, scratch.state()["rows"]["1116"][1] == "0" * 32,
+             "a refusal must leave the registry untouched; 1116 is recorded as %r"
+             % (scratch.state()["rows"]["1116"],))
+        want(failures, "different text" in out,
+             "the refusal must name the conflict; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+def case_applier_stops_at_the_first_failure(failures):
+    scratch = Scratch()
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM),
+                             env={"RESTORE_TEST_FAIL_ON": "1154", "RESTORE_TEST_FAIL_CODE": "7"})
+        want(failures, code == 7,
+             "the applier's own exit code must come back out of main(), it returned %r "
+             "(stdout: %s / stderr: %s)" % (code, out.strip(), err.strip()))
+        want(failures, scratch.versions_called() == ["1116", "1154"],
+             "a failure at 1154 must stop the chain there; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, scratch.recorded_versions() == ["1116"],
+             "only what applied before the failure may be recorded; the registry holds %s"
+             % scratch.recorded_versions())
+        calls = scratch.state()["calls"]
+        want(failures, calls and calls[-1].get("failed") is True,
+             "the applier must be the one that refused 1154; the child recorded %s" % calls)
+        want(failures, "nothing later in the order was attempted" in err,
+             "the failure must say the rest was not attempted; stderr was: %s" % err)
+    finally:
+        scratch.close()
+
+
+def case_postcheck_catches_foreign_text(failures):
+    scratch = Scratch()
+    try:
+        # The applier reports success, but the registry ends up holding text this
+        # file does not produce. The postcheck is the only thing that notices.
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM),
+                             env={"RESTORE_TEST_CORRUPT_MD5": "1154"})
+        want(failures, code == 3,
+             "a registry that does not hold the applied text is an unknown outcome (3), it "
+             "exited %r (stdout: %s)" % (code, out.strip()))
+        want(failures, len(scratch.state()["calls"]) == 3,
+             "the postcheck runs after all three applies; the applier ran %d time(s)"
+             % len(scratch.state()["calls"]))
+        want(failures, "postcheck FAILED" in out,
+             "the postcheck must report the mismatch; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+def case_missing_fixture_refused(failures):
+    scratch = Scratch(drop=("1150",))
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 2,
+             "a missing migration file must be refused with 2, it exited %r (stderr: %s)"
+             % (code, err.strip()))
+        want(failures, scratch.versions_called() == [],
+             "nothing may run when a file is missing; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, "1150: no file" in err,
+             "the refusal must name the version with no file; stderr was: %s" % err)
+    finally:
+        scratch.close()
+
+
+def case_bad_confirm_refused(failures):
+    scratch = Scratch()
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", "1116,1154"))
+        want(failures, code == 2,
+             "a --confirm that does not restate all three must be refused with 2, it exited %r "
+             "(stderr: %s)" % (code, err.strip()))
+        want(failures, scratch.versions_called() == [],
+             "nothing may run when --confirm disagrees; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, "--confirm" in err,
+             "the refusal must name --confirm; stderr was: %s" % err)
+    finally:
+        scratch.close()
+
+
+def case_absent_ledger_refused(failures):
+    scratch = Scratch(ledger=False)
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 2,
+             "a target with no registry table must be refused with 2, it exited %r (stdout: %s)"
+             % (code, out.strip()))
+        want(failures, scratch.versions_called() == [],
+             "nothing may run against a target with no registry; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, "is absent on this target" in out,
+             "the refusal must say the registry is absent; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+def case_behind_high_water_refused(failures):
+    scratch = Scratch(high_water=1200)
+    try:
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 2,
+             "a database past the three versions must be refused with 2, it exited %r "
+             "(stdout: %s)" % (code, out.strip()))
+        want(failures, scratch.versions_called() == [],
+             "nothing may run past the high-water; the applier ran for %s"
+             % scratch.versions_called())
+        want(failures, "at or below the registry high-water" in out,
+             "the refusal must name the high-water; stdout was: %s" % out)
+    finally:
+        scratch.close()
+
+
+CASES = (
+    case_plan_only,
+    case_full_run,
+    case_resume_after_a_lost_response,
+    case_complete_restore,
+    case_conflict_refused,
+    case_applier_stops_at_the_first_failure,
+    case_postcheck_catches_foreign_text,
+    case_missing_fixture_refused,
+    case_bad_confirm_refused,
+    case_absent_ledger_refused,
+    case_behind_high_water_refused,
+)
 
 
 def main():
@@ -100,22 +597,19 @@ def main():
     if ok or "different text" not in message:
         failures.append("a version recorded with other text must be refused: %s" % message)
 
-    # 3. the apply order is the declared order, one applier run per file.
-    resolved = [(v, Path("/tmp/%s_x.sql" % v)) for v in recipe.RESTORE_ORDER]
-    commands = [recipe.apply_command(Path("/tmp/apply_migration.py"), p, "project:test", v)
-                for v, p in resolved]
-    confirmed = [c[c.index("--confirm") + 1] for c in commands]
-    if confirmed != list(recipe.RESTORE_ORDER):
-        failures.append("the apply order must be %s, got %s"
-                        % (",".join(recipe.RESTORE_ORDER), ",".join(confirmed)))
-    if len(commands) != len(recipe.RESTORE_ORDER):
-        failures.append("each file must get its own applier run; got %d runs for %d files"
-                        % (len(commands), len(recipe.RESTORE_ORDER)))
-    for command, version in zip(commands, recipe.RESTORE_ORDER):
-        if command[2].split("/")[-1].split("_")[0] != version:
-            failures.append("run for %s names the wrong file: %s" % (version, command[2]))
-        if "--apply" not in command:
-            failures.append("run for %s must apply explicitly" % version)
+    # 3. main(): the run itself, one case per behaviour an operator depends on.
+    for case in CASES:
+        try:
+            case(failures)
+        except Exception as exc:
+            failures.append("%s could not run: %s: %s" % (case.__name__, type(exc).__name__, exc))
+        finally:
+            os.environ.pop("RESTORE_TEST_REGISTRY", None)
+            for key in ("RESTORE_TEST_FAIL_ON", "RESTORE_TEST_FAIL_CODE",
+                        "RESTORE_TEST_CORRUPT_MD5"):
+                os.environ.pop(key, None)
+            # The last case's fake is a module whose scratch directory is gone.
+            sys.modules.pop("apply_migration", None)
 
     if failures:
         print("FAIL")
@@ -123,8 +617,9 @@ def main():
             print("  - " + failure)
         return 1
 
-    print("ok: guard reads a database boolean as a string, and the restore applies "
-          "%s in that order, one applier run per file" % ",".join(recipe.RESTORE_ORDER))
+    print("ok: guard reads a database boolean as a string, and main() applies %s in that order "
+          "through the applier, recording each file with its own text"
+          % ",".join(recipe.RESTORE_ORDER))
     return 0
 
 

@@ -263,6 +263,13 @@ jobs:
         run: python3 tool/test_shape_dump_booleans.py
       - name: Shape dump reloptions and ACL tests
         run: python3 tool/test_shape_dump.py
+      - name: Restore recipe tests
+        # The recipe runs the applier once per file in a dependency order that is
+        # not a numeric one, and it must be runnable twice after a lost response.
+        # Both are asserted by running its main() against a scratch target with a
+        # fake applier: inspecting the command list it builds is a test of a test,
+        # and it stays green with main() deleted. No database needed.
+        run: python3 tool/test_restore_recipe.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -

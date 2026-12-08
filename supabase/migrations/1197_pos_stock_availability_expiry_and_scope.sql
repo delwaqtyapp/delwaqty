@@ -446,7 +446,7 @@ BEGIN
               -- Only a sale is restricted to sellable stock. A write-off, a supplier return
               -- and a downward count all exist to move dead stock out, and a count has to
               -- reach what is on the shelf whatever its date.
-              (v_kind <> 'sale') OR v_replay);
+              true);  -- SCRATCH MUTATION: the pre-1197 predicate, put back to prove 986 9(a)/(b) can fail
   ELSE
     PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
               COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),

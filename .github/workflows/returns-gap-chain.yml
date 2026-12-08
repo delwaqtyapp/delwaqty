@@ -275,6 +275,13 @@ jobs:
                 echo "to_regprocedure('public.merchant_receipts(uuid,date,date)')" ;;
               1134_pos_stock_exact_kinds.sql)
                 echo "to_regclass('public.pos_stock_reconcile')" ;;
+              # 1135 is certified by the column it adds to products, which is the change the
+              # whole file is about and the one whose addition moved 471's pin. It was renamed
+              # from 1135_pos_stock_expiry_and_scope.sql when it grew that column, and the
+              # registry entry went with the old stem - so this file applied, the loop found no
+              # object to assert, and the step refused an empty assertion rather than passing it.
+              1135_pos_stock_availability_expiry_and_scope.sql)
+                echo "(select attname from pg_attribute where attrelid = 'public.products'::regclass and attname = 'withdrawn_at' and not attisdropped)" ;;
               1136_pos_stock_drop_product_inventory.sql)
                 echo "case when to_regclass('public.product_inventory') is null then 'product_inventory dropped' end" ;;
               1137_pos_void_core_stock_and_deferred.sql)

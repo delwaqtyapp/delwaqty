@@ -47,11 +47,16 @@ def extract(workflow_text):
                      for line in block.splitlines())
 
 
-def run_case(script, held):
+def run_case(script, held, rest=()):
     with tempfile.TemporaryDirectory() as d:
         os.mkdir(os.path.join(d, '.chain-held'))
         for name in held:
             open(os.path.join(d, '.chain-held', name), 'w').close()
+        # REST is the derived remainder, which the step builds with mapfile and this harness has
+        # to build by hand. It is empty in the holdout-only cases, which is also the shape that
+        # proves the guard does not trip over an empty array.
+        if rest:
+            script = 'REST=(%s)\n' % ' '.join(rest) + script
         p = subprocess.run(['bash', '-c', script], cwd=d, capture_output=True, text=True)
         return p.returncode, p.stdout + p.stderr
 
@@ -59,20 +64,34 @@ def run_case(script, held):
 def main():
     script = 'set -u\n' + extract(open(WF).read()) + '\n'
     cases = [
-        ('complete holdout passes', HELD, 0, []),
+        ('complete holdout passes', HELD, (), 0, []),
         ('one held file without an assertion fails and names it',
-         HELD + ['1139b_unregistered.sql'], 1, ['1139b_unregistered.sql']),
+         HELD + ['1139b_unregistered.sql'], (), 1, ['1139b_unregistered.sql']),
         ('three held files without assertions name all three',
-         HELD + ['1139b_unregistered.sql', '1140b_other.sql', '1141b_third.sql'], 1,
+         HELD + ['1139b_unregistered.sql', '1140b_other.sql', '1141b_third.sql'], (), 1,
          ['1139b_unregistered.sql', '1140b_other.sql', '1141b_third.sql']),
         ('an empty registry names every held file',
-         ['9000_nothing.sql', '9001_nothing.sql'], 1, ['9000_nothing.sql', '9001_nothing.sql']),
+         ['9000_nothing.sql', '9001_nothing.sql'], (), 1, ['9000_nothing.sql', '9001_nothing.sql']),
+        # The derived remainder is not held, so the holdout loop above never looked at it: a file
+        # there with no entry reached psql as `select coalesce(::text,'MISSING')` and the step died
+        # on a syntax error that named no file. This is that case, and it is the one that happened.
+        ('a derived file with no entry names it instead of running SQL',
+         HELD, ('1199_unregistered_derived.sql',), 1, ['1199_unregistered_derived.sql']),
+        ('a held file and a derived file both without entries name both',
+         HELD + ['1140b_other.sql'], ('1199_unregistered_derived.sql',), 1,
+         ['1140b_other.sql', '1199_unregistered_derived.sql']),
+        ('a registered derived file passes the same guard',
+         HELD, ('1135_pos_stock_availability_expiry_and_scope.sql',), 0, []),
     ]
     bad = 0
-    for name, held, want_rc, want_named in cases:
-        rc, out = run_case(script, held)
+    for name, held, rest, want_rc, want_named in cases:
+        rc, out = run_case(script, held, rest)
         named = [w for w in want_named if w not in out]
-        ok = rc == want_rc and not named
+        # A refusal has to say what is missing in words, not in SQL: that is the whole finding.
+        phrase = want_rc == 0 or 'no registry entry' in out
+        ok = rc == want_rc and not named and phrase
+        if not phrase:
+            print('   refusal did not contain the words "no registry entry"')
         # every listed file must appear, and a case that must name several must name them all
         print('%-58s rc=%d (want %d) %s' % (name, rc, want_rc, 'ok' if ok else 'FAIL'))
         if not ok:

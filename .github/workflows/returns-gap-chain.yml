@@ -301,14 +301,19 @@ jobs:
             esac
           }
 
-          # Every held file needs an entry, not only the derived remainder: the five roots are held
-          # and applied here too, so they are certified by the same rule.
+          # Every file this step applies needs an entry: the five roots are held, and the derived
+          # remainder is not - and the remainder is where a file with no entry reached psql as
+          # `select coalesce(::text,'MISSING')`. That is a syntax error, and it sends the reader to
+          # the SQL when the truth is "this file has no registry entry". Ask the registry first and
+          # name every file that has no answer, not the first one it reaches.
           missing=""
-          for h in $(ls .chain-held 2>/dev/null); do
-            if [ -z "$(registry_obj "$h")" ]; then missing="$missing $h"; fi
+          for h in $(ls .chain-held 2>/dev/null; printf '%s\n' "${REST[@]-}"); do
+            [ -n "$h" ] || continue
+            b=$(basename "$h")
+            if [ -z "$(registry_obj "$b")" ]; then missing="$missing $b"; fi
           done
           if [ -n "$missing" ]; then
-            echo "::error::held out and applied but no object assertion in this step:$missing - add one entry per file to registry_obj, so the run certifies the database rather than the plan"
+            echo "::error::no registry entry for:$missing - add one entry per file to registry_obj, so the run certifies the database rather than the plan, and so a file with no assertion fails as a missing entry instead of as a syntax error"
             exit 1
           fi
 

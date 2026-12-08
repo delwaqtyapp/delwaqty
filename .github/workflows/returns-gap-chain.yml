@@ -283,6 +283,15 @@ jobs:
                 echo "case when position('void restore (legacy)' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core records the legacy restore' end" ;;
               1139_pos_stock_ledger_ownership.sql)
                 echo "(select tgname from pg_trigger where tgname = 'trg_pos_stock_moves_no_double')" ;;
+              # `stock_applied_unit` is 1142's own stamp and appears in no other file, so this
+              # passes only on 1142's body. The object it would otherwise assert on -
+              # pos_return_lines.stock_restored_unit - is not created on a database with the
+              # gap, because the file guards that block on the table existing.
+              # The comment sits ABOVE the arm, not inside it: check_chain_registry reads an arm
+              # as what the shell would evaluate, and a comment first in the arm ends the line,
+              # so an arm that opens with a comment names no assertion and reads as certified.
+              1142_cashier_weight_stock_grams.sql)
+                echo "case when position('stock_applied_unit' in coalesce((select prosrc from pg_proc where proname = 'cashier_sync_push' and pronamespace = 'public'::regnamespace), '')) > 0 then 'cashier_sync_push stamps stock_applied_unit' end" ;;
               *)
                 echo "" ;;
             esac
@@ -348,15 +357,16 @@ jobs:
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1001 (post-check)     b17ac9a0 / 17878  - 999 installed d5f5a9ab /
-          #                                                                       16855; 1001 replaces it
-          #   cashier_return_undo         1001 (post-check)     4d062d63 / 8129   - 984 installed 6a571b0f /
-          #                                                                       7533; 985 and 999 do
-          #                                                                       not install it
+          #   cashier_return_sale         1142 (post-check)     892b4949 / 20492  - 1001 installed b17ac9a0 /
+          #                                                                       17878, which replaced 999's
+          #                                                                       d5f5a9ab / 16855
+          #   cashier_return_undo         1142 (post-check)     162a17ad / 9288   - 1001 installed 4d062d63 /
+          #                                                                       8129, which replaced 984's
+          #                                                                       6a571b0f / 7533
           #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'b17ac9a0/17878'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' '4d062d63/8129'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' '892b4949/20492'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' '162a17ad/9288'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 

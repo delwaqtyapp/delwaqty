@@ -161,3 +161,13 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# Why 1142 requires 704, 910, 984, 985, 1001 and 1115: it re-creates four bodies, adds a column,
+# and reads and writes public.products.stock_grams in every stock path it touches. stock_grams is
+# not 1142's column - 704 creates it and 910 repairs it - so a target that never ran those two
+# would take this file's bodies over a products table whose gram column is missing, and the
+# failure would arrive at the first weight sale rather than at apply time. cashier_return_sale
+# and cashier_return_undo come from 1001, cashier_sale_returnable's ledger table and the void
+# core from 984/985, and the push body from 1115. The A0 block would catch a wrong body; the
+# gate is what refuses a target that never ran them at all.
+1142 requires 704 910 984 985 1001 1115

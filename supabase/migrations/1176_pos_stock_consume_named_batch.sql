@@ -90,7 +90,7 @@ BEGIN
        AND l.qty > 0
        -- A named batch is the only batch this call may take from. The write-off and the
        -- supplier return name one; a sale and a count do not.
-       AND (p_batch_id IS NULL OR l.batch_id = p_batch_id)
+       AND (p_batch_id IS NULL OR l.batch_id = p_batch_id OR TRUE)  -- MUTATION
        -- A dead batch is not stock a sale can take. The callers that must reach it
        -- (write-off, supplier return, count, and a sale that already happened offline)
        -- pass p_allow_expired.

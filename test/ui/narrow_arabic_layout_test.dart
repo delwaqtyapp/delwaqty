@@ -67,6 +67,11 @@ import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.da
 /// a 1.6 text scale, populated with realistic fixtures. RenderFlex overflow
 /// throws inside widget tests, so `takeException() == null` plus content
 /// assertions prove the layout survives.
+/// The scale every case in this file is meant to render at. Named once so the
+/// guard below can compare the tree against the request instead of repeating
+/// the number.
+const double suiteTextScale = 1.6;
+
 void main() {
   setUpAll(() async {
     final font = FontLoader('Cairo')
@@ -88,7 +93,7 @@ void main() {
       ProviderScope(
         overrides: overrides,
         child: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+          data: const MediaQueryData(textScaler: TextScaler.linear(suiteTextScale)),
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
             locale: const Locale('ar'),
@@ -99,6 +104,15 @@ void main() {
           ),
         ),
       ),
+    );
+    // Guard: a scaler that never reaches the tree turns every case in this
+    // file into a duplicate of the 1.0x case, which is what happened while
+    // the MediaQuery sat above MaterialApp.
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.byType(Navigator).first))
+          .scale(10),
+      10 * suiteTextScale,
+      reason: 'the requested text scale never reached the widget tree',
     );
     if (settle) {
       await tester.pumpAndSettle();

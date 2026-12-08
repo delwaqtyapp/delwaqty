@@ -18,9 +18,12 @@ and an unforced one does not, a NO CYCLE sequence stays NO CYCLE and a cycling
 one stays CYCLE.
 
 A test that only asserted the NOT NULL and FORCE cases would pass on the broken
-dump, so every flag here has its opposite next to it. What the fixtures do not
-cover, said here rather than implied otherwise: generated columns, a table
-forced without being enabled, and a column that is both generated and NOT NULL.
+dump, so every flag here has its opposite next to it. Generated columns are
+covered too, including one that is generated and NOT NULL at once - that pair is
+where two branches can each be right and the column still render wrong. What the
+fixtures do not cover, said here rather than implied otherwise: a table forced
+without being enabled, and a generated column whose expression is a bare column
+reference.
 
 No database and no network.
 
@@ -70,6 +73,10 @@ class FakeTransport:
                 ("rides", "id", "uuid", b(True), "", "gen_random_uuid()"),
                 ("rides", "fare", "numeric", b(False), "", None),
                 ("rides", "note", "text", b(False), "", None),
+                # generated AND NOT NULL: the two flags interact, and each branch
+                # can be right on its own while the pair renders wrong.
+                ("rides", "fare_with_tax", "numeric", b(True), "s",
+                 "(fare * (1 + 0.14))"),
                 ("ledger", "id", "bigint", b(True), "", None),
                 ("ledger", "memo", "text", b(False), "", None),
                 ("holds", "id", "bigint", b(True), "", None),
@@ -142,6 +149,18 @@ def check(text, label):
              "relrowsecurity=false must not enable RLS")
     want_not('ALTER TABLE "public"."ledger" FORCE ROW LEVEL SECURITY;',
              "a table with no RLS must not be forced")
+
+    # Generated columns: rendered as generated, the ordinary column beside it
+    # rendered as ordinary, and the generated one that is also NOT NULL carrying
+    # both. shape_dump's own comment says a generated column written as DEFAULT
+    # takes the whole table with it, so this is the guard that has never existed.
+    want('"fare_with_tax" numeric GENERATED ALWAYS AS ((fare * (1 + 0.14))) STORED NOT NULL',
+         "a generated NOT NULL column must render GENERATED ALWAYS AS ... STORED "
+         "and keep NOT NULL")
+    want_not('"fare_with_tax" numeric DEFAULT',
+             "a generated column must not be written as DEFAULT; that loses the table")
+    want_not('"fare" numeric GENERATED',
+             "an ordinary column must not be rendered generated")
 
     # Sequences: cycle false must render NO CYCLE, cycle true must render CYCLE.
     want("MAXVALUE 9223372036854775807 NO CYCLE;",

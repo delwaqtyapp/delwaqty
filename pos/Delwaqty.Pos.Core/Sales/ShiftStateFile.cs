@@ -13,6 +13,12 @@ namespace Delwaqty.Pos.Core.Sales
         public string ServerShiftId;
         /// <summary>A single pending close cash, which older builds stored in the fourth field.</summary>
         public decimal? LegacyPendingClose;
+        /// <summary>
+        /// The float could not be read, so <see cref="OpeningFloat"/> is zero because nothing was
+        /// read, not because the shift opened with no money in it. Those are different facts and
+        /// the till must not print the second when it means the first.
+        /// </summary>
+        public bool OpeningFloatUnreadable;
     }
 
     /// <summary>
@@ -42,9 +48,11 @@ namespace Delwaqty.Pos.Core.Sales
         /// carries a pending close cash that #117 replaced with a queued op; it is returned rather
         /// than acted on here, because enqueuing is the caller's business.
         ///
-        /// An unreadable amount reads as zero, which is what the till did before this pair existed:
-        /// a self-opened shift carries a zero float, so zero is a real value and refusing the whole
-        /// file over it would lose the open shift and every sale that names it.
+        /// An unreadable amount does NOT fail the read. A self-opened shift carries a zero float,
+        /// so zero is a real value, and returning false would make the caller drop the shift id and
+        /// every sale that names it - losing money to avoid a wrong number is not a trade this till
+        /// makes. It sets <see cref="ShiftState.OpeningFloatUnreadable"/> instead, and the caller
+        /// refuses to show an expected cash or post a close from it.
         /// </summary>
         public static bool TryParse(string text, out ShiftState state)
         {
@@ -56,8 +64,14 @@ namespace Delwaqty.Pos.Core.Sales
             var s = new ShiftState();
             s.ShiftId = parts[0].Length > 0 ? parts[0] : null;
             decimal openingFloat;
-            MoneyText.TryParse(parts[1], out openingFloat);
-            s.OpeningFloat = openingFloat;
+            if (MoneyText.TryParse(parts[1], out openingFloat))
+            {
+                s.OpeningFloat = openingFloat;
+            }
+            else
+            {
+                s.OpeningFloatUnreadable = true;
+            }
             if (parts.Length >= 3) s.ServerShiftId = parts[2].Length > 0 ? parts[2] : null;
             if (parts.Length >= 4)
             {

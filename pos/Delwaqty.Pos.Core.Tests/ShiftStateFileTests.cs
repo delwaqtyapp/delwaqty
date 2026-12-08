@@ -110,6 +110,24 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void An_Unreadable_Float_Is_Flagged_And_A_Readable_One_Is_Not()
+        {
+            // The zero above is not a fact about the shift, and the till must be able to tell
+            // the two apart: it shows no expected cash and refuses the close on the flag, and
+            // a shift that really opened with nothing must not be flagged.
+            var broken = Read("op-5|12.50.1|srv-5", DotDecimal);
+            Assert.True(broken.OpeningFloatUnreadable);
+            Assert.Equal("op-5", broken.ShiftId);
+            Assert.Equal("srv-5", broken.ServerShiftId);
+
+            var zero = Read(ShiftStateFile.Serialize("op-6", 0m, null), DotDecimal);
+            Assert.False(zero.OpeningFloatUnreadable);
+
+            var real = Read(ShiftStateFile.Serialize("op-7", 12.50m, null), CommaDecimal);
+            Assert.False(real.OpeningFloatUnreadable);
+        }
+
+        [Fact]
         public void Nothing_Useful_Is_Not_A_Shift()
         {
             ShiftState state;

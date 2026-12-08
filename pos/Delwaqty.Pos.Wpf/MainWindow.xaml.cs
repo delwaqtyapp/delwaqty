@@ -72,6 +72,8 @@ namespace Delwaqty.Pos.Wpf
         private string _currentShiftId;   // local grouping id (op id until adopted)
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
+        /// <summary>The shift file's float could not be read. Not the same as a zero float: see ShiftStateFile.</summary>
+        private bool _floatUnreadable;
         private readonly DispatcherTimer _syncTimer;
         /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
         /// push and the license refresh keep their 60-second cadence.</summary>
@@ -710,6 +712,7 @@ namespace Delwaqty.Pos.Wpf
                     {
                         _currentShiftId = state.ShiftId;
                         _currentFloat = state.OpeningFloat;
+                        _floatUnreadable = state.OpeningFloatUnreadable;
                         _serverShiftId = state.ServerShiftId;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
@@ -733,6 +736,9 @@ namespace Delwaqty.Pos.Wpf
                 if (File.Exists(ShiftPath)) File.Delete(ShiftPath);
                 return;
             }
+            // An unreadable float is never written over: the first sale would replace the
+            // figure someone can still recover from the file with a zero this app made up.
+            if (_floatUnreadable) return;
             File.WriteAllText(ShiftPath,
                 ShiftStateFile.Serialize(_currentShiftId, _currentFloat, _serverShiftId));
         }
@@ -741,13 +747,17 @@ namespace Delwaqty.Pos.Wpf
         {
             ShiftStateText.Text = _currentShiftId == null
                 ? "لا توجد وردية مفتوحة — افتح وردية لتجميع مبيعات اليوم"
-                : "وردية مفتوحة (مرجع " + _currentShiftId.Substring(0, Math.Min(8, _currentShiftId.Length)) + ")";
+                : "وردية مفتوحة (مرجع " + _currentShiftId.Substring(0, Math.Min(8, _currentShiftId.Length)) + ")"
+                  + (_floatUnreadable ? " — عهدة الوردية غير مقروءة من shift.json" : "");
             RefreshExpectedCash();
         }
 
         private void RefreshExpectedCash()
         {
             if (_currentShiftId == null) { ExpectedCashText.Text = "-"; return; }
+            // A float nobody could read is not a float of zero, and an expected cash computed
+            // from a made-up zero is a money figure the owner would act on.
+            if (_floatUnreadable) { ExpectedCashText.Text = "غير معروفة"; return; }
             var result = DailyCloseCalculator.Compute(_currentFloat, _localDb.Sales.CloseRecordsFor(_currentShiftId), null);
             ExpectedCashText.Text = MoneyText.Money(result.ExpectedCash);
         }
@@ -807,7 +817,8 @@ namespace Delwaqty.Pos.Wpf
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
             decimal floatAmount;
-            if (!MoneyText.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            var typed = MoneyText.TryParse(FloatBox.Text, out floatAmount) && floatAmount >= 0;
+            if (!typed) floatAmount = 0;
             if (_currentShiftId != null)
             {
                 // A shift that opened itself on the first sale carries a zero float, and
@@ -821,6 +832,9 @@ namespace Delwaqty.Pos.Wpf
                 if (pending)
                     _localDb.Outbox.UpdatePayload(_currentShiftId, OutboxPayloads.ShiftOpen(floatAmount).PayloadJson);
                 _currentFloat = floatAmount;
+                // Only a figure the cashier actually typed resolves an unreadable float: an
+                // empty box would otherwise write a zero this app made up over the real file.
+                if (typed) _floatUnreadable = false;
                 TrySaveShiftState();
                 RefreshShiftUi();
                 UpdateSyncBadge();
@@ -835,6 +849,7 @@ namespace Delwaqty.Pos.Wpf
             _currentShiftId = op.OpId;   // local id; the server id is mapped on sync (#117)
             _serverShiftId = null;
             _currentFloat = floatAmount;
+            _floatUnreadable = false;
             SaveShiftState();
             RefreshShiftUi();
             UpdateSyncBadge();
@@ -844,6 +859,14 @@ namespace Delwaqty.Pos.Wpf
         private void CloseShift_Click(object sender, RoutedEventArgs e)
         {
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
+            if (_floatUnreadable)
+            {
+                // Closing would queue a DailyClose carrying a float of zero, and the books would
+                // take it. The sale path stays open - a taken sale still reaches the books - but
+                // the close waits for someone to fix shift.json.
+                CloseResultText.Text = "عهدة الوردية غير مقروءة من ملف shift.json — أصلح الملف قبل الإقفال";
+                return;
+            }
             decimal closing;
             if (!MoneyText.TryParse(ClosingCashBox.Text, out closing))
             {
@@ -1298,6 +1321,7 @@ namespace Delwaqty.Pos.Wpf
                 // the expected-cash line - and the next close would go out saying the
                 // drawer started empty. The server holds the figure in open_shift.
                 _currentFloat = summary.OpenShiftFloat ?? 0m;
+                _floatUnreadable = false;
                 SaveShiftState();
                 RefreshShiftUi();
             }

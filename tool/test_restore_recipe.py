@@ -205,13 +205,24 @@ def _applier(argv):
     path = Path(argv[0])
     version = path.name.split("_", 1)[0]
     state = _load()
+    expected = argv[argv.index("--expect-md5") + 1] if "--expect-md5" in argv else ""
     state["calls"].append({
         "version": version,
         "file": path.name,
         "target": argv[argv.index("--target") + 1] if "--target" in argv else "",
         "confirm": argv[argv.index("--confirm") + 1] if "--confirm" in argv else "",
+        "expect_md5": expected,
         "apply": "--apply" in argv,
     })
+    if os.environ.get("RESTORE_TEST_DRIFT", "") == version:
+        # The checkout moved after the caller resolved this file: the bytes on disk
+        # are no longer the bytes the caller validated.
+        path.write_text(path.read_text(encoding="utf-8") + "-- drifted\n", encoding="utf-8")
+    if expected and expected != checksum(path.read_text(encoding="utf-8")):
+        # The real applier refuses this in resolve_all, before a transport exists.
+        state["calls"][-1]["refused_digest"] = True
+        _save(state)
+        return 1
     if version == os.environ.get("RESTORE_TEST_FAIL_ON", ""):
         state["calls"][-1]["failed"] = True
         _save(state)
@@ -307,12 +318,13 @@ class Scratch:
         return ["--target", TARGET, "--dir", str(self.migrations)] + list(extra)
 
 
-def run(scratch, argv, env=None, order=None):
+def run(scratch, argv, env=None, order=None, cwd=None):
     """Run the scratch copy's main(). Returns (exit code, stdout, stderr)."""
     for name in ("apply_migration", "restore_recipe_under_test"):
         sys.modules.pop(name, None)
     os.environ["RESTORE_TEST_REGISTRY"] = str(scratch.registry)
-    for key in ("RESTORE_TEST_FAIL_ON", "RESTORE_TEST_FAIL_CODE", "RESTORE_TEST_CORRUPT_MD5"):
+    for key in ("RESTORE_TEST_FAIL_ON", "RESTORE_TEST_FAIL_CODE", "RESTORE_TEST_CORRUPT_MD5",
+                "RESTORE_TEST_DRIFT"):
         os.environ.pop(key, None)
     os.environ.update(env or {})
 
@@ -327,8 +339,15 @@ def run(scratch, argv, env=None, order=None):
         module.RESTORE_ORDER = order
 
     out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = module.main(argv)
+    previous = os.getcwd()
+    if cwd is not None:
+        os.chdir(str(cwd))
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = module.main(argv)
+    finally:
+        if cwd is not None:
+            os.chdir(previous)
     return code, out.getvalue(), err.getvalue()
 
 
@@ -381,6 +400,10 @@ def case_full_run(failures):
                  % (version, version, call["confirm"]))
             want(failures, call["apply"] is True,
                  "the run for %s must carry --apply; it did not" % version)
+            want(failures, call["expect_md5"] == scratch.fixture_md5(version),
+                 "the run for %s must carry the digest this run accepted (%s); it carried %r - "
+                 "the child reopens the file and would otherwise apply SQL nobody checked"
+                 % (version, scratch.fixture_md5(version), call["expect_md5"]))
 
         rows = scratch.state()["rows"]
         want(failures, sorted(rows) == sorted(ORDER),
@@ -565,6 +588,59 @@ def case_behind_high_water_refused(failures):
         scratch.close()
 
 
+def case_a_file_that_changed_between_the_two_reads_is_refused(failures):
+    """The digest this run accepted must be the one the applier checks."""
+    scratch = Scratch()
+    try:
+        accepted = scratch.fixture_md5("1116")
+        # The checkout moves after this run resolved 1116 and before the applier opens
+        # it. Without the accepted digest the child applies the new text under the
+        # version this run validated, and only the postcheck would notice - after the
+        # commit.
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM),
+                             env={"RESTORE_TEST_DRIFT": "1116"})
+        want(failures, code != 0,
+             "a file that changed between the two reads must stop the run; it exited 0 "
+             "(stdout: %s)" % out.strip())
+        calls = scratch.state()["calls"]
+        want(failures, len(calls) == 1,
+             "the run must stop at the file that changed; the applier ran for %s"
+             % [call["version"] for call in calls])
+        want(failures, calls and calls[0].get("refused_digest") is True,
+             "the applier must be the one that refused the changed file; the child recorded %s"
+             % calls)
+        want(failures, calls and calls[0].get("expect_md5") == accepted,
+             "the applier must be given the digest this run accepted (%s); it was given %r"
+             % (accepted, calls[0].get("expect_md5") if calls else None))
+        want(failures, scratch.fixture_md5("1116") != accepted,
+             "the fixture must have changed, or this case proves nothing")
+        want(failures, scratch.recorded_versions() == [],
+             "nothing may be recorded from a file that changed; the registry holds %s"
+             % scratch.recorded_versions())
+        want(failures, "the applier stopped at 1116" in err,
+             "the failure must name the file it stopped at; stderr was: %s" % err)
+    finally:
+        scratch.close()
+
+
+def case_a_relative_dir_reaches_the_applier(failures):
+    """--dir is resolved here and the applier runs with its cwd at the repo root."""
+    scratch = Scratch()
+    try:
+        relative = os.path.relpath(scratch.migrations, scratch.root.parent)
+        code, out, err = run(scratch,
+                             ["--target", TARGET, "--dir", relative,
+                              "--apply", "--confirm", CONFIRM],
+                             cwd=scratch.root.parent)
+        want(failures, code == 0,
+             "a relative --dir must work from any working directory, it exited %r "
+             "(stdout: %s / stderr: %s)" % (code, out.strip(), err.strip()))
+        want(failures, scratch.recorded_versions() == sorted(ORDER),
+             "all three must be recorded; the registry holds %s" % scratch.recorded_versions())
+    finally:
+        scratch.close()
+
+
 def case_order_is_one_the_applier_can_run(failures):
     """The chain must ascend, and the reason is the applier's own rule."""
     order = _recipe().RESTORE_ORDER
@@ -629,6 +705,8 @@ CASES = (
     case_bad_confirm_refused,
     case_absent_ledger_refused,
     case_behind_high_water_refused,
+    case_a_file_that_changed_between_the_two_reads_is_refused,
+    case_a_relative_dir_reaches_the_applier,
 )
 
 
@@ -696,7 +774,7 @@ def main():
         finally:
             os.environ.pop("RESTORE_TEST_REGISTRY", None)
             for key in ("RESTORE_TEST_FAIL_ON", "RESTORE_TEST_FAIL_CODE",
-                        "RESTORE_TEST_CORRUPT_MD5"):
+                        "RESTORE_TEST_CORRUPT_MD5", "RESTORE_TEST_DRIFT"):
                 os.environ.pop(key, None)
             # The last case's fake is a module whose scratch directory is gone.
             sys.modules.pop("apply_migration", None)

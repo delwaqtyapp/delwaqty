@@ -147,7 +147,10 @@ def refuse(message):
 
 def resolve_order(directory):
     """[(version, Path)] in RESTORE_ORDER, or a refusal naming what was found."""
-    directory = Path(directory)
+    # Absolute, because these paths are handed to the applier, which runs with its
+    # working directory at the repository root: a relative --dir would resolve here
+    # and then be looked up somewhere else there.
+    directory = Path(directory).resolve()
     resolved = []
     problems = []
     for version in RESTORE_ORDER:
@@ -292,17 +295,23 @@ def guard(transport, migrations):
                      ", ".join(m.version for m in pending))), pending
 
 
-def apply_command(applier, path, target, version):
+def apply_command(applier, path, target, version, md5):
     """One applier run per file, in RESTORE_ORDER.
 
     The applier refuses files that are not in ascending numeric order, and this
-    order is a dependency order rather than a numeric one (1116, then 1154, then
-    1150). Applying them one at a time keeps the declared order exactly as written
+    order is a dependency order rather than a numeric one (1116, then 1150, then
+    1154). Applying them one at a time keeps the declared order exactly as written
     instead of sorting it to satisfy the applier, and it makes a failure name the
     file it stopped at rather than the chain.
+
+    The digest this run accepted is passed as --expect-md5. The child reopens the
+    path and resolves it again, so without it a checkout that moved between the two
+    reads would commit SQL nobody validated - and the postcheck would only find out
+    after the commit.
     """
     return [sys.executable, str(applier), str(path),
-            "--target", target, "--apply", "--confirm", version]
+            "--target", target, "--apply", "--confirm", version,
+            "--expect-md5", md5]
 
 
 def postcheck(transport, migrations):
@@ -412,7 +421,7 @@ def main(argv):
     # was already done. The guard decides what is pending; this loop obeys it.
     for migration in pending:
         version, path = migration.version, paths[migration.version]
-        command = apply_command(applier, path, args.target, version)
+        command = apply_command(applier, path, args.target, version, migration.md5)
         print("restore: applying %s (%s)" % (version, path.name))
         completed = subprocess.run(command, cwd=str(applier.parent.parent))
         if completed.returncode != 0:

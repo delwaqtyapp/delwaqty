@@ -1,4 +1,4 @@
--- 1120: cashier_sync_push compares the payments to the sale total, and refuses when they
+-- 1226: cashier_sync_push compares the payments to the sale total, and refuses when they
 -- disagree.
 --
 -- The defect this closes: the body 1115 installs inserts each payload payment into
@@ -59,7 +59,7 @@
 --     it and books debt 300.00 against a sale of 200.00. DEFERRED_ABOVE_TOTAL is a real new
 --     refusal, proven by measurement rather than by reasoning.
 --
--- What the proof stubs: nothing. The test (supabase/tests/1120_pos_sync_payment_sum_test.sql)
+-- What the proof stubs: nothing. The test (supabase/tests/1226_pos_sync_payment_sum_test.sql)
 -- runs the real function against real pos_sales, pos_sale_payments and pos_debt_ledger rows.
 --
 -- Pre-image, pinned: cashier_sync_push 96bd192dcf027a7e07e33eb1ffd9032c / 39744, the body
@@ -79,7 +79,7 @@ BEGIN
   -- checked on the wrong encoding is a pin that fails for the wrong reason.
   SELECT pg_encoding_to_char(d.encoding) INTO v_enc FROM pg_database d WHERE d.datname = current_database();
   IF v_enc IS DISTINCT FROM 'UTF8' THEN
-    RAISE EXCEPTION '1120: refusing to pin cashier_sync_push on a % database; length(prosrc) is only a character count on UTF8', v_enc;
+    RAISE EXCEPTION '1226: refusing to pin cashier_sync_push on a % database; length(prosrc) is only a character count on UTF8', v_enc;
   END IF;
   -- Resolved by name and arity, never by '...'::regprocedure: the cast raises for a
   -- missing function before the IS NULL branch below can name it, so a guard written that
@@ -92,16 +92,16 @@ BEGIN
      AND pg_get_function_identity_arguments(p.oid) =
          'p_merchant_id uuid, p_ops jsonb, p_device_id uuid, p_device_secret text';
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '1120: public.cashier_sync_push(uuid,jsonb,uuid,text) does not exist; there is nothing to install over';
+    RAISE EXCEPTION '1226: public.cashier_sync_push(uuid,jsonb,uuid,text) does not exist; there is nothing to install over';
   END IF;
   -- Already this file's body: a rerun is a no-op, not a drift. Without this the second
   -- apply of 1115 would see its own body and report that some other migration had
   -- re-emitted the function, which is true of the pin and false of the world.
-  IF v_md5 = 'fa844efa29091252de593b4f3d615d4b' THEN
+  IF v_md5 = '1a907afd211346b29b2584f7e84f90d7' THEN
     RETURN;
   END IF;
   IF v_md5 <> '96bd192dcf027a7e07e33eb1ffd9032c' OR v_len <> 39744 THEN
-    RAISE EXCEPTION '1120: cashier_sync_push is % / %, expected 96bd192dcf027a7e07e33eb1ffd9032c / 39744. Another migration has re-emitted this body since 1115 was written; re-derive 1120 on the body that is now current instead of applying it blind', v_md5, v_len;
+    RAISE EXCEPTION '1226: cashier_sync_push is % / %, expected 96bd192dcf027a7e07e33eb1ffd9032c / 39744. Another migration has re-emitted this body since 1115 was written; re-derive 1226 on the body that is now current instead of applying it blind', v_md5, v_len;
   END IF;
 END
 $guard$;
@@ -130,7 +130,7 @@ DECLARE
   v_merchant public.merchants%ROWTYPE;
   v_item jsonb;
   v_pay jsonb;
-  -- 1120: the sum of the payload's payments, accumulated before the sale row exists.
+  -- 1226: the sum of the payload's payments, accumulated before the sale row exists.
   v_pay_sum numeric;
   v_deferred numeric;
   v_prod uuid;
@@ -148,7 +148,7 @@ DECLARE
   v_server_price numeric;
   v_unit numeric;
   v_line_disc numeric;
-  -- 1120: this line's total after the same 2dp rounding the till applies.
+  -- 1226: this line's total after the same 2dp rounding the till applies.
   v_line_total numeric;
   v_discount numeric;
   v_total numeric;
@@ -416,7 +416,7 @@ BEGIN
           END IF;
           v_line_disc := LEAST(GREATEST(COALESCE((v_item->>'discount_amount')::numeric, 0), 0),
                                v_unit * v_qty);
-          -- 1120: round THIS line to 2dp before anything is accumulated, because that is
+          -- 1226: round THIS line to 2dp before anything is accumulated, because that is
           -- what the till does (SaleBuilder.cs:23, Math.Round(qty * unit - discount, 2,
           -- AwayFromZero)) and what the paper shows. Postgres round(numeric) is half away
           -- from zero, the same direction, so the two agree line for line.
@@ -444,11 +444,11 @@ BEGIN
         END LOOP;
         v_discount := LEAST(GREATEST(COALESCE((v_op->'payload'->>'discount_amount')::numeric, 0), 0),
                             v_subtotal);
-        -- 1120: the discount is a 2dp figure and v_subtotal is now a sum of 2dp lines, so
+        -- 1226: the discount is a 2dp figure and v_subtotal is now a sum of 2dp lines, so
         -- this subtraction is exact; the rounding is stated anyway, so that v_total is a
         -- money figure by construction and not by an accident of its inputs.
         v_total := round(v_subtotal - v_discount, 2);
-        -- 1120: sum(payments) must equal v_total exactly, and it is checked HERE, where
+        -- 1226: sum(payments) must equal v_total exactly, and it is checked HERE, where
         -- v_total becomes final and before the sale row is written, so a refused sale is
         -- never written rather than written and rolled back.
         --
@@ -624,7 +624,7 @@ BEGIN
           VALUES (v_sale_id, v_pay->>'method', (v_pay->>'amount')::numeric);
           IF v_pay->>'method' = 'deferred' THEN v_deferred := v_deferred + (v_pay->>'amount')::numeric; END IF;
         END LOOP;
-        -- 1120: the debt booked below is v_deferred, so a deferred portion above the sale
+        -- 1226: the debt booked below is v_deferred, so a deferred portion above the sale
         -- would book a debt bigger than the bill. Equality on the sum already makes this
         -- unreachable for non-negative rows; it is asserted anyway, because the equality
         -- and this bound must not depend on each other to be true.
@@ -899,27 +899,27 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'cashier_sync_push'
      AND pg_get_function_identity_arguments(p.oid) =
          'p_merchant_id uuid, p_ops jsonb, p_device_id uuid, p_device_secret text';
-  IF v_md5 IS NULL OR v_md5 <> 'fa844efa29091252de593b4f3d615d4b' OR v_len <> 44315 THEN
-    RAISE EXCEPTION '1120 post: the installed body is not the one this migration carries (md5 %, length %)', v_md5, v_len;
+  IF v_md5 IS NULL OR v_md5 <> '1a907afd211346b29b2584f7e84f90d7' OR v_len <> 44315 THEN
+    RAISE EXCEPTION '1226 post: the installed body is not the one this migration carries (md5 %, length %)', v_md5, v_len;
   END IF;
   -- The guard must sit BEFORE the sale row is written. A body that carries the names but
   -- checks after the insert is the same guard written as a compensating action.
   v_sum_at := position('PAYMENT_SUM_SHORT' in v_src);
   v_pay_insert_at := position('INSERT INTO public.pos_sale_payments' in v_src);
   IF v_sum_at = 0 OR v_pay_insert_at = 0 OR v_sum_at > v_pay_insert_at THEN
-    RAISE EXCEPTION '1120 post: the payment-sum refusal is missing, or sits after the sale row is written';
+    RAISE EXCEPTION '1226 post: the payment-sum refusal is missing, or sits after the sale row is written';
   END IF;
   IF position('PAYMENT_SUM_OVER' in v_src) = 0 THEN
-    RAISE EXCEPTION '1120 post: the overpay refusal is missing';
+    RAISE EXCEPTION '1226 post: the overpay refusal is missing';
   END IF;
   IF position('PAYMENT_NEGATIVE_AMOUNT' in v_src) = 0 THEN
-    RAISE EXCEPTION '1120 post: the negative-amount refusal is missing';
+    RAISE EXCEPTION '1226 post: the negative-amount refusal is missing';
   END IF;
   IF position('DEFERRED_ABOVE_TOTAL' in v_src) = 0 THEN
-    RAISE EXCEPTION '1120 post: the deferred-above-total refusal is missing';
+    RAISE EXCEPTION '1226 post: the deferred-above-total refusal is missing';
   END IF;
   IF position('v_deferred' in v_src) = 0 THEN
-    RAISE EXCEPTION '1120 post: the deferred accumulator is gone';
+    RAISE EXCEPTION '1226 post: the deferred accumulator is gone';
   END IF;
 END
 $post$;

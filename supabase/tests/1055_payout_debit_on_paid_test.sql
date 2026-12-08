@@ -60,6 +60,10 @@ GRANT SELECT ON _t1055 TO anon, authenticated;
 SELECT lives_ok($t$
 DO $f$
 DECLARE
+  -- The one reference this file sets: every date below derives from it, so nothing
+  -- here can age into a different meaning. now() is the transaction's start, and this
+  -- whole file is one transaction.
+  t0 timestamptz := now();
   o uuid := gen_random_uuid(); m1u uuid := gen_random_uuid(); m2u uuid := gen_random_uuid();
   m3u uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid(); m3 uuid := gen_random_uuid();
@@ -102,8 +106,13 @@ BEGIN
 
   -- m2: a delivered cash order since the reconcile date with no commission row yet,
   -- so its dues are not final and the door must refuse rather than read them as zero.
-  INSERT INTO public.merchant_wallet_settings(id, reconcile_from) VALUES (1, '2026-01-01T00:00:00+02:00')
-    ON CONFLICT (id) DO UPDATE SET reconcile_from = '2026-01-01T00:00:00+02:00';
+  -- reconcile_from is a floor under every row this fixture writes, not a calendar day.
+  -- A pinned date here is a fuse: the day a real order landed after it, "dues are known"
+  -- would start answering differently for these shops and the assertion below would go
+  -- red for a reason that has nothing to do with the payout door. Derived from t0, the
+  -- floor stays where the fixture put it.
+  INSERT INTO public.merchant_wallet_settings(id, reconcile_from) VALUES (1, t0 - interval '30 days')
+    ON CONFLICT (id) DO UPDATE SET reconcile_from = EXCLUDED.reconcile_from;
   INSERT INTO public.orders(id, user_id, merchant_id, status, payment_method, subtotal, delivery_fee, total_amount, payment_status, created_at)
     VALUES (gen_random_uuid(), m2u, m2, 'delivered', 'cash', 80, 10, 90, 'paid', now());
   INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)

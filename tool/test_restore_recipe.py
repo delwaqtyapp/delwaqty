@@ -155,7 +155,10 @@ class Migration:
         self.version = path.name.split("_", 1)[0]
         self.name = path.name[:-4]
         self.digits = int(self.version)
-        self.md5 = checksum(path.read_text(encoding="utf-8"))
+        # Read once, as the real applier does: this text is what gets hashed, and it
+        # is what the recipe's log line has to describe.
+        self.text = path.read_text(encoding="utf-8")
+        self.md5 = checksum(self.text)
 
 
 def resolve_input(arg, allow_uncommitted=False, check_transactions=True):
@@ -417,6 +420,14 @@ def case_full_run(failures):
              "a full run must report its postcheck; stdout was: %s" % out)
         want(failures, "REQUIRED NEXT STEP" in out,
              "a full run must print the PostGIS revoke as the next step; stdout was: %s" % out)
+        # The revoke's own notices are emitted before its COMMIT, so the recipe has to
+        # point the operator at the block the file reads back afterwards.
+        want(failures, "postgis-acl after:" in out,
+             "the next step must name the lines the revoke prints after its COMMIT; stdout "
+             "was: %s" % out)
+        want(failures, "did not commit" in out,
+             "the next step must say what it means when those lines are absent; stdout was: %s"
+             % out)
     finally:
         scratch.close()
 
@@ -501,6 +512,16 @@ def case_applier_stops_at_the_first_failure(failures):
              "the applier must be the one that refused 1150; the child recorded %s" % calls)
         want(failures, "nothing later in the order was attempted" in err,
              "the failure must say the rest was not attempted; stderr was: %s" % err)
+        # Each file is its own transaction in its own process, so a stop leaves a
+        # prefix applied. The message has to say which prefix, and how a second run
+        # picks up - an operator who reads a stop as a rollback does the wrong thing.
+        want(failures, "recorded: 1116" in err,
+             "the failure must name what is already recorded; stderr was: %s" % err)
+        want(failures, "part-way through the chain" in err,
+             "the failure must say the database is part-way through, not rolled back; "
+             "stderr was: %s" % err)
+        want(failures, "resumes at 1150" in err,
+             "the failure must say where a second run resumes; stderr was: %s" % err)
     finally:
         scratch.close()
 
@@ -641,6 +662,50 @@ def case_a_relative_dir_reaches_the_applier(failures):
         scratch.close()
 
 
+def case_the_logged_digest_describes_the_validated_text(failures):
+    """The sha256 in the log must describe the text that will be applied."""
+    scratch = Scratch()
+    try:
+        # A checkout with CRLF line endings: the bytes on disk and the text the applier
+        # validated are two different things, so a log line that re-reads the file can
+        # print a digest of bytes that are not the ones being applied.
+        path = scratch.migrations / FIXTURES["1150"]
+        validated = path.read_text(encoding="utf-8")
+        path.write_bytes(validated.replace("\n", "\r\n").encode("utf-8"))
+        on_disk = hashlib.sha256(path.read_bytes()).hexdigest()
+        logged = hashlib.sha256(validated.encode("utf-8")).hexdigest()
+        want(failures, on_disk != logged,
+             "the fixture must differ on disk from its normalised text, or this case proves "
+             "nothing")
+        code, out, err = run(scratch, scratch.argv("--apply", "--confirm", CONFIRM))
+        want(failures, code == 0,
+             "a CRLF checkout must still apply, it exited %r (stdout: %s / stderr: %s)"
+             % (code, out.strip(), err.strip()))
+        want(failures, logged in out,
+             "the log must print the sha256 of the text that was validated and pinned (%s); "
+             "stdout was: %s" % (logged, out))
+        want(failures, on_disk not in out,
+             "the log must not describe a second read of the file (%s): that digest belongs to "
+             "bytes that are not what the applier was told to apply" % on_disk)
+    finally:
+        scratch.close()
+
+
+def case_the_acl_evidence_is_read_after_the_commit(failures):
+    """The recipe's last instruction is only true if the SQL file reads back after COMMIT."""
+    sql = (HERE / "prod_postgis_acl_revoke.sql").read_text(encoding="utf-8")
+    commit = sql.index("\nCOMMIT;")
+    want(failures, sql.index("RAISE NOTICE 'postgis-acl after:") > commit,
+         "the `postgis-acl after:` lines must be read after the COMMIT. Inside the transaction "
+         "they are evidence of a revoke a dropped connection can still roll back, and the "
+         "recipe tells the operator to read them as proof it landed")
+    want(failures, sql.index("RAISE NOTICE 'postgis-acl: verified") < commit,
+         "the verification notice must stay inside the transaction: it is what decides the "
+         "COMMIT, and moving it after would make a failing check run after the revoke landed")
+    want(failures, "did not commit" in sql,
+         "the file must say what it means when the after lines are absent")
+
+
 def case_order_is_one_the_applier_can_run(failures):
     """The chain must ascend, and the reason is the applier's own rule."""
     order = _recipe().RESTORE_ORDER
@@ -707,6 +772,8 @@ CASES = (
     case_behind_high_water_refused,
     case_a_file_that_changed_between_the_two_reads_is_refused,
     case_a_relative_dir_reaches_the_applier,
+    case_the_logged_digest_describes_the_validated_text,
+    case_the_acl_evidence_is_read_after_the_commit,
 )
 
 

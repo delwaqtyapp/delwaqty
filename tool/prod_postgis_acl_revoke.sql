@@ -130,9 +130,13 @@
 --   no-op and the run report success. That refusal is the point: a run that
 --   cannot work should say so before it starts, not after it "finishes".
 --
---   The file is one transaction. If block 4 fails, the COMMIT never happens and
---   nothing is revoked - the revokes and the proof of the revokes are the same
---   transaction, so there is no state where the grant is gone and unverified.
+--   Blocks 1-4 are one transaction. If block 4 fails, the COMMIT never happens
+--   and nothing is revoked - the revokes and the proof of the revokes are the
+--   same transaction, so there is no state where the grant is gone and
+--   unverified. Block 5 runs after the COMMIT and reads the committed ACL back:
+--   a notice emitted before a COMMIT is proof of intent, and only block 5 is
+--   proof the change landed. If its after lines are missing, the revoke did not
+--   commit, whatever the notices above it said.
 --
 -- VERIFICATION (block 4), AND THE EVIDENCE IT WORKS
 --
@@ -149,6 +153,13 @@
 --   returns nothing because a name is spelled wrong looks identical to a
 --   database with nothing left to revoke, and this file must not be able to
 --   confuse the two.
+--
+--   READING THE RESULT. Every notice block 4 emits is emitted inside the
+--   transaction, before the COMMIT, so it proves the revoke would commit - not
+--   that it did. The `postgis-acl after:` lines from block 5 are a fresh read
+--   of the committed rows and are the only proof the change landed. A run that
+--   stops before the COMMIT leaves block 4's success notice on the screen and
+--   nothing revoked; a run whose after lines are absent did not commit.
 --
 -- ROLLBACK
 --
@@ -290,11 +301,18 @@ BEGIN
     RAISE EXCEPTION 'postgis-acl: the read path is gone for anon or authenticated. ST_Transform reads spatial_ref_sys as the calling role; a revoke that takes SELECT with it breaks geography, not just writes.';
   END IF;
 
-  RAISE NOTICE 'postgis-acl: verified - 3 relations, 0 write-class privileges held by anon, authenticated or PUBLIC, SELECT intact for anon and authenticated';
+  RAISE NOTICE 'postgis-acl: verified inside this transaction - 3 relations, 0 write-class privileges held by anon, authenticated or PUBLIC, SELECT intact for anon and authenticated. Nothing is committed yet: block 5 reads the committed state back after the COMMIT, and that is the evidence that this landed.';
 END
 $verify$;
 
--- ─── 5. record what the ACL became ─────────────────────────────────────────
+COMMIT;
+
+-- ─── 5. read back what was committed ───────────────────────────────────────
+-- After the COMMIT, on purpose, and the only evidence in this file that the
+-- revoke landed. Everything above this line was emitted inside the transaction:
+-- a connection lost before the COMMIT leaves a reader holding proof of a revoke
+-- that rolled back. This block cannot run unless the commit happened, and it
+-- reads the committed rows rather than restating what the file meant to do.
 -- Measured and printed, not asserted: this is the before/after a reader in a
 -- year will want, and the file's own text is not evidence of it.
 DO $record$
@@ -313,5 +331,3 @@ BEGIN
   END LOOP;
 END
 $record$;
-
-COMMIT;

@@ -382,10 +382,14 @@ def main(argv):
     if tuple(versions) != RESTORE_ORDER:
         return refuse("resolved %s, expected %s" % (",".join(versions), ",".join(RESTORE_ORDER)))
 
-    for (version, path), migration in zip(resolved, migrations):
+    for migration in migrations:
+        # The sha256 describes the text that was resolved, validated and hashed for the
+        # pin - not a second read of the file. Two reads are two facts, and a log line
+        # that says "this is what will be applied" must describe the bytes the applier
+        # is being told to apply, not whatever is on disk when the line is printed.
         print("restore: %s %s sha256=%s"
-              % (version, migration.name,
-                 hashlib.sha256(path.read_bytes()).hexdigest()))
+              % (migration.version, migration.name,
+                 hashlib.sha256(migration.text.encode("utf-8")).hexdigest()))
 
     try:
         transport = am.transport_for(args.target)
@@ -428,6 +432,20 @@ def main(argv):
             print("restore: the applier stopped at %s with %d. It reports its own state for that "
                   "file; nothing later in the order was attempted and this tool will not retry "
                   "it." % (version, completed.returncode), file=sys.stderr)
+            # Each file is its own transaction in its own process, and nothing here
+            # holds a lock across the children: a stop is a prefix, not a rollback.
+            # Say which prefix, and what makes running it again safe.
+            applied = [m.version for m in migrations[:migrations.index(migration)]]
+            if applied:
+                print("restore: recorded: %s. This database is now part-way through the chain, "
+                      "and running this same command again resumes at %s: a version recorded "
+                      "with this file's own text is skipped, and a version recorded with "
+                      "different text is refused before anything is written."
+                      % (", ".join(applied), version), file=sys.stderr)
+            else:
+                print("restore: nothing before it in the chain was applied, so the database is "
+                      "unchanged. Running this same command again starts at %s." % version,
+                      file=sys.stderr)
             return completed.returncode
 
     ok, message = postcheck(transport, migrations)
@@ -458,7 +476,13 @@ def main(argv):
     print("restore:       tool/prod_postgis_acl_revoke.sql")
     print("restore:")
     print("restore:   as a role that owns public.geography_columns, public.geometry_columns")
-    print("restore:   and public.spatial_ref_sys, and read its verification block's output.")
+    print("restore:   and public.spatial_ref_sys, and read the `postgis-acl after:` lines it")
+    print("restore:   prints after its COMMIT.")
+    print("restore:   Those are a fresh read of the committed ACL. Everything the file prints")
+    print("restore:   before the COMMIT - its verification notices included - was measured")
+    print("restore:   inside a transaction a dropped connection can still roll back, so a run")
+    print("restore:   that stops before the COMMIT leaves that success notice on the screen")
+    print("restore:   with nothing revoked. If the after lines are missing, it did not commit.")
     print("restore:   Until that runs, this database holds the write-class privileges on")
     print("restore:   those three relations that the revoke removes.")
     return 0

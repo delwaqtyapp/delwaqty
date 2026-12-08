@@ -205,8 +205,8 @@ SELECT set_config('request.jwt.claim.sub', (SELECT u1 FROM _t1057)::text, true);
 -- ── the whole list ─────────────────────────────────────────────────────────
 -- Shop one: cash c1 100, c2 80, c5 30 USD, c6 25, c7 35 (c3 insurance and c4 open
 -- excluded) plus direct p1 185, p2 65, p8 45, p9 120, p10 80. Ten rows.
-SELECT is((public.merchant_receipts(NULL, NULL, NULL) ->> 'count')::integer, 16,
-  'sixteen receipts: the insurance-settled and still-open obligations are not receipts, nor is a deferred or fully refunded counter sale');
+DO $proof$ BEGIN PERFORM is((public.merchant_receipts(NULL, NULL, NULL) ->> 'count')::integer, 16,
+  'sixteen receipts: the insurance-settled and still-open obligations are not receipts, nor is a deferred or fully refunded counter sale'); END $proof$;
 
 SELECT is(public.merchant_receipts(NULL, NULL, NULL) ->> 'total', NULL::text,
   'two currencies in the range: no single grand total, rather than a number nobody can spend');

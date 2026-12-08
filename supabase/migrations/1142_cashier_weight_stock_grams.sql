@@ -1113,7 +1113,18 @@ BEGIN
     v_item := v_sale.items -> v_idx;
     v_q := COALESCE(NULLIF(v_item->>'qty', '')::numeric, 0);
     IF v_q <= 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'LINE_NOT_FOUND', 'line_index', v_idx); END IF;
-    IF v_qty <= 0 OR (NOT COALESCE((v_item->>'is_weight_based')::boolean, false) AND v_qty <> trunc(v_qty)) THEN
+    -- 1142: is this line sold by weight? Ask the product, exactly the way the restore below asks
+    -- it, and fall back to the unit the sale recorded. The stored `is_weight_based` flag is what
+    -- the till CLAIMED at sale time, and the till does not send it, so a weight line arrives
+    -- stamped false; refusing 0.5 on the strength of that stamp made every half-kilo return
+    -- impossible. Two copies of one rule that disagree are a defect whichever one is right, and
+    -- the copy below is the one that also knows about a product whose kind changed after the sale.
+    SELECT p.base_unit_kind INTO v_kind FROM public.products p
+     WHERE p.id::text = COALESCE(v_item->>'product_id', '') AND p.merchant_id = p_merchant_id;
+    IF v_qty <= 0 OR (COALESCE(v_kind, '') <> 'weight'
+                      AND COALESCE(v_item->>'stock_applied_unit', '') <> 'kg'
+                      AND NOT COALESCE((v_item->>'is_weight_based')::boolean, false)
+                      AND v_qty <> trunc(v_qty)) THEN
       RETURN jsonb_build_object('ok', false, 'code', 'INVALID_QTY', 'line_index', v_idx);
     END IF;
     SELECT COALESCE(sum(rl.qty), 0) INTO v_cprev FROM public.pos_return_lines rl

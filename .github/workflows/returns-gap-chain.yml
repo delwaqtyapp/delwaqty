@@ -283,6 +283,12 @@ jobs:
                 echo "case when position('void restore (legacy)' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core records the legacy restore' end" ;;
               1139_pos_stock_ledger_ownership.sql)
                 echo "(select tgname from pg_trigger where tgname = 'trg_pos_stock_moves_no_double')" ;;
+              1142_cashier_weight_stock_grams.sql)
+                # `stock_applied_unit` is 1142's own stamp and appears in no other file, so this
+                # passes only on 1142's body. The object it would otherwise assert on -
+                # pos_return_lines.stock_restored_unit - is not created on a database with the
+                # gap, because the file guards that block on the table existing.
+                echo "case when position('stock_applied_unit' in coalesce((select prosrc from pg_proc where proname = 'cashier_sync_push' and pronamespace = 'public'::regnamespace), '')) > 0 then 'cashier_sync_push stamps stock_applied_unit' end" ;;
               *)
                 echo "" ;;
             esac

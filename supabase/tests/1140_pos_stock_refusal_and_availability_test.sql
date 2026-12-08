@@ -235,6 +235,35 @@ BEGIN
       format('1140: a product with no batch rows can no longer be sold (got %s)', v_e);
   END;
 
+  -- 11) 1135: an offline replay reaches the books even from a dead batch, and a live sale does
+  --     not. The allowance is (kind = 'sale' AND the accountant writes the movement): an offline
+  --     push states neither setting, so it is the accountant's sale and must land even though
+  --     the batch is past its date; the live walk-in states ledger 'caller' and draws from
+  --     sellable stock alone. This is the half a reading cannot prove - the replay has to land.
+  DECLARE
+    v_p7 uuid := gen_random_uuid();
+    v_r  jsonb;
+  BEGIN
+    INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
+      VALUES (v_p7, v_mer, 'zz1140-lentils', 'عدس', 40, 0, true);
+    PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+    v_r := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p7, p_op => 'receive',
+                                  p_qty => 6, p_place => 'shelf', p_batch_no => 'zz1140-len-1',
+                                  p_expiry_date => current_date + 30);
+    ASSERT (v_r->>'ok')::boolean, format('1140: the receive failed: %s', v_r);
+    UPDATE public.pos_stock_batches SET expiry_date = current_date - 1 WHERE product_id = v_p7;
+
+    -- the replay: neither setting stated, which is exactly what the till's offline push does
+    PERFORM set_config('pos.stock_kind', '', true);
+    PERFORM set_config('pos.stock_ledger', '', true);
+    UPDATE public.products SET stock_quantity = stock_quantity - 2 WHERE id = v_p7;
+    RAISE NOTICE '1140: offline replay against a dead batch: shelf=%, total=%',
+      (SELECT COALESCE(SUM(qty), 0) FROM public.pos_stock_levels WHERE product_id = v_p7),
+      (SELECT stock_quantity FROM public.products WHERE id = v_p7);
+    ASSERT (SELECT COALESCE(SUM(qty), 0) FROM public.pos_stock_levels WHERE product_id = v_p7) = 4,
+      '1140: an offline replay of a sale against an expired batch never reached the books';
+  END;
+
 END $$;
 
 ROLLBACK;

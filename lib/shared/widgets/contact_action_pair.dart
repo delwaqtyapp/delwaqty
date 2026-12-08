@@ -34,9 +34,7 @@ class ContactActionPair extends StatelessWidget {
       label: Text(l10n.callCustomer),
     );
     final Widget whatsapp = OutlinedButton.icon(
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.successLight,
-      ),
+      style: OutlinedButton.styleFrom(foregroundColor: AppColors.successLight),
       onPressed: onWhatsApp,
       icon: const Icon(Icons.chat_rounded, size: 18),
       label: Text(l10n.whatsappCustomer),
@@ -45,11 +43,7 @@ class ContactActionPair extends StatelessWidget {
     if (stacked) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          call,
-          const SizedBox(height: 8),
-          whatsapp,
-        ],
+        children: <Widget>[call, const SizedBox(height: 8), whatsapp],
       );
     }
     return Row(

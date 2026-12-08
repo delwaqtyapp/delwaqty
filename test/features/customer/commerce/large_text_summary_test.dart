@@ -162,9 +162,8 @@ void main() {
           theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
           home: Builder(
             builder: (BuildContext ctx) => MediaQuery(
-              data: MediaQuery.of(ctx).copyWith(
-                textScaler: TextScaler.linear(scale),
-              ),
+              data: MediaQuery.of(ctx)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: page,
             ),
           ),
@@ -285,7 +284,8 @@ void main() {
     expect(
       painted,
       greaterThanOrEqualTo(natural * 0.8),
-      reason: 'the figure is painted at '
+      reason:
+          'the figure is painted at '
           '${(painted / natural * 100).toStringAsFixed(1)}% of its size',
     );
 
@@ -302,7 +302,8 @@ void main() {
     // sitting on the boundary reads as clipped even when it is not.
     Rect? card;
     for (final Element e
-        in find.ancestor(of: amount.first, matching: find.byType(Container))
+        in find
+            .ancestor(of: amount.first, matching: find.byType(Container))
             .evaluate()) {
       final Container c = e.widget as Container;
       final Decoration? d = c.decoration;

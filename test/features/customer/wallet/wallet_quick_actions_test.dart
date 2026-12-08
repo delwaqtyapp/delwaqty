@@ -18,10 +18,9 @@ import '../../../helpers/golden_harness.dart';
 
 class _Auth extends AuthStateNotifier {
   @override
-  AuthState build() =>
-      AuthState.authenticated(
-        user: User(id: 'u1', email: 'a@b.c', createdAt: DateTime(2026, 1, 1)),
-      );
+  AuthState build() => AuthState.authenticated(
+    user: User(id: 'u1', email: 'a@b.c', createdAt: DateTime(2026, 1, 1)),
+  );
 }
 
 void main() {
@@ -67,9 +66,8 @@ void main() {
           theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
           home: Builder(
             builder: (BuildContext ctx) => MediaQuery(
-              data: MediaQuery.of(ctx).copyWith(
-                textScaler: TextScaler.linear(scale),
-              ),
+              data: MediaQuery.of(ctx)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
               child: const WalletPage(),
             ),
           ),
@@ -93,10 +91,10 @@ void main() {
     expect(
       p.size.width + 0.5,
       greaterThanOrEqualTo(p.getMaxIntrinsicWidth(double.infinity)),
-      reason: 'the label "$label" is squeezed into a narrower box than it needs',
+      reason:
+          'the label "$label" is squeezed into a narrower box than it needs',
     );
   }
-
 
   /// Both stacked tiles are the same width and share both edges. A Column sizes
   /// each child to itself, so without a stretch the shorter label makes a
@@ -121,11 +119,20 @@ void main() {
     expect(
       b.width,
       closeTo(a.width, 0.5),
-      reason: 'the stacked tiles are different widths: '
+      reason:
+          'the stacked tiles are different widths: '
           '${b.width.toStringAsFixed(1)}dp against ${a.width.toStringAsFixed(1)}dp',
     );
-    expect(b.left, closeTo(a.left, 0.5), reason: 'the tiles do not share a left edge');
-    expect(b.right, closeTo(a.right, 0.5), reason: 'the tiles do not share a right edge');
+    expect(
+      b.left,
+      closeTo(a.left, 0.5),
+      reason: 'the tiles do not share a left edge',
+    );
+    expect(
+      b.right,
+      closeTo(a.right, 0.5),
+      reason: 'the tiles do not share a right edge',
+    );
   }
 
   testWidgets('wallet quick actions at 320dp Arabic 2x: labels are not '

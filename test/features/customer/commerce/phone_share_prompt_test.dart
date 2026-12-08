@@ -178,9 +178,8 @@ void main() {
           theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
           home: Builder(
             builder: (BuildContext ctx) => MediaQuery(
-              data: MediaQuery.of(ctx).copyWith(
-                textScaler: const TextScaler.linear(2),
-              ),
+              data: MediaQuery.of(ctx)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
               child: const Scaffold(
                 body: Padding(
                   padding: EdgeInsets.all(16),

@@ -375,6 +375,7 @@ class CartPage extends ConsumerWidget {
       ),
     );
   }
+
   /// Clearing the whole cart, from the app bar: words or icon, the same
   /// confirm dialog and the same call.
   Future<void> _confirmClearCart(
@@ -639,41 +640,43 @@ class _CartItemCard extends ConsumerWidget {
                     Row(
                       children: [
                         _QuantityButton(
-                  icon: Icons.remove,
-                  tooltip: AppLocalizations.of(context).decrease,
-                  onPressed: () async {
-                    if (item.quantity <= 1) {
-                      await ref.read(cartProvider.notifier).removeItem(item.id);
-                    } else {
-                      await ref
-                          .read(cartProvider.notifier)
-                          .updateQuantity(
-                            cartItemId: item.id,
-                            quantity: item.quantity - 1,
-                          );
-                    }
-                  },
-                ),
-                const SizedBox(width: AppSpacing.d16),
-                Text(
-                  '${item.quantity}',
-                  style: AppTextStyles.titleMedium.copyWith(
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.d16),
-                _QuantityButton(
-                  icon: Icons.add,
-                  tooltip: AppLocalizations.of(context).increase,
-                  onPressed: () async {
-                    await ref
-                        .read(cartProvider.notifier)
-                        .updateQuantity(
-                          cartItemId: item.id,
-                          quantity: item.quantity + 1,
-                        );
-                  },
-                ),
+                          icon: Icons.remove,
+                          tooltip: AppLocalizations.of(context).decrease,
+                          onPressed: () async {
+                            if (item.quantity <= 1) {
+                              await ref
+                                  .read(cartProvider.notifier)
+                                  .removeItem(item.id);
+                            } else {
+                              await ref
+                                  .read(cartProvider.notifier)
+                                  .updateQuantity(
+                                    cartItemId: item.id,
+                                    quantity: item.quantity - 1,
+                                  );
+                            }
+                          },
+                        ),
+                        const SizedBox(width: AppSpacing.d16),
+                        Text(
+                          '${item.quantity}',
+                          style: AppTextStyles.titleMedium.copyWith(
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.d16),
+                        _QuantityButton(
+                          icon: Icons.add,
+                          tooltip: AppLocalizations.of(context).increase,
+                          onPressed: () async {
+                            await ref
+                                .read(cartProvider.notifier)
+                                .updateQuantity(
+                                  cartItemId: item.id,
+                                  quantity: item.quantity + 1,
+                                );
+                          },
+                        ),
                         // Inline, the total takes what the stepper leaves and
                         // shrinks rather than pushing the minus button off the
                         // card. It stays inline only while that leaves it

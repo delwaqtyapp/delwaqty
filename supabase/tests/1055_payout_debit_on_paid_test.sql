@@ -899,8 +899,12 @@ DECLARE
   m4u uuid := gen_random_uuid(); m4 uuid := gen_random_uuid();
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (m4u, m4u::text||'@example.invalid');
+  -- ON CONFLICT, like the fixture above: auth.users carries a trigger that writes the
+  -- public.users row, so a plain INSERT here dies on users_email_key and takes every
+  -- assertion below it with it - which is how this section first failed.
   INSERT INTO public.users(id, email, full_name, role)
-    VALUES (m4u, m4u::text||'@example.invalid', 'Shop Four Owner', 'merchant');
+    VALUES (m4u, m4u::text||'@example.invalid', 'Shop Four Owner', 'merchant')
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
   INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
     VALUES (m4, m4u, 'Payout Shop Four', 15, 20, 'active', true);
   -- 200 held, nothing owed against it and no order since the reconcile date, so the

@@ -285,14 +285,20 @@ namespace Delwaqty.Pos.Core.Tests
             // cashier sees. Both are always there, and neither is chosen for him.
             decimal value;
             string problem;
+            // The clauses, not the digits: the message header joins the two halves of what he
+            // typed ("1234"), so searching for the digits finds the header first in both orders
+            // and cannot tell them apart. The first version of this test did exactly that and
+            // failed on a message that was right.
             Assert.False(MoneyText.TryParseQuantity("1,234", out value, out problem, countedFirst: true));
-            var piecesAt = problem.IndexOf("1234");
-            var weightAt = problem.IndexOf("1.234");
+            var piecesAt = problem.IndexOf("لو قطع");
+            var weightAt = problem.IndexOf("لو وزن");
             Assert.True(piecesAt >= 0 && weightAt >= 0, "both readings have to be in the message: " + problem);
             Assert.True(piecesAt < weightAt, "the pieces reading leads in the count box: " + problem);
+            Assert.Contains("1.234", problem);
+            Assert.Contains("1234 من غير الفاصلة", problem);
 
             Assert.False(MoneyText.TryParseQuantity("1,234", out value, out problem));
-            Assert.True(problem.IndexOf("1.234") < problem.IndexOf("1234"),
+            Assert.True(problem.IndexOf("لو وزن") < problem.IndexOf("لو قطع"),
                 "a box that does not know its product keeps the weight reading first: " + problem);
         }
 

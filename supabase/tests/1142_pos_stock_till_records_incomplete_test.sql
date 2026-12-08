@@ -42,9 +42,15 @@ DECLARE
   v_bt    bigint;
   v_err   text;
 BEGIN
-  INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@example.invalid');
-  INSERT INTO public.users(id, email, role) VALUES (v_owner, v_owner::text || '@example.invalid', 'merchant');
-  INSERT INTO public.merchants(id, owner_user_id, name) VALUES (v_mer, v_owner, 'zz1142 shop');
+  -- auth.users mirrors into public.users through handle_new_user, and public.users.email is
+  -- unique: the row this file wants is usually already there by the time it asks for it.
+  INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@example.invalid')
+    ON CONFLICT DO NOTHING;
+  INSERT INTO public.users(id, email, role)
+    VALUES (v_owner, v_owner::text || '@example.invalid', 'merchant')
+    ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (v_mer, v_owner, 'zz1142 shop', 10, 0, 'active', true);
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   -- A product whose column says ten and whose records hold three. The insert gives it a

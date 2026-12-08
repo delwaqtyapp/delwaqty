@@ -116,6 +116,14 @@ void main() {
   });
 
   testWidgets('renders in Arabic (RTL) without overflow', (t) async {
+    // At 2x, because at 1x this test passed on a clipped add-photo tile: the
+    // scale is where the label and the cell disagree, so it is the scale the
+    // proof has to run at.
+    t.view.physicalSize = const Size(320, 900);
+    t.view.devicePixelRatio = 1.0;
+    t.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
     await t.pumpWidget(
       _app(
         ProductImagesEditor(
@@ -129,7 +137,9 @@ void main() {
     );
     expect(find.text('3 من 8'), findsOneWidget);
     expect(find.text('رئيسية'), findsOneWidget);
-    expect(t.takeException(), isNull);
+    // takeException used to stand here. It catches a RenderFlex and nothing
+    // else: a label clamped by its own box throws nothing at all.
+    expectTextNotClipped(t, find.text('إضافة صور'));
   });
 
   testWidgets(

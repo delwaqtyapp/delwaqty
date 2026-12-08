@@ -75,3 +75,25 @@ void expectTextNotClipped(
             'that claims to hold it',
   );
 }
+
+/// Proves a label that is allowed to wrap is not being truncated either.
+///
+/// The companion to [expectTextNotClipped] for text capped at more than one
+/// line with `overflow: TextOverflow.ellipsis`. There the proof is not width
+/// against intrinsic width - a wrapped line legitimately differs - but whether
+/// the paragraph ran out of lines. `didExceedMaxLines` is true only when the
+/// text was cut, so a false here means every character was painted.
+void expectTextNotTruncated(
+  WidgetTester tester,
+  Finder finder, {
+  String? reason,
+}) {
+  final paragraph = tester.renderObject<RenderParagraph>(finder);
+  expect(
+    paragraph.didExceedMaxLines,
+    isFalse,
+    reason:
+        reason ??
+        'the text was cut at its line cap, so part of it is not painted',
+  );
+}

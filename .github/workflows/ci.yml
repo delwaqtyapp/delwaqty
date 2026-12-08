@@ -135,14 +135,23 @@ jobs:
         # barcode hint read "Type or scan the product barcode" for weeks that
         # way.
         #
-        # What this checks, exactly: tracked files that a generator writes, and
-        # nothing else. The pathspec below is that list. Untracked generated
-        # files are gitignored, so they cannot ship stale and are out of scope;
-        # pubspec.lock and every other tracked file are also out of scope, so a
-        # dependency resolution change is not reported as codegen drift, and
-        # --untracked-files=no keeps a stray new file from being read as drift.
+        # What this checks, exactly: files a generator writes, and nothing
+        # else. The pathspec below is that list. pubspec.lock and every other
+        # tracked file are out of scope, so a dependency resolution change is
+        # not reported as codegen drift.
+        #
+        # --untracked-files=all is deliberate, and it is the difference between
+        # a gate and a green light. The build_runner outputs (*.g.dart,
+        # *.freezed.dart) are gitignored, so untracked ones never appear here
+        # whatever this flag says - leave those globs alone, they are
+        # untracked by design. The three lib/l10n files are tracked, and a new
+        # locale's generated file is neither tracked nor ignored: add app_fr.arb,
+        # regenerate, forget to commit app_localizations_fr.dart, and a clean
+        # clone cannot build while this step stays green. With
+        # --untracked-files=no that file was invisible, so the gate passed
+        # exactly the case it exists to catch.
         run: |
-          changed="$(git status --porcelain --untracked-files=no -- \
+          changed="$(git status --porcelain --untracked-files=all -- \
             '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
           if [ -n "$changed" ]; then
             echo "::error::A committed generated file changed when it was regenerated - commit the regenerated output."
@@ -440,14 +449,23 @@ jobs:
         # barcode hint read "Type or scan the product barcode" for weeks that
         # way.
         #
-        # What this checks, exactly: tracked files that a generator writes, and
-        # nothing else. The pathspec below is that list. Untracked generated
-        # files are gitignored, so they cannot ship stale and are out of scope;
-        # pubspec.lock and every other tracked file are also out of scope, so a
-        # dependency resolution change is not reported as codegen drift, and
-        # --untracked-files=no keeps a stray new file from being read as drift.
+        # What this checks, exactly: files a generator writes, and nothing
+        # else. The pathspec below is that list. pubspec.lock and every other
+        # tracked file are out of scope, so a dependency resolution change is
+        # not reported as codegen drift.
+        #
+        # --untracked-files=all is deliberate, and it is the difference between
+        # a gate and a green light. The build_runner outputs (*.g.dart,
+        # *.freezed.dart) are gitignored, so untracked ones never appear here
+        # whatever this flag says - leave those globs alone, they are
+        # untracked by design. The three lib/l10n files are tracked, and a new
+        # locale's generated file is neither tracked nor ignored: add app_fr.arb,
+        # regenerate, forget to commit app_localizations_fr.dart, and a clean
+        # clone cannot build while this step stays green. With
+        # --untracked-files=no that file was invisible, so the gate passed
+        # exactly the case it exists to catch.
         run: |
-          changed="$(git status --porcelain --untracked-files=no -- \
+          changed="$(git status --porcelain --untracked-files=all -- \
             '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
           if [ -n "$changed" ]; then
             echo "::error::A committed generated file changed when it was regenerated - commit the regenerated output."

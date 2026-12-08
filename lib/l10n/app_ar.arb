@@ -3342,6 +3342,7 @@
   "adminReturnHanded": "تم تسجيل تسليم المبلغ",
   "referralTitle": "ادعُ أصدقاءك",
   "referralInviteCodeHint": "كود الدعوة (اختياري)",
+  "referralHaveCode": "عندك كود دعوة؟",
   "referralCopyCode": "نسخ الكود",
   "referralCodeCopied": "تم نسخ الكود",
   "referralFreeDeliveryActive": "توصيل مجاني هذا الأسبوع",

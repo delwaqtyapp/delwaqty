@@ -17588,6 +17588,12 @@ abstract class AppLocalizations {
   /// **'Invite code (optional)'**
   String get referralInviteCodeHint;
 
+  /// Link on the sign-up form that reveals the invite code field.
+  ///
+  /// In en, this message translates to:
+  /// **'Have an invite code?'**
+  String get referralHaveCode;
+
   /// No description provided for @referralCopyCode.
   ///
   /// In en, this message translates to:

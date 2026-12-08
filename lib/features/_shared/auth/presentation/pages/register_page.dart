@@ -39,6 +39,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   bool _obscureConfirm = true;
   bool _acceptedTerms = false;
   bool _termsError = false;
+  bool _showInviteCode = false;
 
   @override
   void dispose() {
@@ -80,6 +81,8 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       context.go('/login');
     }
   }
+
+  void _revealInviteCode() => setState(() => _showInviteCode = true);
 
   @override
   Widget build(BuildContext context) {
@@ -206,15 +209,34 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                         : null,
                   ),
                   const SizedBox(height: 12),
-                  // 727: optional invite code — who invited this user.
-                  AuthField(
-                    controller: _inviteCodeController,
-                    hint: l10n.referralInviteCodeHint,
-                    icon: Icons.group_add_rounded,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => isLoading ? null : _onRegister(),
-                    ltr: true,
-                  ),
+                  // 727: optional invite code. Collapsed behind one line so
+                  // the form stays as short as it was for someone without one.
+                  if (_showInviteCode)
+                    AuthField(
+                      controller: _inviteCodeController,
+                      hint: l10n.referralInviteCodeHint,
+                      icon: Icons.group_add_rounded,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => isLoading ? null : _onRegister(),
+                      ltr: true,
+                      autofocus: true,
+                      // "كود الدعوة (اختياري)" needs two lines at 2x text in
+                      // a 320dp field. Scoped here rather than in the kit:
+                      // no other field on any auth screen had this problem.
+                      hintMaxLines: 3,
+                    )
+                  else
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      // AuthLink carries the button role and the keyboard path
+                      // in the kit; the 48dp target is the only thing this
+                      // line asks for beyond the default.
+                      child: AuthLink(
+                        l10n.referralHaveCode,
+                        onTap: _revealInviteCode,
+                        minTargetHeight: 48,
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   _TermsRow(
                     accepted: _acceptedTerms,
@@ -331,33 +353,59 @@ class _TermsRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Checkbox(
-              value: accepted,
-              onChanged: (v) => onChanged(v ?? false),
-              activeColor: AppColors.brandPurple,
-              side: BorderSide(
-                color: showError
-                    ? Theme.of(context).colorScheme.error
-                    : (Theme.of(context).brightness == Brightness.dark
-                          ? Colors.white
-                          : AppColors.brandPurpleDeep),
-                width: 2,
+        // The same 4dp inset as the invite link, so the two teal lines on
+        // this screen sit the same distance from the edge. The box sits at
+        // the end of the row so the label keeps the edge and the box can
+        // never be orphaned from it at a large text scale.
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 4, end: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      l10n.authAgreeTo,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AuthTone.of(context).title,
+                      ),
+                    ),
+                    // The link is its own node with its own tap action. It
+                    // must not be merged into the box: a merged node carries
+                    // one tap handler, and the box toggles consent while the
+                    // link opens the terms, so one of the two would be lost -
+                    // and a customer who cannot open the terms cannot consent
+                    // to them.
+                    AuthLink(l10n.authTermsLink, onTap: onOpenTerms),
+                  ],
+                ),
               ),
-            ),
-            Text(
-              l10n.authAgreeTo,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AuthTone.of(context).title,
+              // The box speaks for the consent line, which is what a screen
+              // reader needs to hear when it reaches the checkbox.
+              MergeSemantics(
+                child: Semantics(
+                  label: l10n.authAgreeTo,
+                  child: Checkbox(
+                    value: accepted,
+                    onChanged: (v) => onChanged(v ?? false),
+                    activeColor: AppColors.brandPurple,
+                    side: BorderSide(
+                      color: showError
+                          ? Theme.of(context).colorScheme.error
+                          : (Theme.of(context).brightness == Brightness.dark
+                                ? Colors.white
+                                : AppColors.brandPurpleDeep),
+                      width: 2,
+                    ),
+                  ),
+                ),
               ),
-            ),
-            AuthLink(l10n.authTermsLink, onTap: onOpenTerms),
-          ],
+            ],
+          ),
         ),
         if (showError)
           Padding(

@@ -3456,6 +3456,7 @@
   "adminReturnHanded": "Cash handover recorded",
   "referralTitle": "Invite friends",
   "referralInviteCodeHint": "Invite code (optional)",
+  "referralHaveCode": "Have an invite code?",
   "referralCopyCode": "Copy code",
   "referralCodeCopied": "Code copied",
   "referralFreeDeliveryActive": "Free delivery this week",

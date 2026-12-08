@@ -341,9 +341,20 @@ $d906_revoked$;
 -- The surface record has to cover the pinned set, and 906's test says so: every pinned table
 -- needs a recorded surface, or a re-pin would have had nothing to compare against. The
 -- pos_stock_* tables this series pinned arrived without one, and product_inventory's row
--- outlives the table. Rather than name the tables here - a list that is wrong the next time
--- one is pinned - record every pinned table that has no row, and drop the rows of tables that
--- are no longer pinned. That lands the record on the pinned set by construction.
+-- outlives the table.
+--
+-- The rows this file adds are NAMED, and the first version of it derived them - "record every
+-- pinned table that has no row" - which blessed drift: it recorded whatever surface a table
+-- happened to have at the moment it was recorded, so a table that arrived with the wrong
+-- grants would have had them written down as its baseline, and 906's comparison would then
+-- agree with it forever. A record that adopts what it finds is not a record.
+--
+-- The eight below are the ones this series created and pinned, so the surface recorded here is
+-- the surface this series installed. Anything else pinned and unrecorded is a table this file
+-- knows nothing about, and it refuses by name rather than guessing. The mask is not widened to
+-- cover them: REFERENCES and TRIGGER are masked because 906's revoke took them from every
+-- public table, and widening the mask would hide exactly the drift this record exists to catch
+-- on the tables where the revoke does not apply.
 --
 -- pg_temp._906_surface is 906's own definition, copied verbatim: a temporary function does not
 -- survive the session that applied 906, and a hand-rewritten copy of its shape is a copy that
@@ -379,14 +390,29 @@ RETURNS text[] LANGUAGE sql STABLE AS $q$
 $q$;
 
 DO $d906_surface$
+DECLARE
+  v_missing text;
 BEGIN
   IF to_regclass('public._906_surface_before') IS NOT NULL THEN
     DELETE FROM public._906_surface_before b
      WHERE NOT EXISTS (SELECT 1 FROM public.cashier_policy_pins p WHERE p.table_name = b.table_name);
+
     INSERT INTO public._906_surface_before (table_name, surface)
     SELECT p.table_name, pg_temp._906_surface(to_regclass(format('public.%I', p.table_name)), true)
       FROM public.cashier_policy_pins p
+     WHERE p.table_name IN ('pos_stock_moves', 'pos_stock_batches', 'pos_stock_levels',
+                            'pos_stock_receipts', 'pos_stock_ops', 'pos_stock_reconcile',
+                            'pos_stock_flags', 'pos_alert_dismissals')
+       AND NOT EXISTS (SELECT 1 FROM public._906_surface_before b WHERE b.table_name = p.table_name);
+
+    -- pos_alert_dismissals is in that list although it is not a pos_stock_* table: 1131 creates
+    -- and pins it too, and 906 never recorded it, so it needs a baseline for the same reason.
+    SELECT string_agg(p.table_name, ', ' ORDER BY p.table_name) INTO v_missing
+      FROM public.cashier_policy_pins p
      WHERE NOT EXISTS (SELECT 1 FROM public._906_surface_before b WHERE b.table_name = p.table_name);
+    IF v_missing IS NOT NULL THEN
+      RAISE EXCEPTION '1136: pinned tables with no recorded surface: % - this file records only the eight tables the stock series created and pinned, from the surface that series installed. Recording another table here would record whatever surface it happens to have as its baseline, which is the drift this record exists to catch. Record it in the migration that pins it.', v_missing;
+    END IF;
   END IF;
 END
 $d906_surface$;

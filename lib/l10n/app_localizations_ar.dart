@@ -941,6 +941,48 @@ class AppLocalizationsAr extends AppLocalizations {
   String get searchProducts => 'ابحث عن منتجات...';
 
   @override
+  String inventoryShownOfTotal(int shown, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'منتج',
+      many: 'منتجاً',
+      few: 'منتجات',
+      two: 'منتجان',
+      one: 'منتج',
+      zero: 'منتج',
+    );
+    return 'المعروض $shown من أصل $total $_temp0. الأقل مخزوناً أولاً.';
+  }
+
+  @override
+  String inventoryTotalUnavailable(int shown) {
+    return 'تعذر قراءة إجمالي عدد المنتجات، المعروض $shown فقط.';
+  }
+
+  @override
+  String get inventoryNoSearchResults => 'لا يوجد ضمن المنتجات المعروضة';
+
+  @override
+  String inventorySearchScope(int shown, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'منتج',
+      many: 'منتجاً',
+      few: 'منتجات',
+      two: 'منتجان',
+      one: 'منتج',
+      zero: 'منتج',
+    );
+    return 'البحث داخل $shown من أصل $total $_temp0 فقط.';
+  }
+
+  @override
+  String get inventorySearchScopeUnknown =>
+      'تعذر قراءة إجمالي عدد المنتجات. البحث داخل المنتجات المعروضة فقط.';
+
+  @override
   String get filters => 'الفلاتر';
 
   @override

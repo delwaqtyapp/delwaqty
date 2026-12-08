@@ -97,7 +97,7 @@ class ProductImagesEditor extends StatelessWidget {
                           onReorder: onReorder!,
                           child: _tile(context, l10n, scheme, i, size),
                         ),
-                    if (canAdd) _addTile(l10n, scheme, size),
+                    if (canAdd) _addTile(context, l10n, scheme, size),
                   ],
                 );
               },
@@ -223,14 +223,44 @@ class ProductImagesEditor extends StatelessWidget {
     );
   }
 
-  Widget _addTile(AppLocalizations l10n, ColorScheme scheme, double size) {
+  Widget _addTile(
+    BuildContext context,
+    AppLocalizations l10n,
+    ColorScheme scheme,
+    double size,
+  ) {
+    final labelStyle = TextStyle(
+      color: scheme.primary,
+      fontSize: AppTextStyles.bodySmall.fontSize,
+      fontWeight: FontWeight.w700,
+    );
+    // The tile takes the label's measured width, not the other way round. A
+    // fixed square cell is sized against 1x metrics: at a 2x text scale the
+    // Arabic label is wider than the cell and the old square pushed it out
+    // past its own border, so the tile a merchant sees first was a clipped
+    // one. Measured with the user's own scaler and the ambient text style,
+    // so the width is right at every scale and the label never wraps.
+    final labelPainter = TextPainter(
+      text: TextSpan(
+        text: l10n.productImagesAdd,
+        style: DefaultTextStyle.of(context).style.merge(labelStyle),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    const labelPad = 8.0;
+    final neededWidth = labelPainter.width.ceilToDouble() + labelPad * 2;
+    final neededHeight = 28 + 2 + labelPainter.height + 12;
+    final width = neededWidth > size ? neededWidth : size;
+    final height = neededHeight > size ? neededHeight : size;
     return InkWell(
       key: const ValueKey('product-images-add'),
       borderRadius: BorderRadius.circular(AppSpacing.d16),
       onTap: isUploading ? null : onAdd,
       child: Container(
-        width: size,
-        height: size,
+        width: width,
+        height: height,
         decoration: BoxDecoration(
           color: scheme.primaryContainer.withValues(alpha: 0.5),
           borderRadius: BorderRadius.circular(AppSpacing.d16),
@@ -252,11 +282,9 @@ class ProductImagesEditor extends StatelessWidget {
                   Text(
                     l10n.productImagesAdd,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: scheme.primary,
-                      fontSize: AppTextStyles.bodySmall.fontSize,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: labelStyle,
                   ),
                 ],
               ),

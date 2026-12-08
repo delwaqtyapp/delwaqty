@@ -1898,6 +1898,36 @@ abstract class AppLocalizations {
   /// **'Search products...'**
   String get searchProducts;
 
+  /// No description provided for @inventoryShownOfTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing {shown} of {total} {total, plural, =1{product} other{products}}. Lowest stock first.'**
+  String inventoryShownOfTotal(int shown, int total);
+
+  /// No description provided for @inventoryTotalUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The total could not be read; showing {shown} only.'**
+  String inventoryTotalUnavailable(int shown);
+
+  /// No description provided for @inventoryNoSearchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'Not among the products shown'**
+  String get inventoryNoSearchResults;
+
+  /// No description provided for @inventorySearchScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Search covers only these {shown} of {total} {total, plural, =1{product} other{products}}.'**
+  String inventorySearchScope(int shown, int total);
+
+  /// No description provided for @inventorySearchScopeUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'The total could not be read. Search covers only the products shown.'**
+  String get inventorySearchScopeUnknown;
+
   /// No description provided for @filters.
   ///
   /// In en, this message translates to:

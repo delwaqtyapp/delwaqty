@@ -69,15 +69,32 @@ class MerchantInventoryPage extends ConsumerWidget {
   }
 }
 
-class _InventoryBody extends ConsumerWidget {
+class _InventoryBody extends ConsumerStatefulWidget {
   const _InventoryBody({required this.merchantId});
 
   final String merchantId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_InventoryBody> createState() => _InventoryBodyState();
+}
+
+class _InventoryBodyState extends ConsumerState<_InventoryBody> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final stockAsync = ref.watch(merchantStockProvider(merchantId));
+    final stockAsync = ref.watch(merchantStockProvider(widget.merchantId));
+    final total = ref
+        .watch(merchantStockTotalProvider(widget.merchantId))
+        .value;
 
     return stockAsync.when(
       loading: () => const Center(child: AppLoaderCircular()),
@@ -87,7 +104,8 @@ class _InventoryBody extends ConsumerWidget {
         title: l10n.error,
         message: l10n.failedToLoad,
         actionLabel: l10n.retry,
-        onAction: () => ref.invalidate(merchantStockProvider(merchantId)),
+        onAction: () =>
+            ref.invalidate(merchantStockProvider(widget.merchantId)),
       ),
       data: (items) {
         if (items.isEmpty) {
@@ -101,56 +119,171 @@ class _InventoryBody extends ConsumerWidget {
 
         final outOfStock = items.where((i) => i.isOutOfStock).length;
         final lowStock = items.where((i) => i.isLowStock).length;
+        final visible = items
+            .where((i) => stockItemMatchesQuery(i, _query))
+            .toList();
+        // A page, not the catalog: every read is capped at max_rows and the
+        // lowest stock comes first, so a product past the cap cannot be
+        // reached from this screen. Saying so is the difference between a
+        // limit and a silent lie.
+        final capped = total != null && total > items.length;
+        // The catalog total, not the page. Everything the cap cuts is the
+        // HIGHEST stock, because the read sorts stock_quantity ascending,
+        // so the page is guaranteed to hold every out-of-stock and every
+        // low-stock row. That is why those two chips count the page and
+        // this one counts the catalog: they are complete, it is not. If the
+        // sort order ever changes, this comment is wrong and so are they.
+        final catalogTotal = total ?? items.length;
+        // While a query is up the chips describe the catalog rather than
+        // what is on screen, so they go quiet instead of contradicting the
+        // filtered list. The notice stays: it is the only thing that
+        // explains a miss.
+        final searching = _query.trim().isNotEmpty;
+        // Two sentences, because the notice answers two different questions.
+        // Without a query it reports the page against the catalog and names
+        // the sort. With a query up it reports the search's REACH: the box
+        // only ever sees the page, so a miss proves nothing about the
+        // catalog. The sort clause goes with the list it described, and the
+        // count is the page the search ran over, not the rows it left, so a
+        // merchant looking at one row is never told he has four.
+        final notice = searching
+            ? (total == null
+                  ? l10n.inventorySearchScopeUnknown
+                  : l10n.inventorySearchScope(items.length, total))
+            : (total == null
+                  ? l10n.inventoryTotalUnavailable(items.length)
+                  : l10n.inventoryShownOfTotal(items.length, total));
 
         return RefreshIndicator(
-          onRefresh: () async =>
-              ref.invalidate(merchantStockProvider(merchantId)),
+          onRefresh: () async {
+            ref.invalidate(merchantStockProvider(widget.merchantId));
+            ref.invalidate(merchantStockTotalProvider(widget.merchantId));
+          },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.products,
-                          value: '${items.length}',
-                          color: AppColors.brandPurple,
-                          icon: Icons.inventory_2_outlined,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.lowStock,
-                          value: '$lowStock',
-                          color: AppColors.warningLight,
-                          icon: Icons.trending_down_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.outOfStock,
-                          value: '$outOfStock',
-                          color: AppColors.errorLight,
-                          icon: Icons.remove_shopping_cart_outlined,
-                        ),
-                      ),
-                    ],
+                  child: TextField(
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: InputDecoration(
+                      hintText: l10n.searchProducts,
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: l10n.clear,
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                            ),
+                    ),
                   ),
                 ),
               ),
-              SliverList.separated(
-                itemCount: items.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _StockTile(item: items[index], merchantId: merchantId),
+              // The notice stays up in a search: the search only sees the
+              // rows the cap returned, so without it "no results" reads as
+              // "this product does not exist" when the truth is "not among
+              // the products shown".
+              if (capped || total == null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.warningLight.withValues(alpha: 0.10),
+                        borderRadius: AppSpacing.borderRadiusMd,
+                        border: Border.all(
+                          color: AppColors.warningLight.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.info_outline_rounded,
+                            size: 18,
+                            color: AppColors.warningLight,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              notice,
+                              style: AppTextStyles.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+              if (!searching)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _SummaryChip(
+                            label: l10n.products,
+                            value: '$catalogTotal',
+                            color: AppColors.brandPurple,
+                            icon: Icons.inventory_2_outlined,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _SummaryChip(
+                            label: l10n.lowStock,
+                            value: '$lowStock',
+                            color: AppColors.warningLight,
+                            icon: Icons.trending_down_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _SummaryChip(
+                            label: l10n.outOfStock,
+                            value: '$outOfStock',
+                            color: AppColors.errorLight,
+                            icon: Icons.remove_shopping_cart_outlined,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (visible.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 32, 16, 32),
+                    child: Text(
+                      l10n.inventoryNoSearchResults,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                  ),
+                )
+              else
+                SliverList.separated(
+                  itemCount: visible.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _StockTile(
+                      item: visible[index],
+                      merchantId: widget.merchantId,
+                    ),
+                  ),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ),

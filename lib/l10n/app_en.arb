@@ -322,6 +322,28 @@
   "provPriceNotSet": "Price not set by admin yet",
   "searchRestaurants": "Search restaurants...",
   "searchProducts": "Search products...",
+  "inventoryShownOfTotal": "Showing {shown} of {total} {total, plural, =1{product} other{products}}. Lowest stock first.",
+  "@inventoryShownOfTotal": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "inventoryTotalUnavailable": "The total could not be read; showing {shown} only.",
+  "@inventoryTotalUnavailable": {
+    "placeholders": {
+      "shown": { "type": "int" }
+    }
+  },
+  "inventoryNoSearchResults": "Not among the products shown",
+  "inventorySearchScope": "Search covers only these {shown} of {total} {total, plural, =1{product} other{products}}.",
+  "@inventorySearchScope": {
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
+  "inventorySearchScopeUnknown": "The total could not be read. Search covers only the products shown.",
   "filters": "Filters",
   "openNow": "Open Now",
   "priceRange": "Price Range",

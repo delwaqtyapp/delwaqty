@@ -1,6 +1,7 @@
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/product_images_editor.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -142,4 +143,59 @@ void main() {
       expect(find.byType(LongPressDraggable<int>), findsNothing);
     },
   );
+
+  testWidgets('at 2x the add tile grows to its label instead of clipping it', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(320, 900);
+    t.view.devicePixelRatio = 1.0;
+    t.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await t.pumpWidget(
+      _app(
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: ProductImagesEditor(urls: const [], onAdd: () {}),
+        ),
+        locale: const Locale('ar'),
+      ),
+    );
+    final tile = t.getRect(find.byKey(const ValueKey('product-images-add')));
+    final label = t.getRect(find.text('إضافة صور'));
+    // Nothing of the label sits outside the tile it belongs to.
+    expect(label.left, greaterThanOrEqualTo(tile.left));
+    expect(label.right, lessThanOrEqualTo(tile.right));
+    expect(label.top, greaterThanOrEqualTo(tile.top));
+    expect(label.bottom, lessThanOrEqualTo(tile.bottom));
+    // The box check above is not enough on its own: a Text with
+    // softWrap:false reports a box clamped to the constraint while it paints
+    // past it, which is exactly how the clipped tile passed for fine. So
+    // compare the laid-out width against the width the label actually wants.
+    final paragraph = t.renderObject<RenderParagraph>(find.text('إضافة صور'));
+    final wanted = paragraph.getMaxIntrinsicWidth(double.infinity);
+    expect(
+      paragraph.size.width,
+      closeTo(wanted, 0.5),
+      reason: 'the tile must not clamp the label it is sized from',
+    );
+    // And it is one line, not a wrapped one.
+    final text = t.widget<Text>(find.text('إضافة صور'));
+    expect(text.maxLines, 1);
+    expect(text.softWrap, isFalse);
+  });
+
+  testWidgets('at 1x the add tile is still a square cell', (t) async {
+    await t.pumpWidget(
+      _app(
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: ProductImagesEditor(urls: const [], onAdd: () {}),
+        ),
+        locale: const Locale('ar'),
+      ),
+    );
+    final tile = t.getRect(find.byKey(const ValueKey('product-images-add')));
+    expect(tile.width, closeTo(tile.height, 0.5));
+  });
 }

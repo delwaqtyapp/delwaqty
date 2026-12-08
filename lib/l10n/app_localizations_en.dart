@@ -950,6 +950,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchProducts => 'Search products...';
 
   @override
+  String inventoryShownOfTotal(int shown, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'products',
+      one: 'product',
+    );
+    return 'Showing $shown of $total $_temp0. Lowest stock first.';
+  }
+
+  @override
+  String inventoryTotalUnavailable(int shown) {
+    return 'The total could not be read; showing $shown only.';
+  }
+
+  @override
+  String get inventoryNoSearchResults => 'Not among the products shown';
+
+  @override
+  String inventorySearchScope(int shown, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'products',
+      one: 'product',
+    );
+    return 'Search covers only these $shown of $total $_temp0.';
+  }
+
+  @override
+  String get inventorySearchScopeUnknown =>
+      'The total could not be read. Search covers only the products shown.';
+
+  @override
   String get filters => 'Filters';
 
   @override

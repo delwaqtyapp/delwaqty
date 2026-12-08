@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show CountOption;
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 /// Inventory for one merchant.
@@ -19,6 +21,9 @@ class MerchantStockItem {
     required this.lowStockThreshold,
     required this.isInStock,
     this.imageUrl,
+    this.barcode,
+    this.nameAr,
+    this.category,
   });
 
   final String productId;
@@ -30,6 +35,16 @@ class MerchantStockItem {
   final int lowStockThreshold;
   final bool isInStock;
   final String? imageUrl;
+
+  /// The merchant's own barcode for this product, when it has one. Search
+  /// matches it exactly, under the same normalization the cashier's scan
+  /// uses (pos_product_lookup.dart), so a typed code and a scanned one agree.
+  final String? barcode;
+
+  /// The Arabic name and the category, carried for search only: the stock
+  /// search uses the same haystack as the cashier's search box.
+  final String? nameAr;
+  final String? category;
 
   /// Available to sell right now.
   int get availableQuantity =>
@@ -57,6 +72,9 @@ class MerchantStockItem {
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
       isInStock: isInStock ?? this.isInStock,
       imageUrl: imageUrl,
+      barcode: barcode,
+      nameAr: nameAr,
+      category: category,
     );
   }
 }
@@ -125,6 +143,9 @@ final merchantStockProvider =
                 price: (p['price'] as num?)?.toDouble() ?? 0,
                 isAvailable: available,
                 imageUrl: p['image_url'] as String?,
+                barcode: p['barcode'] as String?,
+          nameAr: p['name_ar'] as String?,
+          category: p['category'] as String?,
                 stockQuantity: stock,
                 reservedQuantity: 0,
                 lowStockThreshold: 5,
@@ -171,6 +192,9 @@ final merchantStockProvider =
           price: (p['price'] as num?)?.toDouble() ?? 0,
           isAvailable: (p['is_available'] as bool?) ?? true,
           imageUrl: p['image_url'] as String?,
+          barcode: p['barcode'] as String?,
+          nameAr: p['name_ar'] as String?,
+          category: p['category'] as String?,
           stockQuantity: stock,
           reservedQuantity: (map['reserved_quantity'] as num?)?.toInt() ?? 0,
           lowStockThreshold:
@@ -238,3 +262,47 @@ class StockNotifier {
 }
 
 final stockNotifierProvider = Provider<StockNotifier>(StockNotifier.new);
+
+/// Total products in the merchant's catalog, independent of the rows the
+/// stock list can actually read.
+///
+/// Every PostgREST read is capped at max_rows (supabase/config.toml asks for
+/// 1000), and the stock list reads `product_inventory` ordered by
+/// stock_quantity ascending, so a merchant above that cap sees the
+/// lowest-stock page and nothing else. get_my_products_count (migration 451)
+/// answers "how many are there" with the same owner-or-staff gate, which is
+/// what lets the screen say it is showing a page instead of the catalog.
+final merchantStockTotalProvider = FutureProvider.family<int?, String>((
+  ref,
+  merchantId,
+) async {
+  if (merchantId.isEmpty) return null;
+  final client = ref.watch(supabaseClientProvider);
+  // Counted from the relation the list actually reads. get_my_products_count
+  // counts products rows, and the list reads product_inventory: they agree
+  // today only because create_product and trg_auto_sync_product_inventory
+  // keep them in step, which is a maintenance guarantee, not a construction.
+  // The day one product lacks an inventory row the notice would claim a cap
+  // that does not exist. limit(1) keeps the payload at one row; the count
+  // comes from the response header, not from the rows.
+  final res = await client
+      .from('product_inventory')
+      .select('product_id')
+      .eq('merchant_id', merchantId)
+      .limit(1)
+      .count(CountOption.exact);
+  return res.count;
+});
+
+/// Client-side search over the rows already loaded: product name at any
+/// position, case-insensitive, or an exact barcode under the shared
+/// normalization. It cannot find a product that the capped read never
+/// returned - that is what the count notice is for.
+bool stockItemMatchesQuery(MerchantStockItem item, String query) =>
+    productFieldsMatchQuery(
+      name: item.productName,
+      nameAr: item.nameAr,
+      category: item.category,
+      barcode: item.barcode,
+      query: query,
+    );

@@ -231,6 +231,33 @@ jobs:
         run: |
           set -euo pipefail
           python3 tool/check_merchant_insert_arity.py
+      - name: Every checker carries a self-test
+        # A checker that has never been shown to fail on a broken input is a note
+        # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and
+        # nothing noticed, because nothing ran them; a pin measured 442's body
+        # while it meant 985's. Both times the missing thing was a fixture that
+        # fails when the guarded thing breaks.
+        #
+        # This refuses a tool/check_*.py with no --self-test, and refuses a
+        # baselined file that has gained one, so the debt list only shrinks.
+        # It proves presence, not that a fixture bites; the --self-test run below
+        # is what proves the fixture bites, one check at a time.
+        run: |
+          python3 tool/check_self_test_coverage.py --self-test
+          python3 tool/check_self_test_coverage.py
+      - name: Rule table names a check
+        # Section 0 of AGENTS.md is the only place that says which rules are
+        # real, and it is written by hand. R9 in that table forbids a row that
+        # neither names a failing check nor says plainly that it is not
+        # enforced; until this step existed, nothing enforced R9 on the table
+        # itself, so the rule about rules was the one rule with no check.
+        #
+        # This step needs the table in the tree. On a branch without section 0 it
+        # fails on purpose rather than reporting a pass over a table it never
+        # read, which is the way a check like this goes quiet.
+        run: |
+          python3 tool/check_rule_table.py --self-test
+          python3 tool/check_rule_table.py
   test:
     name: Test
     runs-on: ubuntu-latest

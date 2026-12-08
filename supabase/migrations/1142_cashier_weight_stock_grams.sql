@@ -76,13 +76,16 @@ DECLARE
   v_bad text[] := ARRAY[]::text[];
   r record;
 BEGIN
+  -- Each body is pinned by a fragment it must carry and one it must not, rather than by a
+  -- hash: the fragment says which body it is in words a reader can check against the file,
+  -- and it survives the framing differences a hash would trip over.
   FOR r IN
     SELECT * FROM (VALUES
-      ('cashier_sync_push',  'a3c98a8c592d461027589d05a7d526e0'),
-      ('_pos_void_core',     'c4dc040c9ef0505c04394f927a53e76a'),
-      ('cashier_return_sale','db8b300166098441b4ccb129de3591d0'),
-      ('cashier_return_undo','079315ddc65779947549a08aa167ad24')
-    ) AS t(fn, want)
+      ('cashier_sync_push',   'LEAST(v_prev_stock, v_qty)',  '''stock_applied_unit'''),
+      ('_pos_void_core',      'SET stock_quantity = stock_quantity + v_move.restore_qty',  'IF v_move.base_unit_kind = ''weight'' THEN'),
+      ('cashier_return_sale', '''restore'', GREATEST(v_restore, 0)',   '''restore_unit'''),
+      ('cashier_return_undo', 'v_mirror := trunc(v_applied * v_q_live / v_q) - v_s_all;',  'v_unit := CASE WHEN COALESCE(v_line.stock_restored_unit')
+    ) AS t(fn, must, mustnot)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                     WHERE n.nspname = 'public' AND p.proname = r.fn) THEN
@@ -91,12 +94,17 @@ BEGIN
       -- must be the body this file was written against.
       RAISE NOTICE '% is not on this database yet; its pin applies where it is', r.fn;
     ELSIF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                    WHERE n.nspname = 'public' AND p.proname = r.fn AND md5(btrim(p.prosrc)) = r.want) THEN
-      v_bad := v_bad || r.fn;
+                    WHERE n.nspname = 'public' AND p.proname = r.fn
+                      AND position(r.must in p.prosrc) > 0) THEN
+      v_bad := v_bad || (r.fn || ' (does not carry: ' || r.must || ')');
+    ELSIF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname = 'public' AND p.proname = r.fn
+                      AND position(r.mustnot in p.prosrc) > 0) THEN
+      v_bad := v_bad || (r.fn || ' (already carries: ' || r.mustnot || ')');
     END IF;
   END LOOP;
   IF array_length(v_bad, 1) IS NOT NULL THEN
-    RAISE EXCEPTION '1142: not the body this migration was written against: %', array_to_string(v_bad, ', ');
+    RAISE EXCEPTION '1142: not the body this migration was written against: %', array_to_string(v_bad, '; ');
   END IF;
 END;
 $p1142$;

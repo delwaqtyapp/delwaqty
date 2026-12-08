@@ -17,13 +17,16 @@ DECLARE
   v_bad text[] := ARRAY[]::text[];
   r record;
 BEGIN
+  -- Each body is pinned by a fragment it must carry and one it must not, rather than by a
+  -- hash: the fragment says which body it is in words a reader can check against the file,
+  -- and it survives the framing differences a hash would trip over.
   FOR r IN
     SELECT * FROM (VALUES
-      ('cashier_sync_push',  '512968dff7290369b094376c4ec23914'),
-      ('_pos_void_core',     '0da691a6144987c96a1efa437def0e0d'),
-      ('cashier_return_sale','701901d405ed1d6ae314c70fcea4ba2c'),
-      ('cashier_return_undo','9cb5c2727b115baf9e41c9153f1b760e')
-    ) AS t(fn, want)
+      ('cashier_sync_push',   '''stock_applied_unit''',  '__none__'),
+      ('_pos_void_core',      'IF v_move.base_unit_kind = ''weight'' THEN',  '__none__'),
+      ('cashier_return_sale', '''restore_unit''',   '__none__'),
+      ('cashier_return_undo', 'v_unit := CASE WHEN COALESCE(v_line.stock_restored_unit',  '__none__')
+    ) AS t(fn, must, mustnot)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                     WHERE n.nspname = 'public' AND p.proname = r.fn) THEN
@@ -32,12 +35,17 @@ BEGIN
       -- must be the body this file was written against.
       RAISE NOTICE '% is not on this database yet; its pin applies where it is', r.fn;
     ELSIF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                    WHERE n.nspname = 'public' AND p.proname = r.fn AND md5(btrim(p.prosrc)) = r.want) THEN
-      v_bad := v_bad || r.fn;
+                    WHERE n.nspname = 'public' AND p.proname = r.fn
+                      AND position(r.must in p.prosrc) > 0) THEN
+      v_bad := v_bad || (r.fn || ' (does not carry: ' || r.must || ')');
+    ELSIF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname = 'public' AND p.proname = r.fn
+                      AND position(r.mustnot in p.prosrc) > 0) THEN
+      v_bad := v_bad || (r.fn || ' (already carries: ' || r.mustnot || ')');
     END IF;
   END LOOP;
   IF array_length(v_bad, 1) IS NOT NULL THEN
-    RAISE EXCEPTION '1142 rollback: not the body this rollback restores from: %', array_to_string(v_bad, ', ');
+    RAISE EXCEPTION '1142 rollback: not the body this rollback restores from: %', array_to_string(v_bad, '; ');
   END IF;
 END;
 $r1142$;

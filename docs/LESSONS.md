@@ -176,6 +176,15 @@ meets. Read the result back as `pg_type.typrelid` attribute-to-type pairs, not t
 `'name'::regtype`, which resolves to the type's own oid and yields zero rows: an assertion written
 that way passes without comparing anything.
 
+The same question from the other side: an assertion that the fix's own text is absent is an assertion
+that fails on success. Two of those were written in one lane on one night - a postcheck asserting the
+wallet body does not contain a fragment that the wide body also contains, so a correct install was
+reported broken, and then an assertion that the installed body contains a parameter name when the
+caller passes that argument positionally and the name never appears. Before asserting that something
+is gone, find the text that only the broken version carries; before asserting that something is
+present, find the text that only a correct install produces. **A check that reddens on a good result
+teaches the next person to delete the check, and it will be deleted before it is fixed.**
+
 The check: for every assertion added, name the input the fake supplies and the expression the subject
 runs on it. If the fake supplies the subject's own output, the assertion tests nothing. Where the
 output is DDL, execute it and read the catalog back; a statement that parses is not a type that came

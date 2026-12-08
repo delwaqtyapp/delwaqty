@@ -391,7 +391,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                                   : l.walletDuesUnknown,
                               isDebt: true,
                             ),
-                          // 1013: prepaid credit is not rendered. 851 keeps it
+                          // 1055: prepaid credit is not rendered. 851 keeps it
                           // out of المتاح, and the state that produces it - a
                           // positive commission balance - cannot arise from a
                           // top-up, which pays dues down. A figure a merchant

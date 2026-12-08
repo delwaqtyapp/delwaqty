@@ -29,7 +29,7 @@ String payoutErrorText(AppLocalizations l10n, Object e) =>
         _payoutCapMoney(l10n, e is PayoutException ? e.remaining : null),
       ),
       'INSUFFICIENT_BALANCE' => l10n.payoutErrorBalance,
-      // 1013: a zero cap names itself, so the merchant is told there is nothing
+      // 1055: a zero cap names itself, so the merchant is told there is nothing
       // to withdraw rather than being shown a balance error for a number he can
       // see is not there.
       'NOTHING_AVAILABLE' => l10n.payoutErrorNothingAvailable,
@@ -93,7 +93,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
   }
 
   Future<void> _load() async {
-    // 1013 review: a load can start while an earlier one is still waiting on the
+    // 1055 review: a load can start while an earlier one is still waiting on the
     // wallet summary. `mounted` says the widget is alive, not that this load is the
     // latest, so an older completion could publish its own result over a newer one -
     // an older summary that failed sets null, and the offer stays disabled until the
@@ -113,7 +113,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       // unsupported error instead of a silently wrong ledger.
       final ledger = await _api.ledger();
       final reqs = await _api.myRequests();
-      // 1013: the number this page may offer is 851's `available`, the same
+      // 1055: the number this page may offer is 851's `available`, the same
       // figure the wallet page shows. A failure here leaves it null, which
       // disables the button - unknown is never zero.
       MerchantWalletSummary? summary;
@@ -194,7 +194,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
     final cs = Theme.of(context).colorScheme;
     final ledger = _ledger;
     final available = _summary?.available;
-    // 1013: a live request is pending OR approved - an approved request still
+    // 1055: a live request is pending OR approved - an approved request still
     // holds the money until the transfer is recorded, so it blocks a second one.
     final hasPending = _requests.any(
       (r) => r.status == 'pending' || r.status == 'approved',
@@ -238,7 +238,7 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                             ),
-                          // 1013: the headline is the number the wallet page
+                          // 1055: the headline is the number the wallet page
                           // shows - the server's `available` - and the button is
                           // enabled on that same number. Earnings sit under it
                           // as a component of the net, not as a second pot: two

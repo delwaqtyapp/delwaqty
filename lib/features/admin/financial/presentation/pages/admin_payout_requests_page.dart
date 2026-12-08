@@ -14,7 +14,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 /// Admin queue for merchant payout requests. Approving records the decision and
 /// the region that authorised it; the merchant ledger is debited when the payout
 /// is marked paid (admin_mark_payout_paid), which is why that dialog asks for the
-/// transfer reference. Before 1013 the debit landed on the approve call, and the
+/// transfer reference. Before 1055 the debit landed on the approve call, and the
 /// balance re-check moved with it. The server enforces the admin scope; payout
 /// RPCs are region-scoped (610 M2) — a non-owner admin only sees and approves
 /// payouts for merchants in regions inside their own scope.
@@ -196,7 +196,7 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
     }
   }
 
-  /// 601 (M3), 1013: records that the bank transfer was sent, with the reference
+  /// 601 (M3), 1055: records that the bank transfer was sent, with the reference
   /// that identifies it. The debit lands on this call now, so the reference is
   /// required here and refused server-side when it is blank.
   Future<void> _markPaid(Map<String, dynamic> row) async {

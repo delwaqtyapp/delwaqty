@@ -186,7 +186,7 @@ class MerchantPayoutsApi {
     );
   }
 
-  /// 601 (M3), 1013: records that the bank transfer for an approved payout was
+  /// 601 (M3), 1055: records that the bank transfer for an approved payout was
   /// sent, and the reference that identifies it. The ledger debit lands on this
   /// call - approval only reserves - so the reference is required: a paid row
   /// that cannot say which transfer paid it is a claim with nothing behind it.

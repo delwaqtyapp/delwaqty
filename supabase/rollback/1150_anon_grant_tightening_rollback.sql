@@ -1,0 +1,118 @@
+-- 1150_anon_grant_tightening_rollback.sql
+--
+-- Restores the pre-1150 state, and only what 1150 recorded that it found.
+--
+-- WHAT THE FIRST VERSION OF THIS FILE GOT WRONG. It decided everything from one predicate:
+-- whether anon currently holds SELECT on public.restaurant_settings. That is a proxy for
+-- "which world is this database in", and a proxy can disagree with the record. Where it
+-- disagreed in the permissive direction it re-created a public-true policy on
+-- public.service_reviews - and 1150 drops that policy without revoking anon's SELECT on the
+-- table, so the policy is the only thing denying the read. Recreating it turns a grant that
+-- was already sitting there into a live public read of user_id and booking_id, the two
+-- columns the replacement view exists to omit.
+--
+-- THE RULE. A rollback restores what the migration recorded it found. 1150 writes that record
+-- into supabase_migrations.object_snapshot before it changes anything, one row per object:
+-- present or absent, and the definition it found. This file restores exactly the rows recorded
+-- present and now absent, and it restores nothing else. A grant 1150 did not remove is not
+-- this file's to put back either - something else may have removed it after 1150, and
+-- restoring it would undo that instead.
+--
+-- WHY IT REFUSES RATHER THAN GUESSES. A rollback that cannot find its record must not guess,
+-- because the guess is in the permissive direction: assuming present grants access that may
+-- never have existed, and assuming absent leaves a tightening half-undone while reporting
+-- success. Both are worse than stopping, and the person running this file is by definition
+-- already having a bad night.
+--
+-- 588. If 588 is recorded in the registry, this file refuses. 588 removes the same objects on
+-- purpose and its intent is that they stay removed, so restoring them here would undo a later
+-- sweep rather than undo 1150. Where 588 ran before 1150, 1150's own snapshot already records
+-- the objects as absent and this file would restore nothing anyway; the 588 check is for the
+-- other order, where 588 landed on top of 1150.
+--
+-- The PostGIS relations are not restored here because 1150 does not change them: they are
+-- owned by supabase_admin, the applier is postgres, and the revoke the migration used to
+-- attempt was a silent no-op. Re-granting them would have this file perform a change the
+-- migration never made. That residue is owed to a supabase_admin run (864) and is recorded,
+-- not restored.
+--
+-- Re-runnable: the restore is create-if-absent and grant-if-absent, keyed on the same record.
+--
+-- The ledger is not this file's to touch: if the 1150 row stays in
+-- supabase_migrations.schema_migrations, a pending-only deployment will not re-apply 1150, so
+-- rolling back does not make the file applicable again. A rolled-back tightening comes back as
+-- a new migration number, reviewed against the state it finds, not by re-selecting this file.
+
+DO $rb1150$
+DECLARE
+  v_rows int;
+  v_588  boolean;
+  r      record;
+BEGIN
+  -- The one rule, and it is the whole file: restore what the migration recorded it found.
+  -- Never "assume absent", never "assume present" - refuse, and name the record that is missing.
+  IF to_regclass('supabase_migrations.object_snapshot') IS NULL THEN
+    RAISE EXCEPTION '1150 rollback: supabase_migrations.object_snapshot does not exist here, so there is no record of what 1150 found and nothing can be restored without guessing which direction to guess in. Nothing was changed.';
+  END IF;
+
+  SELECT count(*) INTO v_rows
+    FROM supabase_migrations.object_snapshot WHERE version = '1150';
+
+  IF v_rows = 0 THEN
+    RAISE EXCEPTION '1150 rollback: no snapshot row for version 1150. 1150 records what it found before it changes anything and this file restores only that record. A missing record means either the migration did not run here or it ran from a version that wrote none, and in both cases the objects it would restore are unknown. Nothing was changed.';
+  END IF;
+
+  SELECT exists (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '588')
+    INTO v_588;
+
+  IF v_588 THEN
+    RAISE EXCEPTION '1150 rollback: 588 is recorded on this database. 588 removes the same objects on purpose and its intent is that they stay removed, so restoring them here would undo that sweep rather than undo 1150. Nothing was changed.';
+  END IF;
+
+  FOR r IN
+    SELECT * FROM supabase_migrations.object_snapshot
+     WHERE version = '1150'
+       AND present
+       AND object_kind IN ('policy', 'grant')
+     ORDER BY object_kind, relname, object_name
+  LOOP
+    IF r.object_kind = 'policy' THEN
+      IF to_regclass(r.relname) IS NULL THEN
+        RAISE NOTICE '1150 rollback: % no longer exists, so policy % cannot be restored and is left alone', r.relname, r.object_name;
+      ELSIF EXISTS (SELECT 1 FROM pg_policy
+                     WHERE polrelid = to_regclass(r.relname) AND polname = r.object_name) THEN
+        RAISE NOTICE '1150 rollback: policy % on % is already present, left as it is', r.object_name, r.relname;
+      ELSE
+        EXECUTE format('CREATE POLICY %I ON %s %s',
+                       r.object_name, r.relname,
+                       coalesce(r.definition, 'FOR SELECT TO public USING (true)'));
+        RAISE NOTICE '1150 rollback: recreated policy % on % as recorded at 1150: %',
+          r.object_name, r.relname, coalesce(r.definition, '(no definition was recorded)');
+      END IF;
+
+    ELSIF r.object_kind = 'grant' AND r.object_name = 'anon_select' THEN
+      IF to_regclass(r.relname) IS NULL THEN
+        RAISE NOTICE '1150 rollback: % no longer exists, no grant restored', r.relname;
+      ELSIF has_table_privilege('anon', r.relname, 'select') THEN
+        RAISE NOTICE '1150 rollback: anon already holds SELECT on %, left as it is', r.relname;
+      ELSE
+        EXECUTE format('GRANT SELECT ON TABLE %s TO anon', r.relname);
+        RAISE NOTICE '1150 rollback: granted anon SELECT on % as recorded at 1150', r.relname;
+      END IF;
+    END IF;
+  END LOOP;
+
+  -- Measured after the restore, not a claim about it: what this file did is the statements
+  -- above, and what it left is these five values.
+  RAISE NOTICE '1150 rollback, measured after the statements above: anon SELECT on service_reviews = %, on order_items = %, on restaurant_settings = %; public-true policies on service_reviews = %, on restaurant_settings = %.',
+    has_table_privilege('anon', 'public.service_reviews', 'select'),
+    has_table_privilege('anon', 'public.order_items', 'select'),
+    has_table_privilege('anon', 'public.restaurant_settings', 'select'),
+    (SELECT count(*) FROM pg_policy p WHERE p.polrelid = 'public.service_reviews'::regclass
+        AND 0 = ANY (p.polroles) AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true'),
+    (SELECT count(*) FROM pg_policy p WHERE p.polrelid = 'public.restaurant_settings'::regclass
+        AND 0 = ANY (p.polroles) AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true');
+
+  RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations. The 1150 row stays: deleting it does not make 1150 applicable again, because the applier refuses any version at or below its high-water mark, and the delete destroys the only record of what ran.';
+END
+$rb1150$;

@@ -61,7 +61,13 @@ BEGIN
   -- is_simple_service_type) the expected partition follows 445.
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
              WHERE n.nspname = 'public' AND p.proname = 'is_simple_service_type') THEN
-    v_cashier := v_cashier || ARRAY['food'];
+    -- 1141: the owner brought pharmacy back as a CASHIER merchant type on 8 December. The
+    -- 24 November purge was a Google Play reason - an app offering pharmacy services needs an
+    -- organization developer account and company papers - and the platform is not shipping
+    -- pharmacy services; the till is a different thing. So pharmacy sits in the cashier
+    -- partition, which is what this array records, and leaving it in neither partition is what
+    -- this assertion would otherwise report.
+    v_cashier := v_cashier || ARRAY['food', 'pharmacy'];
     v_simple := ARRAY[
       'service','home_services','plumbing','electrical','cleaning','handyman',
       'carpentry','ac_maintenance','painting','pest_control','appliance_repair',

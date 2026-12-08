@@ -1,6 +1,6 @@
 -- Run after migration 390. Every fixture and resulting row is rolled back.
 -- Verifies: cash completion creates the goods obligation (owed to the
--- merchant, due at collection + 3h) and the settlement notification — and,
+-- merchant, due at collection + 2h) and the settlement notification — and,
 -- after 749 (§4e/§4b, Q-5): NO 'commission' obligation row and NO merchant
 -- ledger credit for cash goods; the dispatch gate excludes overdue/
 -- over-ceiling drivers from CASH dispatches only; the admin-code and
@@ -131,15 +131,15 @@ BEGIN
   END;
 
   -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n), due at
-  -- collection + 3h — 1209 (ADR-170 rule 1, team document 2026-12-05) replaced the 749
-  -- fixed 2h with a fixed 3h (749:3749 was the 2h; 1209 patches it to 3h).
+  -- collection + 2h — 1209 confirms the 749 fixed 2h (Elsayed's rule, confirmed 22:58 EET 8 Dec 2026)
+  -- fixed 2h stands (749:3749 was the 2h; 1209 changes no numbers).
   SELECT cash_collected_at INTO v_ts FROM public.orders WHERE id=o;
   SELECT id INTO v_ob FROM public.driver_obligations
    WHERE order_id=o AND kind='goods';
   IF v_ob IS NULL THEN RAISE EXCEPTION 'no goods obligation for cash order'; END IF;
   PERFORM 1 FROM public.driver_obligations
    WHERE id=v_ob AND amount=100 AND owed_to='merchant' AND status='open'
-     AND due_at = v_ts + interval '3 hours';
+     AND due_at = v_ts + interval '2 hours';
   IF NOT FOUND THEN RAISE EXCEPTION 'goods obligation wrong: %',
     (SELECT row_to_json(x) FROM public.driver_obligations x WHERE id=v_ob); END IF;
 

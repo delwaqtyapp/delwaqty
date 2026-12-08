@@ -1,30 +1,25 @@
--- Rollback for 1209: delivery remittance window back to 2 hours + 1-hour extension.
--- Restores the 749 fixed 2h window and the 1-hour extension step.
+-- Rollback for 1209: removes the 1209 marker; window stays 2 hours + 1-hour extension.
+-- Restores the 749 fixed 2h window and the 1-hour extension step (1209 changed no numbers).
 -- Does NOT edit 749 (pinned by sha256); patches the live function back.
 
 DO $p_1209_rb$
 DECLARE
   v_def text; v_new text;
-  v_a1 constant text := $q$        -- 1209: fixed 3h remittance window (ADR-170 rule 1, team document 2026-12-05; supersedes 749 2h).
-        v_due_hours := 3;$q$;
+  v_a1 constant text := $q$        -- 1209: 2h remittance window (Elsayed's rule, confirmed 22:58 EET 8 Dec 2026; confirms 749 2h).
+        v_due_hours := 2;$q$;
   v_r1 constant text := $q$        v_due_hours := 2;$q$;
-  v_a2 constant text := $q$COALESCE(o.cash_collected_at, now()) + interval '3 hours'$q$;
-  v_r2 constant text := $q$COALESCE(o.cash_collected_at, now()) + interval '2 hours'$q$;
 BEGIN
   v_def := pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure);
-  IF position('1209: fixed 3h remittance window' in v_def) = 0 THEN
-    RAISE NOTICE '1209 rollback: _record_order_settlement does not carry the 1209 3h patch (nothing to roll back)';
+  IF position('1209: 2h remittance window' in v_def) = 0 THEN
+    RAISE NOTICE '1209 rollback: _record_order_settlement does not carry the 1209 marker (nothing to roll back)';
     RETURN;
   END IF;
   IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
-    RAISE EXCEPTION '1209 rollback: anchor A1 (v_due_hours := 3) not found exactly once (body drifted)';
+    RAISE EXCEPTION '1209 rollback: anchor A1 (1209 marker) not found exactly once (body drifted)';
   END IF;
-  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
-    RAISE EXCEPTION '1209 rollback: anchor A2 (interval 3 hours) not found exactly once (body drifted)';
-  END IF;
-  v_new := replace(replace(v_def, v_a1, v_r1), v_a2, v_r2);
+  v_new := replace(v_def, v_a1, v_r1);
   EXECUTE v_new;
-  IF position('1209: fixed 3h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0 THEN
+  IF position('1209: 2h remittance window' in pg_get_functiondef('public._record_order_settlement(uuid)'::regprocedure)) > 0 THEN
     RAISE EXCEPTION '1209 rollback: patch did not stick';
   END IF;
 END;

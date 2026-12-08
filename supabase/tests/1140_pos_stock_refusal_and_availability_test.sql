@@ -19,6 +19,7 @@ DECLARE
   v_owner uuid := gen_random_uuid();
   v_mer   uuid := gen_random_uuid();
   v_p     uuid := gen_random_uuid();
+  v_p2    uuid := gen_random_uuid();
   v_err   text;
   v_res   jsonb;
 BEGIN
@@ -98,6 +99,38 @@ BEGIN
   UPDATE public.products SET stock_quantity = 5 WHERE id = v_p;
   ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
     '1140: a withdrawn product came back on sale when it was restocked, which is the case withdrawn_at exists for';
+  -- 7) the other half of the same question, and the half a fix can break by accident: a
+  --    product nobody withdrew still follows the stock. Zero takes it off sale, five puts it
+  --    back. If availability were made durable for every product rather than for withdrawn
+  --    ones, every untouched product would stay off sale after its first restock - a worse
+  --    defect than the one this series fixes, and on every merchant rather than on the ones
+  --    who use the toggle.
+  INSERT INTO public.products(id, merchant_id, name, name_ar, price, stock_quantity, is_available)
+    VALUES (v_p2, v_mer, 'zz1140-sugar', 'سكر', 30, 5, true);
+  UPDATE public.products SET stock_quantity = 0 WHERE id = v_p2;
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p2) IS FALSE,
+    '1140: an untouched product at zero stock is still on sale';
+  UPDATE public.products SET stock_quantity = 5 WHERE id = v_p2;
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p2) IS TRUE,
+    '1140: a product nobody withdrew did not come back on sale at restock, so durability was applied to every product instead of to withdrawn ones';
+  ASSERT (SELECT withdrawn_at IS NULL FROM public.products WHERE id = v_p2),
+    '1140: a product nobody touched carries a withdrawal';
+
+  -- 8) the second door onto the same bit. An edit that does not mention availability must not
+  --    change it: admin_upsert_product now defaults p_is_available to NULL and keeps the value
+  --    the row already had, because while it defaulted to true any edit of the name or the
+  --    price relisted a withdrawn product. The behavioural call needs an admin fixture, which
+  --    this file does not build; the default and the write are pinned here so they cannot
+  --    drift back, and the door itself is the same one case 4 exercises through a direct write.
+  ASSERT (SELECT pg_get_function_arguments('public.admin_upsert_product'::regproc))
+           LIKE '%p_is_available boolean DEFAULT NULL%',
+    '1140: p_is_available no longer defaults to NULL, so a product edit that says nothing about availability sets it anyway';
+  ASSERT (SELECT prosrc FROM pg_proc WHERE proname = 'admin_upsert_product')
+           LIKE '%is_available = COALESCE(p_is_available, is_available)%',
+    '1140: admin_upsert_product no longer keeps the current availability when the edit does not name one';
+  UPDATE public.products SET name = 'zz1140-renamed' WHERE id = v_p;
+  ASSERT (SELECT is_available FROM public.products WHERE id = v_p) IS FALSE,
+    '1140: renaming a withdrawn product put it back on sale';
 END $$;
 
 ROLLBACK;

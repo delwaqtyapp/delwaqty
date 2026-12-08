@@ -165,7 +165,10 @@
 # keeps 1134 in the startup set and runs it before 985 and 1001 ever apply, which is how
 # it came to see 442's _pos_void_core body instead of 985's.
 1134 requires 985 1001 1131 1132
-1135 requires 1131
+# 1135 rewrites _price_order_line by string surgery on the exact text 1134 installs there
+# (the guarded decrement and the row-count check), so it must apply after 1134. Without the
+# edge the harness can run 1135 before 1134 and the anchor ASSERT fires.
+1135 requires 1131 1134
 # 1136 reads 1134's snapshot before dropping the copy: its own guard refuses with "1134 must run
 # before the copy is dropped" and checks 1134's row in pos_stock_backfill_log.
 1136 requires 1131 1133 1134

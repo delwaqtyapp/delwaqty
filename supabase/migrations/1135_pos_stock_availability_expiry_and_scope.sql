@@ -1,6 +1,6 @@
 -- 1135_pos_stock_availability_expiry_and_scope.sql
 -- Previously 986_pos_stock_expiry_and_scope.sql; renumbered to 1135 so the series can land in order.
--- Five things the review found, all of them about a number that is confident and wrong.
+-- Nine things the review found, all of them about a number that is confident and wrong.
 --
 -- 1. The derived columns could be written around the accountant. 1131 refuses a direct
 --    write to products.shelf_qty and products.store_qty inside products_stock_accounting,
@@ -37,6 +37,27 @@
 --    A withdrawal is now a recorded fact (products.withdrawn_at) and the availability is
 --    derived from it and the stock. The accountant writes both; a merchant's own switch
 --    still works and is recorded as a withdrawal the first time it is seen.
+--
+-- 7. A live sale took dead stock before fresh stock. The accountant's legacy branch passed
+--    p_allow_expired = true to every writer, and _pos_stock_consume orders shelf before
+--    store, undated before dated, then earliest expiry first, so the checkout drew the
+--    expired batch ahead of the live one and the order completed. The allowance is now
+--    derived from the writer rather than passed blind: a writer that states kind 'sale'
+--    (the checkout through _price_order_line, the till's walk-in sale) draws only from
+--    sellable batches; a writer that states no kind is the offline push, whose money
+--    already moved at the till, and keeps the allowance; the ops that exist to clear dead
+--    stock state their kind and keep it too.
+--
+-- 8. Authorisation and consumption now agree on what is sellable. _price_order_line
+--    authorised against products.stock_quantity, which counts expired units, so the gate
+--    passed stock the consumption then refused. It now requires the same sum the
+--    consumption draws from, and says EXPIRED_ONLY when the only stock left is dead.
+--
+-- 9. A withdrawal recorded was not a withdrawal respected. admin_upsert_product defaulted
+--    p_is_available to true and wrote COALESCE(p_is_available, true), so an edit that never
+--    mentioned availability turned a withdrawn product back on. The parameter defaults to
+--    NULL and the write keeps the current value. The automatic hide at zero is untouched,
+--    so a product nobody withdrew still follows the stock in both directions.
 --
 -- Numbering: 985 belongs to the cashier team, so this takes 1135.
 
@@ -265,10 +286,14 @@ REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text
 
 -- ===================== 4. the accountant passes "already happened" through =====================
 
--- The body is 1131's with the 1134 ledger-ownership fix in it, plus one change: the
--- consumption it performs on a legacy writer's behalf allows expired batches, because
--- that writer is an offline sale or a void that has already happened at the till and
--- must not fail at sync. Refusing it there would leave the op queued forever.
+-- The body is 1131's with the 1134 ledger-ownership fix in it, plus one change: whether a
+-- legacy writer's consumption may reach a dead batch is derived from the kind that writer
+-- states, not passed blind. The old text passed true to everyone on the argument that the
+-- writer is an offline sale or a void that already happened at the till; but the live sale
+-- paths state kind 'sale' through the same branch, so the allowance covered the checkout,
+-- and the customer's order took the expired batch before the fresh one. Now: 'sale' draws
+-- only from sellable batches; a writer that states no kind is the offline push and keeps
+-- the allowance, because refusing it there would leave its op queued forever.
 CREATE OR REPLACE FUNCTION public.products_stock_accounting()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -279,6 +304,7 @@ DECLARE
   v_shelf numeric;
   v_store numeric;
   v_ledger boolean;
+  v_stated_kind text;
 BEGIN
   -- 6a0. shelf_qty and store_qty are derived. A client that writes them directly
   -- would be writing the number the count RPC then commits against, so they are
@@ -348,9 +374,13 @@ BEGIN
   v_ledger := COALESCE(current_setting('pos.stock_ledger', true), '') <> 'caller';
 
   IF v_delta < 0 THEN
+    v_stated_kind := NULLIF(current_setting('pos.stock_kind', true), '');
     PERFORM public._pos_stock_consume(NEW.id, -v_delta,
-              COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'sale'),
-              NULL, 'legacy writer', v_ledger, true);
+              COALESCE(v_stated_kind, 'sale'),
+              NULL, 'legacy writer', v_ledger,
+              -- Derived from the writer: only a writer that states a kind other than
+              -- 'sale', or states none (the offline push), may reach a dead batch.
+              v_stated_kind IS DISTINCT FROM 'sale');
   ELSE
     PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
               COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),
@@ -773,6 +803,140 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) TO authenticated;
+
+-- ===================== 7. authorisation and consumption agree on sellable stock =====================
+
+-- The second end of the change section 4 starts. The accountant above stops a live sale
+-- from drawing on a dead batch; this stops the sale from being authorised in the first
+-- place. Until both were in, _price_order_line's gate was `stock_quantity >= v_qty`, and
+-- stock_quantity counts expired units, so a product whose only stock was expired passed the
+-- gate and the customer was shown stock he could not be sold. The gate is now the same sum
+-- the consumption draws from: the batch levels whose date has not passed. A tracked product
+-- with no batch rows at all is left to stock_quantity, so a backfill gap cannot make every
+-- order fail.
+CREATE OR REPLACE FUNCTION public._pos_stock_sellable(p_product_id uuid)
+RETURNS integer
+LANGUAGE sql
+STABLE
+AS $function$
+  SELECT COALESCE(SUM(l.qty), 0)::int
+    FROM public.pos_stock_levels l
+    JOIN public.pos_stock_batches b ON b.id = l.batch_id
+   WHERE l.product_id = p_product_id
+     AND l.qty > 0
+     AND (b.expiry_date IS NULL OR b.expiry_date >= current_date);
+$function$;
+REVOKE ALL ON FUNCTION public._pos_stock_sellable(uuid) FROM PUBLIC;
+
+DO $_price_order_line_sellable$
+DECLARE
+  v_oid oid := to_regprocedure('public._price_order_line(uuid, jsonb, boolean)');
+  v_src text;
+  v_def text;
+  v_gate text;
+  v_gate_new text;
+  v_raise text;
+  v_raise_new text;
+BEGIN
+  ASSERT v_oid IS NOT NULL, '1135: _price_order_line is missing';
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF v_src LIKE '%_pos_stock_sellable%' THEN
+    RAISE NOTICE '1135: _price_order_line already authorises against sellable stock, skipped';
+    RETURN;
+  END IF;
+
+  v_gate := $o$    UPDATE public.products
+       SET stock_quantity = stock_quantity - v_qty, updated_at = now()
+     WHERE id = v_product.id AND stock_quantity >= v_qty;
+    GET DIAGNOSTICS v_rows = ROW_COUNT;$o$;
+  ASSERT position(v_gate IN v_src) > 0,
+    '1135: the guarded decrement in _price_order_line is not the body 1134 installed - re-pin before rewriting';
+  IF (length(v_src) - length(replace(v_src, v_gate, ''))) <> length(v_gate) THEN
+    RAISE EXCEPTION '1135: the guarded decrement in _price_order_line appears more than once';
+  END IF;
+  v_gate_new := $n$    UPDATE public.products
+       SET stock_quantity = stock_quantity - v_qty, updated_at = now()
+     WHERE id = v_product.id
+       AND stock_quantity >= v_qty
+       -- The same notion of stock the consumption uses. Without this the gate passes a
+       -- product whose only stock is dead, and the accountant then refuses the write -
+       -- a wrong order turned into a failed one at submit instead of a closed door.
+       AND (public._pos_stock_sellable(v_product.id) >= v_qty
+            OR NOT EXISTS (SELECT 1 FROM public.pos_stock_levels l
+                            WHERE l.product_id = v_product.id));
+    GET DIAGNOSTICS v_rows = ROW_COUNT;$n$;
+
+  v_raise := $o$      RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$o$;
+  ASSERT position(v_raise IN v_src) > 0,
+    '1135: the insufficient-stock raise in _price_order_line is missing';
+  IF (length(v_src) - length(replace(v_src, v_raise, ''))) <> length(v_raise) THEN
+    RAISE EXCEPTION '1135: the insufficient-stock raise in _price_order_line appears more than once';
+  END IF;
+  v_raise_new := $n$      IF public._pos_stock_sellable(v_product.id) < v_qty THEN
+        RAISE EXCEPTION 'EXPIRED_ONLY %', coalesce(v_product.name_ar, v_product.name);
+      END IF;
+      RAISE EXCEPTION 'INSUFFICIENT_STOCK %', coalesce(v_product.name_ar, v_product.name);$n$;
+
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, v_gate, v_gate_new);
+  v_def := replace(v_def, v_raise, v_raise_new);
+  ASSERT position($o$_pos_stock_sellable$o$ IN v_def) > 0, '1135: the sellable gate was not installed';
+  EXECUTE v_def;
+
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  ASSERT position($o$_pos_stock_sellable$o$ IN v_src) > 0, '1135: _price_order_line still has no sellable gate';
+END
+$_price_order_line_sellable$;
+
+-- ===================== 8. the second door onto is_available =====================
+
+-- A withdrawal recorded is not a withdrawal respected. admin_upsert_product carries
+-- p_is_available boolean DEFAULT true and writes is_available = COALESCE(p_is_available, true),
+-- so an edit that never mentions availability passes true through the parameter default and
+-- turns a withdrawn product back on: the merchant's off lasts only until the next edit of the
+-- name or the price. Two changes, and both are needed. The parameter defaults to NULL, which is
+-- how a caller says "this edit says nothing about availability", and the write keeps the value
+-- it already had instead of supplying true. An edit that does pass the flag still sets it, and
+-- the switch in section 1 records or clears the withdrawal for it.
+--
+-- The automatic hide at zero is untouched: it is derived from the stock for every product that
+-- carries no withdrawal, so a product nobody touched still goes off sale at zero and comes back
+-- at restock, exactly as 617 left it. 1140 pins that in a test of its own.
+DO $admin_upsert_product_withdrawal$
+DECLARE
+  v_oid oid := to_regprocedure('public.admin_upsert_product(uuid,uuid,text,text,numeric,numeric,text,text,boolean,integer)');
+  v_src text;
+  v_def text;
+  v_old_default text := $o$p_is_available boolean DEFAULT true$o$;
+  v_new_default text := $o$p_is_available boolean DEFAULT NULL$o$;
+  v_old_line text := $o$           is_available = COALESCE(p_is_available, true),$o$;
+  v_new_line text := $n$           is_available = COALESCE(p_is_available, is_available),$n$;
+BEGIN
+  ASSERT v_oid IS NOT NULL, '1135: admin_upsert_product is missing';
+  SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
+  IF v_src LIKE '%COALESCE(p_is_available, is_available)%' THEN
+    RAISE NOTICE '1135: admin_upsert_product already leaves availability alone, skipped';
+    RETURN;
+  END IF;
+  ASSERT position(v_old_line IN v_src) > 0,
+    '1135: the availability line in admin_upsert_product is not the body 1134 installed - re-pin before rewriting';
+  IF (length(v_src) - length(replace(v_src, v_old_line, ''))) <> length(v_old_line) THEN
+    RAISE EXCEPTION '1135: the availability line in admin_upsert_product appears more than once';
+  END IF;
+  v_def := pg_get_functiondef(v_oid);
+  ASSERT position(v_old_default IN v_def) > 0,
+    '1135: p_is_available does not default to true in admin_upsert_product - the door this closes is not the one that is there';
+  IF (length(v_def) - length(replace(v_def, v_old_default, ''))) <> length(v_old_default) THEN
+    RAISE EXCEPTION '1135: p_is_available DEFAULT true appears more than once in admin_upsert_product';
+  END IF;
+  v_def := replace(v_def, v_old_default, v_new_default);
+  v_def := replace(v_def, v_old_line, v_new_line);
+  ASSERT position($o$DEFAULT NULL$o$ IN v_def) > 0, '1135: the availability default was not installed';
+  ASSERT position($o$COALESCE(p_is_available, is_available)$o$ IN v_def) > 0,
+    '1135: the availability default was not installed in the write';
+  EXECUTE v_def;
+END
+$admin_upsert_product_withdrawal$;
 
 NOTIFY pgrst, 'reload schema';
 

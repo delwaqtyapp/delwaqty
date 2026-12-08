@@ -299,6 +299,17 @@ jobs:
               # 1177's claim is that the two halves ask one question, so the object it is
               # certified by is the accountant's own body: if the predicate is not in there,
               # the file ran and changed nothing that matters.
+              # 1191's whole claim is that the checkout gate says the records are incomplete
+              # instead of saying the shelf is empty. If the sentence is not in the installed
+              # gate, the file ran and changed nothing that matters. The gate is named by its
+              # full signature, so an overload cannot answer for it.
+              1191_pos_stock_records_incomplete_refusal.sql)
+                echo "case when position('STOCK_RECORDS_INCOMPLETE' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._price_order_line(uuid,jsonb,boolean)')), '')) > 0 then 'the checkout gate refuses half-written records' end" ;;
+              # 1192 makes the same claim on the door the till writes through, so it is
+              # certified by the accountant's body and not by the gate's: the two files are
+              # different functions, and one must not be able to answer for the other.
+              1192_pos_stock_till_records_incomplete.sql)
+                echo "case when position('STOCK_RECORDS_INCOMPLETE' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)')), '')) > 0 then 'the accountant refuses half-written records at the till' end" ;;
               1177_pos_stock_unbatched_sale.sql)
                 echo "case when position('_pos_stock_is_unbatched' in coalesce((select prosrc from pg_proc where proname = '_pos_stock_consume' and pronamespace = 'public'::regnamespace), '')) > 0 then 'the accountant asks the shared unbatched predicate' end" ;;
               *)

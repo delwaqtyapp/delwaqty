@@ -475,6 +475,27 @@ jobs:
         # database in the first place.
         run: python3 tool/check_migration_filenames.py
 
+      - name: Added migrations are numbered above the base branch's highest
+        # A migration numbered at or below the registry high-water is refused by the
+        # applier wherever the registry has reached that number: it merges, reports
+        # success and never runs. This refuses it at authoring time, when a renumber
+        # is one command and one comment, instead of at merge time when it costs a
+        # registry read and a rename. The message names both numbers.
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "${BASE_SHA:-}" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            base="$BASE_SHA"
+          else
+            # A push to the base branch: compare against the commit it replaced, so
+            # the files this push added are the ones judged.
+            git fetch --no-tags --depth=2 origin master
+            base="$(git rev-parse HEAD^)"
+          fi
+          python3 tool/check_new_migration_above_master.py --base "$base"
+
       - name: Install the SQL parser
         # tool/apply_migration_chain.py refuses to run without pglast: the
         # transaction-control check is a parse of each file, not a scan of its text,

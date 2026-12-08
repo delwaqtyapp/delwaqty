@@ -153,5 +153,32 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.True(back.OpeningFloatUnreadable);
             Assert.Equal(0m, back.OpeningFloat);
         }
+
+        [Fact]
+        public void An_Unreadable_Legacy_Close_Is_Kept_Through_A_Save()
+        {
+            // The fourth field is a close cash someone typed on an older build. It was parsed
+            // with the strict parser and dropped on failure, and the next save wrote three
+            // fields - so the figure disappeared with nothing said.
+            var state = Read("op-9|25.00|srv-9|abc", DotDecimal);
+            Assert.True(state.LegacyPendingCloseUnreadable);
+            Assert.False(state.LegacyPendingClose.HasValue);
+
+            var saved = ShiftStateFile.SerializeRaw(state.ShiftId, state.RawOpeningFloat,
+                state.ServerShiftId, state.RawLegacyPendingClose);
+            Assert.Equal("op-9|25.00|srv-9|abc", saved);
+
+            var back = Read(saved, CommaDecimal);
+            Assert.True(back.LegacyPendingCloseUnreadable);
+            Assert.Equal("abc", back.RawLegacyPendingClose);
+        }
+
+        [Fact]
+        public void An_Empty_Legacy_Field_Is_Nothing_To_Carry()
+        {
+            var state = Read("op-10|25.00|srv-10|", DotDecimal);
+            Assert.False(state.LegacyPendingCloseUnreadable);
+            Assert.Null(state.LegacyPendingClose);
+        }
     }
 }

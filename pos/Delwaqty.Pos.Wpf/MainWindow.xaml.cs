@@ -76,6 +76,8 @@ namespace Delwaqty.Pos.Wpf
         private bool _floatUnreadable;
         /// <summary>The float field exactly as the file carried it, written back verbatim while it is unreadable.</summary>
         private string _rawFloatText;
+        /// <summary>The legacy fourth field, kept only while it cannot be read so a save does not drop it.</summary>
+        private string _rawLegacyClose;
         private readonly DispatcherTimer _syncTimer;
         /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
         /// push and the license refresh keep their 60-second cadence.</summary>
@@ -445,6 +447,30 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        private void Discount_LostFocus(object sender, RoutedEventArgs e)
+        {
+            // A figure nobody can read must not stay in the box while the sale holds another
+            // number: the operator would be looking at a discount that is not the one applied.
+            // Reverting when the edit ENDS rather than on every keystroke keeps "12." typeable -
+            // the point of failure is the end of the edit, not the middle of it.
+            decimal d = 0m;
+            var blank = string.IsNullOrWhiteSpace(DiscountBox.Text);
+            if (!blank && !MoneyText.TryParse(DiscountBox.Text, out d))
+            {
+                DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+                StatusText.Text = "الخصم مش رقم مفهوم — رجع زي ما كان (" + MoneyText.Money(_sale.DiscountAmount) + ")";
+                return;
+            }
+            // Empty means no discount, not "keep the old one": a stale discount cleared out of
+            // the box is cleared out of the sale, and the total follows.
+            if (blank || d != _sale.DiscountAmount)
+            {
+                try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
+                DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+                RefreshTotal();
+            }
+        }
+
         private void RefreshTotal()
         {
             TotalText.Text = MoneyText.Money(_sale.Total);
@@ -474,6 +500,33 @@ namespace Delwaqty.Pos.Wpf
                 CartNote.Text = "الفاتورة فارغة";
                 return;
             }
+            // The discount box and the sale have to be the same number when the payment
+            // opens. Discount_Changed ignores text it cannot read, so a half-typed or
+            // malformed figure leaves the sale holding the previous discount while the box
+            // shows another one, and the operator pays a total they are not looking at.
+            var discountText = DiscountBox.Text;
+            var typedDiscount = 0m;
+            if (!string.IsNullOrWhiteSpace(discountText) && !MoneyText.TryParse(discountText, out typedDiscount))
+            {
+                StatusText.Text = "الخصم في الخانة مش رقم مفهوم — صحّحه أو امسح الخانة قبل الدفع";
+                DiscountBox.Focus();
+                return;
+            }
+            if (typedDiscount != _sale.DiscountAmount)
+            {
+                // The same rule from the other side: the box parses, but the sale never took
+                // it - a clamp to the subtotal, or a change the handler has not applied.
+                try { _sale.SetDiscount(typedDiscount); } catch (ArgumentOutOfRangeException) { }
+                if (typedDiscount != _sale.DiscountAmount)
+                {
+                    DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
+                    RefreshTotal();
+                    StatusText.Text = "الخصم أكبر من الإجمالي — اتصحّح إلى " + MoneyText.Money(_sale.DiscountAmount);
+                    return;
+                }
+                RefreshTotal();
+            }
+
             // The payload carries the server shift id when known, else the
             // local shift op id — the sync engine rewrites it through the
             // shift map before pushing (#117).
@@ -736,6 +789,12 @@ namespace Delwaqty.Pos.Wpf
                             _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
                                 _serverShiftId ?? _currentShiftId, state.LegacyPendingClose.Value));
                         }
+                        // An unreadable fourth field is a close cash someone typed on an older
+                        // build. It stays in the file and the till says so; dropping it would be
+                        // this app discarding a number a person entered.
+                        _rawLegacyClose = state.LegacyPendingCloseUnreadable ? state.RawLegacyPendingClose : null;
+                        if (state.LegacyPendingCloseUnreadable)
+                            StatusText.Text = "قيمة إقفال قديمة في ملف shift.json مش مفهومة — محفوظة زي ما هي، راجعها";
                     }
                 }
             }
@@ -753,10 +812,11 @@ namespace Delwaqty.Pos.Wpf
             // An unreadable float is written back verbatim rather than replaced: the figure
             // stays recoverable, and the shift and server ids keep moving, because an id that
             // stops being persisted is a reconciliation pointed at the wrong sales.
-            File.WriteAllText(ShiftPath,
-                _floatUnreadable
-                    ? ShiftStateFile.SerializeRaw(_currentShiftId, _rawFloatText, _serverShiftId)
-                    : ShiftStateFile.Serialize(_currentShiftId, _currentFloat, _serverShiftId));
+            File.WriteAllText(ShiftPath, ShiftStateFile.SerializeRaw(
+                _currentShiftId,
+                _floatUnreadable ? _rawFloatText : MoneyText.Money(_currentFloat),
+                _serverShiftId,
+                _rawLegacyClose));
         }
 
         private void RefreshShiftUi()

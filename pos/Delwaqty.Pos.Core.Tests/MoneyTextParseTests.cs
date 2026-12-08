@@ -181,5 +181,27 @@ namespace Delwaqty.Pos.Core.Tests
             decimal value;
             Assert.False(TryQuantity("0.1234", DotDecimal, out value));
         }
+
+        [Theory]
+        [InlineData("12.", DotDecimal)]
+        [InlineData("12,", CommaDecimal)]
+        public void A_Trailing_Separator_Is_The_Number_Before_It(string text, string culture)
+        {
+            // "12." is a keystroke on the way to 12.00, not a different number. Refusing it meant
+            // a cashier who typed it and clicked Pay had the discount reverted to the previous
+            // one instead of charged - the intent lost with nothing said.
+            decimal value;
+            Assert.True(Try(text, culture, out value), "trailing separator refused: " + text);
+            Assert.Equal(12m, value);
+        }
+
+        [Fact]
+        public void A_Lone_Separator_Is_Still_Not_A_Number()
+        {
+            decimal value;
+            Assert.False(Try(".", DotDecimal, out value));
+            Assert.False(Try(",", CommaDecimal, out value));
+            Assert.False(Try("-.", DotDecimal, out value));
+        }
     }
 }

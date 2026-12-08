@@ -211,6 +211,12 @@ namespace Delwaqty.Pos.Core.Sync
             // money parser's two decimals silently dropped that figure to null, so the till kept
             // a stale stock. The two-decimal rule is about what a person types, not about what
             // the server sends.
+            //
+            // INTENDED, not an oversight: money and quantity share three decimals on this path.
+            // A server price of 12.505 now lands where it used to be dropped, which is the right
+            // direction - a value the server sent is not this app's to discard - and the till
+            // rounds for display with MoneyText.Money as it always has. One rule here, two
+            // decimals where a person types, three where the server speaks.
             if (v.ValueKind == JsonValueKind.String && MoneyText.TryParseQuantity(v.GetString(), out var s)) return s;
             return null;
         }

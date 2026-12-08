@@ -102,14 +102,27 @@ namespace Delwaqty.Pos.Core.Text
             if (sep >= 0)
             {
                 var fraction = s.Length - sep - 1;
-                if (fraction == 0 || fraction > maxDecimals) return false;
+                if (fraction == 0)
+                {
+                    // "12." is 12. A separator with nothing after it is a keystroke on the way to
+                    // a number, not a different number, and refusing it had a real cost: a
+                    // cashier who typed 12. and went straight to payment had the figure reverted
+                    // to the previous discount instead of charged. The separator is dropped and
+                    // the digits keep their place.
+                    digits = s.Substring(0, sep);
+                    sep = -1;
+                }
+                else if (fraction > maxDecimals) return false;
                 // The separator stays where it is and becomes a dot, so the digits keep
                 // their place: removing it would turn 12,50 into 1250, which is the very
                 // defect this function exists to stop.
-                digits = s.Substring(0, sep) + "." + s.Substring(sep + 1);
-                // A second separator is a typo or a thousands group this parser refuses to
-                // guess at: "12.50.1" must not quietly become 12.501.
-                if (digits.IndexOf('.') >= 0 && digits.IndexOf('.') != sep) return false;
+                if (sep >= 0)
+                {
+                    digits = s.Substring(0, sep) + "." + s.Substring(sep + 1);
+                    // A second separator is a typo or a thousands group this parser refuses to
+                    // guess at: "12.50.1" must not quietly become 12.501.
+                    if (digits.IndexOf('.') >= 0 && digits.IndexOf('.') != sep) return false;
+                }
             }
             foreach (var ch in digits)
             {

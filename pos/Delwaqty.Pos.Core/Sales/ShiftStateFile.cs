@@ -25,6 +25,13 @@ namespace Delwaqty.Pos.Core.Sales
         /// intact - the evidence stays, and the shift id keeps moving.
         /// </summary>
         public string RawOpeningFloat;
+        /// <summary>
+        /// The fourth field could not be read. It is a close cash someone entered on an older
+        /// build, and dropping it would lose a figure a person typed with nothing said.
+        /// </summary>
+        public bool LegacyPendingCloseUnreadable;
+        /// <summary>The fourth field exactly as the file carried it, written back while it cannot be read.</summary>
+        public string RawLegacyPendingClose;
     }
 
     /// <summary>
@@ -46,7 +53,7 @@ namespace Delwaqty.Pos.Core.Sales
         /// <summary>`id|float|serverId`. The float goes through MoneyText.Money, never through string concatenation.</summary>
         public static string Serialize(string shiftId, decimal openingFloat, string serverShiftId)
         {
-            return (shiftId ?? "") + "|" + MoneyText.Money(openingFloat) + "|" + (serverShiftId ?? "");
+            return SerializeRaw(shiftId, MoneyText.Money(openingFloat), serverShiftId, null);
         }
 
         /// <summary>
@@ -54,9 +61,13 @@ namespace Delwaqty.Pos.Core.Sales
         /// be read: rewriting the file must not turn an unreadable figure into a zero this app
         /// made up, and not rewriting it at all would drop a server id the shift needs.
         /// </summary>
-        public static string SerializeRaw(string shiftId, string rawOpeningFloat, string serverShiftId)
+        public static string SerializeRaw(string shiftId, string rawOpeningFloat, string serverShiftId,
+            string rawLegacyPendingClose = null)
         {
-            return (shiftId ?? "") + "|" + (rawOpeningFloat ?? "") + "|" + (serverShiftId ?? "");
+            var line = (shiftId ?? "") + "|" + (rawOpeningFloat ?? "") + "|" + (serverShiftId ?? "");
+            // A fourth field that could not be read is carried through the save rather than
+            // dropped: a number someone typed on an older build is not this app's to discard.
+            return rawLegacyPendingClose == null ? line : line + "|" + rawLegacyPendingClose;
         }
 
         /// <summary>
@@ -92,8 +103,18 @@ namespace Delwaqty.Pos.Core.Sales
             if (parts.Length >= 3) s.ServerShiftId = parts[2].Length > 0 ? parts[2] : null;
             if (parts.Length >= 4)
             {
+                s.RawLegacyPendingClose = parts[3];
                 decimal pendingClose;
-                if (MoneyText.TryParse(parts[3], out pendingClose)) s.LegacyPendingClose = pendingClose;
+                if (MoneyText.TryParse(parts[3], out pendingClose))
+                {
+                    s.LegacyPendingClose = pendingClose;
+                }
+                else if (parts[3].Length > 0)
+                {
+                    // An empty fourth field is nothing to carry; a figure nobody can read is a
+                    // value someone entered, and it is kept rather than silently dropped.
+                    s.LegacyPendingCloseUnreadable = true;
+                }
             }
             state = s;
             return true;

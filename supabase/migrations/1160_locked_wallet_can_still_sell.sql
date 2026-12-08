@@ -56,8 +56,16 @@ BEGIN
 
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
 
-  IF v_src LIKE '%withdrawn_at%' THEN
-    RAISE NOTICE 'locked wallet: the exemption already names the accountant''s columns, skipped';
+  -- Skip only when the live body IS this migration's body. A substring test - "the
+  -- body mentions withdrawn_at, so this has run" - treats mentioning the thing as
+  -- being the thing, and on a drifted body it would skip silently and never run the
+  -- postcondition below, on a migration whose whole subject is who may write.
+  IF md5(v_src) = 'c85715d5872f9043841e9da022f01ae3' AND length(v_src) = 2624 THEN
+    RAISE NOTICE 'locked wallet: the installed body is already this migration''s body (md5 %, % characters), skipped',
+      md5(v_src), length(v_src);
+  ELSIF position($p$'withdrawn_at'$p$ IN v_src) > 0 THEN
+    RAISE EXCEPTION 'locked wallet: the live trigger names withdrawn_at but is not the body this migration installs (live md5 %, length %; expected md5 c85715d5872f9043841e9da022f01ae3, length 2624) - the exemption was widened by something else, and that change needs its own migration',
+      md5(v_src), length(v_src);
   ELSE
     -- Entitlement: replace exactly the body 533 installed, and say so with the
     -- numbers when it is something else.

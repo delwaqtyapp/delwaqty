@@ -45,6 +45,7 @@ DECLARE
   v_oid oid := 'public._price_order_line(uuid,jsonb,boolean)'::regprocedure;
   v_src text := pg_get_functiondef(v_oid);
   v_new text;
+  v_pre text;
   v_hits integer;
   v_arm constant text := 'NOT EXISTS \(SELECT 1 FROM public\.pos_stock_levels l\s+WHERE l\.product_id = v_product\.id\)';
 BEGIN
@@ -55,6 +56,7 @@ BEGIN
   ASSERT v_hits = 1,
     format('1177: the sellable gate holds %s unbatched arms, expected exactly 1 - this file would patch nothing', v_hits);
 
+  v_pre := v_src;
   v_new := regexp_replace(v_src, v_arm, 'public._pos_stock_is_unbatched(v_product.id)');
   ASSERT v_new <> v_src, '1177: the gate patch changed nothing';
   EXECUTE v_new;
@@ -64,8 +66,8 @@ BEGIN
     '1177: the gate does not ask the shared predicate after the patch';
   ASSERT position('_pos_stock_sellable' IN v_src) > 0,
     '1177: the sellable arm was lost while patching the unbatched one';
-  RAISE NOTICE '1177: the gate asks _pos_stock_is_unbatched; _price_order_line md5=% len=%',
-    md5(v_src), length(v_src);
+  RAISE NOTICE '1177: _price_order_line restored by this file''s rollback md5=% len=% ; installed md5=% len=%',
+    md5(v_pre), length(v_pre), md5(v_src), length(v_src);
 END
 $gate$;
 
@@ -73,9 +75,14 @@ $gate$;
 
 DO $consume_pre_image$
 DECLARE
+  v_hits integer;
   v_oid oid := 'public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)'::regprocedure;
   v_src text := pg_get_functiondef(v_oid);
 BEGIN
+  -- Printed before the assertions, not after: a guard that refuses should still say what
+  -- body it was looking at, or the next reader is back to guessing which version is live.
+  RAISE NOTICE '1177: _pos_stock_consume before this file md5=% len=%', md5(v_src), length(v_src);
+
   ASSERT position('_pos_stock_is_unbatched' IN v_src) = 0,
     '1177: the accountant already honours the unbatched fallback; this file would install a second copy';
   -- The body this file replaces has to be the one 1176 installed: the named-batch arm
@@ -83,9 +90,13 @@ BEGIN
   -- function. A body that has neither is a body another migration owns.
   ASSERT position('p_batch_id' IN v_src) > 0,
     '1177: the accountant has no named-batch arm, so this is not the body 1176 installed';
-  ASSERT position('INSUFFICIENT_STOCK: asked' IN v_src) = 1,
-    '1177: the accountant does not end with the one insufficient-stock refusal this file replaces';
-  RAISE NOTICE '1177: replacing _pos_stock_consume md5=% len=%', md5(v_src), length(v_src);
+  -- position() answers WHERE, not HOW MANY: it returns the index of the first hit, so
+  -- `position(...) = 1` was true only for a string that started at character one, and it
+  -- refused a body that was exactly right. The count is what this assertion means.
+  v_hits := (length(v_src) - length(replace(v_src, 'INSUFFICIENT_STOCK: asked', '')))
+            / length('INSUFFICIENT_STOCK: asked');
+  ASSERT v_hits = 1,
+    format('1177: the accountant holds %s insufficient-stock refusals, expected exactly 1 - this is not the body 1176 installed', v_hits);
 END
 $consume_pre_image$;
 
@@ -222,7 +233,8 @@ BEGIN
     '1177: the gate does not ask the shared predicate';
   ASSERT position('_pos_stock_is_unbatched' IN v_acct) > 0,
     '1177: the accountant does not ask the shared predicate';
-  ASSERT position('INSUFFICIENT_STOCK: asked' IN v_acct) = 1,
+  ASSERT (length(v_acct) - length(replace(v_acct, 'INSUFFICIENT_STOCK: asked', '')))
+           / length('INSUFFICIENT_STOCK: asked') = 1,
     '1177: the accountant lost its insufficient-stock refusal';
   ASSERT position('pos_stock_moves' IN v_acct) > 0,
     '1177: the accountant no longer writes the ledger';

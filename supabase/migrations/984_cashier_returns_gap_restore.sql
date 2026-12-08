@@ -892,32 +892,55 @@ BEGIN
   -- did not look at: this file installs nine functions, and a CREATE OR REPLACE that did not take,
   -- or a body moved by a later edit, is invisible to a check that names one of them.
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_block_void_returned()');
-  ASSERT md5(v_src) = 'c0790825c19b7008bf3abc6bb9783c20' AND length(v_src) = 183, '984 post: public._pos_block_void_returned() body';
+  IF NOT (md5(v_src) = 'c0790825c19b7008bf3abc6bb9783c20' AND length(v_src) = 183) THEN
+    RAISE EXCEPTION '984 post: public._pos_block_void_returned() body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_line_value(jsonb)');
-  ASSERT md5(v_src) = '0e119f69cee5d813bb1128d4e5e6df44' AND length(v_src) = 223, '984 post: public._pos_line_value(jsonb) body';
+  IF NOT (md5(v_src) = '0e119f69cee5d813bb1128d4e5e6df44' AND length(v_src) = 223) THEN
+    RAISE EXCEPTION '984 post: public._pos_line_value(jsonb) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_line_net(jsonb,numeric,int)');
-  ASSERT md5(v_src) = 'c176212979dfc9bea46124aab2aef7fc' AND length(v_src) = 582, '984 post: public._pos_line_net(jsonb,numeric,int) body';
+  IF NOT (md5(v_src) = 'c176212979dfc9bea46124aab2aef7fc' AND length(v_src) = 582) THEN
+    RAISE EXCEPTION '984 post: public._pos_line_net(jsonb,numeric,int) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public._pos_return_commission(uuid,numeric,numeric,numeric)');
-  ASSERT md5(v_src) = '0a7a2fc55230ff4e663e6af23d1f11d3' AND length(v_src) = 989, '984 post: public._pos_return_commission(uuid,numeric,numeric,numeric) body';
+  IF NOT (md5(v_src) = '0a7a2fc55230ff4e663e6af23d1f11d3' AND length(v_src) = 989) THEN
+    RAISE EXCEPTION '984 post: public._pos_return_commission(uuid,numeric,numeric,numeric) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_sale_returnable(uuid,text)');
-  ASSERT md5(v_src) = 'e567bc57829cbaa5e0159171dfc23cd4' AND length(v_src) = 2705, '984 post: public.cashier_sale_returnable(uuid,text) body';
+  IF NOT (md5(v_src) = 'e567bc57829cbaa5e0159171dfc23cd4' AND length(v_src) = 2705) THEN
+    RAISE EXCEPTION '984 post: public.cashier_sale_returnable(uuid,text) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
-  ASSERT md5(v_src) = '69514320c9eb40db3c47fb4db2f9cc1a' AND length(v_src) = 13525, '984 post: public.cashier_return_sale(uuid,text,jsonb,text,uuid) body';
+  IF NOT (md5(v_src) = '69514320c9eb40db3c47fb4db2f9cc1a' AND length(v_src) = 13525) THEN
+    RAISE EXCEPTION '984 post: public.cashier_return_sale(uuid,text,jsonb,text,uuid) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
-  ASSERT md5(v_src) = '6a571b0f3530730fa27fabfd83e5ba1d' AND length(v_src) = 7533, '984 post: public.cashier_return_undo(uuid,uuid,uuid) body';
+  IF NOT (md5(v_src) = '6a571b0f3530730fa27fabfd83e5ba1d' AND length(v_src) = 7533) THEN
+    RAISE EXCEPTION '984 post: public.cashier_return_undo(uuid,uuid,uuid) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_returns_list(uuid,int)');
-  ASSERT md5(v_src) = '5a171b7f30340f8a48535072480e64e4' AND length(v_src) = 1927, '984 post: public.cashier_returns_list(uuid,int) body';
+  IF NOT (md5(v_src) = '5a171b7f30340f8a48535072480e64e4' AND length(v_src) = 1927) THEN
+    RAISE EXCEPTION '984 post: public.cashier_returns_list(uuid,int) body';
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)');
-  ASSERT md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462, '984 post: public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) body';
-  ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
-    '984 post: the five-argument close survived - two closes with different arithmetic';
-  ASSERT NOT has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
-    '984 post: anon can return sales';
-  ASSERT has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE'),
-    '984 post: authenticated cannot return sales';
-  ASSERT NOT has_function_privilege('authenticated', 'public._pos_return_commission(uuid,numeric,numeric,numeric)', 'EXECUTE'),
-    '984 post: the commission helper is callable by authenticated';
-  ASSERT NOT has_table_privilege('authenticated', 'public.pos_returns', 'INSERT'),
-    '984 post: authenticated can write pos_returns directly';
+  IF NOT (md5(v_src) = '103f581a16fb5ae132d9fa9e38b5abda' AND length(v_src) = 6462) THEN
+    RAISE EXCEPTION '984 post: public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric) body';
+  END IF;
+  IF NOT (to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL) THEN
+    RAISE EXCEPTION '984 post: the five-argument close survived - two closes with different arithmetic';
+  END IF;
+  IF has_function_privilege('anon', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '984 post: anon can return sales';
+  END IF;
+  IF NOT (has_function_privilege('authenticated', 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)', 'EXECUTE')) THEN
+    RAISE EXCEPTION '984 post: authenticated cannot return sales';
+  END IF;
+  IF has_function_privilege('authenticated', 'public._pos_return_commission(uuid,numeric,numeric,numeric)', 'EXECUTE') THEN
+    RAISE EXCEPTION '984 post: the commission helper is callable by authenticated';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.pos_returns', 'INSERT') THEN
+    RAISE EXCEPTION '984 post: authenticated can write pos_returns directly';
+  END IF;
 END
 $post$;

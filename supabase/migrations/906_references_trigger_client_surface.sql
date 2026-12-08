@@ -167,9 +167,10 @@ BEGIN
   -- after the function: it has to be aliased before it can be aggregated.
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '906: a cashier policy pin had already drifted before this migration (' || v_drift
+  IF NOT (v_drift IS NULL) THEN
+    RAISE EXCEPTION '906: a cashier policy pin had already drifted before this migration (' || v_drift
     || '); re-pinning it here would make someone else''s change the new baseline';
+  END IF;
 END
 $pre$;
 
@@ -319,9 +320,10 @@ DECLARE
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '906: a cashier policy pin drifted between the first check and the surface capture ('
+  IF NOT (v_drift IS NULL) THEN
+    RAISE EXCEPTION '906: a cashier policy pin drifted between the first check and the surface capture ('
     || v_drift || '); the captured surface would have adopted that change';
+  END IF;
 END
 $pre2$;
 
@@ -469,7 +471,9 @@ BEGIN
      AND g.rolname IN ('anon', 'authenticated');
 
   RAISE NOTICE '906: default privileges in public went from % to % grant rows', v_before, v_after;
-  ASSERT v_after = 0, '906: the default ACL still grants REFERENCES/TRIGGER in public';
+  IF NOT (v_after = 0) THEN
+    RAISE EXCEPTION '906: the default ACL still grants REFERENCES/TRIGGER in public';
+  END IF;
 END
 $defaults$;
 
@@ -546,9 +550,10 @@ BEGIN
     END IF;
   END LOOP;
 
-  ASSERT v_other = '{}',
-    '906: these pins moved for a reason this migration did not cause, and writing them '
+  IF NOT (v_other = '{}') THEN
+    RAISE EXCEPTION '906: these pins moved for a reason this migration did not cause, and writing them '
     || 'would hide it: ' || array_to_string(v_other, ', ');
+  END IF;
   RAISE NOTICE '906: re-pinned % of % pinned tables',
     cardinality(v_moved), (SELECT count(*) FROM public.cashier_policy_pins);
 END
@@ -593,11 +598,13 @@ BEGIN
      AND pg_has_role(c.relowner, 'MEMBER')
      AND p.privilege_type = 'REFERENCES'
      AND g.rolname IN ('anon', 'authenticated');
-  ASSERT v_leftcol IS NULL,
-    '906: these column-level REFERENCES grants survived the revoke: ' || coalesce(v_leftcol, '');
+  IF NOT (v_leftcol IS NULL) THEN
+    RAISE EXCEPTION '906: these column-level REFERENCES grants survived the revoke: ' || coalesce(v_leftcol, '');
+  END IF;
 
-  ASSERT v_left IS NULL,
-    '906: these relations still grant REFERENCES/TRIGGER to a client role: ' || coalesce(v_left, '');
+  IF NOT (v_left IS NULL) THEN
+    RAISE EXCEPTION '906: these relations still grant REFERENCES/TRIGGER to a client role: ' || coalesce(v_left, '');
+  END IF;
 
   -- the residue is exactly what the header names, in both directions: a sixth
   -- name appearing fails, and one of these dropping off fails too, because a
@@ -637,8 +644,9 @@ BEGIN
     SELECT array_agg(DISTINCT x ORDER BY x) INTO v_want FROM unnest(v_want || v_extra) AS x;
   END IF;
 
-  ASSERT v_res IS NOT DISTINCT FROM v_want,
-    '906: the measured residue changed: expected ' || v_want::text || ', found ' || coalesce(v_res::text, '{}');
+  IF NOT (v_res IS NOT DISTINCT FROM v_want) THEN
+    RAISE EXCEPTION '906: the measured residue changed: expected ' || v_want::text || ', found ' || coalesce(v_res::text, '{}');
+  END IF;
 
   -- supabase_admin's default ACLs are the reason this can come back: 4 rows
   -- (anon and authenticated x 2 privileges) in each of four schemas, unchanged.
@@ -651,11 +659,13 @@ BEGIN
      AND n.nspname IN ('public', 'graphql', 'graphql_public', 'supabase_functions')
      AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
      AND g.rolname IN ('anon', 'authenticated');
-  ASSERT v_def = 16,
-    '906: supabase_admin default ACL rows for REFERENCES/TRIGGER changed, expected 16, found ' || v_def;
+  IF NOT (v_def = 16) THEN
+    RAISE EXCEPTION '906: supabase_admin default ACL rows for REFERENCES/TRIGGER changed, expected 16, found ' || v_def;
+  END IF;
 
-  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()),
-    '906: a cashier policy pin drifted after the re-pin';
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift()) THEN
+    RAISE EXCEPTION '906: a cashier policy pin drifted after the re-pin';
+  END IF;
 
   -- the pins that moved are exactly the pinned tables this migration revoked on
   SELECT array_agg(table_name ORDER BY table_name) INTO v_moved
@@ -666,9 +676,10 @@ BEGIN
     FROM public._906_revoked r
     JOIN public._906_pin_before b ON b.table_name = r.relname
    WHERE r.schema_name = 'public';
-  ASSERT v_moved IS NOT DISTINCT FROM v_should,
-    '906: the pins that moved are not the pinned tables this migration revoked on: moved '
+  IF NOT (v_moved IS NOT DISTINCT FROM v_should) THEN
+    RAISE EXCEPTION '906: the pins that moved are not the pinned tables this migration revoked on: moved '
     || coalesce(v_moved::text, '{}') || ', revoked ' || coalesce(v_should::text, '{}');
+  END IF;
 
   -- The completion marker, written by this block rather than by a statement of its own:
   -- every assertion above has to pass first, and a refusal anywhere in the file leaves

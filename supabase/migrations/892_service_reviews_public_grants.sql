@@ -116,9 +116,10 @@ BEGIN
   END IF;
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '892: a cashier policy pin had already drifted before this migration (' || v_drift
+  IF NOT (v_drift IS NULL) THEN
+    RAISE EXCEPTION '892: a cashier policy pin had already drifted before this migration (' || v_drift
     || '); re-pinning it here would make someone else''s change the new baseline';
+  END IF;
 END
 $mig$;
 
@@ -344,8 +345,9 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM public._892_revoked x
                       WHERE x.schema_name = 'public' AND x.relname = 'service_reviews_public'
                         AND x.grantee = t.role AND x.privilege = p.priv AND x.column_name = '');
-  ASSERT v_unrecorded IS NULL,
-    '892: these grants are held but not recorded, so the revoke is not run: ' || coalesce(v_unrecorded, '');
+  IF NOT (v_unrecorded IS NULL) THEN
+    RAISE EXCEPTION '892: these grants are held but not recorded, so the revoke is not run: ' || coalesce(v_unrecorded, '');
+  END IF;
 
   SELECT string_agg(DISTINCT t.role || '.' || a.attname, ', ' ORDER BY t.role || '.' || a.attname)
     INTO v_unrecorded
@@ -357,9 +359,10 @@ BEGIN
                       WHERE x.schema_name = 'public' AND x.relname = 'service_reviews_public'
                         AND x.grantee = t.role AND x.privilege = 'REFERENCES'
                         AND x.column_name = a.attname);
-  ASSERT v_unrecorded IS NULL,
-    '892: these column-level REFERENCES grants are held but not recorded, so the revoke is not run: '
+  IF NOT (v_unrecorded IS NULL) THEN
+    RAISE EXCEPTION '892: these column-level REFERENCES grants are held but not recorded, so the revoke is not run: '
     || coalesce(v_unrecorded, '');
+  END IF;
 
   -- The grants immediately before the change. The record written above is a snapshot
   -- taken earlier, and between the two an authorized session can revoke a grant
@@ -438,9 +441,10 @@ BEGIN
     END IF;
   END LOOP;
 
-  ASSERT v_other = '{}',
-    '892: these pins moved for a reason this migration did not cause: '
+  IF NOT (v_other = '{}') THEN
+    RAISE EXCEPTION '892: these pins moved for a reason this migration did not cause: '
     || array_to_string(v_other, ', ');
+  END IF;
   RAISE NOTICE '892: re-pinned %', coalesce(nullif(array_to_string(v_moved, ', '), ''), '(none)');
 
   -- The completion marker, written by the block that makes the change. As a separate

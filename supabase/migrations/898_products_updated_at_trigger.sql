@@ -30,11 +30,14 @@
 
 DO $guard$
 BEGIN
-  ASSERT to_regclass('public.products') IS NOT NULL, '898: products is missing';
-  ASSERT EXISTS (SELECT 1 FROM information_schema.columns
+  IF NOT (to_regclass('public.products') IS NOT NULL) THEN
+    RAISE EXCEPTION '898: products is missing';
+  END IF;
+  IF NOT (EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'products'
-                    AND column_name = 'updated_at'),
-    '898: products.updated_at is missing, so there is nothing to move';
+                    AND column_name = 'updated_at')) THEN
+    RAISE EXCEPTION '898: products.updated_at is missing, so there is nothing to move';
+  END IF;
 END
 $guard$;
 
@@ -67,9 +70,10 @@ COMMENT ON FUNCTION public._products_stamp_updated_at() IS
 
 DO $chk$
 BEGIN
-  ASSERT EXISTS (SELECT 1 FROM pg_trigger t
+  IF NOT (EXISTS (SELECT 1 FROM pg_trigger t
                   WHERE t.tgrelid = 'public.products'::regclass
-                    AND t.tgname = 'products_stamp_updated_at' AND NOT t.tgisinternal),
-    '898 post: the products timestamp trigger is missing';
+                    AND t.tgname = 'products_stamp_updated_at' AND NOT t.tgisinternal)) THEN
+    RAISE EXCEPTION '898 post: the products timestamp trigger is missing';
+  END IF;
 END
 $chk$;

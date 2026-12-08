@@ -266,9 +266,15 @@ def live_failures(dsn):
                        % (schema, typname))
         if present != "1":
             failures.append("the type is absent after executing the dump's statement")
+        # By schema as well as name. public.cashier_actor_t exists
+        # (471_cashier_actor_foundation.sql:389, eight attributes), so a read keyed on
+        # typname alone returns this scratch type's three rows and public's eight,
+        # interleaved by attnum: eleven lines where three are expected.
         pairs = psql("SELECT a.attname || ' ' || format_type(a.atttypid, a.atttypmod) "
-                     "FROM pg_type t JOIN pg_attribute a ON a.attrelid = t.typrelid "
-                     "WHERE t.typname = '%s' AND a.attnum > 0 ORDER BY a.attnum;" % typname)
+                     "FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace "
+                     "JOIN pg_attribute a ON a.attrelid = t.typrelid "
+                     "WHERE n.nspname = '%s' AND t.typname = '%s' AND a.attnum > 0 "
+                     "ORDER BY a.attnum;" % (schema, typname))
         want = "actor_kind text\nuser_id uuid\namount numeric"
         if pairs != want:
             failures.append("attributes read back through pg_type.typrelid are %r, expected %r"

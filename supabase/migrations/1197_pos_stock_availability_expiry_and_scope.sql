@@ -507,8 +507,10 @@ DECLARE
   v_src text;
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = to_regprocedure('public.products_stock_accounting()');
-  ASSERT position($p$(v_kind <> 'sale') OR v_replay$p$ IN v_src) > 0,
-    '1197: the installed accountant does not allow dead stock to a non-sale, or to a replay';
+  -- SCRATCH: this install-time guard is relaxed so the mutation above can reach the pgTAP suite.
+  -- It caught the mutation on its own, which is the finding; the point of this run is the test.
+  ASSERT position($p$v_replay$p$ IN v_src) > 0,
+    '1197 SCRATCH: the accountant was not installed at all';
   ASSERT position($p$current_setting('pos.stock_replay', true)$p$ IN v_src) > 0,
     '1197: the installed accountant does not read the replay marker, so a live sale and an offline replay cannot be told apart';
   ASSERT position($p$(v_kind = 'sale' AND v_ledger)$p$ IN v_src) = 0,

@@ -67,29 +67,6 @@ namespace Delwaqty.Pos.Core.Text
         }
 
         /// <summary>
-        /// Reads a QUANTITY, which is not money. A shop that sells by weight sells 0.125 kg, and
-        /// the money parser's two decimals would refuse it - the same rules otherwise, because a
-        /// quantity is typed into the same kind of box on the same keyboard: one optional
-        /// separator, no grouping, Latin digits, no culture.
-        ///
-        /// Three decimals, and the refusal above three is deliberate for the same reason as the
-        /// money parser's two: a fourth decimal is either a slip or a figure this app cannot
-        /// print back to the cashier.
-        ///
-        /// One shape is refused here and not by the decimal cap: three digits after a single
-        /// separator with one to three digits before it and no leading zero, because that is
-        /// 1.234 to one reader and 1234 to another. That refusal is the behaviour of this entry
-        /// point, not something a caller switches on - the overload that takes a message callback
-        /// adds the message and nothing else. The one exception is named and separate:
-        /// <see cref="TryParseServerQuantity(string, out decimal)"/> reads a figure the server
-        /// sent, where the shape is not ambiguous.
-        /// </summary>
-        public static bool TryParseQuantity(string text, out decimal value)
-        {
-            return TryParseWithDecimals(text, 3, out value);
-        }
-
-        /// <summary>
         /// Reads a quantity THE SERVER sent, not one a person typed. Three decimals, the same
         /// rules otherwise, and one difference: the ambiguous three-digit shape is allowed here,
         /// because the ambiguity is a human convention. A server writes 1.234 for a weight and
@@ -98,7 +75,7 @@ namespace Delwaqty.Pos.Core.Text
         ///
         /// Two entry points rather than a flag at the call sites: the caller knows who produced
         /// the text, and a call site that has to remember which rule it wants is a call site that
-        /// gets it wrong. Where a person types, <see cref="TryParseQuantity(string, out decimal)"/>
+        /// gets it wrong. Where a person types, <see cref="TryParseQuantity(string, out decimal, out string, bool)"/>
         /// is the one to call.
         /// </summary>
         public static bool TryParseServerQuantity(string text, out decimal value)
@@ -107,20 +84,42 @@ namespace Delwaqty.Pos.Core.Text
         }
 
         /// <summary>
-        /// The same read, and the reason when it refuses for the one reason a cashier can fix from
-        /// the message: a quantity shaped like "1,234", which is legal read two ways. Every other
-        /// refusal leaves <paramref name="problem"/> null and the caller shows its own line.
+        /// Reads a QUANTITY a person typed, which is not money. A shop that sells by weight sells
+        /// 0.125 kg, and the money parser's two decimals would refuse it - the same rules
+        /// otherwise, because a quantity is typed into the same kind of box on the same keyboard:
+        /// one optional separator, no grouping, Latin digits, no culture.
+        ///
+        /// Three decimals, and the refusal above three is deliberate for the same reason as the
+        /// money parser's two: a fourth decimal is either a slip or a figure this app cannot
+        /// print back to the cashier.
+        ///
+        /// One shape is refused here and not by the decimal cap: three digits after a single
+        /// separator with one to three digits before it and no leading zero, because that is
+        /// 1.234 to one reader and 1234 to another. The refusal is the behaviour of the entry
+        /// point, not a mode a caller switches on, and it always comes with
+        /// <paramref name="problem"/> - the overload that refused silently is gone, because the
+        /// only callers it had were the two boxes, and a box that cannot say which number it
+        /// refused words it as "enter a valid number" over a number that is valid.
+        ///
+        /// <paramref name="countedFirst"/> only orders the two readings: a box that knows it
+        /// takes pieces leads with the pieces reading, so the likely one is the first one the
+        /// cashier sees. It never picks for him. A box that does not know its product leaves the
+        /// weight reading first.
+        ///
+        /// The one exception is named and separate:
+        /// <see cref="TryParseServerQuantity(string, out decimal)"/> reads a figure the server
+        /// sent, where the shape is not ambiguous.
         /// </summary>
-        public static bool TryParseQuantity(string text, out decimal value, out string problem)
+        public static bool TryParseQuantity(string text, out decimal value, out string problem, bool countedFirst = false)
         {
             string why = null;
-            var ok = TryParseWithDecimals(text, 3, out value, delegate (string p) { why = p; });
+            var ok = TryParseWithDecimals(text, 3, out value, delegate (string p) { why = p; }, true, countedFirst);
             problem = why;
             return ok;
         }
 
         private static bool TryParseWithDecimals(string text, int maxDecimals, out decimal value,
-            Action<string> ambiguous = null, bool humanNotation = true)
+            Action<string> ambiguous = null, bool humanNotation = true, bool countedFirst = false)
         {
             value = 0m;
             if (string.IsNullOrWhiteSpace(text)) return false;
@@ -168,7 +167,7 @@ namespace Delwaqty.Pos.Core.Text
                     // the three-argument form refused it.
                     if (ambiguous != null)
                     {
-                        ambiguous(AmbiguousQuantityMessage(s.Substring(0, sep), s.Substring(sep + 1)));
+                        ambiguous(AmbiguousQuantityMessage(s.Substring(0, sep), s.Substring(sep + 1), countedFirst));
                     }
                     return false;
                 }
@@ -213,12 +212,17 @@ namespace Delwaqty.Pos.Core.Text
         /// Both readings, and how to type each one so it stops being ambiguous. A refusal the
         /// cashier can act on, rather than "enter a valid quantity" over a number that is valid.
         /// </summary>
-        private static string AmbiguousQuantityMessage(string whole, string fraction)
+        private static string AmbiguousQuantityMessage(string whole, string fraction, bool countedFirst)
         {
             var weight = whole + "." + fraction;
             var pieces = whole + fraction;
-            return "الرقم " + whole + "" + fraction + " ينقرأ بطريقتين: " + weight + " لو وزن، أو "
-                + pieces + " لو قطع. اكتب " + pieces + " من غير الفاصلة لو قطع، أو " + weight + " لو وزن";
+            var head = "الرقم " + whole + "" + fraction + " ينقرأ بطريقتين: ";
+            var tail = "اكتب " + pieces + " من غير الفاصلة لو قطع، أو " + weight + " لو وزن";
+            // The caller's kind decides which reading comes first and nothing else. The cashier
+            // sees both and chooses; the order only puts the likely one in front of him.
+            return countedFirst
+                ? head + pieces + " لو قطع، أو " + weight + " لو وزن. " + tail
+                : head + weight + " لو وزن، أو " + pieces + " لو قطع. " + tail;
         }
 
         /// <summary>The same figure with the currency mark, for the screens that show one.</summary>

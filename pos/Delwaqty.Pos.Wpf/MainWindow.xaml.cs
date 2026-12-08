@@ -666,9 +666,12 @@ namespace Delwaqty.Pos.Wpf
             }
             // A count is a quantity, not money: a shop selling by weight counts 0.125 kg, and
             // the money parser's two decimals refused it and blamed the selection instead.
-            if (!MoneyText.TryParseQuantity(CountedBox.Text, out counted))
+            string problem;
+            if (!MoneyText.TryParseQuantity(CountedBox.Text, out counted, out problem, countedFirst: true))
             {
-                StatusText.Text = "أدخل كمية صحيحة — للوزن بالكيلو مثل 0.125";
+                // countedFirst: this is the count box, so the pieces reading leads in the
+                // message the parser writes - it still shows both and still lets him choose.
+                StatusText.Text = problem ?? "أدخل كمية صحيحة — للوزن بالكيلو مثل 0.125";
                 return;
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));

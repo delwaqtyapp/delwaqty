@@ -49,9 +49,14 @@ namespace Delwaqty.Pos.Wpf
             var text = Ask(owner, title, prompt, initial);
             if (text == null) return null;
             decimal v;
-            if (!MoneyText.TryParseQuantity(text, out v) || v < 0)
+            string problem;
+            if (!MoneyText.TryParseQuantity(text, out v, out problem) || v < 0)
             {
-                MessageBox.Show(owner, "أدخل كمية صحيحة", title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                // The parser's own line when it has one: an ambiguous 1,234 is a refusal the
+                // cashier can fix, and "enter a valid quantity" over a valid number is what made
+                // the old message useless. Every other refusal has no line of its own.
+                MessageBox.Show(owner, problem ?? "أدخل كمية صحيحة", title,
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;
             }
             return v;

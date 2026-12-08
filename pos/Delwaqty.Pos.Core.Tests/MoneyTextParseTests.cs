@@ -32,7 +32,8 @@ namespace Delwaqty.Pos.Core.Tests
             try
             {
                 Thread.CurrentThread.CurrentCulture = new CultureInfo(culture);
-                return MoneyText.TryParseQuantity(text, out value);
+                string ignored;
+                return MoneyText.TryParseQuantity(text, out value, out ignored);
             }
             finally
             {
@@ -263,15 +264,36 @@ namespace Delwaqty.Pos.Core.Tests
         [InlineData("1,234", CommaDecimal)]
         [InlineData("1.234", DotDecimal)]
         [InlineData("12,345", CommaDecimal)]
-        public void The_Ambiguous_Quantity_Is_Refused_With_No_Callback_Supplied(string text, string culture)
+        public void An_Ambiguous_Quantity_Cannot_Be_Refused_Without_The_Reason(string text, string culture)
         {
-            // The refusal used to be reachable only through the overload that takes a message
-            // callback, and every quantity box in the till calls the one that does not - so the
-            // cashier's entry points read 1,234 as 1.234 while the tests, which asked for the
-            // message, saw a refusal. The guard is the behaviour; the callback only words it.
+            // The refusal used to be reachable only through one overload, and every quantity box
+            // in the till called the other - so the cashier's entry points read 1,234 as 1.234
+            // while the tests, which asked for the message, saw a refusal. There is one typed
+            // entry point now, and it hands back the reason on every refusal, so a box cannot
+            // show "enter a valid number" over a number that is valid.
             decimal value;
-            Assert.False(TryQuantity(text, culture, out value),
-                "the two-argument parser accepted an ambiguous quantity: " + text);
+            string problem;
+            Assert.False(TryQuantityProblem(text, culture, out value, out problem),
+                "an ambiguous quantity was accepted: " + text);
+            Assert.False(string.IsNullOrEmpty(problem), "refused without saying why: " + text);
+        }
+
+        [Fact]
+        public void The_Counted_Box_Puts_The_Pieces_Reading_First()
+        {
+            // The count box knows it takes pieces, so the likely reading is the first one the
+            // cashier sees. Both are always there, and neither is chosen for him.
+            decimal value;
+            string problem;
+            Assert.False(MoneyText.TryParseQuantity("1,234", out value, out problem, countedFirst: true));
+            var piecesAt = problem.IndexOf("1234");
+            var weightAt = problem.IndexOf("1.234");
+            Assert.True(piecesAt >= 0 && weightAt >= 0, "both readings have to be in the message: " + problem);
+            Assert.True(piecesAt < weightAt, "the pieces reading leads in the count box: " + problem);
+
+            Assert.False(MoneyText.TryParseQuantity("1,234", out value, out problem));
+            Assert.True(problem.IndexOf("1.234") < problem.IndexOf("1234"),
+                "a box that does not know its product keeps the weight reading first: " + problem);
         }
 
         [Fact]
@@ -296,9 +318,10 @@ namespace Delwaqty.Pos.Core.Tests
         public void Arabic_Indic_Digits_And_Two_Separators_Are_Refused()
         {
             decimal value;
-            Assert.False(MoneyText.TryParseQuantity("\u0661\u0662\u0663\u0664", out value),
+            string problem;
+            Assert.False(MoneyText.TryParseQuantity("\u0661\u0662\u0663\u0664", out value, out problem),
                 "Arabic-Indic digits were read as a quantity");
-            Assert.False(MoneyText.TryParseQuantity("1,234.5", out value),
+            Assert.False(MoneyText.TryParseQuantity("1,234.5", out value, out problem),
                 "a comma and a dot together were read as a quantity");
         }
 

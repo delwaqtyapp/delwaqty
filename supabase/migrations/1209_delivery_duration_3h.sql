@@ -1,5 +1,5 @@
 -- 1209: Delivery remittance window 3 hours + 30-minute extension.
--- Decision team 15 (2026-12-08): the delivery deadline is 3 hours fixed
+-- ADR-170 rule 1 (team document, 2026-12-05): the delivery deadline is 3 hours fixed
 -- plus one 30-minute extension per day at the captain's request.
 -- Supersedes the 749 fixed 2h window and the 1-hour extension step.
 -- This migration does NOT edit 749 (pinned by sha256); it patches the live
@@ -17,7 +17,7 @@ DO $p_1209$
 DECLARE
   v_def text; v_new text;
   v_a1 constant text := $q$        v_due_hours := 2;$q$;
-  v_r1 constant text := $q$        -- 1209: fixed 3h remittance window (decision team 15, 2026-12-08; supersedes 749 2h).
+  v_r1 constant text := $q$        -- 1209: fixed 3h remittance window (ADR-170 rule 1, team document 2026-12-05; supersedes 749 2h).
         v_due_hours := 3;$q$;
   v_a2 constant text := $q$COALESCE(o.cash_collected_at, now()) + interval '2 hours'$q$;
   v_r2 constant text := $q$COALESCE(o.cash_collected_at, now()) + interval '3 hours'$q$;

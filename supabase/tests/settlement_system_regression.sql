@@ -131,7 +131,7 @@ BEGIN
   END;
 
   -- Goods obligation: subtotal 100 (§4b), owed to the merchant (§4n), due at
-  -- collection + 3h — 1209 (decision team 15, 2026-12-08) replaced the 749
+  -- collection + 3h — 1209 (ADR-170 rule 1, team document 2026-12-05) replaced the 749
   -- fixed 2h with a fixed 3h (749:3749 was the 2h; 1209 patches it to 3h).
   SELECT cash_collected_at INTO v_ts FROM public.orders WHERE id=o;
   SELECT id INTO v_ob FROM public.driver_obligations

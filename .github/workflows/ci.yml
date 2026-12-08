@@ -15,6 +15,7 @@ on:
   # publishing needs the owner's word. They now run in Build APK - nightly, and on
   # demand - so this workflow is only what gates a merge. Nothing about what a pull
   # request must pass changed; Build APK was never one of the required contexts.
+  merge_group:
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -169,6 +170,17 @@ jobs:
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py
+          # The chain job asks the registry for an assertion for every file it holds
+          # out, and it asks at the end of a database build. Both of tonight's
+          # failures - 1135 after a rename left the entry under the old stem, and
+          # 1142 because nobody added one - were caught there, at CI, on a head,
+          # after a review. This asks the same question of the tree, in seconds,
+          # with no database: every held file has a non-empty assertion, and every
+          # entry names a file, unless tool/data/chain_registry_pending.tsv names
+          # it with the PR that will bring it. It cannot tell whether an assertion
+          # is the right one; only the chain's own run can.
+          python3 tool/check_chain_registry.py --self-test
+          python3 tool/check_chain_registry.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -254,6 +266,22 @@ jobs:
         run: python3 -m unittest discover -s tool -p test_publish_development.py
       - name: Prune safety tests
         run: python3 -m unittest discover -s tool -p test_prune_development.py
+      - name: Shape dump boolean parse tests
+        # A dump reads booleans as the strings psql prints ('t'/'f'), and 'f' is
+        # truthy. Read that way the December bundle marked every column NOT NULL
+        # and forced RLS on every table, which is a shape that cannot load its
+        # own rows and still passes an object count. No database needed.
+        run: python3 tool/test_shape_dump_booleans.py
+      - name: Shape dump reloptions and ACL tests
+        run: python3 tool/test_shape_dump.py
+      - name: Restore recipe tests
+        # The recipe applies one file at a time in an order the applier can run -
+        # ascending, because the applier refuses a file at or below the registry
+        # high-water - and it must be runnable twice after a lost response. Both are
+        # asserted by running its main() against a scratch target with a fake
+        # applier that applies the same rule: inspecting the command list it builds
+        # is a test of a test, and it stays green with main() deleted. No database.
+        run: python3 tool/test_restore_recipe.py
       - name: Mark the start of the test run
         # The upload below must carry only what this run wrote. A marker taken
         # here - after checkout, pub get and codegen, before any test runs -
@@ -498,6 +526,16 @@ jobs:
         run: |
           set +e
           set -uo pipefail
+          # Assertions must be forced on, not inherited. plpgsql.check_asserts is a
+          # session setting, so an ASSERT in a file that does not set it is a comment
+          # whenever the setting is off - and 210 of the 215 test files that assert
+          # do not set it. 984, 985, 999, 1000 and 1001 set it themselves; every other
+          # file inherits whatever the session happened to have. PGOPTIONS is passed by
+          # libpq to every connection this shell opens, so the setting is on before the
+          # first file runs and cannot be inherited as off from a runner default.
+          # The control in supabase/tests/000_check_asserts_control_test.sql fails if
+          # this line is removed or stops taking effect.
+          export PGOPTIONS="-c plpgsql.check_asserts=on"
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
           EXCLUSION_CEILING=12
           # One entry per line, always <path>|<reason>. The reason is enforced.
@@ -594,6 +632,15 @@ jobs:
             if [ "$keep" -eq 1 ]; then run+=("$f"); fi
           done
           echo "SQL files under supabase/tests (vendor out of scope): ${#all[@]}; excluded with a reason: ${#excluded[@]}; to run: ${#run[@]}"
+          # The counter that reports the counts below is tested here first: a counter
+          # that silently returns zero would look exactly like a suite that checks
+          # nothing, which is the defect the counts exist to make impossible. The step
+          # runs under `set +e` so one failing test file cannot hide the rest, so this
+          # check has to fail the job by hand or it would be a print and not a gate.
+          python3 tool/count_test_assertions.py --self-test || {
+            echo "::error::the assertion counter's self-test failed, so the COUNT lines below cannot be trusted"
+            exit 1
+          }
           # The quarantine directory and the vendor directory are both skipped by
           # discovery and appear on no list, so both are pinned BY NAME, not by a
           # count: replacing the one file keeps a count the same and changes which
@@ -767,6 +814,16 @@ jobs:
             else
               passed=$((passed + 1))
             fi
+            # Green is one bit over 304 invocations, and it hid the count: a file that
+            # ran forty assertions and a file that ran none printed the same thing,
+            # which was nothing but its `psql <-` line. Every file now reports what it
+            # checked. Where the run prints it (a TAP plan and its ok lines) the count
+            # is read from the output; where the run cannot (a plpgsql assert prints
+            # nothing when it holds) the line says source=file and the number is the
+            # file's assert statements, not a claim that they executed. The tool's
+            # --self-test runs in the same step, so a broken counter is a red here and
+            # not a quiet zero in the log.
+            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
@@ -777,10 +834,13 @@ jobs:
             echo "::error::psql was handed $handed files but the workflow computed ${#run[@]}"
             exit 1
           fi
+          # The same counts on stdout, because the step summary is a page nobody greps.
+          python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true
           {
             echo "### SQL tests under supabase/tests"
             echo ""
             echo "- files on disk (vendor out of scope): ${#all[@]}, excluded with a reason: ${#excluded[@]} of a ceiling of $EXCLUSION_CEILING, handed to psql: $handed"
+            echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then

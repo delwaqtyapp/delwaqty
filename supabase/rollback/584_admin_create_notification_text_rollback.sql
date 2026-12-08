@@ -7,6 +7,9 @@ DECLARE
   v_anchor constant text := $A$'You now have admin access. Your supervisor is ' || v_supervisor::text || '.'$A$;
 BEGIN
   v_def := pg_get_functiondef(to_regprocedure('public._admin_exec_create(uuid,uuid,uuid,uuid,text)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '584 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 584 */' in v_def) = 0 THEN
     RETURN;
   END IF;

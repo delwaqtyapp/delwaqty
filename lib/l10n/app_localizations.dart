@@ -16223,7 +16223,7 @@ abstract class AppLocalizations {
   /// Product form: barcodeFieldHint
   ///
   /// In en, this message translates to:
-  /// **'Type or scan the product barcode'**
+  /// **'Product ID'**
   String get barcodeFieldHint;
 
   /// Product form: barcodeUniqueHint
@@ -24173,6 +24173,168 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Limit: {perRequest} per request, {perDay} per day.'**
   String adminPayoutCapsLine(String perRequest, String perDay);
+
+  /// No description provided for @supplyReceiptsTotalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Total received'**
+  String get supplyReceiptsTotalLabel;
+
+  /// No description provided for @supplyReceiptsTotalNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Computed from the receipts at read time — not a stored balance'**
+  String get supplyReceiptsTotalNote;
+
+  /// No description provided for @supplyReceiptsRangeToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get supplyReceiptsRangeToday;
+
+  /// No description provided for @supplyReceiptsRangeMonth.
+  ///
+  /// In en, this message translates to:
+  /// **'This month'**
+  String get supplyReceiptsRangeMonth;
+
+  /// No description provided for @supplyReceiptsRangeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get supplyReceiptsRangeAll;
+
+  /// No description provided for @supplyReceiptsFresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to date'**
+  String get supplyReceiptsFresh;
+
+  /// No description provided for @supplyReceiptsStale.
+  ///
+  /// In en, this message translates to:
+  /// **'Out of date'**
+  String get supplyReceiptsStale;
+
+  /// No description provided for @supplyReceiptsLastSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Last sync: {when}'**
+  String supplyReceiptsLastSync(String when);
+
+  /// No description provided for @supplyReceiptsSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Receipts'**
+  String get supplyReceiptsSection;
+
+  /// No description provided for @supplyReceiptsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} receipts'**
+  String supplyReceiptsCount(int count);
+
+  /// No description provided for @supplyReceiptsEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No receipts in this period'**
+  String get supplyReceiptsEmptyTitle;
+
+  /// No description provided for @supplyReceiptsEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'No money received in this period yet. That does not mean there were no sales — only that no receipt has been recorded here yet.'**
+  String get supplyReceiptsEmptyBody;
+
+  /// No description provided for @supplyReceiptsOrderRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Order #{ref}'**
+  String supplyReceiptsOrderRef(String ref);
+
+  /// No description provided for @supplyReceiptsInvoiceRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Invoice #{ref}'**
+  String supplyReceiptsInvoiceRef(String ref);
+
+  /// No description provided for @supplyReceiptsNoReference.
+  ///
+  /// In en, this message translates to:
+  /// **'No reference'**
+  String get supplyReceiptsNoReference;
+
+  /// No description provided for @supplyReceiptsReference.
+  ///
+  /// In en, this message translates to:
+  /// **'Reference: {ref}'**
+  String supplyReceiptsReference(String ref);
+
+  /// No description provided for @supplyReceiptsWithCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Still with the captain'**
+  String get supplyReceiptsWithCaptain;
+
+  /// No description provided for @supplyReceiptsCaptainTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Still with the captain'**
+  String get supplyReceiptsCaptainTotal;
+
+  /// No description provided for @supplyReceiptsWithCaptainNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees not yet paid to the captain. Confirm once you pay them.'**
+  String get supplyReceiptsWithCaptainNote;
+
+  /// No description provided for @supplyReceiptsDriverHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees still due to you'**
+  String get supplyReceiptsDriverHeading;
+
+  /// No description provided for @supplyReceiptsDriverNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery fees you have not been paid by the shop yet. Confirm once you receive them.'**
+  String get supplyReceiptsDriverNote;
+
+  /// No description provided for @supplyReceiptsMethodVodafoneCash.
+  ///
+  /// In en, this message translates to:
+  /// **'Vodafone Cash'**
+  String get supplyReceiptsMethodVodafoneCash;
+
+  /// No description provided for @supplyReceiptsTotalMixed.
+  ///
+  /// In en, this message translates to:
+  /// **'This period holds more than one currency, so there is no single total.'**
+  String get supplyReceiptsTotalMixed;
+
+  /// The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read this period\'s receipts. That is not the same as none arriving.'**
+  String get supplyReceiptsRangeFailed;
+
+  /// A refresh of the range already on screen failed; the rows shown are the previous successful read.
+  ///
+  /// In en, this message translates to:
+  /// **'The last refresh failed. What you see is the last successful read.'**
+  String get supplyReceiptsRefreshFailed;
+
+  /// No description provided for @supplyReceiptsPayerCounter.
+  ///
+  /// In en, this message translates to:
+  /// **'Cashier'**
+  String get supplyReceiptsPayerCounter;
+
+  /// No description provided for @supplyReceiptsCaptainName.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain {name}'**
+  String supplyReceiptsCaptainName(String name);
 }
 
 class _AppLocalizationsDelegate

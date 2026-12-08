@@ -13,6 +13,9 @@ BEGIN
     RETURN;
   END IF;
   v_def := pg_get_functiondef(to_regprocedure('public.has_permission(text,uuid,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '875 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 875 */' in v_def) = 0 THEN
     RETURN; -- nothing to undo
   END IF;
@@ -21,6 +24,9 @@ BEGIN
   -- drops the helper it calls, so the live function would be broken by a
   -- rollback that printed success. Re-read and refuse instead.
   v_def := pg_get_functiondef(to_regprocedure('public.has_permission(text,uuid,uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '875 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 875 */' in v_def) > 0
      OR position('_default_admin_permissions_for' in v_def) > 0 THEN
     RAISE EXCEPTION '875 rollback refused: has_permission still calls the level helper after the restore, so nothing was dropped';
@@ -38,11 +44,17 @@ BEGIN
     RETURN;
   END IF;
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '875 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 875 */' in v_def) = 0 THEN
     RETURN;
   END IF;
   EXECUTE replace(v_def, v_insert, v_anchor);
   v_def := pg_get_functiondef(to_regprocedure('public.get_admin_permissions(uuid)'));
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '875 rollback: the body this block patches is absent - v_def is NULL, which means the object is missing, not drifted. The anchor arithmetic below cannot tell the difference, so it is checked first.';
+  END IF;
   IF position('/* 875 */' in v_def) > 0
      OR position('_default_admin_permissions_for' in v_def) > 0 THEN
     RAISE EXCEPTION '875 rollback refused: get_admin_permissions still calls the level helper after the restore, so nothing was dropped';

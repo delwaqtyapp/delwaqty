@@ -105,6 +105,7 @@
 # only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
 # names 985's function, and a target that satisfies 999 has 985 by construction.
 1001 requires 984 999
+1057 requires 528 749 984
 
 # 1013 requires 417, 557, 601, 610, 749 and 851: it replaces whole function bodies rather than
 # patching them, so each dependency is the file that wrote the body it replaces or the object it
@@ -160,3 +161,16 @@
 # 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
 # cannot insert caps into a door a delegated country admin can still reach.
 1023 requires 417 610 971 1022
+
+# ─── 1035: the merchant status setter, renumbered off 1017 ────────────────────
+#
+# 1035, not 1017: master's high-water is 1023 (1023_admin_payout_caps.sql, from
+# #1104 at 081bacd3) and 1024-1034 are already carried by open branches, two of
+# them by two different branches claiming 1024. An allocation counts from the
+# moment it is named, not from the moment it appears on a ref.
+#
+# 1035 requires 356 and 655: admin_set_merchant_status calls _admin_write_scope
+# and _merchant_region_id (356) and admin_has_row_permission (655). A plpgsql
+# body is not resolved at CREATE time, so a target missing either would install
+# the function happily and fail only when an admin tried to change a status.
+1035 requires 356 655

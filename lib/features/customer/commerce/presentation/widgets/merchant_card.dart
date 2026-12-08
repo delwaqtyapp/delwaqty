@@ -5,6 +5,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorit
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 class MerchantCard extends StatelessWidget {
   const MerchantCard({required this.merchant, required this.onTap, super.key});
@@ -342,7 +343,7 @@ class MerchantCard extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              '${merchant.deliveryFee!.toStringAsFixed(0)} ${l10n.currencySymbol}',
+                              '${formatMoney(merchant.deliveryFee)} ${l10n.currencySymbol}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: Theme.of(context).colorScheme.primary,
                               ),

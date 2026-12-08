@@ -273,6 +273,10 @@ void main() {
   }
 
   testWidgets('one cart + persisted group: the summary shows the +5 and '
+      // Ruling 17:21 (his voice note) and 17:25 (per amount over uniform
+      // decimals): a whole amount prints with no decimal point, an amount with
+      // any fraction prints exactly two. This expectation encoded the padding
+      // that ruling repeals, so it now asserts the whole form.
       'the total includes it (reviewer #1560)', (tester) async {
     await pumpCheckout(tester, groupId: 'group-1');
 

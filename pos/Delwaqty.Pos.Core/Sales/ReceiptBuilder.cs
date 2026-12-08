@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Sales
 {
@@ -67,7 +68,7 @@ namespace Delwaqty.Pos.Core.Sales
             foreach (var l in sale.Lines)
             {
                 sb.AppendLine(TrimTo(l.Name, Width));
-                sb.AppendLine("   " + Pad("", Fmt(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
+                sb.AppendLine(Pad("   ", Fmt(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
             }
             sb.AppendLine(Line('-'));
             sb.AppendLine(RowTotal("الإجمالي قبل الخصم", sale.Subtotal));
@@ -91,7 +92,7 @@ namespace Delwaqty.Pos.Core.Sales
 
         private static string Fmt(decimal v)
         {
-            return v.ToString("0.##", CultureInfo.InvariantCulture);
+            return MoneyText.Money(v);
         }
 
         private static string RowTotal(string label, decimal amount)
@@ -101,12 +102,21 @@ namespace Delwaqty.Pos.Core.Sales
             return label + (spaces > 1 ? new string(' ', spaces) : " ") + value;
         }
 
+        // Column widths, and why these numbers: the row has to fit Width (42) WITH the
+        // three-space indent the item row carries, and a money column must never be the
+        // thing that gets trimmed. Nine characters holds 999999.99, so 18 + 6 + 9 + 9 = 42
+        // exactly, and the name column - which no item row uses, because the product name
+        // is printed on its own line above the columns - is what absorbs the indent.
+        private const int NameWidth = 18;
+        private const int QtyWidth = 6;
+        private const int PriceWidth = 9;
+        private const int TotalWidth = 9;
+
         private static string Pad(string a, string b, string c, string d)
         {
-            // 4 columns: name (wide), qty, price, total — fixed rough widths.
-            var s = TrimTo(a, 20);
-            s = s.PadRight(20 + (DisplayLen(a) - a.Length)) ;
-            s += PadLeft(b, 6) + PadLeft(c, 8) + PadLeft(d, 8);
+            var s = TrimTo(a, NameWidth);
+            s = s.PadRight(NameWidth);
+            s += PadLeft(b, QtyWidth) + PadLeft(c, PriceWidth) + PadLeft(d, TotalWidth);
             return TrimTo(s, Width);
         }
 

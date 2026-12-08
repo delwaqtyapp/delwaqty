@@ -2,6 +2,7 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_action_buttons.dart';
 import 'package:delwaqty/features/admin/financial/presentation/widgets/admin_reason_dialog.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
@@ -117,11 +118,11 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
               Text(
                 l10n.adminPayoutCapsLine(
                   l10n.amountWithCurrency(
-                    _perRequest!.toStringAsFixed(0),
+                    formatMoney(_perRequest!),
                     l10n.currencySymbol,
                   ),
                   l10n.amountWithCurrency(
-                    _perDay!.toStringAsFixed(0),
+                    formatMoney(_perDay!),
                     l10n.currencySymbol,
                   ),
                 ),

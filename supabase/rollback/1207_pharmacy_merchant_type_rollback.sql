@@ -87,7 +87,7 @@
 --
 -- The registry row is not touched by this file. After a clean run the operator
 -- removes it, as its own statement, before the next deployment:
---     DELETE FROM supabase_migrations.schema_migrations WHERE version = '<assigned>';
+--     DELETE FROM supabase_migrations.schema_migrations WHERE version = '1207';
 -- ACTION REQUIRED: a rollback that leaves the ledger saying "applied" looks like
 -- success and behaves like a silent reversal.
 
@@ -119,6 +119,15 @@ DECLARE
   ]), false);
 ';
 BEGIN
+  -- The applier's own lock, taken first and on the applier's key. tool/apply_migration.py
+  -- (line 907) runs pg_advisory_xact_lock(hashtext('delwaqty.apply_migration')) and holds
+  -- it for the length of its transaction, so a rollback that takes the SAME key cannot be
+  -- mid-flight while an apply of the next migration is. A rollback-specific key would be
+  -- worse than no lock at all: it would exclude other rollbacks and still race the applier,
+  -- which is the only writer this file has to be ordered against. The key is copied from
+  -- the applier, not invented here - if that line ever changes, this one has to change with
+  -- it, and a stale key fails open rather than closed.
+  PERFORM pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));
   -- guard: the constraint must be this migration's post-image or 483's pre-image
   SELECT pg_get_constraintdef(oid), convalidated INTO v_chk, v_valid
     FROM pg_constraint

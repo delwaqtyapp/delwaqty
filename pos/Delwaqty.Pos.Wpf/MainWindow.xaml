@@ -422,7 +422,8 @@
                                     <DockPanel Grid.Row="0" Margin="0,2">
                                         <TextBox x:Name="DiscountBox" DockPanel.Dock="Left" Text="0" Width="110" Height="38" Padding="6,4" FontSize="18" VerticalContentAlignment="Center"
                                                  Background="{DynamicResource SearchPillBg}" Foreground="{DynamicResource TextMain}" CaretBrush="{DynamicResource TextMain}" BorderBrush="{StaticResource Gold}"
-                                                 TextChanged="Discount_Changed"/>
+                                                 TextChanged="Discount_Changed"
+                                                 LostKeyboardFocus="Discount_Commit" KeyDown="Discount_KeyDown"/>
                                         <TextBlock Text="خصم:" Foreground="{DynamicResource TextMain}" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                     </DockPanel>
                                     </Grid>

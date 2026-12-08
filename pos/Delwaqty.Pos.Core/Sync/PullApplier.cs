@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Sync
 {
@@ -205,7 +206,12 @@ namespace Delwaqty.Pos.Core.Sync
         {
             if (!el.TryGetProperty(name, out var v)) return null;
             if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-            if (v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), out var s)) return s;
+            // A decimal the server sent as a string is read with the till's own parser:
+            // the server always writes "." and a bare TryParse here read it in the machine's
+            // culture, so on a comma-decimal till a price of "12.50" arrived as 1250. This
+            // is the worst of the parse sites, because it corrupts the server's own truth
+            // on the way in rather than something the cashier typed.
+            if (v.ValueKind == JsonValueKind.String && MoneyText.TryParse(v.GetString(), out var s)) return s;
             return null;
         }
     }

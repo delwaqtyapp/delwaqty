@@ -428,17 +428,47 @@ namespace Delwaqty.Pos.Wpf
 
         private void Discount_Changed(object sender, TextChangedEventArgs e)
         {
+            // Parsed with the till's own money parser. The old bare TryParse read the
+            // "12.50" this app prints as 1250 on a comma-decimal Windows, SetDiscount
+            // clamped that to the subtotal, and the box was then rewritten to the whole
+            // sale - a 12.50 discount silently became a full one.
+            //
+            // Nothing is written back from here. The cashier is mid-typing: correcting the
+            // box under their fingers appends the next keystroke to the corrected figure
+            // (type 6, 0 on a 50 subtotal and the box rewrites "50", so the next 0 makes
+            // "500"). The box is corrected on commit instead, so it still never shows a
+            // discount the sale does not have, and it never fights the typist.
             decimal d;
-            if (decimal.TryParse(DiscountBox.Text, out d))
+            if (MoneyText.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
-                // SetDiscount clamps to the subtotal: show the clamped value
-                // back, so the box never shows a discount the sale does not have.
-                // Only on a real clamp — writing back on every keystroke would
-                // eat a "." the cashier is still typing.
-                if (d != _sale.DiscountAmount) DiscountBox.Text = MoneyText.Money(_sale.DiscountAmount);
                 RefreshTotal();
             }
+        }
+
+        /// <summary>Enter commits the discount the same way leaving the box does.</summary>
+        private void Discount_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) { Discount_Commit(sender, null); e.Handled = true; }
+        }
+
+        /// <summary>
+        /// The discount is clamped on commit, not on every keystroke. A figure the cashier
+        /// cannot have (above the subtotal) is shown back as the clamped one, and input the
+        /// parser refuses (a comma, a currency mark, two dots) is replaced by the discount
+        /// the sale actually carries - the refusal is the box correcting itself, never a
+        /// guessed number.
+        /// </summary>
+        private void Discount_Commit(object sender, RoutedEventArgs e)
+        {
+            decimal d;
+            if (MoneyText.TryParse(DiscountBox.Text, out d))
+            {
+                try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
+            }
+            var shown = MoneyText.Money(_sale.DiscountAmount);
+            if (DiscountBox.Text != shown) DiscountBox.Text = shown;
+            RefreshTotal();
         }
 
         private void RefreshTotal()
@@ -602,7 +632,7 @@ namespace Delwaqty.Pos.Wpf
         {
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
-            if (row == null || row.ProductId == null || !decimal.TryParse(CountedBox.Text, out counted))
+            if (row == null || row.ProductId == null || !MoneyText.TryParse(CountedBox.Text, out counted))
             {
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
                 return;
@@ -809,7 +839,7 @@ namespace Delwaqty.Pos.Wpf
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
             decimal floatAmount;
-            if (!decimal.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            if (!MoneyText.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
             if (_currentShiftId != null)
             {
                 // A shift that opened itself on the first sale carries a zero float, and
@@ -847,7 +877,7 @@ namespace Delwaqty.Pos.Wpf
         {
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
             decimal closing;
-            if (!decimal.TryParse(ClosingCashBox.Text, out closing))
+            if (!MoneyText.TryParse(ClosingCashBox.Text, out closing))
             {
                 CloseResultText.Text = "أدخل النقدية الفعلية أولاً";
                 return;

@@ -68,7 +68,28 @@ namespace Delwaqty.Pos.Core.Sales
             foreach (var l in sale.Lines)
             {
                 sb.AppendLine(TrimTo(l.Name, Width));
-                sb.AppendLine(Pad("   ", Fmt(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
+                var qty = Fmt(l.Qty);
+                var unit = Fmt(l.UnitPrice);
+                var total = Fmt(l.Total);
+                var moneyWidth = Math.Max(qty.Length, QtyWidth)
+                               + Math.Max(unit.Length, PriceWidth)
+                               + Math.Max(total.Length, TotalWidth);
+                if (moneyWidth > Width)
+                {
+                    // An absurd line - a seven-figure quantity by weight, say. The three
+                    // money columns cannot share a 42-column row, and a wrapped number is
+                    // two numbers to whoever reads it, so the quantity and the unit price
+                    // go on the line above and the line total prints alone, right-aligned.
+                    // The amount is then whole on one line and nothing is ever trimmed:
+                    // a merchant who has taken money always gets a receipt, and never one
+                    // that misstates what was taken.
+                    sb.AppendLine(Pad("   ", qty, unit, ""));
+                    sb.AppendLine(RightAlign(total, Width));
+                }
+                else
+                {
+                    sb.AppendLine(Pad("   ", qty, unit, total));
+                }
             }
             sb.AppendLine(Line('-'));
             sb.AppendLine(RowTotal("الإجمالي قبل الخصم", sale.Subtotal));
@@ -112,12 +133,33 @@ namespace Delwaqty.Pos.Core.Sales
         private const int PriceWidth = 9;
         private const int TotalWidth = 9;
 
+        /// <summary>
+        /// The row layout. The three money columns keep their natural width - a column that
+        /// grows pushes the NAME column narrow, never the other way round - because a
+        /// trimmed money column is a wrong amount on a receipt the customer has already
+        /// paid. With the widths above and ordinary figures the row is exactly Width; a
+        /// longer quantity or price shrinks the name column, which on an item row is only
+        /// the three-space indent. When the money alone will not fit, the item row prints in
+        /// the three-line shape above instead of trimming.
+        ///
+        /// This replaces a Pad that built 42 columns and then TrimTo(s, Width) - which cut
+        /// from the END, and the end is the total column. A quantity of 1000.5 prints as
+        /// "1000.50", one character wider than its column, and the row's last character was
+        /// the last digit of the money: 10005 printed as 1000.
+        /// </summary>
         private static string Pad(string a, string b, string c, string d)
         {
-            var s = TrimTo(a, NameWidth);
-            s = s.PadRight(NameWidth);
-            s += PadLeft(b, QtyWidth) + PadLeft(c, PriceWidth) + PadLeft(d, TotalWidth);
-            return TrimTo(s, Width);
+            var money = PadLeft(b, QtyWidth) + PadLeft(c, PriceWidth) + PadLeft(d, TotalWidth);
+            var nameWidth = Width - money.Length;
+            if (nameWidth < 0) nameWidth = 0;
+            return TrimTo(a, nameWidth).PadRight(nameWidth) + money;
+        }
+
+        /// <summary>Right-align without the truncation PadLeft would not do anyway.</summary>
+        private static string RightAlign(string s, int w)
+        {
+            if (s == null) return "";
+            return s.Length >= w ? s : new string(' ', w - s.Length) + s;
         }
 
         private static string PadLeft(string s, int w)

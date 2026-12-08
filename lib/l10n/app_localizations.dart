@@ -24323,6 +24323,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Captain {name}'**
   String supplyReceiptsCaptainName(String name);
+
+  /// No description provided for @adminPayoutCapsUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'The payout limit could not be read, so the limit on this approval is unknown.'**
+  String get adminPayoutCapsUnknown;
 }
 
 class _AppLocalizationsDelegate

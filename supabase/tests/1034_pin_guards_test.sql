@@ -24,6 +24,10 @@ SET LOCAL plpgsql.check_asserts = on;
 
 DO $t$
 DECLARE
+  -- Each block below names its supplier and the lines it was copied from, the way a pin names the
+  -- file that supplies its body: a copy that does not declare where it came from cannot be compared
+  -- to it, and a comparison that has to guess ends in an allowlist.
+  -- supplier: supabase/migrations/1034_product_inventory_no_invented_stock.sql lines 58-95
   v_guard    text := $blk$DO $guard$
 DECLARE
   v_enc text;
@@ -62,6 +66,7 @@ BEGIN
   END IF;
 END
 $guard$$blk$;
+  -- supplier: supabase/migrations/1034_product_inventory_no_invented_stock.sql lines 129-156
   v_post     text := $blk$DO $post$
 DECLARE
   v_enc text;
@@ -90,6 +95,7 @@ BEGIN
   END IF;
 END
 $post$$blk$;
+  -- supplier: supabase/rollback/1034_product_inventory_no_invented_stock_rollback.sql lines 25-55
   v_rguard   text := $blk$DO $guard$
 DECLARE
   v_enc text;
@@ -121,6 +127,7 @@ BEGIN
   END IF;
 END
 $guard$$blk$;
+  -- supplier: supabase/rollback/1034_product_inventory_no_invented_stock_rollback.sql lines 92-114
   v_rpost    text := $blk$DO $post$
 DECLARE
   v_enc text;
@@ -144,6 +151,7 @@ BEGIN
   END IF;
 END
 $post$$blk$;
+  -- supplier: supabase/migrations/1034_product_inventory_no_invented_stock.sql lines 97-127
   v_install  text := $blk$CREATE OR REPLACE FUNCTION public.auto_sync_product_inventory()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -175,6 +183,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$$blk$;
+  -- supplier: supabase/rollback/1034_product_inventory_no_invented_stock_rollback.sql lines 57-90
   v_baseline text := $blk$CREATE OR REPLACE FUNCTION public.auto_sync_product_inventory()
  RETURNS trigger
  LANGUAGE plpgsql

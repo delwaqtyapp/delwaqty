@@ -84,7 +84,7 @@ void main() {
     Widget home, {
     List<Override> overrides = const [],
     bool settle = true,
-    double textScale = 1.6,
+    required double textScale,
   }) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -379,6 +379,7 @@ void main() {
         (tester) async {
           await pumpPage(
             tester,
+            textScale: textScale,
             const AdminProviderIntelligencePage(),
             overrides: [
               providerIntelligenceProvider.overrideWith(
@@ -713,7 +714,7 @@ void _registerOrderPageTests(
     Widget home, {
     List<Override> overrides,
     bool settle,
-    double textScale,
+    required double textScale,
   })
   pumpPage,
   double textScale,
@@ -857,7 +858,7 @@ void _registerMerchantOrdersTest(
     Widget home, {
     List<Override> overrides,
     bool settle,
-    double textScale,
+    required double textScale,
   })
   pumpPage,
   double textScale,
@@ -918,7 +919,7 @@ void _registerDriverDeliveryDetailTest(
     Widget home, {
     List<Override> overrides,
     bool settle,
-    double textScale,
+    required double textScale,
   })
   pumpPage,
   double textScale,
@@ -1055,7 +1056,7 @@ void _registerReservationTest(
     Widget home, {
     List<Override> overrides,
     bool settle,
-    double textScale,
+    required double textScale,
   })
   pumpPage,
   double textScale,

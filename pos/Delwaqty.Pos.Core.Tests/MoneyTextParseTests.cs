@@ -335,14 +335,22 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void Arabic_Indic_Digits_And_Two_Separators_Are_Refused()
+        public void Arabic_Indic_Digits_Are_Read_And_Two_Separators_Are_Refused()
         {
+            // This test used to assert the opposite for the first case, and the opposite was a
+            // defect: an Egyptian merchant's keyboard produces Arabic-Indic digits, and a till
+            // that refuses them refuses a figure the cashier can read on his own screen. The
+            // digits are translated; what stays refused is the ambiguity, because a separator
+            // cannot be translated without deciding what the cashier meant.
             decimal value;
             string problem;
-            Assert.False(MoneyText.TryParseQuantity("\u0661\u0662\u0663\u0664", out value, out problem),
-                "Arabic-Indic digits were read as a quantity");
+            Assert.True(MoneyText.TryParseQuantity("\u0661\u0662\u0663\u0664", out value, out problem),
+                "Arabic-Indic digits are a figure, not a slip");
+            Assert.Equal(1234m, value);
             Assert.False(MoneyText.TryParseQuantity("1,234.5", out value, out problem),
                 "a comma and a dot together were read as a quantity");
+            Assert.False(MoneyText.TryParseQuantity("\u0661,\u0662\u0663\u0664", out value, out problem),
+                "the grouping shape stayed accepted once its digits were translated");
         }
 
         [Theory]

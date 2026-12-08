@@ -98,8 +98,10 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(ReturnMessages.TryParseQty("", out q, out why));
             Assert.False(ReturnMessages.TryParseQty("-1", out q, out why));
             Assert.False(ReturnMessages.TryParseQty("abc", out q, out why));
-            Assert.False(ReturnMessages.TryParseQty("\u0662", out q, out why));
-            Assert.False(ReturnMessages.TryParseQty("\u0661\u066B\u0665", out q, out why));
+            // Inverted, not deleted: these two asserted the refusal of Arabic-Indic digits, which
+            // was the regression. The suite is the same size and now says what the till does.
+            Assert.True(ReturnMessages.TryParseQty("\u0662", out q, out why)); Assert.Equal("2", q);
+            Assert.True(ReturnMessages.TryParseQty("\u0661\u066B\u0665", out q, out why)); Assert.Equal("1.5", q);
         }
 
         [Fact]

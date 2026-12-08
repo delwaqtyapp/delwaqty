@@ -142,6 +142,19 @@
 # cannot insert caps into a door a delegated country admin can still reach.
 1023 requires 417 610 971 1022
 
+# ─── 1034: claimed solely by #1202 ──────────────────────────────────────────
+#
+# Three files claimed 1034 across six refs while the number was in play: this PR's
+# 1034_product_inventory_no_invented_stock.sql, 1034_admin_scope_guard.sql on
+# keeper/1034-fixes and tmp/s1034, and 1034_drop_product_inventory_trigger.sql on
+# db/1034-product-inventory, which is the closed PR #1181. The number is #1202's
+# alone now: the admin scope guard went out as 1116 (#1089), and the drop-trigger
+# PR is closed, unmerged, with nobody driving it.
+#
+# db/1034-product-inventory still exists at 97fbebbe and still carries its file. If
+# you find that branch, do not renumber into 1034: it is taken, and its file re-drops
+# a trigger that #1202 fixes rather than removes.
+
 # ─── 1035: the merchant status setter, renumbered off 1017 ────────────────────
 #
 # 1035, not 1017: master's high-water is 1023 (1023_admin_payout_caps.sql, from

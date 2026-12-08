@@ -8,6 +8,7 @@ import 'package:delwaqty/features/admin/presentation/pages/admin_orders_page.dar
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -117,11 +118,21 @@ void main() {
     },
   );
 
+  // A cap test, not an overflow test: this line is capped at two lines with
+  // an ellipsis, and at 2x in Arabic a long customer-and-shop pair reaches
+  // that cap. It truncates at 320, 360, 390 and 440 logical width, so an
+  // admin running large text cannot read which shop an order belongs to.
+  // That is a real defect and it is being fixed in the card's layout, not
+  // here: this test encodes the current behaviour on purpose, and the layout
+  // change is expected to change it. When it does, this assertion is the
+  // thing that tells you the cap is no longer reached.
   testWidgets(
-    'orders card customer/merchant line does not overflow at text scale 2',
+    'orders card customer/merchant line caps at two lines at text scale 2',
     (t) async {
       await t.runAsync(_fonts);
-      t.view.physicalSize = const Size(640, 1300);
+      // Tall enough to build both cards, so the long pair is the one asserted.
+      // Width is the number that matters and it is unchanged.
+      t.view.physicalSize = const Size(640, 2600);
       t.view.devicePixelRatio = 2;
       addTearDown(t.view.reset);
       for (final loc in ['ar', 'en']) {
@@ -172,16 +183,24 @@ void main() {
         for (var i = 0; i < 10; i++) {
           await t.pump(const Duration(milliseconds: 300));
         }
-        // A RenderFlex overflow would surface as a framework exception here.
-        final errors = <Object>[];
-        Object? e;
-        while ((e = t.takeException()) != null) {
-          errors.add(e!);
-        }
-        final overflows = errors.where(
-          (x) => x.toString().contains('overflowed'),
+        // The line the card actually renders, then the cap it is designed to
+        // hit. A paragraph cut at its line cap throws nothing, which is why
+        // an exception filter could never prove anything about it.
+        final line = find.text(
+          'Test Customer With A Long Name • Test Shop With A Long Name',
         );
-        expect(overflows, isEmpty, reason: '$loc: $overflows');
+        expect(line, findsOneWidget);
+        final paragraph = t.renderObject<RenderParagraph>(line);
+        expect(
+          paragraph.didExceedMaxLines,
+          isTrue,
+          reason:
+              '$loc: the line no longer reaches its two-line cap. Either the '
+              'names fit now (good, update this test) or the card changed',
+        );
+        expect(t.widget<Text>(line).overflow, TextOverflow.ellipsis);
+        // The cap is the design; a throw would be the defect.
+        expect(t.takeException(), isNull);
       }
     },
   );

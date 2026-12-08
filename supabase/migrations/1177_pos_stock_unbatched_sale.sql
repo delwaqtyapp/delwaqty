@@ -56,6 +56,13 @@ BEGIN
   ASSERT v_hits = 1,
     format('1177: the sellable gate holds %s unbatched arms, expected exactly 1 - this file would patch nothing', v_hits);
 
+  -- The exact bodies, from a real run's NOTICEs rather than from arithmetic: the one this
+  -- file restores (what 1135 installed) and the one it installs. A pin that is only printed
+  -- tells the next reader what changed; a pin that is asserted is what stops this file
+  -- patching a body it does not own.
+  ASSERT md5(v_src) = 'cf65d159dfd1fc419e83d854d0faad69' AND length(v_src) = 4998,
+    format('1177: _price_order_line is not the body this file was written against (md5=%s len=%s, expected cf65d159dfd1fc419e83d854d0faad69 / 4998)', md5(v_src), length(v_src));
+
   v_pre := v_src;
   v_new := regexp_replace(v_src, v_arm, 'public._pos_stock_is_unbatched(v_product.id)');
   ASSERT v_new <> v_src, '1177: the gate patch changed nothing';
@@ -66,6 +73,8 @@ BEGIN
     '1177: the gate does not ask the shared predicate after the patch';
   ASSERT position('_pos_stock_sellable' IN v_src) > 0,
     '1177: the sellable arm was lost while patching the unbatched one';
+  ASSERT md5(v_src) = '89ab2d8c8c884f63c81a267858c69884' AND length(v_src) = 4928,
+    format('1177: the patched _price_order_line is not the body this file installs (md5=%s len=%s, expected 89ab2d8c8c884f63c81a267858c69884 / 4928)', md5(v_src), length(v_src));
   RAISE NOTICE '1177: _price_order_line restored by this file''s rollback md5=% len=% ; installed md5=% len=%',
     md5(v_pre), length(v_pre), md5(v_src), length(v_src);
 END
@@ -85,6 +94,8 @@ BEGIN
 
   ASSERT position('_pos_stock_is_unbatched' IN v_src) = 0,
     '1177: the accountant already honours the unbatched fallback; this file would install a second copy';
+  ASSERT md5(v_src) = '5c6c0d6a17a7ee263d66ccf308756944' AND length(v_src) = 4185,
+    format('1177: the accountant is not the body 1176 installed (md5=%s len=%s, expected 5c6c0d6a17a7ee263d66ccf308756944 / 4185)', md5(v_src), length(v_src));
   -- The body this file replaces has to be the one 1176 installed: the named-batch arm
   -- and the refusal it ends with are how this file knows it is looking at the right
   -- function. A body that has neither is a body another migration owns.
@@ -238,6 +249,8 @@ BEGIN
     '1177: the accountant lost its insufficient-stock refusal';
   ASSERT position('pos_stock_moves' IN v_acct) > 0,
     '1177: the accountant no longer writes the ledger';
+  ASSERT md5(v_acct) = '73589c7ca69c73e111f7d6a50e660a80' AND length(v_acct) = 5111,
+    format('1177: the installed accountant is not the body this file installs (md5=%s len=%s, expected 73589c7ca69c73e111f7d6a50e660a80 / 5111)', md5(v_acct), length(v_acct));
   RAISE NOTICE '1177: both halves ask _pos_stock_is_unbatched; accountant md5=% len=%',
     md5(v_acct), length(v_acct);
 END

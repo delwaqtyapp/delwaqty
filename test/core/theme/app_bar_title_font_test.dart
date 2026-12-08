@@ -19,7 +19,10 @@ void main() {
     await loadGoldenFonts(cairoWeights: <int>[400, 600, 800]);
   });
 
-  for (final Locale locale in <Locale>[const Locale('ar'), const Locale('en')]) {
+  for (final Locale locale in <Locale>[
+    const Locale('ar'),
+    const Locale('en'),
+  ]) {
     testWidgets('app bar title resolves to Cairo ${locale.languageCode}', (
       WidgetTester tester,
     ) async {
@@ -74,7 +77,10 @@ void main() {
               leading: const SizedBox.shrink(),
               title: const AppBarTitle('سلة المشتريات'),
               actions: <Widget>[
-                IconButton(onPressed: () {}, icon: const Icon(Icons.delete_outline)),
+                IconButton(
+                  onPressed: () {},
+                  icon: const Icon(Icons.delete_outline),
+                ),
               ],
             ),
           ),
@@ -90,7 +96,11 @@ void main() {
         'natural=${rp.getMaxIntrinsicWidth(double.infinity).toStringAsFixed(1)}',
       );
       expect(rp.text.style?.fontFamily, 'Cairo');
-      expect(rp.text.style?.fontSize, expectedSize, reason: 'expected $expectedStyle');
+      expect(
+        rp.text.style?.fontSize,
+        expectedSize,
+        reason: 'expected $expectedStyle',
+      );
       expect(
         rp.size.width + 0.5,
         greaterThanOrEqualTo(rp.getMaxIntrinsicWidth(double.infinity)),

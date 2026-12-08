@@ -20,6 +20,21 @@
 -- exactly as 1135 installs it (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters - asserted on the way out,
 -- so a rollback that restores a body that is not the one 1135 emits stops instead of shipping),
 -- and puts pos_stock_apply's arm back the way it was.
+--
+-- Order matters, and it is the only exact-arity hazard this drop creates. 1135's rollback
+-- drops the SEVEN-argument signature with DROP FUNCTION IF EXISTS; once this file has run that
+-- function is gone, so that DROP becomes a no-op and rolling 1135 back WITHOUT rolling 1176
+-- back first would leave the eight-argument accountant installed beside the restored
+-- six-argument one. Rollbacks run in reverse order, and this file's rollback is what puts the
+-- seven-argument signature back where 1135's rollback expects to find it.
+--
+-- Enumerated before the drop, so the list is not a guess: `to_regprocedure` and `pronargs`
+-- lookups of this function appear nowhere in the tree except this file's own guard and
+-- post-image, no test asserts its signature set, and the remaining mentions are 1135's REVOKE
+-- (seven arguments, at apply time), 1131's and 1135's rollback REVOKEs (six), and 1135's
+-- rollback DROP (seven, discussed above). The only count-by-name assertion in the harness
+-- (`451_harness.sh`) counts get_my_products_count, get_my_products_by_ids,
+-- admin_get_merchants_count and get_my_merchant_profile, not this function.
 
 -- ===================== 1. the accountant takes the batch it was given =====================
 
@@ -167,7 +182,18 @@ BEGIN
   v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
   ASSERT v_n = 1,
     format('1176: the write_off/return_supplier arm appears %s times in pos_stock_apply, expected exactly 1', v_n);
+  ASSERT position(v_new IN v_def) = 0,
+    '1176: pos_stock_apply already passes the batch, so this file is being applied twice or something else changed it';
   EXECUTE replace(v_def, v_old, v_new);
+  -- Read back what was written, not what was read: an assert on the pre-image only proves the
+  -- file this migration read, and a replace that matched nothing is a silent no-op.
+  SELECT pg_get_functiondef(p.oid) INTO v_def
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'pos_stock_apply';
+  ASSERT position(v_old IN v_def) = 0,
+    '1176: pos_stock_apply still carries the call that names no batch after the replace';
+  ASSERT position(v_new IN v_def) > 0,
+    '1176: the named-batch call is not in the installed pos_stock_apply';
 END $apply_arms$;
 
 

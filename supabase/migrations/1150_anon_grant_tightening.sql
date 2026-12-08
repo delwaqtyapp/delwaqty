@@ -12,18 +12,38 @@
 -- (bttnlkmwhorjamzemwda): anon holds SELECT on public.order_items, public.restaurant_settings
 -- and public.service_reviews, and ALL on public.spatial_ref_sys, public.geometry_columns and
 -- public.geography_columns. Staging holds SELECT on the three app tables only where it needs
--- it and never the ALL. This file removes the four parts of that which nothing needs and
--- keeps the one part the product does.
+-- it and never the ALL. This file removes two parts of that which nothing needs, records the
+-- other two as conditions it cannot satisfy here (the review table's policy in section 1, the
+-- PostGIS grants in section 3), and keeps the one part the product does.
 --
---   1. public.service_reviews: drop the table-level public policy. The public surface is
---      public.service_reviews_public, a view that selects id, category_type, provider_id,
---      user_name, rating, comment, created_at, updated_at and deliberately omits user_id and
---      booking_id. The app's public read path already uses the view
---      (supabase_service_review_data_source.dart: getServiceReviews reads
---      service_reviews_public); every read of the table itself is scoped to the signed-in
---      user's own rows. So the policy adds nothing the product uses, and what it does add is
---      the two identifiers the view was built to leave out. The table is empty on production
---      today; this file is why it will not matter when it is not.
+--   1. public.service_reviews: NOT DROPPED BY THIS FILE, and this is the decision the header
+--      exists to record. The public surface is public.service_reviews_public, a view that
+--      selects id, category_type, provider_id, user_name, rating, comment, created_at,
+--      updated_at and deliberately omits user_id and booking_id; the app's public read path
+--      already uses it (supabase_service_review_data_source.dart: getServiceReviews reads
+--      service_reviews_public). So the table-level policy service_reviews_select_public adds
+--      nothing the product uses, and what it does add is the two identifiers the view was
+--      built to leave out.
+--
+--      THE PRECONDITION IT FAILS. Dropping it is conditional on something this database
+--      cannot see. This file does not revoke anon's SELECT on public.service_reviews
+--      (measured on production 2026-12-08: anon holds it), so the policy is the only thing
+--      denying anon the read. A build that predates the view reads the base table directly,
+--      and 588 - the file that does drop this policy - gates that drop on "the combined build
+--      ... is published and adopted, and on the owner's word" for exactly that reason.
+--      Nothing in this database records how many older builds are installed, and the answer
+--      is not zero: the owner has a closed family trial and the apps update from GitHub, so
+--      there are almost certainly phones running a build that reads the base table. Dropping
+--      the policy here takes the public review surface to zero rows for each of them, with
+--      nothing to say it happened.
+--
+--      So the drop waits for the condition that justifies it, and it waits in 588, which
+--      states that condition. The residue is real and it is recorded rather than hidden: until
+--      588 runs, anon can still read user_id and booking_id through the base table. A reader
+--      who wants that gone has one honest route - publish the combined build, get the owner's
+--      word, apply 588 - and not a switch here. A GUC an automated applier never sets would be
+--      a guard that cannot fire, which is the failure shape this chain keeps finding; a second
+--      copy of 588's DROP in an ungated file is the thing this paragraph replaces.
 --
 --   2. public.order_items: revoke anon SELECT. No policy on the table admits anon - the only
 --      public-role arm is `order_id in (select id from orders where orders.user_id =
@@ -71,23 +91,31 @@
 -- A revoke applied only to the target is therefore undone by the next baseline replay, which
 -- is why the revokes live here, in the chain, after the baseline, rather than in a console.
 --
--- WHY IT STILL EARNS ITS NUMBER WHEN 588 EXISTS. 588_sweep_grants_destructive.sql does the
--- same four things and more: it drops both public policies on restaurant_settings and creates
--- restaurant_settings_select_authenticated, revokes anon on service_reviews, and revokes anon
--- on order_items. So on a database built from this tree 1150 is a no-op, and on production -
--- which has never run 588, because 588 is gated on the combined build being adopted and on the
--- owner's word - 1150 is the change. That is the point of the file: it is the part of the
--- tightening that can land before 588's gate opens, without 588's break of guest browsing,
--- which reads restaurant_settings with no session. 1150 is therefore not a smaller 588.
+-- WHY IT STILL EARNS ITS NUMBER WHEN 588 EXISTS. 588_sweep_grants_destructive.sql does more:
+-- it drops both public policies on restaurant_settings and creates
+-- restaurant_settings_select_authenticated, drops service_reviews_select_public, and revokes
+-- anon on service_reviews and on order_items. This file does two of those and deliberately not
+-- the rest: it revokes anon on order_items and drops the duplicate rs_view, and it leaves the
+-- review table's policy, anon's SELECT on that table, and restaurant_settings' public policy to
+-- 588, because each of those is conditional on adoption or breaks a path the product still
+-- uses. So on a database built from this tree 1150 is a no-op, and on production - which has
+-- never run 588, because 588 is gated on the combined build being adopted and on the owner's
+-- word - 1150 is the change. That is the point of the file: it is the part of the tightening
+-- that can land before 588's gate opens without breaking a build that has not updated, and
+-- without breaking guest browsing, which reads restaurant_settings with no session. 1150 is
+-- therefore not a smaller 588.
 --
 -- The consequence for anyone reading a green chain: the chain no longer reproduces production's
 -- grant state on these six relations, so a chain run says nothing about production here. The
 -- only production-shaped surface for this file is a restore.
 --
--- SCOPED TO WHAT EXISTS. The three public-true policies this file touches -
+-- SCOPED TO WHAT EXISTS. The public-true policies this file looks at -
 -- service_reviews_select_public, restaurant_settings_select_public and rs_view - exist on
 -- production and not on a database built from this tree, and the two grants differ the same
--- way, so every statement that changes anything is conditional. The file is a no-op where
+-- way, so every statement that changes anything is conditional. Of the three, this file drops
+-- one (rs_view, the duplicate of restaurant_settings_select_public), records one without
+-- touching it (service_reviews_select_public, section 1) and leaves one alone on purpose
+-- (restaurant_settings_select_public, which guest browsing reads). The file is a no-op where
 -- there is nothing to tighten and a tightening where there is.
 
 -- THE SNAPSHOT THE ROLLBACK READS. 1150 removes objects that may already have been absent,
@@ -112,16 +140,18 @@ DO $pre1150$
 DECLARE
   c_view_ok boolean;
 BEGIN
-  -- The one fail-closed condition: do not remove the table policy unless the view that
-  -- replaces it is there and anon can read it. Dropping the policy without the view would
-  -- take the public review surface away rather than narrow it.
-  SELECT to_regclass('public.service_reviews_public') IS NOT NULL
-     AND has_table_privilege('anon', 'public.service_reviews_public', 'select')
+  -- Recorded, not asserted. This file no longer removes anything from the review table, so it
+  -- has no business refusing on the state of the view that replaces it - a preflight may
+  -- assert only what the file controls. It is kept as a measurement because the next reader
+  -- will ask whether the replacement surface was there when this ran, and the answer belongs
+  -- in the log rather than in someone's memory. Read through pg_class so that a missing view
+  -- reads as false instead of raising: has_table_privilege(text, ...) raises 42P01 on a name
+  -- that is not there, which would have made this block fail with a relation-not-found rather
+  -- than its own message.
+  SELECT coalesce((SELECT has_table_privilege('anon', 'public.service_reviews_public', 'select')
+                     FROM pg_class WHERE oid = to_regclass('public.service_reviews_public')), false)
     INTO c_view_ok;
-
-  IF NOT c_view_ok THEN
-    RAISE EXCEPTION '1150 preflight: public.service_reviews_public is missing or anon cannot read it. The public review surface is that view; dropping the table policy without it would remove the surface instead of narrowing it.';
-  END IF;
+  RAISE NOTICE '1150: public.service_reviews_public present and anon-readable = %. This file records that and does not depend on it: it does not touch the review table''s policy (section 1 of the header).', c_view_ok;
 
   -- A record, not an assertion. On a database built from this tree 588 has already revoked
   -- anon's SELECT here, so requiring it would make this file refuse on every database that
@@ -131,13 +161,17 @@ BEGIN
                      has_table_privilege('anon', 'public.restaurant_settings', 'select')::text,
                      true);
 
-  -- What this file is about to change, recorded before it changes it. Every row is a
-  -- measurement of this target, not a statement about what production looks like: on a
-  -- database built from this tree the two policies are already absent and the order_items
-  -- grant is already gone, and the rows say so.
+  -- What this file is about to change, recorded before it changes it, plus one row it does not
+  -- change: 'policy_unchanged' for the review table's public policy, which section 1 of the
+  -- header leaves to 588. The rollback restores 'policy' and 'grant' rows only, so that row is
+  -- context for a reader and never something this file puts back - the same rule the
+  -- 'grant_unchanged' rows already follow. Every row is a measurement of this target, not a
+  -- statement about what production looks like: on a database built from this tree the two
+  -- policies are already absent and the order_items grant is already gone, and the rows say
+  -- so.
   INSERT INTO supabase_migrations.object_snapshot AS snap
         (version, object_kind, relname, object_name, present, definition)
-  SELECT '1150', 'policy', t.relname, t.polname,
+  SELECT '1150', t.kind, t.relname, t.polname,
          p.oid IS NOT NULL,
          CASE WHEN p.oid IS NULL THEN NULL ELSE
            format('for %s to %s using (%s)',
@@ -148,8 +182,8 @@ BEGIN
                                FROM pg_roles r WHERE r.oid = ANY (p.polroles)) END,
                   coalesce(pg_get_expr(p.polqual, p.polrelid), 'true'))
          END
-    FROM (VALUES ('public.service_reviews', 'service_reviews_select_public'),
-                 ('public.restaurant_settings', 'rs_view')) AS t(relname, polname)
+    FROM (VALUES ('policy_unchanged', 'public.service_reviews', 'service_reviews_select_public'),
+                 ('policy', 'public.restaurant_settings', 'rs_view')) AS t(kind, relname, polname)
     LEFT JOIN pg_policy p
       ON p.polrelid = to_regclass(t.relname)
      AND p.polname = t.polname
@@ -176,8 +210,10 @@ BEGIN
 END
 $pre1150$;
 
--- 1. the review table keeps only its per-user arms
-DROP POLICY IF EXISTS service_reviews_select_public ON public.service_reviews;
+-- 1. the review table: nothing is dropped here. The policy is the only thing denying anon the
+--    read (this file does not revoke that grant), a build that predates the view reads the base
+--    table, and the drop belongs to 588, which carries the adoption condition that makes it
+--    safe. Recorded in the snapshot as 'policy_unchanged' rather than restored by the rollback.
 
 -- 2. order_items: the grant nobody's policy uses
 DO $ord1150$
@@ -225,14 +261,19 @@ BEGIN
   -- them (it cannot), so a postcheck over them would be asserting a state it did not
   -- perform. Their residue is the notice section 3 raises.
 
-  SELECT string_agg(p.polname, ', ') INTO v_bad
+  -- Recorded, not asserted: this file does not touch the review table's policy (section 1 of
+  -- the header), so there is no delta here to assert, and a postcheck over a state it did not
+  -- perform would be a claim about someone else's change. What is recorded is the residue 588
+  -- owes, with the numbers that make it checkable later.
+  SELECT coalesce(string_agg(p.polname, ', ' ORDER BY p.polname), '<none>') INTO v_bad
     FROM pg_policy p
-   WHERE p.polrelid = 'public.service_reviews'::regclass
+   WHERE p.polrelid = to_regclass('public.service_reviews')
      AND 0 = ANY (p.polroles)
      AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true';
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '1150 postcheck: service_reviews still has a public-true policy: %', v_bad;
-  END IF;
+  RAISE NOTICE '1150 residue: public-true policies on public.service_reviews = %; anon SELECT on it = %. Neither is changed by this file. 588 drops the policy and revokes the grant, on the owner''s word after the combined build is adopted.',
+    v_bad,
+    coalesce((SELECT has_table_privilege('anon', 'public.service_reviews', 'select')::text
+                FROM pg_class WHERE oid = to_regclass('public.service_reviews')), 'relation absent');
 
   SELECT string_agg(p.polname, ', ' ORDER BY p.polname) INTO v_bad
     FROM pg_policy p

@@ -11,7 +11,11 @@
 -- was already sitting there into a live public read of user_id and booking_id, the two
 -- columns the replacement view exists to omit.
 --
--- THE RULE. A rollback restores what the migration recorded it found. 1150 writes that record
+-- THE RULE. A rollback restores what the migration recorded it found, and only what the
+-- migration removed. A row recorded 'policy_unchanged' or 'grant_unchanged' is context for a
+-- reader, never something this file puts back: 1150 records the review table's public policy as
+-- 'policy_unchanged' because it does not drop it (588 does, on its own gate), and restoring it
+-- here would be this file performing a change the migration never made. 1150 writes that record
 -- into supabase_migrations.object_snapshot before it changes anything, one row per object:
 -- present or absent, and the definition it found. This file restores exactly the rows recorded
 -- present and now absent, and it restores nothing else. A grant 1150 did not remove is not
@@ -48,6 +52,11 @@ DECLARE
   v_rows int;
   v_588  boolean;
   r      record;
+  v_sr   text;
+  v_oi   text;
+  v_rs   text;
+  v_sr_pol text;
+  v_rs_pol text;
 BEGIN
   -- The one rule, and it is the whole file: restore what the migration recorded it found.
   -- Never "assume absent", never "assume present" - refuse, and name the record that is missing.
@@ -103,15 +112,34 @@ BEGIN
   END LOOP;
 
   -- Measured after the restore, not a claim about it: what this file did is the statements
-  -- above, and what it left is these five values.
+  -- above, and what it left is these five values. Every value is read through the same
+  -- to_regclass guard the restore loop uses, and that is not tidiness: the loop is written to
+  -- tolerate a relation that is not there, so the block that reports on it must be too. Before
+  -- this, the five reads below resolved their names directly, and on a database missing either
+  -- review table the file did its restores and then died at this line with
+  -- 'relation "public.service_reviews" does not exist' - the whole block aborts, so the restores
+  -- above it never commit, and the operator sees a relation-not-found from the last line of a
+  -- rollback whose loop had just done the work. Measured on a database with restaurant_settings
+  -- absent: 42P01 at the RAISE. A relation that is not there now reads 'absent'.
+  SELECT
+    coalesce((SELECT has_table_privilege('anon', 'public.service_reviews', 'select')::text
+                FROM pg_class WHERE oid = to_regclass('public.service_reviews')), 'absent'),
+    coalesce((SELECT has_table_privilege('anon', 'public.order_items', 'select')::text
+                FROM pg_class WHERE oid = to_regclass('public.order_items')), 'absent'),
+    coalesce((SELECT has_table_privilege('anon', 'public.restaurant_settings', 'select')::text
+                FROM pg_class WHERE oid = to_regclass('public.restaurant_settings')), 'absent'),
+    coalesce((SELECT (SELECT count(*)::text FROM pg_policy p
+                       WHERE p.polrelid = c.oid AND 0 = ANY (p.polroles)
+                         AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true')
+                FROM pg_class c WHERE c.oid = to_regclass('public.service_reviews')), 'absent'),
+    coalesce((SELECT (SELECT count(*)::text FROM pg_policy p
+                       WHERE p.polrelid = c.oid AND 0 = ANY (p.polroles)
+                         AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true')
+                FROM pg_class c WHERE c.oid = to_regclass('public.restaurant_settings')), 'absent')
+    INTO v_sr, v_oi, v_rs, v_sr_pol, v_rs_pol;
+
   RAISE NOTICE '1150 rollback, measured after the statements above: anon SELECT on service_reviews = %, on order_items = %, on restaurant_settings = %; public-true policies on service_reviews = %, on restaurant_settings = %.',
-    has_table_privilege('anon', 'public.service_reviews', 'select'),
-    has_table_privilege('anon', 'public.order_items', 'select'),
-    has_table_privilege('anon', 'public.restaurant_settings', 'select'),
-    (SELECT count(*) FROM pg_policy p WHERE p.polrelid = 'public.service_reviews'::regclass
-        AND 0 = ANY (p.polroles) AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true'),
-    (SELECT count(*) FROM pg_policy p WHERE p.polrelid = 'public.restaurant_settings'::regclass
-        AND 0 = ANY (p.polroles) AND coalesce(pg_get_expr(p.polqual, p.polrelid), '') = 'true');
+    v_sr, v_oi, v_rs, v_sr_pol, v_rs_pol;
 
   RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations. The 1150 row stays: deleting it does not make 1150 applicable again, because the applier refuses any version at or below its high-water mark, and the delete destroys the only record of what ran.';
 END

@@ -63,6 +63,26 @@ namespace Delwaqty.Pos.Core.Text
         /// </summary>
         public static bool TryParse(string text, out decimal value)
         {
+            return TryParseWithDecimals(text, 2, out value);
+        }
+
+        /// <summary>
+        /// Reads a QUANTITY, which is not money. A shop that sells by weight sells 0.125 kg, and
+        /// the money parser's two decimals would refuse it - the same rules otherwise, because a
+        /// quantity is typed into the same kind of box on the same keyboard: one optional
+        /// separator, no grouping, Latin digits, no culture.
+        ///
+        /// Three decimals, and the refusal above three is deliberate for the same reason as the
+        /// money parser's two: a fourth decimal is either a slip or a figure this app cannot
+        /// print back to the cashier.
+        /// </summary>
+        public static bool TryParseQuantity(string text, out decimal value)
+        {
+            return TryParseWithDecimals(text, 3, out value);
+        }
+
+        private static bool TryParseWithDecimals(string text, int maxDecimals, out decimal value)
+        {
             value = 0m;
             if (string.IsNullOrWhiteSpace(text)) return false;
 
@@ -82,7 +102,7 @@ namespace Delwaqty.Pos.Core.Text
             if (sep >= 0)
             {
                 var fraction = s.Length - sep - 1;
-                if (fraction == 0 || fraction > 2) return false;
+                if (fraction == 0 || fraction > maxDecimals) return false;
                 // The separator stays where it is and becomes a dot, so the digits keep
                 // their place: removing it would turn 12,50 into 1250, which is the very
                 // defect this function exists to stop.

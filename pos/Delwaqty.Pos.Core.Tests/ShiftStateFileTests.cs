@@ -135,5 +135,23 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(ShiftStateFile.TryParse("", out state));
             Assert.False(ShiftStateFile.TryParse("only-one-field", out state));
         }
+
+        [Fact]
+        public void A_File_With_An_Unreadable_Float_Can_Be_Written_Back_With_Its_Identity_Intact()
+        {
+            // Identity has to keep moving while the figure stays exactly as it was found: a server
+            // id that stops being persisted is a reconciliation pointed at the wrong sales, and a
+            // figure rewritten as zero is evidence destroyed.
+            var broken = Read("op-8|12.50.1|", DotDecimal);
+            Assert.True(broken.OpeningFloatUnreadable);
+
+            var rewritten = ShiftStateFile.SerializeRaw(broken.ShiftId, broken.RawOpeningFloat, "srv-8");
+            var back = Read(rewritten, CommaDecimal);
+            Assert.Equal("op-8", back.ShiftId);
+            Assert.Equal("srv-8", back.ServerShiftId);
+            Assert.Equal("12.50.1", back.RawOpeningFloat);
+            Assert.True(back.OpeningFloatUnreadable);
+            Assert.Equal(0m, back.OpeningFloat);
+        }
     }
 }

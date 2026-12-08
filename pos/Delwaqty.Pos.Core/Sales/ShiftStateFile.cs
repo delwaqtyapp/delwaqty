@@ -19,6 +19,12 @@ namespace Delwaqty.Pos.Core.Sales
         /// the till must not print the second when it means the first.
         /// </summary>
         public bool OpeningFloatUnreadable;
+        /// <summary>
+        /// The second field exactly as it was in the file. Kept so a file whose float cannot be
+        /// read can still be written back with its identity updated and its unreadable figure
+        /// intact - the evidence stays, and the shift id keeps moving.
+        /// </summary>
+        public string RawOpeningFloat;
     }
 
     /// <summary>
@@ -44,6 +50,16 @@ namespace Delwaqty.Pos.Core.Sales
         }
 
         /// <summary>
+        /// The same line with the float field written verbatim. Used only when the float could not
+        /// be read: rewriting the file must not turn an unreadable figure into a zero this app
+        /// made up, and not rewriting it at all would drop a server id the shift needs.
+        /// </summary>
+        public static string SerializeRaw(string shiftId, string rawOpeningFloat, string serverShiftId)
+        {
+            return (shiftId ?? "") + "|" + (rawOpeningFloat ?? "") + "|" + (serverShiftId ?? "");
+        }
+
+        /// <summary>
         /// Reads what <see cref="Serialize"/> wrote, and what older builds wrote. A fourth field
         /// carries a pending close cash that #117 replaced with a queued op; it is returned rather
         /// than acted on here, because enqueuing is the caller's business.
@@ -63,6 +79,7 @@ namespace Delwaqty.Pos.Core.Sales
 
             var s = new ShiftState();
             s.ShiftId = parts[0].Length > 0 ? parts[0] : null;
+            s.RawOpeningFloat = parts[1];
             decimal openingFloat;
             if (MoneyText.TryParse(parts[1], out openingFloat))
             {

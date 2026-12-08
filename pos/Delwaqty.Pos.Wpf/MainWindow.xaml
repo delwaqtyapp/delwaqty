@@ -538,7 +538,7 @@
                         <TextBlock x:Name="ShiftStateText" FontWeight="Bold" TextWrapping="Wrap"/>
                         <StackPanel Orientation="Horizontal" Margin="0,8">
                             <TextBlock Text="عهدة البداية:" VerticalAlignment="Center"/>
-                            <TextBox x:Name="FloatBox" Width="100" Padding="6" Margin="8,0" Text="0"/>
+                            <TextBox x:Name="FloatBox" Width="100" Padding="6" Margin="8,0"/>
                             <Button Content="فتح وردية" Padding="14,8" Click="OpenShift_Click" Background="#2E7D32" Foreground="White"/>
                         </StackPanel>
                         <TextBlock Text="النقدية المتوقعة في الدرج:" FontWeight="Bold" Margin="0,12,0,0"/>

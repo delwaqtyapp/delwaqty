@@ -74,6 +74,8 @@ namespace Delwaqty.Pos.Wpf
         private decimal _currentFloat;
         /// <summary>The shift file's float could not be read. Not the same as a zero float: see ShiftStateFile.</summary>
         private bool _floatUnreadable;
+        /// <summary>The float field exactly as the file carried it, written back verbatim while it is unreadable.</summary>
+        private string _rawFloatText;
         private readonly DispatcherTimer _syncTimer;
         /// <summary>857: pulls changes every 15 seconds. Separate from _syncTimer so the
         /// push and the license refresh keep their 60-second cadence.</summary>
@@ -390,7 +392,7 @@ namespace Delwaqty.Pos.Wpf
             if (string.IsNullOrWhiteSpace(name)) return;
             var price = InputDialog.AskAmount(this, "صنف سريع", "السعر:", "");
             if (!price.HasValue) return;
-            var qty = InputDialog.AskAmount(this, "صنف سريع", "الكمية (للوزن: بالكيلو مثل 0.5):", "1");
+            var qty = InputDialog.AskQuantity(this, "صنف سريع", "الكمية (للوزن: بالكيلو مثل 0.5):", "1");
             if (!qty.HasValue || qty.Value <= 0) return;
             var line = new SaleLine
             {
@@ -713,6 +715,11 @@ namespace Delwaqty.Pos.Wpf
                         _currentShiftId = state.ShiftId;
                         _currentFloat = state.OpeningFloat;
                         _floatUnreadable = state.OpeningFloatUnreadable;
+                        _rawFloatText = state.RawOpeningFloat;
+                        // The box shows the shift's own float, or nothing at all. It is never
+                        // left holding a number this app invented: an untouched box must not be
+                        // able to pass for a figure the cashier entered.
+                        FloatBox.Text = _floatUnreadable ? "" : MoneyText.Money(_currentFloat);
                         _serverShiftId = state.ServerShiftId;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
@@ -736,11 +743,13 @@ namespace Delwaqty.Pos.Wpf
                 if (File.Exists(ShiftPath)) File.Delete(ShiftPath);
                 return;
             }
-            // An unreadable float is never written over: the first sale would replace the
-            // figure someone can still recover from the file with a zero this app made up.
-            if (_floatUnreadable) return;
+            // An unreadable float is written back verbatim rather than replaced: the figure
+            // stays recoverable, and the shift and server ids keep moving, because an id that
+            // stops being persisted is a reconciliation pointed at the wrong sales.
             File.WriteAllText(ShiftPath,
-                ShiftStateFile.Serialize(_currentShiftId, _currentFloat, _serverShiftId));
+                _floatUnreadable
+                    ? ShiftStateFile.SerializeRaw(_currentShiftId, _rawFloatText, _serverShiftId)
+                    : ShiftStateFile.Serialize(_currentShiftId, _currentFloat, _serverShiftId));
         }
 
         private void RefreshShiftUi()
@@ -821,6 +830,17 @@ namespace Delwaqty.Pos.Wpf
             if (!typed) floatAmount = 0;
             if (_currentShiftId != null)
             {
+                // The box holds the shift's own float or nothing - LoadShiftState writes it and
+                // the XAML supplies no default - so reaching here with nothing in it means no
+                // figure was entered. Correcting an open shift writes to the queued payload, to
+                // _currentFloat and to shift.json, so refusing is the only reading that cannot
+                // move money. The earlier guard tested a flag that a prefilled "0" could clear;
+                // this one tests whether a number would move.
+                if (!typed)
+                {
+                    StatusText.Text = "الخانة فاضية أو الرقم مش مفهوم — العهدة ما اتغيرتش";
+                    return;
+                }
                 // A shift that opened itself on the first sale carries a zero float, and
                 // the drawer's starting cash was lost from expected cash at close. While
                 // the opening has not been uploaded the queued payload is rewritten, so
@@ -828,13 +848,21 @@ namespace Delwaqty.Pos.Wpf
                 // rides on the close itself (DailyClose carries _currentFloat), so the
                 // server takes the corrected one when the shift ends.
                 var before = _currentFloat;
+                // An untouched box parses to the value it was prefilled with. Writing that back
+                // would rewrite the payload, the file and the status line for no change at all.
+                if (!_floatUnreadable && floatAmount == before)
+                {
+                    StatusText.Text = "العهدة زي ما هي (" + MoneyText.Money(before) + ") — مافيش تغيير";
+                    return;
+                }
                 var pending = _localDb.Outbox.IsPending(_currentShiftId);
                 if (pending)
                     _localDb.Outbox.UpdatePayload(_currentShiftId, OutboxPayloads.ShiftOpen(floatAmount).PayloadJson);
                 _currentFloat = floatAmount;
-                // Only a figure the cashier actually typed resolves an unreadable float: an
-                // empty box would otherwise write a zero this app made up over the real file.
+                // While the float is unreadable the box is empty, so a value that parses here is
+                // one the cashier entered. That is the only thing that clears the flag.
                 if (typed) _floatUnreadable = false;
+                FloatBox.Text = MoneyText.Money(floatAmount);
                 TrySaveShiftState();
                 RefreshShiftUi();
                 UpdateSyncBadge();
@@ -850,6 +878,7 @@ namespace Delwaqty.Pos.Wpf
             _serverShiftId = null;
             _currentFloat = floatAmount;
             _floatUnreadable = false;
+            FloatBox.Text = MoneyText.Money(floatAmount);
             SaveShiftState();
             RefreshShiftUi();
             UpdateSyncBadge();

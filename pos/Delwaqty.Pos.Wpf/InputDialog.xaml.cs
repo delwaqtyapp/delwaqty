@@ -40,6 +40,23 @@ namespace Delwaqty.Pos.Wpf
             return v;
         }
 
+        /// <summary>
+        /// The same box for a QUANTITY. A shop that sells by weight sells 0.125 kg, and the money
+        /// parser's two decimals refuse it - so the quantity box asks a quantity question.
+        /// </summary>
+        public static decimal? AskQuantity(Window owner, string title, string prompt, string initial)
+        {
+            var text = Ask(owner, title, prompt, initial);
+            if (text == null) return null;
+            decimal v;
+            if (!MoneyText.TryParseQuantity(text, out v) || v < 0)
+            {
+                MessageBox.Show(owner, "أدخل كمية صحيحة", title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+            return v;
+        }
+
         private void Ok_Click(object sender, RoutedEventArgs e) { DialogResult = true; Close(); }
         private void Cancel_Click(object sender, RoutedEventArgs e) { DialogResult = false; Close(); }
         private void ValueBox_KeyDown(object sender, KeyEventArgs e)

@@ -26,6 +26,20 @@ namespace Delwaqty.Pos.Core.Tests
         private const string CommaDecimal = "de-DE";   // 12,50 is 12.50 here; 12.50 is twelve hundred fifty
         private const string DotDecimal = "en-US";
 
+        private static bool TryQuantity(string text, string culture, out decimal value)
+        {
+            var previous = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo(culture);
+                return MoneyText.TryParseQuantity(text, out value);
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = previous;
+            }
+        }
+
         private static bool Try(string text, string culture, out decimal value)
         {
             var previous = Thread.CurrentThread.CurrentCulture;
@@ -135,6 +149,37 @@ namespace Delwaqty.Pos.Core.Tests
         {
             Assert.Equal(12.50m, Reads("  12.50 ", CommaDecimal));
             Assert.Equal(12.50m, Reads(" 12,50  ", CommaDecimal));
+        }
+
+        [Theory]
+        [InlineData("0.125", DotDecimal)]
+        [InlineData("0,125", CommaDecimal)]
+        [InlineData("2.5", DotDecimal)]
+        [InlineData("2,5", CommaDecimal)]
+        public void A_Quantity_Keeps_Three_Decimals_Because_A_Shop_Sells_By_Weight(string text, string culture)
+        {
+            // The quick-line box asks for kilos - "بالكيلو مثل 0.5" - and the money parser's two
+            // decimals refused 0.125 kg. A quantity is not money and does not borrow its precision.
+            decimal value;
+            Assert.True(TryQuantity(text, culture, out value), "quantity did not read: " + text + " on " + culture);
+            Assert.Equal(decimal.Parse(text.Replace(',', '.'), CultureInfo.InvariantCulture), value);
+        }
+
+        [Fact]
+        public void The_Money_Parser_Still_Refuses_A_Third_Decimal()
+        {
+            // The two parsers share every rule except the number of decimals, and that difference
+            // is the whole point: money with three decimals is a figure this app cannot print.
+            decimal money, quantity;
+            Assert.False(Try("0.125", DotDecimal, out money));
+            Assert.True(TryQuantity("0.125", DotDecimal, out quantity));
+        }
+
+        [Fact]
+        public void A_Quantity_Of_Four_Decimals_Is_Refused()
+        {
+            decimal value;
+            Assert.False(TryQuantity("0.1234", DotDecimal, out value));
         }
     }
 }

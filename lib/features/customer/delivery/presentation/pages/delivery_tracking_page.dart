@@ -19,6 +19,7 @@ import 'package:delwaqty/features/customer/ride/presentation/widgets/ride_map.da
 import 'package:delwaqty/features/customer/ride/domain/entities/ride.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/core/utils/currency_label.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/driver_rating_bar.dart';
@@ -695,7 +696,7 @@ class _ReceiptCard extends StatelessWidget {
             _ReceiptRow(
               label: l10n.deliveryFee,
               value: l10n.amountWithCurrency(
-                (ride.baseFare ?? 0).toStringAsFixed(2),
+                formatMoney(ride.baseFare ?? 0),
                 localizedCurrency(l10n, ride.currency),
               ),
             ),
@@ -703,13 +704,13 @@ class _ReceiptCard extends StatelessWidget {
               _ReceiptRow(
                 label: l10n.offers,
                 value:
-                    '-${l10n.amountWithCurrency(ride.discountAmount.toStringAsFixed(2), localizedCurrency(l10n, ride.currency))}',
+                    '-${l10n.amountWithCurrency(formatMoney(ride.discountAmount), localizedCurrency(l10n, ride.currency))}',
               ),
             const Divider(),
             _ReceiptRow(
               label: l10n.subtotal,
               value: l10n.amountWithCurrency(
-                (ride.fare ?? 0).toStringAsFixed(2),
+                formatMoney(ride.fare ?? 0),
                 localizedCurrency(l10n, ride.currency),
               ),
               bold: true,

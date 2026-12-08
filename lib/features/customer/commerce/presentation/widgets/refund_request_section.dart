@@ -6,6 +6,7 @@ import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 final refundRequestForOrderProvider =
     FutureProvider.family<RefundRequest?, String>(
@@ -148,7 +149,7 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
       final text = switch (latest.status) {
         'pending' => l10n.refundStatusPending,
         'approved' =>
-          '${l10n.refundStatusApproved} ${(latest.approvedAmount ?? latest.amount).toStringAsFixed(2)}',
+          '${l10n.refundStatusApproved} ${l10n.amountWithCurrency(formatMoney(latest.approvedAmount ?? latest.amount), l10n.currencySymbol)}',
         _ =>
           '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
       };

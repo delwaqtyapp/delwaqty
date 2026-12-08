@@ -104,7 +104,7 @@ BEGIN
             OR b.expiry_date >= current_date)
      ORDER BY (l.place = 'shelf') DESC,        -- shelf before store
               (b.expiry_date IS NULL),         -- dated before undated
-              b.expiry_date DESC,              -- MUTATION: FEFO reversed
+              b.expiry_date,                   -- FEFO
               b.production_date NULLS LAST,
               b.id
   LOOP

@@ -27,8 +27,12 @@
 # server, in this run. Without it the other four could be green for any reason.
 #
 # SAFETY: disposable databases only. The URL host must parse as localhost, 127.0.0.1 or
-# ::1, or be a unix socket; the production and staging project refs are refused anywhere in
-# the URL; HARNESS_CONFIRM_DISPOSABLE=yes is required. The database is CREATE-first with a
+# ::1, or be a unix socket, and it must name exactly ONE host - a multi-host URI is refused
+# because libpq tries each host in turn and the database could land on any of them; the
+# production and staging project refs are refused anywhere in the URL; the connection
+# environment (PGHOSTADDR, PGPORT, PGSERVICE, PGSERVICEFILE, PGPASSFILE, PGHOST, PGUSER,
+# PGDATABASE, PGOPTIONS) is cleared before every connection, because any of them overrides
+# the URI; HARNESS_CONFIRM_DISPOSABLE=yes is required. The database is CREATE-first with a
 # random name and only a database this run created is dropped.
 #
 # Usage: HARNESS_CONFIRM_DISPOSABLE=yes ./guards_raise_not_assert_harness.sh "<url>" [--selfcheck]
@@ -57,7 +61,17 @@ hostpart="${hostpart#*@}"
 hostpart="${hostpart%%/*}"
 hostpart="${hostpart%%\?*}"
 hostport="$hostpart"
-host="${hostport%%:*}"
+# A URI may name several hosts and libpq tries them in order: `host1,host2` passes a check that
+# reads the first host only, then connects to whichever answers, and the CREATE DATABASE below
+# lands on one of them. One host, or nothing, and say which was found.
+case "$hostport" in
+  *,*) refuse "the connection URL names more than one host ('$hostport'); libpq tries each in turn, so the database this harness creates could land on any of them. Give exactly one local host" ;;
+esac
+# [::1] carries colons of its own, so the bracket form is split before the port is dropped.
+case "$hostport" in
+  \[*\]*) host="${hostport%%]*}]" ;;
+  *) host="${hostport%%:*}" ;;
+esac
 case "$host" in
   ""|"localhost"|"127.0.0.1"|"[::1]") : ;;
   *) refuse "host must be localhost, 127.0.0.1, ::1 or a unix socket; got '$host'" ;;
@@ -71,7 +85,18 @@ case "$URL" in
   *\?*) refuse "the connection URL carries a query string; a libpq option in it (dbname= above all) overrides the path database, so this harness cannot tell which database it would run against" ;;
 esac
 
-for v in PGHOST PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGOPTIONS; do unset "$v"; done
+# A connection option in the ENVIRONMENT overrides the one in the URI, and PGHOSTADDR is the
+# sharp one: libpq prefers it to the host in the URL, so an inherited value makes an accepted
+# localhost URI connect somewhere else - and CREATE DATABASE is the statement that follows.
+# PGSERVICE/PGSERVICEFILE reach a service file that names another host, and PGPASSFILE hands
+# libpq a credential for whatever it reaches. This is the same family as the URI check above:
+# fixing one name and leaving the mechanism is how it comes back.
+scrub_env() {
+  for v in PGHOST PGHOSTADDR PGPORT PGUSER PGDATABASE PGSERVICE PGSERVICEFILE PGPASSFILE PGOPTIONS; do
+    unset "$v"
+  done
+}
+scrub_env
 
 # Every statement after the disposable database exists goes to it. $URL is for the two that
 # cannot: CREATE DATABASE (nothing to connect to yet) and the DROP in cleanup (a session cannot
@@ -85,7 +110,7 @@ psql "$URL" -X -q -v ON_ERROR_STOP=1 -c "CREATE DATABASE $DB" >/dev/null 2>&1 \
 # component is replaced and nothing else is carried over.
 DBURL="${URL%/*}/$DB"
 [ "$DBURL" != "$URL" ] || refuse "could not derive a database URL from '$URL'; it needs a path component naming a database"
-cleanup() { psql "$URL" -X -q -c "DROP DATABASE IF EXISTS $DB" >/dev/null 2>&1 || true; }
+cleanup() { scrub_env; psql "$URL" -X -q -c "DROP DATABASE IF EXISTS $DB" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 out=""

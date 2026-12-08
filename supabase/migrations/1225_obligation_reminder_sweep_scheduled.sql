@@ -36,12 +36,111 @@
 -- reminded_due_soon_at or reminded_overdue_at and never selects a row that already carries one, so
 -- a repeated or missed tick costs a scan, not a duplicate notification.
 --
+-- THE SWEEP IS ALSO FIXED HERE, because a matching-head review of this file found it could remind a
+-- captain about an obligation that had already been paid. The 879 body selects an open obligation,
+-- inserts the notification from that snapshot, then stamps reminded_due_soon_at by id - no lock between
+-- them, so a settlement committing in the middle produces a high-priority reminder for money that is no
+-- longer owed. The replacement below locks each row before writing its reminder (FOR UPDATE OF o SKIP
+-- LOCKED, so a concurrent run skips rather than blocks) and rechecks status at the stamp, counting only
+-- rows it actually stamped. The body is replaced WHOLE rather than line-patched, guarded on counts of
+-- three anchors 879's body carries - 879 defines this function once, plainly, with no EXECUTE replace().
+--
 -- WHAT THIS FILE DOES NOT DO. The merchant side of the same finding - a merchant is never told that
 -- a captain is holding an unaccepted assignment - has no rung to schedule: no function in the tree
 -- computes it, so there is nothing here to call. Scheduling a function that does not exist would be
 -- the same defect with a timer in front of it.
 --
 -- Rollback: rollback/1225_obligation_reminder_sweep_scheduled_rollback.sql.
+
+DO $sweep$
+DECLARE
+  v_def text;
+  v_a int;
+  v_b int;
+  v_c int;
+BEGIN
+  SELECT pg_get_functiondef(p.oid) INTO v_def
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = '_obligation_reminder_sweep';
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1225: public._obligation_reminder_sweep() does not exist; nothing to fix';
+  END IF;
+
+  IF position('FOR UPDATE OF o SKIP LOCKED' IN v_def) > 0 THEN
+    RAISE NOTICE '1225: _obligation_reminder_sweep() already locks the row it reminds about, skipped';
+  ELSE
+    v_a := (length(v_def) - length(replace(v_def, 'o.reminded_due_soon_at IS NULL', ''))) / length('o.reminded_due_soon_at IS NULL');
+    v_b := (length(v_def) - length(replace(v_def, 'o.reminded_overdue_at IS NULL', ''))) / length('o.reminded_overdue_at IS NULL');
+    v_c := (length(v_def) - length(replace(v_def, 'v_count := v_count + 1;', ''))) / length('v_count := v_count + 1;');
+    IF v_a <> 1 OR v_b <> 1 OR v_c <> 2 THEN
+      RAISE EXCEPTION '1225: the live _obligation_reminder_sweep() is neither 879''s body nor this file''s, so it is not overwritten. Anchors: due-soon=% (want 1), overdue=% (want 1), counter=% (want 2)', v_a, v_b, v_c;
+    END IF;
+
+    EXECUTE $body$
+CREATE OR REPLACE FUNCTION public._obligation_reminder_sweep()
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  ob RECORD;
+  v_count integer := 0;
+BEGIN
+  FOR ob IN
+    SELECT o.*, d.user_id AS driver_uid
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status = 'open'
+       AND o.due_at - interval '4 hours' < now() AND o.reminded_due_soon_at IS NULL
+       AND o.due_at > now() AND d.user_id IS NOT NULL
+     FOR UPDATE OF o SKIP LOCKED
+  LOOP
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (ob.driver_uid, 'تذكير بتسوية كاش',
+            'فاضل أقل من ٤ ساعات على استحقاق توريد ' || ob.amount::text || ' ' || ob.currency || '.',
+            'settlement', jsonb_build_object('obligation_id', ob.id), true);
+    UPDATE public.driver_obligations SET reminded_due_soon_at = now()
+     WHERE id = ob.id AND status = 'open' AND reminded_due_soon_at IS NULL;
+    IF FOUND THEN
+      v_count := v_count + 1;
+    END IF;
+  END LOOP;
+
+  FOR ob IN
+    SELECT o.*, d.user_id AS driver_uid
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status = 'open'
+       AND o.due_at < now() AND o.reminded_overdue_at IS NULL AND d.user_id IS NOT NULL
+     FOR UPDATE OF o SKIP LOCKED
+  LOOP
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push, priority)
+    VALUES (ob.driver_uid, 'مديونية متأخرة',
+            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
+              '. سددها عشان تفضل قادر تاخد طلبات كاش.',
+            'settlement', jsonb_build_object('obligation_id', ob.id), true, 'high');
+    UPDATE public.driver_obligations SET reminded_overdue_at = now()
+     WHERE id = ob.id AND status = 'open' AND reminded_overdue_at IS NULL;
+    IF FOUND THEN
+      v_count := v_count + 1;
+    END IF;
+  END LOOP;
+  RETURN v_count;
+END;
+$function$
+$body$;
+
+    SELECT pg_get_functiondef(p.oid) INTO v_def
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname = '_obligation_reminder_sweep';
+    IF position('FOR UPDATE OF o SKIP LOCKED' IN v_def) = 0 THEN
+      RAISE EXCEPTION '1225: the sweep still does not lock after the replacement';
+    END IF;
+    RAISE NOTICE '1225: the sweep now locks each obligation before writing its reminder and rechecks status at the stamp';
+  END IF;
+END
+$sweep$;
 
 DO $cron$
 DECLARE

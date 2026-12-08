@@ -84,3 +84,29 @@ BEGIN
   END IF;
 END $$;
 ROLLBACK;
+
+-- The sweep must not remind about an obligation that settled between its select and its stamp. The
+-- lock and the status recheck are what make that true, and they live in the body rather than in a
+-- column, so this asserts the body rather than the behaviour: a locked read cannot be demonstrated in
+-- a single session, but its absence can be caught here before it ships.
+DO $t$
+DECLARE
+  v_def text;
+BEGIN
+  SELECT pg_get_functiondef(p.oid) INTO v_def
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = '_obligation_reminder_sweep';
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1225 test: _obligation_reminder_sweep() is missing';
+  END IF;
+  IF position('FOR UPDATE OF o SKIP LOCKED' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1225 test: the sweep locks the obligation it is about to remind about, so a settlement cannot commit underneath it - it does not';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, 'AND status = ''open'' AND reminded_due_soon_at IS NULL', ''))) / length('AND status = ''open'' AND reminded_due_soon_at IS NULL') <> 1 THEN
+    RAISE EXCEPTION '1225 test: the sweep rechecks status at the due-soon stamp, and does it exactly once';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, 'AND status = ''open'' AND reminded_overdue_at IS NULL', ''))) / length('AND status = ''open'' AND reminded_overdue_at IS NULL') <> 1 THEN
+    RAISE EXCEPTION '1225 test: the sweep rechecks status at the overdue stamp, and does it exactly once';
+  END IF;
+END
+$t$;

@@ -7,7 +7,7 @@
 --                         emits stops here rather than shipping a third body.
 --   * the eight-argument  gone, asserted from to_regprocedure after the restore, so a half
 --     accountant          rolled back state - both signatures installed - cannot pass quietly.
---   * pos_stock_apply     its write_off/return_supplier arm back to the call that named no
+--   * _pos_stock_apply_internal  its write_off/return_supplier arm back to the call that named no
 --                         batch, because that is the signature that is installed again.
 --
 -- What it does NOT touch: everything else 1135 installs. This file only reverses 1176.
@@ -142,10 +142,10 @@ DECLARE
 BEGIN
   SELECT p.oid INTO v_oid
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'pos_stock_apply';
-  ASSERT v_oid IS NOT NULL, '1176 rollback: pos_stock_apply is missing';
+   WHERE n.nspname = 'public' AND p.proname = '_pos_stock_apply_internal';
+  ASSERT v_oid IS NOT NULL, '1176 rollback: _pos_stock_apply_internal is missing';
   v_def := pg_get_functiondef(v_oid);
   ASSERT position(v_new IN v_def) > 0,
-    '1176 rollback: pos_stock_apply does not carry the named-batch call, so 1176 was not applied';
+    '1176 rollback: _pos_stock_apply_internal does not carry the named-batch call, so 1176 was not applied';
   EXECUTE replace(v_def, v_new, v_old);
 END $rb_arms$;

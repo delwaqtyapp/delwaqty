@@ -11,15 +11,20 @@
 --    but the old one would still exist and could be reached by an exact-arity lookup, so two
 --    bodies would be installed for one rule - the defect 1135 exists to stop.
 --
--- 2. pos_stock_apply's write_off and return_supplier arms now pass the p_batch_id the door
+-- 2. _pos_stock_apply_internal's write_off and return_supplier arms now pass the p_batch_id the door
 --    already proved belongs to this merchant and this product. The sale arm does not: a sale
 --    draws from sellable stock and names no batch, and a count is about the total.
+--    The arms are patched in _pos_stock_apply_internal, NOT in pos_stock_apply. Since 1135 the
+--    public door only checks membership and ownership and hands the call to the internal, and the
+--    internal is where the arms live. A patch aimed at the door finds no arm to replace, and
+--    without the assertion in section 2 that would have been a silent no-op: the file would have
+--    applied cleanly and changed nothing. That is the first thing this file's own assert caught.
 --
 -- Rollback: supabase/rollback/1176_pos_stock_consume_named_batch_rollback.sql drops the
 -- eight-argument function, restores the SEVEN-argument signature AND the seven-argument body
 -- exactly as 1135 installs it (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters - asserted on the way out,
 -- so a rollback that restores a body that is not the one 1135 emits stops instead of shipping),
--- and puts pos_stock_apply's arm back the way it was.
+-- and puts _pos_stock_apply_internal's arm back the way it was.
 --
 -- Order matters, and it is the only exact-arity hazard this drop creates. 1135's rollback
 -- drops the SEVEN-argument signature with DROP FUNCTION IF EXISTS; once this file has run that
@@ -176,24 +181,24 @@ DECLARE
 BEGIN
   SELECT p.oid INTO v_oid
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'pos_stock_apply';
-  ASSERT v_oid IS NOT NULL, '1176: pos_stock_apply is missing';
+   WHERE n.nspname = 'public' AND p.proname = '_pos_stock_apply_internal';
+  ASSERT v_oid IS NOT NULL, '1176: _pos_stock_apply_internal is missing';
   v_def := pg_get_functiondef(v_oid);
   v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
   ASSERT v_n = 1,
-    format('1176: the write_off/return_supplier arm appears %s times in pos_stock_apply, expected exactly 1', v_n);
+    format('1176: the write_off/return_supplier arm appears %s times in _pos_stock_apply_internal, expected exactly 1', v_n);
   ASSERT position(v_new IN v_def) = 0,
-    '1176: pos_stock_apply already passes the batch, so this file is being applied twice or something else changed it';
+    '1176: _pos_stock_apply_internal already passes the batch, so this file is being applied twice or something else changed it';
   EXECUTE replace(v_def, v_old, v_new);
   -- Read back what was written, not what was read: an assert on the pre-image only proves the
   -- file this migration read, and a replace that matched nothing is a silent no-op.
   SELECT pg_get_functiondef(p.oid) INTO v_def
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'pos_stock_apply';
+   WHERE n.nspname = 'public' AND p.proname = '_pos_stock_apply_internal';
   ASSERT position(v_old IN v_def) = 0,
-    '1176: pos_stock_apply still carries the call that names no batch after the replace';
+    '1176: _pos_stock_apply_internal still carries the call that names no batch after the replace';
   ASSERT position(v_new IN v_def) > 0,
-    '1176: the named-batch call is not in the installed pos_stock_apply';
+    '1176: the named-batch call is not in the installed _pos_stock_apply_internal';
 END $apply_arms$;
 
 
@@ -214,7 +219,7 @@ BEGIN
     '1176: the installed accountant does not restrict the loop to the named batch';
   SELECT pg_get_functiondef(p.oid) INTO v_def FROM pg_proc p
    WHERE p.oid = (SELECT p2.oid FROM pg_proc p2 JOIN pg_namespace n ON n.oid = p2.pronamespace
-                   WHERE n.nspname = 'public' AND p2.proname = 'pos_stock_apply');
+                   WHERE n.nspname = 'public' AND p2.proname = '_pos_stock_apply_internal');
   ASSERT position($p$p_allow_expired => true, p_batch_id => p_batch_id$p$ IN v_def) > 0,
-    '1176: pos_stock_apply still writes off the wrong batch';
+    '1176: _pos_stock_apply_internal still writes off the wrong batch';
 END $post_image$;

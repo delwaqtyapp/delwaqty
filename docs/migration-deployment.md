@@ -40,8 +40,16 @@ Read from production on 2026-12-06: 557 rows, no duplicate versions, the
 primary key on `version`, and no column recording when or by whom a row was
 written. Two conventions sit in it:
 
-- the 295 rows backfilled by 212 use `version` = the whole file stem
-  (`001_initial_schema`) and `name` = the stem without its number;
+- the 295 rows that carry a file stem where a number belongs
+  (`001_initial_schema`, `name` = the stem without its number) are not one
+  population. The archived
+  `supabase/migrations_archive/212_schema_migrations_backfill.sql` writes 211
+  of them, named and countable: `001_initial_schema` through
+  `211_storage_leftovers_and_ride_pricing`, `statements` NULL, closing with
+  `ON CONFLICT (version) DO NOTHING`. The origin of the other 84 is not in
+  this repository - of the archive's 215 files, 212 is the only one that
+  writes the registry, and the only other mention is a comment noting the
+  registry was empty;
 - the 262 rows from 357 upward use the CLI's shape: `version` = the number
   alone (`877`), `name` = the whole stem (`877_insurance_release_lock_order`).
 

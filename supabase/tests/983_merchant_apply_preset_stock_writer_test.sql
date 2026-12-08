@@ -9,6 +9,13 @@
 -- Rolled back. Fixtures are named zz983p so nothing collides.
 BEGIN;
 
+-- 556 revoked table-level SELECT on products from authenticated and left only
+-- the id column. The assertions below read stock_quantity as the caller to
+-- check state after a write, which is plumbing rather than the subject under
+-- test, so the transaction takes back the read it needs; the rollback at the
+-- end of the file puts it back.
+GRANT SELECT ON public.products TO authenticated;
+
 DO $$
 DECLARE
   v_err   text;

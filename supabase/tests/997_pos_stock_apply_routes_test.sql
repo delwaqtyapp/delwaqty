@@ -17,6 +17,13 @@
 -- Rolled back. Fixtures are named zz986a so nothing collides.
 BEGIN;
 
+-- 556 revoked table-level SELECT on products from authenticated and left only
+-- the id column. The assertions below read stock_quantity as the caller to
+-- check state after a write, which is plumbing rather than the subject under
+-- test, so the transaction takes back the read it needs; the rollback at the
+-- end of the file puts it back.
+GRANT SELECT ON public.products TO authenticated;
+
 DO $$
 DECLARE
   v_owner uuid := gen_random_uuid();
@@ -39,7 +46,7 @@ BEGIN
   ASSERT (SELECT prosrc FROM pg_proc
            WHERE oid = to_regprocedure('public.pos_stock_apply(uuid,uuid,text,numeric,text,bigint,text,text,text,date,date,numeric,text,bigint,uuid)'))
          LIKE '%_pos_stock_apply_internal%',
-    '986: pos_stock_apply no longer calls _pos_stock_apply_internal';
+    '997: pos_stock_apply no longer calls _pos_stock_apply_internal';
 
   INSERT INTO auth.users(id,email) VALUES (v_owner, v_owner::text||'@example.invalid')
     ON CONFLICT DO NOTHING;
@@ -61,56 +68,56 @@ BEGIN
              p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
              p_place => 'store', p_production_date => DATE '2026-12-01',
              p_expiry_date => DATE '2027-06-30', p_unit_cost => 12, p_batch_no => 'zz986-L1');
-  ASSERT (v_res->>'ok')::boolean, format('986: the receive was refused: %s', v_res::text);
+  ASSERT (v_res->>'ok')::boolean, format('997: the receive was refused: %s', v_res::text);
   v_batch := (v_res->>'batch_id')::bigint;
-  ASSERT v_batch IS NOT NULL, '986: the receive returned no batch id';
+  ASSERT v_batch IS NOT NULL, '997: the receive returned no batch id';
 
   ASSERT (SELECT batch_no FROM public.pos_stock_batches WHERE id = v_batch) = 'zz986-L1'
      AND (SELECT expiry_date FROM public.pos_stock_batches WHERE id = v_batch) = DATE '2027-06-30'
      AND (SELECT production_date FROM public.pos_stock_batches WHERE id = v_batch) = DATE '2026-12-01'
      AND (SELECT unit_cost FROM public.pos_stock_batches WHERE id = v_batch) = 12,
-    '986: the batch must carry the dates, cost and number the caller gave - only the internal path writes them';
+    '997: the batch must carry the dates, cost and number the caller gave - only the internal path writes them';
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_batch AND place = 'store') = 5,
-    '986: the receive must land on the store level of its own batch';
+    '997: the receive must land on the store level of its own batch';
   ASSERT (SELECT count(*) FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'receive' AND qty = 5
              AND batch_id = v_batch AND place = 'store') = 1,
-    '986: the receive must write one movement naming its batch and place';
+    '997: the receive must write one movement naming its batch and place';
   ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 10
      AND (SELECT store_qty FROM public.products WHERE id = v_p) = 5
      AND (SELECT stock_quantity FROM public.products WHERE id = v_p) = 15,
-    '986: totals must be recomputed from the levels after a receive';
+    '997: totals must be recomputed from the levels after a receive';
 
   -- ── 1b. move: store to shelf, total unchanged ────────────────────────────
   v_res := public.pos_stock_apply(
              p_merchant_id => v_mer, p_product_id => v_p, p_op => 'move', p_qty => 2,
              p_place => 'shelf', p_batch_id => v_batch, p_from_place => 'store');
-  ASSERT (v_res->>'ok')::boolean, format('986: the move was refused: %s', v_res->text);
+  ASSERT (v_res->>'ok')::boolean, format('997: the move was refused: %s', v_res->text);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_batch AND place = 'store') = 3
      AND (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_batch AND place = 'shelf') = 2,
-    '986: a move must take from one place and give to the other';
+    '997: a move must take from one place and give to the other';
   ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 12
      AND (SELECT store_qty FROM public.products WHERE id = v_p) = 3
      AND (SELECT stock_quantity FROM public.products WHERE id = v_p) = 15,
-    '986: a move must not change the total';
+    '997: a move must not change the total';
 
   -- ── 1c. sale: off the shelf, and the op key is claimed ───────────────────
   v_res := public.pos_stock_apply(
              p_merchant_id => v_mer, p_product_id => v_p, p_op => 'sale', p_qty => 3,
              p_client_op_id => v_op);
-  ASSERT (v_res->>'ok')::boolean, format('986: the sale was refused: %s', v_res::text);
+  ASSERT (v_res->>'ok')::boolean, format('997: the sale was refused: %s', v_res::text);
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 12,
-    format('986: the sale must take three, stock is %s',
+    format('997: the sale must take three, stock is %s',
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
   -- One movement per batch taken, not one per sale: the ledger names the batch each unit
   -- came out of, so a sale that spans two batches writes two rows. Asserting a single -3
   -- row was the old model, and it is what made this test fail on a correct sale.
   ASSERT (SELECT COALESCE(sum(qty), 0) FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'sale') = -3,
-    '986: the sale movements must total three taken, no more and no less';
+    '997: the sale movements must total three taken, no more and no less';
   ASSERT (SELECT qty FROM public.pos_stock_moves
            WHERE product_id = v_p AND kind = 'sale' AND batch_id = v_batch) = -2,
-    '986: the sale must take the dated shelf batch first and name it in its movement';
+    '997: the sale must take the dated shelf batch first and name it in its movement';
 
   -- ── 1d. replay: the same client op moves nothing ─────────────────────────
   -- The movement count is taken before the replay and compared after, not asserted at
@@ -127,18 +134,18 @@ BEGIN
              p_merchant_id => v_mer, p_product_id => v_p, p_op => 'sale', p_qty => 3,
              p_client_op_id => v_op);
   ASSERT (v_res->>'code') = 'ALREADY_APPLIED',
-    format('986: a replayed op must answer ALREADY_APPLIED, got %s', v_res::text);
+    format('997: a replayed op must answer ALREADY_APPLIED, got %s', v_res::text);
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 12,
-    '986: a replayed op moved stock again';
+    '997: a replayed op moved stock again';
   ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'sale') = v_rows,
-    '986: a replayed op wrote a second movement';
+    '997: a replayed op wrote a second movement';
   -- A count can stay the same while a row is written and another deleted, so the id
   -- ceiling is the assertion that cannot be fooled that way: nothing may exist above
   -- the highest id the replay started from.
   ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE id > v_max_id) = 0,
-    '986: a replayed op wrote a movement row above the id ceiling taken before it';
+    '997: a replayed op wrote a movement row above the id ceiling taken before it';
   ASSERT (SELECT COALESCE(sum(qty), 0) FROM public.pos_stock_moves WHERE product_id = v_p AND kind = 'sale') = -3,
-    '986: a replayed op moved stock again, summed over the batches';
+    '997: a replayed op moved stock again, summed over the batches';
 
   -- The invariant the whole ledger rests on. The three numbers are one state, and the old
   -- ones were not: 12 and 3 are the shelf and store after 1b, and 12 is the total after 1c's
@@ -148,7 +155,7 @@ BEGIN
   ASSERT (SELECT shelf_qty FROM public.products WHERE id = v_p) = 9
      AND (SELECT store_qty FROM public.products WHERE id = v_p) = 3
      AND (SELECT stock_quantity FROM public.products WHERE id = v_p) = 12,
-    '986: shelf + store must equal the total after every op';
+    '997: shelf + store must equal the total after every op';
 
   -- ── 2. the sale door takes the same op key, and replays once ─────────────
   -- Two doors take a client op id: pos_stock_apply (the stock move) and
@@ -172,9 +179,9 @@ BEGIN
   v_res := public.pos_stock_apply(
              p_merchant_id => v_mer, p_product_id => v_p2, p_op => 'sale', p_qty => 1,
              p_client_op_id => v_op2);
-  ASSERT (v_res->>'ok')::boolean, format('986: the sale op was refused: %s', v_res::text);
+  ASSERT (v_res->>'ok')::boolean, format('997: the sale op was refused: %s', v_res::text);
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = 9,
-    '986: the sale op must take one from the second product';
+    '997: the sale op must take one from the second product';
 
   -- 2b. the sale door, same key - it claims the key in its own store
   v_res := public.pos_create_sale(
@@ -182,12 +189,12 @@ BEGIN
              p_items => jsonb_build_array(jsonb_build_object('product_id', v_p2, 'qty', 1)),
              p_payment_method => 'cash', p_cash_tendered => 1000,
              p_idempotency_key => v_op2::text);
-  ASSERT (v_res->>'ok')::boolean, format('986: the sale was refused: %s', v_res::text);
+  ASSERT (v_res->>'ok')::boolean, format('997: the sale was refused: %s', v_res::text);
   v_sale := (v_res->>'sale_id')::uuid;
-  ASSERT v_sale IS NOT NULL, '986: the sale returned no id';
+  ASSERT v_sale IS NOT NULL, '997: the sale returned no id';
   ASSERT (SELECT count(*) FROM public.pos_sales
            WHERE merchant_id = v_mer AND idempotency_key = v_op2::text) = 1,
-    '986: the sale door must record exactly one sale for the op key';
+    '997: the sale door must record exactly one sale for the op key';
   v_before := (SELECT stock_quantity FROM public.products WHERE id = v_p2);
 
   -- 2c. replay the sale door: same sale, no second row, no stock moved
@@ -198,13 +205,13 @@ BEGIN
              p_idempotency_key => v_op2::text);
   v_sale2 := (v_res->>'sale_id')::uuid;
   ASSERT (v_res->>'idempotent')::boolean IS TRUE,
-    format('986: a replayed sale must answer idempotent, got %s', v_res::text);
-  ASSERT v_sale2 = v_sale, '986: a replayed sale must return the original sale id';
+    format('997: a replayed sale must answer idempotent, got %s', v_res::text);
+  ASSERT v_sale2 = v_sale, '997: a replayed sale must return the original sale id';
   ASSERT (SELECT count(*) FROM public.pos_sales
            WHERE merchant_id = v_mer AND idempotency_key = v_op2::text) = 1,
-    '986: a replayed sale wrote a second sale row';
+    '997: a replayed sale wrote a second sale row';
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = v_before,
-    '986: a replayed sale moved stock again';
+    '997: a replayed sale moved stock again';
 
   -- 2d. replay the stock door with the same key: nothing moves.
   -- Counted before and after for the same reason as 1d: two sales have legitimately
@@ -217,14 +224,14 @@ BEGIN
              p_merchant_id => v_mer, p_product_id => v_p2, p_op => 'sale', p_qty => 1,
              p_client_op_id => v_op2);
   ASSERT (v_res->>'code') = 'ALREADY_APPLIED',
-    format('986: a replayed sale op must answer ALREADY_APPLIED, got %s', v_res::text);
+    format('997: a replayed sale op must answer ALREADY_APPLIED, got %s', v_res::text);
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p2) = v_before,
-    '986: a replayed sale op moved stock again';
+    '997: a replayed sale op moved stock again';
   ASSERT (SELECT count(*) FROM public.pos_stock_moves
            WHERE product_id = v_p2 AND kind = 'sale') = v_rows2,
-    '986: a replayed sale op wrote a second movement';
+    '997: a replayed sale op wrote a second movement';
   ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE id > v_max_id2) = 0,
-    '986: a replayed sale op wrote a movement row above the id ceiling taken before it';
+    '997: a replayed sale op wrote a movement row above the id ceiling taken before it';
 END $$;
 
 ROLLBACK;

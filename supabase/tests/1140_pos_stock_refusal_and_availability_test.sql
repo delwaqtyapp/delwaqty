@@ -44,7 +44,7 @@ BEGIN
       v_err := SQLERRM;
   END;
   ASSERT v_err LIKE 'INSUFFICIENT_STOCK%',
-    format('1140: an over-stock sale was not refused with INSUFFICIENT_STOCK (got %)', coalesce(v_err, 'no error'));
+    format('1140: an over-stock sale was not refused with INSUFFICIENT_STOCK (got %s)', coalesce(v_err, 'no error'));
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 2,
     '1140: the refused sale moved the stock anyway';
 

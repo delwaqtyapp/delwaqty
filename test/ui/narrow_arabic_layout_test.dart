@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
@@ -99,7 +100,11 @@ void main() {
             locale: const Locale('ar'),
             supportedLocales: AppLocalizations.supportedLocales,
             localizationsDelegates: AppLocalizations.localizationsDelegates,
-            theme: ThemeData(fontFamily: 'Cairo'),
+            // The app's own theme, not a bare ThemeData with the font set.
+            // The suite rendered every capture with Material-default paddings
+            // (12 px a side where the app ships 24) for as long as it existed,
+            // so its pictures were of a slightly different app.
+            theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
             home: home,
           ),
         ),

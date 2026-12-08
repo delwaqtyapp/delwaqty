@@ -29,6 +29,15 @@
 -- counted before it is removed, never a pinned pre-image, because a pinned body would delete
 -- whatever a later file adds to the same functions.
 --
+-- AND IT DOES NOT STOP NEW MONEY. A rollback cannot close the till: checkout keeps taking orders
+-- while and after this runs. An order placed after it runs can carry a platform-funded coupon
+-- that nothing pays the shop for, and it settles through the restored pre-1096 path with the shop
+-- never credited - the same hole this file refuses to open for the orders that already exist. No
+-- guard in this file can see those orders, because they do not exist yet, and pretending
+-- otherwise would be worse than naming the gap. So this is a rule for whoever runs it, not a
+-- check: if the platform coupon is still offered, re-apply 1096 before the next settlement
+-- window.
+--
 -- WHAT IT LEAVES. public._order_platform_coupon stays. 1096 installed it with the same text the
 -- chain already carried - 2cfecb8e / 158 before 1096 and 2cfecb8e / 158 after this rollback,
 -- measured - so there is nothing to restore, and dropping it would remove a function the

@@ -144,3 +144,35 @@ definition; a body's own source text is safe only for `pg_get_functiondef`, and 
 direction. An absence check must always be paired with a positive check that the replacement
 actually happened, and both must have been seen to fail - a check nobody has watched refuse is a
 claim, not a check.
+
+## A check that cannot fail looks like diligence
+
+Three of these arrived in one night, from three different lanes, and none of them was a coding error.
+
+A dump builds each composite attribute as `format_type(...) || ' ' || quote_ident(attname)` and pastes
+the result into `CREATE TYPE ... AS (...)`. The test beside it asserts the correct name-first string
+and passes, because its fake answers the type query with that string already assembled: the builder's
+expression never runs, so the assertion is about the fake. Fix the builder and the test stays green.
+
+A gate prints the assertion-count mismatch it found and exits zero. A guard refuses a database whose
+contents are correct. Each one cannot come back the other way, so each green run reads as proof of
+something nobody measured.
+
+The general sentence: a fake that returns the correct answer tests the fake. If the thing under test
+builds a string and the fake supplies that string already built, the assertion is green whatever the
+builder does. Test the builder by executing what it produces, or by giving the fake the raw inputs
+the builder consumes, never by handing it the output.
+
+The same failure sits one layer down when the output is a type. Composite attributes are
+`attribute_name data_type`. Written the other way round, `CREATE TYPE t AS (integer a);` errors with
+`type "a" does not exist` on a clean database - and on a database that happens to hold a type named
+like one of the attributes it succeeds, creating a type with the name and the type transposed and
+nothing reported. A restore target is not a clean database, so the silent case is the one a restore
+meets. Read the result back as `pg_type.typrelid` attribute-to-type pairs, not through
+`'name'::regtype`, which resolves to the type's own oid and yields zero rows: an assertion written
+that way passes without comparing anything.
+
+The check: for every assertion added, name the input the fake supplies and the expression the subject
+runs on it. If the fake supplies the subject's own output, the assertion tests nothing. Where the
+output is DDL, execute it and read the catalog back; a statement that parses is not a type that came
+out right.

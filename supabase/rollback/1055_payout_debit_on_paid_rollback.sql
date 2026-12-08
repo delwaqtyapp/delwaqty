@@ -56,7 +56,7 @@
 -- WHAT IT RESTORES, AND WHAT IT DOES NOT RECONCILE. 1055 moved the debit from
 -- approval to payment, so a request approved while 1055 was live holds no ledger
 -- row at all: 1055's own test asserts exactly that, at
--- 1055_payout_debit_on_paid_test.sql:125-127, where approval leaves the merchant
+-- 1055_payout_debit_on_paid_test.sql:195-197, where approval leaves the merchant
 -- balance at 100 and the assertion reads "approval writes no ledger row - the
 -- balance is untouched". The admin_review_payout restored below reads every
 -- approved request as already debited, because on the code it was written for,

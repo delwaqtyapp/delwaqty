@@ -52,17 +52,20 @@
 -- Rollback: rollback/1142_cashier_weight_stock_grams_rollback.sql
 
 -- 1. The returns ledger names its unit. Existing rows moved pieces, which is the default.
-ALTER TABLE public.pos_return_lines
-  ADD COLUMN IF NOT EXISTS stock_restored_unit text NOT NULL DEFAULT 'piece';
-
+-- Guarded on the table's existence: the returns-gap chain builds a database where the returns
+-- series is absent on purpose, and this migration has to apply there too. Where the ledger is
+-- absent the column lands with it, because the bodies below are created with it in hand.
 DO $c1142$
 BEGIN
+  IF to_regclass('public.pos_return_lines') IS NULL THEN
+    RAISE NOTICE '1142: public.pos_return_lines is not on this database; the unit column lands where the ledger does';
+    RETURN;
+  END IF;
+  EXECUTE 'ALTER TABLE public.pos_return_lines ADD COLUMN IF NOT EXISTS stock_restored_unit text NOT NULL DEFAULT ''piece''';
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'pos_return_lines_stock_restored_unit_check'
                     AND conrelid = 'public.pos_return_lines'::regclass) THEN
-    ALTER TABLE public.pos_return_lines
-      ADD CONSTRAINT pos_return_lines_stock_restored_unit_check
-      CHECK (stock_restored_unit IN ('piece', 'gram'));
+    EXECUTE 'ALTER TABLE public.pos_return_lines ADD CONSTRAINT pos_return_lines_stock_restored_unit_check CHECK (stock_restored_unit IN (''piece'', ''gram''))';
   END IF;
 END;
 $c1142$;
@@ -82,7 +85,13 @@ BEGIN
     ) AS t(fn, want)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                    WHERE n.nspname = 'public' AND p.proname = r.fn AND md5(p.prosrc) = r.want) THEN
+                    WHERE n.nspname = 'public' AND p.proname = r.fn) THEN
+      -- The returns-gap chain builds a database where the returns series is absent by
+      -- design, so a function that is not here yet cannot be pinned. Where it is here, it
+      -- must be the body this file was written against.
+      RAISE NOTICE '% is not on this database yet; its pin applies where it is', r.fn;
+    ELSIF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                    WHERE n.nspname = 'public' AND p.proname = r.fn AND md5(btrim(p.prosrc)) = r.want) THEN
       v_bad := v_bad || r.fn;
     END IF;
   END LOOP;

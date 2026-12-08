@@ -255,6 +255,23 @@ detecting a change, checking the file's own output, satisfied before (a refusal)
 reach (a question it cannot answer), or a precondition. `.github/workflows/postcheck-token-guard.yml`
 blocks on exit 1 and warns on exit 2.
 
+**Scope, stated here so the output and this page agree.** The guard considers a `DO` block that
+names itself a postcheck, by the word "postcheck" or the tag `$postcheck$`. On master at
+`698584352` that is 90 blocks, 62 of them among the 191 that fetch a function body, so 129 blocks
+that fetch a body are **out of scope rather than clean**. The coverage line says so on every run:
+how many blocks the tree has (683), how many fetch a body (191), how many were considered (90), how
+many fetching blocks were not (129), and how many considered blocks yielded no assertion the tool
+could read (23). A block it cannot read is counted as out of reach and exits 2, never as a block
+with nothing wrong in it. The same run reports 301 assertions: 127 detect a change, 36 check the
+file's own output, 0 are satisfied before, 122 are out of reach, 16 are preconditions.
+
+Widening discovery to every block that fetches a body would consider 191 blocks and 528 assertions,
+and refuse **10 findings across 7 files** (6 assertions satisfied before in 607, 616 and 861, and 4
+files whose only postcheck cannot fail: 789, 894, 896, 1023). That is a small refusal count, and the
+cost is noise: out of reach goes from 122 to 223 and unreadable blocks from 23 to 53. Until those
+forms are resolved, the narrow rule with an honest coverage line is what this guard does, and the
+run says which fraction of the tree it examined.
+
 ## Migration numbers and the filename walk
 
 Numbers are decimal and compared as numbers everywhere that applies a migration:

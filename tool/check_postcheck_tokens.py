@@ -163,18 +163,36 @@ def loop_tables(text):
     return out
 
 
-def postcheck_blocks(text):
-    """(start, end) of every DO block whose RAISE text mentions postcheck."""
+FETCHES_BODY_RE = re.compile(r"pg_get_functiondef|SELECT\s+prosrc\s+INTO", re.I)
+
+
+def postcheck_blocks(text, discover="named"):
+    """DO blocks to consider, plus the census of blocks that fetch a body.
+
+    Discovery is the literal word "postcheck" by default: a block that names
+    itself. discover="all" widens it to every DO block that fetches a function
+    body. The census is returned either way, because a summary that reads like a
+    census of the tree when it examined a fraction of it is a lie in a small place.
+    """
     blocks = []
+    total = fetching = considered_fetching = 0
     for m in re.finditer(r"DO\s+(\$[A-Za-z0-9_]*\$)", text, re.I):
         tag = m.group(1)
         end = text.find(tag, m.end())
         if end == -1:
             continue
+        total += 1
         seg = text[m.end():end]
-        if re.search(r"postcheck", seg, re.I):
+        fetches = bool(FETCHES_BODY_RE.search(seg))
+        if fetches:
+            fetching += 1
+        named = bool(re.search(r"post-?check", seg, re.I)) or "postcheck" in tag.lower()
+        take = fetches if discover == "all" else named
+        if take:
             blocks.append((m.end(), end, seg))
-    return blocks
+            if fetches:
+                considered_fetching += 1
+    return blocks, total, fetching, considered_fetching
 
 
 def assertions(seg, tables, offset=0, whole=None):
@@ -227,6 +245,19 @@ def block_locals(seg):
     fetches = []
     for m in re.finditer(r"(v_[A-Za-z0-9_]+)\s*:=\s*pg_get_functiondef\s*\([^;]*?'public\.([A-Za-z0-9_]+)\s*\(", seg, re.I | re.S):
         fetches.append((m.start(), m.group(1), m.group(2)))
+    for m in re.finditer(r"SELECT\s+prosrc\s+INTO\s+(v_[A-Za-z0-9_]+)\s+FROM\s+pg_proc[^;]*?public\.([A-Za-z0-9_]+)",
+                         seg, re.I | re.S):
+        fetches.append((m.start(), m.group(1), m.group(2)))
+    for m in re.finditer(r"SELECT\s+prosrc\s+INTO\s+(v_[A-Za-z0-9_]+)\s+FROM\s+pg_proc[^;]*?proname\s*=\s*'([A-Za-z0-9_]+)'",
+                         seg, re.I | re.S):
+        fetches.append((m.start(), m.group(1), m.group(2)))
+    regprocs = {}
+    for m in re.finditer(r"(v_[A-Za-z0-9_]+)(?:\s+oid)?\s*:=\s*'public\.([A-Za-z0-9_]+)\s*\(", seg, re.I):
+        regprocs[m.group(1)] = m.group(2)
+    for m in re.finditer(r"(v_[A-Za-z0-9_]+)\s*:=\s*pg_get_functiondef\s*\(\s*(?:to_regprocedure\s*\(\s*)?(v_[A-Za-z0-9_]+)",
+                         seg, re.I):
+        if m.group(2) in regprocs:
+            fetches.append((m.start(), m.group(1), regprocs[m.group(2)]))
     return consts, fetches
 
 def patched_functions(text):
@@ -248,6 +279,9 @@ def patched_functions(text):
             continue
         for f in re.finditer(r"(?:pg_get_functiondef|to_regprocedure)\s*\(\s*'public\.([A-Za-z0-9_]+)", seg, re.I):
             out.add(f.group(1))
+        _consts, fetches = block_locals(seg)
+        for _off, _var, fname in fetches:
+            out.add(fname)
     return out
 
 def pre_image(files, number, name):
@@ -269,6 +303,9 @@ def main():
     ap.add_argument("--tree", required=True)
     ap.add_argument("--file")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--discover", choices=("named", "all"), default="named",
+                    help="which DO blocks to consider: those naming themselves a postcheck "
+                         "(default), or every block that fetches a function body")
     a = ap.parse_args()
 
     files = migration_files(a.tree)
@@ -280,10 +317,15 @@ def main():
     counts = {"detects a change": 0, "own output": 0, "satisfied before": 0, "out of reach": 0,
               "precondition": 0}
     refusals, unreached, notes, preconditions, cannot_fail, exempt = [], [], [], [], [], []
+    census = {"blocks": 0, "fetching": 0, "considered": 0, "considered_fetching": 0, "unparsed": 0}
 
     for number, path in targets:
         text = open(path, encoding="utf-8").read()
-        blocks = postcheck_blocks(text)
+        blocks, total_blocks, fetching_blocks, cf = postcheck_blocks(text, a.discover)
+        census["blocks"] += total_blocks
+        census["fetching"] += fetching_blocks
+        census["considered"] += len(blocks)
+        census["considered_fetching"] += cf
         if not blocks:
             continue
         tables = loop_tables(text)
@@ -291,7 +333,14 @@ def main():
         own.update({n: 'patched-by-replace' for n in patched_functions(text)})
         snap = dict(counts)
         for start, end, seg in blocks:
-            for ass in assertions(seg, tables, start, text):
+            block_assertions = assertions(seg, tables, start, text)
+            if not block_assertions:
+                census["unparsed"] += 1
+                counts["out of reach"] += 1
+                unreached.append((os.path.basename(path), text[:start].count("\n") + 1,
+                                  "postcheck block", "no assertion parsed in this block"))
+                continue
+            for ass in block_assertions:
                 # A block that refuses when a PRIOR state is missing is a
                 # precondition: it is meant to be satisfied before the file runs.
                 # Only a postcheck has to be produced by the file itself.
@@ -328,6 +377,9 @@ def main():
                     elif ass["fname"]:
                         pairs = [(ass["fname"], token)]
                     else:
+                        counts["out of reach"] += 1
+                        unreached.append((os.path.basename(path), ass["line"], "?",
+                                          "no function resolved for this assertion: " + token[:40]))
                         continue
                 else:
                     var = ass["first"].strip()
@@ -372,7 +424,9 @@ def main():
                         counts["satisfied before"] += 1
                         refusals.append((os.path.basename(path), ass["line"], fname, tok[:80], os.path.basename(src)))
         d = {k: counts[k] - snap[k] for k in counts}
-        total = d["detects a change"] + d["own output"] + d["satisfied before"] + d["out of reach"]
+        # out-of-reach assertions are not a verdict on the file: a file the check
+        # cannot read must exit 2, not be told its postcheck cannot fail.
+        total = d["detects a change"] + d["own output"] + d["satisfied before"]
         if total and not d["detects a change"]:
             cannot_fail.append((os.path.basename(path), total, d["own output"], d["satisfied before"]))
 
@@ -405,6 +459,10 @@ def main():
     if a.verbose:
         for r in preconditions:
             print("precondition      %s:%d  %s  [%s]" % r)
+    print("coverage: %d DO block(s) in the tree, %d fetch a body, %d considered (%s discovery), "
+          "%d not considered, %d considered block(s) yielded no assertion"
+          % (census["blocks"], census["fetching"], census["considered"], a.discover,
+             census["fetching"] - census["considered_fetching"], census["unparsed"]))
     print("postcheck tokens: %d assertion(s) - detects a change %d, own output %d, satisfied before %d, "
           "out of reach %d, precondition %d"
           % (sum(counts.values()), counts["detects a change"], counts["own output"],

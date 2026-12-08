@@ -9,11 +9,16 @@ name: Postcheck token guard
 # Exit codes, and the split matters:
 #   0  every assertion can fail, or is a precondition, or checks the file's own
 #      output. Nothing to say.
-#   1  an assertion cannot fail, or a file's only postcheck cannot fail. This
-#      BLOCKS. It is the class the tool can answer confidently.
+#   1  an assertion cannot fail: it is satisfied before the file runs, or a file's
+#      only postcheck asserts what that file itself writes. This BLOCKS. It is
+#      the class the tool can answer confidently.
 #   2  the tool could not answer - a token, a target or a pre-image it cannot
 #      resolve. This WARNS and passes. A check that blocks on a question it
 #      cannot answer is a check that gets switched off in a week.
+#
+# The fixture proves both refusal classes and the out-of-reach class separately,
+# and each step requires its own file to be named, not merely a non-zero exit: a
+# second bad file could otherwise be added and neither be the one meant.
 
 on:
   pull_request:
@@ -38,17 +43,48 @@ jobs:
           # controls that code. Nothing here runs an authenticated git command.
           persist-credentials: false
 
-      - name: Prove the guard refuses a postcheck that cannot fail
+      - name: Fixture - a postcheck that cannot fail is refused
         run: |
           set +e
-          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens > fixture.txt 2>&1
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --verbose > fixture.txt 2>&1
           code=$?
           cat fixture.txt
           if [ "$code" -ne 1 ]; then
-            echo "::error::the fixture must be refused with exit 1, got $code"
+            echo "::error::the fixture tree must be refused with exit 1, got $code"
             exit 1
           fi
-          echo "fixture refused as it must be (exit 1)"
+          if ! grep -q "CANNOT FAIL.*1004_nothing_can_fail.sql" fixture.txt; then
+            echo "::error::1004 (own output that cannot fail) was not the file refused"
+            exit 1
+          fi
+          if ! grep -q "SATISFIED BEFORE.*1005_satisfied_before.sql" fixture.txt; then
+            echo "::error::1005 (satisfied before) was not the file refused - that class would not catch 925"
+            exit 1
+          fi
+          if ! grep -q "OUT OF REACH.*1007_unreadable_block.sql" fixture.txt; then
+            echo "::error::1007 (a postcheck block the check cannot read) was not reported as out of reach"
+            exit 1
+          fi
+          if grep -q "CANNOT FAIL.*1003" fixture.txt; then
+            echo "::error::1003 can fail and must not be refused"
+            exit 1
+          fi
+          echo "both refusal classes fired, and the file that can fail was left alone"
+
+      - name: Fixture - a question the check cannot answer exits 2
+        run: |
+          set +e
+          python3 tool/check_postcheck_tokens.py --tree tool/fixtures/postcheck_tokens --file 1006_out_of_reach.sql --verbose > unreachable.txt 2>&1
+          code=$?
+          cat unreachable.txt
+          if [ "$code" -ne 2 ]; then
+            echo "::error::1006 must exit 2, got $code"
+            exit 1
+          fi
+          if ! grep -q "OUT OF REACH.*1006_out_of_reach.sql" unreachable.txt; then
+            echo "::error::1006 was not reported as out of reach"
+            exit 1
+          fi
 
       - name: Check every postcheck in the tree
         run: |

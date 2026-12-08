@@ -186,7 +186,7 @@ BEGIN
   END;
 
   IF v_ledger_state = 'recorded' THEN
-    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. With that row present a pending-only deployment has nothing to select for 1150. Deleting the row leaves the high-water at %s, the highest recorded version other than 1150, and that is the number the applier''s own condition compares 1150 against: %s',
+    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %. With that row present a pending-only deployment has nothing to select for 1150. Deleting the row leaves the high-water at %, the highest recorded version other than 1150, and that is the number the applier''s own condition compares 1150 against: %',
       v_ledger,
       v_high_without_1150,
       CASE WHEN 1150 <= v_high_without_1150
@@ -194,14 +194,14 @@ BEGIN
            ELSE format('The high-water is %s, below 1150, so a pending-only deployment will select 1150 again while its file is in the tree, and the tightening returns with it. That holds only while the high-water stays below 1150: a migration landing above it before that deployment makes the applier refuse 1150 instead.', v_high_without_1150)
       END;
   ELSIF v_ledger_state = 'absent' THEN
-    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %s. %s',
+    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations, read after the statements above: %. %',
       v_ledger,
       CASE WHEN 1150 <= v_high
            THEN format('The high-water is %s, at or above 1150, so a pending-only deployment will not select 1150 even without its row: the applier refuses a version at or below the high-water. The tightening comes back only as a new migration number.', v_high)
            ELSE format('The high-water is %s, below 1150, so a pending-only deployment will select 1150 again while its file is in the tree, and the tightening returns with it. That holds only while the high-water stays below 1150: a migration landing above it before that deployment makes the applier refuse 1150 instead.', v_high)
       END;
   ELSE
-    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations. On the ledger this file can only report what it saw, and %s. If a 1150 row is there, a pending-only deployment has nothing to select for 1150; if there is no row and the registry high-water is below 1150, it will select 1150 again while its file is in the tree. Confirm the row before acting: select version from supabase_migrations.schema_migrations where version = ''1150'';',
+    RAISE NOTICE '1150 rollback did not touch supabase_migrations.schema_migrations. On the ledger this file can only report what it saw, and %. If a 1150 row is there, a pending-only deployment has nothing to select for 1150; if there is no row and the registry high-water is below 1150, it will select 1150 again while its file is in the tree. Confirm the row before acting: select version from supabase_migrations.schema_migrations where version = ''1150'';',
       v_ledger;
   END IF;
 END

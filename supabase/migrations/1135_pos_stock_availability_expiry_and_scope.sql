@@ -42,11 +42,15 @@
 --    p_allow_expired = true to every writer, and _pos_stock_consume orders shelf before
 --    store, undated before dated, then earliest expiry first, so the checkout drew the
 --    expired batch ahead of the live one and the order completed. The allowance is now
---    derived from the writer rather than passed blind: a writer that states kind 'sale'
---    (the checkout through _price_order_line, the till's walk-in sale) draws only from
---    sellable batches; a writer that states no kind is the offline push, whose money
---    already moved at the till, and keeps the allowance; the ops that exist to clear dead
---    stock state their kind and keep it too.
+--    derived from the writer rather than passed blind, and the discriminator is ledger
+--    ownership rather than kind, because kind alone cannot tell the two sales apart: a
+--    LIVE sale (the checkout through _price_order_line, the till's walk-in sale) states
+--    kind 'sale' and lets the accountant write the movement, so it draws only from
+--    sellable batches; the OFFLINE push also states kind 'sale', but it wrote the
+--    movement itself - its money already moved at the till - so it keeps the allowance
+--    and the consume raises the readable flag instead of refusing a sale the shop has
+--    already taken; the ops that exist to clear dead stock state their kind and keep it
+--    too.
 --
 -- 8. Authorisation and consumption now agree on what is sellable. _price_order_line
 --    authorised against products.stock_quantity, which counts expired units, so the gate
@@ -393,9 +397,13 @@ BEGIN
     PERFORM public._pos_stock_consume(NEW.id, -v_delta,
               COALESCE(v_stated_kind, 'sale'),
               NULL, 'legacy writer', v_ledger,
-              -- Derived from the writer: only a writer that states a kind other than
-              -- 'sale', or states none (the offline push), may reach a dead batch.
-              v_stated_kind IS DISTINCT FROM 'sale');
+              -- Derived from the writer, and the discriminator is ledger ownership
+              -- rather than kind: the till's offline push states kind 'sale' exactly
+              -- like the live checkout does, and its money already moved, so a sale
+              -- that happened has to reach the books. Only a writer that states 'sale'
+              -- AND lets the accountant write the movement is the live sale that must
+              -- draw from sellable stock alone.
+              NOT (v_stated_kind = 'sale' AND v_ledger));
   ELSE
     PERFORM public._pos_stock_raise(NEW.id, v_delta, 'shelf',
               COALESCE(NULLIF(current_setting('pos.stock_kind', true), ''), 'restock'),

@@ -19,6 +19,14 @@
 -- added - the tables the stock series created and pinned, which had no recorded surface before
 -- it. They are named rather than derived, for the same reason 1136 names them.
 --
+-- DELIBERATE, and the list check names it: this rollback leaves
+-- admin_purge_demo_merchant as 1136 replaced it, and does not restore 726's body. The original
+-- deletes from product_inventory as one step of its cleanup; with the table gone it raises
+-- 42P01 the first time an owner purges a demo shop, and this rollback cannot bring the table
+-- back. Restoring 726's body would put that failure back and leave it there. So the
+-- replacement stays, the purge keeps working, and the only thing it no longer does is clean a
+-- table that no longer exists.
+--
 -- DOES NOT restore 726's admin_purge_demo_merchant. 1136 replaced it because the original
 -- deletes from product_inventory as one step of its cleanup, and the original would raise 42P01
 -- the first time an owner purged a demo shop once the table was gone. Restoring it here would

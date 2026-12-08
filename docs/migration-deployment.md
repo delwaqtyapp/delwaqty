@@ -308,14 +308,20 @@ about to replace.
 **And the narrow rule does not look at 789 at all.** Its word "postchecks" is a comment on the line
 above `DO $apply$`, and the rule's subject is a block that names itself from the inside, so the narrow
 run never considers it: the finding appears under `--discover all`. The narrow run considers 90 blocks,
-62 of the 191 that fetch a body; the tree's one finding sits in the 129 it does not consider. So the
+62 of the 191 that fetch a body; the finding this job was built for, 789, sat in the 129 it does not
+consider until the same change that wrote this paragraph fixed it. So the
 narrow count is a statement about blocks that name themselves, not a verdict on the tree, and any run
 that reports it without the coverage line beside it is measuring a subset and calling it the whole.
 
-**The workflow runs both modes.** The narrow one gates: exit 1 blocks, exit 2 warns and passes. The
-whole-tree one runs in the same job as a reporting-only step, `continue-on-error: true`, so the one
-known finding and the 129 are printed in every run without turning the build red on a defect everyone
-already knows about. The commit that fixes 789 deletes that one line and makes it the second gate.
+**The workflow runs both modes, and both gate.** The narrow one examines only the blocks that name
+themselves a postcheck, so it cannot see the ones that do not. The whole-tree scan examines every
+block that fetches a body, and it is the gate that covers the rest, 789 included. Both steps now read
+the same way: exit 1 blocks, exit 2 warns and passes. The scan no longer carries
+`continue-on-error`, because with it the step could not fail - it ends `set +e` with a trailing
+echo, so its status was always zero and the flag was decoration on a step that could not go red.
+At the head this paragraph was written against (`4263a7d6`) the scan sits at exit 2 with 574
+assertions, 185 of them out of reach, which is why it warns today rather than blocking: the warning
+is the scan saying it could not answer for those 185, not that it cleared them.
 
 ## Migration numbers and the filename walk
 

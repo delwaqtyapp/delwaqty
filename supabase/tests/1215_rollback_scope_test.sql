@@ -1,12 +1,12 @@
--- 1197_rollback_scope_test.sql
+-- 1215_rollback_scope_test.sql
 --
--- Run after 1197's rollback. Fixtures rolled back.
+-- Run after 1215's rollback. Fixtures rolled back.
 --
--- What is pinned here: the two checks 1197 put at the door of _pos_stock_apply_internal
--- survive the rollback. They are the one part of 1197 the rollback keeps, and the reason is
--- in that file's body: public.pos_stock_apply - 1193's RPC, still granted to authenticated
+-- What is pinned here: the two checks 1215 put at the door of _pos_stock_apply_internal
+-- survive the rollback. They are the one part of 1215 the rollback keeps, and the reason is
+-- in that file's body: public.pos_stock_apply - 1211's RPC, still granted to authenticated
 -- after the rollback - hands the helper p_batch_id and p_receipt_id straight from the caller,
--- and the bodies 1193 shipped look those ids up by id alone. _pos_stock_move_place selects
+-- and the bodies 1211 shipped look those ids up by id alone. _pos_stock_move_place selects
 -- the batch by id and writes under the batch's own merchant_id, so reversing the checks lets
 -- any signed-in merchant move another merchant's batch by naming it.
 --
@@ -109,44 +109,44 @@ BEGIN
   -- A. the refusal. This is the assertion the rollback at df3d5e87 fails.
   v_res := current_setting('delwaqty.rb_a')::jsonb;
   ASSERT v_res->>'ok' = 'false' AND v_res->>'code' = 'BATCH_NOT_IN_SCOPE',
-    format('1197 rollback A: moving another merchant''s batch must be refused BATCH_NOT_IN_SCOPE, got %s', v_res);
+    format('1215 rollback A: moving another merchant''s batch must be refused BATCH_NOT_IN_SCOPE, got %s', v_res);
 
   -- B. and nothing moved, read back as the owner rather than as the caller.
   SELECT qty INTO v_qty FROM public.pos_stock_levels WHERE batch_id = batch_b AND place = 'store';
   ASSERT v_qty = 5,
-    format('1197 rollback B: the other merchant''s store room must still hold 5, it holds %s', v_qty);
+    format('1215 rollback B: the other merchant''s store room must still hold 5, it holds %s', v_qty);
   SELECT count(*) INTO v_moves FROM public.pos_stock_moves WHERE batch_id = batch_b;
   ASSERT v_moves = 0,
-    format('1197 rollback B: no move may be recorded against the other merchant''s batch, found %s', v_moves);
+    format('1215 rollback B: no move may be recorded against the other merchant''s batch, found %s', v_moves);
 
   -- C. the receipt, same shape.
   v_res := current_setting('delwaqty.rb_c')::jsonb;
   ASSERT v_res->>'ok' = 'false' AND v_res->>'code' = 'RECEIPT_NOT_IN_SCOPE',
-    format('1197 rollback C: receiving against another merchant''s receipt must be refused RECEIPT_NOT_IN_SCOPE, got %s', v_res);
+    format('1215 rollback C: receiving against another merchant''s receipt must be refused RECEIPT_NOT_IN_SCOPE, got %s', v_res);
 
   -- D. the control: the caller's own batch still moves, 5 -> 3 in the store room, 2 on the shelf.
   v_res := current_setting('delwaqty.rb_d')::jsonb;
   ASSERT v_res->>'ok' = 'true',
-    format('1197 rollback D: moving the caller''s own batch must succeed, got %s', v_res);
+    format('1215 rollback D: moving the caller''s own batch must succeed, got %s', v_res);
   SELECT qty INTO v_qty FROM public.pos_stock_levels WHERE batch_id = batch_a AND place = 'store';
-  ASSERT v_qty = 3, format('1197 rollback D: the caller''s store room must go 5 -> 3, it holds %s', v_qty);
+  ASSERT v_qty = 3, format('1215 rollback D: the caller''s store room must go 5 -> 3, it holds %s', v_qty);
   SELECT qty INTO v_qty FROM public.pos_stock_levels WHERE batch_id = batch_a AND place = 'shelf';
-  ASSERT v_qty = 2, format('1197 rollback D: the caller''s shelf must hold 2, it holds %s', v_qty);
+  ASSERT v_qty = 2, format('1215 rollback D: the caller''s shelf must hold 2, it holds %s', v_qty);
 
   -- E. the grant surface the rollback leaves behind: the RPC reachable by authenticated, the
   -- helper it calls not, and neither reachable by anon.
   ASSERT has_function_privilege('authenticated',
     'public.pos_stock_apply(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid)',
     'execute'),
-    '1197 rollback E: pos_stock_apply must stay executable by authenticated - that is the surface these checks protect';
+    '1215 rollback E: pos_stock_apply must stay executable by authenticated - that is the surface these checks protect';
   ASSERT NOT has_function_privilege('anon',
     'public.pos_stock_apply(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid)',
     'execute'),
-    '1197 rollback E: pos_stock_apply must not be executable by anon';
+    '1215 rollback E: pos_stock_apply must not be executable by anon';
   ASSERT NOT has_function_privilege('authenticated',
     'public._pos_stock_apply_internal(uuid, uuid, text, numeric, text, bigint, text, text, text, date, date, numeric, text, bigint, uuid)',
     'execute'),
-    '1197 rollback E: the helper must not be executable by authenticated';
+    '1215 rollback E: the helper must not be executable by authenticated';
 END;
 $asserts$;
 

@@ -158,50 +158,50 @@
 
 # The pos_stock series, renumbered from 967/981/982/983/986/989/1053/1054/1056 so it lands
 # in order. This is the one registry of the old-to-new mapping.
-1194 requires 1193
-1195 requires 1193
-# 1196 pins _pos_void_core (985 installs it) and cashier_return_sale / cashier_return_undo
+1212 requires 1211
+1213 requires 1211
+# 1214 pins _pos_void_core (985 installs it) and cashier_return_sale / cashier_return_undo
 # (1001 installs them), so it must apply after both. Without the edges the pgTAP harness
-# keeps 1196 in the startup set and runs it before 985 and 1001 ever apply, which is how
+# keeps 1214 in the startup set and runs it before 985 and 1001 ever apply, which is how
 # it came to see 442's _pos_void_core body instead of 985's.
-1196 requires 985 1001 1193 1194
-# 1197 rewrites _price_order_line by string surgery on the exact text 1196 installs there
-# (the guarded decrement and the row-count check), so it must apply after 1196. Without the
-# edge the harness can run 1197 before 1196 and the anchor ASSERT fires.
-1197 requires 1193 1196
-# 1198 reads 1196's snapshot before dropping the copy: its own guard refuses with "1196 must run
-# before the copy is dropped" and checks 1196's row in pos_stock_backfill_log.
-1198 requires 1193 1195 1196
-# 1196 and 1199 both compose _pos_void_core, with the same two anchors and the same replacement
-# text, so either can do it and the other skips on the markers. Declared, not incidental: 1196
-# first, 1199 accepting its output (it composes the body itself only if 1196 has not).
-1199 requires 985 1193 1196
-# 1200 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
-# 1199's edge, so a reader of 1200 can see why it must run after 985.
-1200 requires 985 1199
-# 1201 is written against the bodies 1196 composes (its composed output is byte-identical to what
-# 1201 emits), so 1196 runs first and 1201's guard finds the bodies already right and skips.
-1201 requires 1001 1193 1196
-# 1202 drops the seven-argument _pos_stock_consume that 1197 installs - after asserting that the
-# installed body IS 1197's (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters) - and patches
-# _pos_stock_apply_internal, which 1197 re-creates. Without 1197 there is nothing to replace, and
-# 1202's own pre-image guard refuses: "the seven-argument accountant is missing (1197 not applied)".
+1214 requires 985 1001 1211 1212
+# 1215 rewrites _price_order_line by string surgery on the exact text 1214 installs there
+# (the guarded decrement and the row-count check), so it must apply after 1214. Without the
+# edge the harness can run 1215 before 1214 and the anchor ASSERT fires.
+1215 requires 1211 1214
+# 1216 reads 1214's snapshot before dropping the copy: its own guard refuses with "1214 must run
+# before the copy is dropped" and checks 1214's row in pos_stock_backfill_log.
+1216 requires 1211 1213 1214
+# 1214 and 1217 both compose _pos_void_core, with the same two anchors and the same replacement
+# text, so either can do it and the other skips on the markers. Declared, not incidental: 1214
+# first, 1217 accepting its output (it composes the body itself only if 1214 has not).
+1217 requires 985 1211 1214
+# 1218 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
+# 1217's edge, so a reader of 1218 can see why it must run after 985.
+1218 requires 985 1217
+# 1219 is written against the bodies 1214 composes (its composed output is byte-identical to what
+# 1219 emits), so 1214 runs first and 1219's guard finds the bodies already right and skips.
+1219 requires 1001 1211 1214
+# 1220 drops the seven-argument _pos_stock_consume that 1215 installs - after asserting that the
+# installed body IS 1215's (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters) - and patches
+# _pos_stock_apply_internal, which 1215 re-creates. Without 1215 there is nothing to replace, and
+# 1220's own pre-image guard refuses: "the seven-argument accountant is missing (1215 not applied)".
 # Declared here because the returns-gap harness derives what to hold out of the startup set from
-# these edges: 1202 was not held with the returns chain, applied into a database without 1197, and
+# these edges: 1220 was not held with the returns chain, applied into a database without 1215, and
 # the chain job failed on that refusal rather than on anything about returns.
-1202 requires 1193 1197
+1220 requires 1211 1215
 
-# 1203 replaces the accountant body that 1202 installs and patches the unbatched arm of the gate
-# 1197 installs in _price_order_line. Its pre-image guard refuses a body that is not 1202's ("the
-# accountant has no named-batch arm"), so without 1202 there is nothing it is allowed to overwrite.
-1203 requires 1193 1197 1202
+# 1221 replaces the accountant body that 1220 installs and patches the unbatched arm of the gate
+# 1215 installs in _price_order_line. Its pre-image guard refuses a body that is not 1220's ("the
+# accountant has no named-batch arm"), so without 1220 there is nothing it is allowed to overwrite.
+1221 requires 1211 1215 1220
 
-# Why 1204 requires 1203: 1204 adds a third refusal arm to the _price_order_line body that
-# 1203 installs, and its pre-image guard refuses any other body - on a chain without 1203 it
+# Why 1222 requires 1221: 1222 adds a third refusal arm to the _price_order_line body that
+# 1221 installs, and its pre-image guard refuses any other body - on a chain without 1221 it
 # stops at "the refusal block appears 0 times, expected exactly 1". A migration that patches
 # a body has a dependency whether or not its author thought about it, and a target that never
-# installed 1203 has nothing 1204 is allowed to overwrite.
-1204 requires 1203
-# Why 1205 requires 1203: the same edge on the till side. 1205 replaces the _pos_stock_consume
-# body 1203 installs, and its pre-image guard refuses any other.
-1205 requires 1203
+# installed 1221 has nothing 1222 is allowed to overwrite.
+1222 requires 1221
+# Why 1223 requires 1221: the same edge on the till side. 1223 replaces the _pos_stock_consume
+# body 1221 installs, and its pre-image guard refuses any other.
+1223 requires 1221

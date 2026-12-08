@@ -1,11 +1,11 @@
--- 1195_pos_stock_drop_second_writer.sql
--- Previously 982_pos_stock_drop_second_writer.sql; renumbered to 1195 so the series can land in order.
+-- 1213_pos_stock_drop_second_writer.sql
+-- Previously 982_pos_stock_drop_second_writer.sql; renumbered to 1213 so the series can land in order.
 -- The server stops keeping a second copy of stock.
 --
--- After 1194 the only writers of product_inventory left are two server-side ones:
+-- After 1212 the only writers of product_inventory left are two server-side ones:
 -- admin_upsert_product (356:149) and the auto_sync_product_inventory trigger, which
 -- fires on is_available and seeds COALESCE(stock_quantity, 50). Both go here. What
--- remains is the merchant app's own upsert, which 1196 moves onto
+-- remains is the merchant app's own upsert, which 1214 moves onto
 -- cashier_inventory_board and then drops the table.
 --
 -- The table itself is NOT dropped here on purpose: the merchant inventory screen
@@ -16,13 +16,13 @@
 -- they go with the screen.
 --
 -- Consequence worth knowing: with the auto_sync trigger gone, a product created
--- through the app no longer gets a product_inventory row seeded at 50. Until 1196
+-- through the app no longer gets a product_inventory row seeded at 50. Until 1214
 -- lands, the merchant inventory screen will show nothing for a product it did not
--- itself create. That is the drift dying, not a new fault, and it is why 1196 is
+-- itself create. That is the drift dying, not a new fault, and it is why 1214 is
 -- paired with the Dart change rather than sitting behind it.
 
 -- 1. admin_upsert_product stops writing product_inventory. Its write to
---    products.stock_quantity stays and is accounted by the 1193 trigger, so the
+--    products.stock_quantity stays and is accounted by the 1211 trigger, so the
 --    admin path keeps working with one fewer copy.
 CREATE OR REPLACE FUNCTION public.admin_upsert_product(p_id uuid, p_merchant_id uuid, p_name text, p_description text DEFAULT NULL::text, p_price numeric DEFAULT 0, p_compare_at_price numeric DEFAULT NULL::numeric, p_category text DEFAULT NULL::text, p_image_url text DEFAULT NULL::text, p_is_available boolean DEFAULT true, p_stock_quantity integer DEFAULT 0)
  RETURNS jsonb
@@ -96,7 +96,7 @@ $function$;
 DROP TRIGGER IF EXISTS trg_auto_sync_product_inventory ON public.products;
 DROP FUNCTION IF EXISTS public.auto_sync_product_inventory();
 
--- 3. the record: which functions still name the table, so 1196 starts from a list
+-- 3. the record: which functions still name the table, so 1214 starts from a list
 --    rather than a search.
 DO $audit$
 DECLARE
@@ -108,7 +108,7 @@ BEGIN
      WHERE n.nspname = 'public' AND p.prosrc ILIKE '%product_inventory%'
      ORDER BY p.proname
   LOOP
-    RAISE NOTICE '1195: still mentions product_inventory: %', r.proname;
+    RAISE NOTICE '1213: still mentions product_inventory: %', r.proname;
   END LOOP;
 END
 $audit$;

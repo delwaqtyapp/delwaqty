@@ -2,7 +2,7 @@
 --
 -- 1141 proves the checkout gate refuses a sale whose batch records are half written. The
 -- till never asks that gate: a walk-in sale checks is_available and then moves the stock
--- column directly, so its only decision point is the accountant (_pos_stock_consume). 1205
+-- column directly, so its only decision point is the accountant (_pos_stock_consume). 1223
 -- puts the same three-line decision there, guarded by p_kind = 'sale' AND NOT the replay
 -- marker, and this is the test that door needed.
 --

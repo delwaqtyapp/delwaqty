@@ -1,4 +1,4 @@
--- 1202: a named batch means that batch.
+-- 1220: a named batch means that batch.
 --
 -- The accountant took whatever the batches' FEFO order gave it and ignored the batch the
 -- caller named, so a merchant who withdrew batch B had the write-off take batch A instead -
@@ -36,54 +36,54 @@ BEGIN
   v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive',
                                   p_qty => 5, p_place => 'shelf', p_batch_no => 'zz1176-A',
                                   p_expiry_date => current_date - 1);
-  ASSERT (v_res->>'ok')::boolean, format('1202: the first receive failed: %s', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('1220: the first receive failed: %s', v_res);
   v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive',
                                   p_qty => 5, p_place => 'shelf', p_batch_no => 'zz1176-B',
                                   p_expiry_date => current_date + 30);
-  ASSERT (v_res->>'ok')::boolean, format('1202: the second receive failed: %s', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('1220: the second receive failed: %s', v_res);
 
   SELECT id INTO v_a FROM public.pos_stock_batches WHERE product_id = v_p AND batch_no = 'zz1176-A';
   SELECT id INTO v_b FROM public.pos_stock_batches WHERE product_id = v_p AND batch_no = 'zz1176-B';
-  ASSERT v_a IS NOT NULL AND v_b IS NOT NULL, '1202: fixture failed, both batches have to exist';
+  ASSERT v_a IS NOT NULL AND v_b IS NOT NULL, '1220: fixture failed, both batches have to exist';
 
   -- ── 1. naming the live batch must take from the live batch ────────────────
   v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p,
                                   p_op => 'write_off', p_qty => 2, p_reason => 'expired',
                                   p_batch_id => v_b);
-  ASSERT (v_res->>'ok')::boolean, format('1202: the named write-off was refused: %s', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('1220: the named write-off was refused: %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b AND place = 'shelf') = 3,
-    format('1202: the named batch was not the one written off, B holds %s',
+    format('1220: the named batch was not the one written off, B holds %s',
            (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b AND place = 'shelf'));
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_a AND place = 'shelf') = 5,
-    format('1202: the write-off took the batch nobody named, A holds %s',
+    format('1220: the write-off took the batch nobody named, A holds %s',
            (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_a AND place = 'shelf'));
 
   -- ── 2. naming the dead batch takes from the dead batch ───────────────────
   v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p,
                                   p_op => 'write_off', p_qty => 2, p_reason => 'expired',
                                   p_batch_id => v_a);
-  ASSERT (v_res->>'ok')::boolean, format('1202: the second named write-off was refused: %s', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('1220: the second named write-off was refused: %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_a AND place = 'shelf') = 3,
-    '1202: naming the dead batch did not write it off';
+    '1220: naming the dead batch did not write it off';
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b AND place = 'shelf') = 3,
-    '1202: the second write-off moved the batch nobody named';
+    '1220: the second write-off moved the batch nobody named';
 
   -- ── 3. no batch named is unchanged: FEFO, dead first ─────────────────────
   -- The default path has to keep behaving as it did, or this fix has moved the defect
   -- instead of removing it.
   v_res := public.pos_stock_apply(p_merchant_id => v_mer, p_product_id => v_p,
                                   p_op => 'write_off', p_qty => 2, p_reason => 'expired');
-  ASSERT (v_res->>'ok')::boolean, format('1202: the unnamed write-off was refused: %s', v_res);
+  ASSERT (v_res->>'ok')::boolean, format('1220: the unnamed write-off was refused: %s', v_res);
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_a AND place = 'shelf') = 1,
-    format('1202: an unnamed write-off must still take the nearest expiring batch first, A holds %s',
+    format('1220: an unnamed write-off must still take the nearest expiring batch first, A holds %s',
            (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_a AND place = 'shelf'));
   ASSERT (SELECT qty FROM public.pos_stock_levels WHERE batch_id = v_b AND place = 'shelf') = 3,
-    '1202: an unnamed write-off reached a later batch before the nearest one';
+    '1220: an unnamed write-off reached a later batch before the nearest one';
 
   -- ── 4. the total still agrees with the batches ───────────────────────────
   ASSERT (SELECT p.stock_quantity FROM public.products p WHERE p.id = v_p)
          = (SELECT round(COALESCE(SUM(l.qty),0))::int FROM public.pos_stock_levels l WHERE l.product_id = v_p),
-    '1202: the total and the batches disagree after three write-offs';
+    '1220: the total and the batches disagree after three write-offs';
 END $$;
 
 ROLLBACK;

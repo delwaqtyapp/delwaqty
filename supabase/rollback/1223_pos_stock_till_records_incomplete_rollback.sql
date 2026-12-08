@@ -1,10 +1,10 @@
--- Rollback for 1205: the accountant's third refusal goes back.
+-- Rollback for 1223: the accountant's third refusal goes back.
 --
--- 1205 replaced one function body and created nothing, so this restores the body it
--- replaced. It pins what it expects to find (1205's) and asserts the restored body is byte
--- for byte the one 1203 installed, md5 73589c7ca69c73e111f7d6a50e660a80 / 5111.
+-- 1223 replaced one function body and created nothing, so this restores the body it
+-- replaced. It pins what it expects to find (1223's) and asserts the restored body is byte
+-- for byte the one 1221 installed, md5 73589c7ca69c73e111f7d6a50e660a80 / 5111.
 --
--- What this cannot do: nothing. 1205 wrote no table, moved no row and wrote no ledger
+-- What this cannot do: nothing. 1223 wrote no table, moved no row and wrote no ledger
 -- entry; a refusal that never fired left no trace behind it.
 
 DO $consume_restore$
@@ -52,20 +52,20 @@ $o$;
 BEGIN
   v_hits := (length(v_src) - length(replace(v_src, v_installed, ''))) / length(v_installed);
   ASSERT v_hits = 1,
-    format('1205 rollback: the third refusal appears %s times, expected exactly 1 - this is not the body 1205 installed', v_hits);
+    format('1223 rollback: the third refusal appears %s times, expected exactly 1 - this is not the body 1223 installed', v_hits);
   ASSERT md5(v_src) = 'b0b3cc1a37f0ae7f3845d2cc86b2fc1a' AND length(v_src) = 6933,
-    format('1205 rollback: _pos_stock_consume is not the body 1205 installed (md5=%s len=%s)', md5(v_src), length(v_src));
+    format('1223 rollback: _pos_stock_consume is not the body 1223 installed (md5=%s len=%s)', md5(v_src), length(v_src));
 
   v_new := replace(v_src, v_installed, v_restored);
   v_new := replace(v_new, '  v_levels numeric;' || chr(10) || '  v_column integer;' || chr(10), '');
-  ASSERT v_new <> v_src, '1205 rollback: nothing was replaced';
+  ASSERT v_new <> v_src, '1223 rollback: nothing was replaced';
   EXECUTE v_new;
 
   v_src := pg_get_functiondef(v_oid);
   ASSERT position('STOCK_RECORDS_INCOMPLETE' IN v_src) = 0,
-    '1205 rollback: the third refusal is still in the installed body';
+    '1223 rollback: the third refusal is still in the installed body';
   ASSERT md5(v_src) = '73589c7ca69c73e111f7d6a50e660a80' AND length(v_src) = 5111,
-    format('1205 rollback: the restored body is not the body 1203 installed (md5=%s len=%s)', md5(v_src), length(v_src));
-  RAISE NOTICE '1205 rollback: _pos_stock_consume restored to md5=% len=%', md5(v_src), length(v_src);
+    format('1223 rollback: the restored body is not the body 1221 installed (md5=%s len=%s)', md5(v_src), length(v_src));
+  RAISE NOTICE '1223 rollback: _pos_stock_consume restored to md5=% len=%', md5(v_src), length(v_src);
 END
 $consume_restore$;

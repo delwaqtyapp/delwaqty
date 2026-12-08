@@ -1,11 +1,11 @@
--- 1201_pos_stock_ledger_ownership.sql
--- Previously 1056_pos_stock_ledger_ownership.sql; renumbered to 1201 so the series can land in order.
+-- 1219_pos_stock_ledger_ownership.sql
+-- Previously 1056_pos_stock_ledger_ownership.sql; renumbered to 1219 so the series can land in order.
 -- The two return writers state who owns the ledger row, again, and a tripwire refuses the
 -- double when a future one forgets.
 --
--- 1196 told three writers whether they record their own movement: _pos_void_core,
+-- 1214 told three writers whether they record their own movement: _pos_void_core,
 -- cashier_return_sale and cashier_return_undo. The third of those statements does not
--- survive the branch. Four files re-create the two return functions after 1196 and not one
+-- survive the branch. Four files re-create the two return functions after 1214 and not one
 -- of them contains the string pos.stock_ledger:
 --
 --   985:720   CREATE OR REPLACE cashier_return_sale
@@ -17,19 +17,19 @@
 -- undeclared writer, and it writes its own row beside the writer's own: the movement is
 -- counted twice, the ledger stops adding up to products.stock_quantity, and the merchant's
 -- reconcile screen shows a disagreement with nothing behind it. The defect is inside this
--- branch, not on master: 1193 and 1196 are both in #1196, so no live install has it.
+-- branch, not on master: 1211 and 1214 are both in #1214, so no live install has it.
 --
 -- This file re-emits both functions from 1001's bodies with the two set_config calls added
--- around the products UPDATE, and changes nothing else. The kinds are 1196's: 'return' for
+-- around the products UPDATE, and changes nothing else. The kinds are 1214's: 'return' for
 -- the restore and 'return_undo' for the undo.
 --
 -- The reset sits AFTER the GET DIAGNOSTICS, not between it and the UPDATE. GET DIAGNOSTICS
 -- reads the row count of the last command that ran, so a PERFORM in between would make the
 -- capture report the PERFORM and 1001's zero/non-zero branch would be dead while still
--- looking present. 1196 puts its reset directly after the UPDATE, which is correct for the
+-- looking present. 1214 puts its reset directly after the UPDATE, which is correct for the
 -- 984-era bodies it was written against and would be wrong for these two.
 --
--- Second piece: a tripwire. 1196's declaration is a statement a writer makes about itself,
+-- Second piece: a tripwire. 1214's declaration is a statement a writer makes about itself,
 -- and a statement can be dropped by a later re-emit, which is exactly what happened. So a
 -- deferred constraint trigger on pos_stock_moves now refuses the result: STOCK_LEDGER_DOUBLE,
 -- SQLSTATE PS001, at commit, when one transaction has written more than one movement for the
@@ -44,7 +44,7 @@
 -- broken.
 --
 -- Why the marker is that note string: the accounting trigger is the only writer of the note
--- 'legacy writer' (1193:542 and 1193:546, carried forward by 1197:281 and 1197:285), and this
+-- 'legacy writer' (1211:542 and 1211:546, carried forward by 1215:281 and 1215:285), and this
 -- file does not change the trigger, so the literal is what distinguishes its rows from a
 -- writer's. If a later file changes that note, the tripwire stops seeing the trigger's rows
 -- and goes quiet - it fails open, which is why the count tests, not the tripwire, are the
@@ -69,13 +69,13 @@
 
 -- Precondition: this file emits both return bodies itself, and refuses unless the body in front of
 -- it is one it knows. THREE shapes are accepted, and the third is why this list is written out:
---   1196's composed body, 46df094b / 18110 for the sale and a194bbeb / 8366 for the undo. This is
---     the normal chain input: 1196 rewrites both functions first, and 1201 then rewrites them again.
+--   1214's composed body, 46df094b / 18110 for the sale and a194bbeb / 8366 for the undo. This is
+--     the normal chain input: 1214 rewrites both functions first, and 1219 then rewrites them again.
 --   the body this file emits, f3036730 / 18297 and a9239208 / 8447. The skip branch, which fires on
 --     a second application.
 --   1001's own bodies, b17ac9a0 / 17878 and 4d062d63 / 8129, so the file still stands on its own if
---     it is ever applied without 1196.
--- 1196's composition and this file's output USED to be byte-identical, and are not any more: 1201
+--     it is ever applied without 1214.
+-- 1214's composition and this file's output USED to be byte-identical, and are not any more: 1219
 -- carries the comments that explain the RETURNING INTO reset, and a comment inside the body is
 -- part of the body - 187 characters for the sale, 81 for the undo. That is why 46df094b and
 -- a194bbeb are still accepted here and are NOT the post-image the end of this file asserts.
@@ -88,25 +88,25 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_sale(uuid,text,jsonb,text,uuid)');
   IF v_src IS NULL THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is missing, so 856 has not run';
+    RAISE EXCEPTION '1219 precondition failed: cashier_return_sale is missing, so 856 has not run';
   END IF;
   IF md5(v_src) = 'f30367303e8454e651f93987ac44dca6' AND length(v_src) = 18297 THEN
-    RAISE NOTICE '1201: cashier_return_sale already declares ledger ownership, skipped';
+    RAISE NOTICE '1219: cashier_return_sale already declares ledger ownership, skipped';
   ELSIF NOT ((md5(v_src) = '46df094bfdfe4aa77b816a4ddb408d08' AND length(v_src) = 18110)
           OR (md5(v_src) = 'b17ac9a0d521c736189fa8ee90e27a05' AND length(v_src) = 17878)) THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_sale is none of the three bodies this file knows - 1196 composes 46df094b / 18110, this file emits f3036730 / 18297, 1001 installs b17ac9a0 / 17878 - live prosrc md5 %, prosrc length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1219 precondition failed: cashier_return_sale is none of the three bodies this file knows - 1214 composes 46df094b / 18110, this file emits f3036730 / 18297, 1001 installs b17ac9a0 / 17878 - live prosrc md5 %, prosrc length % - so 1001 or 1214 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)');
   IF v_src IS NULL THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is missing, so 856 has not run';
+    RAISE EXCEPTION '1219 precondition failed: cashier_return_undo is missing, so 856 has not run';
   END IF;
   IF md5(v_src) = 'a9239208889bdce423b5a021638283cb' AND length(v_src) = 8447 THEN
-    RAISE NOTICE '1201: cashier_return_undo already declares ledger ownership, skipped';
+    RAISE NOTICE '1219: cashier_return_undo already declares ledger ownership, skipped';
   ELSIF NOT ((md5(v_src) = 'a194bbebc8e7dd08f2041647005d01a7' AND length(v_src) = 8366)
           OR (md5(v_src) = '4d062d63966b8371263b147ce264124c' AND length(v_src) = 8129)) THEN
-    RAISE EXCEPTION '1201 precondition failed: cashier_return_undo is none of the three bodies this file knows - 1196 composes a194bbeb / 8366, this file emits a9239208 / 8447, 1001 installs 4d062d63 / 8129 - live prosrc md5 %, prosrc length % - so 1001 or 1196 has not run, or the body has moved', md5(v_src), length(v_src);
+    RAISE EXCEPTION '1219 precondition failed: cashier_return_undo is none of the three bodies this file knows - 1214 composes a194bbeb / 8366, this file emits a9239208 / 8447, 1001 installs 4d062d63 / 8129 - live prosrc md5 %, prosrc length % - so 1001 or 1214 has not run, or the body has moved', md5(v_src), length(v_src);
   END IF;
 END
 $precondition$;
@@ -635,7 +635,7 @@ BEGIN
     v_bad := v_bad || format('the tripwire is not DEFERRABLE INITIALLY DEFERRED (deferrable %s, initially deferred %s)', v_deferrable, v_initdeferred);
   END IF;
   IF array_length(v_bad, 1) IS NOT NULL THEN
-    RAISE EXCEPTION '1201 post-check: % problem(s), all of them: %', array_length(v_bad, 1), array_to_string(v_bad, ' | ');
+    RAISE EXCEPTION '1219 post-check: % problem(s), all of them: %', array_length(v_bad, 1), array_to_string(v_bad, ' | ');
   END IF;
 END
 $postcheck$;

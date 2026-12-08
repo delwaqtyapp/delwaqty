@@ -1,6 +1,6 @@
--- 1205: the same refusal, on the door the merchant actually stands at.
+-- 1223: the same refusal, on the door the merchant actually stands at.
 --
--- 1204 gave the checkout gate a third refusal: when the batch records hold less than both
+-- 1222 gave the checkout gate a third refusal: when the batch records hold less than both
 -- the request and the stock column, the merchant is told his records are incomplete and to
 -- count the product, instead of being told he has no stock. That fixed the gate. The till
 -- never asks the gate. staff_create_walk_in_sale checks is_available and then moves the
@@ -17,9 +17,9 @@
 -- still say INSUFFICIENT_STOCK, because that is the truth about an empty shelf.
 --
 -- Numbering: this series first took 1178 and 1179, read off master at 1175 and the branch's
--- 1202/1203 - and 1178 was already held by #1330's pharmacy migration, which is what a number
--- read off master while other branches are in flight gets you. The two files are 1204 and
--- 1205 now. The numbers moved; the position in the chain did not, which is what the pre-image
+-- 1220/1221 - and 1178 was already held by #1330's pharmacy migration, which is what a number
+-- read off master while other branches are in flight gets you. The two files are 1222 and
+-- 1223 now. The numbers moved; the position in the chain did not, which is what the pre-image
 -- pins below require.
 
 DO $consume$
@@ -67,32 +67,32 @@ $o$;
       USING ERRCODE = '22023';$n$;
 BEGIN
   ASSERT position('STOCK_RECORDS_INCOMPLETE' IN v_src) = 0,
-    '1205: the accountant already carries this refusal; re-running would be a second edit to a body this file does not own';
+    '1223: the accountant already carries this refusal; re-running would be a second edit to a body this file does not own';
 
   v_hits := (length(v_src) - length(replace(v_src, v_old, ''))) / length(v_old);
   ASSERT v_hits = 1,
-    format('1205: the insufficient-stock refusal appears %s times, expected exactly 1 - this is not the body 1203 installed', v_hits);
+    format('1223: the insufficient-stock refusal appears %s times, expected exactly 1 - this is not the body 1221 installed', v_hits);
   ASSERT md5(v_src) = '73589c7ca69c73e111f7d6a50e660a80' AND length(v_src) = 5111,
-    format('1205: _pos_stock_consume is not the body 1203 installed (md5=%s len=%s, expected 73589c7ca69c73e111f7d6a50e660a80 / 5111)', md5(v_src), length(v_src));
+    format('1223: _pos_stock_consume is not the body 1221 installed (md5=%s len=%s, expected 73589c7ca69c73e111f7d6a50e660a80 / 5111)', md5(v_src), length(v_src));
 
   v_before := v_src;
   v_new := replace(v_src, v_old, v_replacement);
-  ASSERT v_new <> v_src, '1205: the insufficient-stock refusal was not replaced';
+  ASSERT v_new <> v_src, '1223: the insufficient-stock refusal was not replaced';
   v_new := regexp_replace(v_new, 'DECLARE' || chr(10), 'DECLARE' || chr(10) || '  v_levels numeric;' || chr(10) || '  v_column integer;' || chr(10));
   ASSERT position('  v_column integer;' IN v_new) > 0,
-    '1205: v_levels and v_column were not declared, so the new arm would not compile';
+    '1223: v_levels and v_column were not declared, so the new arm would not compile';
   EXECUTE v_new;
 
   v_src := pg_get_functiondef(v_oid);
   ASSERT position('STOCK_RECORDS_INCOMPLETE' IN v_src) > 0,
-    '1205: the new refusal is not in the installed body';
+    '1223: the new refusal is not in the installed body';
   ASSERT position('INSUFFICIENT_STOCK: asked' IN v_src) > 0,
-    '1205: the insufficient-stock refusal was lost while the new one was added';
+    '1223: the insufficient-stock refusal was lost while the new one was added';
   ASSERT position('p_kind = ''sale'' AND NOT p_allow_expired' IN v_src) > 0,
-    '1205: the new arm is not guarded by the kind and the replay, so it would block a count or lose an offline sale';
+    '1223: the new arm is not guarded by the kind and the replay, so it would block a count or lose an offline sale';
   ASSERT md5(v_src) = 'b0b3cc1a37f0ae7f3845d2cc86b2fc1a' AND length(v_src) = 6933,
-    format('1205: the installed body is not the body this file installs (md5=%s len=%s)', md5(v_src), length(v_src));
-  RAISE NOTICE '1205: _pos_stock_consume md5=% len=% (was md5=% len=%)',
+    format('1223: the installed body is not the body this file installs (md5=%s len=%s)', md5(v_src), length(v_src));
+  RAISE NOTICE '1223: _pos_stock_consume md5=% len=% (was md5=% len=%)',
     md5(v_src), length(v_src), md5(v_before), length(v_before);
 END
 $consume$;

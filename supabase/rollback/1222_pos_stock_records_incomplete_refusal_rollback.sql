@@ -1,11 +1,11 @@
--- Rollback for 1204: the third refusal arm goes back.
+-- Rollback for 1222: the third refusal arm goes back.
 --
--- 1204 replaced one function body and created nothing, so this restores the body it
--- replaced instead of dropping anything. It pins the body it expects to find (1204's) and
--- asserts the restored body is byte for byte the one 1203 installed, md5
+-- 1222 replaced one function body and created nothing, so this restores the body it
+-- replaced instead of dropping anything. It pins the body it expects to find (1222's) and
+-- asserts the restored body is byte for byte the one 1221 installed, md5
 -- 89ab2d8c8c884f63c81a267858c69884 / 4928. A rollback that only compiles is not a rollback.
 --
--- What this cannot do: nothing. 1204 wrote no table, moved no row and wrote no ledger
+-- What this cannot do: nothing. 1222 wrote no table, moved no row and wrote no ledger
 -- entry; the refusals it adds are messages, and a refusal that never fired left no trace.
 
 DO $gate_restore$
@@ -42,20 +42,20 @@ $o$;
 BEGIN
   v_hits := (length(v_src) - length(replace(v_src, v_installed, ''))) / length(v_installed);
   ASSERT v_hits = 1,
-    format('1204 rollback: the third refusal appears %s times, expected exactly 1 - this is not the body 1204 installed', v_hits);
+    format('1222 rollback: the third refusal appears %s times, expected exactly 1 - this is not the body 1222 installed', v_hits);
   ASSERT md5(v_src) = 'eb39bc89397d4411c1af7b29e3b19500' AND length(v_src) = 5746,
-    format('1204 rollback: _price_order_line is not the body 1204 installed (md5=%s len=%s)', md5(v_src), length(v_src));
+    format('1222 rollback: _price_order_line is not the body 1222 installed (md5=%s len=%s)', md5(v_src), length(v_src));
 
   v_new := replace(v_src, v_installed, v_restored);
   v_new := replace(v_new, '  v_levels numeric;' || chr(10), '');
-  ASSERT v_new <> v_src, '1204 rollback: nothing was replaced';
+  ASSERT v_new <> v_src, '1222 rollback: nothing was replaced';
   EXECUTE v_new;
 
   v_src := pg_get_functiondef(v_oid);
   ASSERT position('STOCK_RECORDS_INCOMPLETE' IN v_src) = 0,
-    '1204 rollback: the third refusal is still in the installed body';
+    '1222 rollback: the third refusal is still in the installed body';
   ASSERT md5(v_src) = '89ab2d8c8c884f63c81a267858c69884' AND length(v_src) = 4928,
-    format('1204 rollback: the restored body is not the body 1203 installed (md5=%s len=%s, expected 89ab2d8c8c884f63c81a267858c69884 / 4928)', md5(v_src), length(v_src));
-  RAISE NOTICE '1204 rollback: _price_order_line restored to md5=% len=%', md5(v_src), length(v_src);
+    format('1222 rollback: the restored body is not the body 1221 installed (md5=%s len=%s, expected 89ab2d8c8c884f63c81a267858c69884 / 4928)', md5(v_src), length(v_src));
+  RAISE NOTICE '1222 rollback: _price_order_line restored to md5=% len=%', md5(v_src), length(v_src);
 END
 $gate_restore$;

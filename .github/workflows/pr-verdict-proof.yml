@@ -1,0 +1,39 @@
+name: PR verdict proof
+
+# A harness, not the gate. It runs tool/check_pr_verdict.py against any pull request on demand,
+# so the check can be pointed at a case that already exists - a head with no verdict, a head a
+# verdict has gone stale under, a head a verdict names - without touching those pull requests.
+#
+# The job name is deliberately NOT "PR verdict". A workflow run publishes its own check under
+# its job name, and that check attaches to the ref the run was started from, not to the pull
+# request it inspected. Sharing the gate's name would let a green proof run started on one
+# branch publish a green "PR verdict" on that branch whatever it contained. So the proof
+# harness has its own name, and nothing it reports can be mistaken for the gate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Pull request number to check'
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  proof:
+    name: PR verdict proof run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Self-test the verdict check, red cases included
+        run: python3 tool/check_pr_verdict.py --self-test
+      - name: Check the pull request named by the dispatch input
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: python3 tool/check_pr_verdict.py --pr "$PR_NUMBER"

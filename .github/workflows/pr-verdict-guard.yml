@@ -28,6 +28,12 @@ name: PR verdict
 # step, after this job has been seen red and green on real pull requests: a
 # required check that fails closed can stop every merge in the repository.
 #
+# There is no workflow_dispatch trigger here on purpose. A dispatch run publishes its own check
+# under this job's name, and the check attaches to the ref the run was started from, not to the
+# pull request it inspected - so a green proof run started on one branch would paint that
+# branch's "PR verdict" green whatever the branch contained. The proof harness is a separate
+# workflow with a different job name (pr-verdict-proof.yml) for exactly that reason.
+#
 # Why the issue_comment job exists: a comment does not trigger a pull_request
 # run, so without it the gate would stay red after the verdict meant to clear it,
 # and the first person to hit that would disable the gate. It re-publishes the
@@ -39,11 +45,6 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
   issue_comment:
     types: [created]
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: 'Pull request number to check'
-        required: true
 
 permissions:
   contents: read
@@ -51,13 +52,12 @@ permissions:
   checks: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
   verdict:
     name: PR verdict
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -72,7 +72,7 @@ jobs:
       - name: The current head is named by a verdict that approves it
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: python3 tool/check_pr_verdict.py --pr "$PR_NUMBER"
 
   verdict-on-comment:

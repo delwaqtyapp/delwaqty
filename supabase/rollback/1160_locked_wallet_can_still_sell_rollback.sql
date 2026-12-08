@@ -36,6 +36,26 @@
 SELECT pg_advisory_xact_lock(
   hashtextextended('rollback:1160_locked_wallet_can_still_sell', 1160001));
 
+-- WHAT THIS GUARD CANNOT TELL YOU: it matches the installed body, so it identifies the
+-- VERSION of the trigger, not which application of it this database is holding.
+-- supabase_migrations.schema_migrations records version, name and statements, and every
+-- application of 1160 writes the same row, so a database holding 1160 today cannot be
+-- told apart from one holding it since a redeploy an hour ago. No column carries a
+-- generation, and nothing else in the database does either: a reinstall restores every
+-- object from the same files, so the whole schema is identical after it.
+--
+-- The race that follows, unobserved but real: rollback A completes and its version row is
+-- removed, a deployment reinstalls 1160, and a rollback B queued from the older
+-- deployment then passes this same guard and restores 533 over the newer application.
+-- B cannot be refused by the database, because at that moment the body really is the 1160
+-- body and the version row really is there.
+--
+-- The advisory lock above closes the concurrent half of this: two runs cannot overlap.
+-- It does not close the queued half, and no file can, because a rollback cannot know
+-- which deployment it was issued for. That fact lives in the operator's run record, so
+-- the rule is: run a rollback against the deployment it was issued for, and if 1160 has
+-- been reinstalled since that deployment, do not run the queued rollback at all.
+
 -- Guard: the database must hold the 1160 body.
 DO $guard$
 DECLARE

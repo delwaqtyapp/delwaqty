@@ -785,9 +785,12 @@ BEGIN
         IF v_op_id IS NOT NULL THEN
           INSERT INTO public.pos_price_history (merchant_id, product_id, old_price, new_price, source, changed_by, client_op_id, perm_violation)
           VALUES (p_merchant_id, NULL, NULL, 0, 'bulk_pct', v_uid, v_op_id, NULLIF(v_perm, '[]'::jsonb))
-          ON CONFLICT (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL AND product_id IS NULL DO NOTHING;
-          GET DIAGNOSTICS v_inserted = ROW_COUNT;
-          IF v_inserted = 0 THEN
+          ON CONFLICT (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL AND product_id IS NULL DO NOTHING
+          RETURNING 1 INTO v_inserted;
+          -- R11: the count comes from the statement it belongs to. RETURNING 1 INTO leaves the
+          -- target NULL when the conflict swallowed the row, so NULL is the duplicate and the
+          -- read can no longer describe some later statement.
+          IF v_inserted IS NULL THEN
             v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true, 'duplicate', true);
             CONTINUE;
           END IF;
@@ -1259,26 +1262,29 @@ BEGIN
       -- 1142: the restore goes back into the column the sale took it out of.
       IF COALESCE(v_row->>'restore_unit', 'piece') = 'gram' THEN
         UPDATE public.products SET stock_grams = COALESCE(stock_grams, 0) + (v_row->>'restore')::int, updated_at = now()
-         WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id;
+         WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id
+        RETURNING 1 INTO v_rows;
       ELSE
         UPDATE public.products SET stock_quantity = stock_quantity + (v_row->>'restore')::int, updated_at = now()
-         WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL;
+         WHERE id = (v_row->>'product_id')::uuid AND merchant_id = p_merchant_id AND stock_quantity IS NOT NULL
+        RETURNING 1 INTO v_rows;
       END IF;
-      GET DIAGNOSTICS v_rows = ROW_COUNT;
+      -- R11: the row count comes from the UPDATE it belongs to, not from ROW_COUNT. RETURNING 1
+      -- INTO leaves v_rows NULL when nothing matched, which is the same fact the count expressed.
       -- Zero rows is CORRECT when the product row is untracked or gone: the return still records the
       -- goods and the money, no movement row is written, and stock_restored records 0, so the ledger
       -- stays true. Refusing a return of goods the shop still has to take back because the shelf was
       -- never counted would be the worse bug. Zero is WRONG when the row exists, is in this merchant,
       -- and is tracked: then the update should have matched and did not, and saying nothing would
       -- report stock moved when it did not.
-      IF v_rows = 0 THEN
+      IF v_rows IS NULL THEN
         IF EXISTS (SELECT 1 FROM public.products p
                     WHERE p.id = (v_row->>'product_id')::uuid
                       AND p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL) THEN
           RAISE EXCEPTION 'RETURN_STOCK_NOT_MOVED: product % is tracked and in this merchant but its stock did not move', (v_row->>'product_id');
         END IF;
       END IF;
-      IF v_rows > 0 THEN
+      IF v_rows IS NOT NULL THEN
         v_restore := (v_row->>'restore')::numeric;
         INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
         VALUES (p_merchant_id, (v_row->>'product_id')::uuid, 'return', v_restore, v_note, v_uid, v_sale.id);
@@ -1443,22 +1449,25 @@ BEGIN
     IF v_mirror <> 0 AND v_pid IS NOT NULL THEN
       IF v_unit = 'gram' THEN
         UPDATE public.products p SET stock_grams = GREATEST(0, COALESCE(p.stock_grams, 0) + v_mirror::int), updated_at = now()
-         WHERE p.merchant_id = p_merchant_id AND p.id = v_pid;
+         WHERE p.merchant_id = p_merchant_id AND p.id = v_pid
+        RETURNING 1 INTO v_rows;
       ELSE
         UPDATE public.products p SET stock_quantity = GREATEST(0, p.stock_quantity + v_mirror::int), updated_at = now()
-         WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid;
+         WHERE p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL AND p.id = v_pid
+        RETURNING 1 INTO v_rows;
       END IF;
-      GET DIAGNOSTICS v_rows = ROW_COUNT;
+      -- R11: the row count comes from the UPDATE it belongs to. RETURNING 1 INTO leaves v_rows
+      -- NULL when nothing matched.
       -- Same rule as the restore: zero is correct for an untracked or missing product, and wrong when
       -- the row is here, is tracked, and did not move.
-      IF v_rows = 0 THEN
+      IF v_rows IS NULL THEN
         IF EXISTS (SELECT 1 FROM public.products p
                     WHERE p.id = v_pid
                       AND p.merchant_id = p_merchant_id AND p.stock_quantity IS NOT NULL) THEN
           RAISE EXCEPTION 'RETURN_STOCK_NOT_MOVED: product % is tracked and in this merchant but the undo did not move its stock', v_pid;
         END IF;
       END IF;
-      IF v_rows > 0 THEN
+      IF v_rows IS NOT NULL THEN
         INSERT INTO public.pos_stock_moves (merchant_id, product_id, kind, qty, note, created_by, sale_id)
         VALUES (p_merchant_id, v_pid, 'return_undo', v_mirror, 'إلغاء مرتجع رقم ' || v_r.number, v_uid, v_sale.id);
       END IF;
@@ -1505,8 +1514,8 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1142 post-check: cashier_return_sale is missing after this migration';
   END IF;
-  IF md5(v_src) <> '63f643507aa6cb3bdf4b9d2bf161d983' OR length(v_src) <> 20262 THEN
-    RAISE EXCEPTION '1142 post-check: cashier_return_sale is not the body this file installs (md5 %, length %; expected 63f643507aa6cb3bdf4b9d2bf161d983 / 20262)', md5(v_src), length(v_src);
+  IF md5(v_src) <> '892b49491808c2817b49091de5da1c8c' OR length(v_src) <> 20492 THEN
+    RAISE EXCEPTION '1142 post-check: cashier_return_sale is not the body this file installs (md5 %, length %; expected 892b49491808c2817b49091de5da1c8c / 20262)', md5(v_src), length(v_src);
   END IF;
 
   SELECT prosrc INTO v_src FROM pg_proc
@@ -1514,8 +1523,8 @@ BEGIN
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1142 post-check: cashier_return_undo is missing after this migration';
   END IF;
-  IF md5(v_src) <> '1a10efab1905114e43fd4400a4056b8b' OR length(v_src) <> 9122 THEN
-    RAISE EXCEPTION '1142 post-check: cashier_return_undo is not the body this file installs (md5 %, length %; expected 1a10efab1905114e43fd4400a4056b8b / 9122)', md5(v_src), length(v_src);
+  IF md5(v_src) <> '162a17adad9711aa7fb52a1140a9e4f4' OR length(v_src) <> 9288 THEN
+    RAISE EXCEPTION '1142 post-check: cashier_return_undo is not the body this file installs (md5 %, length %; expected 162a17adad9711aa7fb52a1140a9e4f4 / 9122)', md5(v_src), length(v_src);
   END IF;
 END
 $pc1142$;

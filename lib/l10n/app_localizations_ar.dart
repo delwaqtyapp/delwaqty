@@ -8464,6 +8464,8 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get posErrStock => 'الكمية المتوفرة من أحد الأصناف غير كافية';
+  String get posErrRecordsIncomplete =>
+      'سجلات الدفعات مش متطابقة مع كمية الصنف. اعمل جرد للصنف وظبط الكمية عشان تقدر تبيعه.';
 
   @override
   String get posErrUnavailable => 'أحد الأصناف لم يعد متاحًا';

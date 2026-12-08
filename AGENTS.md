@@ -268,3 +268,15 @@ A variable survives an inserted statement where `FOUND` does not.
 Enforced by `supabase/tests/1140_pos_stock_refusal_and_availability_test.sql`: a sale of 3
 against a stock of 2 must raise and must leave the number at 2. That test fails if the
 check is ever clobbered again, which is the only reason the rule is worth writing down.
+
+A refusal a person has to act on names the action, and every refusal the merchant can meet has
+a string on the surface where he meets it. "There is no stock" about stock he is holding is the
+refusal that costs him a sale: when the batch records and the stock column disagree, the message
+says the records are incomplete and asks for a stock count, on both doors - the checkout gate
+and the till.
+
+Enforced by `supabase/tests/1141_pos_stock_checkout_expiry_test.sql` (checkout) and
+`supabase/tests/1142_pos_stock_till_records_incomplete_test.sql` (the till). Both pin the new
+refusal beside its control - complete records and genuinely short still say INSUFFICIENT_STOCK -
+because a refusal that swallows the message an empty shelf has always had is a different bug
+wearing the same fix.

@@ -1,3 +1,4 @@
+# 983_pos_stock_exact_kinds.sql is WITHDRAWN: the migration lives at 1134_pos_stock_exact_kinds.sql. Do not merge this file.
 # Declared migration dependencies, read by tool/apply_migration.py before an apply.
 #
 # One line per migration: `851 requires 849`. A migration that patches an object

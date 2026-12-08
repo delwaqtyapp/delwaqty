@@ -1,3 +1,16 @@
+-- WITHDRAWN - DO NOT MERGE. This migration lives at 1134_pos_stock_exact_kinds.sql.
+--
+-- This body stays on this branch only because 1053, 1054 and 1056 are stacked on it and one
+-- of them declares the order this file sets up. Deleting it would dismantle a chain, so it is
+-- marked instead of removed. It is not a second copy to repair: two files carrying one
+-- migration under two numbers is a defect that gets worse the longer both exist, and the copy
+-- that lands is 1134.
+--
+-- It is also the body the dead-raise proof was run against, which is why it is worth keeping
+-- readable. With the row-count capture gone, an over-stock sale is allowed: branch
+-- scratch/red-1140-via-1179 at 3498836a, job 147273144808, red at the 1140 sentinel -
+-- "zz1140 sentinel: an over-stock sale was allowed". That is why 1134 captures
+-- GET DIAGNOSTICS v_rows after the decrement and tests v_rows instead of FOUND.
 -- 983_pos_stock_exact_kinds.sql
 -- The ledger says what happened, and the first-run disagreement is a screen, not a log row.
 --

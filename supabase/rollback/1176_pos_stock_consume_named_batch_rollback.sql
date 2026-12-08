@@ -5,6 +5,8 @@
 --                         (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters). The digest is asserted after the
 --                         create, so a rollback that restores a body which is not the one 1135
 --                         emits stops here rather than shipping a third body.
+--   * the eight-argument  gone, asserted from to_regprocedure after the restore, so a half
+--     accountant          rolled back state - both signatures installed - cannot pass quietly.
 --   * pos_stock_apply     its write_off/return_supplier arm back to the call that named no
 --                         batch, because that is the signature that is installed again.
 --
@@ -120,6 +122,8 @@ DECLARE
 BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = to_regprocedure('public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean)');
+  ASSERT to_regprocedure('public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean, bigint)') IS NULL,
+    '1176 rollback: the eight-argument accountant is still installed beside the restored seven-argument one - two bodies for one rule, which is what 1176 dropped a signature to prevent';
   ASSERT v_src IS NOT NULL, '1176 rollback: the seven-argument accountant was not installed';
   ASSERT md5(v_src) = '4e770a2bf70f268e1b7fff8e4348fec1' AND length(v_src) = 3633,
     format('1176 rollback: the restored body is not 1135''s (md5 %s, length %s; expected 4e770a2bf70f268e1b7fff8e4348fec1, 3633)', md5(v_src), length(v_src));

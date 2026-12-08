@@ -62,8 +62,9 @@ DECLARE
   v_r jsonb;
   v_sale uuid;
 BEGIN
+  PERFORM set_config('z1142.op', gen_random_uuid()::text, true);
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
-    'type','sale','op_id',gen_random_uuid(),'created_offline_at','2026-12-08 09:00:00+00',
+    'type','sale','op_id',current_setting('z1142.op')::uuid,'created_offline_at','2026-12-08 09:00:00+00',
     'payload', jsonb_build_object(
       'shift_id', v_s,
       'items', jsonb_build_array(jsonb_build_object('product_id',v_w,'qty',0.5,'unit_price',100)),
@@ -71,7 +72,10 @@ BEGIN
   IF NOT COALESCE((v_r->'results'->0->>'ok')::boolean, false) THEN
     RAISE EXCEPTION '1142 sentinel: the half-kilo sale was refused: %', v_r::text;
   END IF;
-  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  -- Identified by its own op id: created_at is now(), which is the transaction's start, so every
+  -- sale this file makes carries the same timestamp and ordering by it picks an arbitrary row.
+  SELECT id INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = v_m AND idempotency_key = current_setting('z1142.op');
   INSERT INTO t1142 VALUES ('sale_half', v_sale::text);
 
   PERFORM is((SELECT stock_grams FROM public.products WHERE id = v_w), 4500,
@@ -96,8 +100,9 @@ DECLARE
   v_r jsonb;
   v_sale uuid;
 BEGIN
+  PERFORM set_config('z1142.op', gen_random_uuid()::text, true);
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
-    'type','sale','op_id',gen_random_uuid(),'created_offline_at','2026-12-08 09:05:00+00',
+    'type','sale','op_id',current_setting('z1142.op')::uuid,'created_offline_at','2026-12-08 09:05:00+00',
     'payload', jsonb_build_object(
       'shift_id', v_s,
       'items', jsonb_build_array(jsonb_build_object('product_id',v_w,'qty',2.5,'unit_price',100)),
@@ -105,7 +110,10 @@ BEGIN
   IF NOT COALESCE((v_r->'results'->0->>'ok')::boolean, false) THEN
     RAISE EXCEPTION '1142 sentinel: the 2.5 kg sale was refused: %', v_r::text;
   END IF;
-  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  -- Identified by its own op id: created_at is now(), which is the transaction's start, so every
+  -- sale this file makes carries the same timestamp and ordering by it picks an arbitrary row.
+  SELECT id INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = v_m AND idempotency_key = current_setting('z1142.op');
   INSERT INTO t1142 VALUES ('sale_two', v_sale::text);
   PERFORM is((SELECT stock_grams FROM public.products WHERE id = v_w), 2000,
     '1142: a 2.5 kg line takes 2500 out of stock_grams');
@@ -120,8 +128,9 @@ DECLARE
   v_r jsonb;
   v_sale uuid;
 BEGIN
+  PERFORM set_config('z1142.op', gen_random_uuid()::text, true);
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
-    'type','sale','op_id',gen_random_uuid(),'created_offline_at','2026-12-08 09:10:00+00',
+    'type','sale','op_id',current_setting('z1142.op')::uuid,'created_offline_at','2026-12-08 09:10:00+00',
     'payload', jsonb_build_object(
       'shift_id', v_s,
       'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',3,'unit_price',50)),
@@ -129,7 +138,10 @@ BEGIN
   IF NOT COALESCE((v_r->'results'->0->>'ok')::boolean, false) THEN
     RAISE EXCEPTION '1142 sentinel: the piece sale was refused: %', v_r::text;
   END IF;
-  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  -- Identified by its own op id: created_at is now(), which is the transaction's start, so every
+  -- sale this file makes carries the same timestamp and ordering by it picks an arbitrary row.
+  SELECT id INTO v_sale FROM public.pos_sales
+   WHERE merchant_id = v_m AND idempotency_key = current_setting('z1142.op');
 
   PERFORM is((SELECT stock_quantity FROM public.products WHERE id = v_p), 7,
     '1142: a 3-piece line still takes 3 out of stock_quantity');

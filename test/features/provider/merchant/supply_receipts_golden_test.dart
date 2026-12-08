@@ -330,7 +330,9 @@ void main() {
   // The count chip at one and at two: "إيصال واحد", "إيصالين". The suite
   // already pins three, so the form is pinned at all three shapes Arabic
   // needs here rather than at the one that happened to be rendered.
-  testWidgets('receipts: a single receipt counts as one receipt', (tester) async {
+  testWidgets('receipts: a single receipt counts as one receipt', (
+    tester,
+  ) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester);
     await tester.pumpWidget(_wrap(_card(_counted(1))));

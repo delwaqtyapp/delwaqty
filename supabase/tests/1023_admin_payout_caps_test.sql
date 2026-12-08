@@ -80,8 +80,13 @@ begin
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
     values (m2,4000,u_m,'approved', v_start - interval '1 minute', v_start - interval '1 minute', v_region);
   -- settled in the same minute: yesterday's money in yesterday's day under the paid arm too
+  -- A paid row written from here on must carry the complete split 1055 requires
+  -- (merchant_payout_requests_paid_split_complete_check, 1055:270): both parts present,
+  -- non-negative, and adding up to the amount. This fixture pays out of earnings only,
+  -- which is what the debit does for a payout with no cash part.
   update public.merchant_payout_requests
-     set status = 'paid', paid_at = v_start - interval '1 minute', reference = '1023-P1'
+     set status = 'paid', paid_at = v_start - interval '1 minute', reference = '1023-P1',
+         paid_earnings_part = 4000, paid_cash_part = 0
    where merchant_id = m2 and status = 'approved';
   -- approved a second after it: today's usage
   insert into public.merchant_payout_requests(merchant_id,amount,requested_by,status,created_at,reviewed_at,region_authority_id)
@@ -89,7 +94,8 @@ begin
   -- settled inside today: the amount moves from the approval arm to the paid arm and
   -- the day keeps counting it, which is the transition 1055 installs
   update public.merchant_payout_requests
-     set status = 'paid', paid_at = v_start + interval '1 second', reference = '1023-P2'
+     set status = 'paid', paid_at = v_start + interval '1 second', reference = '1023-P2',
+         paid_earnings_part = 100, paid_cash_part = 0
    where merchant_id = m2 and status = 'approved';
   -- created yesterday and still pending: not today's usage until it is approved, and
   -- it is now the only live row m2 holds

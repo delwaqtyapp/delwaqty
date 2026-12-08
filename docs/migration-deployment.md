@@ -163,6 +163,21 @@ and the tool has to close both before this section can stop saying there is no r
      carrying that fragment would have been replaced with the entitlement never
      checked. A skip written to be careful became the thing that removed the
      check.
+
+   Every measured claim about database behaviour carries the server version it
+   was measured on. Where CI and production differ, the measurement on the
+   production version decides.
+
+   Three cases on 2026-12-08 produced this rule, and in each one the missing
+   version was what made the claim false rather than merely imprecise:
+   - a preflight of the form `to_regclass(...) IS NOT NULL AND
+     has_table_privilege(...)` was reported to raise 42P01 where the table was
+     absent. On 16.2 it answers false. The unguarded call that does raise was a
+     different one, one block away;
+   - `DROP POLICY IF EXISTS ... ON <missing table>` emits a notice and skips on
+     16.2, and raises 42P01 on 17.11 and 17.12. The guard around it is load-
+     bearing on the servers the migration runs against and unnecessary on the
+     CI database - so CI cannot verify that guard, and only the measurement does.
 3. The apply tool records the version in `schema_migrations` in the same
    transaction as the file (see "The applier" above); run that migration's
    harness locally against a fresh clone when one exists.

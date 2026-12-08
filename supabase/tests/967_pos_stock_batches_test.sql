@@ -63,14 +63,18 @@ BEGIN
   -- ── 3. a receipt makes a batch with its own dates and cost ────────────────
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
-    p_place => 'store', p_expiry_date => DATE '2027-01-31', p_unit_cost => 12,
+    -- Relative, not a fixed date: these were 2027-01-31 and 2026-09-30, and the earlier of the
+    -- two is now in the past, so 1135's "do not sell expired stock" excluded it from
+    -- consumption and the FEFO assertion below read the other batch. The ordering this block
+    -- is about is "the earlier of two live batches first", so both have to be live.
+    p_place => 'store', p_expiry_date => current_date + 60, p_unit_cost => 12,
     p_batch_no => 'L-2027');
   ASSERT (v_res->>'ok')::boolean, format('967: receive failed: %s', v_res);
   v_b1 := (v_res->>'batch_id')::bigint;
 
   v_res := public.pos_stock_apply(
     p_merchant_id => v_mer, p_product_id => v_p, p_op => 'receive', p_qty => 5,
-    p_place => 'store', p_expiry_date => DATE '2026-09-30', p_unit_cost => 11,
+    p_place => 'store', p_expiry_date => current_date + 20, p_unit_cost => 11,
     p_batch_no => 'L-2026');
   ASSERT (v_res->>'ok')::boolean, format('967: second receive failed: %s', v_res);
   v_b2 := (v_res->>'batch_id')::bigint;

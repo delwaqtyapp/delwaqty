@@ -200,10 +200,12 @@ BEGIN
     ASSERT v_e LIKE 'EXPIRED_ONLY%',
       format('1140: a sale covered only by an expired batch was not refused as expired (got %s)', coalesce(v_e, 'no error'));
 
-    -- (c) total < qty: not enough, and nothing to blame on a date
+    -- (c) total < qty: not enough, and nothing to blame on a date. Same product as (b), one
+    --     more than the whole of what it holds - the tea above is sold to zero, so asking for
+    --     more of it is refused as unavailable and would pin a different door.
     v_e := NULL;
     BEGIN
-      PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p4, 'quantity', 1), true);
+      PERFORM public._price_order_line(v_mer, jsonb_build_object('product_id', v_p5, 'quantity', 6), true);
     EXCEPTION WHEN raise_exception THEN v_e := SQLERRM; END;
     ASSERT v_e LIKE 'INSUFFICIENT_STOCK%',
       format('1140: a sale past the total stock was not refused as insufficient (got %s)', coalesce(v_e, 'no error'));

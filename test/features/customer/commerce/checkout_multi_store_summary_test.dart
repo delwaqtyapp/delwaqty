@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_unknown_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
@@ -241,6 +245,20 @@ class _OneCart extends CartNotifier {
   ];
 }
 
+class _MockMerchantRepository extends Mock implements MerchantRepository {}
+
+Merchant healthyMerchant() => Merchant(
+  id: 'm1',
+  name: 'Store One',
+  type: MerchantType.restaurant,
+  latitude: 0,
+  longitude: 0,
+  isOpenNow: true,
+  minimumOrder: 75,
+  estimatedDeliveryMinutes: 25,
+  createdAt: DateTime(2026, 12, 3),
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -447,5 +465,62 @@ void main() {
 
     // Flush the snackbar and cart timers so the tree disposes cleanly.
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  // The claim this change makes is a sentence on a screen. The provider tests
+  // prove an unknown is not read as open; these prove the page says it - and
+  // that a healthy shop says nothing, because a notice that fires on the good
+  // path teaches the customer to ignore it.
+  group('unconfirmed shop at checkout', () {
+    Future<void> pumpWithMerchantRepo(
+      WidgetTester tester,
+      MerchantRepository repo,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith(_FakeAuth.new),
+            userLocationProvider.overrideWith(_NoLocation.new),
+            cartProvider.overrideWith(_OneCart.new),
+            merchantRepositoryProvider.overrideWithValue(repo),
+            multiStoreCartEnabledProvider.overrideWith((_) async => true),
+            persistedCheckoutGroupIdProvider.overrideWith((_) async => null),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: Locale('en'),
+            home: CheckoutPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a failing merchant lookup says so, with the retry', (
+      tester,
+    ) async {
+      final repo = _MockMerchantRepository();
+      when(() => repo.getMerchantById(any())).thenThrow(Exception('offline'));
+
+      await pumpWithMerchantRepo(tester, repo);
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(CheckoutPage)),
+      );
+      expect(find.byType(MerchantUnknownNotice), findsOneWidget);
+      expect(find.text(l10n.merchantUnknownTitle), findsOneWidget);
+      expect(find.text(l10n.merchantUnknownRetry), findsOneWidget);
+    });
+
+    testWidgets('a shop that answers shows no line', (tester) async {
+      final repo = _MockMerchantRepository();
+      when(() => repo.getMerchantById(any()))
+          .thenAnswer((_) async => healthyMerchant());
+
+      await pumpWithMerchantRepo(tester, repo);
+
+      expect(find.byType(MerchantUnknownNotice), findsNothing);
+    });
   });
 }

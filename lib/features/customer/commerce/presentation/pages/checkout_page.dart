@@ -15,6 +15,7 @@ import 'package:delwaqty/features/customer/location/presentation/providers/locat
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_unknown_notice.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -393,6 +394,34 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               ? l10n.estimatedDeliveryTime('$deliveryMinutes')
               : l10n.estimatedDeliveryTime('30-40');
 
+          // A failed lookup is an unknown shop, not a default one. The
+          // fallbacks above stay - they are the shop's own defaults when it
+          // sets nothing - but this is the screen where the customer commits,
+          // so a shop nobody could confirm says so instead of letting two
+          // invented numbers pass for the shop's. One notice, one retry, for
+          // whichever store's guards came back unknown.
+          String? unconfirmedMerchantId;
+          for (final cart in active) {
+            final status = ref
+                .watch(merchantOpenStatusProvider(cart.merchantId))
+                .asData
+                ?.value;
+            final minutes = ref
+                .watch(cartMerchantDeliveryMinutesProvider(cart.merchantId))
+                .asData
+                ?.value;
+            final minOrder = ref
+                .watch(cartMerchantMinOrderProvider(cart.merchantId))
+                .asData
+                ?.value;
+            if ((status?.isUnknown ?? false) ||
+                (minutes?.isUnknown ?? false) ||
+                (minOrder?.isUnknown ?? false)) {
+              unconfirmedMerchantId = cart.merchantId;
+              break;
+            }
+          }
+
           // 395: pull to refresh re-reads the gift balance (and the fee),
           // so credit granted or spent elsewhere never stays stale here.
           return RefreshIndicator(
@@ -416,6 +445,14 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
+                if (unconfirmedMerchantId != null) ...[
+                  AnimatedFadeIn(
+                    child: MerchantUnknownNotice(
+                      merchantId: unconfirmedMerchantId,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 AnimatedFadeIn(
                   child: _SectionTitle(title: l10n.deliveryAddress),
                 ),

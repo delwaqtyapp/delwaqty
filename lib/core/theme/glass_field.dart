@@ -22,6 +22,13 @@ import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 /// structure and the blur in force; a third field is worked out the same way.
 const double kFlatWhitePanelAlpha = 0.40;
 
+/// The same rule for ink, and it is the same sentence: **ink is chosen against
+/// the panel it sits on, not against the page.** The light field's secondary
+/// ink was picked for a near-white panel (6.37:1 there) and measured 4.17:1 on
+/// the violet 0.24 panel, below AA for body text. It is now 0xFF443C5A, which
+/// measures 6.03:1 on that panel and 7.79:1 on the page beside it. Primary ink
+/// was already safe: 8.56:1 on the panel, 9.25:1 on the dark field's.
+
 /// The surface the app sits on: a scene, a scrim over it, and the fill its
 /// panels are painted with.
 ///
@@ -138,7 +145,7 @@ class GlassFieldData {
     panelFillColor: Color(0xFF5B3DF0),
     panelBorder: Color(0x992B1558),
     contentPrimary: Color(0xFF1B1033),
-    contentSecondary: Color(0xFF5B5470),
+    contentSecondary: Color(0xFF443C5A),
     scrimOverBarrier: Color(0x33130A26),
   );
 

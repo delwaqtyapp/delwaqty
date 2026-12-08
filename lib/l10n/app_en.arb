@@ -5588,5 +5588,6 @@
   "@supplyReceiptsRefreshFailed": {"description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."},
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
-  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}}
+  "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
+  "adminPayoutCapsUnknown": "The payout limit could not be read, so the limit on this approval is unknown."
 }

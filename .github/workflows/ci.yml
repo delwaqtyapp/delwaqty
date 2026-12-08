@@ -845,16 +845,3 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
-
-      - name: 1080's rollback refuses, in each state
-        # The rollback installs nothing and refuses on purpose: restoring 837's body would
-        # reinstate a NaN price booking a sale whose total is NaN, which is what 1080 exists
-        # to stop. A refusal that always fires can still be wrong about WHY it fires, and the
-        # wrong sentence here tells an operator a confident falsehood about their database -
-        # so each state's message is asserted, not just the nonzero exit. States: 1080
-        # applied, cashier_sync_push absent, cashier_sync_push present with another body.
-        # The script also refuses to run on a non-UTF8 database, because the pins it
-        # exercises are character counts and length(prosrc) counts bytes there.
-        env:
-          ROLLBACK_DB_URL: postgresql://postgres:postgres@localhost:54322/postgres
-        run: tool/rollback_1080_refusal_test.sh

@@ -1,5 +1,5 @@
--- 833: one gate on the captain's accept path.
--- Run after 833 (which requires 749). Fixtures roll back.
+-- 1175: one gate on the captain's accept path.
+-- Run after 1175 (which requires 749). Fixtures roll back.
 -- Verifies:
 --   A. structure: all four accept paths ask _driver_accept_state, and the 749 lock
 --      triggers are still there, so the gate was added without removing its backstop;
@@ -43,32 +43,32 @@ DECLARE
 BEGIN
   -- ── A. structure ─────────────────────────────────────────────────────────
   ASSERT position('_driver_accept_state' in pg_get_functiondef('public.accept_order(uuid,uuid)'::regprocedure)) > 0,
-    '833 A: accept_order does not ask the gate';
+    '1175 A: accept_order does not ask the gate';
   ASSERT position('_driver_accept_state' in pg_get_functiondef('public.accept_ride_request(uuid,uuid)'::regprocedure)) > 0,
-    '833 A: accept_ride_request does not ask the gate';
+    '1175 A: accept_ride_request does not ask the gate';
   ASSERT position('_driver_accept_state' in pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure)) > 0,
-    '833 A: driver_accept_batch does not ask the gate';
+    '1175 A: driver_accept_batch does not ask the gate';
   ASSERT position('_driver_accept_state' in pg_get_functiondef('public.driver_reserve_for_order(uuid)'::regprocedure)) > 0,
-    '833 A: driver_reserve_for_order does not ask the gate';
+    '1175 A: driver_reserve_for_order does not ask the gate';
   SELECT count(*) INTO n FROM pg_trigger WHERE tgname IN ('aa_driver_lock_rides','aa_driver_lock_orders');
-  ASSERT n = 2, '833 A: the 749 lock triggers must both still exist, found '||n;
+  ASSERT n = 2, '1175 A: the 749 lock triggers must both still exist, found '||n;
 
   -- ── fixtures ─────────────────────────────────────────────────────────────
   INSERT INTO auth.users(id,email)
     SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[cu,mu,du1,du2,du3]) x;
   INSERT INTO public.users(id,email,full_name,role)
-    SELECT x, x::text||'@example.invalid','833 fixture','customer' FROM unnest(ARRAY[cu,mu,du1,du2,du3]) x;
+    SELECT x, x::text||'@example.invalid','1175 fixture','customer' FROM unnest(ARRAY[cu,mu,du1,du2,du3]) x;
   UPDATE public.users SET role='merchant' WHERE id=mu;
   UPDATE public.users SET role='driver' WHERE id IN (du1,du2,du3);
   INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
-    VALUES (m1,mu,'833 store','active',true,30.0,31.0,15);
+    VALUES (m1,mu,'1175 store','active',true,30.0,31.0,15);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_active,is_verified,accepts_deliveries,
                              current_latitude,current_longitude,location_updated_at)
-    VALUES (d1,du1,'833 captain clean','online',true,true,true,30.0,31.0,now()),
-           (d2,du2,'833 captain offline','offline',true,true,true,30.0,31.0,now()),
-           (d3,du3,'833 captain late','online',true,true,true,30.0,31.0,now());
+    VALUES (d1,du1,'1175 captain clean','online',true,true,true,30.0,31.0,now()),
+           (d2,du2,'1175 captain offline','offline',true,true,true,30.0,31.0,now()),
+           (d3,du3,'1175 captain late','online',true,true,true,30.0,31.0,now());
   INSERT INTO public.vehicles(id,driver_id,category,plate_number,is_active)
-    VALUES (v1,d1,'motorcycle','833-1',true), (v3,d3,'motorcycle','833-3',true);
+    VALUES (v1,d1,'motorcycle','1175-1',true), (v3,d3,'motorcycle','1175-3',true);
   UPDATE public.drivers SET active_vehicle_id=v1 WHERE id=d1;
   UPDATE public.drivers SET active_vehicle_id=v3 WHERE id=d3;
 
@@ -103,31 +103,31 @@ BEGIN
 
   -- ── B. the predicate answers with a reason ───────────────────────────────
   ASSERT public._driver_lock_state(d3)->>'state' = 'clear',
-    '833 B: the late-captain fixture is wallet-locked ('||COALESCE(public._driver_lock_state(d3)->>'state','null')||'), so B cannot test the remittance code';
+    '1175 B: the late-captain fixture is wallet-locked ('||COALESCE(public._driver_lock_state(d3)->>'state','null')||'), so B cannot test the remittance code';
   ASSERT public._driver_insurance_withdrawal_suspended(d3) IS FALSE,
-    '833 B: the late-captain fixture is withdrawal-suspended, so B cannot test the remittance code';
+    '1175 B: the late-captain fixture is withdrawal-suspended, so B cannot test the remittance code';
 
   v := public._driver_accept_state(d1);
-  ASSERT (v->>'ok')::boolean IS TRUE, '833 B: a clean captain must pass, got '||v::text;
-  ASSERT v->>'lock_state' = 'clear', '833 B: clean captain lock_state must be clear, got '||COALESCE(v->>'lock_state','null');
-  ASSERT (v->>'next_remittance_due_at') IS NULL, '833 B: clean captain has nothing outstanding, got '||COALESCE(v->>'next_remittance_due_at','null');
+  ASSERT (v->>'ok')::boolean IS TRUE, '1175 B: a clean captain must pass, got '||v::text;
+  ASSERT v->>'lock_state' = 'clear', '1175 B: clean captain lock_state must be clear, got '||COALESCE(v->>'lock_state','null');
+  ASSERT (v->>'next_remittance_due_at') IS NULL, '1175 B: clean captain has nothing outstanding, got '||COALESCE(v->>'next_remittance_due_at','null');
 
   v := public._driver_accept_state(d2);
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'code' = 'DRIVER_INELIGIBLE' AND v->>'reason' = 'not_online',
-    '833 B: an offline captain must be DRIVER_INELIGIBLE/not_online, got '||v::text;
+    '1175 B: an offline captain must be DRIVER_INELIGIBLE/not_online, got '||v::text;
 
   v := public._driver_accept_state(d3);
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'code' = 'REMITTANCE_OVERDUE',
-    '833 B: a captain past the two hours must be REMITTANCE_OVERDUE, got '||v::text;
-  ASSERT (v->>'obligation_id')::uuid = ob3, '833 B: the refusal must name the obligation';
-  ASSERT (v->>'merchant_id')::uuid = m1, '833 B: the refusal must name the shop';
-  ASSERT (v->>'amount')::numeric = 150, '833 B: the refusal must carry the amount, got '||COALESCE(v->>'amount','null');
+    '1175 B: a captain past the two hours must be REMITTANCE_OVERDUE, got '||v::text;
+  ASSERT (v->>'obligation_id')::uuid = ob3, '1175 B: the refusal must name the obligation';
+  ASSERT (v->>'merchant_id')::uuid = m1, '1175 B: the refusal must name the shop';
+  ASSERT (v->>'amount')::numeric = 150, '1175 B: the refusal must carry the amount, got '||COALESCE(v->>'amount','null');
   ASSERT (v->>'hours_overdue')::numeric BETWEEN 0.9 AND 1.1,
-    '833 B: hours_overdue must be about one hour, got '||COALESCE(v->>'hours_overdue','null');
+    '1175 B: hours_overdue must be about one hour, got '||COALESCE(v->>'hours_overdue','null');
 
   v := public._driver_accept_state(gen_random_uuid());
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'code' = 'NOT_A_DRIVER',
-    '833 B: an unknown id must be NOT_A_DRIVER, got '||v::text;
+    '1175 B: an unknown id must be NOT_A_DRIVER, got '||v::text;
 
   -- ── C. every path refuses, and nothing is written ────────────────────────
   PERFORM set_config('request.jwt.claim.sub', du3::text, true);
@@ -136,35 +136,35 @@ BEGIN
 
   v := public.accept_order(o3, d3);
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'reason' = 'REMITTANCE_OVERDUE',
-    '833 C: accept_order let a captain past the window accept, got '||v::text;
+    '1175 C: accept_order let a captain past the window accept, got '||v::text;
   ASSERT (v->'detail'->>'obligation_id')::uuid = ob3,
-    '833 C: accept_order must return the obligation in detail, got '||v::text;
+    '1175 C: accept_order must return the obligation in detail, got '||v::text;
 
   v := public.accept_ride_request(r3, d3);
   ASSERT (v->>'success')::boolean IS FALSE AND v->>'reason' = 'REMITTANCE_OVERDUE',
-    '833 C: accept_ride_request let a captain past the window accept, got '||v::text;
+    '1175 C: accept_ride_request let a captain past the window accept, got '||v::text;
 
   v := public.driver_accept_batch(b3);
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'code' = 'REMITTANCE_OVERDUE',
-    '833 C: driver_accept_batch let a captain past the window take the batch, got '||v::text;
+    '1175 C: driver_accept_batch let a captain past the window take the batch, got '||v::text;
 
   v := public.driver_reserve_for_order(o3b);
   ASSERT (v->>'ok')::boolean IS FALSE AND v->>'code' = 'REMITTANCE_OVERDUE',
-    '833 C: driver_reserve_for_order reserved for a captain past the window, got '||v::text;
+    '1175 C: driver_reserve_for_order reserved for a captain past the window, got '||v::text;
   PERFORM set_config('role','none',true);
 
   -- the refusal is a refusal, not a partial write
   SELECT dispatch_status, driver_id INTO disp, drv FROM public.orders WHERE id=o3;
   ASSERT disp = 'PENDING_DISPATCH' AND drv IS NULL,
-    '833 C: the refused order moved (dispatch_status='||COALESCE(disp,'null')||', driver='||COALESCE(drv::text,'null')||')';
+    '1175 C: the refused order moved (dispatch_status='||COALESCE(disp,'null')||', driver='||COALESCE(drv::text,'null')||')';
   SELECT status INTO st FROM public.rides WHERE id=r3;
-  ASSERT st = 'searching', '833 C: the refused ride moved to '||COALESCE(st,'null');
+  ASSERT st = 'searching', '1175 C: the refused ride moved to '||COALESCE(st,'null');
   SELECT status INTO st FROM public.ride_requests WHERE ride_id=r3 AND driver_id=d3;
-  ASSERT st = 'offered', '833 C: the refused ride offer moved to '||COALESCE(st,'null');
+  ASSERT st = 'offered', '1175 C: the refused ride offer moved to '||COALESCE(st,'null');
   SELECT status INTO st FROM public.delivery_batches WHERE id=b3;
-  ASSERT st = 'assigned', '833 C: the refused batch moved to '||COALESCE(st,'null');
+  ASSERT st = 'assigned', '1175 C: the refused batch moved to '||COALESCE(st,'null');
   SELECT count(*) INTO n FROM public.orders WHERE id=o3b AND delivery_code IS NOT NULL;
-  ASSERT n = 0, '833 C: the refused reservation still generated a delivery code';
+  ASSERT n = 0, '1175 C: the refused reservation still generated a delivery code';
 
   -- ── D. the ordinary case still passes ────────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', du1::text, true);
@@ -172,28 +172,28 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
 
   v := public.accept_order(o1, d1);
-  ASSERT (v->>'ok')::boolean IS TRUE, '833 D: a clean captain could not accept an order, got '||v::text;
+  ASSERT (v->>'ok')::boolean IS TRUE, '1175 D: a clean captain could not accept an order, got '||v::text;
   PERFORM set_config('role','none',true);
   SELECT dispatch_status, driver_id INTO disp, drv FROM public.orders WHERE id=o1;
   ASSERT disp = 'ASSIGNED' AND drv = d1,
-    '833 D: the accepted order is not assigned to the captain (dispatch_status='||COALESCE(disp,'null')||')';
+    '1175 D: the accepted order is not assigned to the captain (dispatch_status='||COALESCE(disp,'null')||')';
 
   -- a remittance that is not due yet must not block, and it must be reported
   INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
     VALUES (d1,NULL,m1,'goods',200,'merchant',now()+interval '1 hour');
   v := public._driver_accept_state(d1);
-  ASSERT (v->>'ok')::boolean IS TRUE, '833 D: a remittance still inside the window blocked the captain, got '||v::text;
+  ASSERT (v->>'ok')::boolean IS TRUE, '1175 D: a remittance still inside the window blocked the captain, got '||v::text;
   ASSERT (v->>'next_remittance_due_at') IS NOT NULL,
-    '833 D: the gate must report the next remittance due, got '||v::text;
+    '1175 D: the gate must report the next remittance due, got '||v::text;
   ASSERT (v->>'hours_left')::numeric BETWEEN 0.9 AND 1.1,
-    '833 D: hours_left must be about one hour, got '||COALESCE(v->>'hours_left','null');
+    '1175 D: hours_left must be about one hour, got '||COALESCE(v->>'hours_left','null');
 
   PERFORM set_config('request.jwt.claim.sub', du1::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub',du1,'role','authenticated')::text, true);
   PERFORM set_config('role','authenticated',true);
   v := public.accept_ride_request(r1, d1);
   ASSERT (v->>'success')::boolean IS TRUE,
-    '833 D: a clean captain with a remittance still inside the window could not accept a ride, got '||v::text;
+    '1175 D: a clean captain with a remittance still inside the window could not accept a ride, got '||v::text;
   PERFORM set_config('role','none',true);
 
   -- ── E. the gate itself is not callable by another captain ────────────────
@@ -208,12 +208,12 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   BEGIN
     v := public._driver_accept_state(d3);
-    RAISE EXCEPTION '833 E: another captain called the gate directly and got %', v::text;
+    RAISE EXCEPTION '1175 E: another captain called the gate directly and got %', v::text;
   EXCEPTION WHEN insufficient_privilege THEN
     NULL;
   END;
   PERFORM set_config('role','none',true);
 
-  RAISE NOTICE '833: gate answers on all four paths, refuses a late captain, and passes the clean one';
+  RAISE NOTICE '1175: gate answers on all four paths, refuses a late captain, and passes the clean one';
 END $$;
 ROLLBACK;

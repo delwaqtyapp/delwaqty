@@ -74,6 +74,12 @@ BEGIN
     END IF;
     v_def := pg_get_functiondef(v_oid);
     ASSERT position(v_anchor IN v_def) > 0, '1200: the legacy restore anchor is not in the body';
+    -- The comment inside the block below names 1196, and that number is part of the stored
+    -- body: the md5 pin at the end of this file covers it. Editing a number in that comment
+    -- changes the body's digest and not its length - 1134 became 1196 in a renumber, both four
+    -- characters, and this file's pin went stale while its length still read 6111. The note is
+    -- out here rather than inside the block because a line added in there would change the
+    -- digest again, which is the same trap one level along.
     v_new := replace(v_def, v_anchor, v_anchor || $n$
       -- The restore above is this writer's, so this writer records it. 1196 told the
       -- trigger the caller owns the ledger row on this arm; before this INSERT nobody did.
@@ -105,7 +111,15 @@ BEGIN
   -- One text expression, not a format string with arguments: ASSERT takes a condition and a
   -- single message expression and substitutes nothing, so a "%, %" message with trailing
   -- arguments would be parsed as one ROW expression and speak only when it had already failed.
-  ASSERT md5(v_src) = '80a363120c867fdc4721a816684dd33b' AND length(v_src) = 6111,
+  -- This digest covers the COMMENTS inside the block this file installs, not only its code.
+  -- The block names 1196 in a comment; 1134 became 1196 in a renumber, both four characters,
+  -- so the stored body kept its length 6111 and changed its md5 - which is why the failure
+  -- that brought this line its current value read "md5 8c19e78a..., length 6111" and looked
+  -- like a body of the right size. A length that stays the same while the content changes is
+  -- the same false comfort as a count that stays the same while the row is wrong: if this pin
+  -- fails and the length matches, the change is in the text, and the fix is to re-measure the
+  -- digest, never to adjust the length.
+  ASSERT md5(v_src) = '8c19e78a4ea44da6e071e030c4d176c2' AND length(v_src) = 6111,
     '1200: _pos_void_core is not the body this file leaves (md5 ' || md5(v_src)
     || ', length ' || length(v_src) || ')';
 END

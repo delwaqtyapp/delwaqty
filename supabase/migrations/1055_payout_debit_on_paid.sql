@@ -1376,6 +1376,27 @@ BEGIN
              -- gives back.
              r.reference, r.paid_at, r.paid_by,
              r.paid_earnings_part, r.paid_cash_part,
+             -- The number the door will enforce for this request, computed by the
+             -- same functions the door calls, so the row and the door cannot disagree
+             -- about it: the per-request limit, what is left of the day, and the
+             -- merchant's own cap. The whole cap jsonb travels too, so the panel can
+             -- say which basis the figure came from and a ledger fallback never reads
+             -- as a reconciled number.
+             mc.cap AS merchant_cap,
+             public._payout_request_limit() AS request_limit,
+             GREATEST(public._payout_daily_limit()
+                      - public._payout_daily_used(r.merchant_id, r.id), 0) AS daily_remaining,
+             -- Absent, not zero, when the cap cannot be read: a 0 here would read as
+             -- "this merchant has nothing available", which is a claim about them, when
+             -- the truth is that we cannot say, which is a fact about us. A screen that
+             -- turns our ignorance into a number about them is the defect this row was
+             -- built to end, one layer down.
+             CASE WHEN COALESCE((mc.cap ->> 'ok')::boolean, false) THEN
+               LEAST(public._payout_request_limit(),
+                     GREATEST(public._payout_daily_limit()
+                              - public._payout_daily_used(r.merchant_id, r.id), 0),
+                     GREATEST(COALESCE((mc.cap ->> 'cap')::numeric, 0), 0))
+             END AS enforced_cap,
              -- Scoped to the request's currency, like every other ledger read in this
              -- file: an unscoped sum adds a merchant's EGP rows to an unrelated USD row
              -- and returns one number that is not money in either. Display only, but a
@@ -1385,6 +1406,9 @@ BEGIN
                WHERE l.merchant_id = r.merchant_id AND l.currency = r.currency) AS merchant_balance
         FROM public.merchant_payout_requests r
         JOIN public.merchants m ON m.id = r.merchant_id
+        -- Read once per row, so the cap and the enforced number beside it describe the
+        -- same evaluation rather than two reads a moment apart.
+        CROSS JOIN LATERAL (SELECT public._merchant_payout_cap(r.merchant_id) AS cap) mc
        WHERE (p_status IS NULL OR p_status = 'all' OR r.status = p_status)
          -- 610 M2: the list shows only requests the caller can review, and it reads
          -- the same region the action reads: the region the approval recorded, and the

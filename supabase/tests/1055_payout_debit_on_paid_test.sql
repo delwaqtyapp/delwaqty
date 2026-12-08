@@ -5,8 +5,8 @@
 -- 610's own test) and the migration-time refusal when a merchant already holds two
 -- live requests (it only runs while the migration applies).
 -- The plan counts the pgTAP statements below and only those, and it is a count rather
--- than an estimate: 90 statements emit a TAP line - 80 is(), 6 ok(), 2 matches(),
--- 2 lives_ok() - each starting its own SELECT, none inside a dollar-quoted block.
+-- than an estimate: 97 statements emit a TAP line - 86 is(), 6 ok(), 2 matches(),
+-- 3 lives_ok() - each starting its own SELECT, none inside a dollar-quoted block.
 -- pg_temp.must_fail is a local helper that raises on a wrong or missing error instead of
 -- emitting a TAP line, so its 5 call sites are outside the plan on purpose and the file
 -- aborts rather than counting them. The CREATE at :22 is the helper itself, not a sixth
@@ -14,7 +14,7 @@
 -- it; a stale plan reports "planned N but ran M" at finish(), which is a red that says
 -- nothing about the database.
 BEGIN;
-SELECT plan(90);
+SELECT plan(97);
 
 CREATE FUNCTION pg_temp.as_user(u uuid) RETURNS void LANGUAGE plpgsql AS $f$
 BEGIN
@@ -884,5 +884,71 @@ SELECT pg_temp.must_fail($t$
     SELECT m12, 100, m12u, 'paid', 'TRX-15', 20, 90 FROM _t1055j
 $t$, 'guard amount: a split that exceeds the payout is refused before the guard sees it');
 
+-- ── the queue row carries the number the door will enforce ──────────────────
+-- The panel rendered merchant_balance beside the amount and nothing else, and the
+-- approve dialog presented the flat 5000/10000 policy pair as if it were this
+-- merchant's cap. Both are numbers that look like the answer. The row now carries the
+-- number the door applies, from the door's own functions; these assertions are what
+-- keep it that number, and keep a known zero distinguishable from an unreadable one.
+CREATE TEMP TABLE _caprow (m4 uuid, m4u uuid, r4 uuid, r3 uuid);
+GRANT SELECT ON _caprow TO anon, authenticated;
+SELECT lives_ok($t$
+DO $f$
+DECLARE
+  o uuid := (SELECT o FROM _t1055);
+  m4u uuid := gen_random_uuid(); m4 uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO auth.users(id, email) VALUES (m4u, m4u::text||'@example.invalid');
+  INSERT INTO public.users(id, email, full_name, role)
+    VALUES (m4u, m4u::text||'@example.invalid', 'Shop Four Owner', 'merchant');
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (m4, m4u, 'Payout Shop Four', 15, 20, 'active', true);
+  -- 200 held, nothing owed against it and no order since the reconcile date, so the
+  -- figures are final and the cap is a reconciled number rather than a fallback.
+  INSERT INTO public.merchant_ledger(merchant_id, entry_type, amount, currency, description, created_by)
+    VALUES (m4, 'credit', 200, 'EGP', 'order earnings', o);
+  INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status)
+    VALUES (m4, 300, m4u, 'pending');
+  -- m3 holds nothing and owes 50: its cap is a known zero, which is a different
+  -- statement from "cannot say" and has to reach the row as 0, not as absent.
+  INSERT INTO public.merchant_payout_requests(merchant_id, amount, requested_by, status)
+    VALUES ((SELECT m3 FROM _t1055), 10, (SELECT m3u FROM _t1055), 'pending');
+  INSERT INTO _caprow
+    SELECT m4, m4u,
+           (SELECT id FROM public.merchant_payout_requests WHERE merchant_id = m4 AND status = 'pending'),
+           (SELECT id FROM public.merchant_payout_requests WHERE merchant_id = (SELECT m3 FROM _t1055) AND status = 'pending');
+END $f$;
+$t$, 'row: a shop with final figures, and a request above its cap');
+
+SELECT pg_temp.as_user((SELECT o FROM _t1055));
+SELECT is((SELECT (r->>'enforced_cap')::numeric
+             FROM jsonb_array_elements(public.admin_list_payout_requests('pending', 200)->'requests') r
+            WHERE (r->>'id')::uuid = (SELECT r4 FROM _caprow)), 200::numeric,
+  'row: the enforced cap is the merchant cap the door applies, not the balance');
+SELECT is((SELECT r->'merchant_cap'->>'basis'
+             FROM jsonb_array_elements(public.admin_list_payout_requests('pending', 200)->'requests') r
+            WHERE (r->>'id')::uuid = (SELECT r4 FROM _caprow)), 'reconciled',
+  'row: the row says which basis the cap came from, so a fallback never reads as reconciled');
+SELECT is((SELECT (r->>'enforced_cap')::numeric
+             FROM jsonb_array_elements(public.admin_list_payout_requests('pending', 200)->'requests') r
+            WHERE (r->>'id')::uuid = (SELECT r3 FROM _caprow)), 0::numeric,
+  'row: a merchant whose cap is a known zero shows 0 - absent is reserved for cannot-say');
+
+-- The number on the row is the door's own threshold: refused one piastre above it,
+-- approved at it. If the two ever disagree, this pair is what says so.
+SELECT is(public.admin_review_payout((SELECT r4 FROM _caprow), true, NULL)->>'code',
+  'INSUFFICIENT_BALANCE', 'door: refuses the request the row showed as above the cap');
+UPDATE public.merchant_payout_requests SET amount = 200 WHERE id = (SELECT r4 FROM _caprow);
+SELECT is(public.admin_review_payout((SELECT r4 FROM _caprow), true, NULL)->>'status', 'approved',
+  'door: and approves at exactly the number the row showed');
+
+-- The absent branch is unreachable through the queue today - account_wallet_balances is
+-- built FROM merchants with LEFT JOINs, so every listed row has figures - but the cap
+-- function has a refusal, and the row's CASE turns it into an absence rather than a zero.
+-- Asserted here so the branch cannot be deleted as dead code and then defaulted to 0.
+SELECT is(public._merchant_payout_cap(gen_random_uuid())->>'code', 'FIGURES_UNAVAILABLE',
+  'cap: an id with no figures refuses rather than reporting a zero the row could print');
+
 SELECT * FROM finish();
+
 ROLLBACK;

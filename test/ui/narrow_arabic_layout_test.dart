@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:delwaqty/core/theme/app_theme.dart';
 import '../support/shipped_currency_unit.dart';
-
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_provider.dart';
@@ -64,9 +64,13 @@ import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/intelligence_stat_grid.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 
+/// The two scales this suite runs at: 1.6 is the original batch, 2.0 is the
+/// definition of done since the 2x pass found the date-chip clip at 320 dp.
+const List<double> kTextScales = <double>[1.6, 2.0];
+
 /// Regression tests for the narrow-width / large-text-scale UI batch.
 /// Every page is pumped at 320x640 logical pixels with an Arabic locale and
-/// a 1.6 text scale, populated with realistic fixtures. RenderFlex overflow
+/// both text scales, populated with realistic fixtures. RenderFlex overflow
 /// throws inside widget tests, so `takeException() == null` plus content
 /// assertions prove the layout survives.
 void main() {
@@ -81,6 +85,7 @@ void main() {
     Widget home, {
     List<Override> overrides = const [],
     bool settle = true,
+    required double textScale,
   }) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -90,13 +95,17 @@ void main() {
       ProviderScope(
         overrides: overrides,
         child: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+          data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
             locale: const Locale('ar'),
             supportedLocales: AppLocalizations.supportedLocales,
             localizationsDelegates: AppLocalizations.localizationsDelegates,
-            theme: ThemeData(fontFamily: 'Cairo'),
+            // The app's own theme, not a bare ThemeData with the font set.
+            // The suite rendered every capture with Material-default paddings
+            // (12 px a side where the app ships 24) for as long as it existed,
+            // so its pictures were of a slightly different app.
+            theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
             home: home,
           ),
         ),
@@ -111,320 +120,373 @@ void main() {
     }
   }
 
-  _registerOrderPageTests(pumpPage);
-  _registerMerchantOrdersTest(pumpPage);
-  _registerDriverDeliveryDetailTest(pumpPage);
-  _registerReservationTest(pumpPage);
+  for (final textScale in kTextScales) {
+    _registerOrderPageTests(pumpPage, textScale);
+    _registerMerchantOrdersTest(pumpPage, textScale);
+    _registerDriverDeliveryDetailTest(pumpPage, textScale);
+    _registerReservationTest(pumpPage, textScale);
+  }
 
-  group('ServiceReviewsPage SummaryCard histogram', () {
-    testWidgets('320 / 1.6x Arabic: no overflow, 1000 stays on one line', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const Scaffold(
-          body: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 32),
-            child: SummaryCard(
-              summary: ServiceReviewSummary(
-                averageRating: 4.8,
-                totalReviews: 1234,
-                fiveStar: 1000,
-                fourStar: 200,
-                threeStar: 20,
-                twoStar: 9,
-                oneStar: 5,
+  for (final textScale in kTextScales) {
+    group('ServiceReviewsPage SummaryCard histogram', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: no overflow, 1000 stays on one line',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 32),
+                child: SummaryCard(
+                  summary: ServiceReviewSummary(
+                    averageRating: 4.8,
+                    totalReviews: 1234,
+                    fiveStar: 1000,
+                    fourStar: 200,
+                    threeStar: 20,
+                    twoStar: 9,
+                    oneStar: 5,
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
+          );
+          expect(tester.takeException(), isNull);
+          final count = find.text('1000');
+          expect(count, findsOneWidget);
+          final size = tester.getSize(count);
+          expect(size.width, greaterThan(size.height));
+        },
       );
-      expect(tester.takeException(), isNull);
-      final count = find.text('1000');
-      expect(count, findsOneWidget);
-      final size = tester.getSize(count);
-      expect(size.width, greaterThan(size.height));
     });
-  });
+  }
 
-  group('RestaurantReviewsPage histogram', () {
-    testWidgets('320 / 1.6x Arabic: no overflow, 1000 stays on one line', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const RestaurantReviewsPage(merchantId: 'm1'),
-        overrides: [
-          reviewRepositoryProvider.overrideWithValue(_FakeReviewRepository()),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-      final count = find.text('1000');
-      expect(count, findsOneWidget);
-      final size = tester.getSize(count);
-      expect(size.width, greaterThan(size.height));
-    });
-  });
-
-  group('ProviderVerificationPage rejected state', () {
-    testWidgets('rejected shows one card with reason, never "not submitted"', (
-      tester,
-    ) async {
-      const reason = 'صورة البطاقة غير واضحة، يرجى إعادة التصوير بإضاءة جيدة';
-      await pumpPage(
-        tester,
-        const ProviderVerificationPage(),
-        overrides: [
-          providerVerificationProvider.overrideWith(
-            (ref) async => <String, dynamic>{
-              'verification_status': 'rejected',
-              'rejection_reason': reason,
-              'id_card_url': 'private/id.jpg',
-              'profile_photo_url': 'private/photo.jpg',
-            },
-          ),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.byIcon(Icons.error_outline), findsOneWidget);
-      expect(find.text(reason), findsOneWidget);
-      // The grey "not submitted" card must not accompany a rejection.
-      expect(find.byIcon(Icons.hourglass_top), findsNothing);
-    });
-  });
-
-  group('ProviderDocumentsPage actions', () {
-    testWidgets('320 / 1.6x Arabic: title and reason keep full width', (
-      tester,
-    ) async {
-      const reason = 'المستند منتهي الصلاحية ويحتاج إلى نسخة حديثة واضحة';
-      await pumpPage(
-        tester,
-        const ProviderDocumentsPage(),
-        overrides: [
-          providerDocumentsProvider.overrideWith(
-            (ref) async => <Map<String, dynamic>>[
-              {
-                'doc_type': 'identity',
-                'status': 'rejected',
-                'rejection_reason': reason,
-                'file_url': 'private/identity.jpg',
-              },
-              {
-                'doc_type': 'license',
-                'status': 'pending',
-                'file_url': 'private/license.jpg',
-              },
+  for (final textScale in kTextScales) {
+    group('RestaurantReviewsPage histogram', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: no overflow, 1000 stays on one line',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const RestaurantReviewsPage(merchantId: 'm1'),
+            overrides: [
+              reviewRepositoryProvider.overrideWithValue(
+                _FakeReviewRepository(),
+              ),
             ],
-          ),
-        ],
+          );
+          expect(tester.takeException(), isNull);
+          final count = find.text('1000');
+          expect(count, findsOneWidget);
+          final size = tester.getSize(count);
+          expect(size.width, greaterThan(size.height));
+        },
       );
-      expect(tester.takeException(), isNull);
-      expect(find.textContaining(reason), findsOneWidget);
     });
-  });
+  }
 
-  group('FinancialCenterPage recent transactions', () {
-    testWidgets('320 / 1.6x Arabic: amount drops under the description', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const FinancialCenterPage(),
-        overrides: [
-          financialSummaryProvider.overrideWith(
-            (ref) async => FinancialSummary(
-              balance: 370.5,
-              graceLimit: 500,
-              graceUsed: 100,
-              graceRemaining: 400,
-              commissionRate: 0.1,
-              pendingTopups: 0,
-              recentTransactions: [
-                WalletTransaction(
-                  id: 't1',
-                  type: 'credit',
-                  amount: 1234.5,
-                  description: 'شحن رصيد المحفظة عن طريق تحويل فودافون كاش رقم مرجعي طويل',
-                  balanceAfter: 1605,
-                  createdAt: DateTime(2026, 11, 20),
-                ),
-                WalletTransaction(
-                  id: 't2',
-                  type: 'debit',
-                  amount: 25,
-                  description: 'عمولة الطلب رقم 98765 من عميل التجمع الخامس',
-                  balanceAfter: 370.5,
-                  createdAt: DateTime(2026, 11, 21),
-                ),
-              ],
-            ),
-          ),
-          graceProvider.overrideWith(
-            (ref) async =>
-                const GraceInfo(limit: 500, used: 100, remaining: 400),
-          ),
-          topupRequestsProvider.overrideWith((ref) async => <TopupRequest>[]),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.textContaining('1234.50'), findsOneWidget);
-    });
-  });
-
-  group('ServiceBookingPage provider selector', () {
-    testWidgets('320 / 1.6x Arabic: card height is content-driven', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const ServiceBookingPage(categoryType: ServiceCategoryType.plumbing),
-        overrides: [
-          serviceBookingRepositoryProvider.overrideWithValue(
-            _FakeBookingRepository(),
-          ),
-          userLocationProvider.overrideWith(_FakeUserLocationNotifier.new),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.text('محمد أحمد عبدالله السيد'), findsOneWidget);
-    });
-  });
-
-  group('AdminDriversPage driver card', () {
-    testWidgets('320 / 1.6x Arabic: metric chips wrap, no right overflow', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        Scaffold(
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(12),
-            child: Builder(
-              builder: (context) => AdminDriverGlassTile(
-                driver: const {
-                  'name': 'أحمد محمد عبدالله',
-                  'phone': '01000000000',
-                  'is_active': true,
-                  'verification_status': 'pending',
-                  'rating': 4.8,
-                  'trips_count': 1234,
-                  'vehicle': {'model': 'دراجة نارية', 'plate': 'أ ب ج 1234'},
+  for (final textScale in kTextScales) {
+    group('ProviderVerificationPage rejected state', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: rejected shows one card with reason, '
+        'never "not submitted"',
+        (tester) async {
+          const reason =
+              'صورة البطاقة غير واضحة، يرجى إعادة التصوير بإضاءة جيدة';
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const ProviderVerificationPage(),
+            overrides: [
+              providerVerificationProvider.overrideWith(
+                (ref) async => <String, dynamic>{
+                  'verification_status': 'rejected',
+                  'rejection_reason': reason,
+                  'id_card_url': 'private/id.jpg',
+                  'profile_photo_url': 'private/photo.jpg',
                 },
-                cs: Theme.of(context).colorScheme,
-                l10n: AppLocalizations.of(context),
-                onVerify: () {},
-                onSuspend: () {},
               ),
-            ),
-          ),
-        ),
+            ],
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byIcon(Icons.error_outline), findsOneWidget);
+          expect(find.text(reason), findsOneWidget);
+          // The grey "not submitted" card must not accompany a rejection.
+          expect(find.byIcon(Icons.hourglass_top), findsNothing);
+        },
       );
-      expect(tester.takeException(), isNull);
-      expect(find.text('أحمد محمد عبدالله'), findsOneWidget);
     });
-  });
+  }
 
-  group('AdminProviderIntelligencePage summary cards', () {
-    testWidgets(
-      '320 / 1.6x Arabic: flexible heights, localized category chips',
-      (tester) async {
+  for (final textScale in kTextScales) {
+    group('ProviderDocumentsPage actions', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: title and reason keep full width',
+        (tester) async {
+          const reason = 'المستند منتهي الصلاحية ويحتاج إلى نسخة حديثة واضحة';
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const ProviderDocumentsPage(),
+            overrides: [
+              providerDocumentsProvider.overrideWith(
+                (ref) async => <Map<String, dynamic>>[
+                  {
+                    'doc_type': 'identity',
+                    'status': 'rejected',
+                    'rejection_reason': reason,
+                    'file_url': 'private/identity.jpg',
+                  },
+                  {
+                    'doc_type': 'license',
+                    'status': 'pending',
+                    'file_url': 'private/license.jpg',
+                  },
+                ],
+              ),
+            ],
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.textContaining(reason), findsOneWidget);
+        },
+      );
+    });
+  }
+
+  for (final textScale in kTextScales) {
+    group('FinancialCenterPage recent transactions', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: amount drops under the description',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const FinancialCenterPage(),
+            overrides: [
+              financialSummaryProvider.overrideWith(
+                (ref) async => FinancialSummary(
+                  balance: 370.5,
+                  graceLimit: 500,
+                  graceUsed: 100,
+                  graceRemaining: 400,
+                  commissionRate: 0.1,
+                  pendingTopups: 0,
+                  recentTransactions: [
+                    WalletTransaction(
+                      id: 't1',
+                      type: 'credit',
+                      amount: 1234.5,
+                      description: 'شحن رصيد المحفظة عن طريق تحويل فودافون كاش رقم مرجعي طويل',
+                      balanceAfter: 1605,
+                      createdAt: DateTime(2026, 11, 20),
+                    ),
+                    WalletTransaction(
+                      id: 't2',
+                      type: 'debit',
+                      amount: 25,
+                      description:
+                          'عمولة الطلب رقم 98765 من عميل التجمع الخامس',
+                      balanceAfter: 370.5,
+                      createdAt: DateTime(2026, 11, 21),
+                    ),
+                  ],
+                ),
+              ),
+              graceProvider.overrideWith(
+                (ref) async =>
+                    const GraceInfo(limit: 500, used: 100, remaining: 400),
+              ),
+              topupRequestsProvider.overrideWith(
+                (ref) async => <TopupRequest>[],
+              ),
+            ],
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.textContaining('1234.50'), findsOneWidget);
+        },
+      );
+    });
+  }
+
+  for (final textScale in kTextScales) {
+    group('ServiceBookingPage provider selector', () {
+      testWidgets('320 / ${textScale}x Arabic: card height is content-driven', (
+        tester,
+      ) async {
         await pumpPage(
           tester,
-          const AdminProviderIntelligencePage(),
+          textScale: textScale,
+          const ServiceBookingPage(categoryType: ServiceCategoryType.plumbing),
           overrides: [
-            providerIntelligenceProvider.overrideWith(
-              (ref) async => const ProviderIntelligence(
-                totalProviders: 1234,
-                verifiedProviders: 1000,
-                availableProviders: 999,
-                providersByCategory: [TypeCount(type: 'plumbing', count: 1234)],
-                bookingsByCategory: [TypeCount(type: 'plumbing', count: 1234)],
-              ),
+            serviceBookingRepositoryProvider.overrideWithValue(
+              _FakeBookingRepository(),
             ),
+            userLocationProvider.overrideWith(_FakeUserLocationNotifier.new),
           ],
         );
         expect(tester.takeException(), isNull);
-        // Raw backend type must be localized.
-        expect(find.text('سباكة'), findsNWidgets(2));
-        expect(find.text('plumbing'), findsNothing);
-      },
-    );
-  });
-
-  group('IntelligenceStatGrid shared widget', () {
-    testWidgets('320 / 1.6x Arabic: long labels never overflow', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const Scaffold(
-          body: SingleChildScrollView(
-            padding: EdgeInsets.all(16),
-            child: IntelligenceStatGrid(
-              wideColumns: 4,
-              stats: [
-                IntelligenceStat(
-                  title: 'إجمالي المبالغ المستحقة',
-                  value: '$shippedArabicCurrencyUnit 123457',
-                  icon: Icons.savings_outlined,
-                  color: Colors.green,
-                ),
-                IntelligenceStat(
-                  title: 'المحافظ',
-                  value: '12345',
-                  icon: Icons.account_balance_wallet_outlined,
-                  color: Colors.purple,
-                ),
-                IntelligenceStat(
-                  title: 'المعاملات',
-                  value: '1234',
-                  icon: Icons.receipt_long_rounded,
-                  color: Colors.blue,
-                ),
-                IntelligenceStat(
-                  title: 'الرصيد المتاح',
-                  value: '$shippedArabicCurrencyUnit 1235',
-                  icon: Icons.savings_outlined,
-                  color: Colors.teal,
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.text('12345'), findsOneWidget);
+        expect(find.text('محمد أحمد عبدالله السيد'), findsOneWidget);
+      });
     });
-  });
+  }
 
-  group('AdminAuditLogPage resource label (item 72)', () {
-    testWidgets('320 / 1.6x Arabic: known resource localizes, no raw code', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const AdminAuditLogPage(),
-        overrides: [
-          recentActivityProvider(const AdminAuditQuery()).overrideWith(
-            (ref) async => [
-              AdminActivityLog(
-                id: 'log1',
-                userId: 'admin1',
-                action: 'commission_rate_updated',
-                resource: 'service_category/plumbing',
-                timestamp: DateTime(2026, 11, 20, 14, 30),
+  for (final textScale in kTextScales) {
+    group('AdminDriversPage driver card', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: metric chips wrap, no right overflow',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: Builder(
+                  builder: (context) => AdminDriverGlassTile(
+                    driver: const {
+                      'name': 'أحمد محمد عبدالله',
+                      'phone': '01000000000',
+                      'is_active': true,
+                      'verification_status': 'pending',
+                      'rating': 4.8,
+                      'trips_count': 1234,
+                      'vehicle': {
+                        'model': 'دراجة نارية',
+                        'plate': 'أ ب ج 1234',
+                      },
+                    },
+                    cs: Theme.of(context).colorScheme,
+                    l10n: AppLocalizations.of(context),
+                    onVerify: () {},
+                    onSuspend: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.text('أحمد محمد عبدالله'), findsOneWidget);
+        },
+      );
+    });
+  }
+
+  for (final textScale in kTextScales) {
+    group('AdminProviderIntelligencePage summary cards', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: flexible heights, localized category chips',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const AdminProviderIntelligencePage(),
+            overrides: [
+              providerIntelligenceProvider.overrideWith(
+                (ref) async => const ProviderIntelligence(
+                  totalProviders: 1234,
+                  verifiedProviders: 1000,
+                  availableProviders: 999,
+                  providersByCategory: [
+                    TypeCount(type: 'plumbing', count: 1234),
+                  ],
+                  bookingsByCategory: [
+                    TypeCount(type: 'plumbing', count: 1234),
+                  ],
+                ),
               ),
             ],
-          ),
-        ],
+          );
+          expect(tester.takeException(), isNull);
+          // Raw backend type must be localized.
+          expect(find.text('سباكة'), findsNWidgets(2));
+          expect(find.text('plumbing'), findsNothing);
+        },
       );
-      expect(tester.takeException(), isNull);
-      // Localized "Service category" in Arabic, never the raw code.
-      expect(find.textContaining('فئة الخدمة'), findsOneWidget);
-      expect(find.textContaining('service_category'), findsNothing);
     });
-  });
+  }
+
+  for (final textScale in kTextScales) {
+    group('IntelligenceStatGrid shared widget', () {
+      testWidgets('320 / ${textScale}x Arabic: long labels never overflow', (
+        tester,
+      ) async {
+        await pumpPage(
+          tester,
+          textScale: textScale,
+          const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: IntelligenceStatGrid(
+                wideColumns: 4,
+                stats: [
+                  IntelligenceStat(
+                    title: 'إجمالي المبالغ المستحقة',
+                    value: '$shippedArabicCurrencyUnit 123457',
+                    icon: Icons.savings_outlined,
+                    color: Colors.green,
+                  ),
+                  IntelligenceStat(
+                    title: 'المحافظ',
+                    value: '12345',
+                    icon: Icons.account_balance_wallet_outlined,
+                    color: Colors.purple,
+                  ),
+                  IntelligenceStat(
+                    title: 'المعاملات',
+                    value: '1234',
+                    icon: Icons.receipt_long_rounded,
+                    color: Colors.blue,
+                  ),
+                  IntelligenceStat(
+                    title: 'الرصيد المتاح',
+                    value: '$shippedArabicCurrencyUnit 1235',
+                    icon: Icons.savings_outlined,
+                    color: Colors.teal,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('12345'), findsOneWidget);
+      });
+    });
+  }
+
+  for (final textScale in kTextScales) {
+    group('AdminAuditLogPage resource label (item 72)', () {
+      testWidgets(
+        '320 / ${textScale}x Arabic: known resource localizes, no raw code',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: textScale,
+            const AdminAuditLogPage(),
+            overrides: [
+              recentActivityProvider(const AdminAuditQuery()).overrideWith(
+                (ref) async => [
+                  AdminActivityLog(
+                    id: 'log1',
+                    userId: 'admin1',
+                    action: 'commission_rate_updated',
+                    resource: 'service_category/plumbing',
+                    timestamp: DateTime(2026, 11, 20, 14, 30),
+                  ),
+                ],
+              ),
+            ],
+          );
+          expect(tester.takeException(), isNull);
+          // Localized "Service category" in Arabic, never the raw code.
+          expect(find.textContaining('فئة الخدمة'), findsOneWidget);
+          expect(find.textContaining('service_category'), findsNothing);
+        },
+      );
+    });
+  }
 }
 
 class _FakeReviewRepository implements ReviewRepository {
@@ -653,82 +715,87 @@ void _registerOrderPageTests(
     Widget home, {
     List<Override> overrides,
     bool settle,
+    required double textScale,
   })
   pumpPage,
+  double textScale,
 ) {
   group('OrderTrackingPage price rows (item 35)', () {
-    testWidgets('320 / 1.6x Arabic: amounts fully readable, no overflow', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const OrderTrackingPage(orderId: 'o1'),
-        settle: false,
-        overrides: [
-          orderRepositoryProvider.overrideWithValue(
-            _FakeOrderRepository(order: _trackingOrder()),
-          ),
-          orderDeliveryRideProvider.overrideWith(
-            (ref, orderId) => Stream<OrderDeliveryRide?>.value(null),
-          ),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-      // The price rows sit below the fold after the tracking reorder
-      // (ETA card + driver section + 280-tall map on top) and the
-      // ListView builds lazily, so they are not built until the list is
-      // scrolled to them. Scroll first — this is the measurement: if the
-      // amounts are still not reachable or overflow, the test fails here
-      // and that is a real 320dp problem, not a missing scroll.
-      await tester.pump(const Duration(milliseconds: 500));
-      // '2469.00' appears twice in the details card by design (the one
-      // item's total IS the subtotal), so the scroll target is scoped to
-      // one occurrence: the subtotal row's value. scrollUntilVisible
-      // needs exactly one match, and a bare textContaining would throw
-      // before scrolling starts. The scrollable is the page's Scrollable,
-      // not the ListView widget that builds it.
-      final l10n = AppLocalizations.of(
-        tester.element(find.byType(OrderTrackingPage)),
-      );
-      final subtotalValue = find.descendant(
-        of: find.ancestor(
-          of: find.text(l10n.subtotal),
-          matching: find.byType(Row),
-        ),
-        matching: find.textContaining('2469.00'),
-      );
-      await tester.scrollUntilVisible(
-        subtotalValue,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pump();
-      // Scrolling builds new AnimatedFadeIn widgets below the fold whose
-      // 100ms timers are still pending after the single pump above; let
-      // them fire before the test ends, otherwise the framework fails
-      // the test for a pending timer after the body — not a layout
-      // problem, just a leftover animation timer.
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(tester.takeException(), isNull);
-      // Full amount, never ellipsized.
-      expect(find.textContaining('2469.00'), findsWidgets);
-      expect(find.textContaining('2494.00'), findsWidgets);
-      // And actually readable: the rendered amount lines are not cut off.
-      for (final amount in ['2469.00', '2494.00']) {
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.textContaining(amount).first,
+    testWidgets(
+      '320 / ${textScale}x Arabic: amounts fully readable, no overflow',
+      (tester) async {
+        await pumpPage(
+          tester,
+          textScale: textScale,
+          const OrderTrackingPage(orderId: 'o1'),
+          settle: false,
+          overrides: [
+            orderRepositoryProvider.overrideWithValue(
+              _FakeOrderRepository(order: _trackingOrder()),
+            ),
+            orderDeliveryRideProvider.overrideWith(
+              (ref, orderId) => Stream<OrderDeliveryRide?>.value(null),
+            ),
+          ],
         );
-        expect(paragraph.didExceedMaxLines, isFalse);
-      }
-    });
+        expect(tester.takeException(), isNull);
+        // The price rows sit below the fold after the tracking reorder
+        // (ETA card + driver section + 280-tall map on top) and the
+        // ListView builds lazily, so they are not built until the list is
+        // scrolled to them. Scroll first — this is the measurement: if the
+        // amounts are still not reachable or overflow, the test fails here
+        // and that is a real 320dp problem, not a missing scroll.
+        await tester.pump(const Duration(milliseconds: 500));
+        // '2469.00' appears twice in the details card by design (the one
+        // item's total IS the subtotal), so the scroll target is scoped to
+        // one occurrence: the subtotal row's value. scrollUntilVisible
+        // needs exactly one match, and a bare textContaining would throw
+        // before scrolling starts. The scrollable is the page's Scrollable,
+        // not the ListView widget that builds it.
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(OrderTrackingPage)),
+        );
+        final subtotalValue = find.descendant(
+          of: find.ancestor(
+            of: find.text(l10n.subtotal),
+            matching: find.byType(Row),
+          ),
+          matching: find.textContaining('2469.00'),
+        );
+        await tester.scrollUntilVisible(
+          subtotalValue,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump();
+        // Scrolling builds new AnimatedFadeIn widgets below the fold whose
+        // 100ms timers are still pending after the single pump above; let
+        // them fire before the test ends, otherwise the framework fails
+        // the test for a pending timer after the body — not a layout
+        // problem, just a leftover animation timer.
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(tester.takeException(), isNull);
+        // Full amount, never ellipsized.
+        expect(find.textContaining('2469.00'), findsWidgets);
+        expect(find.textContaining('2494.00'), findsWidgets);
+        // And actually readable: the rendered amount lines are not cut off.
+        for (final amount in ['2469.00', '2494.00']) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.textContaining(amount).first,
+          );
+          expect(paragraph.didExceedMaxLines, isFalse);
+        }
+      },
+    );
   });
 
   group('OrdersPage status chip (item 37)', () {
-    testWidgets('320 / 1.6x Arabic: status chip gets its own line', (
+    testWidgets('320 / ${textScale}x Arabic: status chip gets its own line', (
       tester,
     ) async {
       await pumpPage(
         tester,
+        textScale: textScale,
         const OrdersPage(),
         settle: false,
         overrides: [
@@ -792,39 +859,43 @@ void _registerMerchantOrdersTest(
     Widget home, {
     List<Override> overrides,
     bool settle,
+    required double textScale,
   })
   pumpPage,
+  double textScale,
 ) {
   group('MerchantOrdersPage rows (item 34)', () {
-    testWidgets('320 / 1.6x Arabic: amount on own line, actions wrap', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const MerchantOrdersPage(),
-        settle: false,
-        overrides: [
-          merchantDashboardRepositoryProvider.overrideWithValue(
-            _FakeMerchantDashboardRepository(
-              orders: [
-                MerchantOrder(
-                  id: 'mo1',
-                  customerId: 'c1',
-                  customerName: 'أحمد محمد عبدالله إبراهيم',
-                  totalAmount: 12345.67,
-                  status: 'pending',
-                  createdAt: DateTime(2026, 1, 1),
-                ),
-              ],
+    testWidgets(
+      '320 / ${textScale}x Arabic: amount on own line, actions wrap',
+      (tester) async {
+        await pumpPage(
+          tester,
+          textScale: textScale,
+          const MerchantOrdersPage(),
+          settle: false,
+          overrides: [
+            merchantDashboardRepositoryProvider.overrideWithValue(
+              _FakeMerchantDashboardRepository(
+                orders: [
+                  MerchantOrder(
+                    id: 'mo1',
+                    customerId: 'c1',
+                    customerName: 'أحمد محمد عبدالله إبراهيم',
+                    totalAmount: 12345.67,
+                    status: 'pending',
+                    createdAt: DateTime(2026, 1, 1),
+                  ),
+                ],
+              ),
             ),
-          ),
-          // Empty id skips the realtime subscription in initState.
-          providerMerchantIdProvider.overrideWith((ref) async => ''),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-      expect(find.textContaining('12345.67'), findsWidgets);
-    });
+            // Empty id skips the realtime subscription in initState.
+            providerMerchantIdProvider.overrideWith((ref) async => ''),
+          ],
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('12345.67'), findsWidgets);
+      },
+    );
   });
 }
 
@@ -849,15 +920,18 @@ void _registerDriverDeliveryDetailTest(
     Widget home, {
     List<Override> overrides,
     bool settle,
+    required double textScale,
   })
   pumpPage,
+  double textScale,
 ) {
   group('DriverDeliveryDetailPage fare rows (item 47)', () {
-    testWidgets('320 / 1.6x Arabic: fare readable, no overflow', (
+    testWidgets('320 / ${textScale}x Arabic: fare readable, no overflow', (
       tester,
     ) async {
       await pumpPage(
         tester,
+        textScale: textScale,
         const DriverDeliveryDetailPage(id: 'del1'),
         settle: false,
         overrides: [
@@ -983,24 +1057,28 @@ void _registerReservationTest(
     Widget home, {
     List<Override> overrides,
     bool settle,
+    required double textScale,
   })
   pumpPage,
+  double textScale,
 ) {
   group('RestaurantReservationPage date chips (item 42)', () {
-    testWidgets('320 / 1.6x Arabic: date chips fully visible, no overflow', (
-      tester,
-    ) async {
-      await pumpPage(
-        tester,
-        const RestaurantReservationPage(merchantId: 'm1'),
-        overrides: [
-          branchRepositoryProvider.overrideWithValue(_FakeBranchRepository()),
-          reservationRepositoryProvider.overrideWithValue(
-            _FakeReservationRepository(),
-          ),
-        ],
-      );
-      expect(tester.takeException(), isNull);
-    });
+    testWidgets(
+      '320 / ${textScale}x Arabic: date chips fully visible, no overflow',
+      (tester) async {
+        await pumpPage(
+          tester,
+          textScale: textScale,
+          const RestaurantReservationPage(merchantId: 'm1'),
+          overrides: [
+            branchRepositoryProvider.overrideWithValue(_FakeBranchRepository()),
+            reservationRepositoryProvider.overrideWithValue(
+              _FakeReservationRepository(),
+            ),
+          ],
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

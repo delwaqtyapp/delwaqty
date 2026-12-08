@@ -13058,4 +13058,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'كابتن $name';
   }
+
+  @override
+  String get adminPayoutCapsUnknown =>
+      'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
 }

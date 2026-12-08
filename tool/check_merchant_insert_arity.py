@@ -335,7 +335,43 @@ def check_file(path):
     return bad
 
 
+
+def self_test():
+    """Prove check_file fails on each shape it exists for, and passes a good one.
+
+    The shapes are the ones 968 shipped and check_sql_parse accepted: a VALUES
+    tuple missing a value, and a multi-row insert given the extra values in the
+    first row only. A fixture that only covers the good shape would prove the
+    file loads, not that the check bites.
+    """
+    import tempfile
+    cases = [
+        ('values short by one', 'insert into merchants (a, b) values (1);', 1),
+        ('values matching', 'insert into merchants (a, b) values (1, 2);', 0),
+        ('no insert at all', 'select 1;', 0),
+        ('multi-row, extra in the first row only',
+         'insert into merchants (a, b) values (1, 2, 3), (4, 5);', 1),
+    ]
+    tmp = tempfile.mkdtemp(prefix='arity-selftest-')
+    failures = []
+    for i, (label, body, want) in enumerate(cases):
+        path = os.path.join(tmp, 'case%d.sql' % i)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(body + '\n')
+        got = len(check_file(path))
+        if got != want:
+            failures.append('%s: expected %d problem(s), got %d' % (label, want, got))
+    if failures:
+        for f in failures:
+            sys.stderr.write('check_merchant_insert_arity --self-test: %s\n' % f)
+        return 1
+    print('check_merchant_insert_arity --self-test: %d case(s), all as expected' % len(cases))
+    return 0
+
+
 def main():
+    if '--self-test' in sys.argv[1:]:
+        return self_test()
     args = [a for a in sys.argv[1:] if not a.startswith('-')]
     files = []
     for a in args:

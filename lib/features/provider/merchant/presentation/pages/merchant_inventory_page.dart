@@ -38,6 +38,7 @@ class MerchantInventoryPage extends ConsumerWidget {
               final id = merchantIdAsync.value;
               if (id != null && id.isNotEmpty) {
                 ref.invalidate(merchantStockProvider(id));
+                ref.invalidate(merchantStockTotalProvider(id));
               }
             },
           ),

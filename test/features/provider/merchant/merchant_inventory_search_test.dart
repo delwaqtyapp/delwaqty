@@ -126,6 +126,45 @@ void main() {
     expect(find.text(l10n.inventoryTotalUnavailable(2)), findsOneWidget);
   });
 
+  testWidgets('the toolbar refresh re-reads the total as well as the list', (
+    tester,
+  ) async {
+    var listReads = 0;
+    var totalReads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          providerMerchantIdProvider.overrideWith((ref) async => 'm1'),
+          merchantStockProvider.overrideWith((ref, id) async {
+            listReads++;
+            return [_item('1', 'شاي')];
+          }),
+          merchantStockTotalProvider.overrideWith((ref, id) async {
+            totalReads++;
+            return 1;
+          }),
+        ],
+        child: MaterialApp(
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const MerchantInventoryPage(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(listReads, 1);
+    expect(totalReads, 1);
+    await tester.tap(find.byIcon(Icons.refresh_rounded));
+    await tester.pump();
+    await tester.pump();
+    // The list and the count are two providers; the notice compares them, so
+    // a refresh that re-reads only one can print a stale "shown of total".
+    expect(listReads, 2);
+    expect(totalReads, 2);
+  });
+
   testWidgets('while a query is up the chips go quiet and the notice stays', (
     tester,
   ) async {

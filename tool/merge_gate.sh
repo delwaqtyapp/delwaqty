@@ -226,9 +226,11 @@ gate() {
   if [ "$fails" -gt 0 ]; then
     echo "NOT MERGEABLE: $fails refusal(s)"
     # A head nobody has verdicted yet is not a refusal - nothing has been judged, and the verdicts
-    # are a response to a run that has to happen first. Exit 4 so the caller can report neutral,
-    # which keeps the merge blocked without leaving a failure on the head that a later run cannot
-    # clear.
+    # are a response to a run that has to happen first. Exit 4 so the caller posts a FAILURE, not a
+    # neutral: GitHub counts neutral as satisfying a required status check, so neutral here would be
+    # a green light on a head nobody signed. Clearing it costs one signature and a re-run, and
+    # because the check run is updated in place, the re-run clears this red instead of leaving a
+    # second one behind.
     if [ "$NOVERDICT" = 1 ] && [ "$fails" = 1 ]; then return 4; fi
     return 2
   fi
@@ -398,7 +400,24 @@ mutations() {
 # --- live mode ---------------------------------------------------------------
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
-api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+api() {
+  # Two retries on 5xx and 429, then give up. A transient 500 inside the gate used to reach a human
+  # as an exit 3 - "could not read the verdicts" - which is a failure that costs a comment to clear.
+  # Retrying inside the gate turns most of those into the correct conclusion without touching the
+  # mapping: a failure is still the honest answer for a gate that could not see its input, it just
+  # should not be the first answer to a blip.
+  local attempt=1 out code
+  while :; do
+    out=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@")
+    code=${out##*$'\n'}
+    out=${out%$'\n'*}
+    case "$code" in
+      429|500|502|503|504) if [ "$attempt" -lt 3 ]; then attempt=$((attempt+1)); sleep $((attempt*2)); continue; fi ;;
+    esac
+    printf '%s' "$out"
+    return 0
+  done
+}
 
 conclusion_for() {
   # The conclusion a required context may carry for this outcome. Only exit 0 is success. Nothing
@@ -476,12 +495,23 @@ live() {
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced
+  local produced malformed
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
+  # A GO naming this head with no PRODUCED BY line is not "no verdict yet". Saying so sends the next
+  # person looking for a reviewer who has already reviewed, and the fix is one line in a comment
+  # they can see. Name the comment and the missing field instead.
+  malformed=$(jq -r --arg h "$head" '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO")) and (.body|test("(?m)^PRODUCED BY:"))) ] | length' "$dir/comments.json" 2>/dev/null || echo 0)
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
-    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+    local bare
+    bare=$(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | .at] | length' "$dir/comments.json" 2>/dev/null || echo 0)
+    if [ "${bare:-0}" != 0 ]; then
+      echo "MALFORMED GO: a GO verdict names this head but carries no PRODUCED BY line, so there is no producing lane to judge. This is not 'no verdict yet' - a reviewer has signed. The comment(s): $(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select((.body|test("(?m)^PRODUCED BY:"))|not) | .at] | join(", ")' "$dir/comments.json" 2>/dev/null || true). Add the line 'PRODUCED BY: <lane>' and the gate can read it."
+      echo "NOT MERGEABLE: 1 refusal(s)"
+      return 2
+    fi
+    echo "NO VERDICT YET: no GO verdict names this head at all, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac

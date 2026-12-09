@@ -13,18 +13,32 @@ name: Merge gate
 # clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
 # yet, failed, and the head was poisoned before anyone could review it.
 #
-# So the gate posts neutral when there is nothing to judge yet, success when the verdicts pass, and
-# failure only for a real refusal. Neutral does not satisfy a required check, so a head with no
-# verdicts still cannot merge.
+# So the gate posts success when the verdicts pass and failure for everything else, including a head
+# nobody has judged yet. It used to post neutral for that, on the belief that neutral does not
+# satisfy a required check - it does, and on 2026-12-09 #1490 merged money-path code at 6fab14d1 on
+# a neutral verdict-lanes with one approving lane and no security verdict.
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
 
+# No `edited` on either event. A bot editing its own comment re-ran this gate, and with a
+# per-pull-request concurrency group and cancel-in-progress the newest run wins - so an edit could
+# cancel the run that had the evidence and leave whatever it posted in its place. On 2026-12-09 a
+# merge gate run at 51d6de4 concluded success in 30 seconds, triggered by `coderabbitai[bot]
+# edited`, while the CI/CD run at that head had not finished. created and deleted stay: a new
+# comment can be the verdict, and a deleted one can take a verdict away.
+# pull_request_target, not pull_request, and that is the point. A pull_request run executes the
+# WORKFLOW FILE FROM THE PULL REQUEST. The header above says the script comes from the base branch,
+# and it does - but the YAML that invokes it, reads its exit code and publishes the conclusion was the
+# pull request's own copy, so a PR could add `env: MUTANT: no_security` here, print GATE PASS and
+# publish success. pull_request_target runs the workflow from the base branch, so the file that judges
+# the PR is never a file the PR can edit. Nothing from the head is checked out: every checkout below
+# is the base sha, and the script's own MUTANT hole is closed in the same change.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   issue_comment:
-    types: [created, edited, deleted]
+    types: [created, deleted]
 
 permissions:
   contents: read
@@ -37,8 +51,13 @@ jobs:
   gate:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
-    name: merge gate
-    if: github.event_name == 'pull_request'
+    #
+    # And not called "merge gate" either, which is what it was until 2026-12-09. That name reads as
+    # a judgement in the checks list, and this job is green whenever the script merely ran - it is
+    # green on a head the script refused. Two of us built a fail-open theory on that reading in one
+    # evening, which is the whole argument for the name saying what it is.
+    name: gate script ran (not a verdict)
+    if: github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,9 +108,13 @@ jobs:
           if [ "$rc" = 0 ]; then
             concl=success
           elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
-            # blocked; it is not a failure that sits on the head for good.
-            concl=neutral
+            # Nothing to judge yet, and that is now a FAILURE of the required context. It used to be
+            # neutral, on the belief that neutral does not satisfy a required check - it does, and
+            # #1490 merged money-path code at 6fab14d1 on a neutral verdict-lanes with one approving
+            # lane and no security verdict. The title keeps the distinction for a human reader; the
+            # conclusion makes it block.
+            concl=failure
+            title="merge gate: nothing to judge yet, so nothing may merge"
           else
             concl=failure
           fi
@@ -103,13 +126,13 @@ jobs:
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            jq -n --arg c "$concl" --arg t "$summary" --arg ti "${title:-merge gate: $concl}" '{conclusion:$c, output:{title:$ti, summary:$t}}' > /tmp/check.json
             curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
             echo "verdict-lanes $existing updated to $concl at $head"
           else
             jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:($ti // ("merge gate: " + $c)), summary:$t}}' > /tmp/check.json
             curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/check-runs" -d @/tmp/check.json > /dev/null
             echo "verdict-lanes posted as $concl at $head"

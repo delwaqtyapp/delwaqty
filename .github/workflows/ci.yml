@@ -271,6 +271,17 @@ jobs:
         run: |
           python3 tool/check_rule_table.py --self-test
           python3 tool/check_rule_table.py
+      - name: Substitution patches carried
+        # A migration can add a guard to a function it does not define, by reading
+        # pg_get_functiondef and replacing an anchor (708 does exactly this). A later
+        # full-body CREATE OR REPLACE written from the original text drops the guard
+        # silently and nothing notices: 1163 did it to 708's cash gate, and a cash ride
+        # settled before the captain collected the cash. This refuses that, for the
+        # three functions it has already happened to. The list is the record; add a
+        # triple when a new instance is found rather than making the check cleverer.
+        run: |
+          python3 tool/check_substitution_patches_carried.py --self-test
+          python3 tool/check_substitution_patches_carried.py
       - name: Every check refuses an empty input
         # A check that counts the files it found cannot know the right total, but
         # it always knows when the total is zero, and zero is the case that goes

@@ -78,6 +78,10 @@ TABLE = {
     # refuses rather than passing over nothing: "postcheck check: no migrations under
     # <dir>/supabase/migrations", exit 2.
     'tool/check_postcheck_tokens.py': ['--tree', '{root}'],
+    # Reads supabase/migrations and nothing else. Pointed at an empty tree it has no
+    # migration to read, which is the case this table is for: it refuses with exit 2
+    # rather than reporting that nothing was dropped.
+    'tool/check_substitution_patches_carried.py': ['--root', '{root}'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

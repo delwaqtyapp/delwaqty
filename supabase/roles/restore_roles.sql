@@ -29,7 +29,18 @@
 DO $roles$
 DECLARE
   v_role text;
+  v_super boolean;
 BEGIN
+  -- BYPASSRLS is a superuser-only attribute in PostgreSQL 16: a role with CREATEROLE
+  -- can create these roles and cannot give them BYPASSRLS. Measured on staging
+  -- 2026-12-09: the management API's role created a test role and then failed with
+  -- "Only roles with the SUPERUSER attribute may alter roles with the SUPERUSER
+  -- attribute" on the ALTER. So this file runs as the project's supabase_admin, and
+  -- says so here instead of failing halfway with an error about the wrong thing.
+  SELECT rolsuper INTO v_super FROM pg_roles WHERE rolname = current_user;
+  IF NOT coalesce(v_super, false) THEN
+    RAISE EXCEPTION 'restore_roles: must run as a superuser (supabase_admin); % is not, and BYPASSRLS cannot be granted without it', current_user;
+  END IF;
   FOREACH v_role IN ARRAY ARRAY['backup', 'backup_ro'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN
       EXECUTE format('CREATE ROLE %I', v_role);

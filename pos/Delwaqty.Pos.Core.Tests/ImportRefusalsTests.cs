@@ -91,6 +91,21 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.DoesNotContain("Reject(row, \"", source);
             Assert.DoesNotContain("new CatalogImportFormatException(\"", source);
             Assert.DoesNotContain("row.Warnings.Add(\"", source);
+
+            // Those three shapes miss the one that got in: a private helper that builds the sentence
+            // and returns it. So the rule is the whole file - the only Arabic the runner may hold is
+            // the connector between two holes the table left open. Anything longer is a sentence
+            // written where it is used, which is how a refusal ends up outside the table.
+            var connectors = new[] { " أو ", "السطر ", " والسطر " };
+            var arabic = System.Text.RegularExpressions.Regex
+                .Matches(source, "\"[^\"\r\n]*\"")
+                .Cast<System.Text.RegularExpressions.Match>()
+                .Select(m => m.Value.Trim('"'))
+                .Where(lit => System.Text.RegularExpressions.Regex.IsMatch(lit, "[\u0600-\u06FF]"))
+                .Where(lit => !connectors.Contains(lit))
+                .ToList();
+            Assert.True(arabic.Count == 0,
+                "a sentence is written in the runner instead of the table: " + string.Join(" | ", arabic));
         }
 
         private static string ReadRunnerSource()

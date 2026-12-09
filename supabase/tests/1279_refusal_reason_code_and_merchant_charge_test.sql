@@ -1,0 +1,210 @@
+-- Test for 1279: the refusal reason code, and the merchant charge when the fault is his.
+--
+--   A  the column exists and only the four values are accepted; 'other' is refused
+--      with INVALID_REASON and leaves no incident behind.
+--   B  'short' records the reason on the incident and charges the merchant the
+--      delivery fee on his commission ledger.
+--   C  the captain is still paid exactly what 849 paid him before this file: one
+--      cancellation_compensation row for the fee. This file does not touch that path.
+--   D  'not_wanted' charges the merchant nothing.
+--   E  what this file must NOT bring in: no customer debt table, no waiver table.
+--
+-- The fixture and the report helper are 1159's, unchanged: they drive the real path
+-- (captain_report_customer_refused -> the finalizer -> the order row) rather than
+-- inserting incidents by hand, because a test that inserts the fact stays green
+-- through the exact bug it was written to catch.
+--
+-- Written, not yet run: there is no PostgreSQL server in this environment (the
+-- bundled one has no postgis, so the chain cannot build). CI is the first execution.
+
+BEGIN;
+SELECT plan(14);
+
+CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
+                         m1 uuid, m2 uuid, d1 uuid,
+                         r_paid uuid, r_short uuid, r_paidshort uuid, r_wrong uuid,
+                         r_damaged uuid, r_none uuid, r_invalid uuid, r_debt uuid,
+                         r_reject uuid, r_mreject uuid, r_settle uuid,
+                         o_paid uuid, o_short uuid, o_paidshort uuid, o_wrong uuid,
+                         o_damaged uuid, o_none uuid, o_invalid uuid, o_debt uuid,
+                         o_reject uuid, o_mreject uuid, o_settle uuid);
+GRANT SELECT ON _t912 TO anon, authenticated;
+-- The fixture records which step died and why, in the test's own title: the CI log
+-- cuts a failing line at about 120 characters and drops the died: diagnostic.
+CREATE TEMP TABLE _t912_fxerr (step text, msg text);
+
+DO $fx$
+DECLARE v_step text := 'declare'; v_reg uuid := gen_random_uuid(); cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+        oth uuid := gen_random_uuid(); fin uuid := gen_random_uuid();
+        own uuid := gen_random_uuid(); mow uuid := gen_random_uuid();
+        m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
+        d1 uuid := gen_random_uuid();
+        r_paid uuid := gen_random_uuid(); r_short uuid := gen_random_uuid();
+        r_paidshort uuid := gen_random_uuid(); r_wrong uuid := gen_random_uuid();
+        r_damaged uuid := gen_random_uuid(); r_none uuid := gen_random_uuid();
+        r_invalid uuid := gen_random_uuid(); r_debt uuid := gen_random_uuid();
+        r_reject uuid := gen_random_uuid(); r_mreject uuid := gen_random_uuid();
+        r_settle uuid := gen_random_uuid();
+        o_paid uuid := gen_random_uuid(); o_short uuid := gen_random_uuid();
+        o_paidshort uuid := gen_random_uuid(); o_wrong uuid := gen_random_uuid();
+        o_damaged uuid := gen_random_uuid(); o_none uuid := gen_random_uuid();
+        o_invalid uuid := gen_random_uuid(); o_debt uuid := gen_random_uuid();
+        o_reject uuid := gen_random_uuid(); o_mreject uuid := gen_random_uuid();
+        o_settle uuid := gen_random_uuid();
+BEGIN
+  -- financial_permissions has foreign keys to auth.users, so the six ids exist there
+  -- first, as 601_admin_money_fixes_test and financial_helpers_561_regression seed them.
+  v_step := 'auth.users';
+  INSERT INTO auth.users(id, email)
+    SELECT g, g::text || '@example.invalid' FROM unnest(ARRAY[cap, cu, oth, fin, own, mow]) g
+    ON CONFLICT (id) DO NOTHING;
+  v_step := 'users';
+  INSERT INTO public.users(id, email, full_name, role) VALUES
+    (cap, cap::text||'@example.invalid', 'Refusal Captain', 'driver'),
+    (cu,  cu::text||'@example.invalid',  'Refusing Customer', 'customer'),
+    (oth, oth::text||'@example.invalid', 'Bystander', 'customer'),
+    (fin, fin::text||'@example.invalid', 'Finance Staff', 'admin'),
+    (own, own::text||'@example.invalid', 'Owner', 'owner'),
+    (mow, mow::text||'@example.invalid', 'Shop Owner', 'merchant')
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+
+  v_step := 'financial_permissions';
+  INSERT INTO public.financial_permissions (user_id, permission, granted_by) VALUES
+    (fin, 'reverse_captain_compensation', own),
+    (fin, 'settle_customer_debt', own),
+    (fin, 'write_off_customer_debt', own);
+
+  -- 361's _admin_scope_allows: is_admin() (675: admin_management row), then an assignment that
+  -- covers the customer's region (scope set explicitly: 860 made the default 'self'), and the
+  -- region on users AND on user_region_preferences. Without these fin gets a denial that looks like a bug.
+  v_step := 'finance admin scope';
+  INSERT INTO public.regions(id, code, name_ar, type) VALUES (v_reg, 'fx912-' || v_reg::text, 'منطقة اختبار', 'city');
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active) VALUES (fin, own, true);
+  INSERT INTO public.admin_region_assignments(admin_id, region_id, scope, created_by) VALUES (fin, v_reg, 'descendants', own);
+  UPDATE public.users SET region_id = v_reg WHERE id IN (cu, oth);
+  INSERT INTO public.user_region_preferences(user_id, region_id, source)
+    SELECT g, v_reg, 'verified' FROM unnest(ARRAY[cu, oth]) g;
+
+  v_step := 'merchants';
+  INSERT INTO public.merchants(id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+    VALUES (m1, mow, 'Refusal Shop', 15, 20, 'active', true),
+           (m2, own, 'Second Shop', 15, 20, 'active', true);
+  v_step := 'drivers';
+  INSERT INTO public.drivers(id, user_id, full_name) VALUES (d1, cap, 'Refusal Captain');
+
+  v_step := 'orders';
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal,
+                            delivery_fee, total_amount, payment_status)
+    VALUES (o_paid,     cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
+           (o_short,    cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_paidshort,cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
+           (o_wrong,    cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_damaged,  cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_none,     cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_invalid,  cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_debt,     cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_reject,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_mreject,  cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_settle,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending');
+
+  v_step := 'rides';
+  INSERT INTO public.rides(id, driver_id, order_id, status,
+                           pickup_latitude, pickup_longitude,
+                           dropoff_latitude, dropoff_longitude)
+    VALUES (r_paid, d1, o_paid, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_short, d1, o_short, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_paidshort, d1, o_paidshort, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_wrong, d1, o_wrong, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_damaged, d1, o_damaged, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_none, d1, o_none, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_invalid, d1, o_invalid, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_debt, d1, o_debt, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_reject, d1, o_reject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_mreject, d1, o_mreject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+  -- the captain is at the door: the arrival check is what decides whether
+  -- the fee is paid at report time or held for review
+  INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
+    VALUES (d1, 30.1, 31.1, now())
+  ON CONFLICT (driver_id) DO UPDATE
+    SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude,
+        updated_at = EXCLUDED.updated_at;
+
+  v_step := 'fixture table';
+  INSERT INTO _t912 VALUES (cap, cu, oth, fin, own, mow, m1, m2, d1,
+    r_paid, r_short, r_paidshort, r_wrong, r_damaged, r_none, r_invalid, r_debt,
+    r_reject, r_mreject, r_settle,
+    o_paid, o_short, o_paidshort, o_wrong, o_damaged, o_none, o_invalid, o_debt,
+    o_reject, o_mreject, o_settle);
+EXCEPTION WHEN OTHERS THEN
+  INSERT INTO _t912_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
+END
+$fx$;
+SELECT ok(NOT EXISTS (SELECT 1 FROM _t912_fxerr),
+  'fixture: ' || COALESCE((SELECT 'died at ' || step || ': ' || left(msg, 70) FROM _t912_fxerr LIMIT 1),
+                          'captain, customer, two shops, owner, finance admin, eleven orders'));
+
+-- a helper: report a refusal as the captain, with a reason when given
+CREATE OR REPLACE FUNCTION pg_temp.t912_report(p_order uuid, p_note text, p_reason text)
+RETURNS jsonb LANGUAGE plpgsql AS $fn$
+DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(p_order, p_note, p_reason);
+  PERFORM set_config('role', 'postgres', true);
+  RETURN v;
+END
+$fn$;
+
+-- ── 'not_wanted': the customer keeps paying the fee, and owes it if unpaid ──
+
+-- ── A: the column and the four values ─────────────────────────────────────
+SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+                     AND column_name = 'refusal_reason_code'),
+  'delivery_incidents carries refusal_reason_code');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conname = 'delivery_incidents_refusal_reason_code_check'),
+  'the four-value check constraint is there');
+
+SELECT is((pg_temp.t912_report((SELECT o_invalid FROM _t912), 'سبب مخترع', 'other') ->> 'code'),
+  'INVALID_REASON', 'a reason outside the four is refused');
+SELECT is((SELECT count(*) FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_invalid),
+  0::bigint, 'the refused reason leaves no incident behind');
+
+-- ── B: merchant fault records the reason and charges the merchant ─────────
+SELECT is((pg_temp.t912_report((SELECT o_short FROM _t912), 'ناقص', 'short') ->> 'ok'),
+  'true', 'a short delivery is recorded');
+SELECT is((SELECT i.refusal_reason_code FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_short),
+  'short', 'the incident carries the reason the captain gave');
+SELECT is((SELECT l.kind || '/' || l.amount::text FROM public.merchant_commission_ledger l, _t912 t
+            WHERE l.order_id = t.o_short),
+  'refusal_delivery_fee/-15.00', 'the merchant is charged the delivery fee on his own ledger');
+
+-- ── C: the captain's pay is 849's, untouched by this file ────────────────
+SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_short),
+  'cancellation_compensation/15.00', 'the captain is paid the fee as one ledger row, as 849 does');
+
+-- ── D: not the merchant's fault, no charge ───────────────────────────────
+SELECT is((pg_temp.t912_report((SELECT o_paid FROM _t912), 'مش عايزه', 'not_wanted') ->> 'ok'),
+  'true', 'a not_wanted refusal is recorded');
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, _t912 t
+            WHERE l.order_id = t.o_paid),
+  0::bigint, 'the merchant is charged nothing when the customer simply did not want it');
+
+-- ── E: the models this file deliberately does not bring ──────────────────
+SELECT ok(to_regclass('public.customer_delivery_debts') IS NULL,
+  'no customer debt table: the fee is not a debt in this file');
+SELECT ok(to_regclass('public.refusal_waivers') IS NULL,
+  'no waiver table: the compensation model is not this file');
+SELECT is((SELECT o.status || '/' || o.cancelled_by FROM public.orders o, _t912 t
+            WHERE o.id = t.o_short),
+  'cancelled/customer', 'the refusal closes the order the way it always did');
+
+SELECT * FROM finish();
+ROLLBACK;

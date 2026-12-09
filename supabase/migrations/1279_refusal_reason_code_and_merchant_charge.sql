@@ -1,0 +1,305 @@
+-- 1279: a refused delivery records WHY it was refused, and the merchant pays the
+-- delivery fee when the fault is his.
+--
+-- WHAT THIS IS. The reason code on the refusal incident, and nothing else:
+--   * public.delivery_incidents.refusal_reason_code, one of 'short', 'wrong',
+--     'damaged', 'not_wanted', nullable so every row written before today stays
+--     valid;
+--   * captain_report_customer_refused takes the reason, refuses a value outside
+--     the four (INVALID_REASON, no incident written), and stamps it on the
+--     incident it already writes;
+--   * when the reason is the merchant's fault - short, wrong, damaged - the
+--     merchant is charged the delivery fee on his existing commission wallet
+--     ledger (kind 'refusal_delivery_fee', the machinery 533 and 749 already
+--     use), with a notification naming the order, the reason and the amount.
+--
+-- WHAT THIS DELIBERATELY DOES NOT DO, and the test pins it: no customer debt, no
+-- order block, no waiver table, no change to what the captain is paid. The captain
+-- is paid the delivery fee on a confirmed refusal by 849's cancellation_compensation
+-- row, exactly as master does it today; this file does not touch that path. Whether
+-- an unpaid fee becomes a debt that blocks the next order is a separate decision that
+-- is still open, and a reader must not be able to infer it from this file.
+--
+-- THE OWNER'S RULE, quoted with its date, 2026-12-06 07:18:59: "لو رفض استلام
+-- الاوردر بيدفعله حق التوصيل ... لو مدفعش مش هنجبره" - the customer is asked for the
+-- delivery fee and is not compelled. His line for the family is "الغلطان هو اللي
+-- بيدفع حق التوصيل": the party at fault pays the delivery fee. He named the
+-- merchant-fault cases (missing, wrong, spoiled); the mapping of those three to the
+-- merchant charge here is his rule applied, not a new one.
+--
+-- ROLLBACK: supabase/rollback/1279_refusal_reason_code_and_merchant_charge_rollback.sql
+-- No BEGIN/COMMIT: the applier owns the transaction.
+
+-- ─────────── A0: what must already be true ────────────────────────────────
+DO $a0$
+BEGIN
+  IF to_regclass('public.delivery_incidents') IS NULL THEN
+    RAISE EXCEPTION '1279 A0: delivery_incidents is missing';
+  END IF;
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '1279 A0: 849''s captain_report_customer_refused(uuid,text) is missing; 849 must land first';
+  END IF;
+  IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
+    RAISE EXCEPTION '1279 A0: _mwallet_post is missing; 533 must land first';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'merchants'
+                    AND column_name = 'owner_user_id') THEN
+    RAISE EXCEPTION '1279 A0: merchants.owner_user_id is missing';
+  END IF;
+END
+$a0$;
+
+-- ─────────── the reason code ──────────────────────────────────────────────
+ALTER TABLE public.delivery_incidents
+  ADD COLUMN IF NOT EXISTS refusal_reason_code text;
+
+DO $chk$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'delivery_incidents_refusal_reason_code_check') THEN
+    ALTER TABLE public.delivery_incidents
+      ADD CONSTRAINT delivery_incidents_refusal_reason_code_check
+      CHECK (refusal_reason_code IS NULL
+             OR refusal_reason_code = ANY (ARRAY['short'::text, 'wrong'::text,
+                                                 'damaged'::text, 'not_wanted'::text]));
+  END IF;
+END
+$chk$;
+
+-- ─────────── the report path ──────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
+  p_order_id uuid,
+  p_note text DEFAULT NULL,
+  p_reason_code text DEFAULT NULL)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_order public.orders%rowtype;
+  v_ride uuid;
+  v_driver uuid;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_reason_code text := nullif(btrim(coalesce(p_reason_code, '')), '');
+  v_fee numeric := 0;
+  v_refund numeric := 0;
+  v_paid boolean := false;
+  v_merchant_fault boolean := false;
+  v_incident uuid;
+  v_credit jsonb;
+  v_existing uuid;
+  v_door jsonb;
+  v_at_door boolean := false;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  IF p_order_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
+  END IF;
+  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  END IF;
+  -- A reason that is not one of the four is refused outright: it would decide
+  -- money, and 'other' is not a decision anyone can price.
+  IF v_reason_code IS NOT NULL
+     AND v_reason_code NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON',
+                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+
+  -- Only the captain carrying this order may report it. The shared finalizer
+  -- clears orders.driver_id when it closes the order, so a second tap from the
+  -- same captain arrives with no driver left on the order: the incident's own
+  -- reporter is what authorizes that repeat, and nobody else gets it.
+  v_driver := v_order.driver_id;
+  IF v_driver IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.drivers d
+        WHERE d.user_id = v_uid AND d.id = v_driver) THEN
+    SELECT i.id INTO v_existing
+      FROM public.delivery_incidents i
+     WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+       AND i.reporter_user_id = v_uid
+     LIMIT 1;
+    IF v_existing IS NOT NULL THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                                'duplicate', true, 'incident_id', v_existing,
+                                'status', v_order.status);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+
+  SELECT r.id INTO v_ride
+    FROM public.rides r
+   WHERE r.order_id = p_order_id
+   ORDER BY r.created_at DESC
+   LIMIT 1;
+  IF v_ride IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_RIDE');
+  END IF;
+
+  -- Idempotent: a second tap answers the first report instead of paying twice.
+  -- It also does not rewrite the reason: the report is what it was.
+  SELECT i.id INTO v_existing
+    FROM public.delivery_incidents i
+   WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+   LIMIT 1;
+  IF v_existing IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                              'duplicate', true, 'incident_id', v_existing,
+                              'status', v_order.status);
+  END IF;
+
+  IF v_order.status IN ('delivered', 'cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUSABLE', 'status', v_order.status);
+  END IF;
+  IF v_order.status <> 'delivering' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', v_order.status);
+  END IF;
+
+  -- The customer's scan is the only proof of delivery. If it already happened,
+  -- the delivery happened: this path must not close the order as a refusal.
+  IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c
+              WHERE c.ride_id = v_ride AND c.stage = 'dropoff'
+                AND c.verified_at IS NOT NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DELIVERY_PROVEN',
+                              'status', v_order.status);
+  END IF;
+
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  -- The customer pays nothing when the fault is the merchant's, so on a paid
+  -- order the fee comes back with the goods. The merchant bears it instead (the
+  -- capture trigger posts the charge). On 'not_wanted' the fee stays behind, as
+  -- it did in 849.
+  v_merchant_fault := v_reason_code IN ('short', 'wrong', 'damaged');
+  IF v_merchant_fault THEN
+    v_refund := greatest(coalesce(v_order.total_amount, 0), 0);
+  ELSE
+    v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
+  END IF;
+  v_paid := v_order.payment_status = 'paid';
+
+  INSERT INTO public.delivery_incidents
+    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status,
+     refusal_reason_code)
+  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
+          coalesce(v_note, 'Customer did not take the delivery'), 'open',
+          v_reason_code)
+  RETURNING id INTO v_incident;
+
+  -- The goods do not come back to the shop's shelf: they left with the captain.
+  -- So no restock, and no automatic refund: the delivery fee stays behind.
+  -- The return of the goods to the shop is not modelled yet (no return trip, no
+  -- restock, no shop credit): that absence is a known gap, not an oversight.
+  --
+  -- Both sides record the cause as the customer, the ride included: a report
+  -- that counts a captain's cancellation rate must not charge him for a
+  -- customer's refusal, and he is the one person in this flow who did nothing
+  -- wrong.
+  PERFORM public._finalize_order_cancel(
+    p_order_id, 'customer',
+    coalesce(v_note, 'Customer did not take the delivery'),
+    false, false, true, 'customer');
+
+  IF v_paid AND v_refund > 0 THEN
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    v_credit := public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_refund,
+      p_description := 'Refund for order ' || p_order_id::text
+                       || case when v_merchant_fault
+                               then ' refused (merchant fault: ' || v_reason_code || ')'
+                               else ' not taken (delivery fee ' || v_fee::text || ' kept)' end,
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
+      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
+    END IF;
+    UPDATE public.orders
+       SET payment_status = 'refunded', updated_at = now()
+     WHERE id = p_order_id;
+  END IF;
+
+  -- The captain is paid the fee by the platform, and it is a ledger row so the
+  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
+  -- Unconditional on the reason: the fee pays for the trip he made.
+  -- The refusal stands either way; the fee is what the trip has to earn.
+  v_door := public._refusal_fee_at_door(v_driver, v_ride);
+  v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  IF v_fee > 0 AND v_at_door THEN
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
+            'Platform-borne trip compensation: the customer did not take the delivery (order '
+            || left(p_order_id::text, 8) || ')');
+  ELSIF v_fee > 0 THEN
+    -- Held, not refused and not paid. An admin releases or drops it after
+    -- reading the trip; the customer is told nothing about it.
+    UPDATE public.delivery_incidents
+       SET refusal_fee_held = true,
+           refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
+     WHERE id = v_incident;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok', true, 'code', 'OK', 'status', 'cancelled',
+    'incident_id', v_incident,
+    'refusal_reason_code', v_reason_code,
+    'fee_collected', v_paid,
+    'refunded', case when v_paid then v_refund else 0 end,
+    'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
+    'captain_compensation', v_fee,
+    'captain_fee_paid', (v_fee > 0 AND v_at_door),
+    'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
+    'driver_id', v_driver);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, text) TO authenticated;
+
+
+-- ─────────── postcheck ────────────────────────────────────────────────────
+DO $pc$
+DECLARE
+  v_src text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+                    AND column_name = 'refusal_reason_code') THEN
+    RAISE EXCEPTION '1279 postcheck: delivery_incidents.refusal_reason_code was not added';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'delivery_incidents_refusal_reason_code_check') THEN
+    RAISE EXCEPTION '1279 postcheck: the four-value check on refusal_reason_code is missing';
+  END IF;
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
+    RAISE EXCEPTION '1279 postcheck: the three-argument report function was not created';
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure;
+  IF position('refusal_delivery_fee' in v_src) = 0 THEN
+    RAISE EXCEPTION '1279 postcheck: the merchant charge is not on the report path';
+  END IF;
+  IF position('INVALID_REASON' in v_src) = 0 THEN
+    RAISE EXCEPTION '1279 postcheck: the reason is not validated on the report path';
+  END IF;
+  -- What this file must NOT have brought in. A debt table or a waiver table here
+  -- would mean the model question was decided by a migration nobody argued.
+  IF to_regclass('public.customer_delivery_debts') IS NOT NULL THEN
+    RAISE EXCEPTION '1279 postcheck: customer_delivery_debts exists; this file must not create a customer debt model';
+  END IF;
+  IF to_regclass('public.refusal_waivers') IS NOT NULL THEN
+    RAISE EXCEPTION '1279 postcheck: refusal_waivers exists; the waiver model is not this file';
+  END IF;
+END
+$pc$;

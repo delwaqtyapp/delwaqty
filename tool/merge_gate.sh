@@ -39,10 +39,11 @@ VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
 # VERDICTS_ONLY=1 is the mode the required context `verdict-lanes` runs in. That check answers one
-# question - do the lanes' verdicts cover this head - and nothing else, because the contexts it
-# would otherwise judge are themselves required contexts and a context still running must not make
-# the verdict check red. merge time is where contexts and staleness are judged, by merge.sh, which
-# checks every one of them again. Unset (the default) keeps the full gate exactly as it was.
+# question - do the lanes' verdicts cover this head - and skips exactly one block: the required
+# contexts. Those are required contexts in their own right, and a context still running must not
+# make the verdict check red. Staleness stays in this mode on purpose: a branch that went behind
+# master after its GOs is a real refusal and it belongs in a check somebody can read. Unset (the
+# default) keeps the full gate exactly as it was.
 VERDICTS_ONLY=${VERDICTS_ONLY:-0}
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
@@ -110,7 +111,7 @@ gate() {
   fi
 
   if [ "$VERDICTS_ONLY" = "1" ]; then
-    echo "MODE: verdicts only - contexts and base staleness are judged at merge time, not here"
+    echo "MODE: verdicts only - the required contexts are not judged here; the verdicts and the base staleness are"
   else
   # 1. contexts, exact or matrix-suffixed, from Actions only
   local ctx missing=0
@@ -221,7 +222,6 @@ gate() {
     done
   fi
 
-  if [ "$VERDICTS_ONLY" != "1" ]; then
   # 4. staleness: nothing on the base branch since the merge-base may touch a file this PR changes
   if [ "$MUTANT" != "no_staleness" ]; then
     local touched; touched=$(jq -r '(.base_touched // [])[]?' "$dir/pr.json")
@@ -230,8 +230,6 @@ gate() {
       printf '%s\n' "$touched" | sed 's/^/  /'
       fails=$((fails+1))
     fi
-  fi
-
   fi
 
   if [ "$fails" -gt 0 ]; then echo "NOT MERGEABLE: $fails refusal(s)"; return 2; fi
@@ -345,7 +343,7 @@ APPROVED BY: security reviewer
   run_case "z4 verdicts-only, contexts still running, both verdicts at the head" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "GATE PASS"
   run_case "z5 verdicts-only, no verdict naming this head" 2 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
   run_case "z6 verdicts-only, unanswered security HOLD" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
-  run_case "z7 verdicts-only, base moved over a file this PR changes" 0 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
+  run_case "z7 verdicts-only, base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   VERDICTS_ONLY=0
   local rep=0 rc
   for i in $(seq 1 20); do

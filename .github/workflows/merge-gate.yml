@@ -10,13 +10,17 @@ name: Merge gate
 # issue_comment and posts the same check name through the API. That job is the only one with any
 # write scope, and it is checks: write - it cannot edit the PR, comment, or push.
 #
-# This check judges the verdicts and nothing else. It used to judge the contexts as well, which made
-# it red while Test, pgTAP or Harness were still running - and the only thing that re-ran it was
-# another comment, so a PR could sit red for a reason the check name did not explain. The contexts
-# are required contexts in their own right and merge.sh re-checks every one of them at merge time,
-# so asking this check about them twice bought nothing and cost a re-run. It runs the same script
-# with --verdicts-only: no verdict naming the head still fails it, and an unanswered HOLD still
-# fails it.
+# This check judges the verdicts and the base staleness. It used to judge the required contexts as
+# well, which made it red while Test, pgTAP or Harness were still running - and the only thing that
+# re-ran it was another comment, so a PR could sit red for a reason the check name did not explain.
+# Those contexts are required contexts in their own right, so asking this check about them a second
+# time bought nothing. One block is skipped in this mode and only one: the required contexts.
+# Staleness stays, because a branch that went behind master after its GOs is a real refusal and it
+# belongs somewhere a reader can see it. No verdict naming the head still fails it, and an
+# unanswered HOLD still fails it.
+#
+# The merge path itself is not in this tree yet. That is a gap, it is being closed as its own
+# change, and nothing in this workflow rests on it.
 
 on:
   pull_request:
@@ -90,10 +94,23 @@ jobs:
           bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --verdicts-only > /tmp/gate.txt 2>&1
           rc=$?
           cat /tmp/gate.txt
-          head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
+          # The head this check reports is the head the gate actually judged, not whatever the head is
+          # when the conclusion is posted. Those two are the same thing only if nothing moved during
+          # the run, so the gate's own first line is the only honest source for it, and a head that
+          # moved mid-run turns the pass into a failure rather than landing on an unjudged commit.
+          judged=$(sed -n 's/^head: \([0-9a-f]\{40\}\)$/\1/p' /tmp/gate.txt | head -1)
+          current=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
             "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r .head.sha)
+          if [ -z "$judged" ]; then
+            echo "::error::the gate did not report the head it judged, so no conclusion can be posted against one"
+            exit 1
+          fi
+          if [ "$judged" != "$current" ]; then
+            echo "::error::the gate judged $judged and the head is now $current, so this run proves nothing about the current head and is posted as a failure"
+            rc=1
+          fi
           if [ "$rc" = 0 ]; then conclusion=success; else conclusion=failure; fi
-          jq -n --arg name verdict-lanes --arg sha "$head" --arg c "$conclusion" --rawfile text /tmp/gate.txt \
+          jq -n --arg name verdict-lanes --arg sha "$judged" --arg c "$conclusion" --rawfile text /tmp/gate.txt \
             '{name:$name, head_sha:$sha, status:"completed", conclusion:$c,
               output:{title:("merge gate: " + $c), summary:($text|.[0:60000])}}' > /tmp/check.json
           curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \

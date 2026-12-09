@@ -6,9 +6,11 @@
 tool/preflight.sh
 ```
 
-It runs the checks that already exist in this tree, in one command: every migration and rollback parses as SQL and PL/pgSQL (no database, about ten seconds), the migration-number guard's own self-test and then the tree, every workflow file parses with no duplicate keys, and the `--self-test` of any tool the branch touches. It exits non-zero naming the failing item, and every check prints what it examined - a file count, a case count - because a green that does not say its count cannot be told apart from a check that did nothing.
+It runs five checks, and only these five: the SQL parse of `supabase/migrations` + `supabase/rollback` (about ten seconds, no database), the migration-number guard's own self-test and then the tree, the strict workflow parse with no duplicate keys, the check that every `tool/check_*.py` still carries a `--self-test`, and the `--self-test` of any file under `tool/` this branch changed - that list derived from git, and by what the file offers rather than by its extension, because `tool/merge_gate.sh` has one.
 
-It is a runner over files CI also runs, not a second copy of anything. If a check cannot answer - a parser not installed - it says so and fails; "I could not check" and "it is fine" are different sentences.
+**What it does not cover, and says so on every run:** `supabase/tests` is not parsed - a test file may use psql's own backslash commands, which is not SQL and is not meant to be, and CI runs those files through psql. It also does not run `flutter analyze`, `flutter test` or the pgTAP suite; those are CI's, and preflight is the ten-second check before a push, not a substitute for CI.
+
+It is a runner over files CI also runs, not a second copy of anything. Every check prints what it examined, the summary counts exercised and unexercised changed tools separately, and a changed tool with no self-test fails unless it is named in `NO_SELF_TEST_OK` in the script with a reason. If a check cannot answer - a parser not installed - it says so and fails; "I could not check" and "it is fine" are different sentences.
 
 ## Branch Naming
 

@@ -26,7 +26,7 @@ namespace Delwaqty.Pos.Core.Catalog
             try
             {
             _db.Open();
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText =
                     "CREATE TABLE IF NOT EXISTS products (" +
@@ -69,7 +69,7 @@ namespace Delwaqty.Pos.Core.Catalog
         private void AddWidenedColumns()
         {
             var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText = "PRAGMA table_info(products);";
                 using (var r = cmd.ExecuteReader())
@@ -79,7 +79,7 @@ namespace Delwaqty.Pos.Core.Catalog
             {
                 var name = WidenedColumns[i, 0];
                 if (existing.Contains(name)) continue;
-                using (var cmd = _db.CreateCommand())
+                using (var cmd = Command())
                 {
                     cmd.CommandText = "ALTER TABLE products ADD COLUMN " + name + " " + WidenedColumns[i, 1] + ";";
                     cmd.ExecuteNonQuery();
@@ -89,7 +89,7 @@ namespace Delwaqty.Pos.Core.Catalog
 
         public void Upsert(RetailProduct p)
         {
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText =
                     "INSERT OR REPLACE INTO products" +
@@ -128,7 +128,7 @@ namespace Delwaqty.Pos.Core.Catalog
             var norm = ArabicNormalizer.Normalize(query);
             var raw = (query ?? "").Trim();
             if (norm == null && raw.Length == 0) return hits;
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText =
                     "SELECT " + Columns +
@@ -157,7 +157,7 @@ namespace Delwaqty.Pos.Core.Catalog
             if (hits.Count < limit && norm != null)
             {
                 var seen = new HashSet<string>(hits.Select(h => h.Product.Id ?? ""));
-                using (var cmd = _db.CreateCommand())
+                using (var cmd = Command())
                 {
                     cmd.CommandText =
                         "SELECT " + Columns +
@@ -184,11 +184,49 @@ namespace Delwaqty.Pos.Core.Catalog
             return hits;
         }
 
+        private SqliteTransaction _tx;
+
+        /// <summary>
+        /// Open the one transaction a catalogue import writes through: everything written until
+        /// Commit lands together, and Rollback leaves the catalogue exactly as it was. One at a
+        /// time - a second Begin is a programming error, not a queue.
+        /// </summary>
+        public void Begin()
+        {
+            if (_tx != null) throw new InvalidOperationException("the catalogue already has an open transaction");
+            _tx = _db.BeginTransaction();
+        }
+
+        public void Commit()
+        {
+            if (_tx == null) return;
+            _tx.Commit();
+            _tx.Dispose();
+            _tx = null;
+        }
+
+        /// <summary>Undo everything written since Begin.</summary>
+        public void Rollback()
+        {
+            if (_tx == null) return;
+            _tx.Rollback();
+            _tx.Dispose();
+            _tx = null;
+        }
+
+        /// <summary>A command on this connection, inside the open transaction when there is one.</summary>
+        private SqliteCommand Command()
+        {
+            var cmd = _db.CreateCommand();
+            if (_tx != null) cmd.Transaction = _tx;
+            return cmd;
+        }
+
         /// <summary>Every row (used by the local-only item publish sweep).</summary>
         public List<RetailProduct> All()
         {
             var list = new List<RetailProduct>();
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText =
                     "SELECT " + Columns + " FROM products;";
@@ -204,7 +242,7 @@ namespace Delwaqty.Pos.Core.Catalog
         public void Delete(string id)
         {
             if (string.IsNullOrEmpty(id)) return;
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText = "DELETE FROM products WHERE id = $id;";
                 cmd.Parameters.AddWithValue("$id", id);
@@ -214,7 +252,7 @@ namespace Delwaqty.Pos.Core.Catalog
 
         public RetailProduct ById(string id)
         {
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText =
                     "SELECT " + Columns +
@@ -229,7 +267,7 @@ namespace Delwaqty.Pos.Core.Catalog
 
         public int Count()
         {
-            using (var cmd = _db.CreateCommand())
+            using (var cmd = Command())
             {
                 cmd.CommandText = "SELECT count(*) FROM products;";
                 return Convert.ToInt32(cmd.ExecuteScalar());
@@ -257,6 +295,12 @@ namespace Delwaqty.Pos.Core.Catalog
             };
         }
 
-        public void Dispose() { _db.Dispose(); }
+        public void Dispose()
+        {
+            // A half-written import must not survive the handle: an open transaction is rolled
+            // back by SQLite on dispose, but say so here rather than relying on it.
+            Rollback();
+            _db.Dispose();
+        }
     }
 }

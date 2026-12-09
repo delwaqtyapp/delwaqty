@@ -2030,9 +2030,9 @@ The first cut of the guard patch was reviewed and held on four findings, all of 
 
 **And one defect in the fix itself, caught by the harness in the same run:** narrowing `ls-tree` to non-recursive made **every ref read as empty**, because `git ls-tree <ref> -- dir` prints the directory entry itself and only `dir/` lists what is inside. Two cases went red immediately; the fix is a trailing slash and a comment saying why it is load-bearing. **A guard that reports clean on every branch is exactly the failure this tool exists to catch, and without the self-test it would have shipped.**
 
-## Four ways a check has lied in this file, side by side
+## Five ways a check has lied in this file, side by side
 
-All four were found on the night of 2026-12-08/09, all four reported a clean answer, and all four were wrong for one reason: **the check narrowed its own input and then treated the narrowed input as the world.**
+All five were found on 2026-12-08/09, all five reported a clean answer, and all five were wrong for one reason: **the check narrowed its own input and then treated the narrowed input as the world.**
 
 | the check | what it actually read | what it said | how it was caught |
 | --- | --- | --- | --- |
@@ -2040,8 +2040,9 @@ All four were found on the night of 2026-12-08/09, all four reported a clean ans
 | `git ls-tree -r` used as a directory-existence test | `-r` lists files and never directories, so the directory could only ever read as absent | the archive directory is not in the tree | `git rev-parse <ref>:<path>` returned a tree object, and the files were listed under it |
 | `git grep -c <pattern> <rev>` with the count summed on field 2 | with a revision the output is `<rev>:<path>:<count>`, so field 2 is the path and every sum was zero | zero occurrences of every pattern, including ones plainly visible in the file | the zero was implausible for a pattern with an obvious hit, and the raw output was read |
 | `EXCEPTION WHEN insufficient_privilege THEN v_refused := true` in a privilege test | any 42501 satisfies it, including a missing EXECUTE grant on a helper function, which is not the privilege under test | the revoke works | the assertion passed against a database where the revoke had not been applied yet |
+| a file listing for a directory that plainly exists | a partial or shallow checkout, so the tree it listed was not the tree it was asked about - and, in the same minute, a `main\.dart$` pattern that also matched `home_domain.dart` | "there are no Dart sources in this repository" | someone else measured the same tree with a different tool: 1,123 `.dart` files, 800 under `lib/`, and five real `main.dart` entrypoints (admin, customer, driver, provider, web) plus the suffix match |
 
-**The generalisation is why this is a section and not four footnotes.** A zero, a "not found" or a pass from a check that has never been seen to return the other answer is not evidence. Each was written by someone expecting the other answer; the defect is that none of them had a case proving the check could fail. **The fix was the same in all four: name the thing under test, and require the failure to name it too.**
+**The generalisation is why this is a section and not five footnotes.** A zero, a "not found" or a pass from a check that has never been seen to return the other answer is not evidence. Each was written by someone expecting the other answer; the defect is that none of them had a case proving the check could fail. **The fix was the same in all four: name the thing under test, and require the failure to name it too.**
 
 **The mutation proof, one revert per fix:** cross-ref back to a one-sided difference makes the subset case fail; an unread ref silently skipped makes the refusal case fail (got 0, expected 2); the census without the live-holder check makes the pre-rename case fail (got 1, expected 0); `numbers_on` recursive again makes the nested case fail (got 1, expected 0). **4 of 4.**
 

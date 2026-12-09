@@ -61,6 +61,9 @@ fi
 
 # ---- 2. apply in numeric order, with search_path deliberately WITHOUT extensions --------------
 export PGOPTIONS="-c search_path=public"
+# Print the path the server actually gave this session, so a reader can see the defect was exposed
+# rather than assume it. If this line ever reads more than "public", the run proves nothing.
+echo "search_path: PGOPTIONS=$PGOPTIONS, server reports '$(psql_q -tAc 'show search_path' 2>/dev/null | tr -d ' ')'"
 count=0
 for f in $(ls "$MIGRATIONS"/*.sql | sort -t/ -k1); do
   base=$(basename "$f")

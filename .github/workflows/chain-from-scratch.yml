@@ -1,0 +1,80 @@
+name: Chain from scratch
+
+# The from-scratch rebuild proof. It runs on a local Supabase stack because that is the only
+# target here that can host the chain: it carries the extension binaries, the platform schemas,
+# the platform roles, and a superuser, none of which staging has. Staging cannot prove this -
+# every extension is already installed there, the applying role is not a superuser, and its
+# search_path includes `extensions`, which is the environment that hides the 340 defect.
+#
+# If supabase start is unavailable this job FAILS. It never skips: a skipped job reads as green
+# in a summary, and a green run that proved nothing is worse than a red one.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/harness/**'
+      - '.github/workflows/chain-from-scratch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chain:
+    name: chain-from-scratch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start the local stack, or fail loudly
+        run: |
+          set +e
+          supabase start 2>&1 | tee /tmp/supabase-start.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" != 0 ]; then
+            echo "::error::supabase start failed with exit $rc - the from-scratch proof cannot run on this runner"
+            exit "$rc"
+          fi
+
+      - name: Show the stack
+        run: supabase status || true
+
+      - name: Create the target database and its platform pieces
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          PSQL="psql -h 127.0.0.1 -p 54322 -U postgres -v ON_ERROR_STOP=1"
+          $PSQL -d postgres -c 'drop database if exists chain_from_scratch'
+          $PSQL -d postgres -c 'create database chain_from_scratch'
+          for s in auth storage vault; do
+            $PSQL -d chain_from_scratch -c "create schema if not exists $s"
+          done
+          for r in anon authenticated service_role; do
+            $PSQL -d postgres -tAc "select 1 from pg_roles where rolname='$r'" | grep -q 1 \
+              || $PSQL -d postgres -c "create role $r nologin"
+          done
+          echo "target database ready"
+
+      - name: Run the chain on it
+        env:
+          PGPASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGPORT: '54322'
+          PGUSER: postgres
+          PGDATABASE: chain_from_scratch
+        run: |
+          set +e
+          bash supabase/harness/chain_from_scratch.sh 2>&1 | tee /tmp/chain.log
+          rc=${PIPESTATUS[0]}
+          echo "chain exit: $rc"
+          exit "$rc"

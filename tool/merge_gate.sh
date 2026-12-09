@@ -56,16 +56,22 @@ is_money() { [ -n "$(money_paths_hit "$@")" ]; }
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
   local cleaned first v
-  cleaned=$(printf '%s\n' "$1" | awk '
-    /^[[:space:]]*```/ { f = !f; next }
-    f == 1 { next }
-    /^[[:space:]]*>/ { next }
-    { print }')
-  first=$(printf '%s\n' "$cleaned" | awk 'NF{print; exit}')
-  case "$first" in
-    HEAD:*)
-      first=$(printf '%s\n' "$cleaned" | awk 'NF{c++; if(c==2){print; exit}}') ;;
-  esac
+  if [ "$MUTANT" = "loose_verdict" ]; then
+    # The mutant: a VERDICT line anywhere in the body counts, which is what reading the fields out of
+    # the whole body amounted to. It is here so that the opening rule has a case that goes red.
+    first=$(printf '%s\n' "$1" | grep -m1 -E '^[[:space:]]*VERDICT:' || true)
+  else
+    cleaned=$(printf '%s\n' "$1" | awk '
+      /^[[:space:]]*```/ { f = !f; next }
+      f == 1 { next }
+      /^[[:space:]]*>/ { next }
+      { print }')
+    first=$(printf '%s\n' "$cleaned" | awk 'NF{print; exit}')
+    case "$first" in
+      HEAD:*)
+        first=$(printf '%s\n' "$cleaned" | awk 'NF{c++; if(c==2){print; exit}}') ;;
+    esac
+  fi
   case "$first" in
     VERDICT:*)
       v=$(norm "${first#VERDICT:}")
@@ -79,6 +85,37 @@ verdict_of() {
   esac
 }
 
+# go_rows <comments.json> -> one line per GO verdict: lane \t at \t head \t digest \t produced.
+# A verdict is a comment whose OPENING lines are the verdict block, and verdict_of is the only thing
+# that decides it. Reading these fields out of the whole body instead counted a verdict REQUEST that
+# quotes the template as a GO from a lane called "<lane>" - a lane that then had to re-sign a diff
+# nobody had read. Two places that each decide what a verdict is will always disagree eventually.
+go_rows() {
+  local total idx body lane at ch dg prod
+  if [ "$MUTANT" = "template_counts" ]; then
+    jq -r '
+      .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+          | [ ((try (.body|capture("(?m)^APPROVED BY:[ ]*(?<a>.+)$").a) catch "") | ascii_downcase | gsub("\\s+";" ")),
+              (.at // 0),
+              ((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch "") // ""),
+              ((try (.body|capture("(?m)^DIFF:[ ]*(?<x>\\S+)").x) catch "") // ""),
+              ((try (.body|capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p) catch "") // "") ]
+      | @tsv' "$1" 2>/dev/null
+    return 0
+  fi
+  total=$(jq 'length' "$1")
+  for ((idx=0; idx<total; idx++)); do
+    body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$1")
+    [ "$(verdict_of "$body")" = GO ] || continue
+    lane=$(norm "$(field_of "$body" "APPROVED BY")")
+    at=$(jq -r --argjson i "$idx" '.[$i].at // 0' "$1")
+    ch=$(field_of "$body" "HEAD" | tr -d ' ')
+    dg=$(field_of "$body" "DIFF" | tr -d ' ')
+    prod=$(field_of "$body" "PRODUCED BY")
+    printf '%s\t%s\t%s\t%s\t%s\n' "$lane" "$at" "$ch" "$dg" "$prod"
+  done
+}
+
 # produced_of <comments.json> <head> -> PRODUCED BY of the GOs that name THIS head, joined.
 # A verdict names the head it was issued on. An older GO at an older head may name a different
 # producing lane, and reading it here made two correct verdicts on the same head look like a
@@ -88,25 +125,15 @@ produced_of() {  # produced_of <comments.json> <head> [diff-digest]
   [ "$MUTANT" = "no_head_scope" ] && filter=0
   [ "$MUTANT" = "no_supersede" ] && supersede=0
   [ "$MUTANT" = "no_digest" ] && digest=""
-  if [ "$filter" = 1 ]; then
-    # A lane that reposts at the same head has corrected itself: its latest GO at that head wins over
-    # its earlier ones, the same way its latest HOLD answers an earlier GO. Two DIFFERENT lanes naming
-    # different producers is a real disagreement and still refuses - the group is by lane, not by head.
-    jq -r --arg head "$2" --arg digest "$digest" --argjson supersede "$supersede" '
-      [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
-            | select(((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
-                     or ($digest != "" and (try (.body|capture("(?m)^DIFF:[ ]*(?<d>\\S+)").d) catch null) == $digest))
-            | { lane: ((try (.body|capture("(?m)^APPROVED BY:[ ]*(?<a>.+)$").a) catch "") | ascii_downcase | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")),
-                at: (.at // 0),
-                p: (.body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p) } ]
-      | if $supersede == 1 then group_by(.lane) | map(max_by(.at)) else . end
-      | map(.p) | unique | join(" | ")' "$1" 2>/dev/null || true
-  else
-    jq -r '
-      [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
-            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
-      | unique | join(" | ")' "$1" 2>/dev/null || true
-  fi
+  # A lane that reposts at the same head has corrected itself: its latest GO at that head wins over
+  # its earlier ones, the same way its latest HOLD answers an earlier GO. Two DIFFERENT lanes naming
+  # different producers is a real disagreement and still refuses - the group is by lane, not by head.
+  go_rows "$1" | awk -F'\t' -v head="$2" -v digest="$digest" -v filter="$filter" -v sup="$supersede" '
+    { lane=$1; at=$2+0; h=$3; dg=$4; p=$5
+      if (filter==1 && !(h==head || (digest!="" && dg==digest))) next
+      if (sup==1) { if (!(lane in bat) || at>=bat[lane]) { bat[lane]=at; bp[lane]=p } }
+      else print p }
+    END { if (sup==1) for (l in bp) print bp[l] }' | sort -u | awk 'BEGIN{ORS=""} NR>1{print " | "} {print}'
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
@@ -444,6 +471,16 @@ DIFF: d1" 2)" > "$tmp/diffgo.json"
   w "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane\nDIFF: d2' "$head")" 3)" \
     "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer\nPRODUCED BY: CI lane\nDIFF: d1' "$other")" 2)" > "$tmp/oneStale.json"
   run_case "zi one lane re-signs and the other still names the old diff" 2 "$tmp/digest2.json" "CI lane" "" "$tmp/oneStale.json" "" "security reviewer last signed a different diff"
+  # A verdict REQUEST that quotes the template is not a verdict. The block it shows the reviewer
+  # contains HEAD, VERDICT, APPROVED BY and DIFF lines, and reading them out of the whole body made
+  # the request itself a GO from a lane called "<lane>". That is what this PR did to itself: the live
+  # gate refused a head for a lane that had never reviewed anything.
+  tmpl() { printf 'Verdict request at head %s.\n\nHEAD: %s\nVERDICT: GO\nAPPROVED BY: <lane>\nPRODUCED BY: cashier lane\nDIFF: %s' "$1" "$1" "$2"; }
+  w "$(cmt "$(tmpl "$head" d1)" 2)" > "$tmp/tmpl_only.json"
+  run_case "zk a request comment that quotes the verdict template is not a verdict" 4 "$tmp/code.json" "CI lane" "" "$tmp/tmpl_only.json" "" "no GO naming the head"
+  w "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane\nDIFF: d2' "$head")" 3)" \
+    "$(cmt "$(tmpl "$other" d1)" 2)" > "$tmp/tmpl_beside.json"
+  run_case "zl a template quoted beside a real GO adds no lane that must re-sign" 0 "$tmp/digest2.json" "CI lane" "" "$tmp/tmpl_beside.json" "" "GATE PASS"
   # The refusal has to be reachable from the live path: produced_of runs first, and if it finds
   # nothing the live gate returns "no verdict yet" before gate() ever runs. That made the sentence
   # above unreachable in exactly the case it was written for, so the live path is checked here for
@@ -512,6 +549,8 @@ mutations() {
   mutate no_supersede z6
   mutate no_digest ze
   mutate stale_every_go zh
+  mutate template_counts zl
+  mutate loose_verdict zk q
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -532,7 +571,7 @@ conclusion_for() {
   esac
 }
 
-# stale_of <comments.json> <digest> -> the lanes whose LATEST GO names a different diff, or nothing.
+# stale_of <comments.json> <digest> -> the lanes whose latest GO names a different diff, or nothing.
 # Per lane, because a lane that re-signs has corrected itself; only its latest GO speaks for it. Old
 # comments are correct when written and cannot be deleted in practice, so counting every GO would
 # shut a PR for good the moment its diff moved and both lanes re-signed - the loop this change
@@ -542,14 +581,12 @@ stale_of() {
   [ "$MUTANT" = "no_digest" ] && return 0
   local group=1
   [ "$MUTANT" = "stale_every_go" ] && group=0
-  jq -r --arg d "$2" --argjson group "$group" '
-    [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
-          | { lane: ((try (.body|capture("(?m)^APPROVED BY:[ ]*(?<a>.+)$").a) catch "") | ascii_downcase | gsub("\\s+"; " ")),
-              at: (.at // 0),
-              dg: ((try (.body|capture("(?m)^DIFF:[ ]*(?<x>\\S+)").x) catch "") // "") } ]
-    | (if $group == 1 then group_by(.lane) | map(max_by(.at)) else . end)
-    | map(select(.dg != "" and .dg != $d))
-    | map(.lane) | unique | join(", ")' "$1" 2>/dev/null || true
+  go_rows "$1" | awk -F'\t' -v d="$2" -v group="$group" '
+    { lane=$1; at=$2+0; dg=$4
+      if (group==1) { if (!(lane in bat) || at>=bat[lane]) { bat[lane]=at; bd[lane]=dg } }
+      else if (dg != "" && dg != d) bad[lane]=1 }
+    END { if (group==1) for (l in bd) if (bd[l] != "" && bd[l] != d) bad[l]=1
+          for (l in bad) print l }' | sort -u | awk 'BEGIN{ORS=""} NR>1{print ", "} {print}'
 }
 
 # post_check <repo> <head> <conclusion> <summary-file>

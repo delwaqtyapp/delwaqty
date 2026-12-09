@@ -415,7 +415,11 @@ BEGIN
   -- the switch below is permitted whatever role the harness connects as.
   EXECUTE 'GRANT t1229_probe TO CURRENT_USER';
   EXECUTE 'GRANT USAGE ON SCHEMA public TO t1229_probe';
-  EXECUTE 'GRANT SELECT ON public.wallet_transactions, public.refund_requests TO t1229_probe';
+  -- wallets is granted as well: the wallet_transactions SELECT policy reads it,
+  -- so a caller without SELECT on wallets gets "permission denied for table
+  -- wallets" instead of an RLS-filtered answer, and the twin would fail rather
+  -- than return 0.
+  EXECUTE 'GRANT SELECT ON public.wallet_transactions, public.refund_requests, public.wallets TO t1229_probe';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public._order_refund_credited(uuid) TO t1229_probe';
   EXECUTE 'ALTER TABLE public.refund_requests ENABLE ROW LEVEL SECURITY';
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'

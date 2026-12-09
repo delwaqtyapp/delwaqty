@@ -200,18 +200,21 @@ $j$, '1166j/k the real caller refunds once and a repeated call credits nothing')
 -- ── the collision that the older index still causes ───────────────────────
 -- Same reference_id, different reference_type: 601's index would allow it, and
 -- 558's does not, so the insert raises a unique violation that _wallet_credit
--- does not translate into a refusal. A refund and a delay apology for one order
--- therefore cannot both post, and the caller gets an exception rather than
--- ok:false with a code. This is recorded, not endorsed: it is the money chain's
--- call whether 558's index should exempt credit rows.
+-- does not translate into a refusal. A refund and a delay apology for one
+-- reference_id therefore cannot both post, and the caller gets an exception
+-- rather than ok:false with a code. This is recorded, not endorsed: it is the
+-- money chain's call whether 558's index should exempt credit rows. The
+-- reference is this file's own r1, the same one case 6 dedupes on, because the
+-- collision this case is about is per user and per reference_id and has nothing
+-- to do with whose order a reference happens to be.
 SELECT lives_ok($h$
 DO $d$
 DECLARE v jsonb;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
   v := public._wallet_credit((SELECT val FROM _t1166 WHERE k='c1'), 100,
-                             '1166 second type, same order', 'delay_apology',
-                             (SELECT val FROM _t1166 WHERE k='o1'));
+                             '1166 second type, same reference', 'delay_apology',
+                             (SELECT val FROM _t1166 WHERE k='r1'));
   IF COALESCE((v->>'ok')::boolean, true) THEN
     RAISE EXCEPTION '1166n: the 558 index refuses a second credit on the same reference_id, so this must not answer ok, got %', v::text;
   END IF;

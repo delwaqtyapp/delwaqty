@@ -23,7 +23,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(30);
+SELECT plan(31);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -39,7 +39,7 @@ GRANT SELECT ON _t912 TO anon, authenticated;
 CREATE TEMP TABLE _t912_fxerr (step text, msg text);
 
 DO $fx$
-DECLARE v_step text := 'declare'; v_reg uuid := gen_random_uuid(); cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
+DECLARE v_grant jsonb; v_step text := 'declare'; v_reg uuid := gen_random_uuid(); cap uuid := gen_random_uuid(); cu uuid := gen_random_uuid();
         oth uuid := gen_random_uuid(); fin uuid := gen_random_uuid();
         own uuid := gen_random_uuid(); mow uuid := gen_random_uuid();
         m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid();
@@ -74,10 +74,17 @@ BEGIN
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 
   v_step := 'financial_permissions';
-  INSERT INTO public.financial_permissions (user_id, permission, granted_by) VALUES
-    (fin, 'reverse_captain_compensation', own),
-    (fin, 'settle_customer_debt', own),
-    (fin, 'write_off_customer_debt', own);
+  -- Through the grant path, not around it. grant_financial_permission is the only
+  -- way a real finance admin gets this permission, and it refuses any value that is
+  -- not on its whitelist. A fixture that inserts the row directly passes while the
+  -- app cannot grant the permission at all, which is exactly the defect this catches.
+  PERFORM set_config('request.jwt.claim.sub', own::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_grant := public.grant_financial_permission(fin, 'reverse_captain_compensation');
+  PERFORM set_config('role', 'postgres', true);
+  IF coalesce((v_grant ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'grant_financial_permission refused reverse_captain_compensation: %', v_grant;
+  END IF;
 
   -- 361's _admin_scope_allows: is_admin() (675: admin_management row), then an assignment that
   -- covers the customer's region (scope set explicitly: 860 made the default 'self'), and the
@@ -148,6 +155,15 @@ $fx$;
 SELECT ok(NOT EXISTS (SELECT 1 FROM _t912_fxerr),
   'fixture: ' || COALESCE((SELECT 'died at ' || step || ': ' || left(msg, 70) FROM _t912_fxerr LIMIT 1),
                           'captain, customer, two shops, owner, finance admin, eleven orders'));
+
+-- The grant is the fact, not the fixture: a permission row inserted by hand would
+-- prove the release works for an admin nobody can create.
+SELECT is((SELECT count(*) FROM public.financial_permissions fp, _t912 t
+            WHERE fp.user_id = t.fin
+              AND fp.permission = 'reverse_captain_compensation'
+              AND fp.granted_by = t.own
+              AND fp.revoked_at IS NULL),
+  1::bigint, 'the permission came from grant_financial_permission, granted by the owner');
 
 -- a helper: report a refusal as the captain, with a reason when given
 CREATE OR REPLACE FUNCTION pg_temp.t912_report(p_order uuid, p_note text, p_reason text)

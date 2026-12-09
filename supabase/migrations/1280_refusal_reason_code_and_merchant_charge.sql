@@ -365,6 +365,92 @@ $function$;
 REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, text) TO authenticated;
 
+
+-- ─────────── the seventh financial permission ────────────────────────────
+-- The release below gates on 'reverse_captain_compensation'. That string is not on
+-- grant_financial_permission's whitelist, so on a real database the owner cannot
+-- grant it and the release returns FORBIDDEN for every finance admin: the exit
+-- exists and nobody can walk through it. The whitelist is extended here rather than
+-- reusing 'review_refund', because releasing a held captain fee is not reviewing a
+-- customer refund, and one authority must not stand in for the other.
+--
+-- The body below is the installed one from 000_baseline, unchanged except for that
+-- one value. It is pinned first: if master's body moved, this file refuses rather
+-- than re-emitting a stale body over it.
+DO $pin$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.grant_financial_permission(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '11eee61e663d9e4d230ae430c797d123' OR v_len IS DISTINCT FROM 1236 THEN
+    RAISE EXCEPTION '1280 pins the grant_financial_permission body at md5 11eee61e663d9e4d230ae430c797d123 length 1236; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  END IF;
+END $pin$;
+
+CREATE OR REPLACE FUNCTION public.grant_financial_permission(p_user_id uuid, p_permission text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+
+  IF p_user_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_USER');
+  END IF;
+
+  IF p_permission IS NULL OR p_permission NOT IN (
+    'approve_wallet_funding',
+    'reject_wallet_funding',
+    'view_funding_requests',
+    'manage_receiving_accounts',
+    'view_financial_transactions',
+    'adjust_wallet_balance',
+    -- 1280: releasing a held captain fee is not reviewing a customer refund. One
+    -- authority must not stand in for the other, so this is its own value.
+    'reverse_captain_compensation'
+  ) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_PERMISSION');
+  END IF;
+
+  IF p_user_id = auth.uid() THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'SELF_GRANT_NOT_ALLOWED');
+  END IF;
+
+  IF public._is_owner_uid(p_user_id) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OWNER_ALREADY_AUTHORIZED');
+  END IF;
+
+  INSERT INTO public.financial_permissions (user_id, permission, granted_by)
+  VALUES (p_user_id, p_permission, auth.uid())
+  ON CONFLICT (user_id, permission) DO UPDATE SET
+    revoked_at = NULL,
+    revoked_by = NULL,
+    granted_by = EXCLUDED.granted_by,
+    granted_at = now();
+
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'user_id', p_user_id, 'permission', p_permission);
+END;
+$function$
+;
+
+-- The postcheck fails on zero (the value did not land) and on two (the body was
+-- emitted twice, which means someone concatenated instead of replacing).
+DO $chk$
+DECLARE v_n integer;
+BEGIN
+  SELECT (length(prosrc) - length(replace(prosrc, 'reverse_captain_compensation', '')))
+           / length('reverse_captain_compensation')
+    INTO v_n
+    FROM pg_proc WHERE oid = 'public.grant_financial_permission(uuid,text)'::regprocedure;
+  IF v_n IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION '1280 postcheck: grant_financial_permission mentions reverse_captain_compensation % times, expected 1', v_n;
+  END IF;
+END $chk$;
+
 -- ─────────── the exit from a hold ─────────────────────────────────────────
 -- The report path holds the fee when the captain is not at the door. A hold with
 -- no way out is worse than no hold: the money is owed, the customer is told

@@ -297,8 +297,9 @@ $defaults$;
 -- ─── 3. the pins, copied from the dump rather than recomputed ─────────────
 DO $pin$
 DECLARE
-  v_rows int;
-  v_bad  text;
+  v_rows   int;
+  v_bad    text;
+  v_absent text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
                   WHERE relnamespace = pg_catalog.pg_my_temp_schema()
@@ -314,12 +315,30 @@ BEGIN
   GET DIAGNOSTICS v_rows = ROW_COUNT;
   RAISE NOTICE '1287 rollback: restored % pin rows from the pre-1287 dump', v_rows;
 
-  SELECT string_agg(p.table_name, ', ' ORDER BY p.table_name) INTO v_bad
-    FROM public.cashier_policy_pins p
-    JOIN public._1287_pin_before b USING (table_name)
-   WHERE p.pin IS DISTINCT FROM b.pin;
+  -- Driven from the dump, not from the live table. A recorded row that is no longer in
+  -- cashier_policy_pins produces nothing in a join that starts from the live table, so the
+  -- check passed over a pin it had not restored. 1287 only UPDATEs pins, which is why the
+  -- restore above is an UPDATE and not an INSERT; the missing row is therefore something
+  -- that happened after 1287, this rollback cannot put it back, and it says so.
+  SELECT string_agg(b.table_name, ', ' ORDER BY b.table_name) INTO v_absent
+    FROM public._1287_pin_before b
+   WHERE NOT EXISTS (SELECT 1
+                       FROM public.cashier_policy_pins p
+                      WHERE p.table_name = b.table_name);
+  IF v_absent IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: these recorded pins are no longer in cashier_policy_pins, '
+      'so this rollback cannot restore them: %', v_absent;
+  END IF;
+
+  -- Both columns, because the restore above writes both. Comparing only `pin` passed a
+  -- restore that put the value back and not the timestamp.
+  SELECT string_agg(b.table_name, ', ' ORDER BY b.table_name) INTO v_bad
+    FROM public._1287_pin_before b
+    JOIN public.cashier_policy_pins p USING (table_name)
+   WHERE p.pin IS DISTINCT FROM b.pin
+      OR p.pinned_at IS DISTINCT FROM b.pinned_at;
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '1287 rollback: these pins do not match the pre-1287 dump: %', v_bad;
+    RAISE EXCEPTION '1287 rollback: these pins do not match the pre-1287 dump (pin or pinned_at): %', v_bad;
   END IF;
 END
 $pin$;

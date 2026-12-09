@@ -161,3 +161,53 @@
 # body is not resolved at CREATE time, so a target missing either would install
 # the function happily and fail only when an admin tried to change a status.
 1035 requires 356 655
+
+# The pos_stock series, renumbered from 967/981/982/983/986/989/1053/1054/1056 so it lands
+# in order. This is the one registry of the old-to-new mapping.
+1240 requires 1239
+1241 requires 1239
+# 1242 pins _pos_void_core (985 installs it) and cashier_return_sale / cashier_return_undo
+# (1001 installs them), so it must apply after both. Without the edges the pgTAP harness
+# keeps 1242 in the startup set and runs it before 985 and 1001 ever apply, which is how
+# it came to see 442's _pos_void_core body instead of 985's.
+1242 requires 985 1001 1239 1240
+# 1243 rewrites _price_order_line by string surgery on the exact text 1242 installs there
+# (the guarded decrement and the row-count check), so it must apply after 1242. Without the
+# edge the harness can run 1243 before 1242 and the anchor ASSERT fires.
+1243 requires 1239 1242
+# 1244 reads 1242's snapshot before dropping the copy: its own guard refuses with "1242 must run
+# before the copy is dropped" and checks 1242's row in pos_stock_backfill_log.
+1244 requires 1239 1241 1242
+# 1242 and 1245 both compose _pos_void_core, with the same two anchors and the same replacement
+# text, so either can do it and the other skips on the markers. Declared, not incidental: 1242
+# first, 1245 accepting its output (it composes the body itself only if 1242 has not).
+1245 requires 985 1239 1242
+# 1246 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
+# 1245's edge, so a reader of 1246 can see why it must run after 985.
+1246 requires 985 1245
+# 1247 is written against the bodies 1242 composes (its composed output is byte-identical to what
+# 1247 emits), so 1242 runs first and 1247's guard finds the bodies already right and skips.
+1247 requires 1001 1239 1242
+# 1248 drops the seven-argument _pos_stock_consume that 1243 installs - after asserting that the
+# installed body IS 1243's (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters) - and patches
+# _pos_stock_apply_internal, which 1243 re-creates. Without 1243 there is nothing to replace, and
+# 1248's own pre-image guard refuses: "the seven-argument accountant is missing (1243 not applied)".
+# Declared here because the returns-gap harness derives what to hold out of the startup set from
+# these edges: 1248 was not held with the returns chain, applied into a database without 1243, and
+# the chain job failed on that refusal rather than on anything about returns.
+1248 requires 1239 1243
+
+# 1249 replaces the accountant body that 1248 installs and patches the unbatched arm of the gate
+# 1243 installs in _price_order_line. Its pre-image guard refuses a body that is not 1248's ("the
+# accountant has no named-batch arm"), so without 1248 there is nothing it is allowed to overwrite.
+1249 requires 1239 1243 1248
+
+# Why 1250 requires 1249: 1250 adds a third refusal arm to the _price_order_line body that
+# 1249 installs, and its pre-image guard refuses any other body - on a chain without 1249 it
+# stops at "the refusal block appears 0 times, expected exactly 1". A migration that patches
+# a body has a dependency whether or not its author thought about it, and a target that never
+# installed 1249 has nothing 1250 is allowed to overwrite.
+1250 requires 1249
+# Why 1251 requires 1249: the same edge on the till side. 1251 replaces the _pos_stock_consume
+# body 1249 installs, and its pre-image guard refuses any other.
+1251 requires 1249

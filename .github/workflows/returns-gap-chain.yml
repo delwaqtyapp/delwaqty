@@ -255,7 +255,7 @@ jobs:
           # computed, so when the holdout grows this change demands the assertion in the same run
           # instead of a generation later. That is the defect this replaces: the assertions were a
           # hand-kept list beside a computed holdout, two copies of one fact, and the run that
-          # added 1134/1136/1137/1138/1139 to the holdout found the list one generation behind.
+          # added 1242/1244/1245/1246/1247 to the holdout found the list one generation behind.
           #
           # A held file with no entry fails the run, and the message names EVERY held file without
           # one rather than the first it reaches, so a single run reports the whole gap.
@@ -273,29 +273,63 @@ jobs:
                 echo "to_regprocedure('public.cashier_return_undo(uuid,uuid,uuid)')" ;;
               1057_merchant_receipts.sql)
                 echo "to_regprocedure('public.merchant_receipts(uuid,date,date)')" ;;
-              1134_pos_stock_exact_kinds.sql)
+              1242_pos_stock_exact_kinds.sql)
                 echo "to_regclass('public.pos_stock_reconcile')" ;;
-              1136_pos_stock_drop_product_inventory.sql)
+              # 1243 is certified by the column it adds to products, which is the change the
+              # whole file is about and the one whose addition moved 471's pin. It was renamed
+              # from 1243_pos_stock_expiry_and_scope.sql when it grew that column, and the
+              # registry entry went with the old stem - so this file applied, the loop found no
+              # object to assert, and the step refused an empty assertion rather than passing it.
+              1243_pos_stock_availability_expiry_and_scope.sql)
+                echo "(select attname from pg_attribute where attrelid = 'public.products'::regclass and attname = 'withdrawn_at' and not attisdropped)" ;;
+              1244_pos_stock_drop_product_inventory.sql)
                 echo "case when to_regclass('public.product_inventory') is null then 'product_inventory dropped' end" ;;
-              1137_pos_void_core_stock_and_deferred.sql)
+              1245_pos_void_core_stock_and_deferred.sql)
                 echo "case when position('pos.stock_ledger' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core carries pos.stock_ledger' end" ;;
-              1138_pos_void_restore_ledger.sql)
+              1246_pos_void_restore_ledger.sql)
                 echo "case when position('void restore (legacy)' in coalesce((select prosrc from pg_proc where proname = '_pos_void_core' and pronamespace = 'public'::regnamespace), '')) > 0 then '_pos_void_core records the legacy restore' end" ;;
-              1139_pos_stock_ledger_ownership.sql)
+              1247_pos_stock_ledger_ownership.sql)
                 echo "(select tgname from pg_trigger where tgname = 'trg_pos_stock_moves_no_double')" ;;
+              # 1248 is certified by the signature set it changes, because that is the whole claim
+              # the file makes: the accountant takes the batch and the seven-argument one is gone.
+              # Without an entry the loop runs `coalesce(::text,'MISSING')` and the step fails on a
+              # syntax error instead of saying which file has no assertion.
+              1248_pos_stock_consume_named_batch.sql)
+                echo "case when to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)') is not null and to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean)') is null then 'the accountant takes the batch and the seven-argument one is gone' end" ;;
+              # 1249's claim is that the two halves ask one question, so the object it is
+              # certified by is the accountant's own body: if the predicate is not in there,
+              # the file ran and changed nothing that matters.
+              # 1250's whole claim is that the checkout gate says the records are incomplete
+              # instead of saying the shelf is empty. If the sentence is not in the installed
+              # gate, the file ran and changed nothing that matters. The gate is named by its
+              # full signature, so an overload cannot answer for it.
+              1250_pos_stock_records_incomplete_refusal.sql)
+                echo "case when position('STOCK_RECORDS_INCOMPLETE' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._price_order_line(uuid,jsonb,boolean)')), '')) > 0 then 'the checkout gate refuses half-written records' end" ;;
+              # 1251 makes the same claim on the door the till writes through, so it is
+              # certified by the accountant's body and not by the gate's: the two files are
+              # different functions, and one must not be able to answer for the other.
+              1251_pos_stock_till_records_incomplete.sql)
+                echo "case when position('STOCK_RECORDS_INCOMPLETE' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)')), '')) > 0 then 'the accountant refuses half-written records at the till' end" ;;
+              1249_pos_stock_unbatched_sale.sql)
+                echo "case when position('_pos_stock_is_unbatched' in coalesce((select prosrc from pg_proc where proname = '_pos_stock_consume' and pronamespace = 'public'::regnamespace), '')) > 0 then 'the accountant asks the shared unbatched predicate' end" ;;
               *)
                 echo "" ;;
             esac
           }
 
-          # Every held file needs an entry, not only the derived remainder: the five roots are held
-          # and applied here too, so they are certified by the same rule.
+          # Every file this step applies needs an entry: the five roots are held, and the derived
+          # remainder is not - and the remainder is where a file with no entry reached psql as
+          # `select coalesce(::text,'MISSING')`. That is a syntax error, and it sends the reader to
+          # the SQL when the truth is "this file has no registry entry". Ask the registry first and
+          # name every file that has no answer, not the first one it reaches.
           missing=""
-          for h in $(ls .chain-held 2>/dev/null); do
-            if [ -z "$(registry_obj "$h")" ]; then missing="$missing $h"; fi
+          for h in $(ls .chain-held 2>/dev/null; printf '%s\n' "${REST[@]-}"); do
+            [ -n "$h" ] || continue
+            b=$(basename "$h")
+            if [ -z "$(registry_obj "$b")" ]; then missing="$missing $b"; fi
           done
           if [ -n "$missing" ]; then
-            echo "::error::held out and applied but no object assertion in this step:$missing - add one entry per file to registry_obj, so the run certifies the database rather than the plan"
+            echo "::error::no registry entry for:$missing - add one entry per file to registry_obj, so the run certifies the database rather than the plan, and so a file with no assertion fails as a missing entry instead of as a syntax error"
             exit 1
           fi
 
@@ -347,16 +381,23 @@ jobs:
           }
           # Each expectation is the hash the LAST migration installing that function asserts in its
           # own post-check, so this job cross-checks the migrations instead of rubber-stamping them.
+          # EIGHT characters, not thirty-two: check() reads substr(md5,1,8), so a full digest here
+          # can never equal it and the job fails with two identical-looking values - the same unit
+          # mismatch the length() note above is about, one line further down.
           # Source of each number, read from the file that installs it:
-          #   cashier_return_sale         1001 (post-check)     b17ac9a0 / 17878  - 999 installed d5f5a9ab /
-          #                                                                       16855; 1001 replaces it
-          #   cashier_return_undo         1001 (post-check)     4d062d63 / 8129   - 984 installed 6a571b0f /
-          #                                                                       7533; 985 and 999 do
-          #                                                                       not install it
+          #   cashier_return_sale         1247 (final body)     f3036730 / 18297  - 1001 installed b17ac9a0 /
+          #                                                                       17878; 1242 composes the body with
+          #                                                                       the kind and ledger markers and 1247
+          #                                                                       emits the same bytes, so the final
+          #                                                                       body is f3036730, not 1001's
+          #   cashier_return_undo         1247 (final body)      a9239208 / 8447   - 1001 installed 4d062d63 /
+          #                                                                       8129; 1242 puts the kind and
+          #                                                                       ledger markers around the UPDATE
+          #                                                                       and 1247 emits the same bytes
           #   _pos_return_commission      985 (postcheck)        b3ca700f / 3499   - not 984's 0a7a2fc5
           #   _pos_block_void_returned    999 (post-check :488)  55c3d194 / 582
-          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'b17ac9a0/17878'
-          check 'public.cashier_return_undo(uuid,uuid,uuid)' '4d062d63/8129'
+          check 'public.cashier_return_sale(uuid,text,jsonb,text,uuid)' 'f3036730/18297'
+          check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208/8447'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
 

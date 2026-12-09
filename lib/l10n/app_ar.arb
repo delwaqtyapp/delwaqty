@@ -2929,6 +2929,10 @@
   "@posErrStock": {
     "description": "POS: posErrStock"
   },
+  "posErrRecordsIncomplete": "سجلات الدفعات مش متطابقة مع كمية الصنف. اعمل جرد للصنف وظبط الكمية عشان تقدر تبيعه.",
+  "@posErrRecordsIncomplete": {
+    "description": "POS: posErrRecordsIncomplete"
+  },
   "posErrUnavailable": "أحد الأصناف لم يعد متاحًا",
   "@posErrUnavailable": {
     "description": "POS: posErrUnavailable"

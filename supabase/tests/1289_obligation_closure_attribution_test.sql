@@ -33,6 +33,11 @@
 --   9. the switch-off scan carries the difference for an obligation with no order at all: the carry
 --      is keyed by the obligation it came from, because (order_id, kind) cannot express it, and the
 --      partial unique index refuses a second open carry for the same obligation.
+--  10. a scan that covers the obligation in full settles it and records no resolution. The
+--      commonest scan there is, and it never reaches the shortfall branch: a guard that refused it
+--      would be refusing the ordinary case.
+--  11. the primitive refuses an artefact kind on a row that settles in full, by its own name,
+--      rather than asking for a ledger row backing a difference of nothing.
 
 BEGIN;
 
@@ -710,6 +715,113 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN
     NULL;
   END;
+END $$;
+
+
+-- ─── 10. a scan that covers the obligation in full settles it and records no resolution ───
+-- The commonest scan there is, and until now nothing in this file drove it. It does not reach the
+-- shortfall branch at all: the loop takes the full-payment arm, settles for the amount, and names
+-- nothing, because there is no difference to name. A guard that refused this would be refusing the
+-- ordinary case, and no other case in the suite would notice.
+DO $$
+DECLARE
+  v_owner      uuid := gen_random_uuid();
+  v_shop_owner uuid := gen_random_uuid();
+  v_drv_user   uuid := gen_random_uuid();
+  v_shop       uuid := gen_random_uuid();
+  v_drv        uuid := gen_random_uuid();
+  v_ord        uuid := gen_random_uuid();
+  v_ob         uuid;
+  v_tok        text;
+  v_res        jsonb;
+  v_row        public.driver_obligations;
+BEGIN
+  INSERT INTO auth.users(id, email)
+  SELECT v_owner, 'zz1289.full.owner@example.invalid'
+  UNION ALL SELECT v_shop_owner, 'zz1289.full.shop@example.invalid'
+  UNION ALL SELECT v_drv_user, 'zz1289.full.driver@example.invalid';
+
+  UPDATE public.users SET role = 'owner', full_name = 'Fixture Owner', phone = '+20100030193',
+         account_status = 'active' WHERE id = v_owner;
+  UPDATE public.users SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289fullshop', account_status = 'active' WHERE id = v_shop_owner;
+  UPDATE public.users SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289fulldrv', account_status = 'active' WHERE id = v_drv_user;
+
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+  VALUES (v_shop, 'zz1289-full-shop', v_shop_owner, 'cafe', 'active');
+  INSERT INTO public.drivers(id, user_id, full_name)
+  VALUES (v_drv, v_drv_user, 'zz1289 full captain');
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status, payment_method,
+                            subtotal, delivery_fee, total_amount)
+  VALUES (v_ord, (SELECT owner_uid FROM zz1289), v_shop, v_drv, 'delivered', 'pending', 'cash', 100, 15, 115);
+  INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
+  VALUES (v_drv, v_ord, v_shop, 'goods', 100, 'merchant', now() - interval '2 hours')
+  RETURNING id INTO v_ob;
+
+  ASSERT (SELECT status FROM public.driver_obligations WHERE id = v_ob) = 'open',
+    'fixture: the full-payment obligation did not land open';
+
+  PERFORM set_config('request.jwt.claim.sub', v_shop_owner::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.merchant_create_remittance_token(100);
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT coalesce((v_res->>'ok')::boolean, false),
+    'fixture: the merchant could not mint a token for the full 100, got ' || v_res::text;
+  v_tok := v_res->>'token';
+
+  PERFORM set_config('request.jwt.claim.sub', v_drv_user::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.captain_confirm_remittance_qr(v_tok);
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT coalesce((v_res->>'ok')::boolean, false),
+    'a scan that covers the obligation in full must complete, got ' || v_res::text;
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_ob;
+  ASSERT v_row.status = 'settled' AND v_row.settled_via = 'merchant_qr_scan'
+     AND v_row.settled_amount = 100 AND v_row.actual_amount = 100 AND v_row.shortfall = 0,
+    'the full-payment scan did not settle the row for its full amount: status=' || v_row.status
+      || ' via=' || COALESCE(v_row.settled_via, 'NULL')
+      || ' settled=' || COALESCE(v_row.settled_amount::text, 'NULL')
+      || ' actual=' || COALESCE(v_row.actual_amount::text, 'NULL')
+      || ' shortfall=' || COALESCE(v_row.shortfall::text, 'NULL');
+
+  ASSERT v_row.shortfall_resolution IS NULL AND v_row.shortfall_carry_id IS NULL
+     AND v_row.shortfall_ledger_id IS NULL AND v_row.shortfall_audit_id IS NULL,
+    'a row that settles in full must record no resolution: resolution='
+      || COALESCE(v_row.shortfall_resolution, 'NULL') || ' carry='
+      || COALESCE(v_row.shortfall_carry_id::text, 'NULL') || ' ledger='
+      || COALESCE(v_row.shortfall_ledger_id::text, 'NULL') || ' audit='
+      || COALESCE(v_row.shortfall_audit_id::text, 'NULL');
+
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_obligations WHERE carried_from_obligation_id = v_ob),
+    'a row that settles in full must not mint a carry';
+END $$;
+
+-- ─── 11. the primitive refuses an artefact kind on a row that settles in full ───
+-- The guard exists because a guarantee payout named {"kind":"insurance"} on a row its insurance had
+-- covered in full, and the ledger lookup answered with "no backing row" for a difference of nothing.
+-- This case drives the primitive directly, so the refusal is pinned here rather than only through
+-- the caller that first tripped it. cash_declared is deliberately outside the rule: it asserts a
+-- difference that was satisfied, and 749's §4v drives that path.
+DO $$
+DECLARE v_ob uuid; v_msg text;
+BEGIN
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP'
+  RETURNING id INTO v_ob;
+  BEGIN
+    PERFORM public._749_settle_obligation(v_ob, 'zz1289_test', 100, 100, 0, 0,
+      '{"kind":"merchant_borne"}'::jsonb);
+    RAISE EXCEPTION 'the primitive accepted a resolution kind on a row that settles in full';
+  EXCEPTION WHEN others THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+    ASSERT v_msg LIKE '%SETTLE_RESOLUTION_WITHOUT_SHORTFALL%',
+      'the primitive failed for a different reason than the resolution with nothing to attribute: ' || v_msg;
+  END;
+  ASSERT (SELECT status FROM public.driver_obligations WHERE id = v_ob) = 'open',
+    'the refused settlement left the row settled';
 END $$;
 
 

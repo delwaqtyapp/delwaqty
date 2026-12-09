@@ -409,21 +409,28 @@ BEGIN
       USING HINT = 'pass p_resolution, one of {"kind":"carried"} {"kind":"waived","audit_id":...} {"kind":"cash_declared","audit_id":...} {"kind":"insurance"} {"kind":"merchant_borne"}';
   END IF;
 
-  -- A resolution kind with nothing to attribute is a contradiction in the call, and it is the
-  -- shape that made a guarantee payout die on a shortfall of zero: the caller passed
-  -- {"kind":"insurance"} because the insurance had covered the whole row, and the guard below then
-  -- went looking for a ledger row backing a difference that did not exist. It raised
-  -- SETTLE_SHORTFALL_UNBACKED, which named a missing artefact rather than the contradiction, and
+  -- A resolution kind that promises a backing artefact, on a row that settles in full, is a
+  -- contradiction in the call. It is the shape that made a guarantee payout die on a shortfall of
+  -- zero: the caller passed {"kind":"insurance"} because the insurance had covered the whole row,
+  -- and the guard below then went looking for a ledger row backing a difference that did not exist.
+  -- It raised SETTLE_SHORTFALL_UNBACKED, naming a missing artefact instead of the contradiction, and
   -- the payout failed on a shortfall of nothing. Refuse the contradiction by its own name.
   --
-  -- The predicate is the difference the row will actually hold, NOT p_shortfall. p_shortfall is a
-  -- parameter that callers legitimately leave at zero: the kill-switch carry branch settles with
-  -- p_shortfall 0 and p_settled_amount v_cash while the difference on the row is real, because it
-  -- names that difference as p_carry_amount and the carry row holds it. A guard keyed on the
-  -- parameter would reject the one call this file exists to keep working, and it would look right
-  -- while doing it. `amount - settled_amount <= 0` is the condition the closure constraint itself
-  -- uses for "there is no difference", so this checks what the table checks.
-  IF v_kind IS NOT NULL AND ob.amount - COALESCE(p_settled_amount, ob.amount) <= 0 THEN
+  -- Two things this predicate is not. It is not p_shortfall: that is a parameter callers
+  -- legitimately leave at zero - the kill-switch carry branch settles with p_shortfall 0 and
+  -- p_settled_amount v_cash while the difference on the row is real, because it names that
+  -- difference as p_carry_amount and the carry row holds it - and a guard keyed on the parameter
+  -- would reject the one call this file exists to keep working, while looking right. And it is not
+  -- every kind: cash_declared is deliberately absent, because it asserts a difference that was
+  -- SATISFIED - the captain handed over less at the door, the merchant declared the rest received,
+  -- the row settles in full and cash_declared records how - so a zero difference is its normal
+  -- case, not a contradiction. The four kinds below assert a backing artefact for a difference that
+  -- is still unsettled, and that is the set this rule is about.
+  --
+  -- `amount - settled_amount <= 0` is the condition the closure constraint itself uses for "there
+  -- is no difference", so this checks what the table checks.
+  IF v_kind IN ('carried', 'insurance', 'merchant_borne', 'waived')
+     AND ob.amount - COALESCE(p_settled_amount, ob.amount) <= 0 THEN
     RAISE EXCEPTION 'SETTLE_RESOLUTION_WITHOUT_SHORTFALL: obligation % was handed resolution % and settles in full, so there is no difference to attribute (amount %, settled %)',
       p_obligation_id, v_kind, ob.amount, COALESCE(p_settled_amount, ob.amount)
       USING HINT = 'a row that settles in full records no resolution; pass p_resolution only when amount - settled_amount is above zero';

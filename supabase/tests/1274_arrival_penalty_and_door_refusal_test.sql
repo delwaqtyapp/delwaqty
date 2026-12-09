@@ -241,6 +241,30 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger WHERE order_id = o8),
     '1274: the 2-arg path must not post a commission on money it did not pay';
 
+  -- ── 9b. the fee-collection value cannot leave the refusal rows ─────────────
+  -- The column has no default: a default would stamp every incident that is not a
+  -- refusal with a value that means nothing for it, and a value that means nothing for
+  -- most rows is read later as an assertion about them. The counter-case is the half
+  -- that matters - a row that is not a refusal must be able to exist with no value, and
+  -- a row that carries a value must not be able to stop being a refusal.
+  INSERT INTO public.delivery_incidents (ride_id, reporter_user_id, reporter_role, kind, status)
+    SELECT i.ride_id, i.reporter_user_id, i.reporter_role, 'not_a_refusal', 'open'
+      FROM public.delivery_incidents i WHERE i.order_id = o4;
+  -- The row has to exist before its NULL means anything: an insert that matched no
+  -- source row would leave the assertion below reading nothing and passing.
+  ASSERT EXISTS (SELECT 1 FROM public.delivery_incidents WHERE kind = 'not_a_refusal'),
+    '1274: the non-refusal incident fixture did not land, so the NULL below would prove nothing';
+  ASSERT (SELECT refusal_fee_collection FROM public.delivery_incidents WHERE kind = 'not_a_refusal') IS NULL,
+    '1274: an incident that is not a refusal must carry no fee-collection value';
+  BEGIN
+    UPDATE public.delivery_incidents SET kind = 'not_a_refusal' WHERE order_id = o4;
+    ASSERT false, '1274: a row carrying a fee-collection value was allowed to stop being a refusal';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+  ASSERT (SELECT kind FROM public.delivery_incidents WHERE order_id = o4) = 'customer_refused',
+    '1274: the refused row lost its kind';
+
   -- ── 10. the arrival stamp itself ──────────────────────────────────────────
   -- Every ride in this fixture shares one created_at: the whole test is a single
   -- transaction, so now() is one value for all of them. A pick like "the newest

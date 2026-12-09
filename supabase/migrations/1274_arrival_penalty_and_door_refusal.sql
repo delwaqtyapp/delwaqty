@@ -463,19 +463,37 @@ GRANT EXECUTE ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text)
 -- asked is a row that pays the captain from the platform on a guess. 'unrecorded' is
 -- what routes the money to a person: the incidents carrying it are the queue someone
 -- works, merchant or ops, settling the fee with the captain by hand.
+-- No DEFAULT, deliberately. A default of 'unrecorded' would stamp every incident in
+-- the table, including the ones that are not refusals and have no delivery fee to
+-- collect, and a value that means nothing for most rows reads later as an assertion
+-- about them. The column is written only where it is known - both report paths list it
+-- explicitly - and the CHECK below ties it to the incident kind, so a row that is not a
+-- refusal cannot carry a fee-collection value at all.
 ALTER TABLE public.delivery_incidents
-  ADD COLUMN IF NOT EXISTS refusal_fee_collection text DEFAULT 'unrecorded';
+  ADD COLUMN IF NOT EXISTS refusal_fee_collection text;
 
 DO $fc$
+DECLARE v_bad bigint;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'delivery_incidents_refusal_fee_collection_check') THEN
+    -- If an earlier shape of this column left values on rows that are not refusals,
+    -- the constraint cannot be added and the rows are the reason. Count first so the
+    -- failure names a number instead of surfacing as a bare 23514.
+    SELECT count(*) INTO v_bad
+      FROM public.delivery_incidents
+     WHERE refusal_fee_collection IS NOT NULL
+       AND kind IS DISTINCT FROM 'customer_refused';
+    IF v_bad > 0 THEN
+      RAISE EXCEPTION '1274: % delivery_incident row(s) carry a refusal_fee_collection value but are not customer_refused incidents; the constraint cannot be added until those values are cleared or the rows are explained', v_bad;
+    END IF;
     ALTER TABLE public.delivery_incidents
       ADD CONSTRAINT delivery_incidents_refusal_fee_collection_check
       CHECK (refusal_fee_collection IS NULL
-             OR refusal_fee_collection = ANY (ARRAY['collected'::text,
-                                                    'not_collected'::text,
-                                                    'unrecorded'::text]));
+             OR (kind = 'customer_refused'
+                 AND refusal_fee_collection = ANY (ARRAY['collected'::text,
+                                                         'not_collected'::text,
+                                                         'unrecorded'::text])));
   END IF;
 END
 $fc$;
@@ -1086,5 +1104,18 @@ BEGIN
                   WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                     AND column_name = 'refusal_fee_collection') THEN
     RAISE EXCEPTION '1274 postcheck: delivery_incidents.refusal_fee_collection is missing';
+  END IF;
+  IF (SELECT column_default FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+         AND column_name = 'refusal_fee_collection') IS NOT NULL THEN
+    RAISE EXCEPTION '1274 postcheck: refusal_fee_collection carries a default (%), so every incident that is not a refusal is stamped with a value that means nothing for it',
+      (SELECT column_default FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+          AND column_name = 'refusal_fee_collection');
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'delivery_incidents_refusal_fee_collection_check'
+                    AND pg_get_constraintdef(oid) LIKE '%customer_refused%') THEN
+    RAISE EXCEPTION '1274 postcheck: the fee-collection check is not tied to the incident kind, so a row that is not a refusal can carry a collection value';
   END IF;
 END $post$;

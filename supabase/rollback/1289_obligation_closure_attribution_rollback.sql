@@ -249,10 +249,19 @@ $function$;
 REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
 
 DO $rb_pin$
-DECLARE v_md5 text; v_len int; v_secdef boolean; v_cfg text[]; v_acl aclitem[];
+DECLARE v_md5 text; v_len int; v_secdef boolean; v_cfg text[]; v_proacl aclitem[]; v_open int;
 BEGIN
-  SELECT md5(prosrc), length(prosrc), prosecdef, proconfig, proacl
-    INTO v_md5, v_len, v_secdef, v_cfg, v_acl
+  SELECT md5(prosrc), length(prosrc), prosecdef, proconfig, proacl,
+         -- NULL proacl is not "no grants": a function with a NULL acl carries the built-in default,
+         -- which is EXECUTE to PUBLIC. So the absence of an entry is the widest grant there is, and
+         -- an absence check over the array would pass on the one state that matters most.
+         CASE WHEN proacl IS NULL THEN 1 ELSE (
+           SELECT count(*) FROM aclexplode(proacl) a
+            WHERE a.privilege_type = 'EXECUTE'
+              AND (a.grantee = 0
+                   OR a.grantee IN (SELECT r.oid FROM pg_roles r WHERE r.rolname IN ('anon', 'authenticated')))
+         ) END
+    INTO v_md5, v_len, v_secdef, v_cfg, v_proacl, v_open
     FROM pg_proc WHERE oid = 'public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure;
   IF v_md5 <> '72bad96b07881d37b6d4238972f69f4c' OR v_len <> 726 THEN
     RAISE EXCEPTION '1289 rollback: the restored primitive is md5 % / length %, not the 749 body (72bad96b07881d37b6d4238972f69f4c, 726)', v_md5, v_len;
@@ -266,18 +275,20 @@ BEGIN
   -- a few lines up does that, and a body hash cannot see whether it worked. A SECURITY DEFINER
   -- function that comes back executable by anon is a privileged door standing open in a file that
   -- reads as a clean restoration, and it is invisible to every hash check in this repository.
+  --
+  -- The privileges are read through aclexplode, not through the deparsed text of proacl: the array's
+  -- text formatting is not a contract, and matching on it would be the same mistake as matching on
+  -- punctuation elsewhere. The grantee lookup goes through pg_roles rather than 'anon'::regrole,
+  -- because a rehearsal database without the Supabase roles must not fail this check for a reason
+  -- that has nothing to do with the function.
   IF NOT v_secdef THEN
     RAISE EXCEPTION '1289 rollback: the restored primitive is not SECURITY DEFINER, so it no longer runs with the rights the forward migration gave it';
   END IF;
-  IF v_cfg IS NULL OR NOT EXISTS (SELECT 1 FROM unnest(v_cfg) c WHERE c LIKE 'search_path=%') THEN
+  IF v_cfg IS NULL OR NOT EXISTS (SELECT 1 FROM unnest(v_cfg) c WHERE split_part(c, '=', 1) = 'search_path') THEN
     RAISE EXCEPTION '1289 rollback: the restored primitive carries no search_path pin (proconfig %)', COALESCE(v_cfg::text, 'NULL');
   END IF;
-  IF v_acl IS NOT NULL AND EXISTS (
-       SELECT 1 FROM unnest(v_acl) a
-        WHERE a::text LIKE '=%'            -- PUBLIC
-           OR a::text LIKE 'anon=%'
-           OR a::text LIKE 'authenticated=%') THEN
-    RAISE EXCEPTION '1289 rollback: the restored primitive is executable by PUBLIC, anon or authenticated after the rollback (proacl %)', v_acl::text;
+  IF v_open <> 0 THEN
+    RAISE EXCEPTION '1289 rollback: the restored primitive is executable by PUBLIC, anon or authenticated after the rollback (% open EXECUTE grants, proacl %)', v_open, COALESCE(v_proacl::text, 'NULL (default: EXECUTE to PUBLIC)');
   END IF;
 END
 $rb_pin$;

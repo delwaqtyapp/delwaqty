@@ -47,6 +47,23 @@ VALUES
   ('00000000-0000-0000-0000-0000000000b5','00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000e1','cancelled','paid','cash',40,0,40,true, now() - interval '3 days'),
   ('00000000-0000-0000-0000-0000000000b6','00000000-0000-0000-0000-0000000000c1','00000000-0000-0000-0000-0000000000a1','00000000-0000-0000-0000-0000000000e1','delivered','refunded','cash',40,0,40,true, now() - interval '3 days');
 
+-- 708's gate returns for a cash order with no collection stamp, so every fixture order
+-- carries one. Without it the settlement below returns silently and both birth assertions
+-- pass for the wrong reason - and the cancelled order would be refused by the cash gate
+-- instead of by the status guard, which is the thing that case exists to pin.
+UPDATE public.orders SET cash_collected_at = now() - interval '3 days'
+ WHERE payment_method = 'cash';
+
+-- A ride, because delivery_incidents.ride_id is NOT NULL with an FK to rides: production
+-- cannot record an incident for a ride that does not exist, so the fixture must not invent
+-- one either. The first version of this file passed gen_random_uuid() here and died on
+-- delivery_incidents_ride_id_fkey at the incident insert, before any later case ran.
+INSERT INTO public.rides(id, rider_id, driver_id, order_id, status,
+                         pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude)
+VALUES ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000c1',
+        '00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b5',
+        'cancelled', 30.04440000, 31.23570000, 30.06260000, 31.24970000);
+
 SET LOCAL session_replication_role = origin;
 
 -- ── birth: a delivered cash order settles, a refused one never does ───────
@@ -65,7 +82,7 @@ SELECT is((SELECT cause FROM public.driver_obligations
 -- shape a refused delivery actually has. The settlement returns at its status guard before
 -- it ever looks at the merchant, so nothing is created.
 INSERT INTO public.delivery_incidents(ride_id, order_id, reporter_user_id, reporter_role, kind)
-VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000b5',
+VALUES ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000b5',
         '00000000-0000-0000-0000-0000000000d1', 'driver', 'customer_refused');
 
 SELECT public._record_order_settlement('00000000-0000-0000-0000-0000000000b5');

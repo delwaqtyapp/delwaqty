@@ -107,6 +107,12 @@
 1001 requires 984 999
 1057 requires 528 749 984
 
+# 1208 requires 653: it rebuilds the view 653 defines, and its A0 refuses unless 653's phone
+# branch is already in the viewdef, so a target without 653 refuses instead of masking the five
+# columns on top of 577's status shape. 577 is transitive through 653 and is not declared: 1208
+# names it only in comments, and a target that satisfies 653 has 577 by construction.
+1208 requires 653
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

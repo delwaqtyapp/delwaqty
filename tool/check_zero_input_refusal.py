@@ -52,6 +52,10 @@ TABLE = {
     'tool/check_migration_numbers.py': ['--dir', '{root}'],
     'tool/check_money_rowcount.py': ['--root', '{root}'],
     'tool/check_pr_base.py': ['--pr', '0'],
+    # Reads the comments on a pull request and refuses a head no verdict names.
+    # Pointed at pull request 0 it refuses rather than passing over an empty
+    # comment list: "no pull request number was given", exit 3.
+    'tool/check_pr_verdict.py': ['--pr', '0'],
     'tool/check_rollback_coverage.py': ['{root}/none.sql'],
     'tool/check_rollback_file.py': ['{root}/none.sql'],
     'tool/check_rollback_sql.py': ['{root}/none.sql'],

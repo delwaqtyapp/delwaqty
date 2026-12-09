@@ -1,5 +1,15 @@
 # Contributing to Delwaqty
 
+## Before every push
+
+```bash
+tool/preflight.sh
+```
+
+It runs the checks that already exist in this tree, in one command: every migration and rollback parses as SQL and PL/pgSQL (no database, about ten seconds), the migration-number guard's own self-test and then the tree, every workflow file parses with no duplicate keys, and the `--self-test` of any tool the branch touches. It exits non-zero naming the failing item, and every check prints what it examined - a file count, a case count - because a green that does not say its count cannot be told apart from a check that did nothing.
+
+It is a runner over files CI also runs, not a second copy of anything. If a check cannot answer - a parser not installed - it says so and fails; "I could not check" and "it is fine" are different sentences.
+
 ## Branch Naming
 
 Use descriptive names with prefixes:

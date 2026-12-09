@@ -1,3 +1,10 @@
+-- 1065 is 929, renumbered. Production's registry high-water is 1023 and 929 has no
+-- row there, so 929 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 929's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 8 of 18 in the renumber block; see the plan.
 -- 929: the customer balance arithmetic lives in one place.
 --
 -- 340 wrote the balance as an inline subquery inside cashier_sync_pull, and the debts

@@ -1,3 +1,10 @@
+-- 1063 is 791, renumbered. Production's registry high-water is 1023 and 791 has no
+-- row there, so 791 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 791's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 6 of 18 in the renumber block; see the plan.
 -- 791: document expiry set by the admin, holds on offers, shared plates, and a
 -- registration call that cannot rewrite an approved captain. Stacked on 790.
 --   1. Captain-typed expiry dates are ignored. The admin enters the expiry for

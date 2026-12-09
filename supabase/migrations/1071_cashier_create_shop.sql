@@ -1,3 +1,10 @@
+-- 1071 is 796, renumbered. Production's registry high-water is 1023 and 796 has no
+-- row there, so 796 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 796's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 14 of 18 in the renumber block; see the plan.
 -- 796: a cashier account can name its own shop (create-my-shop at signup).
 --
 -- Gap 2 of the cashier end-to-end audit (2026-12-05). A buyer who installs the

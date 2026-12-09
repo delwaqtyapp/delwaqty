@@ -1,3 +1,10 @@
+-- 1062 is 790, renumbered. Production's registry high-water is 1023 and 790 has no
+-- row there, so 790 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 790's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 5 of 18 in the renumber block; see the plan.
 -- 790: captain onboarding and trust.
 --   1. Approval needs the national ID document (doc_type 'identity') and a
 --      recorded 14-digit national ID number. The identity must be the one the

@@ -1,3 +1,10 @@
+-- 1060 is 876, renumbered. Production's registry high-water is 1023 and 876 has no
+-- row there, so 876 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 876's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 3 of 18 in the renumber block; see the plan.
 -- 876: an admin can hold several admin roles at once, and any single permission
 -- can be denied to one admin without touching anyone else.
 --

@@ -1,3 +1,10 @@
+-- 1066 is 851, renumbered. Production's registry high-water is 1023 and 851 has no
+-- row there, so 851 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 851's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 9 of 18 in the renumber block; see the plan.
 -- 851: wallet accounting. Bucket tags on the five ledgers, the read views and RPCs, and the shop-cancel compensation (the one money write). gift_cover is allowed as a kind but nothing posts it yet (waits for 881).
 --
 -- WHAT THIS IS

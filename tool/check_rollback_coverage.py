@@ -97,7 +97,7 @@ BASELINE = {
         {
             'table:currency_606_backup',
         }),
-    '855_insurance_owner_adjust': ('deliberate',
+    '1072_insurance_owner_adjust': ('deliberate',
         'the rollback header keeps insurance_adjustments and its append-only guards on purpose, because the table is the only record binding a posted correction to its request key and dropping it would reopen double posting after a reinstall',
         {
             'function:_trg_insurance_adjustments_append_only',

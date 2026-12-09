@@ -1,3 +1,10 @@
+-- 1072 is 855, renumbered. Production's registry high-water is 1023 and 855 has no
+-- row there, so 855 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 855's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 15 of 18 in the renumber block; see the plan.
 -- 855: owner correction of an insurance balance.
 --
 -- Before: driver_insurance_accounts and merchant_insurance_accounts move only

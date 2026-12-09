@@ -1,3 +1,10 @@
+-- 1070 is 861, renumbered. Production's registry high-water is 1023 and 861 has no
+-- row there, so 861 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 861's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 13 of 18 in the renumber block; see the plan.
 -- 861: one helper answers "is this captain blocked, and why", and the dispatch gate asks it.
 --
 -- WHY THIS EXISTS

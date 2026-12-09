@@ -1,3 +1,10 @@
+-- 1058 is 803, renumbered. Production's registry high-water is 1023 and 803 has no
+-- row there, so 803 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 803's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 1 of 18 in the renumber block; see the plan.
 -- Migration 803: has_permission NULL-region resolution and the write gates
 -- that rode on the default admin matrix (2026-12-05 audit sweep).
 --

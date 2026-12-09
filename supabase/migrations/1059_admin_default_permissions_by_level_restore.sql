@@ -1,3 +1,10 @@
+-- 1059 is 878, renumbered. Production's registry high-water is 1023 and 878 has no
+-- row there, so 878 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 878's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 2 of 18 in the renumber block; see the plan.
 -- 878: 875, renumbered. Production's registry high-water is 877 and 875 has no row, so
 -- 875 can never run there - the applier refuses at or below the mark and writes nothing.
 -- This file is 875's body, so that _admin_level_uid exists above the mark for 885, and so

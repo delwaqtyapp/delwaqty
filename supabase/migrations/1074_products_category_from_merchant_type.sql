@@ -1,3 +1,10 @@
+-- 1074 is 721, renumbered. Production's registry high-water is 1023 and 721 has no
+-- row there, so 721 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 721's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 17 of 18 in the renumber block; see the plan.
 -- 721: products.category is empty in 11 of 12 products (R4-09).
 -- Why: customer category chips come from catalog_categories (platform UUID
 -- ids) while products.category is merchant free text — the filter could never

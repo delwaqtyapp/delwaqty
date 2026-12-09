@@ -1,3 +1,10 @@
+-- 1069 is 942, renumbered. Production's registry high-water is 1023 and 942 has no
+-- row there, so 942 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 942's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 12 of 18 in the renumber block; see the plan.
 -- 942: make "one free delivery per ISO week" a constraint instead of a convention.
 --
 -- Number 942, assigned by the CI lane: above master's high-water (917 at

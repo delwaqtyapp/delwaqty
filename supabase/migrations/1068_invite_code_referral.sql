@@ -1,3 +1,10 @@
+-- 1068 is 941, renumbered. Production's registry high-water is 1023 and 941 has no
+-- row there, so 941 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 941's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 11 of 18 in the renumber block; see the plan.
 -- 941: invite-code referral — first 50 inviters earn free weekly delivery
 -- (owner decision 2026-12-04 08:17).
 --

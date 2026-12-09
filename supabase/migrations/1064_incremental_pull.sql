@@ -1,3 +1,10 @@
+-- 1064 is 865, renumbered. Production's registry high-water is 1023 and 865 has no
+-- row there, so 865 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 865's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 7 of 18 in the renumber block; see the plan.
 -- 865: the till pulls only what changed, and a deletion reaches it.
 --
 -- Until now cashier_sync_pull re-sent every product and EVERY customer on every

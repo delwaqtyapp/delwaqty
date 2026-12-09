@@ -1,3 +1,10 @@
+-- 1067 is 919, renumbered. Production's registry high-water is 1023 and 919 has no
+-- row there, so 919 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 919's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 10 of 18 in the renumber block; see the plan.
 -- 919: the day view learns about direct payments.
 --
 -- WHY

@@ -1,3 +1,10 @@
+-- 1073 is 788, renumbered. Production's registry high-water is 1023 and 788 has no
+-- row there, so 788 can never run: the applier refuses at or below the mark and
+-- writes nothing. This file is 788's body unchanged, so the work lands above the
+-- mark instead of being rescued below it. The old file stays in the tree as the
+-- record of what was written; it is never applied.
+--
+-- Order: 16 of 18 in the renumber block; see the plan.
 -- 788: a delivery cannot be created without a recipient phone and a name.
 --
 -- Finding (simulation lab 2026-12-05, confirmed on prod): a fresh account is

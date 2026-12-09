@@ -29,9 +29,18 @@
 --   2. The captain never delivered, or lost or damaged the goods. The debt is real.
 --      Every goods obligation born from a settlement is for goods that left the shop,
 --      which is what cause = 'delivered' records, and a refund LEAVES IT OWING.
---   3. The shop could not fulfil. There is no settlement, so no cash was collected and
---      no goods obligation exists to resolve. This file has nothing to do for that
---      case, and says so rather than carrying a value that can never be written.
+--   3. The shop could not fulfil. This is a DECISION THAT THE CASE HAS NO ROW, not an
+--      omission of a case: a goods obligation is born from a settlement, a settlement
+--      means the goods left the shop, and an order the shop could not fulfil never
+--      settles. No settlement, no cash collected, no obligation to resolve. A third
+--      cause value nothing can write would exist only to make the enum look complete,
+--      and the first thing that would happen is someone resolving on it because it is
+--      there.
+--   One path belongs in 2 rather than 3 and is worth naming: a delivered order later
+--   refunded because the shop could not fulfil. It lands as cause 'delivered', the
+--   refund leaves it owing, and someone looks at it. The goods left the shop and the
+--   captain carried them, so the conservative answer is the right one - a trigger that
+--   quietly waived it would be deciding a fact it does not have.
 --
 -- UNKNOWN IS NOT A GUESS. Rows that exist today have no cause and cannot get one
 -- honestly, so they are left NULL, and NULL means "leave the obligation exactly as it

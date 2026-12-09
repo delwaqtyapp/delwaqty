@@ -27,7 +27,7 @@
 --   (a) Repairs the rows. Every reservation still 'held' with amount = 0 is
 --       flipped to 'released'. Nothing moved for a zero hold - the capped
 --       reserve only added v_cap to accounts.reserved when v_cap > 0
---       (749:1474) - so no balance changes and the repair writes no ledger row.
+--       (749:1476) - so no balance changes and the repair writes no ledger row.
 --       A released row is the truth about it: nothing was ever reserved. The
 --       repair is a function so the test can run it against a fixture and show
 --       it flips zero rows and only zero rows, and so a keeper can run it again

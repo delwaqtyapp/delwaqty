@@ -224,3 +224,11 @@
 1252 requires 1242
 
 1256 requires 749 896 595 908
+
+# Why 1262 requires 907: 1262 replaces the _driver_insurance_release body that 907 installs, and it
+# pins that body at md5 d5323c5a812fd35626f03068592d5c6f length 2155 before replacing it. 907 is the
+# last migration to define the function, so a target without it carries 877's body instead and the
+# pin refuses: the migration stops rather than reverting a body it never read. The pin is the
+# stronger check, and this line states the dependency where the other dependencies are stated, so
+# the next reader does not have to read the pin to find it.
+1262 requires 907

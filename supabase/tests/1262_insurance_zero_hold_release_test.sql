@@ -11,7 +11,7 @@ SELECT plan(16);
 
 -- ── fixture: four captains, four orders. ──────────────────────────────────
 -- No orders row is needed: driver_insurance_reservations.order_id carries no
--- foreign key (749:1254-1266).
+-- foreign key (749:1260-1270).
 INSERT INTO public.driver_insurance_accounts (driver_id, balance, reserved) VALUES
   ('2c000000-0000-4000-8000-0000000000a1',   0.00,  0.00),
   ('2c000000-0000-4000-8000-0000000000a2', 100.00, 50.00),

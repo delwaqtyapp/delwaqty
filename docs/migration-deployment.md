@@ -316,6 +316,24 @@ that was not there. Check the role before you check the file.
   applied to a restore of prod. An empty `[]` response is still not a
   result: read back the object you changed.
 
+## `psql` in the working environment cannot connect, and what that means for the applier
+
+`psql` from the bundled PostgreSQL 17 directory fails on every invocation with
+`undefined symbol: PQchangePassword` - the binary and the libpq beside it are
+different major versions. `tool/apply_migration.py` ships two transports:
+`PsqlTransport` (the `postgresql://` target, which shells out to `psql`) and
+`ApiTransport` (the `project:<ref>` target, which posts to the management API
+and therefore reaches only a project's **default** database). Neither can reach
+a scratch database in this environment.
+
+That is why the applier's below-the-high-water behaviour was proven through a
+harness that supplies the tool's own `rows()`, `read_only_rows()` and
+`execute_batch()` interface over psycopg2 and then calls the tool's own
+`plan()`, `build_batch()` and `settle()`. In the words of the lane that wrote
+it: **"the transport is mine, the logic under test is not."** Do not read that
+harness as an end-to-end test of the CLI; the CLI's own transport has not run
+here, and the first real `--apply` through it will be the first time it does.
+
 ## When a write does not appear, look for a trigger before doubting the endpoint
 
 An `UPDATE platform_settings SET feature_flags = ...` through the

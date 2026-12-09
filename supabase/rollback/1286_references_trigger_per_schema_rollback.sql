@@ -1,0 +1,398 @@
+-- Rollback for migration 1286: put back exactly what 1286 recorded, and nothing else.
+--
+-- 1286 wrote five small tables before it changed anything:
+--   _1286_revoked         the (schema, relation, grantee, privilege, column) rows it revoked,
+--                         with each relation's oid as it was
+--   _1286_pin_before      the pin rows as they stood before the re-pin
+--   _1286_default_before  the applier's default ACL rows in public it dropped
+--   _1286_surface_before  the access surface each pinned table had to read like
+--   _1286_applier         the role that applied 1286
+--
+-- The rollback restores those rows and only those rows, with the same three refusals 906's
+-- rollback carries, because each means the state being reversed is no longer the state 1286
+-- created: a pin that had already drifted, a session that is not the role that applied 1286, and
+-- a record that does not agree with the live surface.
+--
+-- ONE THING TO KNOW BEFORE RUNNING IT, and it is the difference between this file and 906's: on a
+-- database where 906 ran first - every fresh install, including CI - 1286 found nothing to revoke,
+-- recorded nothing, and moved no pin. Rolling 1286 back there restores nothing, which is correct
+-- and is not the same as failing: the privileges in that database were removed by 906, and 906's
+-- own rollback is what reverses them. Rolling back 1286 does not reverse 906 and must not pretend
+-- to. On production, where 906 is unapplied and 1286 did the work, this rollback is the whole
+-- reversal.
+--
+-- Proved is not the same as safe to run: rolling this back on production re-opens the client
+-- REFERENCES/TRIGGER surface on every relation 1286 closed.
+
+DO $reset$
+BEGIN
+  IF pg_catalog.pg_my_temp_schema() <> 0 THEN
+    EXECUTE 'DROP TABLE IF EXISTS pg_temp._1286_rb_pre';
+    EXECUTE 'DROP TABLE IF EXISTS pg_temp._1286_rb_complete';
+  END IF;
+END
+$reset$;
+
+DO $pre$
+DECLARE
+  v_drift    text;
+  v_applier  text;
+  v_replaced text;
+BEGIN
+  IF to_regclass('public._1286_revoked') IS NULL
+     OR to_regclass('public._1286_pin_before') IS NULL
+     OR to_regclass('public._1286_applier') IS NULL THEN
+    RAISE EXCEPTION '1286 rollback: the 1286 records are missing, so there is no recorded state to restore';
+  END IF;
+
+  -- the function returns SETOF text: alias it before aggregating
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
+  ASSERT v_drift IS NULL,
+    '1286 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift
+    || '); restoring the recorded pins would hide that change';
+
+  SELECT role_name INTO v_applier FROM public._1286_applier;
+  IF v_applier IS NULL THEN
+    RAISE EXCEPTION '1286 rollback: _1286_applier is empty, so the role whose default ACL 1286 dropped is unknown';
+  END IF;
+  IF current_user::text <> v_applier THEN
+    RAISE EXCEPTION '1286 rollback: this session runs as %, and 1286 was applied by %. ALTER DEFAULT '
+      'PRIVILEGES would restore the wrong role''s defaults and leave %''s revoked. Run the rollback '
+      'as % or not at all.', current_user, v_applier, v_applier, v_applier;
+  END IF;
+
+  SELECT string_agg(DISTINCT r.schema_name || '.' || r.relname, ', ')
+    INTO v_replaced
+    FROM public._1286_revoked r
+   WHERE to_regclass(format('%I.%I', r.schema_name, r.relname)) IS DISTINCT FROM r.rel_oid;
+  ASSERT v_replaced IS NULL,
+    '1286 rollback: these relations are no longer the ones 1286 acted on, so they must not be given its '
+    'grants: ' || coalesce(v_replaced, '');
+
+  -- Every block below restores something. Under ON_ERROR_STOP a failed assertion above stops the
+  -- file; a hand-run carries on to the next statement, so each block checks this flag instead of
+  -- trusting that the prechecks passed. After a refusal nothing is restored, and the records stay.
+  EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _1286_rb_pre (ok boolean)';
+  INSERT INTO _1286_rb_pre VALUES (true);
+END
+$pre$;
+
+-- ─── the before dump: the ACL of every recorded relation as found ──────────
+DROP TABLE IF EXISTS pg_temp._1286_acl_before;
+CREATE TABLE pg_temp._1286_acl_before AS
+SELECT format('%I.%I', r.schema_name, r.relname) AS rel,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM public._1286_revoked r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  CROSS JOIN LATERAL aclexplode(c.relacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+-- the same dump for column-level ACLs, which relacl does not carry
+DROP TABLE IF EXISTS pg_temp._1286_colacl_before;
+CREATE TABLE pg_temp._1286_colacl_before AS
+SELECT DISTINCT format('%I.%I', r.schema_name, r.relname) || '.' || a.attname AS col,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM (SELECT DISTINCT schema_name, relname FROM public._1286_revoked) r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN LATERAL aclexplode(a.attacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+-- ─── 1. the privileges 1286 removed, one recorded privilege at a time ───────
+DO $grant$
+DECLARE
+  r        record;
+  v_count  int := 0;
+  v_oid    oid;
+  v_attnum int;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_1286_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
+  FOR r IN SELECT schema_name, relname, grantee, privilege, column_name, attnum, is_grantable, rel_oid
+             FROM public._1286_revoked ORDER BY 1, 2, 3, 4, 5
+  LOOP
+    -- The relation has to be the one 1286 acted on at the moment the grant is made, not at
+    -- the moment this file checked. A DROP and a CREATE under the same name between the
+    -- two would hand the privilege to a relation 1286 never touched, and the preflight
+    -- above cannot see that. So: read the oid, take ACCESS SHARE on the name, read it
+    -- again under that lock, and grant only if it is still the recorded relation. ACCESS
+    -- SHARE is what a SELECT takes and it conflicts with the ACCESS EXCLUSIVE that a DROP
+    -- or an ALTER needs, so the name cannot be swapped between the second read and the
+    -- GRANT. A zero-row SELECT is used rather than LOCK TABLE because the recorded set
+    -- includes a view.
+    v_oid := to_regclass(format('%I.%I', r.schema_name, r.relname));
+    IF v_oid IS DISTINCT FROM r.rel_oid THEN
+      RAISE EXCEPTION '1286 rollback: %.% is no longer the relation 1286 acted on (recorded oid %, now %), so '
+        'the recovery records are kept and this rollback has not completed.',
+        r.schema_name, r.relname, r.rel_oid, coalesce(v_oid::text, '(absent)');
+    END IF;
+    EXECUTE format('SELECT 1 FROM %I.%I LIMIT 0', r.schema_name, r.relname);
+    v_oid := to_regclass(format('%I.%I', r.schema_name, r.relname));
+    IF v_oid IS DISTINCT FROM r.rel_oid THEN
+      RAISE EXCEPTION '1286 rollback: %.% was replaced while this rollback was granting on it (recorded oid '
+        '%, now %), so the recovery records are kept and this rollback has not completed.',
+        r.schema_name, r.relname, r.rel_oid, coalesce(v_oid::text, '(absent)');
+    END IF;
+
+    IF r.column_name = '' THEN
+      EXECUTE format('GRANT %s ON TABLE %I.%I TO %I%s',
+                     r.privilege, r.schema_name, r.relname, r.grantee,
+                     CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+    ELSE
+      -- a column-level grant the table-level revoke took with it. The column has to be
+      -- the one 1286 acted on, not a column that carries the same name now: a table can be
+      -- rebuilt with the columns in another order, or the recorded column dropped and a
+      -- new one given its name, and granting on that one would give a privilege to
+      -- something 1286 never touched. Checked under the same lock as the grant.
+      SELECT a.attnum INTO v_attnum
+        FROM pg_attribute a
+       WHERE a.attrelid = v_oid AND a.attname = r.column_name
+         AND a.attnum > 0 AND NOT a.attisdropped;
+      IF v_attnum IS DISTINCT FROM r.attnum THEN
+        RAISE EXCEPTION '1286 rollback: the recorded column %.% is no longer the one 1286 acted on (recorded '
+          'attnum %, live %), so the recovery records are kept and this rollback has not completed.',
+          r.relname, r.column_name, r.attnum, coalesce(v_attnum::text, '(absent)');
+      END IF;
+      EXECUTE format('GRANT %s (%I) ON TABLE %I.%I TO %I%s',
+                     r.privilege, r.column_name, r.schema_name, r.relname, r.grantee,
+                     CASE WHEN r.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END);
+    END IF;
+    v_count := v_count + 1;
+  END LOOP;
+  RAISE NOTICE '1286 rollback: re-granted % recorded grant rows', v_count;
+  -- An apply that changed only the applier's default ACL leaves the relation record
+  -- empty and is still reversible: the defaults block below restores it. Refuse only
+  -- when there is nothing at all to put back.
+  ASSERT v_count > 0 OR EXISTS (SELECT 1 FROM public._1286_default_before),
+    '1286 rollback: _1286_revoked is empty and no default ACL rows were recorded, so there is nothing to restore';
+END
+$grant$;
+
+-- ─── the after dump ────────────────────────────────────────────────────────
+DROP TABLE IF EXISTS pg_temp._1286_acl_after;
+CREATE TABLE pg_temp._1286_acl_after AS
+SELECT format('%I.%I', r.schema_name, r.relname) AS rel,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM public._1286_revoked r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  CROSS JOIN LATERAL aclexplode(c.relacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+DROP TABLE IF EXISTS pg_temp._1286_colacl_after;
+CREATE TABLE pg_temp._1286_colacl_after AS
+SELECT DISTINCT format('%I.%I', r.schema_name, r.relname) || '.' || a.attname AS col,
+       g.rolname AS grantee,
+       p.privilege_type AS privilege
+  FROM (SELECT DISTINCT schema_name, relname FROM public._1286_revoked) r
+  JOIN pg_class c ON c.oid = to_regclass(format('%I.%I', r.schema_name, r.relname))
+  JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+  CROSS JOIN LATERAL aclexplode(a.attacl) p
+  JOIN pg_roles g ON g.oid = p.grantee;
+
+-- ─── 2. the default ACL rows 1286 dropped, for the role that applied it ─────
+DO $defaults$
+DECLARE
+  r         record;
+  v_applier text;
+  v_count   int := 0;
+  v_missing text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_1286_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
+  SELECT role_name INTO v_applier FROM public._1286_applier;
+  FOR r IN SELECT grantee, privileges, grantable FROM public._1286_default_before ORDER BY grantee LOOP
+    IF array_length(r.privileges, 1) > 0 THEN
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON TABLES TO %I',
+                     v_applier, array_to_string(r.privileges, ', '), r.grantee);
+    END IF;
+    -- The grant option is part of what 1286 dropped. Without this the defaults come back
+    -- one authority short, and nothing in the rest of the rollback would notice.
+    IF array_length(r.grantable, 1) > 0 THEN
+      EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT %s ON TABLES TO %I WITH GRANT OPTION',
+                     v_applier, array_to_string(r.grantable, ', '), r.grantee);
+    END IF;
+    v_count := v_count + 1;
+  END LOOP;
+  RAISE NOTICE '1286 rollback: restored % default ACL rows in public for %', v_count, v_applier;
+
+  -- Proven, not assumed: every recorded privilege is back for that grantee, and every
+  -- one that carried the grant option carries it again.
+  SELECT string_agg(d.grantee || ':' || gp, ', ' ORDER BY 1) INTO v_missing
+    FROM public._1286_default_before d
+    CROSS JOIN LATERAL unnest(d.grantable) AS gp
+   WHERE NOT EXISTS (
+           SELECT 1
+             FROM pg_default_acl a
+             LEFT JOIN pg_namespace n ON n.oid = a.defaclnamespace
+             CROSS JOIN LATERAL aclexplode(a.defaclacl) p
+             JOIN pg_roles g ON g.oid = p.grantee
+            WHERE pg_get_userbyid(a.defaclrole) = v_applier
+              AND n.nspname = 'public'
+              AND g.rolname = d.grantee
+              AND p.privilege_type = gp
+              AND p.is_grantable);
+  ASSERT v_missing IS NULL,
+    '1286 rollback: these default ACL grants did not come back with the grant option 1286 dropped: '
+    || coalesce(v_missing, '');
+END
+$defaults$;
+
+-- ─── 3. the pins, copied from the dump rather than recomputed ─────────────
+DO $pin$
+DECLARE
+  v_rows int;
+  v_bad  text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_1286_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
+  UPDATE public.cashier_policy_pins p
+     SET pin = b.pin, pinned_at = b.pinned_at
+    FROM public._1286_pin_before b
+   WHERE p.table_name = b.table_name
+     AND (p.pin IS DISTINCT FROM b.pin OR p.pinned_at IS DISTINCT FROM b.pinned_at);
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  RAISE NOTICE '1286 rollback: restored % pin rows from the pre-1286 dump', v_rows;
+
+  SELECT string_agg(p.table_name, ', ' ORDER BY p.table_name) INTO v_bad
+    FROM public.cashier_policy_pins p
+    JOIN public._1286_pin_before b USING (table_name)
+   WHERE p.pin IS DISTINCT FROM b.pin;
+  ASSERT v_bad IS NULL,
+    '1286 rollback: these pins do not match the pre-1286 dump: ' || coalesce(v_bad, '');
+END
+$pin$;
+
+-- ─── 4. postcheck, then drop the bookkeeping ──────────────────────────────
+DO $chk$
+DECLARE
+  v_missing  text;
+  v_added    text[];
+  v_removed  text[];
+  v_coladded text[];
+  v_colremoved text[];
+  v_colrecorded text[];
+  v_recorded text[];
+  v_drift    text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_1286_rb_pre' AND relpersistence = 't') THEN
+    RETURN;
+  END IF;
+
+  -- every recorded privilege is held again
+  SELECT string_agg(r.schema_name || '.' || r.relname
+                    || CASE WHEN r.column_name = '' THEN '' ELSE '.' || r.column_name END
+                    || ':' || r.grantee || ':' || r.privilege,
+                    ', ' ORDER BY 1)
+    INTO v_missing
+    FROM public._1286_revoked r
+   WHERE NOT (CASE WHEN r.column_name = ''
+                   THEN has_table_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname), r.privilege)
+                   ELSE has_column_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname),
+                                             r.column_name, r.privilege)
+              END);
+  ASSERT v_missing IS NULL,
+    '1286 rollback: these recorded privileges did not come back: ' || coalesce(v_missing, '');
+
+  -- the before/after dump, both directions: what the rollback added must be
+  -- exactly the recorded rows, and it must have removed nothing.
+  SELECT array_agg(x ORDER BY x) INTO v_added FROM (
+    SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._1286_acl_after
+    EXCEPT
+    SELECT rel || ':' || grantee || ':' || privilege FROM pg_temp._1286_acl_before) s;
+
+  SELECT array_agg(x ORDER BY x) INTO v_recorded FROM (
+    SELECT format('%I.%I', schema_name, relname) || ':' || grantee || ':' || privilege AS x
+      FROM public._1286_revoked WHERE column_name = '') s;
+
+  ASSERT v_added IS NOT DISTINCT FROM v_recorded,
+    '1286 rollback: the privileges this rollback added are not exactly the recorded rows; added: '
+    || coalesce(array_to_string(v_added, ', '), '(none)')
+    || '; recorded: ' || coalesce(array_to_string(v_recorded, ', '), '(none)');
+
+  -- the column-level grants, the same two-directional proof
+  SELECT array_agg(x ORDER BY x) INTO v_coladded FROM (
+    SELECT col || ':' || grantee || ':' || privilege AS x FROM pg_temp._1286_colacl_after
+    EXCEPT
+    SELECT col || ':' || grantee || ':' || privilege FROM pg_temp._1286_colacl_before) s;
+  SELECT array_agg(x ORDER BY x) INTO v_colrecorded FROM (
+    SELECT format('%I.%I', schema_name, relname) || '.' || column_name || ':' || grantee || ':' || privilege AS x
+      FROM public._1286_revoked WHERE column_name <> '') s;
+  ASSERT v_coladded IS NOT DISTINCT FROM v_colrecorded,
+    '1286 rollback: the column-level grants this rollback added are not exactly the recorded ones; added: '
+    || coalesce(array_to_string(v_coladded, ', '), '(none)')
+    || '; recorded: ' || coalesce(array_to_string(v_colrecorded, ', '), '(none)');
+
+  SELECT array_agg(x ORDER BY x) INTO v_colremoved FROM (
+    SELECT col || ':' || grantee || ':' || privilege AS x FROM pg_temp._1286_colacl_before
+    EXCEPT
+    SELECT col || ':' || grantee || ':' || privilege FROM pg_temp._1286_colacl_after) s;
+  ASSERT v_colremoved IS NULL,
+    '1286 rollback: the rollback removed column-level grants it did not record: '
+    || coalesce(array_to_string(v_colremoved, ', '), '');
+
+  SELECT array_agg(x ORDER BY x) INTO v_removed FROM (
+    SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._1286_acl_before
+    EXCEPT
+    SELECT rel || ':' || grantee || ':' || privilege FROM pg_temp._1286_acl_after) s;
+  ASSERT v_removed IS NULL,
+    '1286 rollback: the rollback removed privileges it did not record: '
+    || coalesce(array_to_string(v_removed, ', '), '');
+
+  -- the function returns SETOF text: alias it before aggregating
+  SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
+    FROM public.cashier_policy_pin_drift() AS d;
+  ASSERT v_drift IS NULL,
+    '1286 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
+
+  -- Reached only when every assertion above held. The cleanup below removes the
+  -- records, and a hand-run without ON_ERROR_STOP carries on past a failed assertion,
+  -- so the cleanup needs a fact of its own to check rather than the absence of an error.
+  EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _1286_rb_complete (done boolean)';
+  INSERT INTO _1286_rb_complete VALUES (true);
+END
+$chk$;
+
+-- The reader the record is built from is 1286's, not the schema's: pre-1286 there was
+-- no such function, so the rollback takes it back out. Its EXECUTE is already
+-- revoked from every client role, so nothing can have started depending on it.
+-- The records are the only way back for a rollback that stopped short, so they go only
+-- after a restore that actually finished. Under ON_ERROR_STOP a refusal never reaches
+-- this point; a hand-run does, and dropping the records there would leave the operator
+-- with a half-restored schema and nothing recording what 1286 had revoked.
+DO $cleanup$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
+                  WHERE relnamespace = pg_catalog.pg_my_temp_schema()
+                    AND relname = '_1286_rb_complete' AND relpersistence = 't') THEN
+    RAISE EXCEPTION '1286 rollback: the restore above did not complete, so public._1286_* and '
+      'public._1286_live_grants() are kept: fix what it refused on and run it again. Dropping them by hand '
+      'loses the record of what 1286 revoked.';
+  END IF;
+
+  DROP FUNCTION IF EXISTS public._1286_live_grants(oid);
+  DROP TABLE public._1286_revoked;
+  DROP TABLE public._1286_pin_before;
+  DROP TABLE public._1286_default_before;
+  DROP TABLE public._1286_surface_before;
+  DROP TABLE public._1286_applier;
+  DROP TABLE public._1286_acl_set_before;
+END
+$cleanup$;

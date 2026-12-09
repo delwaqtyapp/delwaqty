@@ -312,6 +312,12 @@ jobs:
                 echo "case when position('STOCK_RECORDS_INCOMPLETE' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public._pos_stock_consume(uuid,numeric,text,text,text,boolean,boolean,bigint)')), '')) > 0 then 'the accountant refuses half-written records at the till' end" ;;
               1249_pos_stock_unbatched_sale.sql)
                 echo "case when position('_pos_stock_is_unbatched' in coalesce((select prosrc from pg_proc where proname = '_pos_stock_consume' and pronamespace = 'public'::regnamespace), '')) > 0 then 'the accountant asks the shared unbatched predicate' end" ;;
+              # 1252's claim is the payment-sum guard, and the object it is certified by is the
+              # body it installs: if the refusal name is not in cashier_sync_push, the file ran
+              # and changed nothing that matters. Named by its full signature, so an overload
+              # cannot answer for it.
+              1252_pos_sync_payment_sum.sql)
+                echo "case when position('PAYMENT_SUM_SHORT' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a short payment sum' end" ;;
               *)
                 echo "" ;;
             esac

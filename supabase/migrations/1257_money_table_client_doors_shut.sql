@@ -50,9 +50,14 @@
 -- a hole a trigger already closes.
 --
 -- NOT THIS FILE'S BUSINESS, recorded because it was found in the same read: the platform's only
--- superuser is `supabase_admin`, `pg_auth_members` holds no member of it, `postgres` is not a
--- superuser, and the `supabase_admin` table default in public still grants anon and authenticated
--- INSERT, UPDATE, DELETE and TRUNCATE. That is 1257's subject, not this file's.
+-- superuser is `supabase_admin`, `pg_auth_members` holds no member of it, and `postgres` is not a
+-- superuser. The `supabase_admin` table-default block at 000_baseline.sql:25373-25409 reads as
+-- though it grants anon and authenticated INSERT, UPDATE, DELETE and TRUNCATE on new tables, and it
+-- does not: every line is DO $$ BEGIN EXECUTE 'ALTER DEFAULT PRIVILEGES ...'; EXCEPTION WHEN
+-- insufficient_privilege THEN NULL; END $$, so wherever the applier is not `supabase_admin` the
+-- block is inert and grants nothing. The defaults that did leave new tables write-open are the
+-- stock init defaults for the postgres role, and the file that rewrites them is
+-- 667_default_privileges_and_write_sweep.sql.
 --
 -- REVERSIBLE: both revokes are restorable with GRANT and the dropped policy is restorable from its
 -- definition quoted above. The rollback is a file, not a copy of this header:

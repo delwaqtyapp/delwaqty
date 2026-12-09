@@ -464,9 +464,24 @@ live() {
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
-  api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
-    > "$dir/comments.json"
+  # Paginated. This read one page of 100, oldest first, so on a pull request with more comments than
+  # that the gate read the oldest hundred and printed NO VERDICT YET while the GO sat at comment 101 -
+  # a false statement about the record, made by the thing that decides the merge. It failed closed, so
+  # it was never a way through; it was a way to be refused after being signed, on exactly the busy
+  # pull requests where the work is. The changed-file list twenty lines above has been paginated
+  # since it was written and this was an oversight beside it.
+  local cpage=1 cpg
+  : > "$dir/comments_pages.jsonl"
+  while :; do
+    cpg=$(api "$api/issues/$n/comments?per_page=100&page=$cpage&sort=created&direction=asc")
+    [ "$(printf '%s' "$cpg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
+    printf '%s\n' "$cpg" >> "$dir/comments_pages.jsonl"
+    [ "$(printf '%s' "$cpg" | jq 'length')" -lt 100 ] && break
+    cpage=$((cpage+1)); [ "$cpage" -gt 30 ] && break
+  done
+  jq -s --arg login "$VERDICT_LOGIN" \
+    'map(select(type=="array")) | add // [] | map(select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)})' \
+    "$dir/comments_pages.jsonl" > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"

@@ -21,15 +21,17 @@ name: Merge gate
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
 
-# No `edited` on either event. A bot editing its own comment re-ran this gate, and with a
-# per-pull-request concurrency group and cancel-in-progress the newest run wins - so an edit could
-# cancel the run that had the evidence and leave whatever it posted in its place. On 2026-12-09 a
-# merge gate run at 51d6de4 concluded success in 30 seconds, triggered by `coderabbitai[bot]
-# edited`, while the CI/CD run at that head had not finished. created and deleted stay: a new
-# comment can be the verdict, and a deleted one can take a verdict away.
+# `edited` is back, and cancel-in-progress is off, because removing `edited` was the wrong lever.
+# A bot editing its own comment re-ran this gate, and with a per-pull-request concurrency group and
+# cancel-in-progress the newest run cancelled the run that had the evidence - on 2026-12-09 a merge
+# gate run at 51d6de4 concluded success in 30 seconds, triggered by `coderabbitai[bot] edited`, while
+# the CI/CD run at that head had not finished. But dropping `edited` opens the reverse path: a
+# verdict edited after posting is never re-read, and editing a HOLD into a GO is how this team
+# writes. So every type stays, and nothing cancels anything: runs queue on the group and each one
+# posts its own head's conclusion, in place, so the last word on a head is that head's own run.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
   issue_comment:
     types: [created, deleted]
 
@@ -38,7 +40,11 @@ permissions:
 
 concurrency:
   group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  # Off. A verdict arriving is an issue_comment and a push is a pull_request event; if the comment
+  # run cancels the push run, the head keeps whatever the last completed run posted, which is how a
+  # signed head sat at failure with nothing left to clear it. Runs are short and idempotent (one
+  # check run per head, updated in place), so queueing costs seconds and cancelling costs evidence.
+  cancel-in-progress: false
 
 jobs:
   gate:
@@ -50,7 +56,10 @@ jobs:
     # green on a head the script refused. Two of us built a fail-open theory on that reading in one
     # evening, which is the whole argument for the name saying what it is.
     name: gate script ran (not a verdict)
-    if: github.event_name == 'pull_request'
+    # A verdict is an issue_comment, and with `neutral` now a failure a head that has just been
+    # signed stays red until something re-runs the gate at it. The comment run is that something:
+    # without it, a reviewer's GO changes nothing and the head is unmergeable.
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -62,7 +71,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # An issue_comment payload carries no base sha, so that run takes the default branch, which
+          # is the base of every pull request in this repo. The script itself reads the PR's
+          # base_sha from the API, so the rule it applies does not depend on which ref this is.
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
           fetch-depth: 1
       - name: The gate must exist on the base branch
@@ -80,7 +92,7 @@ jobs:
           # The head this run was created for, from the event rather than read live: a run that
           # reads the head at the end of its work can post a conclusion about a commit it never
           # looked at, which is the same defect in a new place.
-          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          # Empty on an issue_comment event, which has no head in its payload.
         run: |
           set +e
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
@@ -88,14 +100,23 @@ jobs:
           printf '%s\n' "$out"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="$EVENT_HEAD"
-          if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
+          if [ -z "$head" ]; then
+            # A comment run: read the head from the pull request. This is the one place a run may
+            # read the head rather than take it from its event, because its event does not carry one.
+            head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
+            echo "head read from the pull request: ${head:-none}"
+          fi
+          if [ -z "$head" ]; then echo "::error::no head in the event payload and none readable from the pull request"; exit 1; fi
 
           # Is there a GO naming this head? That is the one question that separates "nobody has
           # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
           # from the gate's exit code, because the gate runs from the base branch and the base
           # branch's copy may be older than this workflow.
+          # Newest hundred. This only picks the TITLE - both branches below conclude failure - so a
+          # miss here cannot let anything through; it can only mislabel "nothing to judge yet".
           has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100&sort=created&direction=desc" \
             | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
 
           if [ "$rc" = 0 ]; then
@@ -118,18 +139,31 @@ jobs:
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           summary=$(printf '%s' "$out" | head -c 60000)
+          # Both branches pass every variable they use. The POST branch used to read `$ti` without
+          # defining it, which is a jq compile error rather than a null: jq exited 3, the redirect
+          # truncated the body to zero bytes, the POST answered 422 into /dev/null, and the step
+          # printed "posted as failure" and exited 0 - on every head with no existing verdict-lanes,
+          # which is every new head. So: no shell variable reaches jq unpassed, and every call is
+          # read back by its HTTP status instead of being trusted to have worked.
+          ti="${title:-merge gate: $concl}"
           if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" --arg ti "${title:-merge gate: $concl}" '{conclusion:$c, output:{title:$ti, summary:$t}}' > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes $existing updated to $concl at $head"
+            jq -n --arg c "$concl" --arg t "$summary" --arg ti "$ti" '{conclusion:$c, output:{title:$ti, summary:$t}}' > /tmp/check.json
+            verb="updated"; url="$api/check-runs/$existing"; method=PATCH
           else
-            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:($ti // ("merge gate: " + $c)), summary:$t}}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $concl at $head"
+            jq -n --arg c "$concl" --arg t "$summary" --arg ti "$ti" --arg h "$head" \
+              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:$ti, summary:$t}}' > /tmp/check.json
+            verb="posted"; url="$api/check-runs"; method=POST
           fi
+          if [ ! -s /tmp/check.json ]; then echo "::error::the check body is empty, so nothing was $verb"; exit 1; fi
+          resp=$(curl -sS -w '\n%{http_code}' -X "$method" -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" "$url" -d @/tmp/check.json)
+          code=$(printf '%s' "$resp" | tail -n1)
+          case "$code" in
+            200|201) echo "verdict-lanes $verb as $concl at $head" ;;
+            *) printf '%s\n' "$resp" | head -c 2000
+               echo "::error::verdict-lanes could not be $verb: HTTP $code at $head"
+               exit 1 ;;
+          esac
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
           exit 0
@@ -171,6 +205,6 @@ jobs:
             cat /tmp/gate.txt
             echo '```'
             echo
-            echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job on the pull_request event, which updates one check run per head in place.'
+            echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job, which runs on the pull_request and issue_comment events and updates one check run per head in place.'
           } >> "$GITHUB_STEP_SUMMARY"
           exit $rc

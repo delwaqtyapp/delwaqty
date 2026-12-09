@@ -109,17 +109,27 @@ reclaim() {
 }
 
 MIGRATIONS_DIR="supabase/migrations"
-# The target is composed, not accepted. A caller may choose the credentials and
-# nothing else: the host and port come from this line, so no value anyone exports
-# can point the chain at a remote database. That is deliberately different from
-# validating a URL - a glob or a parse can be walked past by a query parameter
-# (?host=db.prod.example.com is honoured by libpq), and a composed string has no
-# input to walk past.
+# The target is fixed and the credentials travel beside it, not inside it. libpq
+# reads PGUSER and PGPASSWORD from the environment, so nothing is interpolated
+# into the URL and no password value can change what the host is - the previous
+# attempt composed the password into the userinfo, where a value containing @
+# ends the userinfo and makes the next field the host. A URL that cannot vary is
+# a URL that cannot be walked past.
+DB_URL="postgresql://127.0.0.1:54322/postgres"
 DB_USER="${CHAIN_DB_USER:-postgres}"
 DB_PASSWORD="${CHAIN_DB_PASSWORD:-postgres}"
-DB_URL="postgresql://${DB_USER}:${DB_PASSWORD}@127.0.0.1:54322/postgres"
+# Second line of defence: if interpolation is ever reintroduced, a value outside
+# this set is refused before it can matter. The variable is named, the value is not.
+case "$DB_USER" in
+  *[!A-Za-z0-9_.-]*) echo "::error::refusing CHAIN_DB_USER: it contains a character outside [A-Za-z0-9_.-]. Nothing was applied."; exit 1 ;;
+esac
+case "$DB_PASSWORD" in
+  *[!A-Za-z0-9_.-]*) echo "::error::refusing CHAIN_DB_PASSWORD: it contains a character outside [A-Za-z0-9_.-]. Nothing was applied."; exit 1 ;;
+esac
+export PGUSER="$DB_USER"
+export PGPASSWORD="$DB_PASSWORD"
 if [ -n "${CHAIN_TARGET:-}" ] && [ "$CHAIN_TARGET" != "$DB_URL" ]; then
-  echo "::error::refusing CHAIN_TARGET='$CHAIN_TARGET': the chain target is composed from CHAIN_DB_USER and CHAIN_DB_PASSWORD at 127.0.0.1:54322 and cannot be supplied as a URL. Nothing was applied."
+  echo "::error::refusing CHAIN_TARGET='$CHAIN_TARGET': the chain target is fixed at $DB_URL and cannot be supplied as a URL. Nothing was applied."
   exit 1
 fi
 stage_dir=""
@@ -151,9 +161,7 @@ require_local_target() {
   # The composition above is the guard; this is the assertion that it stayed true.
   # It is an equality test against a literal, not a pattern, so there is nothing in
   # it for a caller to match accidentally.
-  case "$DB_URL" in
-    postgresql://*@127.0.0.1:54322/postgres) return 0 ;;
-  esac
+  if [ "$DB_URL" = "postgresql://127.0.0.1:54322/postgres" ]; then return 0; fi
   echo "::error::refusing target '$DB_URL': it is not the composed local target. Nothing was applied."
   return 1
 }

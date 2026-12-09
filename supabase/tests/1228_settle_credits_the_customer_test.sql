@@ -64,6 +64,7 @@ SELECT set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111'
 
 -- 1. the settle credits the customer, debits the insurance, and flips the order
 SELECT lives_ok($c1$
+DO $b1$
 DECLARE v jsonb;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -82,10 +83,12 @@ BEGIN
     RAISE EXCEPTION '1228 case 1: the merchant insurance was not debited to 400, it is %',
       (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444');
   END IF;
-END $c1$, 'settle credits the customer, debits the insurance and flips the order');
+END $b1$;
+$c1$, 'settle credits the customer, debits the insurance and flips the order');
 
 -- 2. settle twice is a no-op: nothing is debited or credited a second time
 SELECT lives_ok($c2$
+DO $b2$
 DECLARE v jsonb; w numeric; b numeric;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -98,11 +101,13 @@ BEGIN
   IF w <> 100 OR b <> 400 THEN
     RAISE EXCEPTION '1228 case 2: a second settle moved money - wallet % insurance %', w, b;
   END IF;
-END $c2$, 'a second settle is a no-op');
+END $b2$;
+$c2$, 'a second settle is a no-op');
 
 -- 3. a second credit under the same reference is a no-op, which is what stops a
 --    cancel after a settle from crediting twice
 SELECT lives_ok($c3$
+DO $b3$
 DECLARE v jsonb; w numeric;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
@@ -112,10 +117,12 @@ BEGIN
   IF w <> 100 THEN
     RAISE EXCEPTION '1228 case 3: the same (refund, order) reference credited again - wallet % (returned %)', w, v;
   END IF;
-END $c3$, 'a second credit under the same (refund, order) reference credits once');
+END $b3$;
+$c3$, 'a second credit under the same (refund, order) reference credits once');
 
 -- 4. a settle with a live request closes it as approved
 SELECT lives_ok($c4$
+DO $b4$
 DECLARE v jsonb; s text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -127,10 +134,12 @@ BEGIN
   IF s IS DISTINCT FROM 'approved' THEN
     RAISE EXCEPTION '1228 case 4: the live request was left as % instead of approved', COALESCE(s,'(absent)');
   END IF;
-END $c4$, 'a settle with a live request closes it as approved');
+END $b4$;
+$c4$, 'a settle with a live request closes it as approved');
 
 -- 5. cancel then settle refuses, and leaves everything where it was
 SELECT lives_ok($c5$
+DO $b5$
 DECLARE v jsonb; w numeric; b numeric;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -143,12 +152,14 @@ BEGIN
   IF b <> 400 THEN
     RAISE EXCEPTION '1228 case 5: the refusal still debited the insurance - balance %', b;
   END IF;
-END $c5$, 'cancel then settle refuses and leaves the merchant unchanged');
+END $b5$;
+$c5$, 'cancel then settle refuses and leaves the merchant unchanged');
 
 -- 6. a PARTIAL is allowed: the customer is credited, the merchant debited, the
 --    request path untouched, and the order stays PAID because the money did not
 --    all come back. The flip is what must not lie, not the partial.
 SELECT lives_ok($c6$
+DO $b6$
 DECLARE v jsonb; w numeric; b numeric; ps text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -168,11 +179,13 @@ BEGIN
   IF ps <> 'paid' THEN
     RAISE EXCEPTION '1228 case 6: the order is % after a partial refund, and only a full one may flip it', ps;
   END IF;
-END $c6$, 'a partial refund credits and debits but leaves the order paid');
+END $b6$;
+$c6$, 'a partial refund credits and debits but leaves the order paid');
 
 -- 7. a STANDING credit for the same (refund, order) reference refuses, and the
 --    merchant is not debited for a credit that will not be made
 SELECT lives_ok($c7$
+DO $b7$
 DECLARE v jsonb; b numeric; ps text; w numeric;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
@@ -199,10 +212,12 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id='88888888-8888-8888-8888-888888888888' AND kind='refund_payout') THEN
     RAISE EXCEPTION '1228 case 7: a refund_payout ledger row was written for a credit that was not made';
   END IF;
-END $c7$, 'a standing credit refuses and the merchant is not debited for it');
+END $b7$;
+$c7$, 'a standing credit refuses and the merchant is not debited for it');
 
 -- 8. the function stays callable by the caller 749 granted it to
 SELECT lives_ok($c8$
+DO $b8$
 BEGIN
   IF NOT has_function_privilege('authenticated',
        'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)','EXECUTE') THEN
@@ -212,7 +227,8 @@ BEGIN
        'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)','EXECUTE') THEN
     RAISE EXCEPTION '1228 case 8: anon can execute the settle';
   END IF;
-END $c8$, 'authenticated can execute the settle and anon cannot');
+END $b8$;
+$c8$, 'authenticated can execute the settle and anon cannot');
 
 -- 9. LIMIT PINNED, NOT A RULE ASSERTED. A second settle on the same order is a
 --    no-op because the one-refund-per-order limit is structural today: the
@@ -221,6 +237,7 @@ END $c8$, 'authenticated can execute the settle and anon cannot');
 --    exists so that if that limit ever changes, the change has to come here and
 --    say so - it is not a statement that one refund per order is correct.
 SELECT lives_ok($c9$
+DO $b9$
 DECLARE v jsonb; w numeric; b numeric; ps text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -234,10 +251,12 @@ BEGIN
   IF w <> 240 OR b <> 260 OR ps <> 'paid' THEN
     RAISE EXCEPTION '1228 case 9: the second settle moved something - wallet % insurance % order %', w, b, ps;
   END IF;
-END $c9$, 'a second settle on the same order is a no-op');
+END $b9$;
+$c9$, 'a second settle on the same order is a no-op');
 
 -- 10. an amount over the order total is refused by name and changes nothing
 SELECT lives_ok($c10$
+DO $b10$
 DECLARE v jsonb; w numeric; b numeric; ps text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
@@ -251,7 +270,8 @@ BEGIN
   IF w <> 240 OR b <> 260 OR ps <> 'paid' THEN
     RAISE EXCEPTION '1228 case 10: the refusal moved something - wallet % insurance % order %', w, b, ps;
   END IF;
-END $c10$, 'an amount over the order total is refused and changes nothing');
+END $b10$;
+$c10$, 'an amount over the order total is refused and changes nothing');
 
 SELECT * FROM finish();
 ROLLBACK;

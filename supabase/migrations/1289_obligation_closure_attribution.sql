@@ -409,6 +409,22 @@ BEGIN
       USING HINT = 'pass p_resolution, one of {"kind":"carried"} {"kind":"waived","audit_id":...} {"kind":"cash_declared","audit_id":...} {"kind":"insurance"} {"kind":"merchant_borne"}';
   END IF;
 
+  -- A resolution kind with nothing to attribute is a contradiction in the call, and it is the
+  -- shape that made a guarantee payout die on a shortfall of zero: the caller passed
+  -- {"kind":"insurance"} because the insurance had covered the whole row, and the guard below then
+  -- went looking for a ledger row backing a difference that did not exist. It raised
+  -- SETTLE_SHORTFALL_UNBACKED, which named a missing artefact rather than the contradiction, and
+  -- the payout failed on a shortfall of nothing. Refuse the contradiction by its own name.
+  --
+  -- 'carried' is exempt on purpose: that branch may report the difference as p_carry_amount while
+  -- p_shortfall stays 0, because the difference moves to a row of its own and does not stay on the
+  -- row being settled. Every other kind describes a difference that stayed, so it needs one.
+  IF v_kind IS NOT NULL AND v_kind <> 'carried'
+     AND (p_shortfall IS NULL OR p_shortfall <= 0) THEN
+    RAISE EXCEPTION 'SETTLE_RESOLUTION_WITHOUT_SHORTFALL: obligation % was handed resolution % and no shortfall to attribute (p_shortfall %)', p_obligation_id, v_kind, COALESCE(p_shortfall, 0)
+      USING HINT = 'a row that settles in full records no resolution; pass p_resolution only when p_shortfall is above zero';
+  END IF;
+
   IF v_kind IS NOT NULL THEN
     -- The ledger-backed resolutions find their own record: the caller's job is to say what
     -- happened, and the row that proves it is already in the ledger by the time it settles.
@@ -683,8 +699,13 @@ BEGIN
   -- and the ledger row that says so exists by the time it settles.
   v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
   v_a := $q$  PERFORM public._749_settle_obligation(ob.id, 'insurance_guarantee', 0, v_consumed, v_excess, 0);$q$;
+  -- A zero excess means the insurance covered the row in full: there is no difference to attribute,
+  -- and the vocabulary says so - NULL on a settled row means there was no difference. Passing
+  -- {"kind":"insurance"} there asked the primitive to find the merchant ledger row that backs a
+  -- shortfall of nothing, and the guarantee payout died on it. The excess case keeps
+  -- merchant_borne, which this function has already backed with its own merchant_borne_excess row.
   v_b := $q$  PERFORM public._749_settle_obligation(ob.id, 'insurance_guarantee', 0, v_consumed, v_excess, 0,
-    CASE WHEN v_excess > 0 THEN '{"kind":"merchant_borne"}'::jsonb ELSE '{"kind":"insurance"}'::jsonb END);$q$;
+    CASE WHEN v_excess > 0 THEN '{"kind":"merchant_borne"}'::jsonb END);$q$;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1289 B4: the admin_settle_from_insurance settlement appears % times, not once; nothing has been changed', v_n;
@@ -749,6 +770,22 @@ BEGIN
   END IF;
   v_def := replace(v_def, v_a, v_b);
   EXECUTE v_def;
+
+  -- The guarantee payout must not hand the primitive a resolution for a difference of zero. Read
+  -- back rather than assumed, because the anchor above is a string replacement and the file it
+  -- lands in is not the one this migration owns.
+  DECLARE v_gp text := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  BEGIN
+    IF position('{"kind":"insurance"}' in v_gp) > 0 THEN
+      RAISE EXCEPTION '1289 B4 postcheck: the guarantee payout still passes an insurance resolution, which asks the primitive to back a difference of zero';
+    END IF;
+    IF position('{"kind":"merchant_borne"}' in v_gp) = 0 THEN
+      RAISE EXCEPTION '1289 B4 postcheck: the guarantee payout no longer attributes the excess it makes the merchant bear';
+    END IF;
+    IF position('SETTLE_RESOLUTION_WITHOUT_SHORTFALL' in pg_get_functiondef('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb,uuid,numeric)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '1289 postcheck: the primitive does not refuse a resolution with no shortfall to attribute';
+    END IF;
+  END;
 
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
   IF position('''{"kind":"carried"}''::jsonb, gen_random_uuid(), v_short' in v_def) = 0 THEN

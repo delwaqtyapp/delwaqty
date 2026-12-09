@@ -27,7 +27,9 @@
 --      case that would have caught the dead door: before 1289 read p_resolution regardless of
 --      p_shortfall, 1256's switch-off branch wrote amount 100 / settled 60 / no resolution and the
 --      closure constraint refused it, so a merchant scanning a QR with insurance off could not
---      complete at all.
+--      complete at all. The control runs against a merchant of its own, because the scan settles
+--      every open obligation the captain owes the merchant it is handed - the first version read a
+--      row the switch-off scan had already settled and never measured the switch-on path.
 --   9. the switch-off scan carries the difference for an obligation with no order at all: the carry
 --      is keyed by the obligation it came from, because (order_id, kind) cannot express it, and the
 --      partial unique index refuses a second open carry for the same obligation.
@@ -381,18 +383,22 @@ DO $$
 DECLARE
   v_owner uuid := gen_random_uuid();
   v_shop_owner uuid := gen_random_uuid();
+  v_shop_owner2 uuid := gen_random_uuid();
   v_shop uuid := gen_random_uuid();
+  v_shop2 uuid := gen_random_uuid();
   v_drv_user uuid := gen_random_uuid();
   v_drv uuid := gen_random_uuid();
   v_oA uuid := gen_random_uuid();
   v_oB uuid := gen_random_uuid();
-  v_obA uuid; v_obB uuid; v_tok text; v_res jsonb;
+  v_oC uuid := gen_random_uuid();
+  v_obA uuid; v_obB uuid; v_obC uuid; v_tok text; v_res jsonb;
   v_row public.driver_obligations; v_carry public.driver_obligations;
   v_carried_reported numeric; v_carried_written numeric;
 BEGIN
   INSERT INTO auth.users(id, email)
   SELECT v_owner, 'zz1289.toggle.owner@example.invalid'
   UNION ALL SELECT v_shop_owner, 'zz1289.toggle.shop@example.invalid'
+  UNION ALL SELECT v_shop_owner2, 'zz1289.toggle.shop2@example.invalid'
   UNION ALL SELECT v_drv_user, 'zz1289.toggle.driver@example.invalid';
 
   -- The three public.users rows already exist: handle_new_user fires on the insert above and writes
@@ -409,11 +415,15 @@ BEGIN
    WHERE id = v_shop_owner;
   UPDATE public.users
      SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289togshop2', account_status = 'active'
+   WHERE id = v_shop_owner2;
+  UPDATE public.users
+     SET user_type = 'customer', verification_status = 'approved',
          username = 'zz1289togdrv', account_status = 'active'
    WHERE id = v_drv_user;
 
-  ASSERT (SELECT count(*) FROM public.users WHERE id IN (v_owner, v_shop_owner, v_drv_user)) = 3,
-    'fixture: the three users handle_new_user should have written are not there';
+  ASSERT (SELECT count(*) FROM public.users WHERE id IN (v_owner, v_shop_owner, v_shop_owner2, v_drv_user)) = 4,
+    'fixture: the four users handle_new_user should have written are not there';
   ASSERT public._is_owner_uid(v_owner), 'fixture: the toggle fixture owner is not an owner, so '
     'owner_set_insurance_enabled would refuse it and the case would measure the wrong thing';
 
@@ -518,17 +528,43 @@ BEGIN
       || ': v_carry_total is counted more than once';
 
   -- ── the control: the switch on, no cover, so the merchant bears the excess ──
+  --
+  -- The control gets a merchant of its own, and it has to. The scan settles EVERY open goods
+  -- obligation the captain owes the merchant it was handed, allocating the token across them
+  -- (LEAST(v_cash_left, ob.amount)), so the switch-off scan above settled v_obB as well: it arrived
+  -- with no cash left, settled for 0 and carried the whole 100. Asserting on v_obB here would read
+  -- the kill-switch branch's own answer - shortfall 0, resolution carried, no ledger row - after
+  -- the fact, and report it as the switch-on path answering wrongly. That is what this case did
+  -- before this fixture existed, which means the switch-on behaviour had never been measured.
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+  VALUES (v_shop2, 'zz1289-toggle-shop-2', v_shop_owner2, 'cafe', 'active');
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status, payment_method,
+                            subtotal, delivery_fee, total_amount)
+  VALUES (v_oC, (SELECT owner_uid FROM zz1289), v_shop2, v_drv, 'delivered', 'pending', 'cash', 100, 15, 115);
+  -- Written while the switch is still off, for the same reason both orders above were.
+  INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
+  VALUES (v_drv, v_oC, v_shop2, 'goods', 100, 'merchant', now() - interval '2 hours')
+  RETURNING id INTO v_obC;
+  ASSERT (SELECT status FROM public.driver_obligations WHERE id = v_obC) = 'open',
+    'fixture: the control obligation did not land open, so the switch-on scan has nothing to settle';
+
+  -- What the first scan did to v_obB, said out loud, because the control depends on it and a
+  -- reader who assumes v_obB was left open would look for the control's answer in the wrong row.
+  ASSERT (SELECT shortfall_resolution FROM public.driver_obligations WHERE id = v_obB) = 'carried'
+     AND (SELECT shortfall FROM public.driver_obligations WHERE id = v_obB) = 0,
+    'fixture: the switch-off scan was expected to carry v_obB too, because the loop settles every open obligation, and it did not';
+
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v_res := public.owner_set_insurance_enabled(true, '1289 fixture: switch on for the control');
   PERFORM set_config('role', 'postgres', true);
   ASSERT (v_res->>'ok')::boolean, 'fixture: the owner could not open the switch, got ' || v_res::text;
 
-  PERFORM set_config('request.jwt.claim.sub', v_shop_owner::text, true);
+  PERFORM set_config('request.jwt.claim.sub', v_shop_owner2::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v_res := public.merchant_create_remittance_token(60);
   PERFORM set_config('role', 'postgres', true);
-  ASSERT coalesce((v_res->>'ok')::boolean, false), 'fixture: the second token was refused, got ' || v_res::text;
+  ASSERT coalesce((v_res->>'ok')::boolean, false), 'fixture: the control token was refused, got ' || v_res::text;
   v_tok := v_res->>'token';
 
   PERFORM set_config('request.jwt.claim.sub', v_drv_user::text, true);
@@ -537,7 +573,7 @@ BEGIN
   PERFORM set_config('role', 'postgres', true);
   ASSERT coalesce((v_res->>'ok')::boolean, false), 'the switch-on scan must complete, got ' || v_res::text;
 
-  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_obB;
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_obC;
   ASSERT v_row.shortfall_resolution = 'merchant_borne' AND v_row.shortfall_ledger_id IS NOT NULL
      AND v_row.shortfall = 40,
     'with the switch on and no cover the row must record the merchant bearing 40: resolution='
@@ -547,12 +583,13 @@ BEGIN
 
   ASSERT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
                   WHERE id = v_row.shortfall_ledger_id AND kind = 'merchant_borne_excess'
-                    AND order_id = v_oB),
+                    AND order_id = v_oC),
     'the ledger row the control names is not a merchant_borne_excess row for this order';
 
-  -- The two branches differ for the right reason, not by accident.
+  -- The two branches differ for the right reason, not by accident. v_obA is the switch-off answer
+  -- and v_obC the switch-on one; v_obB stays carried, which is what the first scan did to it.
   ASSERT (SELECT shortfall_resolution FROM public.driver_obligations WHERE id = v_obA) = 'carried'
-     AND (SELECT shortfall_resolution FROM public.driver_obligations WHERE id = v_obB) = 'merchant_borne',
+     AND (SELECT shortfall_resolution FROM public.driver_obligations WHERE id = v_obC) = 'merchant_borne',
     'the switch-off and switch-on scans must not reach the same resolution';
 END $$;
 

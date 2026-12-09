@@ -197,6 +197,30 @@ flutter build apk --debug --flavor customer -t lib/customer/main.dart --dart-def
 
 **Intro/Splash images are bundled INSIDE the app, not read from the phone (ADR-076)**: `lib/shared/widgets/delwa_intro_cinematic.dart` renders `_IntroImage` as a pure `Image.asset` — background from `assets/egypt/intro_egypt_cinematic_background.png`, logo from `assets/egypt/delwaqty_logo_mark.png`. No storage permission / `/storage/emulated/0/Pictures/Logo/` override (removed; phone files are ignored). To change intro art: replace the asset files, then rebuild via `./build.sh`. Keep per ADR-075 the render contract for this device: Impeller disabled, `largeHeap`, gradient-only glows, RepaintBoundary; `scripts/sync_intro_assets_to_phone.sh` is legacy (no longer consumed by the app).
 
+**A SQL test file is proved by running it, before the pull request exists.** The path already
+exists: `ci.yml`'s own `workflow_dispatch` input. Paste this, with your file:
+
+```bash
+gh workflow run ci.yml --ref "$(git rev-parse --abbrev-ref HEAD)" \
+  -f only_test_file=supabase/tests/1230_your_test.sql
+```
+
+The pgTAP job renames itself to `pgTAP RLS negative tests - ONE FILE, NOT THE FULL SUITE` and says
+so in its summary, so a one-file green cannot be read as a suite green. It runs the file in the same
+harness the merge path uses: `plpgsql.check_asserts=on`, with a control test that fails the run if
+that setting did not take; the pinned pgTAP helper from `supabase/tests/vendor`; and the three
+`commission_rules` rows that settlement refuses to run without. It has been used 68 times, and four
+of the last five single-file runs were green on lane branches.
+
+**What that would have caught on 2026-12-09, and did not, because the file was never run:** a
+uuid/text cast and then `max(jsonb)` in 1230's own fixture, and 1229's case 11 failing four heads
+running on harness permission errors and never once on the property it was about. `tool/check_sql_parse.py`
+parses; it does not plan or run, so neither was visible to it.
+
+**The rule had no cheap path in front of the lane that wrote the file, and a rule with no easy way to
+obey it gets obeyed in the breach.** Same lesson as the merge gate: the control existed and was never
+asked.
+
 **Never commit failing code.**
 
 ## 8. GitHub Synchronization

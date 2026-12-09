@@ -1918,12 +1918,13 @@ IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d2) <> 
 END IF;
 -- 1256: the merchant hears the arithmetic and only the arithmetic: what arrived, what the
 -- captain still owes. No insurance clause, no switch, no "not covered".
+-- (the amount renders as 40.00: the token column is numeric(12,2), so v_short carries scale 2)
 IF (SELECT count(*) FROM public.notifications
   WHERE user_id=mu AND type='remittance_received' AND body LIKE '%ميزة التأمين مغلقة%') <> v_cnt THEN
   RAISE EXCEPTION '§4v (1256): the merchant receipt must carry no insurance clause while the switch is closed';
 END IF;
 IF NOT EXISTS (SELECT 1 FROM public.notifications
-  WHERE user_id=mu AND type='remittance_received' AND body LIKE '%وفضل على الكابتن 40 جنيه%') THEN
+  WHERE user_id=mu AND type='remittance_received' AND body ~ 'وفضل على الكابتن 40(\.00)? جنيه') THEN
   RAISE EXCEPTION '§4v (1256): the merchant receipt must say what the captain still owes (40)';
 END IF;
 IF NOT EXISTS (SELECT 1 FROM public.notifications

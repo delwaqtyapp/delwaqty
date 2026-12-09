@@ -103,8 +103,11 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
-  -- the reference without the record
+  -- the reference without the record. The reference is deferred, because 1289 settles the row
+  -- first and writes the carry second, so the refusal is asked for explicitly here: a deferred
+  -- reference nobody ever checks immediately would let this block pass by never firing.
   BEGIN
+    SET CONSTRAINTS driver_obligations_shortfall_carry_fkey IMMEDIATE;
     UPDATE public.driver_obligations
        SET status = 'settled', settled_via = 'zz1289_test', settled_amount = 60,
            shortfall_resolution = 'carried', shortfall_carry_id = gen_random_uuid()
@@ -112,6 +115,7 @@ BEGIN
     RAISE EXCEPTION 'the closure constraint accepted a carry id that names no row';
   EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
+  SET CONSTRAINTS driver_obligations_shortfall_carry_fkey DEFERRED;
 
   -- an unknown resolution is not in the vocabulary
   BEGIN
@@ -537,8 +541,10 @@ END $$;
 -- Case 8 proves the carry where an order exists, and there (order_id, kind) is what identifies the
 -- row that holds the difference. An obligation with no order closes short just the same, and the
 -- difference still belongs to the merchant: it is carried into a row of its own, keyed by the
--- obligation it came from. Without the carry the primitive refuses the settlement with
--- SETTLE_CARRY_UNNAMED, so this case fails on the refusal rather than on a missing row.
+-- obligation it came from. The branch hands the primitive a carry id and the amount; the primitive
+-- settles the row first, inserts the carry second under exactly that id, and then proves the row
+-- exists, is open, is goods, is on the same (null) order and holds 40. The carry is created inside
+-- the call that names it, so the id on the settled row and the row that exists cannot drift apart.
 DO $$
 DECLARE
   v_owner      uuid := gen_random_uuid();

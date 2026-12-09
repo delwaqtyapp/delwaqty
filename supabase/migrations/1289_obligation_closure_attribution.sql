@@ -129,10 +129,16 @@ BEGIN
       ADD CONSTRAINT driver_obligations_shortfall_ledger_fkey
       FOREIGN KEY (shortfall_ledger_id) REFERENCES public.merchant_cash_ledger(id);
   END IF;
+  -- 1289: the carry is written AFTER the settle, because the one-open-goods-per-order index
+  -- forbids a second open goods row while the settling row is still open. That order means the
+  -- settle names a carry that does not exist yet, so this reference is deferred to commit. The
+  -- primitive asserts the row immediately after inserting it, which is stricter than the FK: the
+  -- FK only ever said "some obligation has this id".
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_shortfall_carry_fkey') THEN
     ALTER TABLE public.driver_obligations
       ADD CONSTRAINT driver_obligations_shortfall_carry_fkey
-      FOREIGN KEY (shortfall_carry_id) REFERENCES public.driver_obligations(id);
+      FOREIGN KEY (shortfall_carry_id) REFERENCES public.driver_obligations(id)
+      DEFERRABLE INITIALLY DEFERRED;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_carried_from_fkey') THEN
     ALTER TABLE public.driver_obligations
@@ -344,16 +350,22 @@ $val1289$;
 -- "function is not unique" rather than picking one (the same finding 907 recorded for
 -- merchant_stop_remittance).
 DROP FUNCTION IF EXISTS public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric);
+-- The seven-argument form this file itself created before it took a carry id is dropped for the
+-- same reason the six-argument one is: a defaulted nine-argument form beside it makes every
+-- seven-argument call ambiguous.
+DROP FUNCTION IF EXISTS public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb);
 
 CREATE OR REPLACE FUNCTION public._749_settle_obligation(p_obligation_id uuid, p_settled_via text,
   p_actual_amount numeric, p_settled_amount numeric, p_shortfall numeric, p_cash_topup numeric,
-  p_resolution jsonb DEFAULT NULL)
+  p_resolution jsonb DEFAULT NULL,
+  p_carry_id uuid DEFAULT NULL, p_carry_amount numeric DEFAULT NULL)
  RETURNS void LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   ob public.driver_obligations%ROWTYPE;
-  v_kind text; v_audit uuid; v_ledger bigint; v_carry uuid;
+  v_kind text; v_audit uuid; v_ledger bigint; v_carry uuid; v_carry_amount numeric;
+  v_carry_row public.driver_obligations%ROWTYPE;
 BEGIN
   SELECT * INTO ob FROM public.driver_obligations
    WHERE id = p_obligation_id AND status = 'open' FOR UPDATE;
@@ -400,29 +412,31 @@ BEGIN
       END IF;
     END IF;
 
-    -- carried: link the open carry if one exists, otherwise create it. The carry's identity is the
-    -- obligation it came from, so a goods shortfall with a ride_id and no order_id carries too.
-    -- A carry can only be created from a shortfall this call records. A caller that reports none
-    -- has to name the obligation that already holds the difference, because a zero-amount carry
-    -- would be a record of nothing.
-    IF v_kind = 'carried' AND v_carry IS NULL THEN
-      IF p_shortfall IS NULL OR p_shortfall <= 0 THEN
-        RAISE EXCEPTION 'SETTLE_CARRY_UNNAMED: obligation % closes with the difference carried, reports no shortfall to create a carry from, and names none', p_obligation_id
-          USING HINT = 'pass {"kind":"carried","carry_id":...} naming the open obligation that holds the difference';
+    -- carried: the difference moves to a row of its own, and this call creates that row. The
+    -- caller either supplies its identity and amount, or reports the difference as p_shortfall
+    -- and this call mints both. What it may not do is name a row that already exists: adopting
+    -- somebody else's carry made "the difference is carried" and "that carry over there holds it"
+    -- the same sentence, and no guard can tell an honest link from a settlement that named
+    -- nothing. A carry is created here, or the call fails here.
+    IF v_kind = 'carried' THEN
+      IF v_carry IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM public.driver_obligations x WHERE x.id = v_carry) THEN
+          RAISE EXCEPTION 'SETTLE_CARRY_ID_IN_USE: obligation % settles with the difference carried into %, and an obligation with that id already exists', p_obligation_id, v_carry
+            USING HINT = 'pass an id no obligation uses; a carried settlement creates exactly one carry and never adopts one';
+        END IF;
+      ELSE
+        IF p_shortfall IS NULL OR p_shortfall <= 0 THEN
+          RAISE EXCEPTION 'SETTLE_CARRY_UNNAMED: obligation % closes with the difference carried, reports no shortfall to create a carry from, and names none', p_obligation_id
+            USING HINT = 'pass p_shortfall, or pass p_carry_id and p_carry_amount for the row that will hold the difference';
+        END IF;
+        v_carry := gen_random_uuid();
       END IF;
-      SELECT g.id INTO v_carry FROM public.driver_obligations g
-       WHERE g.status = 'open' AND g.kind = 'goods' AND g.id <> p_obligation_id
-         AND ( (ob.order_id IS NOT NULL AND g.order_id = ob.order_id)
-               OR g.carried_from_obligation_id = p_obligation_id )
-       ORDER BY g.id DESC LIMIT 1;
-      IF v_carry IS NULL THEN
-        INSERT INTO public.driver_obligations
-          (driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at,
-           carried_at, carried_from_obligation_id)
-        VALUES
-          (ob.driver_id, ob.ride_id, ob.order_id, ob.merchant_id, 'goods', p_shortfall,
-           ob.currency, 'merchant', now() + interval '24 hours', now(), p_obligation_id)
-        RETURNING id INTO v_carry;
+      IF p_carry_amount IS NOT NULL AND p_carry_amount > 0 THEN
+        v_carry_amount := p_carry_amount;
+      ELSIF p_shortfall IS NOT NULL AND p_shortfall > 0 THEN
+        v_carry_amount := p_shortfall;
+      ELSE
+        RAISE EXCEPTION 'SETTLE_CARRY_WRONG_AMOUNT: obligation % names carry % with no positive amount to put in it', p_obligation_id, v_carry;
       END IF;
     END IF;
   END IF;
@@ -435,6 +449,36 @@ BEGIN
     updated_at = now()
    WHERE id = p_obligation_id AND status = 'open'
   RETURNING * INTO ob;
+  -- The row is settled now, so the one-open-goods-per-order index has nothing to say about this
+  -- order any more: the carry is written second, which is the only order in which the index lets
+  -- it exist at all. A conflict here is not swallowed - it means a second open goods obligation
+  -- already holds this order, and swallowing that is exactly how the difference went missing.
+  IF v_kind = 'carried' AND v_carry IS NOT NULL THEN
+    INSERT INTO public.driver_obligations
+      (id, driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at,
+       carried_at, carried_from_obligation_id)
+    VALUES
+      (v_carry, ob.driver_id, ob.ride_id, ob.order_id, ob.merchant_id, 'goods', v_carry_amount,
+       ob.currency, 'merchant', now() + interval '24 hours', now(), p_obligation_id);
+
+    -- The supplied id is the point of the whole shape: the settle just named a row, so this call
+    -- proves that row is there, is the shape the resolution claims, and holds the amount the
+    -- caller said it would. IS NOT DISTINCT FROM on the order, because the order-less arm has no
+    -- order to compare and an equality test there would pass on NULL and check nothing.
+    SELECT * INTO v_carry_row FROM public.driver_obligations WHERE id = v_carry;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'SETTLE_CARRY_MISSING: obligation % settled with the difference carried into %, and no obligation with that id exists', p_obligation_id, v_carry;
+    END IF;
+    IF v_carry_row.kind <> 'goods' OR v_carry_row.status <> 'open'
+       OR v_carry_row.order_id IS DISTINCT FROM ob.order_id
+       OR v_carry_row.amount IS DISTINCT FROM v_carry_amount
+       OR v_carry_row.carried_from_obligation_id IS DISTINCT FROM p_obligation_id THEN
+      RAISE EXCEPTION 'SETTLE_CARRY_WRONG_AMOUNT: obligation % settled with % carried into %, and the row holds kind %, status %, order %, amount %, carried from %',
+        p_obligation_id, v_carry_amount, v_carry, v_carry_row.kind, v_carry_row.status,
+        v_carry_row.order_id, v_carry_row.amount, v_carry_row.carried_from_obligation_id;
+    END IF;
+  END IF;
+
   -- Only a row that actually transitioned, and only the goods leg: the sale
   -- completed, so both commissions post on the settled goods total.
   IF FOUND AND ob.kind = 'goods' AND ob.order_id IS NOT NULL THEN
@@ -442,7 +486,7 @@ BEGIN
   END IF;
 END;
 $function$;
-REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric, jsonb, uuid, numeric) FROM PUBLIC, anon, authenticated;
 
 -- ───────── 5. every writer that closes a row records what it settled ─────────
 -- Patch by anchor, not by hand-copied body: several of these functions are themselves rewritten at
@@ -667,34 +711,12 @@ BEGIN
   v_def := replace(v_def, v_a, v_b);
 
   v_a := $q$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
-  v_b := $q$        IF ob.order_id IS NOT NULL THEN
-          -- 1286: the marker. This row is a debt the delivery code must not settle:
-          -- it holds cash that did not arrive, and only a cash route can close it.
-          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at, carried_from_obligation_id)
-          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now(), ob.id
-           WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
-                              WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open'
-                                AND d.id <> ob.id)
-          ON CONFLICT DO NOTHING;
-        ELSE
-          -- No order: the difference still belongs to the merchant, so it is carried into a row of
-          -- its own rather than evaporating because nothing names where the money came from.
-          -- (order_id, kind) cannot express this one, which is what carried_from_obligation_id and
-          -- its partial unique index are for: one open carry per settled obligation, with or
-          -- without an order.
-          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at, carried_from_obligation_id)
-          SELECT v_d, NULL, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now(), ob.id
-           WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
-                              WHERE d.carried_from_obligation_id = ob.id AND d.kind = 'goods' AND d.status = 'open')
-          ON CONFLICT DO NOTHING;
-        END IF;
+  v_b := $q$        v_carry_total := v_carry_total + v_short;
+        -- The carry is not written here any more: this call mints its id and hands it over with
+        -- the amount, the primitive settles the row first and inserts the carry second, and then
+        -- proves the row it named is there, open, on this order and holding v_short.
         PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
-          jsonb_build_object('kind', 'carried', 'carry_id',
-            (SELECT d.id FROM public.driver_obligations d
-              WHERE d.kind = 'goods' AND d.status = 'open' AND d.id <> ob.id
-                AND ( d.carried_from_obligation_id = ob.id
-                   OR (ob.order_id IS NOT NULL AND d.order_id = ob.order_id) )
-              ORDER BY d.id DESC LIMIT 1)));$q$;
+          '{"kind":"carried"}'::jsonb, gen_random_uuid(), v_short);$q$;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1289 B5b: the kill-switch settlement appears % times, not once; nothing has been changed', v_n;
@@ -703,19 +725,15 @@ BEGIN
   EXECUTE v_def;
 
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
-  IF position('jsonb_build_object(''kind'', ''carried'', ''carry_id'',' in v_def) = 0 THEN
-    RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch still settles for less without naming the carry that holds the difference';
+  IF position('''{"kind":"carried"}''::jsonb, gen_random_uuid(), v_short' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch does not hand the primitive a carry id and the amount that row must hold';
   END IF;
   -- 1286's marker has to survive the move: the carry this branch writes is the row the delivery
   -- code must refuse, and carried_at is what says so. Checked by column name rather than by the
   -- closing parenthesis that used to follow it, because the insert now also sets the carry's
   -- identity column and the list no longer ends there.
-  IF position('carried_at' in v_def) = 0
-     OR position('interval ''24 hours'', now()' in v_def) = 0 THEN
-    RAISE EXCEPTION '1289 B5b postcheck: the moved carry insert dropped 1286''s carried_at marker, so the delivery code would settle a debt that holds cash nobody received';
-  END IF;
-  IF position('carried_from_obligation_id' in v_def) = 0 THEN
-    RAISE EXCEPTION '1289 B5b postcheck: the carry this branch writes does not name the obligation it was carried from, so nothing enforces one open carry per settled row';
+  IF position('v_carry_total := v_carry_total + v_short' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch stopped accumulating what it carried';
   END IF;
 
   -- (6) merchant_stop_remittance, cash mode. The merchant is declaring that the difference was
@@ -767,12 +785,26 @@ BEGIN
   IF to_regprocedure('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)') IS NOT NULL THEN
     RAISE EXCEPTION '1289 PC: the six-argument primitive is still present beside the seven-argument one, so a six-argument call is ambiguous';
   END IF;
-  v_def := pg_get_functiondef('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb)'::regprocedure);
+  v_def := pg_get_functiondef('public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb,uuid,numeric)'::regprocedure);
   IF position('SETTLE_SHORTFALL_UNATTRIBUTED' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 PC: the primitive does not refuse an unattributed shortfall';
   END IF;
-  IF position('carried_from_obligation_id' in v_def) = 0 THEN
-    RAISE EXCEPTION '1289 PC: the primitive does not create the carry';
+  IF position('carried_from_obligation_id' in v_def) = 0
+     OR position('carried_at' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 PC: the primitive does not create the carry with 1286''s carried_at marker';
+  END IF;
+  IF position('SETTLE_CARRY_ID_IN_USE' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 PC: the primitive adopts an existing carry instead of refusing the id';
+  END IF;
+  IF position('SETTLE_CARRY_MISSING' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 PC: the primitive settles with a carry id and never proves the row exists';
+  END IF;
+  IF position('IS NOT DISTINCT FROM ob.order_id' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 PC: the carry assertion compares the order with an equality test, which checks nothing on the order-less arm';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_shortfall_carry_fkey'
+                  AND condeferrable AND condeferred) THEN
+    RAISE EXCEPTION '1289 PC: the carry reference is not deferred, so the settle cannot name a carry the same transaction writes';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'driver_obligations_closure_attribution_check') THEN
     RAISE EXCEPTION '1289 PC: the closure attribution constraint is not on the table';

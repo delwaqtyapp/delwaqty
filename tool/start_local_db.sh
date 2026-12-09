@@ -65,8 +65,27 @@ probe() {
   return 0
 }
 
+# Containers publishing any of our four ports, asked of docker rather than of the
+# host. This is the half the listener probe cannot see: on job 147356835548 docker
+# refused to bind 0.0.0.0:54322 three times while `ss` showed nothing listening,
+# because the reservation lived in the daemon, behind an endpoint left by the
+# attempt before it. `docker ps --format {{.Ports}}` only reports published
+# mappings, so the filter used here is docker's own publish filter, not a text match.
+publishers() {
+  docker ps -a --format '{{.Names}}' \
+    --filter 'publish=54320' --filter 'publish=54321' \
+    --filter 'publish=54322' --filter 'publish=54323' 2>/dev/null || true
+}
+
 reclaim() {
   local names
+  # Removing containers is safe on a fresh runner and destructive on a laptop. The
+  # script is for the runner, so it says so and stops rather than guessing which
+  # machine it is on.
+  if [ "${CI:-}" != "true" ]; then
+    echo "reclaim: CI is not true, so this is not a runner; nothing is removed"
+    return 0
+  fi
   names="$(docker ps -aq --filter 'name=^supabase_' 2>/dev/null || true)"
   if [ -n "$names" ]; then
     echo "reclaim: removing $(printf '%s\n' "$names" | wc -l) container(s) this project left behind"
@@ -75,13 +94,44 @@ reclaim() {
   else
     echo "reclaim: no supabase container to remove"
   fi
+  # A container that publishes one of these ports but is not named supabase_* is the
+  # case the old reclaim walked past: it survived, and the retry collided with it.
+  local foreign
+  foreign="$(publishers)"
+  if [ -n "$foreign" ]; then
+    echo "reclaim: removing container(s) publishing 54320-54323 that are not this project's: $(printf '%s ' $foreign)"
+    printf '%s\n' "$foreign" | xargs -r docker rm -f >/dev/null 2>&1 \
+      || echo "reclaim: could not remove every foreign publisher; the start loop will refuse to retry into it"
+  fi
   supabase stop --no-backup >/dev/null 2>&1 || true
   docker network prune -f >/dev/null 2>&1 || true
   echo "reclaim: networks pruned"
 }
 
 MIGRATIONS_DIR="supabase/migrations"
-DB_URL="${CHAIN_TARGET:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+# The target is fixed and the credentials travel beside it, not inside it. libpq
+# reads PGUSER and PGPASSWORD from the environment, so nothing is interpolated
+# into the URL and no password value can change what the host is - the previous
+# attempt composed the password into the userinfo, where a value containing @
+# ends the userinfo and makes the next field the host. A URL that cannot vary is
+# a URL that cannot be walked past.
+DB_URL="postgresql://127.0.0.1:54322/postgres"
+DB_USER="${CHAIN_DB_USER:-postgres}"
+DB_PASSWORD="${CHAIN_DB_PASSWORD:-postgres}"
+# Second line of defence: if interpolation is ever reintroduced, a value outside
+# this set is refused before it can matter. The variable is named, the value is not.
+case "$DB_USER" in
+  *[!A-Za-z0-9_.-]*) echo "::error::refusing CHAIN_DB_USER: it contains a character outside [A-Za-z0-9_.-]. Nothing was applied."; exit 1 ;;
+esac
+case "$DB_PASSWORD" in
+  *[!A-Za-z0-9_.-]*) echo "::error::refusing CHAIN_DB_PASSWORD: it contains a character outside [A-Za-z0-9_.-]. Nothing was applied."; exit 1 ;;
+esac
+export PGUSER="$DB_USER"
+export PGPASSWORD="$DB_PASSWORD"
+if [ -n "${CHAIN_TARGET:-}" ] && [ "$CHAIN_TARGET" != "$DB_URL" ]; then
+  echo "::error::refusing CHAIN_TARGET='$CHAIN_TARGET': the chain target is fixed at $DB_URL and cannot be supplied as a URL. Nothing was applied."
+  exit 1
+fi
 stage_dir=""
 
 stage_migrations() {
@@ -107,10 +157,20 @@ restore_migrations() {
   echo "stage: put the migration files back"
 }
 
+require_local_target() {
+  # The composition above is the guard; this is the assertion that it stayed true.
+  # It is an equality test against a literal, not a pattern, so there is nothing in
+  # it for a caller to match accidentally.
+  if [ "$DB_URL" = "postgresql://127.0.0.1:54322/postgres" ]; then return 0; fi
+  echo "::error::refusing target '$DB_URL': it is not the composed local target. Nothing was applied."
+  return 1
+}
+
 apply_chain() {
   # Numeric order, one transaction per file, the same batch the production applier
   # writes. It refuses to run without pglast, because the transaction-control check
   # is a parse of each file rather than a scan of its text.
+  require_local_target || return 1
   python3 tool/apply_migration_chain.py --target "$DB_URL"
 }
 
@@ -128,6 +188,17 @@ main() {
   trap restore_migrations EXIT
   for attempt in 1 2 3; do
     reclaim
+    # The retry is only worth making if the state changed. If docker still has a
+    # container publishing one of these ports, the next start collides with the same
+    # holder and attempts two and three are attempt one again - which is what three
+    # identical "failed to bind 0.0.0.0:54322" lines were. Stop and name the holder
+    # instead of spending two more attempts to learn the same thing.
+    local still
+    still="$(publishers)"
+    if [ -n "$still" ]; then
+      echo "::error::54320-54323 are still published by $(printf '%s ' $still) after reclaim, so another start would collide with the same holder. Stopping instead of retrying."
+      return 1
+    fi
     if supabase db start "$@"; then
       started=1
       break

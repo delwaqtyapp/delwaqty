@@ -1,116 +1,33 @@
--- 1229_order_refund_invariant.sql
+-- 1234_order_refund_invariant_rollback.sql
 --
--- One refund invariant per order.
---
--- THE DEFECT. Four functions credit a refund against an order and each one
--- decides alone whether the money has already been paid, because each uses its
--- own reference key: the settle (1228) and the cancel (601) and the captain's
--- refusal report (849) credit ('refund', order_id); the refund review (601)
--- credits ('refund_request', request_id). Neither door sees the other's money,
--- and every door caps at the order total rather than at what is left of it.
---
---   Double credit. An order of 100, delivered, paid, no request. A partial
---   settle of 40 credits ('refund', order) and leaves the order paid. The
---   customer can still file a refund request, because delivered, paid, inside
---   14 days, under three priors and no request in pending or approved are all
---   still true; the review approves it for the full 100 and credits
---   ('refund_request', request). The customer is 140 up against a 100 order.
---
---   A refund claimed that never happened. _finalize_order_cancel discarded the
---   result of _wallet_credit and marked the order refunded whenever it had been
---   paid, so a prior ('refund', order) credit made the second credit conflict
---   and the order was still marked refunded. 849 read only ok, not duplicate,
---   and returned the amount it meant to credit.
---
--- THE INVARIANT. For any order, the sum of wallet credits that are refunds of
--- that order, through any door, never exceeds what that door may refund, and
--- orders.payment_status becomes 'refunded' only when that sum reaches the
--- door's ceiling: the order total for the settle, the request and the cancel;
--- total - delivery_fee for 849, which deliberately keeps the fee.
---
--- THE HELPER. _order_refund_credited(order_id) sums both keys and is the only
--- place that knows where a refund credit can live. It is SECURITY DEFINER with
--- a pinned search_path so the sum is a property of the function and not of
--- whoever calls it: an invoker-rights sum would depend on the caller's view of
--- refund_requests under RLS, and a caller who sees fewer rows would get a
--- bigger remainder and could refund more than the order allows. It is internal:
--- revoked from PUBLIC and anon, and not granted to authenticated.
---
--- WHAT EACH DOOR DOES NOW. Each computes the remainder and refuses by name
--- rather than capping silently. The settle keeps its ('refund', order_id)
--- duplicate refusal exactly as it was, and gains REFUND_EXCEEDS_ORDER_TOTAL
--- for money another key already credited - a refusal that has never fired
--- before, because until now a second settle was caught by the duplicate guard
--- first. The review gains AMOUNT_EXCEEDS_REMAINING. The customer request
--- refuses above the remainder and refuses outright at zero. The cancel credits
--- the remainder under the key it already uses, and only when no ('refund',
--- order_id) row exists yet. 849 does the same under its fee ceiling and reports
--- what it actually credited.
---
--- WHAT THIS DOES NOT FIX, STATED PLAINLY. A cancel cannot top up a partial
--- refund. The ledger's uniqueness key is per order and not per refund -
--- wallet_transactions_user_type_ref_uniq (558:57) is on (user_id, type,
--- reference_id) - so a second credit row for the same customer and the same
--- order is refused whatever its reference_type says. A customer who is partly
--- settled and then cancels therefore sits at 40 of 100 with the order still
--- paid, and collects the remaining 60 through the refund-request door, which
--- this migration caps at what is left rather than at the total. Two steps, not
--- stranded. The index is not changed: two refunds on one order are already
--- possible through different doors because a ('refund_request', request_id)
--- credit carries the request id, and widening the index would only allow two
--- rows under one reference_id, which nothing needs yet.
---
--- Every body replaced here is pinned by md5 and length first, and the applier
--- refuses on a mismatch, so a body that moved since this file was written stops
--- the migration instead of being silently reverted.
---
--- Rollback: supabase/rollback/1229_order_refund_invariant_rollback.sql.
+-- Puts back the five bodies exactly as they were before 1229 - the settle as
+-- 1228 wrote it, admin_review_refund and _finalize_order_cancel as 601 wrote
+-- them, request_refund as 457 wrote it, captain_report_customer_refused as 849
+-- wrote it - and drops _order_refund_credited. Refuses if an installed body is
+-- not the one 1229 wrote, so it cannot overwrite a body this file did not
+-- install.
+-- Agent: money-chain
 
--- ===================== the helper =====================
-
-CREATE OR REPLACE FUNCTION public._order_refund_credited(p_order_id uuid)
- RETURNS numeric
- LANGUAGE sql
- STABLE
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $fn$
-  SELECT coalesce(sum(wt.amount), 0)::numeric
-    FROM public.wallet_transactions wt
-   WHERE wt.type = 'credit'
-     AND wt.reference_id IS NOT NULL
-     AND (
-          (wt.reference_type = 'refund' AND wt.reference_id = p_order_id)
-       OR (wt.reference_type = 'refund_request'
-           AND wt.reference_id IN (SELECT r.id FROM public.refund_requests r
-                                    WHERE r.order_id = p_order_id))
-     );
-$fn$;
-
--- Internal only: the five bodies below are the only callers, and every one of
--- them is SECURITY DEFINER. A client role that could call this would learn what
--- an order has been refunded, which no surface asks for.
-REVOKE ALL ON FUNCTION public._order_refund_credited(uuid) FROM PUBLIC, anon;
-
--- ===================== the settle (1228): refuse above what is left of the order =====================
-
--- The body this file replaces, pinned. A mismatch here means the function moved
--- after this file was written: read the difference and re-pin, do not re-emit.
-DO $pin$
+DO $drift$
 DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '0ba845e4742e6a6391996a6e676ad1eb' OR v_len IS DISTINCT FROM 9252 THEN
-    RAISE EXCEPTION '1229 pins the admin_settle_customer_refund_from_merchant_insurance body at md5 0ba845e4742e6a6391996a6e676ad1eb length 9252; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: admin_settle_customer_refund_from_merchant_insurance is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM '5c2bf74950c9dc59283b616c4feff986' OR v_len IS DISTINCT FROM 9975 THEN
+    RAISE EXCEPTION '1229 rollback: the installed admin_settle_customer_refund_from_merchant_insurance body is md5 % length %, not the md5 5c2bf74950c9dc59283b616c4feff986 length 9975 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
-END $pin$;
+END $drift$;
 
 CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(p_order_id uuid, p_amount numeric, p_reason text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_already numeric; v_closed integer; v_closed_row integer; v_balance_after numeric; v_ledger_row integer; v_flipped_row integer;
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer; v_closed_row integer; v_balance_after numeric; v_ledger_row integer; v_flipped_row integer;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -166,30 +83,19 @@ BEGIN
   -- predicate (wallet, type='credit', reference_type, reference_id), so this
   -- refuses exactly the cases where the credit below would be skipped. A wider
   -- filter would refuse a settle whose credit would actually be made, which
-  -- blocks a real refund to prevent nothing. This guard is about the ('refund',
-  -- order_id) key only. A refund written under another key - 601's
-  -- admin_review_refund writes ('refund_request', request_id) - is not a
-  -- duplicate of this credit and is covered by the cumulative check below
-  -- (1229), not by this one.
+  -- blocks a real refund to prevent nothing. Nothing in the tree writes a
+  -- refund credit under another label: every refund reference is
+  -- ('refund', order_id) written as type 'credit' (000:1997, 395:592, 403:414,
+  -- 601:632, 849:215), and 601:164's wallet_transactions_credit_ref_uniq is a
+  -- unique index over that key, so a second credit row cannot be written at all.
+  -- A row under some other label would not be caught by the backstop either,
+  -- because _wallet_credit would not report it as a duplicate; that would be a
+  -- _wallet_credit question for every caller, not a settle question.
   IF EXISTS (SELECT 1 FROM public.wallet_transactions wt
               WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
                 AND wt.type = 'credit') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'REFUND_ALREADY_CREDITED',
       'order_id', p_order_id, 'amount', round(p_amount, 2));
-  END IF;
-  -- 1229: the refunds against this order, through every door, cannot pass the
-  -- order total. The refusal above covers a credit another path wrote under the
-  -- same key; this one covers money a different key already credited -
-  -- admin_review_refund writes ('refund_request', request_id), which that guard
-  -- cannot see. Without this, a partial settle followed by an approved request
-  -- pays the customer twice for one order. Placed after the duplicate refusal on
-  -- purpose: a second settle on the same key must keep answering
-  -- REFUND_ALREADY_CREDITED, which is the behaviour #1352 pinned.
-  v_already := public._order_refund_credited(p_order_id);
-  IF round(v_already + round(p_amount, 2), 2) > o.total_amount THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'REFUND_EXCEEDS_ORDER_TOTAL',
-      'order_id', p_order_id, 'already_credited', round(v_already, 2),
-      'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
   -- money_rowcount: the debit proves itself with RETURNING, not with a ROW_COUNT
   -- counter. NULL here means no insurance row was touched, so no money moved.
@@ -239,7 +145,7 @@ BEGIN
   -- it happens only when the refunds for this order reach the total. A partial
   -- leaves the order paid. The WHERE clause stays as belt and braces (749
   -- review fix): only an order that is PAID becomes 'refunded'.
-  IF round(v_already + round(p_amount, 2), 2) >= o.total_amount THEN
+  IF round(p_amount, 2) >= o.total_amount THEN
     UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid'
      RETURNING 1 INTO v_flipped_row;
   ELSE
@@ -255,19 +161,20 @@ BEGIN
 END;
 $function$;
 
--- ===================== the refund review (601): refuse above what is left, flip only at the total =====================
-
--- The body this file replaces, pinned. A mismatch here means the function moved
--- after this file was written: read the difference and re-pin, do not re-emit.
-DO $pin$
+DO $drift$
 DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.admin_review_refund(uuid,boolean,text,numeric)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '4dda54780a7db30eed119e24b20e900e' OR v_len IS DISTINCT FROM 3712 THEN
-    RAISE EXCEPTION '1229 pins the admin_review_refund body at md5 4dda54780a7db30eed119e24b20e900e length 3712; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: admin_review_refund is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM 'efd5fbcb825d520438cc1616daa5f597' OR v_len IS DISTINCT FROM 5055 THEN
+    RAISE EXCEPTION '1229 rollback: the installed admin_review_refund body is md5 % length %, not the md5 efd5fbcb825d520438cc1616daa5f597 length 5055 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
-END $pin$;
+END $drift$;
 
 CREATE OR REPLACE FUNCTION public.admin_review_refund(
   p_request_id uuid, p_approve boolean, p_note text DEFAULT NULL, p_amount numeric DEFAULT NULL)
@@ -278,8 +185,6 @@ DECLARE
   v_order public.orders%rowtype;
   v_amount numeric;
   v_credit jsonb;
-  v_already numeric;
-  v_remaining numeric;
 BEGIN
   IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'review_refund') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
@@ -319,29 +224,11 @@ BEGIN
   IF v_amount <= 0 OR v_amount > v_order.total_amount THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT', 'max', v_order.total_amount);
   END IF;
-  -- 1229: the cap above is the order total; this is what is still owed. A
-  -- settle credits ('refund', order_id) and this door credits
-  -- ('refund_request', request_id), so neither saw the other and a partial
-  -- settle plus an approved request paid the customer twice. Refused by name
-  -- rather than capped silently, so the reviewer sees the number.
-  v_already := public._order_refund_credited(v_order.id);
-  v_remaining := round(v_order.total_amount - v_already, 2);
-  IF v_amount > v_remaining THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_REMAINING',
-      'order_id', v_order.id, 'remaining', v_remaining,
-      'already_credited', round(v_already, 2), 'amount', v_amount,
-      'order_total', v_order.total_amount);
-  END IF;
 
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
   v_credit := public._wallet_credit(v_req.user_id, v_amount,
     'Refund for order ' || v_req.order_id::text, 'refund_request', p_request_id);
-  -- 1229: the duplicate flag is read here too, so all four doors read the same
-  -- two things. It is unreachable today - a request is only approvable from
-  -- pending and the key is the request id, so a second approval cannot reach the
-  -- credit - but it is one guard away from the shape this migration fixes.
-  IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
-     OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
+  IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
   END IF;
 
@@ -349,9 +236,7 @@ BEGIN
      SET status = 'approved', approved_amount = v_amount, review_note = nullif(btrim(p_note), ''),
          reviewed_by = v_uid, reviewed_at = now()
    WHERE id = p_request_id;
-  -- 1229: refunded only when the refunds for this order, through every door,
-  -- reach the total. A partial leaves the order paid.
-  IF round(v_already + v_amount, 2) >= v_order.total_amount THEN
+  IF v_amount = v_order.total_amount THEN
     UPDATE public.orders SET payment_status = 'refunded', updated_at = now() WHERE id = v_order.id;
   END IF;
 
@@ -365,19 +250,20 @@ BEGIN
                             'amount', v_amount, 'new_balance', v_credit -> 'new_balance');
 END $$;
 
--- ===================== the customer request (457): ask only for what is left =====================
-
--- The body this file replaces, pinned. A mismatch here means the function moved
--- after this file was written: read the difference and re-pin, do not re-emit.
-DO $pin$
+DO $drift$
 DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.request_refund(uuid,text,text,numeric)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '5b1ff83c2e897cf7e8f04d45cc2bda8f' OR v_len IS DISTINCT FROM 2356 THEN
-    RAISE EXCEPTION '1229 pins the request_refund body at md5 5b1ff83c2e897cf7e8f04d45cc2bda8f length 2356; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: request_refund is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM '783a6778cbdb1df0546b21cdf1b03e7d' OR v_len IS DISTINCT FROM 2900 THEN
+    RAISE EXCEPTION '1229 rollback: the installed request_refund body is md5 % length %, not the md5 783a6778cbdb1df0546b21cdf1b03e7d length 2900 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
-END $pin$;
+END $drift$;
 
 CREATE OR REPLACE FUNCTION public.request_refund(
   p_order_id uuid, p_reason_code text, p_details text DEFAULT NULL, p_amount numeric DEFAULT NULL)
@@ -387,7 +273,6 @@ DECLARE
   v_order public.orders%rowtype;
   v_amount numeric;
   v_id uuid;
-  v_remaining numeric;
 BEGIN
   IF v_uid IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED'); END IF;
   IF p_reason_code IS NULL OR p_reason_code NOT IN
@@ -419,18 +304,9 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'ALREADY_REQUESTED');
   END IF;
 
-  -- 1229: a customer can only ask for what is still owed. The settle and the
-  -- review door both credit against this order and neither writes a request
-  -- row, so this path asks the ledger what they already paid out. The default
-  -- amount is what is left, not the order total.
-  v_remaining := round(v_order.total_amount - public._order_refund_credited(v_order.id), 2);
-  IF v_remaining <= 0 THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUNDABLE',
-      'payment_status', v_order.payment_status, 'remaining', 0);
-  END IF;
-  v_amount := round(coalesce(p_amount, v_remaining), 2);
-  IF v_amount IS NULL OR v_amount <= 0 OR v_amount > v_remaining THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT', 'max', v_remaining);
+  v_amount := round(coalesce(p_amount, v_order.total_amount), 2);
+  IF v_amount IS NULL OR v_amount <= 0 OR v_amount > v_order.total_amount THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_AMOUNT', 'max', v_order.total_amount);
   END IF;
 
   INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details)
@@ -443,19 +319,20 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'code', 'OK', 'request_id', v_id, 'amount', v_amount);
 END $$;
 
--- ===================== the cancel (601): credit the remainder once, read the result, flip only at the total =====================
-
--- The body this file replaces, pinned. A mismatch here means the function moved
--- after this file was written: read the difference and re-pin, do not re-emit.
-DO $pin$
+DO $drift$
 DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '7fdfe2949adbf9d94669acb21c274e71' OR v_len IS DISTINCT FROM 3151 THEN
-    RAISE EXCEPTION '1229 pins the _finalize_order_cancel body at md5 7fdfe2949adbf9d94669acb21c274e71 length 3151; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: _finalize_order_cancel is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM 'ef4a087d81414bc10f869316942ce7be' OR v_len IS DISTINCT FROM 6499 THEN
+    RAISE EXCEPTION '1229 rollback: the installed _finalize_order_cancel body is md5 % length %, not the md5 ef4a087d81414bc10f869316942ce7be length 6499 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
-END $pin$;
+END $drift$;
 
 CREATE OR REPLACE FUNCTION public._finalize_order_cancel(p_order_id uuid, p_actor text, p_reason text, p_restock boolean DEFAULT true, p_refund boolean DEFAULT true, p_release_coupon boolean DEFAULT true, p_ride_cancelled_by text DEFAULT 'system'::text)
  RETURNS void
@@ -465,9 +342,6 @@ CREATE OR REPLACE FUNCTION public._finalize_order_cancel(p_order_id uuid, p_acto
 AS $function$
 declare
   v_order public.orders%rowtype;
-  v_already numeric := 0;
-  v_remaining numeric;
-  v_credit jsonb;
 begin
   select * into v_order from public.orders where id = p_order_id for update;
   if not found then
@@ -510,63 +384,13 @@ begin
 
   if p_refund and v_order.payment_status = 'paid' then
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-    -- 1229: the refunds against this order, through every door, cannot pass the
-    -- total, and the credit is written only when it can be. Two quantities,
-    -- deliberately different scopes:
-    --   v_already is the cap, summed over the ORDER, because the invariant is
-    --     about the order and not about who holds the rows.
-    --   the duplicate guard is per WALLET, because the ledger's uniqueness key
-    --     is (user_id, type, reference_id)
-    --     (wallet_transactions_user_type_ref_uniq, 558:57), which is one row
-    --     per customer per order: this customer's ('refund', order_id) row
-    --     cannot be followed by a second one, and a row held by a different
-    --     customer cannot collide with it, so it must not stop this one.
-    -- When this customer's row exists this path credits nothing and does not
-    -- claim a refund; the customer collects the rest through the
-    -- refund-request door, which 1229 caps at what is left, not at the total.
-    v_already := public._order_refund_credited(p_order_id);
-    if v_order.user_id is null then
-      -- A paid order with no customer has no wallet to credit. No path in the
-      -- tree produces that state: every function that inserts an order takes
-      -- user_id from auth.uid() and refuses a null one (221:40, 217:39,
-      -- 523:200, and every later re-emission of those bodies). orders.user_id
-      -- has never carried NOT NULL, though, so a legacy row cannot be excluded
-      -- from the tree alone. For that row, closing the order without a refund
-      -- is what happened before 1229, and it leaves the money visibly owed:
-      -- the order stays 'paid' and this audit row is the durable record of it.
-      -- Raising instead would leave an order nobody can cancel, which is the
-      -- worse failure of the two.
-      perform public.write_audit(
-        'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
-        jsonb_build_object('reason', p_reason, 'actor', p_actor,
-                           -- the same quantity 849 reports: what is left of this
-                           -- order's ceiling, not the whole total, so two rows
-                           -- about one debt cannot disagree
-                           'amount_owed', greatest(round(v_order.total_amount - v_already, 2), 0)));
-    elsif not exists (select 1
-                     from public.wallet_transactions wt
-                     join public.wallets w on w.id = wt.wallet_id
-                    where wt.reference_type = 'refund' and wt.reference_id = p_order_id
-                      and wt.type = 'credit'
-                      and w.user_id = v_order.user_id) then
-      v_remaining := round(v_order.total_amount - v_already, 2);
-      if v_remaining > 0 then
-        v_credit := public._wallet_credit(
-          p_user_id := v_order.user_id,
-          p_amount := v_remaining,
-          p_description := 'Refund for cancelled order ' || p_order_id::text,
-          p_reference_type := 'refund',
-          p_reference_id := p_order_id
-        );
-        -- 1229: the result is read. Before this it was discarded and the order
-        -- was marked refunded whatever the credit did.
-        if coalesce((v_credit ->> 'ok')::boolean, false) is not true
-           or coalesce((v_credit ->> 'duplicate')::boolean, false) then
-          raise exception 'REFUND_CREDIT_FAILED: %', v_credit;
-        end if;
-        v_already := round(v_already + v_remaining, 2);
-      end if;
-    end if;
+    perform public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_order.total_amount,
+      p_description := 'Refund for cancelled order ' || p_order_id::text,
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
   end if;
 
   update public.orders
@@ -574,8 +398,7 @@ begin
          cancelled_reason = p_reason,
          cancelled_by = p_actor,
          cancelled_at = now(),
-         payment_status = case when p_refund and payment_status = 'paid'
-                                 and v_already >= v_order.total_amount then 'refunded' else payment_status end,
+         payment_status = case when p_refund and payment_status = 'paid' then 'refunded' else payment_status end,
          stock_decremented = false,
          driver_id = null,
          updated_at = now()
@@ -604,19 +427,20 @@ begin
 end;
 $function$;
 
--- ===================== captain refused (849): the remainder under its fee ceiling, report what was credited =====================
-
--- The body this file replaces, pinned. A mismatch here means the function moved
--- after this file was written: read the difference and re-pin, do not re-emit.
-DO $pin$
+DO $drift$
 DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '39ef09af93cea223ebc1c79889483e7b' OR v_len IS DISTINCT FROM 6068 THEN
-    RAISE EXCEPTION '1229 pins the captain_report_customer_refused body at md5 39ef09af93cea223ebc1c79889483e7b length 6068; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: captain_report_customer_refused is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' OR v_len IS DISTINCT FROM 7928 THEN
+    RAISE EXCEPTION '1229 rollback: the installed captain_report_customer_refused body is md5 % length %, not the md5 1260eca8284cfbf61708b88f71557887 length 7928 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
-END $pin$;
+END $drift$;
 
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
   p_order_id uuid,
@@ -634,8 +458,6 @@ DECLARE
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
   v_fee numeric := 0;
   v_refund numeric := 0;
-  v_already numeric := 0;
-  v_credited numeric := 0;
   v_paid boolean := false;
   v_incident uuid;
   v_credit jsonb;
@@ -737,30 +559,7 @@ BEGIN
     coalesce(v_note, 'Customer did not take the delivery'),
     false, false, true, 'customer');
 
-  -- 1229: what is still owed after every door's refunds, under this path's
-  -- own ceiling - it keeps the delivery fee, so it can refund at most
-  -- total - fee. The cap is summed over the order; the duplicate guard is per
-  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
-  -- one row per customer per order and a row another customer holds cannot
-  -- collide with this one. When this customer's row exists this path credits
-  -- nothing and says so instead of reporting a refund.
-  v_already := public._order_refund_credited(p_order_id);
-  v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
-  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
-    -- The same state the cancel documents: no path produces it, a legacy row
-    -- can still be one, and the money stays visibly owed rather than the
-    -- captain's report failing on an order he cannot close. Nothing is
-    -- credited, and 'refunded' below reports 0.
-    PERFORM public.write_audit(
-      'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
-      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
-  ELSIF v_paid AND v_refund > 0
-     AND NOT EXISTS (SELECT 1
-                       FROM public.wallet_transactions wt
-                       JOIN public.wallets w ON w.id = wt.wallet_id
-                      WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
-                        AND wt.type = 'credit'
-                        AND w.user_id = v_order.user_id) THEN
+  IF v_paid AND v_refund > 0 THEN
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
     v_credit := public._wallet_credit(
       p_user_id := v_order.user_id,
@@ -770,18 +569,12 @@ BEGIN
       p_reference_type := 'refund',
       p_reference_id := p_order_id
     );
-    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
-       OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
       RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
     END IF;
-    v_credited := v_refund;
-    v_already := round(v_already + v_refund, 2);
-    -- 1229: refunded only when the customer has everything except the fee.
-    IF v_already >= round(coalesce(v_order.total_amount, 0) - v_fee, 2) THEN
-      UPDATE public.orders
-         SET payment_status = 'refunded', updated_at = now()
-       WHERE id = p_order_id;
-    END IF;
+    UPDATE public.orders
+       SET payment_status = 'refunded', updated_at = now()
+     WHERE id = p_order_id;
   END IF;
 
   -- The captain is paid the fee by the platform, and it is a ledger row so the
@@ -798,78 +591,12 @@ BEGIN
     'ok', true, 'code', 'OK', 'status', 'cancelled',
     'incident_id', v_incident,
     'fee_collected', v_paid,
-    'refunded', v_credited,
+    'refunded', case when v_paid then v_refund else 0 end,
     'delivery_fee_kept', case when v_paid then v_fee else 0 end,
     'captain_compensation', v_fee,
     'driver_id', v_driver);
 END;
 $function$;
 
--- ===================== postcheck =====================
-
-DO $post$
-DECLARE
-  v_body text; v_secdef boolean; v_cfg text;
-BEGIN
-  -- the helper is a definer function with a pinned search_path, because the sum
-  -- must not depend on what the caller can see
-  SELECT p.prosecdef, array_to_string(p.proconfig, ' ')
-    INTO v_secdef, v_cfg
-    FROM pg_proc p WHERE p.oid = 'public._order_refund_credited(uuid)'::regprocedure;
-  IF v_secdef IS NOT TRUE THEN
-    RAISE EXCEPTION '1229 postcheck: _order_refund_credited is not SECURITY DEFINER, so the sum would depend on the caller''s view of refund_requests';
-  END IF;
-  IF coalesce(v_cfg, '') NOT LIKE '%search_path=%' THEN
-    RAISE EXCEPTION '1229 postcheck: _order_refund_credited has no pinned search_path';
-  END IF;
-  IF has_function_privilege('anon', 'public._order_refund_credited(uuid)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public._order_refund_credited(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION '1229 postcheck: a client role can execute the refund sum';
-  END IF;
-
-  -- every door asks the helper, or it is not covered by the invariant
-  FOR v_body IN
-    SELECT prosrc FROM pg_proc WHERE oid IN (
-      'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure,
-      'public.admin_review_refund(uuid,boolean,text,numeric)'::regprocedure,
-      'public.request_refund(uuid,text,text,numeric)'::regprocedure,
-      'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure,
-      'public.captain_report_customer_refused(uuid,text)'::regprocedure)
-  LOOP
-    IF position('_order_refund_credited' in v_body) = 0 THEN
-      RAISE EXCEPTION '1229 postcheck: one of the five doors does not ask _order_refund_credited, so it is outside the invariant';
-    END IF;
-  END LOOP;
-
-  -- the settle: the named refusal exists and the flip is cumulative
-  SELECT prosrc INTO v_body FROM pg_proc
-   WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
-  IF position('REFUND_EXCEEDS_ORDER_TOTAL' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 postcheck: the settle does not refuse a cumulative over-refund by name';
-  END IF;
-  IF position('IF round(p_amount, 2) >= o.total_amount THEN' in v_body) > 0 THEN
-    RAISE EXCEPTION '1229 postcheck: the settle still flips on this call''s amount rather than the cumulative';
-  END IF;
-  IF position('REFUND_ALREADY_CREDITED' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 postcheck: the settle lost the duplicate-credit refusal #1352 pinned';
-  END IF;
-
-  -- the cancel: the credit result is read, and the old unconditional credit is gone
-  SELECT prosrc INTO v_body FROM pg_proc
-   WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure;
-  IF position('v_credit := public._wallet_credit(' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 postcheck: the cancel still discards the credit result';
-  END IF;
-  IF position('p_amount := v_order.total_amount' in v_body) > 0 THEN
-    RAISE EXCEPTION '1229 postcheck: the cancel still credits the full total instead of the remainder';
-  END IF;
-
-  -- 849 reports what it credited
-  SELECT prosrc INTO v_body FROM pg_proc
-   WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
-  IF position('''refunded'', v_credited' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 postcheck: 849 still reports the amount it meant to credit rather than the amount it credited';
-  END IF;
-
-  RAISE NOTICE '1229 postcheck: OK';
-END $post$;
+-- The five bodies above no longer reference the helper, so it can go.
+DROP FUNCTION IF EXISTS public._order_refund_credited(uuid);

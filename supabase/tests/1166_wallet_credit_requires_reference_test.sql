@@ -104,7 +104,7 @@ BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
   -- The reference this block dedupes on is its own uuid, not o1. o1 belongs to
   -- c2, and a ('refund', o1) row for c1 is a state no door produces; it used to
-  -- sit here, and 1229's cancel then correctly refused to credit c2 the total
+  -- sit here, and 1234's cancel then correctly refused to credit c2 the total
   -- on top of it, which is not what this case is about. Nothing below asserts
   -- on the reference's identity: it is the same key used three times, which is
   -- the whole point.

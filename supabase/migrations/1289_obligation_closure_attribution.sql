@@ -364,16 +364,26 @@ BEGIN
   -- 1289: a shortfall with no attributed resolution is the lie this file exists to make
   -- impossible. Refuse before the row changes, so the failure names the caller's obligation and
   -- the amount rather than surfacing later as a constraint violation with no context.
-  IF p_shortfall IS NOT NULL AND p_shortfall > 0 THEN
-    IF p_resolution IS NULL OR COALESCE(p_resolution->>'kind','') = '' THEN
-      RAISE EXCEPTION 'SETTLE_SHORTFALL_UNATTRIBUTED: obligation % would close with a shortfall of % and nothing saying who decided it', p_obligation_id, p_shortfall
-        USING HINT = 'pass p_resolution, one of {"kind":"carried"} {"kind":"waived","audit_id":...} {"kind":"cash_declared","audit_id":...} {"kind":"insurance"} {"kind":"merchant_borne"}';
-    END IF;
+  --
+  -- THE RESOLUTION IS READ WHETHER OR NOT THE CALLER REPORTS A SHORTFALL. 1256's kill-switch
+  -- branch settles a row for the cash that arrived, reports p_shortfall = 0 because the difference
+  -- does not live on that row, and carries it as a new open obligation. The row still says amount
+  -- 100 and settled_amount 60, so the table needs the artefact that holds the 40, and p_resolution
+  -- is where the caller names it. Reading the resolution only when p_shortfall > 0 is what let that
+  -- branch write a row the closure constraint refuses, and it turned a working door into a dead one.
+  IF p_resolution IS NOT NULL AND COALESCE(p_resolution->>'kind','') <> '' THEN
     v_kind := p_resolution->>'kind';
     v_audit := NULLIF(p_resolution->>'audit_id','')::uuid;
     v_ledger := NULLIF(p_resolution->>'ledger_id','')::bigint;
     v_carry := NULLIF(p_resolution->>'carry_id','')::uuid;
+  END IF;
 
+  IF p_shortfall IS NOT NULL AND p_shortfall > 0 AND v_kind IS NULL THEN
+    RAISE EXCEPTION 'SETTLE_SHORTFALL_UNATTRIBUTED: obligation % would close with a shortfall of % and nothing saying who decided it', p_obligation_id, p_shortfall
+      USING HINT = 'pass p_resolution, one of {"kind":"carried"} {"kind":"waived","audit_id":...} {"kind":"cash_declared","audit_id":...} {"kind":"insurance"} {"kind":"merchant_borne"}';
+  END IF;
+
+  IF v_kind IS NOT NULL THEN
     -- The ledger-backed resolutions find their own record: the caller's job is to say what
     -- happened, and the row that proves it is already in the ledger by the time it settles.
     IF v_kind IN ('insurance','merchant_borne') AND v_ledger IS NULL THEN
@@ -392,7 +402,14 @@ BEGIN
 
     -- carried: link the open carry if one exists, otherwise create it. The carry's identity is the
     -- obligation it came from, so a goods shortfall with a ride_id and no order_id carries too.
+    -- A carry can only be created from a shortfall this call records. A caller that reports none
+    -- has to name the obligation that already holds the difference, because a zero-amount carry
+    -- would be a record of nothing.
     IF v_kind = 'carried' AND v_carry IS NULL THEN
+      IF p_shortfall IS NULL OR p_shortfall <= 0 THEN
+        RAISE EXCEPTION 'SETTLE_CARRY_UNNAMED: obligation % closes with the difference carried, reports no shortfall to create a carry from, and names none', p_obligation_id
+          USING HINT = 'pass {"kind":"carried","carry_id":...} naming the open obligation that holds the difference';
+      END IF;
       SELECT g.id INTO v_carry FROM public.driver_obligations g
        WHERE g.status = 'open' AND g.kind = 'goods' AND g.id <> p_obligation_id
          AND ( (ob.order_id IS NOT NULL AND g.order_id = ob.order_id)
@@ -621,7 +638,54 @@ BEGIN
     RAISE EXCEPTION '1289 B5: the QR shortfall settlement appears % times, not once; nothing has been changed', v_n;
   END IF;
   v_def := replace(v_def, v_a, v_b);
+
+  -- (5b) the kill-switch branch of the same function, which settles for the cash that arrived and
+  -- carries the remainder as a new open obligation. It reported p_shortfall = 0 to the primitive
+  -- because the difference does not stay on this row, so no resolution was written and the settled
+  -- row said amount 100 / settled 60 / nothing. With the closure constraint in place that is not a
+  -- wrong number, it is a dead door: a merchant scanning a remittance QR while the insurance switch
+  -- is off could not complete at all. The carry is written first here, and the row then names it.
+  v_a := $q$        IF ob.order_id IS NOT NULL THEN
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
+          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours'
+           WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
+                              WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open')
+          ON CONFLICT DO NOTHING;
+        END IF;
+        v_carry_total := v_carry_total + v_short;$q$;
+  v_b := $q$        v_carry_total := v_carry_total + v_short;$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 B5b: the kill-switch carry insert appears % times, not once; nothing has been changed', v_n;
+  END IF;
+  v_def := replace(v_def, v_a, v_b);
+
+  v_a := $q$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
+  v_b := $q$        IF ob.order_id IS NOT NULL THEN
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
+          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours'
+           WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
+                              WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open')
+          ON CONFLICT DO NOTHING;
+        END IF;
+        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
+          CASE WHEN ob.order_id IS NULL THEN NULL
+               ELSE jsonb_build_object('kind', 'carried', 'carry_id',
+                      (SELECT d.id FROM public.driver_obligations d
+                        WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open'
+                          AND d.id <> ob.id
+                        ORDER BY d.id DESC LIMIT 1)) END);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 B5b: the kill-switch settlement appears % times, not once; nothing has been changed', v_n;
+  END IF;
+  v_def := replace(v_def, v_a, v_b);
   EXECUTE v_def;
+
+  IF position('jsonb_build_object(''kind'', ''carried'', ''carry_id'',' in
+              pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch still settles for less without naming the carry that holds the difference';
+  END IF;
 
   -- (6) merchant_stop_remittance, cash mode. The merchant is declaring that the difference was
   -- handed to him in cash at the door: the row settled for the full amount, and the captain handed

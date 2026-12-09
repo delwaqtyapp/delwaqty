@@ -8,6 +8,7 @@ import 'package:delwaqty/features/customer/wallet/wallet_module.dart';
 import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transaction.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
+import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -114,7 +115,14 @@ class WalletPage extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.d8),
-                      Text(
+                      // Money never wraps. Left to itself this 32sp figure
+                      // broke after the digits at 320dp with 2x text, so the
+                      // card read "1234.50" and then "ج.م" alone on a second
+                      // line, and grew to a third of the screen to hold it.
+                      // Two lines of a price read as two prices. It stays on
+                      // one line and scales down instead, still well above
+                      // body size at the largest scale the phone offers.
+                      ReadableFitText(
                         l10n.amountWithCurrency(
                           balance.balance.toStringAsFixed(2),
                           l10n.currencySymbol,
@@ -122,6 +130,8 @@ class WalletPage extends ConsumerWidget {
                         style: AppTextStyles.priceHero.copyWith(
                           color: AppColors.surfaceLight,
                         ),
+                        textAlign: TextAlign.center,
+                        atomic: true,
                       ),
                     ],
                   ),
@@ -140,26 +150,36 @@ class WalletPage extends ConsumerWidget {
             const SizedBox(height: AppSpacing.d20),
             AnimatedFadeIn(
               delay: const Duration(milliseconds: 100),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.add_rounded,
-                      label: l10n.topUp,
-                      subtitle:
-                          '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
-                      onTap: () => context.push('/wallet/topup'),
+              // The top-up tile carries a subtitle and the transactions tile
+              // does not, so the two boxes came out different heights at 320dp
+              // with 2x text: one tall, one short, side by side. A pair that
+              // reads as broken layout while both labels fit. The intrinsic
+              // height gives the row a height to stretch to, so the shorter
+              // box becomes the taller one's height without adding a word to
+              // it or moving either box.
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _QuickAction(
+                        icon: Icons.add_rounded,
+                        label: l10n.topUp,
+                        subtitle:
+                            '${l10n.paymentInstapay} • ${l10n.paymentVodafoneCash}',
+                        onTap: () => context.push('/wallet/topup'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.d12),
-                  Expanded(
-                    child: _QuickAction(
-                      icon: Icons.receipt_long_rounded,
-                      label: l10n.transactions,
-                      onTap: () => context.push('/wallet/transactions'),
+                    const SizedBox(width: AppSpacing.d12),
+                    Expanded(
+                      child: _QuickAction(
+                        icon: Icons.receipt_long_rounded,
+                        label: l10n.transactions,
+                        onTap: () => context.push('/wallet/transactions'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: AppSpacing.d24),
@@ -258,6 +278,13 @@ class _QuickAction extends StatelessWidget {
           ),
         ),
         child: Column(
+          // Centred, not top-aligned: the two boxes are one height now, and
+          // only the top-up tile fills its height with a subtitle. Content
+          // that sits at the top of the taller box leaves a void underneath,
+          // which reads as content that failed to load rather than as
+          // padding. Centring changes nothing in the tile that sets the
+          // height and balances the one that does not.
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
               icon,

@@ -495,3 +495,28 @@ of 856's objects - `pos_returns`, `pos_return_lines`, `pos_return_flags`,
 file, the carrier gets the row and the carried file gets an entry here with its evidence.
 A file that never executed is live or it is not, and the registry must not be made to
 answer a question it did not observe.
+
+### Production's shape after the 2026-12-09 catch-up, read not counted
+
+Measured on production with a read-only connection on 2026-12-09, **after** the catch-up
+below 1023 and the queue above it. These are catalogue and `information_schema` reads on
+the database, not counts taken from the registry - the registry said 585 rows and a
+high-water of 1023 while 57 files of work were missing, so it is not a source for this.
+
+| measure | value |
+|---|---|
+| `public` tables | 282 |
+| `public` functions | 1,893 |
+| `public` policies | 361 |
+| triggers (non-internal) | 226 |
+| `public` sequences | 38 |
+| sequences readable by `backup_ro` | **38 of 38** |
+
+The registry went from **585 rows to 654**, and its numeric high-water from **1023 to
+1273**, over 57 files applied one per transaction with the row read back each time. One
+file refused: `1236_references_trigger_client_surface`, on the same four-schema default
+ACL pin that refused 906, which is a wrong pre-image rather than a gap.
+
+The sequence line is the read side of the 03:00 nightly: `1260_backup_roles_sequence_select`
+is what lets `backup_ro` read all 38, and a dump role that cannot read a sequence dumps the
+table and not the counter.

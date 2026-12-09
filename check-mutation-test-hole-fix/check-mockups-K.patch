@@ -1,0 +1,116 @@
+--- /home/hatch/workspace/delwaqty-design-team/check-mockups.py	2026-12-09 16:20:09.479924494 +0000
++++ /home/hatch/workspace/delwaqty-check-mutation-test-hole-fix/check-mockups-patched.py	2026-12-09 19:46:35.914030651 +0000
+@@ -69,6 +69,27 @@
+      it displays a number, it does nothing). If this check ever
+      passes a 48x44 target, THE CHECK is wrong and gets fixed, not
+      the screen (same logic as opacity).
++  K. Internal IDs / order numbers — nothing internal inside a
++     customer/merchant frame: no order numbers, internal IDs, or
++     internal field names drawn on screen. Scans the RENDERED text
++     (innerText), not the source: a hex color in a <style> block is
++     not a leak, but "#1025" drawn on screen is. Each pattern is a
++     LABELLED shape, not a bare number: a bare number is a price, a
++     quantity, or a date, and the check does not guess which.
++     Matched: #<2+ digits> (#1025, #١٠٢٥); ID[:]<digits> (ID: 526);
++     order|أوردر #<2+ digits> (order #1025, أوردر #1025);
++     snake_case field name + colon (busy_until:); a UUID; an ISO
++     datetime (2026-12-09T10:00:00). The label and the number must
++     be on the SAME line (a label above a price — "أوردر" over
++     "245 ج" — is not an ID), and the order-word pattern REQUIRES
++     the #: a bare "order 1025" without # is indistinguishable from
++     a price ("أوردر 245 ج"). Deliberately NOT matched: bare
++     numbers; "#1" (single digit — a ranking badge); bare
++     UPPER_SNAKE_CASE reason codes (MERCHANT_BUSY in 07 — a merchant
++     rejection reason, decided 2026-12-09, not an order number or
++     internal ID). If this check ever passes a screen that leaks an
++     order number, THE CHECK is wrong and gets fixed, not the screen
++     (same logic as opacity).
+ 
+ Usage:
+   python3 check-mockups.py [mockup_dir] [--report PATH] [--self-test]
+@@ -593,6 +614,33 @@
+       saysNeedsConfirmation: /محتاجة تأكيد المالك|محتاج تأكيد المالك/
+         .test(bodyText),
+     };
++    // K. internal IDs / order numbers — nothing internal inside a
++    // customer/merchant frame. Scans the RENDERED text (innerText),
++    // not the source: a hex color in a <style> block is not a leak,
++    // but "#1025" drawn on screen is. Each pattern is a LABELLED
++    // shape, not a bare number — a bare number is a price, a
++    // quantity, or a date, and the check does not guess which.
++    // Matched: #<2+ digits>; ID[:]<digits>; order|أوردر #<2+ digits>;
++    // snake_case field + colon; a UUID; an ISO datetime.
++    // The label and the number must be on the SAME line ([ \t] only,
++    // never \n): a label above a price ("أوردر" over "245 ج" in 07)
++    // is not an ID. The order-word pattern REQUIRES the #: a bare
++    // "order 1025" without # is indistinguishable from a price.
++    // NOT matched: bare numbers; "#1" (single digit); bare
++    // UPPER_SNAKE_CASE reason codes (MERCHANT_BUSY in 07).
++    var INTERNAL_ID_RES = [
++      /#[ \t]*[0-9\u0660-\u0669]{2,}/,
++      /\bID[ \t]*:?[ \t]*[0-9\u0660-\u0669]+/i,
++      /(?:order|أوردر)[ \t]*#[ \t]*[0-9\u0660-\u0669]{2,}/i,
++      /[a-z][a-z0-9]*_[a-z0-9_]+[ \t]*:/,
++      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
++      /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?/
++    ];
++    out.internalIds = [];
++    INTERNAL_ID_RES.forEach(function(re){
++      var m = bodyText.match(re);
++      if (m) out.internalIds.push(m[0]);
++    });
+   } catch(e){ out.error = String(e && e.stack || e); }
+   return out;
+ })()
+@@ -712,7 +760,7 @@
+ 
+ 
+ def check_screen(name, html_path, tmpdir, cdp):
+-    """Render one mockup and run checks A-J. Returns a result dict."""
++    """Render one mockup and run checks A-K. Returns a result dict."""
+     res = {"screen": name, "fail": [], "info": {}, "verdict": "PASS"}
+     # Work on a TEMP COPY with Cairo served locally (the original is never
+     # modified — read-only check). See LOCAL_FONT_CSS above for why.
+@@ -1126,6 +1174,27 @@
+                 t["tag"], t["cls"], t["txt"][:25], t["w"], t["h"],
+                 ", ".join(dims)))
+ 
++    # K. internal IDs / order numbers — nothing internal inside a
++    # customer/merchant frame. The probe scans the RENDERED text
++    # (innerText), so a hex color in a <style> block is not a leak
++    # but "#1025" drawn on screen is. Each pattern is a labelled
++    # shape, not a bare number: a bare number is a price, a quantity,
++    # or a date, and the check does not guess which. The label and
++    # the number must be on the same line, and the order-word
++    # pattern requires the #: a bare "order 1025" without # is
++    # indistinguishable from a price ("أوردر 245 ج"). If this check
++    # ever passes a screen that leaks an order number, THE CHECK is
++    # wrong and gets fixed, not the screen (same logic as opacity).
++    # Deliberately NOT matched: bare numbers; "#1" (single digit —
++    # a ranking badge); bare UPPER_SNAKE_CASE reason codes
++    # (MERCHANT_BUSY in 07 — a merchant rejection reason, decided
++    # 2026-12-09, not an order number or internal ID).
++    leaked = probe.get("internalIds", [])
++    res["info"]["internal_ids"] = leaked
++    for hit in leaked:
++        res["fail"].append(
++            "K: internal ID / order number on screen: %r" % hit)
++
+     if res["fail"]:
+         res["verdict"] = "FAIL"
+     return res
+@@ -1312,6 +1381,14 @@
+                  "كان 48×44 لأن مفيش فحص كان بيقيس عرض الهدف. لو الفحص "
+                  "عدّى على هدف 48×44، يبقى الفحص هو الغلط ويتصلح هو، "
+                  "مش الشاشة.")
++    lines.append("- **أرقام داخلية / أرقام أوردر (K):** مفيش حاجة داخلية "
++                 "جوه إطار العميل/التاجر: رقم أوردر (`#1025`)، رقم داخلي "
++                 "(`ID: 526`)، اسم حقل داخلي (`busy_until:`)، UUID، أو "
++                 "تاريخ ISO — كلها بتتفحص من النص المرندر مش من المصدر. "
++                 "رقم عريان من غير ليبل مش عيب (سعر أو كمية أو تاريخ)، "
++                 "والليبل والرقم لازم يبقوا على نفس السطر. "
++                 "لو الفحص عدّى على شاشة بتسرّب رقم أوردر، يبقى الفحص هو "
++                 "الغلط ويتصلح هو، مش الشاشة.")
+     lines.append("")
+     npass = sum(1 for r in results if r["verdict"] == "PASS")
+     lines.append("## النتيجة: %d PASS (رندر) / %d FAIL (رندر) / %d"

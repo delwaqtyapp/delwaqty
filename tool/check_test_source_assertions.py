@@ -21,8 +21,12 @@ uses, and not the list of values a constraint holds today - derive that list fro
 the constraint.
 
 What this check covers, and what it does not. It fails on the two shapes it can
-read for exactly: an md5 of a source object (or a pinned 32-hex hash beside a read
-of one), and a policy's qual text. It counts the other two shapes and prints them
+read for exactly: a pinned 32-hex hash beside a read of a source object, and a
+policy's qual text. A hash computed at runtime and compared with another runtime
+measurement in the same file is not one of them: that is a behavioural proof - a
+second apply rewrites nothing, or a body did not move - and flagging it taught
+people to work around the rule instead of to test. Only a literal hash that a
+comment change would invalidate is refused. It counts the other two shapes and prints them
 without failing, because the substring shape is in fourteen live files and the
 constraint-text shape in others, and turning fourteen reviewed tests red is a
 decision for the repository rather than something a checker should do on its own.
@@ -48,7 +52,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = 'tool/check_test_source_assertions_baseline.txt'
 
 SOURCE = r"(?:pg_get_functiondef\s*\(|prosrc)"
-MD5_OF_SOURCE = re.compile(r"md5\s*\(\s*" + SOURCE, re.I)
 HASH_LITERAL = re.compile(r"'[0-9a-f]{32}'", re.I)
 READS_SOURCE = re.compile(SOURCE, re.I)
 POLICY_TEXT = re.compile(r"\bpolqual\b", re.I)
@@ -98,9 +101,8 @@ def scan(root, baseline_path):
         rel = os.path.relpath(path, root)
         with open(path, encoding='utf-8', errors='replace') as fh:
             text = fh.read()
-        if MD5_OF_SOURCE.search(text) or (HASH_LITERAL.search(text)
-                                          and READS_SOURCE.search(text)):
-            asserting[rel] = 'md5 of a source object'
+        if HASH_LITERAL.search(text) and READS_SOURCE.search(text):
+            asserting[rel] = 'a pinned hash beside a read of a source object'
         elif POLICY_TEXT.search(text):
             asserting[rel] = "a policy's qual text"
         elif BODY_SEARCH.search(text):
@@ -135,8 +137,10 @@ def self_test():
         return root, os.path.join(root, 'baseline.txt')
 
     cases = [
-        ('an md5 of a function body',
-         "select md5(pg_get_functiondef('public.f'::regproc));\n", 1),
+        ('a hash computed at runtime and compared with another runtime hash',
+         "select md5(prosrc) = md5(pg_get_functiondef('public.f'::regproc)) from pg_proc;\n", 0),
+        ('a runtime hash beside a pinned one in the same file',
+         "select md5(prosrc), '23fb4da4e061c3b88aa483e234825932' from pg_proc;\n", 1),
         ('a pinned hash beside a read of a body',
          "select prosrc = '23fb4da4e061c3b88aa483e234825932' from pg_proc;\n", 1),
         ('a policy qual text',
@@ -155,7 +159,7 @@ def self_test():
                             % (label, want, len(problems), '; '.join(problems)[:200] or 'none'))
 
     # Baselined passes; baselined and no longer asserting fails.
-    root, base = tree("select md5(pg_get_functiondef('public.f'::regproc));\n")
+    root, base = tree("select prosrc = '23fb4da4e061c3b88aa483e234825932' from pg_proc;\n")
     with open(base, 'w', encoding='utf-8') as fh:
         fh.write('supabase/tests/case_test.sql|detects which body is installed\n')
     _, _, _, problems = scan(root, base)
@@ -208,8 +212,8 @@ def main():
     for p in problems:
         print('source_assert: %s' % p)
     entries, _ = load_baseline(baseline)
-    print('source_assert: %d of %d test file(s) assert on the source text of an object (an md5 '
-          'of a body, a pinned hash beside one, or a policy qual); %d are in the baseline, %d are '
+    print('source_assert: %d of %d test file(s) assert on the source text of an object (a pinned '
+          'hash beside a read of a body, or a policy qual); %d are in the baseline, %d are '
           'new' % (len(asserting), scanned, len(entries),
                    len(set(asserting) - set(entries))))
     print('source_assert: %d file(s) search a function body for a substring and %d compare a '

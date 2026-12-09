@@ -1,4 +1,4 @@
--- 1208_settle_credits_the_customer.sql
+-- 1224_settle_credits_the_customer.sql
 --
 -- The merchant-insurance settle now does the whole refund in one transaction:
 -- debit the merchant's insurance, write the refund_payout ledger row, credit
@@ -50,7 +50,7 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer;
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer; v_debited integer; v_ledger integer;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -98,12 +98,35 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
       'balance', COALESCE(a.balance, 0), 'shortfall', round(p_amount, 2) - COALESCE(a.balance, 0));
   END IF;
+  -- 1224 review fix (blocking): a credit for ('refund', order_id) may already
+  -- exist, written by the cancellation path, which uses the same reference key.
+  -- _wallet_credit answers that with ok:true AND duplicate:true and credits
+  -- nothing, so a guard that reads only ok passes and this function would then
+  -- debit the merchant, write the ledger row, flip the order and report a
+  -- credit it never made. The refund_payout guard above does not cover it: it
+  -- looks for a ledger row this path writes, not for a wallet credit another
+  -- path already wrote. Checked BEFORE the debit, and the call below is fatal
+  -- if it still reports a duplicate.
+  IF EXISTS (SELECT 1 FROM public.wallet_transactions wt
+              WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
+                AND wt.type = 'credit') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REFUND_ALREADY_CREDITED',
+      'order_id', p_order_id, 'amount', round(p_amount, 2));
+  END IF;
   UPDATE public.merchant_insurance_accounts SET balance = balance - round(p_amount, 2), updated_at = now()
    WHERE merchant_id = o.merchant_id;
+  GET DIAGNOSTICS v_debited = ROW_COUNT;
+  IF v_debited = 0 THEN
+    RAISE EXCEPTION 'MERCHANT_INSURANCE_NOT_DEBITED: no merchant_insurance_accounts row for merchant %; refusing to credit a customer from a debit that did not happen', o.merchant_id;
+  END IF;
   INSERT INTO public.merchant_insurance_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund - ' || public._749_clean_text(p_reason), auth.uid())
   ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
+  GET DIAGNOSTICS v_ledger = ROW_COUNT;
+  IF v_ledger = 0 THEN
+    RAISE EXCEPTION 'REFUND_LEDGER_ROW_MISSING: the refund_payout ledger insert for order % wrote nothing, so the debit has no row; refusing the whole refund', p_order_id;
+  END IF;
   -- 1224: the customer is credited in the SAME transaction as the debit, under
   -- the reference ('refund', order_id) - the same key the cancellation path
   -- uses, so the order is the single idempotency key for the money and a later
@@ -115,6 +138,12 @@ BEGIN
     'Refund for order ' || p_order_id::text, 'refund', p_order_id);
   IF COALESCE((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
+  END IF;
+  -- ok:true with duplicate:true means nothing was credited. Raising rolls the
+  -- debit back with it; returning would commit a debit for a credit that was
+  -- never made.
+  IF COALESCE((v_credit ->> 'duplicate')::boolean, false) THEN
+    RAISE EXCEPTION 'REFUND_ALREADY_CREDITED: a wallet credit for (refund, %) already exists and this call credited nothing; refusing to debit the merchant for it. %', p_order_id, v_credit;
   END IF;
   -- 1224: a live request for this order is closed here, in the same transaction
   -- and after the credit, so the settle never leaves a request pending behind it
@@ -136,7 +165,13 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2), 'credited', true, 'closed_requests', v_closed);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) FROM PUBLIC, anon, authenticated;
+-- 1224 review fix (blocking): 749 grants this RPC to authenticated and revokes
+-- PUBLIC and anon. The first gate in the body needs a non-null auth.uid(), which
+-- only an authenticated caller has, so revoking authenticated made the function
+-- callable by nobody: authenticated got permission denied and service role got
+-- FORBIDDEN. Restated exactly as 749 set it.
+REVOKE ALL ON FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) TO authenticated;
 
 -- postcheck: the installed body is the one this file wrote, and the credit sits
 -- BEFORE the flip, because a flip without a credit is the bug.
@@ -153,6 +188,8 @@ BEGIN
   IF v_credit = 0 THEN RAISE EXCEPTION '1224 postcheck: the installed body does not credit the customer'; END IF;
   IF position('PARTIAL_REFUND_NOT_SUPPORTED' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the partial refund refusal is missing'; END IF;
   IF position('''refund'', p_order_id' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the credit reference is not (''refund'', order_id), so a cancel could credit twice'; END IF;
+  IF position('REFUND_ALREADY_CREDITED' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the duplicate-credit refusal is missing, so a credit another path already made would still debit the merchant'; END IF;
+  IF position('''duplicate''' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the body does not read the duplicate flag that _wallet_credit returns'; END IF;
   IF v_flip = 0 OR v_credit > v_flip THEN
     RAISE EXCEPTION '1224 postcheck: the credit (at %) does not precede the status flip (at %); the flip must never happen without the credit', v_credit, v_flip;
   END IF;

@@ -1,4 +1,4 @@
--- 1208_settle_credits_the_customer_rollback.sql
+-- 1224_settle_credits_the_customer_rollback.sql
 --
 -- Puts back the #836 body of admin_settle_customer_refund_from_merchant_insurance
 -- exactly as 1170_two_insurance_switches.sql wrote it: debit, ledger, flip, notify,
@@ -87,4 +87,6 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2));
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) FROM PUBLIC, anon, authenticated;
+-- the rollback restores the grant it replaced: 749's authenticated EXECUTE
+REVOKE ALL ON FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text) TO authenticated;

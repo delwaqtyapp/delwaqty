@@ -12,9 +12,9 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(6);
+SELECT plan(8);
 
-CREATE TEMP TABLE _1208_fx AS
+CREATE TEMP TABLE _1224_fx AS
 SELECT
   '11111111-1111-1111-1111-111111111111'::uuid AS owner_uid,
   '22222222-2222-2222-2222-222222222222'::uuid AS customer_uid,
@@ -22,22 +22,23 @@ SELECT
   '44444444-4444-4444-4444-444444444444'::uuid AS merchant_id,
   '55555555-5555-5555-5555-555555555555'::uuid AS order_a,
   '66666666-6666-6666-6666-666666666666'::uuid AS order_b,
-  '77777777-7777-7777-7777-777777777777'::uuid AS order_c;
+  '77777777-7777-7777-7777-777777777777'::uuid AS order_c,
+  '88888888-8888-8888-8888-888888888888'::uuid AS order_d;
 
 INSERT INTO auth.users (id, email) VALUES
-  ('11111111-1111-1111-1111-111111111111','1208-owner@example.test'),
-  ('22222222-2222-2222-2222-222222222222','1208-customer@example.test'),
-  ('33333333-3333-3333-3333-333333333333','1208-merchant@example.test')
+  ('11111111-1111-1111-1111-111111111111','1224-owner@example.test'),
+  ('22222222-2222-2222-2222-222222222222','1224-customer@example.test'),
+  ('33333333-3333-3333-3333-333333333333','1224-merchant@example.test')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.users (id, email, full_name, role, user_type) VALUES
-  ('11111111-1111-1111-1111-111111111111','1208-owner@example.test','1208 owner','owner','admin'),
-  ('22222222-2222-2222-2222-222222222222','1208-customer@example.test','1208 customer','customer','customer'),
-  ('33333333-3333-3333-3333-333333333333','1208-merchant@example.test','1208 merchant owner','customer','customer')
+  ('11111111-1111-1111-1111-111111111111','1224-owner@example.test','1224 owner','owner','admin'),
+  ('22222222-2222-2222-2222-222222222222','1224-customer@example.test','1224 customer','customer','customer'),
+  ('33333333-3333-3333-3333-333333333333','1224-merchant@example.test','1224 merchant owner','customer','customer')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.merchants (id, owner_user_id, name, delivery_fee, min_order, status, is_open)
-VALUES ('44444444-4444-4444-4444-444444444444','33333333-3333-3333-3333-333333333333','1208 merchant',0,0,'active',true)
+VALUES ('44444444-4444-4444-4444-444444444444','33333333-3333-3333-3333-333333333333','1224 merchant',0,0,'active',true)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO public.merchant_insurance_accounts (merchant_id, balance)
@@ -49,10 +50,11 @@ INSERT INTO public.wallets (user_id, balance) VALUES ('22222222-2222-2222-2222-2
 INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, subtotal, total_amount) VALUES
   ('55555555-5555-5555-5555-555555555555','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100),
   ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100),
-  ('77777777-7777-7777-7777-777777777777','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','refunded',100,100);
+  ('77777777-7777-7777-7777-777777777777','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','refunded',100,100),
+  ('88888888-8888-8888-8888-888888888888','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100);
 
 INSERT INTO public.refund_requests (order_id, user_id, amount, reason, status)
-VALUES ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222',100,'1208 live request','pending');
+VALUES ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222',100,'1224 live request','pending');
 
 SELECT set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111', true);
 
@@ -61,19 +63,19 @@ SELECT lives_ok($c1$
 DECLARE v jsonb;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
-         '55555555-5555-5555-5555-555555555555', 100, '1208 case 1');
+         '55555555-5555-5555-5555-555555555555', 100, '1224 case 1');
   IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN
-    RAISE EXCEPTION '1208 case 1: settle refused: %', v;
+    RAISE EXCEPTION '1224 case 1: settle refused: %', v;
   END IF;
   IF (SELECT balance FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222') <> 100 THEN
-    RAISE EXCEPTION '1208 case 1: the customer was not credited 100, wallet is %',
+    RAISE EXCEPTION '1224 case 1: the customer was not credited 100, wallet is %',
       (SELECT balance FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222');
   END IF;
   IF (SELECT payment_status FROM public.orders WHERE id='55555555-5555-5555-5555-555555555555') <> 'refunded' THEN
-    RAISE EXCEPTION '1208 case 1: the order was not flipped to refunded';
+    RAISE EXCEPTION '1224 case 1: the order was not flipped to refunded';
   END IF;
   IF (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444') <> 400 THEN
-    RAISE EXCEPTION '1208 case 1: the merchant insurance was not debited to 400, it is %',
+    RAISE EXCEPTION '1224 case 1: the merchant insurance was not debited to 400, it is %',
       (SELECT balance FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444');
   END IF;
 END $c1$, 'settle credits the customer, debits the insurance and flips the order');
@@ -83,14 +85,14 @@ SELECT lives_ok($c2$
 DECLARE v jsonb; w numeric; b numeric;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
-         '55555555-5555-5555-5555-555555555555', 100, '1208 case 2');
+         '55555555-5555-5555-5555-555555555555', 100, '1224 case 2');
   IF COALESCE((v->>'already')::boolean,false) IS NOT TRUE THEN
-    RAISE EXCEPTION '1208 case 2: the second settle was not reported as already done: %', v;
+    RAISE EXCEPTION '1224 case 2: the second settle was not reported as already done: %', v;
   END IF;
   SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
   IF w <> 100 OR b <> 400 THEN
-    RAISE EXCEPTION '1208 case 2: a second settle moved money - wallet % insurance %', w, b;
+    RAISE EXCEPTION '1224 case 2: a second settle moved money - wallet % insurance %', w, b;
   END IF;
 END $c2$, 'a second settle is a no-op');
 
@@ -101,10 +103,10 @@ DECLARE v jsonb; w numeric;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
   v := public._wallet_credit('22222222-2222-2222-2222-222222222222', 100,
-        '1208 case 3 duplicate', 'refund', '55555555-5555-5555-5555-555555555555');
+        '1224 case 3 duplicate', 'refund', '55555555-5555-5555-5555-555555555555');
   SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   IF w <> 100 THEN
-    RAISE EXCEPTION '1208 case 3: the same (refund, order) reference credited again - wallet % (returned %)', w, v;
+    RAISE EXCEPTION '1224 case 3: the same (refund, order) reference credited again - wallet % (returned %)', w, v;
   END IF;
 END $c3$, 'a second credit under the same (refund, order) reference credits once');
 
@@ -113,13 +115,13 @@ SELECT lives_ok($c4$
 DECLARE v jsonb; s text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
-         '66666666-6666-6666-6666-666666666666', 100, '1208 case 4');
+         '66666666-6666-6666-6666-666666666666', 100, '1224 case 4');
   IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN
-    RAISE EXCEPTION '1208 case 4: settle refused: %', v;
+    RAISE EXCEPTION '1224 case 4: settle refused: %', v;
   END IF;
   SELECT status INTO s FROM public.refund_requests WHERE order_id='66666666-6666-6666-6666-666666666666';
   IF s IS DISTINCT FROM 'approved' THEN
-    RAISE EXCEPTION '1208 case 4: the live request was left as % instead of approved', COALESCE(s,'(absent)');
+    RAISE EXCEPTION '1224 case 4: the live request was left as % instead of approved', COALESCE(s,'(absent)');
   END IF;
 END $c4$, 'a settle with a live request closes it as approved');
 
@@ -128,14 +130,14 @@ SELECT lives_ok($c5$
 DECLARE v jsonb; w numeric; b numeric;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
-         '77777777-7777-7777-7777-777777777777', 100, '1208 case 5');
+         '77777777-7777-7777-7777-777777777777', 100, '1224 case 5');
   IF (v->>'code') IS DISTINCT FROM 'ORDER_NOT_PAID' THEN
-    RAISE EXCEPTION '1208 case 5: an already refunded order was settled again: %', v;
+    RAISE EXCEPTION '1224 case 5: an already refunded order was settled again: %', v;
   END IF;
   SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
   IF b <> 400 THEN
-    RAISE EXCEPTION '1208 case 5: the refusal still debited the insurance - balance %', b;
+    RAISE EXCEPTION '1224 case 5: the refusal still debited the insurance - balance %', b;
   END IF;
 END $c5$, 'cancel then settle refuses and leaves the merchant unchanged');
 
@@ -144,17 +146,61 @@ SELECT lives_ok($c6$
 DECLARE v jsonb; w numeric; b numeric; ps text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
-         '66666666-6666-6666-6666-666666666666', 40, '1208 case 6');
+         '66666666-6666-6666-6666-666666666666', 40, '1224 case 6');
   IF (v->>'code') IS DISTINCT FROM 'PARTIAL_REFUND_NOT_SUPPORTED' THEN
-    RAISE EXCEPTION '1208 case 6: a partial refund was not refused by name: %', v;
+    RAISE EXCEPTION '1224 case 6: a partial refund was not refused by name: %', v;
   END IF;
   SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
   SELECT payment_status INTO ps FROM public.orders WHERE id='66666666-6666-6666-6666-666666666666';
   IF b <> 300 OR w <> 200 OR ps <> 'refunded' THEN
-    RAISE EXCEPTION '1208 case 6: the partial refusal moved state - insurance % wallet % order %', b, w, ps;
+    RAISE EXCEPTION '1224 case 6: the partial refusal moved state - insurance % wallet % order %', b, w, ps;
   END IF;
 END $c6$, 'a partial amount is refused and leaves merchant, customer and order unchanged');
+
+-- 7. a STANDING credit for the same (refund, order) reference refuses, and the
+--    merchant is not debited for a credit that will not be made
+SELECT lives_ok($c7$
+DECLARE v jsonb; b numeric; ps text; w numeric;
+BEGIN
+  PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
+  -- the cancellation path got there first: a credit for ('refund', order_d)
+  PERFORM public._wallet_credit('22222222-2222-2222-2222-222222222222', 100,
+    '1224 case 7 standing credit', 'refund', '88888888-8888-8888-8888-888888888888');
+  v := public.admin_settle_customer_refund_from_merchant_insurance(
+         '88888888-8888-8888-8888-888888888888', 100, '1224 case 7');
+  IF (v->>'code') IS DISTINCT FROM 'REFUND_ALREADY_CREDITED' THEN
+    RAISE EXCEPTION '1224 case 7: a settle over an existing credit did not refuse by name: %', v;
+  END IF;
+  SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
+  SELECT payment_status INTO ps FROM public.orders WHERE id='88888888-8888-8888-8888-888888888888';
+  SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
+  IF b <> 300 THEN
+    RAISE EXCEPTION '1224 case 7: the merchant was debited for a credit that was not made - insurance %', b;
+  END IF;
+  IF ps <> 'paid' THEN
+    RAISE EXCEPTION '1224 case 7: the order was flipped to % for a credit that was not made', ps;
+  END IF;
+  IF w <> 300 THEN
+    RAISE EXCEPTION '1224 case 7: the standing credit was applied twice - wallet %', w;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id='88888888-8888-8888-8888-888888888888' AND kind='refund_payout') THEN
+    RAISE EXCEPTION '1224 case 7: a refund_payout ledger row was written for a credit that was not made';
+  END IF;
+END $c7$, 'a standing credit refuses and the merchant is not debited for it');
+
+-- 8. the function stays callable by the caller 749 granted it to
+SELECT lives_ok($c8$
+BEGIN
+  IF NOT has_function_privilege('authenticated',
+       'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)','EXECUTE') THEN
+    RAISE EXCEPTION '1224 case 8: authenticated cannot execute the settle, so the RPC is callable by nobody: the body needs auth.uid() and only an authenticated caller has one';
+  END IF;
+  IF has_function_privilege('anon',
+       'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)','EXECUTE') THEN
+    RAISE EXCEPTION '1224 case 8: anon can execute the settle';
+  END IF;
+END $c8$, 'authenticated can execute the settle and anon cannot');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -11,8 +11,16 @@
 #
 # Then the merge itself pins the head sha, so a push that lands between the check and the merge
 # makes the API refuse instead of merging something nobody gated. After the merge the script
-# reads back the PR's `merged` field and the base ref, because a 200 from the merge endpoint is
-# not the same claim as "it is merged and the branch is at the merge commit".
+# proves three things rather than printing them: the pull request reads as merged, the pinned head
+# is one of the merge commit's parents, and the branch ref equals that merge commit. A 200 from
+# the merge endpoint is not the same claim as any of the three.
+#
+# The confirmation was weaker than its own header until this version. It read `merged`, read the
+# branch ref and only printed it, and never read `merge_commit_sha` at all - so the header claimed
+# the branch was at the merge commit, that the merge commit carried the pinned head, and that
+# nothing pushed after the merge, and the code established none of the three. The merge itself
+# cannot land on a moved head because the POST sends sha: $head, so the pin was doing the work the
+# readback was being credited with. The readback now checks what the header claims.
 #
 # 3. No hold is in force. A hold is a file, tool/MERGE_HOLD, committed with an owner and a
 #    reason. It is a file rather than a message because on 2026-12-09 a hold was relayed into one
@@ -147,6 +155,74 @@ print("%s %s" % (mb, behind))
 PYF
 }
 
+# --- a number another open pull request is also adding ---------------------------------------
+# The tree's own duplicate-number check runs inside one PR, so two PRs each clean when they were
+# cut can land the same migration number through two different merges. Measured 2026-12-09: #1464
+# added 1279_refusal_reason_code_and_merchant_charge.sql and #1462 added
+# 1279_pos_stock_remaining_admin_doors.sql, both clean against master. A number this PR adds that
+# another open PR adds under a different filename is a refusal here.
+cross_pr_decision() { # $1 this PR's added files, $2 other open PRs' added files
+  python3 - "$1" "$2" <<'PYF'
+import json, os, re, sys
+def num(f):
+    m = re.match(r"^(\d+)", os.path.basename(f))
+    return m.group(1) if m else None
+def migs(files):
+    return {num(f): os.path.basename(f) for f in files if "/migrations/" in f and f.endswith(".sql") and num(f)}
+try:
+    mine = migs([r.get("filename", "") for r in json.load(open(sys.argv[1])) if r.get("status") == "added"])
+    others = json.load(open(sys.argv[2]))
+except Exception as e:
+    print("REFUSED: could not read the migration files of this PR or the other open PRs (%s), so a duplicate number cannot be ruled out. Nothing merged." % str(e)[:120])
+    sys.exit(2)
+clash = []
+for o in others:
+    theirs = migs(o.get("files") or [])
+    for n, f in mine.items():
+        if n in theirs and theirs[n] != f:
+            clash.append((n, f, o.get("pr"), theirs[n]))
+if clash:
+    n, f, pr, tf = clash[0]
+    print("REFUSED: this pull request adds migration %s as %s, and open PR #%s adds a different file numbered %s (%s). Two PRs that were each clean when cut can land a duplicate; one has to renumber before either merges." % (n, f, pr, n, tf))
+    sys.exit(1)
+print("no other open pull request adds a migration number this one adds under a different filename")
+PYF
+}
+
+# --- the confirmation proves the merge, rather than printing a claim -------------------------
+# A merge commit's pinned head is one of its parents, not its first parent: the merge that lands
+# #1440 has parents 7a00b057 then 42a009b3, and 42a009b3 is #1440's head. Both failures here exit
+# 3, not 1, because the merge has already been sent and a refusal code would say nothing landed.
+confirm_merge() { # $1 dir holding pr.json, commit.json, ref.json ; $2 pinned head ; $3 branch
+  python3 - "$1" "$2" "$3" <<'PYF'
+import json, sys
+d, head, branch = sys.argv[1], sys.argv[2], sys.argv[3]
+def load(name):
+    try:
+        return json.load(open(d + "/" + name))
+    except Exception:
+        return None
+pr = load("pr.json")
+if not pr or pr.get("merged") is not True:
+    print("NOT CONFIRMED: the API said 200 but the pull request does not read as merged.")
+    sys.exit(3)
+mcs = pr.get("merge_commit_sha") or ""
+if not mcs:
+    print("NOT CONFIRMED: the pull request reads merged but names no merge commit, so the merge cannot be located.")
+    sys.exit(3)
+commit = load("commit.json")
+parents = [(p.get("sha") or "") for p in ((commit or {}).get("parents") or [])]
+if head not in parents:
+    print("NOT CONFIRMED: merge commit %s does not have the pinned head %s among its parents (%s), so the merge that landed is not the merge that was gated." % (mcs, head, ", ".join(p[:9] for p in parents) or "none"))
+    sys.exit(3)
+ref = (((load("ref.json") or {}).get("object") or {}).get("sha") or "")
+if ref != mcs:
+    print("NOT CONFIRMED: %s is at %s, not at the merge commit %s, so something pushed after the merge." % (branch, ref or "nothing", mcs))
+    sys.exit(3)
+print("CONFIRMED: #%s merged as %s, %s is at that commit, and the pinned head %s is one of its parents." % (pr.get("number"), mcs, branch, head[:9]))
+PYF
+}
+
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
@@ -189,6 +265,43 @@ self_test() {
   runf "a compare with a merge base and behind_by is accepted" 0 "$tmp/cmp_ok.json"
   runf "a compare without a merge base refuses the merge" 2 "$tmp/cmp_nomb.json"
   runf "an unreadable compare refuses the merge" 2 "$tmp/cmp_bad.json"
+
+  H=3333333333333333333333333333333333333333
+  M=4444444444444444444444444444444444444444
+  mk() { # dir merged mcs parents ref
+    mkdir -p "$tmp/$1"
+    jq -n --argjson m "$2" --arg mcs "$3" '{number:1, merged:$m, merge_commit_sha:$mcs}' > "$tmp/$1/pr.json"
+    jq -n --argjson ps "$4" '{sha:"m", parents: ($ps | map({sha:.}))}' > "$tmp/$1/commit.json"
+    jq -n --arg r "$5" '{object:{sha:$r}}' > "$tmp/$1/ref.json"
+  }
+  mk ok true "$M" '["5555555555555555555555555555555555555555","'"$H"'"]' "$M"
+  mk nohead true "$M" '["5555555555555555555555555555555555555555","6666666666666666666666666666666666666666"]' "$M"
+  mk badref true "$M" '["5555555555555555555555555555555555555555","'"$H"'"]' "7777777777777777777777777777777777777777"
+  mk notmerged false "" '[]' ""
+  runc() { # name want dir
+    local name=$1 want=$2 out got
+    out=$(confirm_merge "$tmp/$3" "$H" master 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runc "a merge whose commit has the pinned head as a parent is confirmed" 0 ok
+  runc "a merge commit whose parents exclude the pinned head is not confirmed" 3 nohead
+  runc "a branch ref that is not the merge commit is not confirmed" 3 badref
+  runc "a pull request that does not read as merged is not confirmed" 3 notmerged
+
+  jq -n '[{status:"added",filename:"supabase/migrations/1279_a.sql"},{status:"modified",filename:"supabase/migrations/1200_z.sql"}]' > "$tmp/mine.json"
+  jq -n '[{pr:1464,files:["supabase/migrations/1279_b.sql"]}]' > "$tmp/oth_clash.json"
+  jq -n '[{pr:1461,files:["supabase/migrations/1279_a.sql"]}]' > "$tmp/oth_same.json"
+  jq -n '[{pr:1456,files:["supabase/migrations/1276_c.sql"]}]' > "$tmp/oth_clear.json"
+  runx() { # name want others
+    local name=$1 want=$2 out got
+    out=$(cross_pr_decision "$tmp/mine.json" "$tmp/$3" 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runx "a number another open PR adds under a different filename is refused" 1 oth_clash.json
+  runx "the same filename in another open PR is a stack, not a clash" 0 oth_same.json
+  runx "a number no other open PR adds is clear" 0 oth_clear.json
 
   echo "self-test: $pass passed, $failn failed"
   rm -rf "$tmp"
@@ -263,10 +376,34 @@ echo "== 0. migration numbers against the branch's high-water"
 tmpd=$(mktemp -d)
 get "$api/git/trees/$BRANCH?recursive=1" > "$tmpd/tree.json"
 get "$api/pulls/$PR/files?per_page=100" > "$tmpd/files.json"
+cp "$tmpd/files.json" "$tmpd/minefiles.json" 2>/dev/null || echo '[]' > "$tmpd/minefiles.json"
 if ! highwater_decision "$tmpd/tree.json" "$tmpd/files.json"; then
   echo "REFUSED: this pull request adds a migration the chain can never apply. Nothing merged." >&2
   exit 1
 fi
+
+# A number another open pull request is adding. Same class as the high-water: two PRs each clean
+# when cut, a duplicate number landing through two merges that never see each other.
+others="$tmpd/others.json"; echo '[]' > "$others"
+prs=$(get "$api/pulls?state=open&per_page=100" | python3 -c 'import json,sys
+try: d=json.load(sys.stdin)
+except Exception: d=[]
+print(" ".join(str(p.get("number")) for p in d if isinstance(p,dict) and p.get("number") != '"$PR"'))' 2>/dev/null || echo "")
+for opr in $prs; do
+  get "$api/pulls/$opr/files?per_page=100" > "$tmpd/ofiles.json" 2>/dev/null || echo '[]' > "$tmpd/ofiles.json"
+  python3 - "$tmpd/ofiles.json" "$opr" "$others" <<'PYO'
+import json, sys
+try: files = [r.get("filename", "") for r in json.load(open(sys.argv[1]))]
+except Exception: files = []
+cur = json.load(open(sys.argv[3]))
+cur.append({"pr": int(sys.argv[2]), "files": files})
+json.dump(cur, open(sys.argv[3], "w"))
+PYO
+done
+if ! cross_pr=$(cross_pr_decision "$tmpd/minefiles.json" "$others" 2>&1); then
+  echo "$cross_pr" >&2; exit 1
+fi
+echo "   $cross_pr"
 
 echo "== 1. protection on $BRANCH, read now"
 python3 tool/check_required_contexts.py
@@ -330,9 +467,11 @@ body="${out%$'\n'*}"; code="${out##*$'\n'}"
 echo "   HTTP $code $body"
 [ "$code" = 200 ] || { echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2; exit 3; }
 
-echo "== 4. read it back"
-merged=$(get "$api/pulls/$PR" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("merged"))')
-ref=$(get "$api/git/ref/heads/$BRANCH" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("object",{}).get("sha") or "")')
-echo "   PR merged: $merged   $BRANCH at: $ref"
-[ "$merged" = "True" ] || { echo "NOT CONFIRMED: the API said 200 but the PR does not read as merged." >&2; exit 3; }
-echo "== merged: #$PR, $BRANCH now $ref"
+echo "== 4. read it back and prove it"
+get "$api/pulls/$PR" > "$tmpd/pr.json"
+mcs=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("merge_commit_sha") or "")' "$tmpd/pr.json" 2>/dev/null || echo "")
+if [ -n "$mcs" ]; then get "$api/commits/$mcs" > "$tmpd/commit.json"; else echo '{}' > "$tmpd/commit.json"; fi
+get "$api/git/ref/heads/$BRANCH" > "$tmpd/ref.json"
+confirm=$(confirm_merge "$tmpd" "$head" "$BRANCH" 2>&1) || { echo "$confirm" >&2; exit 3; }
+echo "   $confirm"
+echo "== merged: #$PR, $BRANCH now $mcs"

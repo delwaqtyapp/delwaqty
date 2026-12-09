@@ -10,6 +10,16 @@
 
 **Charter:** `~/workspace/delwaqty-org/REVIEW_GUARD.md` (created 2026-12-04 14:47 EET, owner order, voice).
 **Gate spec version:** v2 — charter updated 2026-12-04 ~15:40 EET (Gate 1 gains step 5: mandatory local pre-check per `LOCAL_PRECHECK.md`; ordering rule added: no merge instruction until the PASS is logged — LESSON-002; pgTAP stays CI-only). v1 entry history preserved below. (v1: charter as read 2026-12-04 14:49 EET — pre-upload Gate 1: ADR free on live master, migration free on live master + PMO renumber registry, ci.yml anchor verbatim exactly once, branch base == current master head; pre-merge Gate 2: head sha == 3-GO sha, mergeable true, CI green on that exact head, no master commit since the GOs touching any PR file.)
+
+
+**Gate 2 is retired as a human stamp (2026-12-09).** Its mechanical checks - the head equals the
+verdict sha, the PR is mergeable, CI is green on that exact head - and its staleness check, that no
+master commit since the verdicts touches a file this PR changes, are enforced by `tool/merge_gate.sh`.
+What was not enforced was the stamp itself: nothing read this log, so a merge could cite Gate 2 and
+never have had one. The rule now lives in the gate, the gate has a self-test in
+`.github/workflows/merge-gate-tests.yml`, and this paragraph points at the mechanism instead of
+restating it.
+
 **Repo:** delwaqtyapp/delwaqty. **Rule:** live GitHub only, fresh at gate time — never files or memory. Unverified = FAIL. The guard never merges, opens a PR, edits code, applies a DB change, moves money, or touches a branch.
 **Standing bans:** never merge 694–697, 699, 701–703 or #513; #498 never enable Pages.
 

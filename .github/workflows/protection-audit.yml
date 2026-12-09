@@ -1,0 +1,81 @@
+name: Protection audit
+
+# A tripwire, not a control. With a single admin identity nothing in the repository can stop the
+# branch protection settings being changed; this job is what notices. It fails in both directions
+# on purpose:
+#
+#   * a read that does not come back 200 is a red run carrying the status and the body, because a
+#     silent audit reads as "nothing changed" and that is worse than no audit at all;
+#   * a read that comes back 200 and differs from tool/protection_expected.json is a red run
+#     naming every field that moved.
+#
+# The token is a fine-grained PAT with Administration: read and no write scope, stored as
+# ADMIN_READ_TOKEN. Reading branch protection requires admin permission, so the credential cannot
+# be avoided; keeping it read-only is what limits what its theft would buy.
+#
+# The last successful run of this workflow is itself a fact worth reading from outside the
+# repository: if it stops succeeding, the settings are unverified even though nothing here is red.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: protection audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Self-test the comparison, red cases included
+        # Eight cases, five of which expect a red and one of which expects CANNOT READ. A
+        # comparison that has never been seen to fail is a note that exits 0.
+        run: python3 tool/check_protection_expected.py --self-test
+
+      - name: Read the settings, and fail loudly if a read fails
+        env:
+          ADMIN_READ_TOKEN: ${{ secrets.ADMIN_READ_TOKEN }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/protection"
+          mkdir -p "$out"
+          if [ -z "${ADMIN_READ_TOKEN:-}" ]; then
+            echo "::error::ADMIN_READ_TOKEN is not set. The settings are unverified, not unchanged."
+            exit 1
+          fi
+          get() {
+            local path="$1" dest="$2"
+            local code
+            code=$(curl -sS -o "$dest" -w '%{http_code}' \
+              -H "Authorization: Bearer $ADMIN_READ_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/$path")
+            echo "$path -> HTTP $code"
+            if [ "$code" != "200" ]; then
+              echo "::error::cannot read $path (HTTP $code). This is a gap in the read, not a clean result."
+              head -c 2000 "$dest" || true
+              return 1
+            fi
+            return 0
+          }
+          fail=0
+          get "branches/master/protection" "$out/branches_master_protection.json" || fail=1
+          get "rulesets" "$out/rulesets.json" || fail=1
+          if [ "$fail" = 0 ]; then
+            # One detail read per ruleset: the list endpoint does not carry bypass_actors, and an
+            # empty bypass list is the whole point of the ruleset.
+            for id in $(python3 -c 'import json,sys;print(" ".join(str(r["id"]) for r in json.load(open(sys.argv[1]))))' "$out/rulesets.json"); do
+              get "rulesets/$id" "$out/rulesets_$id.json" || fail=1
+            done
+          fi
+          [ "$fail" = 0 ]
+
+      - name: Compare with the committed expectation
+        run: python3 tool/check_protection_expected.py --actual "$RUNNER_TEMP/protection" --expected tool/protection_expected.json

@@ -1,0 +1,28 @@
+{
+  "_note": "What this repository expects the branch protection and rulesets to be. Every value here was measured once and is meant to be updated only by a reviewed change, because this file decides what counts as drift. The ruleset block is empty on purpose: no ruleset exists yet, and the change that applies one updates rulesets.count, rulesets.names, rulesets.bypass_actors and rulesets.include_refs in the same change.",
+  "required_status_checks.strict": true,
+  "required_status_checks.contexts": [
+    "Analyze & Format",
+    "Test",
+    "Secret scan",
+    "pgTAP RLS negative tests",
+    "adr-convention",
+    "verdict-lanes"
+  ],
+  "required_status_checks.app_ids": [
+    15368
+  ],
+  "required_pull_request_reviews.required_approving_review_count": 0,
+  "required_pull_request_reviews.dismiss_stale_reviews": false,
+  "required_pull_request_reviews.require_code_owner_reviews": false,
+  "enforce_admins": true,
+  "allow_force_pushes": false,
+  "allow_deletions": false,
+  "restrictions": null,
+  "rulesets.count": 0,
+  "rulesets.names": [],
+  "rulesets.enforcement": [],
+  "rulesets.targets": [],
+  "rulesets.bypass_actors": [],
+  "rulesets.include_refs": []
+}

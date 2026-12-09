@@ -1,40 +1,66 @@
 name: Nightly prod dump (encrypted)
 
-# Nightly logical backup of the prod database. THIS REPOSITORY IS PUBLIC, and
-# workflow artifacts of a public repo are downloadable by any signed-in GitHub
-# user, so the dump is NEVER uploaded in plaintext: it is encrypted with `age`
-# to a public recipient key, the plaintext is deleted, and only the .age file
-# is uploaded (7-day retention). The private key stays offline with the owner.
+# Nightly logical backup of the prod database's public schema. THIS REPOSITORY IS
+# PUBLIC, and workflow artifacts of a public repo are downloadable by any signed-in
+# GitHub user, so the dump is NEVER uploaded in plaintext: it is encrypted with `age`
+# to a public recipient key, the plaintext is deleted, and only the .age files are
+# uploaded (7-day retention). The private key stays offline with the owner.
+#
+# WHY THE ROLE MUST CARRY BYPASSRLS - read this before "tightening" it.
+# Production has 7 tables with FORCE ROW LEVEL SECURITY and 357 policies. A pg_dump run
+# as a role WITHOUT BYPASSRLS does not fail: it dumps only the rows that role can see.
+# The result restores cleanly, passes every object count, and is missing data - the same
+# shape of failure as the fail-open function ACLs, silent, plausible and wrong. The role
+# is still read-only and still not an owner; BYPASSRLS here buys sight, not authority.
+# The job refuses to dump unless the connected role has rolbypassrls and is not superuser.
+#
+# WHAT THIS DUMP DOES AND DOES NOT CARRY
+#   public schema only, custom format, ownership dropped (--no-owner) and privileges kept
+#   (no --no-privileges), so a restore keeps the ACL hardening.
+#   NOT carried: the auth schema and the migration registry. Neither is readable by the
+#   backup role, and both are read through the Supabase Management API by the production
+#   migration lane. A full recovery needs that path too - pg_restore alone does not bring
+#   the users back, and a restore plan that assumes it does is wrong.
+#   NOT carried: Storage files (buckets), cron jobs, realtime publications. Extensions are
+#   named by the dump (CREATE EXTENSION IF NOT EXISTS ...) but pg_restore can only create
+#   one whose files the target server already ships; the artefact and the target together
+#   decide whether a restore is possible.
+#
+# ROW COUNTS ARE PART OF THE ARTEFACT
+#   Every table's exact count is captured AT DUMP TIME and encrypted beside the dump. The
+#   restore proof compares each one against the restored database and fails naming the
+#   table and both numbers. Object counts cannot see a missing row; a count recomputed
+#   later cannot see a row that was missing when the dump ran. Only this can.
 #
 # Disabled until the owner sets up (see docs in this header):
 #   1. Repo Environment "backup", deployment branches limited to master.
-#      Put the two secrets below in that environment, not in repo secrets.
-#   2. Environment secret SUPABASE_DB_URL: connection string of a DEDICATED
-#      read-only role (CREATE ROLE backup LOGIN PASSWORD '...'; GRANT
-#      pg_read_all_data TO backup;), pooler session mode, ending in
-#      ?sslmode=require
-#   3. Repository VARIABLE AGE_RECIPIENT: the age PUBLIC key (age1...), made
-#      with `age-keygen` on the owner's own device; the private key stays offline.
-#      It is a variable, not a secret, because a public key is not one - and it
-#      was read as secrets.AGE_RECIPIENT until 2026-12-06, which is why the
-#      "Require secrets" step reported only the missing connection string: an
-#      empty secret and an unset secret look identical from inside the job.
+#   2. Environment secrets in that environment, not in repo secrets:
+#        PGUSER      the DEDICATED read-only role that carries BYPASSRLS
+#        PGPASSWORD  its password
+#      Host, port and database are constants below; the username carries the pooler
+#      tenant suffix. No connection string is stored anywhere, and none belongs in this
+#      repository.
+#   3. Repository VARIABLE AGE_RECIPIENT: the age PUBLIC key (age1...), made with
+#      `age-keygen` on the owner's own device; the private key stays offline. It is a
+#      variable, not a secret, because a public key is not one - and it was read as
+#      secrets.AGE_RECIPIENT until 2026-12-06, which is why the "Require secrets" step
+#      reported only the missing connection string: an empty secret and an unset secret
+#      look identical from inside the job.
 #   4. Repo variable BACKUP_ENABLED = true
 #
-# Restore: age -d -i key.txt prod_X.dump.age > prod.dump, then pg_restore into
-# a scratch database. Do one test restore right after the first run, before
-# trusting the backup. NOT covered by this dump: Storage files (buckets), cron
-# jobs, realtime publications and extensions; those are re-created from the
-# migrations or re-uploaded. Ownership is dropped (--no-owner) but privileges
-# are kept (no --no-privileges), so a restore keeps the ACL hardening.
-# PARKED 2026-12-06: the nightly dump has moved to the production migration lane,
-# which already has pg_dump 17 and a verified read-only pooler login in its own
-# sandbox, where the credential is filled at use time and never copied into a
-# repository secret. This workflow is kept for its documentation and can still be
-# run by hand once the owner chooses to configure it; it no longer runs on a
-# schedule, because a scheduled run whose job is skipped by BACKUP_ENABLED=false
-# reports nothing at all, and seven nights of silent skips look exactly like seven
-# nights of successful backups to anyone reading the Actions tab.
+# Restore: age -d -i key.txt prod_X.dump.age > prod.dump, age -d -i key.txt prod_X.counts.age
+# > counts.tsv, then pg_restore into a database literally named `postgres` on a target that
+# ships the extensions (pg_cron can only be created in a database named postgres - it fails
+# with "can only create extension in database postgres" anywhere else). Then compare every
+# count in counts.tsv, then call a money function and check it answers. A restore is proven
+# by the counts and the function answering, not by the object list.
+#
+# PARKED 2026-12-06 and un-parked 2026-12-09: the production migration lane kept the nightly
+# while this workflow had no credentials. It now carries the pg_dump artefact the restore
+# proof is defined against. It stays dispatch-only until the first run is green: a scheduled
+# run whose job is skipped by BACKUP_ENABLED=false reports nothing at all, and seven nights of
+# silent skips look exactly like seven nights of successful backups to anyone reading the
+# Actions tab. The schedule returns in the same commit that records a green run.
 on:
   workflow_dispatch:
 
@@ -43,11 +69,16 @@ permissions:
 
 jobs:
   dump:
-    name: pg_dump prod (encrypted)
+    name: pg_dump prod public (encrypted)
     if: vars.BACKUP_ENABLED == 'true'
     environment: backup
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      PGHOST: aws-0-eu-north-1.pooler.supabase.com
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGSSLMODE: require
     steps:
       # Both inputs are checked before the dump, and both are named when they are
       # missing. The step used to exit on the first one, so a job with two missing
@@ -55,11 +86,13 @@ jobs:
       # one round trip per missing value, each looking like a new problem.
       - name: Require secrets
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
           AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
         run: |
           missing=()
-          [ -n "$DB_URL" ] || missing+=("environment secret SUPABASE_DB_URL: the read-only backup role's connection string (see the header)")
+          [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only BYPASSRLS role (see the header)")
+          [ -n "$PGPASSWORD" ] || missing+=("environment secret PGPASSWORD: that role's password (see the header)")
           case "$AGE_RECIPIENT" in
             age1*) ;;
             "") missing+=("repository variable AGE_RECIPIENT: the age PUBLIC key, age1... (see the header)") ;;
@@ -77,42 +110,83 @@ jobs:
           wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17 age
-      - name: Dump and encrypt
+      # The role is checked before the dump, not after it. A dump taken as a role without
+      # BYPASSRLS is not a smaller backup, it is a wrong one that looks right.
+      - name: Require a read-only BYPASSRLS role
         env:
-          # The same source the check above reads. It was `secrets.AGE_RECIPIENT`
-          # here while the check read the variable, so the check could pass on a
-          # value this step never saw - a validator reading a different source
-          # than the consumer is not a validator.
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+        run: |
+          set -euo pipefail
+          ROW=$(/usr/lib/postgresql/17/bin/psql -At -F'|' -c \
+            "select current_user, rolbypassrls, rolsuper from pg_roles where rolname = current_user")
+          echo "connected as: $ROW"
+          USER_NAME=$(printf '%s' "$ROW" | cut -d'|' -f1)
+          BYPASS=$(printf '%s' "$ROW" | cut -d'|' -f2)
+          SUPER=$(printf '%s' "$ROW" | cut -d'|' -f3)
+          if [ "$BYPASS" != "t" ]; then
+            echo "refusing to dump: role $USER_NAME does not have BYPASSRLS." >&2
+            echo "Without it the dump silently omits rows from the FORCE RLS tables and restores clean." >&2
+            exit 1
+          fi
+          if [ "$SUPER" = "t" ]; then
+            echo "refusing to dump: role $USER_NAME is a superuser; a backup role must be read-only, not all-powerful." >&2
+            exit 1
+          fi
+      - name: Dump, count, encrypt
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
           AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           umask 077
-          # Checked again here, before anything is written. A dump that is not
-          # encrypted, or is encrypted to an empty recipient, is not a backup;
-          # it is a file that looks like one.
           case "$AGE_RECIPIENT" in
             age1*) ;;
             *) echo "refusing to dump: AGE_RECIPIENT is empty or is not an age public key (it does not start with age1). Nothing was written." >&2; exit 1 ;;
           esac
           STAMP=$(date -u +%Y%m%dT%H%M%SZ)
           PLAIN="${RUNNER_TEMP}/prod_${STAMP}.dump"
-          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --format=custom --no-owner \
-            --schema=public --schema=supabase_migrations --schema=auth --file="$PLAIN"
+          COUNTS="${RUNNER_TEMP}/prod_${STAMP}.counts.tsv"
+          /usr/lib/postgresql/17/bin/pg_dump --format=custom --no-owner --schema=public \
+            --file="$PLAIN"
           /usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | wc -l
+          # Exact counts, taken now, on the same connection the dump used. A count
+          # recomputed at restore time proves nothing about what the dump held.
+          # ON_ERROR_STOP is load-bearing: without it a table the role cannot read is
+          # skipped, the manifest comes out short, and the restore proof silently checks
+          # fewer tables than the dump holds. A role that cannot read a table is a finding
+          # about the role, and this step must fail rather than narrow the proof.
+          /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 -c "
+            select format('select %L as table_name, count(*) as row_count from public.%I;', c.relname, c.relname)
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'public' and c.relkind = 'r' order by 1" \
+            | /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 > "$COUNTS"
+          DUMPED=$(/usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | grep -c 'TABLE DATA' || true)
+          COUNTED=$(wc -l < "$COUNTS")
+          echo "tables with data in the dump: $DUMPED; counts captured: $COUNTED"
+          if [ "$DUMPED" != "$COUNTED" ]; then
+            echo "refusing to publish: the dump holds $DUMPED tables with data but only $COUNTED counts were captured." >&2
+            echo "A manifest that is short is a restore proof that checks less than the dump contains." >&2
+            exit 1
+          fi
           age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
-          shred -u "$PLAIN" || rm -f "$PLAIN"
-          sha256sum "prod_${STAMP}.dump.age" | tee "prod_${STAMP}.dump.age.sha256"
+          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.counts.age" "$COUNTS"
+          shred -u "$PLAIN" "$COUNTS" || rm -f "$PLAIN" "$COUNTS"
+          sha256sum "prod_${STAMP}.dump.age" "prod_${STAMP}.counts.age" | tee "prod_${STAMP}.sha256"
           # Hard stop: the plaintext must be gone and only ciphertext may sit
           # in the upload directory.
           test ! -e "$PLAIN"
-          test "$(ls prod_*.dump 2>/dev/null | wc -l)" = 0
+          test ! -e "$COUNTS"
+          test "$(ls prod_*.dump prod_*.counts.tsv 2>/dev/null | wc -l)" = 0
           head -c 22 "prod_${STAMP}.dump.age" | grep -q 'age-encryption.org'
+          head -c 22 "prod_${STAMP}.counts.age" | grep -q 'age-encryption.org'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-dump-encrypted
           path: |
             prod_*.dump.age
-            prod_*.dump.age.sha256
+            prod_*.counts.age
+            prod_*.sha256
           retention-days: 7
           if-no-files-found: error

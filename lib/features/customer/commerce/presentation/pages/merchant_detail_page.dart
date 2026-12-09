@@ -649,7 +649,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 ),
               ),
               SizedBox(
-                height: 140,
+                height: _offerStripHeight(context),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -684,7 +684,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 ),
               ),
               SizedBox(
-                height: 140,
+                height: _offerStripHeight(context),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1517,6 +1517,22 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
+/// How tall the offers strip has to be at the current text scale.
+///
+/// The strip was a fixed 140dp. That fits at 1x and overflowed by 32dp at 2x,
+/// because the card is an 84dp image over a Column holding two text lines: the
+/// lines double with the scale and the strip did not, so the price row was pushed
+/// out of the card's bottom edge. The height is built from the scaled line height
+/// instead of a fixed number of dp, and 140 stays the floor so nothing moves at 1x.
+double _offerStripHeight(BuildContext context) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final line = scaler.scale(context.textTheme.bodySmall?.fontSize ?? 12) * 1.4;
+  // 84 image + 6/8 padding + two lines + the 2dp gap, plus slack for a font
+  // whose line box is taller than its size.
+  final needed = 84 + 14 + 2 * line + 2 + 4;
+  return needed < 140 ? 140 : needed;
+}
+
 class _OfferCard extends StatelessWidget {
   const _OfferCard({
     required this.product,
@@ -1606,26 +1622,35 @@ class _OfferCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Text(
-                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
-                          style: context.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: context.colorScheme.primary,
-                          ),
-                        ),
-                        if (discount > 0) ...[
-                          const SizedBox(width: 4),
+                    // At a large text scale the price and its struck-through
+                    // original do not fit 130dp side by side, and the row
+                    // overflowed by 11dp in Arabic and 16dp in English at 2x.
+                    // Scaling the pair down keeps every digit on screen; an
+                    // ellipsis here would hide the number the customer came for.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Row(
+                        children: [
                           Text(
-                            formatMoney(product.originalPrice),
-                            style: context.textTheme.labelSmall?.copyWith(
-                              decoration: TextDecoration.lineThrough,
-                              color: context.colorScheme.onSurfaceVariant,
+                            '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
+                            style: context.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: context.colorScheme.primary,
                             ),
                           ),
+                          if (discount > 0) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              formatMoney(product.originalPrice),
+                              style: context.textTheme.labelSmall?.copyWith(
+                                decoration: TextDecoration.lineThrough,
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),

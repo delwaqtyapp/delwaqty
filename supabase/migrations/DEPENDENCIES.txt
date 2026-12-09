@@ -231,3 +231,5 @@
 # function without the POS stock-kind marking and without the availability line - which
 # is what the first attempt at this fix did.
 1275 requires 1243
+
+1286 requires 749 896 1256

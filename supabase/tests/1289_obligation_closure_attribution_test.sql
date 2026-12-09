@@ -28,6 +28,9 @@
 --      p_shortfall, 1256's switch-off branch wrote amount 100 / settled 60 / no resolution and the
 --      closure constraint refused it, so a merchant scanning a QR with insurance off could not
 --      complete at all.
+--   9. the switch-off scan carries the difference for an obligation with no order at all: the carry
+--      is keyed by the obligation it came from, because (order_id, kind) cannot express it, and the
+--      partial unique index refuses a second open carry for the same obligation.
 
 BEGIN;
 
@@ -526,6 +529,123 @@ BEGIN
   ASSERT (SELECT shortfall_resolution FROM public.driver_obligations WHERE id = v_obA) = 'carried'
      AND (SELECT shortfall_resolution FROM public.driver_obligations WHERE id = v_obB) = 'merchant_borne',
     'the switch-off and switch-on scans must not reach the same resolution';
+END $$;
+
+
+
+-- ─── 9. the switch-off scan carries the difference when the obligation names no order ───
+-- Case 8 proves the carry where an order exists, and there (order_id, kind) is what identifies the
+-- row that holds the difference. An obligation with no order closes short just the same, and the
+-- difference still belongs to the merchant: it is carried into a row of its own, keyed by the
+-- obligation it came from. Without the carry the primitive refuses the settlement with
+-- SETTLE_CARRY_UNNAMED, so this case fails on the refusal rather than on a missing row.
+DO $$
+DECLARE
+  v_owner      uuid := gen_random_uuid();
+  v_shop_owner uuid := gen_random_uuid();
+  v_drv_user   uuid := gen_random_uuid();
+  v_shop       uuid := gen_random_uuid();
+  v_drv        uuid := gen_random_uuid();
+  v_ob         uuid;
+  v_tok        text;
+  v_res        jsonb;
+  v_row        public.driver_obligations;
+  v_carry      public.driver_obligations;
+BEGIN
+  INSERT INTO auth.users(id, email)
+  SELECT v_owner, 'zz1289.noord.owner@example.invalid'
+  UNION ALL SELECT v_shop_owner, 'zz1289.noord.shop@example.invalid'
+  UNION ALL SELECT v_drv_user, 'zz1289.noord.driver@example.invalid';
+
+  UPDATE public.users
+     SET role = 'owner', full_name = 'Fixture Owner', phone = '+20100030191',
+         account_status = 'active'
+   WHERE id = v_owner;
+  UPDATE public.users
+     SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289noordshop', account_status = 'active'
+   WHERE id = v_shop_owner;
+  UPDATE public.users
+     SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289noorddrv', account_status = 'active'
+   WHERE id = v_drv_user;
+
+  ASSERT (SELECT count(*) FROM public.users WHERE id IN (v_owner, v_shop_owner, v_drv_user)) = 3,
+    'fixture: the three users handle_new_user should have written are not there';
+
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+  VALUES (v_shop, 'zz1289-noord-shop', v_shop_owner, 'cafe', 'active');
+
+  INSERT INTO public.drivers(id, user_id, full_name)
+  VALUES (v_drv, v_drv_user, 'zz1289 noord captain');
+
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE id = v_shop),
+    'fixture: the shop row was not created, so nothing can own it';
+  ASSERT (SELECT owner_user_id FROM public.merchants WHERE id = v_shop) = v_shop_owner,
+    'fixture: the shop exists but is not owned by the user that mints the remittance token';
+  ASSERT EXISTS (SELECT 1 FROM public.drivers WHERE id = v_drv),
+    'fixture: the captain row was not created, so there is no captain to scan the QR';
+
+  -- One obligation, and it names no order.
+  INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
+  VALUES (v_drv, NULL, v_shop, 'goods', 100, 'merchant', now() - interval '2 hours')
+  RETURNING id INTO v_ob;
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.owner_set_insurance_enabled(false, '1289 case 9: switch off');
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT (v_res->>'ok')::boolean, 'fixture: the owner could not close the switch, got ' || v_res::text;
+
+  PERFORM set_config('request.jwt.claim.sub', v_shop_owner::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.merchant_create_remittance_token(60);
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT coalesce((v_res->>'ok')::boolean, false),
+    'fixture: the merchant could not mint a token for 60, got ' || v_res::text;
+  v_tok := v_res->>'token';
+
+  PERFORM set_config('request.jwt.claim.sub', v_drv_user::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.captain_confirm_remittance_qr(v_tok);
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT coalesce((v_res->>'ok')::boolean, false),
+    'the switch-off scan must complete for an obligation with no order: the difference is carried, '
+    'not lost, got ' || v_res::text;
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_ob;
+  ASSERT v_row.status = 'settled' AND v_row.settled_amount = 60
+     AND v_row.actual_amount = 60 AND v_row.shortfall = 0,
+    'the scan did not settle the order-less obligation for the cash that arrived: status=' || v_row.status
+      || ' settled_amount=' || COALESCE(v_row.settled_amount::text, 'NULL')
+      || ' actual_amount=' || COALESCE(v_row.actual_amount::text, 'NULL')
+      || ' shortfall=' || COALESCE(v_row.shortfall::text, 'NULL');
+
+  ASSERT v_row.shortfall_resolution = 'carried' AND v_row.shortfall_carry_id IS NOT NULL,
+    'the settled order-less row carries a difference and names no carry: resolution='
+      || COALESCE(v_row.shortfall_resolution, 'NULL') || ' carry_id='
+      || COALESCE(v_row.shortfall_carry_id::text, 'NULL');
+
+  SELECT * INTO v_carry FROM public.driver_obligations WHERE id = v_row.shortfall_carry_id;
+  ASSERT v_carry.order_id IS NULL AND v_carry.owed_to = 'merchant' AND v_carry.status = 'open'
+     AND v_carry.kind = 'goods' AND v_carry.amount = 40
+     AND v_carry.carried_from_obligation_id = v_ob,
+    'the carry is not the open 40 owed to the merchant that came from this obligation: order='
+      || COALESCE(v_carry.order_id::text, 'NULL') || ' owed_to=' || v_carry.owed_to
+      || ' status=' || v_carry.status || ' kind=' || v_carry.kind
+      || ' amount=' || COALESCE(v_carry.amount::text, 'NULL')
+      || ' from=' || COALESCE(v_carry.carried_from_obligation_id::text, 'NULL');
+
+  -- The partial unique index is what stops a second open carry for the same obligation, and an
+  -- index nobody has seen refuse is a sentence rather than a guard.
+  BEGIN
+    INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to,
+                                          due_at, carried_at, carried_from_obligation_id)
+    VALUES (v_drv, NULL, v_shop, 'goods', 40, 'merchant', now() + interval '24 hours', now(), v_ob);
+    RAISE EXCEPTION 'the partial unique index accepted a second open carry for the same obligation';
+  EXCEPTION WHEN unique_violation THEN
+    NULL;
+  END;
 END $$;
 
 

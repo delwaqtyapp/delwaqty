@@ -10,10 +10,12 @@
 -- (master cb620b35a, 472 migrations, then pg_policies and has_table_privilege) rather than
 -- copied from a header:
 --   * `authenticated` held SELECT, INSERT, UPDATE and DELETE on both tables.
---   * settlements_admin_insert was an INSERT policy for `authenticated` whose WITH CHECK is
---     ((admin_id = auth.uid()) AND public._is_country_admin_uid(auth.uid())), the expression
---     367_admin_policy_sweep_stage2.sql:105 sets with ALTER POLICY on the policy 359 created.
---     367 altered only the WITH CHECK, so the command and the role are the ones the live
+--   * settlements_admin_insert is the baseline's policy. 000_baseline.sql:19853 created it as
+--     FOR INSERT TO authenticated WITH CHECK ((admin_id = auth.uid()) AND is_admin()), and
+--     367_admin_policy_sweep_stage2.sql:105 altered it, replacing the is_admin() half of that
+--     WITH CHECK with public._is_country_admin_uid(auth.uid()) and changing nothing else. 359
+--     never mentions this policy; an earlier draft of this header said it created it, which is
+--     wrong. 367 altered only the WITH CHECK, so the command and the role are the ones the live
 --     catalog carries: INSERT, `authenticated`.
 --   * pos_sales_admin was FOR ALL TO authenticated, with the same
 --     public._admin_write_scope(public._merchant_region_id(merchant_id)) expression in USING
@@ -43,6 +45,14 @@ CREATE POLICY pos_sales_admin ON public.pos_sales
   FOR ALL TO authenticated
   USING (public._admin_write_scope(public._merchant_region_id(merchant_id)))
   WITH CHECK (public._admin_write_scope(public._merchant_region_id(merchant_id)));
+
+-- The 471 pin in the other direction: restoring the DELETE grant and the FOR ALL policy moves
+-- pos_sales's access surface back, so the pin has to be retaken here too, or the rollback leaves
+-- cashier_policy_pin_drift() reporting pos_sales and every later migration fails on a drift this
+-- file caused.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('pos_sales', public._cashier_policy_set_md5('pos_sales'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
 
 DO $r1257$
 DECLARE
@@ -89,6 +99,10 @@ BEGIN
     RAISE EXCEPTION 'r1257: pos_sales_admin is not back as the FOR ALL policy for authenticated, so INSERT and UPDATE through the client role are still shut';
   END IF;
 
-  RAISE NOTICE 'r1257: platform_settlements INSERT/UPDATE/DELETE and pos_sales DELETE are open to authenticated again; settlements_admin_insert and pos_sales_admin are back with the definitions 367 and 359 gave them';
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift() AS d(x) WHERE x = 'pos_sales') THEN
+    RAISE EXCEPTION 'r1257: the pos_sales policy pin still drifts after the restore';
+  END IF;
+
+  RAISE NOTICE 'r1257: platform_settlements INSERT/UPDATE/DELETE and pos_sales DELETE are open to authenticated again; settlements_admin_insert is back as 000_baseline.sql:19853 created it and 367:105 altered it, pos_sales_admin is back as 359:115-120 defines it, and the pos_sales pin is retaken';
 END
 $r1257$;

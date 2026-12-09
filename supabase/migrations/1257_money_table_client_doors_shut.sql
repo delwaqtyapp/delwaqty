@@ -66,6 +66,16 @@ BEGIN
   EXECUTE 'DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales';
   EXECUTE 'CREATE POLICY pos_sales_admin ON public.pos_sales FOR SELECT TO authenticated USING (_admin_write_scope(_merchant_region_id(merchant_id)))';
 
+  -- The 471 policy pin. This file changes pos_sales's access surface twice - the DELETE revoke and
+  -- the policy swap - so its pin has to be retaken here, or every later migration and every pgTAP
+  -- file that calls cashier_policy_pin_drift() reports pos_sales. A pin that says "the access
+  -- surface changed" when what changed is this reviewed file turns a guard into noise, and the next
+  -- real drift gets read as the same noise. 757:222 is the same pattern. pos_sales is the whole
+  -- list: platform_settlements is this file's other table and it holds no 471 pin.
+  INSERT INTO public.cashier_policy_pins(table_name, pin)
+  VALUES ('pos_sales', public._cashier_policy_set_md5('pos_sales'))
+  ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();
+
   -- Postcheck: assert the state this file exists to create, by name.
   SELECT string_agg(p, ', ') INTO v_grants
     FROM unnest(ARRAY[
@@ -86,6 +96,10 @@ BEGIN
 
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='pos_sales' AND policyname='pos_sales_admin' AND cmd='SELECT') THEN
     RAISE EXCEPTION '1257: pos_sales_admin is not the SELECT-only policy this file creates';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM public.cashier_policy_pin_drift() AS d(x) WHERE x = 'pos_sales') THEN
+    RAISE EXCEPTION '1257: the pos_sales policy pin still drifts after the re-pin';
   END IF;
 
   RAISE NOTICE '1257: settlements INSERT/UPDATE/DELETE and pos_sales DELETE are closed to authenticated; pos_sales_admin is SELECT-only';

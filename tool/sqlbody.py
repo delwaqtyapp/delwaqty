@@ -35,6 +35,14 @@ rewrites bodies that way, and replay() says so instead of pretending the file de
 And it does not know which body a database holds: every entry point takes the text it
 works on, so the starting point of a replay is a body you pass in, not one it guesses.
 
+Two more limits, parked rather than fixed. Eight DO blocks mix a replace() pair with an
+edit this module does not model - a regexp_replace() or a format() that rewrites the same
+text - and then report a final digest that does not mention the edit it skipped: 1242
+(twice), 1250, 1251, 655, 907, 1160, 1161. A digest from one of those blocks is the digest
+of its replace() pairs alone. And the sweep finds a DO block by the `DO` keyword followed
+by a literal, so the `DO LANGUAGE plpgsql $tag$ ... $tag$` form is invisible to it; no file
+in supabase/migrations writes that way today.
+
 Run it:
     python3 tool/sqlbody.py body   supabase/migrations/985_pos_credit_sale.sql _pos_void_core
     python3 tool/sqlbody.py pairs  supabase/migrations/1245_pos_void_core_stock_and_deferred.sql
@@ -45,7 +53,7 @@ Run it:
         supabase/migrations/1246_pos_void_restore_ledger.sql --function _pos_void_core
     python3 tool/sqlbody.py sweep  supabase/migrations
 
-Fixtures: tool/test_sqlbody.py, ten groups, run by .github/workflows/sqlbody-fixtures.yml
+Fixtures: tool/test_sqlbody.py, eleven groups, run by .github/workflows/sqlbody-fixtures.yml
 on any pull request that touches supabase/migrations or this module.
 """
 
@@ -716,8 +724,27 @@ def _calls(toks: Sequence[Token], name: str) -> List[Tuple[int, int]]:
     return out
 
 
+# The words that end a statement as surely as a semicolon does. A rewrite can be the first
+# statement of a block, and then there is no semicolon in front of it to find: the walk
+# back runs past BEGIN into the statement before it, finds something that is not an
+# assignment, and the pair is dropped while the block still reports a clean zero.
+_OPENERS = frozenset(("begin", "then", "else", "loop", "declare"))
+
+# Calls whose result is a number, a count or a digest: a replace() inside one is a
+# measurement of a body, never a rewrite of it. length() is the one 1245 uses.
+_MEASURES = frozenset(("length", "char_length", "character_length", "octet_length",
+                       "bit_length", "md5", "position", "strpos"))
+
+
 def _statement_start(toks: Sequence[Token], index: int) -> int:
-    """Index of the first token of the statement containing toks[index]."""
+    """Index of the first token of the statement containing toks[index].
+
+    A statement ends at a semicolon, at the `(` whose argument the call is, at the opener
+    of the block it sits in, and at the start of the text. The openers are the point:
+    `v_src := replace(v_src, a, b)` as the first statement of a block has no semicolon in
+    front of it, and walking past BEGIN into the previous statement is how a rewrite got
+    dropped while the block reported zero pairs - which is also what a clean block reports.
+    """
     depth = 0
     i = index
     while i > 0:
@@ -731,11 +758,13 @@ def _statement_start(toks: Sequence[Token], index: int) -> int:
                 depth -= 1
             elif token.value == ";" and depth == 0:
                 break
+        elif depth == 0 and token.kind == WORD and token.value.lower() in _OPENERS:
+            break
         i -= 1
     return i
 
 
-def _rewrite_target(toks: Sequence[Token], call_open: int) -> Optional[str]:
+def _rewrite_target(toks: Sequence[Token], call_open: int, text: str = "") -> Optional[str]:
     """The variable a replace() writes into, when the call is a rewrite and not a measure.
 
     1245 is why this exists. It rewrites the body twice and then measures the result twice
@@ -743,19 +772,71 @@ def _rewrite_target(toks: Sequence[Token], call_open: int) -> Optional[str]:
     result is a number, not a body. Pairing them as pairs - which "a pair comes from one
     call" invites - deletes the marker from the body on the way to a digest that then
     agrees with nothing.
+
+    A call that writes into a variable and cannot be read as a rewrite is refused rather
+    than skipped. Zero pairs is what a clean block reports, so a dropped rewrite and a
+    clean block are the same answer to every caller: a refusal that names the line costs a
+    lane five minutes, and a silent zero costs a night.
     """
     start = _statement_start(toks, call_open)
-    if not (toks[start].kind == WORD and start + 1 < len(toks)
-            and toks[start + 1].kind == PUNCT and toks[start + 1].value == ":="):
-        return None
-    head = start + 2
-    while head < len(toks) and _is_word(toks[head], "replace"):
-        if head + 1 >= len(toks) or not (toks[head + 1].kind == PUNCT
-                                         and toks[head + 1].value == "("):
+    before = toks[start - 1] if start else None
+    if before is not None and before.kind == PUNCT and before.value == "(":
+        # An argument of another call. `length(replace(...))` is how 1245 measures the body
+        # between its two rewrites, and a measurement is not a pair. Any other wrapper -
+        # upper(), format(), a coalesce() - carries text, so a replace() inside it can be a
+        # rewrite whose result this module cannot follow to the variable it lands in.
+        wrapper = toks[start - 2] if start >= 2 else None
+        if wrapper is not None and wrapper.kind == WORD \
+                and wrapper.value.lower() in _MEASURES:
             return None
-        head = _match_paren(toks, head + 1) + 1
-    if head < len(toks) and toks[head].kind == PUNCT and toks[head].value == ";":
-        return toks[start].value.lower()
+        enclosing = _statement_start(toks, start - 1)
+        if (toks[enclosing].kind == WORD and enclosing + 1 < len(toks)
+                and toks[enclosing + 1].kind == PUNCT and toks[enclosing + 1].value == ":="):
+            raise SqlBodyError(
+                "the replace() at %s is wrapped in %s() inside a statement assigned to "
+                "%r, which this module cannot read as a rewrite; write it as a plain "
+                "%r statement or pin the result yourself"
+                % (_line_col(text, toks[call_open - 1].start),
+                   wrapper.value if wrapper is not None else "another call",
+                   toks[enclosing].value,
+                   "%s := replace(%s, ...)" % (toks[enclosing].value, toks[enclosing].value)))
+        return None
+    if (toks[start].kind == WORD and start + 1 < len(toks)
+            and toks[start + 1].kind == PUNCT and toks[start + 1].value == ":="):
+        head = start + 2
+        while head < len(toks) and _is_word(toks[head], "replace"):
+            if head + 1 >= len(toks) or not (toks[head + 1].kind == PUNCT
+                                             and toks[head + 1].value == "("):
+                break
+            head = _match_paren(toks, head + 1) + 1
+        if head < len(toks) and toks[head].kind == PUNCT and toks[head].value == ";":
+            return toks[start].value.lower()
+        raise SqlBodyError(
+            "the replace() at %s is assigned to %r, but the right-hand side is not a plain "
+            "replace() chain: it continues with %r. This module cannot read that as a "
+            "rewrite, and will not report the block as having none"
+            % (_line_col(text, toks[call_open - 1].start), toks[start].value,
+               toks[head].value if head < len(toks) else "the end of the block"))
+    if before is not None and before.kind == WORD and before.value.lower() in ("then", "else"):
+        outer = _statement_start(toks, start - 1)
+        if (toks[outer].kind == WORD and outer + 1 < len(toks)
+                and toks[outer + 1].kind == PUNCT and toks[outer + 1].value == ":="):
+            raise SqlBodyError(
+                "the replace() at %s sits inside an expression assigned to %r, which this "
+                "module cannot read as a rewrite; write it as a plain %r statement or pin "
+                "the result yourself"
+                % (_line_col(text, toks[call_open - 1].start), toks[outer].value,
+                   "%s := replace(%s, ...)" % (toks[outer].value, toks[outer].value)))
+    if _is_word(toks[start], "select"):
+        close = _match_paren(toks, call_open)
+        for token in toks[close:]:
+            if token.kind == PUNCT and token.value == ";":
+                break
+            if _is_word(token, "into"):
+                raise SqlBodyError(
+                    "the replace() at %s is stored by SELECT ... INTO rather than :=, "
+                    "which this module cannot read as a rewrite"
+                    % _line_col(text, toks[call_open - 1].start))
     return None
 
 
@@ -803,7 +884,7 @@ def replace_pairs(do_block: str) -> List[Pair]:
     for open_index, _ in calls:
         if _nested(toks, open_index, calls):
             continue
-        if _rewrite_target(toks, open_index) is None:
+        if _rewrite_target(toks, open_index, do_block) is None:
             continue
         pairs.extend(_pairs_in_call(expr, toks, open_index))
     return pairs

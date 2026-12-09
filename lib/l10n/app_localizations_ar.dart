@@ -1640,7 +1640,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get enterDiscountValue => 'أدخل قيمة الخصم';
 
   @override
-  String get minimumOrder => 'الحد الأدنى للطلب';
+  String get minimumOrder => 'أقل طلب';
 
   @override
   String get enterMinimumOrder => 'أدخل الحد الأدنى لمبلغ الطلب';
@@ -4932,6 +4932,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get regionSelectionFailed => 'تعذر حفظ المنطقة';
+
+  @override
+  String get regionUnavailable => 'هذه المنطقة لم تعد متاحة. اختر منطقة أخرى.';
 
   @override
   String get selectPlace => 'اختر هذا المكان';
@@ -8463,6 +8466,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get posErrStock => 'الكمية المتوفرة من أحد الأصناف غير كافية';
 
   @override
+  String get posErrRecordsIncomplete =>
+      'سجلات الدفعات مش متطابقة مع كمية الصنف. اعمل جرد للصنف وظبط الكمية عشان تقدر تبيعه.';
+
+  @override
   String get posErrUnavailable => 'أحد الأصناف لم يعد متاحًا';
 
   @override
@@ -8518,7 +8525,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get barcodeFieldLabel => 'الباركود';
 
   @override
-  String get barcodeFieldHint => 'اكتب أو امسح باركود المنتج';
+  String get barcodeFieldHint => 'كود المنتج';
 
   @override
   String get barcodeUniqueHint => 'باركود واحد لكل منتج في هذا المحل';
@@ -9262,6 +9269,21 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminReturnHanded => 'تم تسجيل تسليم المبلغ';
+
+  @override
+  String get referralTitle => 'ادعُ أصدقاءك';
+
+  @override
+  String get referralInviteCodeHint => 'كود الدعوة (اختياري)';
+
+  @override
+  String get referralCopyCode => 'نسخ الكود';
+
+  @override
+  String get referralCodeCopied => 'تم نسخ الكود';
+
+  @override
+  String get referralFreeDeliveryActive => 'توصيل مجاني هذا الأسبوع';
 
   @override
   String get adminRefundRequests => 'طلبات الاسترداد';
@@ -11137,6 +11159,29 @@ class AppLocalizationsAr extends AppLocalizations {
   String get walletOwed => 'عليك للمنصة';
 
   @override
+  String get walletAvailable => 'المتاح';
+
+  @override
+  String get walletAvailableUnknown => 'مش متاح دلوقتي';
+
+  @override
+  String get walletDues => 'اللي عليك';
+
+  @override
+  String walletDuesLine(String amount) {
+    return 'اللي عليك $amount';
+  }
+
+  @override
+  String get walletDuesUnknown => 'لسه مش نهائي';
+
+  @override
+  String get walletCompensations => 'تعويضات';
+
+  @override
+  String get walletPrepaidCredit => 'رصيد مدفوع مقدمًا';
+
+  @override
   String get walletCredit => 'رصيدك';
 
   @override
@@ -11878,7 +11923,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get rolesMatrixIntro =>
-      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي أدناه داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
+      'المالك يملك كل الصلاحيات. باقي المشرفين لديهم الافتراضي الخاص بمستواهم داخل منطقتهم وفرعهم، بالإضافة إلى ما يمنحه لهم المالك أو مشرفهم. الافتراضي يختلف بحسب المستوى: مشرف القرية لديه الطلبات في قريته فقط، ومشرف المركز أو المحافظة لديه مجموعة التشغيل، فالعمود يخص مستواك أنت. ومنع المالك يلغي الصلاحية حتى لو كان الافتراضي يمنحها، والمنح لا يرفع المنع. الخادم هو من يطبّق ذلك، وهذه الصفحة للعرض فقط.';
 
   @override
   String get rolesMatrixColPermission => 'الصلاحية';
@@ -11887,10 +11932,43 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rolesMatrixColOwner => 'المالك';
 
   @override
-  String get rolesMatrixColAdmin => 'المشرف (افتراضي)';
+  String get rolesMatrixColAdmin => 'الافتراضي لمستواك';
 
   @override
   String get rolesMatrixColGrant => 'من يمكنه منحها';
+
+  @override
+  String get rolesMatrixColYouHold => 'تملكها الآن';
+
+  @override
+  String get rolesMatrixYouHoldYes => 'نعم';
+
+  @override
+  String get rolesMatrixYouHoldNo => 'لا';
+
+  @override
+  String get rolesMatrixYouHoldFailed =>
+      'تعذّرت قراءة صلاحياتك، لذلك العمود الذي يبيّن ما تملكه مخفي.';
+
+  @override
+  String get permissionReachMemberChanged =>
+      'تغيّر العضو أثناء فتح النافذة، فلم يتغيّر شيء. افتحها مرة أخرى للعضو الذي تقصده.';
+
+  @override
+  String get permissionReachReplaceEverywhere =>
+      'هذه الصلاحية سارية في كل مصر الآن. إضافة منطقة تستبدل ذلك: تبقى للمشرف في تلك المنطقة فقط، لا في كل مكان.';
+
+  @override
+  String get permissionReachReplaceFailedRestored =>
+      'فشل منح المنطقة، فأُعيد منح كل مصر. لم يتغيّر شيء.';
+
+  @override
+  String get permissionReachReplaceFailedLost =>
+      'فشل منح المنطقة وتعذّرت إعادة منح كل مصر. فقد هذا المشرف الصلاحية؛ امنحها له من جديد.';
+
+  @override
+  String get permissionReachChanged =>
+      'تغيّر منح هذا المشرف أثناء التأكيد، فلم يُحذف شيء. راجع القائمة وأكّد من جديد.';
 
   @override
   String get rolesMatrixYes => 'نعم';
@@ -12713,4 +12791,286 @@ class AppLocalizationsAr extends AppLocalizations {
   String pswitchMoneyHeldRightNowEgp(String p1, String p2) {
     return 'فلوس عند الناس دلوقتي: $p1 جنيه في $p2 حساب';
   }
+
+  @override
+  String get denialCardTitle => 'صلاحيات ممنوعة';
+
+  @override
+  String get denialCardEmpty => 'مفيش صلاحية ممنوعة للأدمن ده';
+
+  @override
+  String get denialDeny => 'امنع صلاحية';
+
+  @override
+  String get denialDenyTitle => 'منع صلاحية';
+
+  @override
+  String get denialDenied => 'الصلاحية اتمنعت';
+
+  @override
+  String get denialLift => 'الغاء المنع';
+
+  @override
+  String get denialLiftTitle => 'الغاء منع صلاحية';
+
+  @override
+  String denialLiftBody(String permission) {
+    return 'هيتم الغاء منع $permission للأدمن ده. متأكد؟';
+  }
+
+  @override
+  String get denialLifted => 'المنع اتلغى';
+
+  @override
+  String get denialReasonLabel => 'السبب';
+
+  @override
+  String get denialReasonHelper => 'اكتب السبب، عشان القرار يتفهم بعدين';
+
+  @override
+  String get denialPermissionLabel => 'الصلاحية';
+
+  @override
+  String get denialReplaced =>
+      'فيه منع أحدث لنفس الصلاحية. افتح الشاشة تاني وحدد المنع الصح';
+
+  @override
+  String get denialNotIdentified =>
+      'المنع اللي بتحاول تلغيه مش محدد. افتح الشاشة تاني';
+
+  @override
+  String get denialOwnerCannotBeDenied => 'مش ممكن تمنع صلاحية عن المالك';
+
+  @override
+  String get denialUnknownPermission => 'الصلاحية دي مش موجودة';
+
+  @override
+  String get appointmentCardTitle => 'حقوق التعيين';
+
+  @override
+  String get appointmentCardEmpty => 'الأدمن ده مش معاه حقوق تعيين';
+
+  @override
+  String get appointmentGrant => 'امنح حق';
+
+  @override
+  String get appointmentGrantTitle => 'منح حق تعيين';
+
+  @override
+  String get appointmentGranted => 'الحق اتمنح';
+
+  @override
+  String get appointmentRevokePathMissing =>
+      'نسخة السيرفر الحالية لا تستطيع سحب صلاحية التعيين بعد، فمنحها سيكون بلا رجعة. حدّث السيرفر أولًا.';
+
+  @override
+  String get appointmentRevoke => 'اسحب';
+
+  @override
+  String get appointmentRevokeTitle => 'سحب حق تعيين';
+
+  @override
+  String appointmentRevokeBody(String permission, String region) {
+    return 'هيتم سحب صلاحية $permission على $region من الأدمن ده. متأكد؟';
+  }
+
+  @override
+  String get appointmentRevoked => 'الحق اتسحب';
+
+  @override
+  String get appointmentAllRegions => 'كل المناطق';
+
+  @override
+  String get appointmentUnknownRegion => 'منطقة غير معروفة';
+
+  @override
+  String get appointmentGrantChanged =>
+      'حق التعيين ده اتغير من ساعة ما فتحته. القائمة اتحدثت، بص عليها قبل ما تسحب تاني.';
+
+  @override
+  String get ownerCheckFailed => 'مش عارفين نتأكد إن ده حساب المالك.';
+
+  @override
+  String get appointmentChooseRegion => 'اختار منطقة';
+
+  @override
+  String get appointmentRightLabel => 'الحق';
+
+  @override
+  String get appointmentNoSuchRight => 'الحق ده مش موجود خلاص';
+
+  @override
+  String get posCustomersTitle => 'العملاء والديون';
+
+  @override
+  String get posCustomersEmpty =>
+      'لا يوجد عملاء بعد. أضف أول عميل من الزر أدناه.';
+
+  @override
+  String get posCustomersSearchHint => 'ابحث بالاسم أو رقم الهاتف';
+
+  @override
+  String get posCustomerNew => 'عميل جديد';
+
+  @override
+  String get posCustomerSaved => 'تم حفظ العميل';
+
+  @override
+  String get posCustomerOwes => 'عليه';
+
+  @override
+  String get posCustomerTotalOutstanding => 'إجمالي المستحق';
+
+  @override
+  String get posDebtLedgerTitle => 'حركة الحساب';
+
+  @override
+  String get posDebtEmpty => 'لا توجد حركات على هذا الحساب بعد';
+
+  @override
+  String get posDebtCharge => 'بيع آجل';
+
+  @override
+  String get posDebtPayment => 'دفعة';
+
+  @override
+  String get posDebtReversal => 'عكس قيد';
+
+  @override
+  String get posCustomerErrorGeneric => 'تعذر تحميل البيانات. حاول مرة أخرى.';
+
+  @override
+  String get posCustomerErrorSave => 'تعذر حفظ العميل. حاول مرة أخرى.';
+
+  @override
+  String get posCustomerErrorNoShop => 'لا يوجد متجر مرتبط بحسابك.';
+
+  @override
+  String get posCustomerErrorForbidden => 'شاشة العملاء والديون للمالك فقط.';
+
+  @override
+  String payoutErrorOverRequestLimit(String amount) {
+    return 'أقصى مبلغ لطلب السحب الواحد $amount.';
+  }
+
+  @override
+  String payoutErrorOverDailyLimit(String limit, String remaining) {
+    return 'الحد اليومي للسحب $limit. المتبقي لك اليوم $remaining.';
+  }
+
+  @override
+  String adminPayoutCapsLine(String perRequest, String perDay) {
+    return 'الحد: $perRequest للطلب الواحد، و$perDay في اليوم.';
+  }
+
+  @override
+  String get supplyReceiptsTotalLabel => 'إجمالي المستلم';
+
+  @override
+  String get supplyReceiptsTotalNote =>
+      'محسوب من الإيصالات وقت القراءة — مش رصيد مخزّن';
+
+  @override
+  String get supplyReceiptsRangeToday => 'اليوم';
+
+  @override
+  String get supplyReceiptsRangeMonth => 'الشهر';
+
+  @override
+  String get supplyReceiptsRangeAll => 'الكل';
+
+  @override
+  String get supplyReceiptsFresh => 'محدثة';
+
+  @override
+  String get supplyReceiptsStale => 'قديمة';
+
+  @override
+  String supplyReceiptsLastSync(String when) {
+    return 'آخر مزامنة: $when';
+  }
+
+  @override
+  String get supplyReceiptsSection => 'الإيصالات';
+
+  @override
+  String supplyReceiptsCount(int count) {
+    return '$count إيصالات';
+  }
+
+  @override
+  String get supplyReceiptsEmptyTitle => 'مفيش إيصالات في الفترة دي';
+
+  @override
+  String get supplyReceiptsEmptyBody =>
+      'لسه مفيش فلوس مستلمة في الفترة دي. ده مش معناه إن مفيش مبيعات — بس لسه مفيش إيصال اتسجّل هنا.';
+
+  @override
+  String supplyReceiptsOrderRef(String ref) {
+    return 'طلب #$ref';
+  }
+
+  @override
+  String supplyReceiptsInvoiceRef(String ref) {
+    return 'فاتورة #$ref';
+  }
+
+  @override
+  String get supplyReceiptsNoReference => 'بدون مرجع';
+
+  @override
+  String supplyReceiptsReference(String ref) {
+    return 'مرجع: $ref';
+  }
+
+  @override
+  String get supplyReceiptsWithCaptain => 'لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsCaptainTotal => 'إجمالي اللي لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsWithCaptainNote =>
+      'أجرة التوصيل اللي لسه ما اتدفعتش للكابتن. أكّد لما تدفعهاله.';
+
+  @override
+  String get supplyReceiptsDriverHeading => 'أجرة توصيل لسه مستحقة لك';
+
+  @override
+  String get supplyReceiptsDriverNote =>
+      'أجرة التوصيل اللي لسه ما استلمتهاش من المحل. أكّد لما تستلمها.';
+
+  @override
+  String get supplyReceiptsMethodVodafoneCash => 'فودافون كاش';
+
+  @override
+  String get supplyReceiptsTotalMixed =>
+      'أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.';
+
+  @override
+  String get supplyReceiptsRangeFailed =>
+      'تعذر تحميل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.';
+
+  @override
+  String get supplyReceiptsRefreshFailed =>
+      'آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.';
+
+  @override
+  String get supplyReceiptsPayerCounter => 'كاشير';
+
+  @override
+  String supplyReceiptsCaptainName(String name) {
+    return 'كابتن $name';
+  }
+
+  @override
+  String get adminPayoutCapsUnknown =>
+      'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
+
+  @override
+  String get reversalReasonRequired => 'سبب إلغاء الرفض (مطلوب)';
+
+  @override
+  String get reversalReasonHint =>
+      'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
 }

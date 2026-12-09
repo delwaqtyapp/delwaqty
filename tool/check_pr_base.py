@@ -50,6 +50,49 @@ from urllib.parse import quote
 
 MASTER = "master"
 
+# A deliberate stack: a pull request whose base is another open pull request's
+# branch is not a mistake, it is an order. It is allowed only when the body says
+# so in one fixed line, because a stack nobody wrote down is indistinguishable
+# from the accident this check exists to catch (PR 753 sat green on a base that
+# had already merged). The marker names the pull request whose head is this PR's
+# base; the check then confirms that pull request is open and that its head
+# really is that branch. A base with no open pull request behind it still fails,
+# marker or not - there is nothing to order against.
+STACK_MARKER = re.compile(r"^[ \t]*Stacked-on:[ \t]*#(\d+)[ \t]*$", re.IGNORECASE | re.MULTILINE)
+
+
+def stack_marker(body):
+    """The pull request number named by the body's Stacked-on line, or None."""
+    match = STACK_MARKER.search(body or "")
+    return int(match.group(1)) if match else None
+
+
+def stack_verdict(base, state, marker, parent):
+    """Decide whether a declared stack holds.
+
+    base   - this PR's base branch
+    state  - classify()'s state for that branch
+    marker - the number named by the body, or None
+    parent - the API object for that pull request, or None when it was not fetched
+
+    Returns (ok, message). ok is True only for a stack that is written down and
+    true: the base is alive, the named pull request is open, and its head is the
+    base. Everything else returns the reason it did not hold.
+    """
+    if marker is None:
+        return False, "no Stacked-on line, so this is an undeclared base"
+    if state != "alive":
+        return False, f"the body declares a stack on #{marker}, but the base branch is {state}"
+    if parent is None:
+        return False, f"the body declares a stack on #{marker}, but that pull request could not be read"
+    if parent.get("state") != "open":
+        return False, f"the body declares a stack on #{marker}, which is {parent.get('state')}"
+    parent_head = (parent.get("head") or {}).get("ref")
+    if parent_head != base:
+        return False, (f"the body declares a stack on #{marker}, whose head is {parent_head}, "
+                       f"not {base}")
+    return True, f"a declared stack on open pull request #{marker}, whose head is {base}"
+
 
 def classify(base_prs):
     """Return (state, detail) for the branch that is this PR's base.
@@ -606,7 +649,7 @@ def prs_for_head(repo, branch):
 
 
 def event_pr():
-    """Return (repo, base, number) for the pull request that triggered this run."""
+    """Return (repo, base, number, body) for the pull request that triggered this run."""
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     path = os.environ.get("GITHUB_EVENT_PATH", "")
     if not repo or not path or not os.path.isfile(path):
@@ -616,15 +659,25 @@ def event_pr():
     pr = event.get("pull_request")
     if not pr:
         raise RuntimeError("the event payload has no pull_request, so there is no base to check")
-    return repo, pr["base"]["ref"], pr.get("number")
+    return repo, pr["base"]["ref"], pr.get("number"), pr.get("body")
 
 
-def check_one(repo, base, number):
+def check_one(repo, base, number, body=None):
     if base == MASTER:
         print(f"OK: #{number} targets {MASTER}, the only base that lands on master.")
         return 0
     state, detail = classify(prs_for_head(repo, base))
+    marker = stack_marker(body)
+    parent = None
+    if marker is not None and state == "alive":
+        parent = api(f"/repos/{repo}/pulls/{marker}")
+    ok, why = stack_verdict(base, state, marker, parent)
+    if ok:
+        print(f"OK: #{number} targets {base}: {why}.")
+        return 0
     print(f"FAIL: #{number} does not target {MASTER}.")
+    if marker is not None:
+        print(f"  A stack was declared, and it does not hold: {why}.")
     for line in problems(base, state, detail, number):
         print(f"  {line}")
     return 1
@@ -941,6 +994,45 @@ def self_test():
             print(f"  SELF-TEST FAIL {name}: {state}, want {want}")
         else:
             print(f"  self-test ok: {name}")
+
+    # A declared stack: the marker is read, and it holds only when the pull
+    # request it names is open and its head is really the base. The parent objects
+    # here are what the API returns, trimmed to the fields the rule reads.
+    open_parent = {"state": "open", "head": {"ref": "chore/migration-applier"}}
+    stack_cases = [
+        ("marker holds", True, "chore/migration-applier", "alive", 940, open_parent),
+        ("no marker", False, "chore/migration-applier", "alive", None, open_parent),
+        ("marker names a closed pull request", False, "chore/migration-applier", "alive", 940,
+         {"state": "closed", "head": {"ref": "chore/migration-applier"}}),
+        ("marker names a pull request whose head is another branch", False,
+         "chore/migration-applier", "alive", 940,
+         {"state": "open", "head": {"ref": "some-other-branch"}}),
+        ("marker on a dead base", False, "chore/migration-applier", "dead-merged", 940, open_parent),
+        ("marker with no open pull request behind the base", False, "w875-x", "unknown", 940, None),
+    ]
+    for name, want, base, state, marker, parent in stack_cases:
+        ok, why = stack_verdict(base, state, marker, parent)
+        if ok == want:
+            print(f"  self-test ok: stack {name}: {'accepted' if ok else 'refused'}")
+        else:
+            failures += 1
+            print(f"  self-test FAIL stack {name}: got {ok} ({why})")
+
+    marker_bodies = [
+        ("plain", "body\nStacked-on: #940\n", 940),
+        ("indented", "Stacked-on:   #940", 940),
+        ("lowercase", "stacked-on: #940", 940),
+        ("mid-line mention is not a marker", "see Stacked-on: #940 for the order", None),
+        ("two markers is not one marker", "Stacked-on: #940\nStacked-on: #941\n", 940),
+        ("no body", None, None),
+    ]
+    for name, body, want in marker_bodies:
+        got = stack_marker(body)
+        if got == want:
+            print(f"  self-test ok: marker {name}: {got}")
+        else:
+            failures += 1
+            print(f"  self-test FAIL marker {name}: got {got}, want {want}")
 
     # The gate itself: master passes, and every other base fails with a message
     # that names the base it found and the one it wants.
@@ -1591,9 +1683,9 @@ def main():
             if not repo:
                 raise RuntimeError("GITHUB_REPOSITORY is missing, so there is no repository to check")
             pr = api(f"/repos/{repo}/pulls/{args.pr}")
-            return check_one(repo, pr["base"]["ref"], pr["number"])
-        repo, base, number = event_pr()
-        return check_one(repo, base, number)
+            return check_one(repo, pr["base"]["ref"], pr["number"], pr.get("body"))
+        repo, base, number, body = event_pr()
+        return check_one(repo, base, number, body)
     except Exception as err:  # noqa: BLE001 - a check that cannot run must not pass
         print(f"FAIL: the base branch could not be checked: {type(err).__name__}: {err}", file=sys.stderr)
         return 3

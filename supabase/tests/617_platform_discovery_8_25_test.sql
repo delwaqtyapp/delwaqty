@@ -63,20 +63,11 @@ INSERT INTO public.drivers(id, user_id, full_name, is_verified, is_online)
 -- Item 9: one priced, available product with NULL stock (no decrement path).
 INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
   SELECT product_id, merchant_id, 'zz617 product', 50, NULL, true FROM t617;
--- #1350: a second product with NO inventory row, so the country admin's INSERT
--- in 12c is a real insert and not a conflict.
 INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
   SELECT product2_id, merchant_id, 'zz617 product 2', 50, NULL, true FROM t617;
-DELETE FROM public.product_inventory WHERE product_id IN (SELECT product2_id FROM t617);
--- Item 12b: a reservation owned by the merchant owner (not the customer),
--- and an inventory row for the fixture product.
+-- Item 12b: a reservation owned by the merchant owner (not the customer).
 INSERT INTO public.reservations(id, user_id, merchant_id, party_size, reservation_time, status)
   SELECT reservation_id, owner_id, merchant_id, 2, now() + interval '1 day', 'pending' FROM t617;
--- the products insert trigger already created an inventory row; replace it so the fixture id is the real one
-DELETE FROM public.product_inventory WHERE product_id IN (SELECT product_id FROM t617);
-INSERT INTO public.product_inventory(id, product_id, merchant_id, stock_quantity, reserved_quantity,
-  low_stock_threshold, is_in_stock)
-  SELECT inventory_id, product_id, merchant_id, 10, 0, 2, true FROM t617;
 GRANT SELECT ON t617 TO authenticated;
 
 -- 8: report RPC inserts once per kind+reference+day; admin SELECT sees it.
@@ -375,8 +366,17 @@ DO $$ DECLARE t record; v text; BEGIN
 END $$;
 
 -- 12c: scoped admin policies (12b in migration 617). A country admin can
--- read/update the merchant's reservation and write the merchant's
--- inventory; the customer sees neither row and cannot write inventory.
+-- read/update the merchant's reservation; the customer sees neither row.
+--
+-- The stock half of 12c is gone, and it is not a rewrite that moved it elsewhere. Until this
+-- series a country or region admin could UPDATE and INSERT product_inventory directly, and this
+-- block proved it in scope and proved the customer could not. 1133 stopped every server writer of
+-- that table and 1136 drops it, so there is no inventory row for an admin to write. Stock now
+-- lives in products.stock_quantity and pos_stock_levels, and a direct write to it is refused for
+-- every client: by the accounting guard for the merchant owner and anon, and silently by RLS for
+-- an admin, who updates zero rows and raises nothing. The admin's door is admin_upsert_product,
+-- covered by 983_admin_upsert_product_stock_writer_test.sql, and the level arithmetic by 1131's
+-- and 1132's suites. Nothing is lost; the property changed shape.
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t617;
@@ -386,15 +386,6 @@ DO $$ DECLARE t record; BEGIN
   UPDATE public.reservations SET status = 'confirmed' WHERE id = t.reservation_id;
   ASSERT (SELECT status FROM public.reservations WHERE id = t.reservation_id) = 'confirmed',
     '12c: country admin must update the merchant reservation';
-  UPDATE public.product_inventory SET stock_quantity = 11 WHERE id = t.inventory_id;
-  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 11,
-    '12c: country admin must update merchant inventory';
-  -- #1350: the positive control for 12e. An in-scope country admin CAN insert,
-  -- so an over-restrictive INSERT policy cannot hide behind the denial test.
-  INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
-    SELECT t.product2_id, t.merchant_id, 7 FROM t617;
-  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE product_id = t.product2_id) = 7,
-    '12c: country admin must be able to insert merchant inventory';
   -- Region admin, same rows: the scoped policies admit them too. This pins
   -- the ADR-143 NULL-region decision: the fixture merchant has no
   -- coordinates, so _merchant_region_id is NULL and the policies pass
@@ -410,20 +401,9 @@ DO $$ DECLARE t record; BEGIN
   UPDATE public.reservations SET party_size = 4 WHERE id = t.reservation_id;
   ASSERT (SELECT party_size FROM public.reservations WHERE id = t.reservation_id) = 4,
     '12c: region admin must update the merchant reservation (NULL region -> root)';
-  UPDATE public.product_inventory SET stock_quantity = 12 WHERE id = t.inventory_id;
-  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 12,
-    '12c: region admin must update merchant inventory (NULL region -> root)';
   PERFORM set_config('request.jwt.claim.sub', t.customer_id::text, true);
   ASSERT (SELECT count(*) FROM public.reservations WHERE id = t.reservation_id) = 0,
     '12c: customer must not read the merchant reservation';
-  BEGIN
-    INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
-      SELECT t.product_id, t.merchant_id, 5 FROM t617;
-    RAISE EXCEPTION 'ZZ617 customer inventory insert accepted' USING ERRCODE = 'ZZ617';
-  EXCEPTION WHEN insufficient_privilege THEN
-    -- RLS WITH CHECK refusal: expected.
-    NULL;
-  END;
 END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
@@ -432,15 +412,11 @@ DO $$ DECLARE t record; BEGIN
     '12c: reservation update must have landed';
   ASSERT (SELECT party_size FROM public.reservations WHERE id = t.reservation_id) = 4,
     '12c: region admin reservation update must have landed';
-  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 12,
-    '12c: region admin inventory update must have landed';
-  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 2,
-    '12c: exactly the country admin insert landed; the customer insert did not';
 END $$;
 
 -- 12e: the negative half of 12c. An admin scoped to a DIFFERENT region is
--- denied on both tables: insert refused with 42501, update and delete touch
--- 0 rows. Security proved this against live; this pins it in CI. The admin
+-- denied on the reservation: the update touches 0 rows. Security proved this
+-- against live; this pins it in CI. The admin
 -- is assigned scope 'self' on a CHILD of the fixture root region, so they
 -- are a region admin (not country) and they cover neither the earliest root
 -- region (what a NULL merchant region resolves to) nor the fixture region.
@@ -476,21 +452,7 @@ DO $$ DECLARE t record; e record; n int; BEGIN
   SELECT * INTO t FROM t617;
   SELECT * INTO e FROM t617e;
   PERFORM set_config('request.jwt.claim.sub', e.out_admin_id::text, true);
-  -- insert: refused by the scoped-admin WITH CHECK, SQLSTATE 42501
-  BEGIN
-    INSERT INTO public.product_inventory(product_id, merchant_id, stock_quantity)
-      SELECT t.product_id, t.merchant_id, 5 FROM t617;
-    RAISE EXCEPTION 'ZZ617 out-of-scope inventory insert accepted' USING ERRCODE = 'ZZ617';
-  EXCEPTION WHEN insufficient_privilege THEN
-    NULL;
-  END;
-  -- update / delete: silently 0 rows, the RLS USING clause filters the row out
-  UPDATE public.product_inventory SET stock_quantity = 99 WHERE id = t.inventory_id;
-  GET DIAGNOSTICS n = ROW_COUNT;
-  ASSERT n = 0, '12e: out-of-scope inventory update must touch 0 rows, got ' || n;
-  DELETE FROM public.product_inventory WHERE id = t.inventory_id;
-  GET DIAGNOSTICS n = ROW_COUNT;
-  ASSERT n = 0, '12e: out-of-scope inventory delete must touch 0 rows, got ' || n;
+  -- The inventory insert/update/delete half of 12e went with 12c's stock half and the table.
   UPDATE public.reservations SET status = 'cancelled' WHERE id = t.reservation_id;
   GET DIAGNOSTICS n = ROW_COUNT;
   ASSERT n = 0, '12e: out-of-scope reservation update must touch 0 rows, got ' || n;
@@ -498,10 +460,6 @@ END $$;
 RESET ROLE;
 DO $$ DECLARE t record; BEGIN
   SELECT * INTO t FROM t617;
-  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE id = t.inventory_id) = 12,
-    '12e: out-of-scope admin must not have changed inventory stock';
-  ASSERT (SELECT count(*) FROM public.product_inventory WHERE merchant_id = t.merchant_id) = 2,
-    '12e: out-of-scope admin must not have inserted an inventory row';
   ASSERT (SELECT status FROM public.reservations WHERE id = t.reservation_id) = 'confirmed',
     '12e: out-of-scope admin must not have changed the reservation';
 END $$;
@@ -651,8 +609,9 @@ RESET ROLE;
 -- Read back as the table owner: authenticated has no SELECT on these columns.
 DO $$ DECLARE v_pid uuid; BEGIN
   SELECT pid INTO v_pid FROM t617_prod;
-  ASSERT (SELECT stock_quantity FROM public.product_inventory WHERE product_id = v_pid) = 7,
-    '19: inventory row is 7';
+  -- The second copy is gone: adjust_stock and set_stock_absolute write products.stock_quantity
+  -- and the batch levels, and 1131's suite asserts that the levels sum to the products number.
+  -- What is still asserted here is the RPC contract itself, on the column that survives.
   ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_pid) = 7,
     '19: denormalised products row is 7 in the same transaction';
   ASSERT (SELECT is_available FROM public.products WHERE id = v_pid) IS TRUE,

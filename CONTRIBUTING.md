@@ -435,9 +435,24 @@ This is a correctness rule, not a preference, and it has already cost a night. A
 
 So write an anchor against the body as it will exist at that migration's own position in the sequence. The anchor-patch pattern (649, 658, 676, 744) aborts unless its anchor occurs exactly once, and that check runs against the tree as it stands when the file runs. Renumbering a migration can change whether it applies at all, and a green local run says nothing about it, because local has no master.
 
-### Allocated, not yet in a file
+### Getting a number without asking anyone
 
-An allocation is a number the CI team has promised to an open PR before that PR's file carries it. The command above cannot see one, because there is nothing in the tree yet. Allocations live in the pinned issue [Migration number allocations](https://github.com/delwaqtyapp/delwaqty/issues/792), edited in place rather than by commit; the command above stays the check, and an allocation is a promise rather than a fact about a file.
+There is no list of allocations held in advance, and an allocation is not a thing anyone holds: a number is claimed by a pushed migration file on an open PR, and it is assigned at merge.
+
+So the whole procedure is the one above - master's highest number plus one, skipping what the listing shows as claimed by open PRs - and `tool/check_migration_numbers.py` is the check that a tree does not carry two files on one number. That check cannot see an open PR that has not pushed its file yet, which is why the listing is the part that needs a token.
+
+Without a token you can still get the number itself, from git alone:
+
+```bash
+python3 tool/check_migration_numbers.py --next-free          # reads origin/master
+python3 tool/check_migration_numbers.py --next-free HEAD     # or any ref you have fetched
+```
+
+It prints the highest number on that ref and the next free one. It cannot see a file an open PR has not pushed, so treat what it prints as free as of that ref and nothing more.
+
+If you cannot run the listing, do not guess and do not wait for a promise: take master's highest plus one, and say in the PR body which number you took and that it is provisional, because the merge is where it becomes real. A number below master's high-water is not a reservation, it is a file that will never run.
+
+This section used to point at a pinned issue that recorded allocations. On 2026-12-07 that issue said the next free number was 914 while master's highest was 1115: it had drifted 201 numbers, and a lane trusting it would have taken a number that could never run. A hand-maintained authority drifts; the tree does not.
 
 ## Reporting Issues
 

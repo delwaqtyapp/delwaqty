@@ -14,16 +14,30 @@ name: PR base branch
 # there is no paths filter. `edited` is in the list on purpose: retargeting a PR
 # changes its base, and the check has to re-run when it does.
 #
-# Why pull_request_target and not pull_request: with pull_request, GitHub runs the
-# workflow file from the pull request's own merge commit, so a PR that edits this
-# file, or tool/check_pr_base.py, decides its own verdict. That is the same defect
-# as a gate that runs beside the thing it gates. With pull_request_target the
-# workflow and the script are read from the default branch, and the step below
-# checks out the default branch too, so nothing a PR contains is executed and
-# nothing it contains can change the answer. It also means a PR that predates this
-# file is still checked, which pull_request cannot do.
+# Why pull_request now, and not pull_request_target. This file used to run on
+# pull_request_target so that the workflow and the script came from the default
+# branch and a pull request could not decide its own verdict. That trigger does not
+# start at all here: this repository is public, and GitHub restricts
+# pull_request_target on public repositories by default, so every run since
+# 06:03:54Z on 2026-12-06 was a startup_failure with zero jobs - 509 of them, and
+# not one check written on any commit. The run page says it in one line: "GitHub
+# restricts pull_request_target on public repositories by default. To allow the
+# event trigger, configure an Actions policy." Allowing it would be a standing
+# grant to every future fork, because a pull_request_target run gets this
+# repository's token and secrets, so the trigger moved instead of the policy.
 #
-# The price is that it starts working only once this file is on master.
+# What that costs, stated plainly: with pull_request, GitHub reads this file from
+# the pull request's own merge commit, so a PR that edits it could rewrite the
+# guard that is judging it. Two things hold that: the check name is required, so a
+# PR that deletes this file reports nothing and cannot merge, and
+# .github/workflows/workflow-lint.yml fails any pull request whose copy of this
+# file differs from the base branch's copy. The script it runs is checked out from
+# the default branch below, so tool/check_pr_base.py is still master's copy and a
+# PR cannot change the answer by editing the script.
+#
+# The remaining difference from before: a pull request whose base predates this
+# file still gets no run from this trigger, and that case is covered from outside
+# by the nightly sweep described below.
 #
 # Why there is no manual route in this file. There used to be a workflow_dispatch
 # input here, and the step read `github.event.pull_request.number || inputs.pr_number`
@@ -54,7 +68,7 @@ name: PR base branch
 # with the check required for all branches, which is an admin change.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:

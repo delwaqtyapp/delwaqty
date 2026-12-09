@@ -261,7 +261,18 @@ BEGIN
   UPDATE public.merchant_commission_accounts SET grace_started_at = now() - interval '13 hours' WHERE merchant_id = m1;
   INSERT INTO public.products(id, name, price, merchant_id, stock_quantity) VALUES (pr, 'Stock item', 5, m1, 10);
   PERFORM set_config('request.jwt.claim.sub', mo::text, true); PERFORM set_config('role','authenticated',true);
-  UPDATE public.products SET stock_quantity = 9, updated_at = now() WHERE id = pr;
+  -- 1131 put a guard in front of this column and it fires before 533's wallet trigger sees the
+  -- row: a direct stock write as the owner is refused with STOCK_WRITE_REFUSED, so the old form
+  -- of this line proved nothing about the wallet. The stock-only exemption is now reached through
+  -- the stock door, whose UPDATE touches only stock_quantity, and the direct form is asserted to
+  -- be refused - which is the property that replaced it.
+  BEGIN
+    UPDATE public.products SET stock_quantity = 9, updated_at = now() WHERE id = pr;
+    RAISE EXCEPTION 'a direct stock write while locked was accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM NOT LIKE 'STOCK_WRITE_REFUSED:%' THEN RAISE; END IF;
+  END;
+  PERFORM public.adjust_stock(pr, -1);
   BEGIN UPDATE public.products SET price = 6 WHERE id = pr; RAISE EXCEPTION 'price edit while locked';
   EXCEPTION WHEN OTHERS THEN IF SQLERRM <> 'WALLET_LOCKED' THEN RAISE; END IF; END;
   PERFORM set_config('role','none',true);

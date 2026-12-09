@@ -10,6 +10,7 @@ import 'package:delwaqty/features/provider/services/presentation/providers/provi
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 
 /// "My services and prices" for home services, teachers and doctors.
 /// Read only: prices are set by the admin team.
@@ -117,12 +118,7 @@ class ServiceInfoCard extends StatelessWidget {
   final ProviderServiceInfo item;
   final AppLocalizations l10n;
 
-  String _money(double v) {
-    final s = v == v.roundToDouble()
-        ? v.toStringAsFixed(0)
-        : v.toStringAsFixed(2);
-    return '$s ${l10n.egp}';
-  }
+  String _money(double v) => '${formatMoney(v)} ${l10n.egp}';
 
   @override
   Widget build(BuildContext context) {

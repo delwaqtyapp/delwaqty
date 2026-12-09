@@ -10,11 +10,15 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
+import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_receipts_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -42,6 +46,21 @@ num? parseWalletAmount(String raw) {
 
 /// The merchant's prepaid commission account: balance, lock state, history
 /// and top-up requests. Money moves only through the server RPCs.
+/// The row title for a receiving account.
+///
+/// A known method gets its own string. Anything else shows the name the platform
+/// gave it, because a default arm that calls an unknown destination "Vodafone
+/// Cash" is a payment instruction that is wrong, which is worse than one that is
+/// merely unfamiliar. Only when the platform gave it no name does the raw method
+/// show, and that is visible enough to be reported.
+String platformAccountLabel(PlatformAccount a, AppLocalizations l) =>
+    switch (a.method) {
+      'instapay' => l.walletAccountInstapay,
+      'vodafone_cash' => l.walletAccountVodafone,
+      'bank_transfer' => l.bankTransfer,
+      _ => a.name.isNotEmpty ? a.name : a.method,
+    };
+
 class MerchantWalletPage extends ConsumerStatefulWidget {
   const MerchantWalletPage({super.key, this.merchantId});
   final String? merchantId;
@@ -51,10 +70,30 @@ class MerchantWalletPage extends ConsumerStatefulWidget {
 
 class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   MerchantWallet? _wallet;
+  MerchantWalletSummary? _summary;
   List<PlatformAccount> _accounts = const [];
   List<CommissionTopup>? _commissionTopups;
   String? _topupsMerchantId;
   bool _loading = true, _busy = false;
+  // 1057's receipts read, in its own state: a receipts failure must not blank
+  // the wallet figures above it, and a withheld total must stay withheld.
+  MerchantReceipts? _receipts;
+  SupplyReceiptsRange _range = SupplyReceiptsRange.today;
+  bool _receiptsLoading = false;
+
+  /// The range [_receipts] was read for. Rows read for one range are never
+  /// printed under another range's label.
+  SupplyReceiptsRange? _receiptsRange;
+
+  /// The failure of the last receipts read for [_range]. The rows stay; the card
+  /// says the read failed.
+  Object? _receiptsError;
+
+  /// Bumped by every receipts read. A response from an older read is dropped
+  /// whole, rows and loading flag together: a slow اليوم answer that lands after
+  /// الشهر was tapped would otherwise write its rows and clear the spinner the
+  /// newer read is still holding.
+  int _receiptsRead = 0;
   Object? _error;
   String? _merchantId;
   final _amount = TextEditingController(), _ref = TextEditingController();
@@ -89,6 +128,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       final w = await ref
           .read(directPaymentsApiProvider)
           .wallet(merchantId: _merchantId);
+      // 851's read, in the same try: a wallet screen that cannot show the
+      // available figure must say so, not fall back to the ledger balance.
+      final s = await ref
+          .read(directPaymentsApiProvider)
+          .walletSummary(merchantId: _merchantId);
       var accounts = const <PlatformAccount>[];
       try {
         accounts = await ref.read(directPaymentsApiProvider).platformAccounts();
@@ -102,11 +146,15 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       if (mounted) {
         setState(() {
           _wallet = w;
+          _summary = s;
           _accounts = accounts;
           _commissionTopups = topups;
           _topupsMerchantId = _merchantId;
         });
       }
+      // The receipts read belongs to the same refresh: a wallet that reloads
+      // while the receipts stay stale would show two different days.
+      await _loadReceipts();
       // A wallet refresh refreshes the handoffs on the same page too.
       _handoffsKey.currentState?.reload();
     } catch (e) {
@@ -114,6 +162,58 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// Reads 1057 for the chosen range. The range is resolved to Cairo days here
+  /// and the server does the filtering: the app never decides which day a
+  /// receipt belongs to. `_cairoDay` sends the calendar fields it is given
+  /// without converting them, so the caller is what makes them Cairo's.
+  Future<void> _loadReceipts() async {
+    final merchantId = _merchantId;
+    if (merchantId == null || merchantId.isEmpty) return;
+    final read = ++_receiptsRead;
+    final range = _range;
+    final now = cairoTime();
+    final DateTime? from = switch (range) {
+      SupplyReceiptsRange.today => now,
+      SupplyReceiptsRange.month => cairoMonthStart(now),
+      SupplyReceiptsRange.all => null,
+    };
+    final DateTime? to = range == SupplyReceiptsRange.all ? null : now;
+    if (mounted) {
+      setState(() {
+        _receiptsLoading = true;
+        _receiptsError = null;
+      });
+    }
+    try {
+      final r = await ref
+          .read(directPaymentsApiProvider)
+          .receipts(merchantId: merchantId, from: from, to: to);
+      if (!mounted || read != _receiptsRead) return;
+      setState(() {
+        _receipts = r;
+        _receiptsRange = range;
+        _receiptsError = null;
+      });
+    } catch (e) {
+      if (!mounted || read != _receiptsRead) return;
+      // The rows stay as they were: an empty card would claim the shop was paid
+      // nothing, and the card renders its empty state only when the server said
+      // so. What changes is that the card now says the read failed, and the rows
+      // it keeps are not printed under a range they do not answer.
+      setState(() => _receiptsError = e);
+    } finally {
+      if (mounted && read == _receiptsRead) {
+        setState(() => _receiptsLoading = false);
+      }
+    }
+  }
+
+  void _setRange(SupplyReceiptsRange range) {
+    if (range == _range) return;
+    setState(() => _range = range);
+    _loadReceipts();
   }
 
   Future<void> _topup() async {
@@ -190,9 +290,12 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
     'en',
   ).format(tz.TZDateTime.from(d, tz.getLocation('Africa/Cairo')));
 
-  String _money(AppLocalizations l, num v) => isolateLtr(
-    l.amountWithCurrency(v.abs().toStringAsFixed(2), l.currencySymbol),
-  );
+  // The app's one money rule, not this page's: a whole amount prints whole and
+  // an amount carrying piastres prints them, so the balance reads 1250 beside
+  // a fee of 12.50 on purpose. The sign is not this function's job - the
+  // ledger row draws a +/- of its own - so the figure stays absolute here.
+  String _money(AppLocalizations l, num v) =>
+      isolateLtr(l.amountWithCurrency(formatMoney(v.abs()), l.currencySymbol));
 
   String _kind(AppLocalizations l, String k) => switch (k) {
     'topup' => l.walletKindTopup,
@@ -213,6 +316,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final w = _wallet;
+    final s = _summary;
     final font = Theme.of(context).textTheme.bodyMedium?.fontFamily;
     return Scaffold(
       appBar: AppBar(
@@ -227,7 +331,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _error != null || w == null
+          : _error != null || w == null || s == null
           ? ErrorState(message: directErrorText(l, _error), onRetry: _load)
           : RefreshIndicator(
               onRefresh: _load,
@@ -244,18 +348,54 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // 851's figures, each on its own line. The headline is
+                          // المتاح (platform-held money minus commission owed);
+                          // what the shop owes and what it is owed are separate
+                          // numbers, not one ledger balance wearing the label.
                           Text(
-                            w.balance < 0
-                                ? l.walletOwed
-                                : w.balance > 0
-                                ? l.walletCredit
-                                : l.walletSettled,
+                            l.walletAvailable,
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          Text(
-                            _money(l, w.balance),
-                            style: AppTextStyles.price,
+                          // The balance is one figure: it shrinks to fit
+                          // rather than breaking at its decimal point, which is
+                          // the shared rule in ReadableFitText(atomic: true) -
+                          // the same one SummaryRow gives the cart and the
+                          // checkout summary, not a copy written for this page.
+                          if (s.available == null)
+                            Text(
+                              l.walletAvailableUnknown,
+                              style: AppTextStyles.price,
+                            )
+                          else
+                            ReadableFitText(
+                              _money(l, s.available!),
+                              style: AppTextStyles.price,
+                              atomic: true,
+                            ),
+                          const SizedBox(height: AppSpacing.md),
+                          _WalletFigure(
+                            label: l.earnings,
+                            value: _money(l, s.earnings),
                           ),
+                          _WalletFigure(
+                            label: l.walletCompensations,
+                            value: _money(l, s.compensations),
+                          ),
+                          if (s.dues > 0 || !s.duesKnown)
+                            _WalletFigure(
+                              label: l.walletDues,
+                              // Not known yet is not "owes nothing": the
+                              // commission on a delivered order has not landed.
+                              value: s.duesKnown
+                                  ? _money(l, s.dues)
+                                  : l.walletDuesUnknown,
+                              isDebt: true,
+                            ),
+                          if (s.prepaidCredit > 0)
+                            _WalletFigure(
+                              label: l.walletPrepaidCredit,
+                              value: _money(l, s.prepaidCredit),
+                            ),
                           if (w.state != 'open') ...[
                             const SizedBox(height: AppSpacing.sm),
                             if (w.state != 'grace' ||
@@ -301,6 +441,22 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
+                  SupplyReceiptsCard(
+                    receipts: _receipts,
+                    range: _range,
+                    rowsRange: _receiptsRange,
+                    onRange: _setRange,
+                    loading: _receiptsLoading,
+                    error: _receiptsError,
+                    onRetry: _loadReceipts,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  // No total is passed in: the section lists delivery-fee
+                  // handoffs, and the only server sum available here is the
+                  // receipts response's pending customer cash, which is a
+                  // different quantity. A sum that does not belong to the rows
+                  // under it is worse than no sum. A handoff total needs its own
+                  // server field; until then this block shows the rows only.
                   PendingHandoffsSection(
                     key: _handoffsKey,
                     merchantId: _merchantId,
@@ -318,11 +474,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                         bottom: AppSpacing.md,
                       ),
                       child: ListTile(
-                        title: Text(
-                          a.method == 'instapay'
-                              ? l.walletAccountInstapay
-                              : l.walletAccountVodafone,
-                        ),
+                        title: Text(platformAccountLabel(a, l)),
                         subtitle: Text(
                           isolateLtr(
                             a.identifier.replaceAllMapped(
@@ -385,7 +537,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     for (final t in _commissionTopups!)
                       ListTile(
                         contentPadding: EdgeInsetsDirectional.zero,
-                        title: Text(_money(l, t.amount)),
+                        title: ReadableFitText(
+                          _money(l, t.amount),
+                          atomic: true,
+                        ),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -425,7 +580,10 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     for (final t in w.topups)
                       ListTile(
                         contentPadding: EdgeInsetsDirectional.zero,
-                        title: Text(_money(l, t.amount)),
+                        title: ReadableFitText(
+                          _money(l, t.amount),
+                          atomic: true,
+                        ),
                         subtitle: Text(
                           '${_topupStatus(l, t.status)}\n${isolateLtr(_date(t.createdAt))}',
                         ),
@@ -441,13 +599,65 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                     ListTile(
                       contentPadding: EdgeInsetsDirectional.zero,
                       title: Text(_kind(l, e.kind)),
-                      subtitle: Text(
-                        '${e.amount < 0 ? '-' : '+'}${_money(l, e.amount)}\n${e.orderRef.isEmpty ? '' : '${isolateLtr(e.orderRef)}  '}${isolateLtr(_date(e.createdAt))}',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // The signed amount is money and stays on one line.
+                          // The reference and the date under it are prose and
+                          // wrap as they always did.
+                          ReadableFitText(
+                            '${e.amount < 0 ? '-' : '+'}${_money(l, e.amount)}',
+                            atomic: true,
+                          ),
+                          Text(
+                            '${e.orderRef.isEmpty ? '' : '${isolateLtr(e.orderRef)}  '}${isolateLtr(_date(e.createdAt))}',
+                          ),
+                        ],
                       ),
                     ),
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// One figure of the shop's wallet: the label says what the amount is, so no
+/// sign or colour is invented for it. A debt is the only one drawn in red.
+class _WalletFigure extends StatelessWidget {
+  const _WalletFigure({
+    required this.label,
+    required this.value,
+    this.isDebt = false,
+  });
+
+  final String label;
+  final String value;
+  final bool isDebt;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = isDebt ? theme.colorScheme.error : null;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+            ),
+          ),
+          Text(
+            value,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

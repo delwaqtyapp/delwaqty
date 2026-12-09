@@ -13,6 +13,8 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/**'
+      # The guard reads migrations only. Test filenames are descriptive and are
+      # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
       - '.github/workflows/migration-number-guard.yml'
 

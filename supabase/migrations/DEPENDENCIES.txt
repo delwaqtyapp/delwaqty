@@ -1,0 +1,226 @@
+# Declared migration dependencies, read by tool/apply_migration.py before an apply.
+#
+# One line per migration: `851 requires 849`. A migration that patches an object
+# another migration creates, or writes a value another migration's CHECK
+# introduces, declares it here. More than one dependency goes on the same line,
+# space or comma separated.
+#
+# The gate refuses a migration whose declared dependency this target does not
+# satisfy, and it resolves each dependency in three states rather than two:
+#   * recorded in the target's registry - satisfied;
+#   * earlier in the same run - satisfied, so `--apply 849 851` works;
+#   * not recorded - a refusal either way, but it says which of the two it is:
+#     "missing" when the objects the dependency creates are absent, and
+#     "unrecorded" when they are already there, because then the target was
+#     built outside the registry and its registry cannot say what has run on it.
+#
+# Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
+# driver_earnings row of type 'cancellation_compensation', and 849 is the file
+# that puts that kind into driver_earnings_type_check (849:68, asserted by 849's
+# own postcheck at :292). 851's A0 preflight reads the live kinds and requires
+# only that no live kind is undecided - it never requires that every kind 851
+# needs is live - so a target without 849 passes the preflight and then raises on
+# the CHECK, on the money path, when a shop cancels a delivery. 851 also patches
+# _cashier_cancel_delivery_core to call that writer, so the failing path is
+# reached from the ordinary cancellation flow.
+#
+# On prod this cannot happen today: prod's registry high-water is 877, 849 is
+# recorded there and 851 is not applied at all (measured 2026-12-06). The hole is
+# a rebuild path, not a live exposure.
+#
+# Why 910 requires 471: 910's section H re-pins `products` in 471's policy-pin
+# table and then asserts that nothing drifts anywhere. It calls three objects 471
+# creates, none of them guarded: public.cashier_policy_pin_drift() (910:739 and
+# :757), public.cashier_policy_pins and public._cashier_policy_set_md5()
+# (910:747-748). On a target without 471 the batch dies at section H, roughly 700
+# lines in, after the column work - inside the applier's transaction, so nothing
+# is half applied, but nothing lands either. 910 does not declare 704: 910 exists
+# to reconcile prod's substituted 704, whose registry row cannot vouch for what
+# actually ran there, so requiring a row for 704 would refuse the one target 910
+# is for.
+#
+# The gate only ever looks at the files in this run. A declaration that names a
+# version with no file here, or that points at a higher number, is kept against
+# the migration that declared it and refused only when that migration is the one
+# being applied: 519:4 says it follows 517 and 518, and 518 is no longer in this
+# tree while 519 is applied on prod. A declared cycle is satisfied when every
+# member is applied or in the run, because 528:7 and 529:2 point at each other
+# and only one of those directions is a build dependency.
+#
+# Still to declare, and deliberately not guessed at here: the keeper's money set
+# after 978. `975 requires 968` is the first of those and is not written yet
+# because neither 968 nor 975 is a file in this directory - both are on branches
+# today - and a manifest that names a file which is not here is a refusal on
+# every run. It goes in with the change that lands them.
+
+851 requires 849
+910 requires 471
+971 requires 410 361 408 610
+
+# 984 installs 856's returns feature above production's high-water mark. It declares NO hard
+# dependency, and that absence is the decision, not an omission: its stock-kind guard reads the
+# live pos_stock_moves kind list and installs the UNION of live and its own list, so it is correct
+# on a database where 967 and 983 have run (eleven and twelve kinds) and on one where they have
+# not (856's seven). A fixed list would narrow a newer database and make receive, move, write_off,
+# return_supplier and opening movements fail the check - a partial apply, which the applier allows.
+# 985 requires 984; that line goes in with 985, because a manifest naming a file that is not in
+# this directory is a refusal on every run.
+
+# 985 requires 984 because 984 installs the return path 985 re-emits, and 985's precondition pins
+# 984's body. It requires 945 because it re-emits pos_create_sale and pins 945's body before it
+# writes. It does NOT declare 856: 856 is deliberately never a registry row, and a line naming it
+# would be a manifest entry for a file this directory does not contain.
+985 requires 984 945
+
+# 999 requires 984 and 985 because it re-emits cashier_return_sale on top of 985's body and rewrites
+# _pos_block_void_returned over 984's; its precondition pins 985's body and refuses on a database
+# where 985 has not run, which is what stops the credit fix being silently reverted. The number is
+# 999 because that was the next free number at merge time, not because four digits are unsafe.
+#
+# This block used to end: "Three digits on purpose: the deploy path compares versions as strings, so a
+# four-digit number would sort ahead of every migration it depends on." That was true when it was
+# written on 2026-12-07 04:01 in 0c2b6268 and stopped being true 86 minutes later in 8bce53a5, "ci:
+# build the CI database in numeric order, not by filename" - the branch commit that master carries
+# through the merge 7e0d113e (#1034), which is the commit to read if you are following it on master.
+#
+# `supabase db start` does walk supabase/migrations in filename order, and 1000_x.sql does sort
+# between 000_baseline.sql and 215_y.sql. That walk never sees a migration file here:
+# tool/start_local_db.sh stages every file out of the directory before the start and applies the chain
+# through tool/apply_migration_chain.py, which orders by number, and tool/check_migration_numbers.py
+# fails if a workflow runs `supabase db start` itself or if the start script stops calling the chain
+# tool. Production is written by tool/apply_migration.py, whose high-water is the digits of `version`
+# cast to bigint (line 211) and which refuses a batch that is not ascending by number (line 915). No
+# path that applies a migration compares versions as strings, so a four-digit number is not a hazard
+# and no file needs renumbering to stay behind 985.
+999 requires 984 985
+
+# 1000 requires 985: it re-emits pos_create_sale on 985's ten-argument body and pins that body in
+# its preflight, so a target without 985 refuses instead of rebuilding the nine-argument function
+# 985 dropped. It declares nothing on 984 or 999: it touches neither the returns path nor
+# _pos_block_void_returned, and its postcheck refuses if a nine-argument pos_create_sale is back.
+1000 requires 985
+
+# 1001 requires 984 and 999: it pins cashier_return_sale as 999's body and cashier_return_undo as
+# 984's, and replaces both. Nothing after 984 re-emits the undo, so 984 is a direct dependency and not
+# only a transitive one through 999. 985 is transitive through 999 and is not declared here: 1001 never
+# names 985's function, and a target that satisfies 999 has 985 by construction.
+1001 requires 984 999
+1057 requires 528 749 984
+
+# 1208 requires 653: it rebuilds the view 653 defines, and its A0 refuses unless 653's phone
+# branch is already in the viewdef, so a target without 653 refuses instead of masking the five
+# columns on top of 577's status shape. 577 is transitive through 653 and is not declared: 1208
+# names it only in comments, and a target that satisfies 653 has 577 by construction.
+1208 requires 653
+
+# ─── Production ordering for the settlement and insurance repair ──────────────────────────────
+#
+# 894, 896 and 907 have no requires line above because at build time they are independent: each
+# one replaces bodies that are already in the tree, and each pins those bodies in its own
+# preflight rather than depending on the others. What they do have is an order in which they must
+# reach production, and that order is a fact about money rather than about the build, so it is
+# written here rather than remembered.
+#
+# 894 and 896 must be on production before the first real cash order. Without them the first cash
+# delivery opens an obligation that nothing on the product path can settle: 894 makes
+# both_confirmed settle the order's open goods obligation through _749_settle_obligation in the
+# same transaction, and 896 settles the delivery-code path through that same primitive with its
+# attempt counter and lock, so whichever confirmation lands first posts once. A database missing
+# either one still takes the order and still hands over the goods; it just never posts the
+# captain's commission.
+#
+# 907 must be on production before the insurance switch is turned on. It is dormant while
+# insurance is off, because with the switch off nothing writes the insurance ledger, so applying
+# it early costs nothing. It closes the reassign aftermath: 894's hook settles the goods
+# obligation and then releases, and the release took the captain from the order rather than from
+# the reservation, so a reassigned order released the second captain's cover for goods the first
+# captain carried. Turning the switch on over an unpatched 907 is what makes that reachable.
+
+# ─── 1023 needs four numbers below it, and it names all four ─────────────────────────────────
+#
+# 417: 1023 re-emits merchant_request_payout on 417's idempotency-key body and pins that body
+# in its preflight, so a target without 417 refuses rather than rebuilding an older door.
+# 610: 1023 patches admin_review_payout's approve branch, and 610 is the door that writes
+# reviewed_at in the same UPDATE that flips the status - the stamp the daily cap now reads.
+# 971: the approve branch must keep recording the approval authority (region_authority_id,
+# authority_level, _member_verified_region_id). 1023's preflight refuses without them, because
+# 971's approved-region check refuses every approval that arrives without them.
+# 1022: the owner-only gate in the same body, which 1023's preflight requires by marker so it
+# cannot insert caps into a door a delegated country admin can still reach.
+1023 requires 417 610 971 1022
+
+# ─── 1035: the merchant status setter, renumbered off 1017 ────────────────────
+#
+# 1035, not 1017: master's high-water is 1023 (1023_admin_payout_caps.sql, from
+# #1104 at 081bacd3) and 1024-1034 are already carried by open branches, two of
+# them by two different branches claiming 1024. An allocation counts from the
+# moment it is named, not from the moment it appears on a ref.
+#
+# 1035 requires 356 and 655: admin_set_merchant_status calls _admin_write_scope
+# and _merchant_region_id (356) and admin_has_row_permission (655). A plpgsql
+# body is not resolved at CREATE time, so a target missing either would install
+# the function happily and fail only when an admin tried to change a status.
+1035 requires 356 655
+
+# The pos_stock series, renumbered from 967/981/982/983/986/989/1053/1054/1056 so it lands
+# in order. This is the one registry of the old-to-new mapping.
+1240 requires 1239
+1241 requires 1239
+# 1242 pins _pos_void_core (985 installs it) and cashier_return_sale / cashier_return_undo
+# (1001 installs them), so it must apply after both. Without the edges the pgTAP harness
+# keeps 1242 in the startup set and runs it before 985 and 1001 ever apply, which is how
+# it came to see 442's _pos_void_core body instead of 985's.
+1242 requires 985 1001 1239 1240
+# 1243 rewrites _price_order_line by string surgery on the exact text 1242 installs there
+# (the guarded decrement and the row-count check), so it must apply after 1242. Without the
+# edge the harness can run 1243 before 1242 and the anchor ASSERT fires.
+1243 requires 1239 1242
+# 1244 reads 1242's snapshot before dropping the copy: its own guard refuses with "1242 must run
+# before the copy is dropped" and checks 1242's row in pos_stock_backfill_log.
+1244 requires 1239 1241 1242
+# 1242 and 1245 both compose _pos_void_core, with the same two anchors and the same replacement
+# text, so either can do it and the other skips on the markers. Declared, not incidental: 1242
+# first, 1245 accepting its output (it composes the body itself only if 1242 has not).
+1245 requires 985 1239 1242
+# 1246 pins _pos_void_core, which 985 installs; it declares 985 directly rather than relying on
+# 1245's edge, so a reader of 1246 can see why it must run after 985.
+1246 requires 985 1245
+# 1247 is written against the bodies 1242 composes (its composed output is byte-identical to what
+# 1247 emits), so 1242 runs first and 1247's guard finds the bodies already right and skips.
+1247 requires 1001 1239 1242
+# 1248 drops the seven-argument _pos_stock_consume that 1243 installs - after asserting that the
+# installed body IS 1243's (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters) - and patches
+# _pos_stock_apply_internal, which 1243 re-creates. Without 1243 there is nothing to replace, and
+# 1248's own pre-image guard refuses: "the seven-argument accountant is missing (1243 not applied)".
+# Declared here because the returns-gap harness derives what to hold out of the startup set from
+# these edges: 1248 was not held with the returns chain, applied into a database without 1243, and
+# the chain job failed on that refusal rather than on anything about returns.
+1248 requires 1239 1243
+
+# 1249 replaces the accountant body that 1248 installs and patches the unbatched arm of the gate
+# 1243 installs in _price_order_line. Its pre-image guard refuses a body that is not 1248's ("the
+# accountant has no named-batch arm"), so without 1248 there is nothing it is allowed to overwrite.
+1249 requires 1239 1243 1248
+
+# Why 1250 requires 1249: 1250 adds a third refusal arm to the _price_order_line body that
+# 1249 installs, and its pre-image guard refuses any other body - on a chain without 1249 it
+# stops at "the refusal block appears 0 times, expected exactly 1". A migration that patches
+# a body has a dependency whether or not its author thought about it, and a target that never
+# installed 1249 has nothing 1250 is allowed to overwrite.
+1250 requires 1249
+# Why 1251 requires 1249: the same edge on the till side. 1251 replaces the _pos_stock_consume
+# body 1249 installs, and its pre-image guard refuses any other.
+1251 requires 1249
+# Why 1252 requires 1242, and why the reason is not visible in 1252's own anchors: 1252 applies
+# the payment-sum guard to cashier_sync_push by anchored replaces, and all seven anchors resolve
+# against 1115's body as well as against the body 1242 leaves, because 1242 edits different
+# regions of the same function. So a chain that applies 1252 first does not fail at 1252 - it
+# succeeds, installs the guard onto a body carrying none of 1242's pos.stock_kind, pos.stock_ledger
+# or pos.stock_replay markers, and then 1242 refuses because its pin names the body 1252 just
+# replaced. Measured on 2026-12-09: the returns-chain harness held 1242-1251 out of its startup
+# set and applied 1252 as 453/453, and 1242 died on "cashier_sync_push is not the body this
+# migration was written against (live md5 1a907afd..., length 44315)". The body 1252 is written
+# for is the one 1242 leaves, so the dependency is real even though no anchor shows it.
+1252 requires 1242
+
+1256 requires 749 896 595 908

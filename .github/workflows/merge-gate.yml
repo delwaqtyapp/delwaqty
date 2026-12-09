@@ -33,7 +33,9 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
   issue_comment:
-    types: [created, deleted]
+    # edited included: with nothing cancelling, the reason to drop it is gone, and the path it opened
+    # is still open - a lane amending APPROVED BY:, or editing a HOLD into a GO, is never re-read.
+    types: [created, edited, deleted]
 
 permissions:
   contents: read
@@ -88,11 +90,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # Both events, the same expression the concurrency group uses four lines up. A comment
+          # payload has no pull_request key, so the pull_request-only form rendered empty, the script
+          # got `--pr ""`, read /pulls/, 404'd and refused - a GO posted as a comment changed nothing
+          # and the run went red without posting, which is the half of this change that matters.
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           # The head this run was created for, from the event rather than read live: a run that
           # reads the head at the end of its work can post a conclusion about a commit it never
-          # looked at, which is the same defect in a new place.
-          # Empty on an issue_comment event, which has no head in its payload.
+          # looked at, which is the same defect in a new place. Empty on an issue_comment event,
+          # whose payload carries no head at all; the fallback below reads it from the pull request
+          # for that event alone, and that is the only case where reading it live is not the defect.
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)

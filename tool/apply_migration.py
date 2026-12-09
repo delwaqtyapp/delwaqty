@@ -253,6 +253,26 @@ READ_ONLY_HEADS = ("select", "with", "values", "show", "explain", "table")
 # than as fine.
 PROBE_MAX_PER_FILE = 200
 
+# How one object is looked for on a target. One definition, used by the probe in
+# this file and by the guard inside a reconciliation's transaction
+# (tool/reconcile_migration.py), so the two cannot drift into disagreeing about
+# what "present" means. The aliases are fixed: w.kind, w.sch, w.nm, w.on_nm.
+PRESENT_CASE = (
+    "CASE w.kind\n"
+    "         WHEN 'function' THEN EXISTS (SELECT 1 FROM pg_proc p"
+    " JOIN pg_namespace n ON n.oid = p.pronamespace"
+    " WHERE n.nspname = w.sch AND p.proname = w.nm)\n"
+    "         WHEN 'type' THEN EXISTS (SELECT 1 FROM pg_type t"
+    " JOIN pg_namespace n ON n.oid = t.typnamespace"
+    " WHERE n.nspname = w.sch AND t.typname = w.nm)\n"
+    "         WHEN 'policy' THEN EXISTS (SELECT 1 FROM pg_policies pp"
+    " WHERE pp.schemaname = w.sch AND pp.tablename = w.on_nm"
+    " AND pp.policyname = w.nm)\n"
+    "         ELSE to_regclass(quote_ident(w.sch) || '.' || quote_ident(w.nm))"
+    " IS NOT NULL\n"
+    "       END"
+)
+
 # Declared dependencies, one line per migration. The file is repo truth; the
 # registry is target truth; the gate compares the two. A dependency list in a
 # database table would have to be created by a migration, and it would be per
@@ -841,6 +861,51 @@ def recorded(transport, versions, read_only=False):
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
 
 
+def recorded_keys(transport, pairs, read_only=False):
+    """{version: (name, md5)} from [(version, stem)] pairs, matching either era.
+
+    The registry has two naming eras. 295 rows are keyed by the full stem
+    (`001_initial_schema`), written by the CLI that came before this tool; 290 are
+    keyed by the bare number (`985`). A lookup on the version alone cannot see the
+    first era, so a file recorded there reads as unrecorded - and --verify reports
+    it as drift, which is a false alarm in the one direction that costs the most:
+    it invites a second row for a version that already has one.
+
+    Both keys are queried in one read, and a row found under either is returned
+    against the version, so every caller keeps working in one key space.
+    """
+    by_stem = {}
+    for version, stem in pairs:
+        if version:
+            by_stem[stem or version] = version
+    if not by_stem:
+        return {}
+    wanted = sorted(set(by_stem) | set(by_stem.values()))
+    literal = ", ".join(sql_literal(v) for v in wanted)
+    rows = read(
+        transport,
+        "SELECT version, "
+        "coalesce(name, '') AS recorded_name, "
+        "coalesce(md5(statements[1]), '') AS recorded_md5 "
+        "FROM %s WHERE version IN (%s)" % (LEDGER, literal),
+        read_only=read_only,
+    )
+    found = {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
+    out = {}
+    for stem, version in by_stem.items():
+        if version in found:
+            out[version] = found[version]
+        elif stem in found:
+            out[version] = found[stem]
+    return out
+
+
+def recorded_for(transport, migrations, read_only=False):
+    """recorded_keys() for Migration objects, keyed by their version."""
+    return recorded_keys(transport, [(m.version, m.name) for m in migrations],
+                         read_only=read_only)
+
+
 def sql_literal(value):
     return "'" + value.replace("'", "''") + "'"
 
@@ -870,7 +935,8 @@ def build_batch(migration):
         "  v_exists int;\n"
         "  v_hw bigint;\n"
         "BEGIN\n"
-        "  SELECT count(*) INTO v_exists FROM %(ledger)s WHERE version = %(v)s;\n"
+        "  SELECT count(*) INTO v_exists FROM %(ledger)s"
+        " WHERE version IN (%(v)s, %(stem)s);\n"
         "  IF v_exists > 0 THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is already recorded in "
         "%(ledger)s', %(v)s;\n"
@@ -887,6 +953,7 @@ def build_batch(migration):
         "t": guard_tag,
         "ledger": LEDGER,
         "v": sql_literal(migration.version),
+        "stem": sql_literal(migration.name),
         "digits": migration.digits,
     }
     insert = (
@@ -956,7 +1023,7 @@ def resolve_all(paths, allow_uncommitted, check_transactions=True, expect_md5=No
 def plan(transport, migrations):
     """Decide, before anything is written, what each file would do."""
     hw = high_water(transport)
-    existing = recorded(transport, [m.version for m in migrations])
+    existing = recorded_for(transport, migrations)
     decisions = []
     for migration in migrations:
         reason = None
@@ -1007,7 +1074,7 @@ def apply_one(transport, migration):
 def settle(transport, migration):
     """True if the registry row is there, False if not, None if unknowable."""
     try:
-        found = recorded(transport, [migration.version])
+        found = recorded_for(transport, [migration])
     except Refused:
         return None
     if migration.version not in found:
@@ -1016,9 +1083,12 @@ def settle(transport, migration):
     if name != migration.name or (md5 and md5 != migration.md5):
         raise Refused(
             "version %s is recorded with name %r and text md5 %s, but this file is "
-            "%r with md5 %s. The row and the file disagree: do not re-run, "
-            "reconcile first" % (migration.version, name, md5, migration.name,
-                                 migration.md5)
+            "%r with md5 %s. The row and the file disagree: do not re-run. Read "
+            "the file and the row, and if the row is right, settle the difference "
+            "on the record with: python3 tool/reconcile_migration.py --target "
+            "<target> supabase/migrations/%s.sql"
+            % (migration.version, name, md5, migration.name, migration.md5,
+               migration.name)
         )
     return True
 
@@ -1111,20 +1181,8 @@ def probe_objects(transport, wanted):
     sql = (
         "WITH want(version, kind, sch, nm, on_nm) AS (VALUES\n      %s\n)\n"
         "SELECT w.version, w.kind, w.sch, w.nm, coalesce(w.on_nm, ''),\n"
-        "       CASE w.kind\n"
-        "         WHEN 'function' THEN EXISTS (SELECT 1 FROM pg_proc p"
-        " JOIN pg_namespace n ON n.oid = p.pronamespace"
-        " WHERE n.nspname = w.sch AND p.proname = w.nm)\n"
-        "         WHEN 'type' THEN EXISTS (SELECT 1 FROM pg_type t"
-        " JOIN pg_namespace n ON n.oid = t.typnamespace"
-        " WHERE n.nspname = w.sch AND t.typname = w.nm)\n"
-        "         WHEN 'policy' THEN EXISTS (SELECT 1 FROM pg_policies pp"
-        " WHERE pp.schemaname = w.sch AND pp.tablename = w.on_nm"
-        " AND pp.policyname = w.nm)\n"
-        "         ELSE to_regclass(quote_ident(w.sch) || '.' || quote_ident(w.nm))"
-        " IS NOT NULL\n"
-        "       END AS present\n"
-        "FROM want w" % values)
+        "       %s AS present\n"
+        "FROM want w" % (values, PRESENT_CASE))
     present = {}
     for row in transport.read_only_rows(sql):
         if len(row) >= 6:
@@ -1326,11 +1384,17 @@ def check_dependencies(transport, migrations, declared, problems=None, probe=Tru
         print("dependency gate: 0 declaration(s) apply to this run; nothing to "
               "check")
         return 0
-    recorded_versions = recorded(transport, wanted_versions, read_only=True)
+    # files first: the stem of a dependency file is part of its key in the
+    # full-stem era, so the lookup below needs the listing to name it.
+    files = migration_files()
+    recorded_versions = recorded_keys(
+        transport,
+        [(dependency, files[dependency].stem if dependency in files else dependency)
+         for dependency in wanted_versions],
+        read_only=True)
 
     objects = {}
     if probe:
-        files = migration_files()
         for dependency in wanted_versions:
             if dependency in recorded_versions or dependency not in files:
                 continue
@@ -1390,9 +1454,13 @@ def check_dependencies(transport, migrations, declared, problems=None, probe=Tru
             print("  %s requires %s. %s has no registry row on this target, but "
                   "the objects it creates are already there, so this target was "
                   "built outside the registry and its registry cannot say what "
-                  "has run on it. Reconcile %s here before applying %s."
+                  "has run on it. Reconcile %s here before applying %s, with: "
+                  "python3 tool/reconcile_migration.py --target <target> "
+                  "supabase/migrations/%s.sql"
                   % (migration.name, dependency, dependency, dependency,
-                     migration.name))
+                     migration.name,
+                     files[dependency].name if dependency in files
+                     else dependency))
         else:
             print("  %s requires %s. %s has no registry row on this target and "
                   "the objects it creates are not there either. Apply %s first."
@@ -1452,7 +1520,7 @@ def verify(transport, migrations, probe=True, strict=False):
     creates, which proves presence and not content. A file with neither is
     listed under COULD NOT CHECK.
     """
-    existing = recorded(transport, [m.version for m in migrations], read_only=True)
+    existing = recorded_for(transport, migrations, read_only=True)
     exceptions = load_exceptions()
 
     objects = {}
@@ -1983,6 +2051,19 @@ def self_test():
     case("a shape dump passes onto a different database",
          refuse_shape_dump_onto_source(
              _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
+
+    # The dependency gate, run end to end. It read the file listing after the line
+    # that needs a dependency's stem, so the gate died with a NameError instead of
+    # refusing, at the moment a wrong order was the thing it existed to stop. The
+    # plan run found it; this case keeps it found.
+    class _GateTransport(object):
+        def read_only_rows(self, sql):
+            return []
+
+    gate = Migration(tmp / "879_probe.sql")
+    unmet = check_dependencies(_GateTransport(), [gate], {"879": ["849"]})
+    case("the dependency gate refuses a missing dependency instead of crashing",
+         unmet == 1)
 
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:

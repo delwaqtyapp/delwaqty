@@ -1,0 +1,14 @@
+reconcile-fixed-2.png — provenance
+source: reconcile.html (faithful rebuild from reference image
+  ~/workspace/user/media_library/image/5-cashier2_reconcile_sheet-f9801eaa.png;
+  original mockup source not in workspace)
+head: master 911a142f3029b7f7272075d7ad2f41d65b26d075 (read live 2026-12-09)
+viewport: 390x1085 dp @2x = 780x2170 px
+render: Chrome 159 headless (google-chrome --headless=new
+  --force-device-scale-factor=2 --window-size=390,1085)
+time: 2026-12-09 20:01 EET
+sha256: 27c2464c07d1596e5bbafeadb7c0e00adbb9e91b4947087e0a94ffa356729da1
+change vs item 3: sub-line "قيد تصحيح · باسمك ووقته · مش فوق الليدجر"
+  (removed "بالرقمين" — code writes only the difference, not both numbers;
+  same effect line added to "إجمالي الكاشير صح" on all three rows)
+kind: HTML mockup, NOT Flutter proof

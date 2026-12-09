@@ -71,12 +71,25 @@
   .rowbtns { display:flex; gap:8px; margin-top:10px; align-items:stretch; }
   .rbtn { flex:1; border-radius:12px; font-family:'Cairo', sans-serif; display:flex; align-items:center;
     justify-content:center; }
-  .rbtn.outline { background:#fff; border:1.5px solid #C7B8F5; color:#5433B8; font-size:14px; font-weight:700; }
+  .rbtn.outline { background:#fff; border:1.5px solid #C7B8F5; color:#5433B8; font-size:14px; font-weight:700;
+    flex-direction:column; gap:1px; padding:6px 10px; }
+  .rbtn.outline .main { font-size:14px; font-weight:700; line-height:1.35; }
+  .rbtn.outline .sub { font-size:9.5px; font-weight:400; line-height:1.4; color:#6B5B9E;
+    text-align:center; }
   /* FIX (item 3): the filled button no longer states only a judgment ("الرقم
-     الصح ٠"). It now declares its effect: it writes a correction entry carrying
-     BOTH numbers (the rejected one and the chosen one), with who and when, and
-     it does NOT write over the ledger. The main line keeps the choice; the
-     sub-line states the effect. */
+     الصح ٠"). It now declares its effect: it writes a correction entry, with
+     who and when, and it does NOT write over the ledger. The main line keeps
+     the choice; the sub-line states the effect.
+     FOLLOW-UP (item 3, code reading 2026-12-09 21:50 EET): the code writes a
+     count_adjustment whose qty is ONLY the difference (counted minus current
+     stock) — the two numbers are NOT stored in the row (340/1115 stock_count,
+     1239 _pos_stock_apply_internal 'count'). So "بالرقمين" was removed: the
+     entry does not carry both numbers. The row records created_by (the user —
+     a person, not a device, not a shift; a user id, no name string) and
+     created_at / created_offline_at (the time). And "إجمالي الكاشير صح" writes
+     a correction entry too (its number differs from the current stock on all
+     three rows), so it carries the same sub-line — choosing it is a decision,
+     not a choice. */
   .rbtn.filled { background:linear-gradient(180deg,#6B42D0,#5433B8); border:1.5px solid #5433B8;
     color:#fff; flex-direction:column; gap:1px; padding:6px 10px; }
   .rbtn.filled .main { font-size:14px; font-weight:700; line-height:1.35; }
@@ -159,10 +172,13 @@
         <span class="chip old">المخزن القديم ٠</span>
       </div>
       <div class="rowbtns">
-        <div class="rbtn outline">إجمالي الكاشير صح</div>
+        <div class="rbtn outline">
+          <span class="main">إجمالي الكاشير صح</span>
+          <span class="sub">قيد تصحيح &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+        </div>
         <div class="rbtn filled">
           <span class="main">الرقم الصح ٠</span>
-          <span class="sub">قيد تصحيح بالرقمين &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+          <span class="sub">قيد تصحيح &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
         </div>
       </div>
     </div>
@@ -174,10 +190,13 @@
         <span class="chip old">المخزن القديم ٣٠</span>
       </div>
       <div class="rowbtns">
-        <div class="rbtn outline">إجمالي الكاشير صح</div>
+        <div class="rbtn outline">
+          <span class="main">إجمالي الكاشير صح</span>
+          <span class="sub">قيد تصحيح &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+        </div>
         <div class="rbtn filled">
           <span class="main">الرقم الصح ٣٠</span>
-          <span class="sub">قيد تصحيح بالرقمين &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+          <span class="sub">قيد تصحيح &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
         </div>
       </div>
     </div>
@@ -189,10 +208,13 @@
         <span class="chip old">المخزن القديم ١٢</span>
       </div>
       <div class="rowbtns">
-        <div class="rbtn outline">إجمالي الكاشير صح</div>
+        <div class="rbtn outline">
+          <span class="main">إجمالي الكاشير صح</span>
+          <span class="sub">قيد تصحيح &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+        </div>
         <div class="rbtn filled">
           <span class="main">الرقم الصح ١٢</span>
-          <span class="sub">قيد تصحيح بالرقمين &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+          <span class="sub">قيد تصحيح &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
         </div>
       </div>
     </div>

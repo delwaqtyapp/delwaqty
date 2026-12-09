@@ -13,6 +13,14 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 9 Dec 18:20. A merge-commit merge is signed by its parents' verdicts, and "no verdict" is not "a verdict on another tree"
+- **Decision:** a merge is signed when, for **each required lane**, at least one **parent** of the head being merged carries a GO from that lane. On an ordinary squash or fast-forward the head is its own only parent and the rule reduces to what it always was: a GO naming this head. On a merge-commit merge the head is a commit the merge created, no reviewer could have named it, and its parents are what was reviewed - so the parents are what the verdicts are read against.
+- **The second half, and the reason this entry exists:** `no verdict exists anywhere` and `a verdict exists but names a different tree` are **different states** and must print differently. The first means nobody has judged anything; the second means somebody judged something that is not this. Collapsing them into one message is how a gate reports a state it did not measure.
+- **What made it necessary:** #1490 merged money-path code at `6fab14d1` on 2026-12-09 with one lane's verdict. The only GO before the merge named `2b7583d4`, the branch head; the merged head is the merge commit the merge itself created. A gate comparing verdicts to the merged head therefore saw **zero** verdicts on a merge-commit merge, which reads exactly like "nothing has been judged", and the security lane's GO arriving eleven minutes after the merge changed nothing.
+- **This is the third appearance of one shape tonight,** after `neutral` counting as a pass and a stale HOLD reported as an approval: an input that can never match, so the gate reports a state it did not measure.
+- **Decided by:** Main, stated as a rule to be written before the code is touched.
+- **Rests on:** `tool/merge_gate.sh` (the verdict-head comparison) and the #1490 merge at `6fab14d1`, whose verdicts are on the pull request, not on the merge commit.
+
 ## 7 Dec 00:20. CI runs every test under supabase/tests by discovery. This supersedes the 5 Dec rule
 - **Decision:** `ci.yml` runs every `.sql` file under `supabase/tests` because the file exists. A new test needs no CI entry. The 5 Dec rule in the standing-rules entry ("a test not named in `ci.yml` does not run") is superseded: it was true on 5 Dec, when the workflow carried a hand-written `files=(` array, and it stopped being true when master moved to discovery. The 5 Dec entry is left as written, because that is what the rule was then.
 - **What discovery skips:** two directories, `supabase/tests/quarantine/*` and `supabase/tests/vendor/*`, so a test placed in either does not run. Then the step's own exclusion list, one entry per line as `<path>|<reason>`, with `EXCLUSION_CEILING` as a hard cap and a reason enforced for every line. Then the quarantine list, for files that run on purpose and still fail for a known reason, with `QUARANTINE_CEILING` pinned to its line count.

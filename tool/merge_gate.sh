@@ -8,6 +8,21 @@
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #
+# A VERDICT IS READ AGAINST THE HEAD'S PARENTS, NOT ONLY AGAINST THE HEAD ITSELF. On a squash or a
+# fast-forward the head is its own only parent and the rule is the one it always was: a GO naming
+# this head. On a MERGE-COMMIT merge the head is a commit the merge created - no reviewer could have
+# named it - so a merge is signed when, for each required lane, at least one PARENT of the head
+# carries a GO from that lane. The parents are what was reviewed, so the parents are what the
+# verdicts are read against.
+#
+# "NO VERDICT EXISTS" AND "A VERDICT EXISTS BUT NAMES A DIFFERENT TREE" ARE DIFFERENT STATES, and
+# they print differently: the first is nobody having judged anything, the second is somebody having
+# judged something that is not this. Collapsing them is how a gate reports a state it did not
+# measure, which is what happened on 2026-12-09 when #1490 merged money-path code at 6fab14d1: the
+# only GO named 2b7583d4, the branch head, and the merged head was the merge commit the merge
+# created, so the gate saw zero verdicts and read it as "nothing has been judged" while the security
+# lane's GO landed eleven minutes later and changed nothing.
+#
 # MUTANT is set only by --mutants, which removes one rule at a time so the suite can be shown to
 # go red without it. A rule whose test has never been red is untested.
 set -uo pipefail

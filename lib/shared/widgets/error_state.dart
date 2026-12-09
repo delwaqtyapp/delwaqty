@@ -10,6 +10,7 @@ class ErrorState extends StatelessWidget {
     this.onRetry,
     this.retryLabel,
     this.art,
+    this.showArt = true,
   });
 
   final String? title;
@@ -19,6 +20,11 @@ class ErrorState extends StatelessWidget {
 
   /// Opt-in: a genie drawn in the same 100dp slot instead of the icon disc.
   final GenieKind? art;
+
+  /// When false the leading 100dp slot is not drawn at all, so the words and
+  /// the retry sit higher. For a state where the picture is decoration and the
+  /// action has to stay above the fold.
+  final bool showArt;
 
   @override
   Widget build(BuildContext context) {
@@ -31,23 +37,25 @@ class ErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (art != null)
-              GenieArt(kind: art!, size: 100)
-            else
-              Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: colorScheme.errorContainer,
-                  shape: BoxShape.circle,
+            if (showArt) ...[
+              if (art != null)
+                GenieArt(kind: art!, size: 100)
+              else
+                Container(
+                  width: 100,
+                  height: 100,
+                  decoration: BoxDecoration(
+                    color: colorScheme.errorContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.error_outline_rounded,
+                    size: 48,
+                    color: colorScheme.onErrorContainer,
+                  ),
                 ),
-                child: Icon(
-                  Icons.error_outline_rounded,
-                  size: 48,
-                  color: colorScheme.onErrorContainer,
-                ),
-              ),
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
+            ],
             if (title != null) ...[
               Text(
                 title!,

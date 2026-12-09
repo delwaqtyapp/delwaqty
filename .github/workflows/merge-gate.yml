@@ -157,4 +157,11 @@ jobs:
             echo
             echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job on the pull_request event, which updates one check run per head in place.'
           } >> "$GITHUB_STEP_SUMMARY"
+          # Nothing to judge yet is not this job's failure. It writes no check run, so a red
+          # conclusion here attaches to the default branch's head and reads, to anyone looking at
+          # the runs list, as the default branch's gate being broken. The report above already
+          # says what the state is; the exit code should say only whether the report ran.
+          case "$rc" in
+            3|4) echo "rc=$rc: no verdict to judge at this head. Reported above, nothing posted, exiting 0." ; exit 0 ;;
+          esac
           exit $rc

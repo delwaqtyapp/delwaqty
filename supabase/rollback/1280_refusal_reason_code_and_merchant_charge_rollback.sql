@@ -1,4 +1,4 @@
--- 1279 rollback: the refusal carries no reason again, and the merchant is charged
+-- 1280 rollback: the refusal carries no reason again, and the merchant is charged
 -- nothing for one.
 --
 -- It refuses to run while any incident carries a reason. Dropping the column drops
@@ -13,7 +13,7 @@ BEGIN
               WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                 AND column_name = 'refusal_reason_code')
      AND EXISTS (SELECT 1 FROM public.delivery_incidents WHERE refusal_reason_code IS NOT NULL) THEN
-    RAISE EXCEPTION '1279 rollback refused: an incident carries a refusal_reason_code, and dropping the column would lose it';
+    RAISE EXCEPTION '1280 rollback refused: an incident carries a refusal_reason_code, and dropping the column would lose it';
   END IF;
 END
 $g$;

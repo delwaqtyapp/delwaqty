@@ -1,4 +1,4 @@
--- 1279: a refused delivery records WHY it was refused, and the merchant pays the
+-- 1280: a refused delivery records WHY it was refused, and the merchant pays the
 -- delivery fee when the fault is his.
 --
 -- WHAT THIS IS. The reason code on the refusal incident, and nothing else:
@@ -27,25 +27,36 @@
 -- merchant-fault cases (missing, wrong, spoiled); the mapping of those three to the
 -- merchant charge here is his rule applied, not a new one.
 --
--- ROLLBACK: supabase/rollback/1279_refusal_reason_code_and_merchant_charge_rollback.sql
+-- ROLLBACK: supabase/rollback/1280_refusal_reason_code_and_merchant_charge_rollback.sql
+--
+-- NUMBER: this was opened as 1279 and renumbered before merge, because the DB keeper
+-- opened PR #1462 with 1279 minutes later and 1279 lands first. The first PR opened
+-- with a number owns it; the later one renumbers. Nothing else changed with the number.
+--
+-- NAMED GAP, not carried here: 1159's refusal-fee exclusion from the merchant
+-- wallet-lock clock. 1159 replaces _mwallet_post to keep a refusal fee out of that
+-- clock, and its replacement is written from 533's body, so it drops 749's
+-- grace_hours_at_start patch. Carrying it would make this file the next instance of
+-- the substitution-patch bug, so the exclusion needs its own change, written from the
+-- installed body. Until then a refusal fee counts toward the merchant's lock clock.
 -- No BEGIN/COMMIT: the applier owns the transaction.
 
 -- ─────────── A0: what must already be true ────────────────────────────────
 DO $a0$
 BEGIN
   IF to_regclass('public.delivery_incidents') IS NULL THEN
-    RAISE EXCEPTION '1279 A0: delivery_incidents is missing';
+    RAISE EXCEPTION '1280 A0: delivery_incidents is missing';
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '1279 A0: 849''s captain_report_customer_refused(uuid,text) is missing; 849 must land first';
+    RAISE EXCEPTION '1280 A0: 849''s captain_report_customer_refused(uuid,text) is missing; 849 must land first';
   END IF;
   IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '1279 A0: _mwallet_post is missing; 533 must land first';
+    RAISE EXCEPTION '1280 A0: _mwallet_post is missing; 533 must land first';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'merchants'
                     AND column_name = 'owner_user_id') THEN
-    RAISE EXCEPTION '1279 A0: merchants.owner_user_id is missing';
+    RAISE EXCEPTION '1280 A0: merchants.owner_user_id is missing';
   END IF;
 END
 $a0$;
@@ -276,30 +287,30 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                     AND column_name = 'refusal_reason_code') THEN
-    RAISE EXCEPTION '1279 postcheck: delivery_incidents.refusal_reason_code was not added';
+    RAISE EXCEPTION '1280 postcheck: delivery_incidents.refusal_reason_code was not added';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'delivery_incidents_refusal_reason_code_check') THEN
-    RAISE EXCEPTION '1279 postcheck: the four-value check on refusal_reason_code is missing';
+    RAISE EXCEPTION '1280 postcheck: the four-value check on refusal_reason_code is missing';
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
-    RAISE EXCEPTION '1279 postcheck: the three-argument report function was not created';
+    RAISE EXCEPTION '1280 postcheck: the three-argument report function was not created';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure;
   IF position('refusal_delivery_fee' in v_src) = 0 THEN
-    RAISE EXCEPTION '1279 postcheck: the merchant charge is not on the report path';
+    RAISE EXCEPTION '1280 postcheck: the merchant charge is not on the report path';
   END IF;
   IF position('INVALID_REASON' in v_src) = 0 THEN
-    RAISE EXCEPTION '1279 postcheck: the reason is not validated on the report path';
+    RAISE EXCEPTION '1280 postcheck: the reason is not validated on the report path';
   END IF;
   -- What this file must NOT have brought in. A debt table or a waiver table here
   -- would mean the model question was decided by a migration nobody argued.
   IF to_regclass('public.customer_delivery_debts') IS NOT NULL THEN
-    RAISE EXCEPTION '1279 postcheck: customer_delivery_debts exists; this file must not create a customer debt model';
+    RAISE EXCEPTION '1280 postcheck: customer_delivery_debts exists; this file must not create a customer debt model';
   END IF;
   IF to_regclass('public.refusal_waivers') IS NOT NULL THEN
-    RAISE EXCEPTION '1279 postcheck: refusal_waivers exists; the waiver model is not this file';
+    RAISE EXCEPTION '1280 postcheck: refusal_waivers exists; the waiver model is not this file';
   END IF;
 END
 $pc$;

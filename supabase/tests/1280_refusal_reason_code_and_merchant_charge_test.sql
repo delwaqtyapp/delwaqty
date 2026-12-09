@@ -1,4 +1,4 @@
--- Test for 1279: the refusal reason code, and the merchant charge when the fault is his.
+-- Test for 1280: the refusal reason code, and the merchant charge when the fault is his.
 --
 --   A  the column exists and only the four values are accepted; 'other' is refused
 --      with INVALID_REASON and leaves no incident behind.

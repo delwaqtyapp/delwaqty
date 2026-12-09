@@ -85,10 +85,8 @@ BASELINE = {
             'trigger:dpal_no_update_delete',
         }),
     '604_platform_top_vulns': ('open',
-        'REAL GAP, not an exception: the rollback reverses only 604 section 6b and the section 7 index re-keying, and says so in its own header - four functions 604 creates are left behind. Tracker: OPEN-604-ROLLBACK',
+        "REAL GAP, not an exception: 604 replaces two functions and the rollback restores neither body, for a reason that is a limit of the statement and not a judgement about whether 604 should be undone. CREATE OR REPLACE FUNCTION writes proconfig from the SET clause of the statement it is given, so a restored body carries the settings baked into that body and nothing else: 216's body for deliveries_view_update and 472's body for verify_whatsapp_otp both say SET search_path TO 'public', and 840 then ran ALTER FUNCTION ... SET search_path TO 'public', 'pg_temp' on both to remove the temp-first lookup. Restoring either body would reset proconfig to 'public' and silently undo 840 on that function. The other two functions 604 touches are covered: create_reservation is dropped, because 604 is the only file that ever defines that name, and _direct_commission_post is restored and pinned to 616's body. Tracker: OPEN-604-ROLLBACK",
         {
-            'function:_direct_commission_post',
-            'function:create_reservation',
             'function:deliveries_view_update',
             'function:verify_whatsapp_otp',
         }),

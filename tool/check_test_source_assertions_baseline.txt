@@ -14,3 +14,4 @@ supabase/tests/449_customer_surface_hardening_test.sql|asserts the md5 of campai
 supabase/tests/425_driver_locations_post_delivery_test.sql|snapshots a policy's qual text before and after the migration and compares the two
 supabase/tests/1243_reapply_is_a_noop_test.sql|snapshots md5(prosrc) and length before re-applying the migration and compares them to the same measurement after it; no hash is pinned in the file, and the point is that a second apply rewrites nothing
 supabase/tests/quarantine/431_pharmacy_retirement_test.sql|quarantined; asserts md5(prosrc) of a function equals a pinned hash
+supabase/tests/1271_zero_amount_hold_release_test.sql|asserts the md5 of _driver_insurance_release's composed body, so a later migration that replaces it and drops the zero-amount guard is caught

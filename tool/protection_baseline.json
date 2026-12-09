@@ -1,0 +1,86 @@
+{
+  "_note": "What this repository expects of its own protection. Every list below is parsed from tool/merge_gate.sh at the sha in measured_at, never typed by hand: a number a human types is a claim, a number a script prints is a measurement. This file sits under tool/, which is in MONEY_PATHS, so changing the criteria is a money change needing two lanes neither of them the producer. Regenerate the gate pins with `python3 tool/check_protection_audit.py --repin`.",
+  "measured_at": "1240a1b4299d3a57536205290b6a7e2f303392b0",
+  "gate": {
+    "path": "tool/merge_gate.sh",
+    "REQUIRED_CONTEXTS": [
+      "Analyze & Format",
+      "Test",
+      "Secret scan",
+      "pgTAP RLS negative tests",
+      "adr-convention",
+      "Harness suites"
+    ],
+    "MONEY_PATHS": [
+      "supabase/migrations/",
+      "supabase/rollback/",
+      "supabase/tests/",
+      "supabase/harness/",
+      "supabase/functions/",
+      "supabase/baseline/",
+      "supabase/config.toml",
+      "tool/",
+      ".github/workflows/",
+      "scripts/run_rollback.sh",
+      "lib/features/customer/wallet/",
+      "lib/features/_shared/order_payments/",
+      "lib/features/admin/financial/"
+    ],
+    "MONEY_RPCS": [
+      "create_order",
+      "request_refund",
+      "admin_review_refund",
+      "admin_settle_customer_refund_from_merchant_insurance",
+      "pos_void_sale",
+      "cashier_sync_push",
+      "cashier_daily_close",
+      "wallet_topup",
+      "wallet_pay",
+      "wallet_adjust",
+      "wallet_refund",
+      "_wallet_credit",
+      "_platform_credit_grant",
+      "_platform_credit_spend",
+      "_platform_credit_restore"
+    ],
+    "CLIENT_PREFIXES": [
+      "lib/",
+      "pos/"
+    ],
+    "SECURITY_LANE": "security reviewer",
+    "CODE_LANE": "code reviewer",
+    "VERDICT_LOGIN": "delwaqtyapp"
+  },
+  "a8_commit_author_binding": {
+    "built": false,
+    "why": "The gate derives the producing lane from the PRODUCED BY: line of the GO comments; there is no commit-author read anywhere in it. So a producing lane that writes 'PRODUCED BY: <third lane>' in its own GO makes that GO count as non-producing, and one other lane's GO then satisfies the two-lane money rule. Recorded as unbuilt on purpose: the audit fails while this is false rather than ticking a row that describes nothing. Flip to true only in the change that makes the gate read commit author identities and refuse a GO whose PRODUCED BY disagrees with them."
+  },
+  "protection": {
+    "required_status_checks.contexts": [
+      "Analyze & Format",
+      "Test",
+      "Secret scan",
+      "pgTAP RLS negative tests",
+      "adr-convention",
+      "verdict-lanes"
+    ],
+    "required_conversation_resolution": false,
+    "conversation_resolution_note": "The repository does not rely on required conversation resolution: the verdict-lanes check carries the judgement and is required, so a thread being unresolved does not block. Recorded rather than dropped."
+  },
+  "b3a_harness_suites": {
+    "required_at_branch_level": false,
+    "why": "harness-suites.yml is path-filtered on pull_request to supabase/** and its own file, so on a PR touching no supabase path the check never posts and a branch-level requirement would block that merge forever. Measured on the 20 most recently merged PRs at 2026-12-09: 10 carry a Harness suites check run (all success), 10 carry none, across 492 check runs read. The protection lives in the gate's two conditional branches instead. The finding that it was missing from protection was raised by the main agent and answered by the security lane: its absence from protection is correct."
+  },
+  "policy_census": {
+    "public|anon": 4,
+    "public|authenticated": 4,
+    "graphql|anon": 4,
+    "graphql|authenticated": 4,
+    "graphql_public|anon": 4,
+    "graphql_public|authenticated": 4,
+    "cron|anon": 0,
+    "cron|authenticated": 0,
+    "extensions|anon": 0,
+    "extensions|authenticated": 0
+  }
+}

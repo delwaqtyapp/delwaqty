@@ -170,6 +170,26 @@ class of credential the 2026-12-09 secret scan found in the history, and the mer
 the better check anyway: the token that merges is the token that reads, so there is no gap between
 what the check saw and what the merge did.
 
+### Signing: read the run, not the badge
+
+Two workflow runs can exist at one commit - a `pull_request` run and an `issue_comment` run, or a
+re-run beside its original - and the badge shows whichever concluded, which need not be the one that
+decides. Before signing, open the run that carries the required contexts and read its job list: which
+jobs ran, which were skipped, and which were cancelled. A cancelled job posts no conclusion at all,
+and that looks like a missing check rather than a failed one. On 2026-12-09 an `issue_comment` run
+cancelled the `pull_request` run at the head of #1504, so `PR verdict` was never published there while
+every other badge on the commit was green.
+
+### The gate must say what it examined
+
+A green that does not name what it read is indistinguishable from a green that read nothing. The gate
+is required to record the check-run ids and job names it read for the required contexts, and to print
+them with its verdict, so the reader can tell a pass that found everything correct from a pass that
+found nothing to look at. **It does not do that yet**: `tool/merge_gate.sh` reads the check runs and
+prints their status and conclusion, not the run and job it took them from. Until it does, the run ids
+in the rule above are the record, and a green from the gate is a claim about the contexts it lists
+and nothing more.
+
 ### The exact strings a verdict has to carry
 
 The gate compares whole values, exactly. `APPROVED BY: Delwaqty security reviewer` matches nothing,

@@ -271,6 +271,17 @@ jobs:
         run: |
           python3 tool/check_rule_table.py --self-test
           python3 tool/check_rule_table.py
+      - name: Required-contexts checker's logic
+        # The live half of this checker reads branch protection, and GITHUB_TOKEN
+        # cannot: the endpoint answers 403 to a workflow token, which is why the
+        # comparison runs in tool/merge_pr.sh, in the merge path, with the token
+        # that can read it. What runs here is the self-test - the comparison and
+        # the baseline parsing, on fixtures - so the logic is exercised on every
+        # PR even though the live read is not. Naming it here is also what
+        # tool/check_checker_wiring.py requires: a checker no workflow names has
+        # never run against the repository at all.
+        run: |
+          python3 tool/check_required_contexts.py --self-test
       - name: Every check refuses an empty input
         # A check that counts the files it found cannot know the right total, but
         # it always knows when the total is zero, and zero is the case that goes

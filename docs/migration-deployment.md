@@ -372,6 +372,19 @@ not ascending, and `tool/apply_migration.py` takes its high-water from the digit
 `version` cast to bigint. There is no ceiling at 999. The next number is the highest on
 master plus one, skipping numbers claimed by open PRs.
 
+The same failure has a second shape, and the rule is the same for both: a value that is
+correct when the file is written can be false by the time it is applied, so derive it at
+apply time instead of baking it in. The worked example is `1239_pos_stock_batches.sql`,
+which refreshes `_cashier_policy_set_md5` for `products`, `pos_stock_moves`,
+`pos_stock_batches` and `pos_stock_levels`. That hash covers column privileges including
+`REFERENCES`, and `1236_references_trigger_client_surface.sql` revokes `REFERENCES,
+TRIGGER` on every table in `public` three numbers later, so a hash written into 1239 as a
+literal would have been right the day it was cut and wrong the day it ran. It is safe only
+because 1239 writes `INSERT ... VALUES ('products',
+public._cashier_policy_set_md5('products'))` and recomputes. When the value cannot be
+derived, name the command that produced it and the head it was read against - the same
+discipline R5 asks of a number in a report.
+
 The one place a migration number is read as text is the Supabase CLI's own walk:
 `supabase db start` reads `supabase/migrations` in filename order, and in that order
 `1000_x.sql` sits between `000_baseline.sql` and `215_y.sql`. `tool/start_local_db.sh`

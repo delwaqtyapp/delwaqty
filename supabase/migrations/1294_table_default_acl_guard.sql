@@ -1,0 +1,210 @@
+-- 1294: refuse to create a table under a default ACL that grants a client role, and say what to do.
+--
+-- WHY THIS FILE EXISTS. Production holds 291 default-ACL privilege rows across ten schemas and three
+-- owners, measured 2026-12-09 18:04:06Z and printed row by row in docs/MIGRATION_NUMBERS.md under
+-- "The default-ACL census, measured on production 2026-12-09". The rows that matter here are the
+-- table defaults: `supabase_admin` grants `anon` and `authenticated` eight privileges - INSERT,
+-- UPDATE, DELETE, TRUNCATE, TRIGGER, REFERENCES, MAINTAIN and SELECT - on every table it creates in
+-- `public`, `graphql` and `graphql_public`, and `postgres` grants `authenticated` SELECT, REFERENCES,
+-- TRIGGER and MAINTAIN on every table it creates in `public` and `storage`.
+--
+-- THE DEFAULT CANNOT BE REVOKED BY ANYTHING WE CAN REACH, and that is measured rather than assumed:
+-- `ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin ... REVOKE` fails with SQLSTATE 42501 and leaves
+-- the row count unchanged, `postgres` is not a member of `supabase_admin`, and `supabase_admin` has
+-- no member rows at all in production's `pg_auth_members`. So no connection this repository holds can
+-- act as it. There is also no in-database hook that could refuse the CREATE TABLE itself: creating an
+-- event trigger needs superuser, measured on PostgreSQL 17.12 -
+--   ERROR: permission denied to create event trigger "probe_et"
+--   HINT:  Must be superuser to create an event trigger.
+-- and an event trigger owned by `supabase_admin` would be refusing its own tables anyway.
+--
+-- SO THE REFUSAL SITS WHERE THE CREATION IS DECIDED. Two mechanisms, and each proves something the
+-- other cannot:
+--
+--   * public.client_granting_table_defaults() is the detector. It returns every default-ACL entry on
+--     tables that grants `anon`, `authenticated` or `PUBLIC`, with the schema, the owner, the grantee
+--     and the privilege. It takes no `current_user` shortcut, which is the defect this file exists
+--     beside: an assertion filtered by `current_user` cannot see the default held by another role.
+--   * public.assert_table_default_clean(p_schema, p_owner) is the guard. It raises 42501 when that
+--     owner's table default in that schema grants a client role, and its hint says what to do:
+--     create the table as a role whose default is clean and write the grants explicitly. `p_owner`
+--     has no default value on purpose - a guard called about the wrong role answers a question
+--     nobody asked.
+--
+-- WHAT THE REFUSAL IS FOR, in one sentence a reader can act on: it turns "somebody forgot to declare
+-- the grants on this table" from a silent grant of client access into a failure at the moment the
+-- table is created, in the migration that creates it.
+--
+-- WHAT THIS FILE DOES NOT DO. It revokes nothing. The applier's own default - the eight rows under
+-- `postgres` - is revocable and is a separate migration, because a grant change on every future
+-- table and a detector with a tested refusal have different rollbacks and different proof. It also
+-- does not create an event trigger: it cannot, as measured above.
+--
+-- THE MUTATION PROOF, stated here because a guard whose test only ever passes is a guard nobody has
+-- seen refuse: with the RAISE removed from assert_table_default_clean, the test file goes red on the
+-- first assertion that expects 42501 and reports that the guard returned instead of refusing; with
+-- the RAISE restored, the same test is green. Both runs are recorded in the report that carried this
+-- patch.
+--
+-- WHAT A GREEN CI RUN DOES AND DOES NOT MEAN. The test file proves the detector and the refusal work,
+-- on a fabricated default in a scratch schema. It cannot say anything about production's defaults,
+-- because CI builds a fresh database that has none. Production is covered by running the detector
+-- there and comparing to the 56 rows recorded in the census - the deploy lane's job, not CI's. A
+-- green CI is not a clean production and must not be read as one.
+--
+-- WHY THE NUMBER IS 1294, by the rule rather than by preference: a number is the highest of the tree
+-- top and production's applied high-water, plus one, skipping numbers claimed by pushed files on open
+-- pull requests. As of 2026-12-09 20:20 EET that is: tree top 1286
+-- (`1286_carried_shortfall_not_payable_by_code.sql`, blob
+-- `14de7cf4fcc45c3872948198453b8060eb2fa89e`, landed in `6fab14d1`); production's applied high-water
+-- 1285; and claimed by pushed files - 1287 (`fix/1287-references-trigger-per-schema`), 1288
+-- (`fix/1288-retire-delivery-commission-pct`), 1289
+-- (`fix/1289-obligation-closure-attribution`), 1290 (`fix/my-merchant-profile-active-shop`), 1291
+-- (`fix/1291-compensations-bucket-map-rerunnable`), 1292 (`fix/1280-refusal-reason-code`, which is
+-- why a number is read from the file and never from the branch name), 1293
+-- (`fix/cashier-plan-prices-6-and-12-840`). Hence 1294. If a pushed file holds 1294 by the time this
+-- is pushed, this file renumbers and says so here; it does not argue for the number.
+--
+-- Predecessor: none
+-- Not a predecessor: supabase/migrations/906_references_trigger_client_surface.sql and
+-- supabase/migrations/1236_references_trigger_client_surface.sql (named because they hold the fixed
+-- four-name list this census supersedes, and because 906's default-ACL assert is the shape this file
+-- avoids; neither is replaced by this one). This file creates two functions and changes no existing
+-- object.
+
+CREATE OR REPLACE FUNCTION public.client_granting_table_defaults()
+RETURNS TABLE (schema_name text, acl_owner name, grantee text, privilege_type text)
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+  -- aclexplode returns grantee 0 for PUBLIC and no role has oid 0, so a join to pg_roles would drop
+  -- exactly the row that matters most. The name is built with a CASE and filtered on the raw oid.
+  -- pg_get_userbyid(0) returns 'unknown (OID=0)' rather than raising, measured on PostgreSQL 17.12,
+  -- so evaluating it for the PUBLIC row is safe and the CASE still reports the row as PUBLIC.
+  SELECT n.nspname::text,
+         pg_catalog.pg_get_userbyid(d.defaclrole) AS acl_owner,
+         CASE WHEN a.grantee = 0 THEN 'PUBLIC'
+              ELSE pg_catalog.pg_get_userbyid(a.grantee) END AS grantee,
+         a.privilege_type::text
+    FROM pg_catalog.pg_default_acl d
+    JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+   WHERE d.defaclobjtype = 'r'
+     AND (a.grantee = 0
+          OR pg_catalog.pg_get_userbyid(a.grantee) IN ('anon', 'authenticated'))
+   ORDER BY 1, 2, 3, 4
+$fn$;
+
+COMMENT ON FUNCTION public.client_granting_table_defaults() IS
+  'Every default-ACL entry on tables that grants anon, authenticated or PUBLIC, with schema, owner, grantee and privilege. Read-only; used by 1294''s guard and by the census in docs/MIGRATION_NUMBERS.md.';
+
+CREATE OR REPLACE FUNCTION public.assert_table_default_clean(p_schema text, p_owner name)
+RETURNS void
+LANGUAGE plpgsql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+DECLARE
+  v_schema_oid oid;
+  v_rows       text;
+BEGIN
+  IF p_schema IS NULL OR p_owner IS NULL THEN
+    RAISE EXCEPTION '1294: assert_table_default_clean needs both a schema and an owner; the owner has no default value because a check about the wrong role is worse than no check'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT n.oid INTO v_schema_oid FROM pg_catalog.pg_namespace n WHERE n.nspname = p_schema;
+  IF v_schema_oid IS NULL THEN
+    RAISE EXCEPTION '1294: assert_table_default_clean was given schema %, which does not exist', p_schema
+      USING ERRCODE = '3F000';
+  END IF;
+
+  SELECT pg_catalog.string_agg(x.grantee || ' ' || x.privilege_type, ', ' ORDER BY x.grantee, x.privilege_type)
+    INTO v_rows
+    FROM public.client_granting_table_defaults() x
+   WHERE x.schema_name = p_schema
+     AND x.acl_owner = p_owner;
+
+  IF v_rows IS NOT NULL THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = pg_catalog.format('1294: refusing to create a table as %I in schema %I - its default ACL grants client roles %s on every table it creates, and nothing this repository can reach is able to revoke that default', p_owner, p_schema, v_rows),
+      DETAIL  = 'Measured on production 2026-12-09: 291 default-ACL privilege rows across ten schemas and three owners. The rows behind this message are printed in docs/MIGRATION_NUMBERS.md under "The default-ACL census, measured on production 2026-12-09".',
+      HINT    = 'Create the table as a role whose default ACL in this schema grants no client role, and write the exact GRANT statements in the migration that creates it. If the table must be owned by supabase_admin, stop and ask the supervising partner for an exception: the default cannot be revoked by the applier, and a table created under it is readable by every authenticated user until somebody notices.';
+  END IF;
+END
+$fn$;
+
+COMMENT ON FUNCTION public.assert_table_default_clean(text, name) IS
+  'Refuses (42501) when the named owner''s table default in the named schema grants a client role, and says what to do instead. Called by migrations before they create a table in a schema where a client-granting default exists.';
+
+-- Neither function is client surface. PUBLIC is revoked explicitly rather than relied on, because a
+-- default ACL in this very database grants new functions EXECUTE to client roles.
+REVOKE ALL ON FUNCTION public.client_granting_table_defaults() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.assert_table_default_clean(text, name) FROM PUBLIC, anon, authenticated, service_role;
+
+DO $chk$
+DECLARE
+  v_pairs     int := 0;
+  v_refused   int := 0;
+  v_row       record;
+  v_sqlstate  text;
+BEGIN
+  -- The functions exist with the exact signatures this file declares, and are not security definer.
+  IF to_regprocedure('public.client_granting_table_defaults()') IS NULL THEN
+    RAISE EXCEPTION '1294: the detector is missing after creation';
+  END IF;
+  IF to_regprocedure('public.assert_table_default_clean(text, name)') IS NULL THEN
+    RAISE EXCEPTION '1294: the guard is missing after creation';
+  END IF;
+  IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.client_granting_table_defaults()'::regprocedure)
+     OR (SELECT prosecdef FROM pg_proc WHERE oid = 'public.assert_table_default_clean(text, name)'::regprocedure) THEN
+    RAISE EXCEPTION '1294: one of the functions is SECURITY DEFINER, and neither should be';
+  END IF;
+
+  -- Client roles cannot execute either function.
+  IF has_function_privilege('anon', 'public.client_granting_table_defaults()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.client_granting_table_defaults()', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.assert_table_default_clean(text, name)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.assert_table_default_clean(text, name)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1294: a client role can execute one of these functions';
+  END IF;
+
+  -- The detector only ever reports client grantees.
+  IF EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+              WHERE d.grantee NOT IN ('PUBLIC', 'anon', 'authenticated')) THEN
+    RAISE EXCEPTION '1294: the detector returned a grantee that is not a client role, so its filter is wrong';
+  END IF;
+
+  -- A schema that does not exist refuses with 3F000 rather than answering clean.
+  BEGIN
+    PERFORM public.assert_table_default_clean('1294_no_such_schema', 'postgres');
+    RAISE EXCEPTION '1294: the guard answered cleanly for a schema that does not exist';
+  EXCEPTION WHEN invalid_schema_name THEN
+    NULL;
+  END;
+
+  -- Self-consistency on whatever this database actually holds: every (schema, owner) pair the
+  -- detector reports must be refused by the guard. On a fresh build there are no such pairs and this
+  -- loop is empty, which is why the test file fabricates one - this loop proves the guard refuses the
+  -- real catalogue, and the test proves it refuses at all.
+  FOR v_row IN
+    SELECT DISTINCT d.schema_name, d.acl_owner FROM public.client_granting_table_defaults() d
+     ORDER BY 1, 2
+  LOOP
+    v_pairs := v_pairs + 1;
+    BEGIN
+      PERFORM public.assert_table_default_clean(v_row.schema_name, v_row.acl_owner);
+      RAISE EXCEPTION '1294: the guard answered cleanly for %.%, which the detector reports as client-granting', v_row.schema_name, v_row.acl_owner;
+    EXCEPTION WHEN insufficient_privilege THEN
+      v_refused := v_refused + 1;
+    END;
+  END LOOP;
+
+  RAISE NOTICE '1294: % client-granting (schema, owner) pairs found on this database, % refused by the guard; the refusal itself is exercised on a fabricated default by 1294_table_default_acl_guard_test.sql', v_pairs, v_refused;
+  IF v_refused <> v_pairs THEN
+    RAISE EXCEPTION '1294: % pairs found but only % refused', v_pairs, v_refused;
+  END IF;
+END
+$chk$;

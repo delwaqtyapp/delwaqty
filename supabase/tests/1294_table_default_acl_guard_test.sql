@@ -1,0 +1,88 @@
+-- 1294: the guard must refuse, and the test proves it by making it refuse.
+--
+-- Runs inside one transaction and rolls back, so the scratch schema and its defaults leave nothing
+-- behind. It needs no superuser: a role can set its own default ACL in a schema it may create in, and
+-- the guard reads the catalogue rather than any privilege, so this runs where the guard runs.
+--
+-- If the RAISE inside assert_table_default_clean is removed, the first DO block below reports that the
+-- guard answered instead of refusing and the file fails. That is the mutation proof.
+
+BEGIN;
+
+CREATE SCHEMA t1294_dirty;
+CREATE SCHEMA t1294_clean;
+CREATE SCHEMA t1294_public;
+
+-- a default that grants a client role: the case the guard exists for
+ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_dirty GRANT SELECT, INSERT ON TABLES TO anon;
+
+-- a default that grants only a non-client role: must pass
+ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_clean GRANT SELECT ON TABLES TO service_role;
+
+-- a default that grants PUBLIC, which no role join would see
+ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_public GRANT SELECT ON TABLES TO PUBLIC;
+
+DO $t$
+DECLARE v_state text; v_msg text; v_hint text;
+BEGIN
+  -- 1. the dirty default is refused, with the grantee and the privilege named in the message
+  BEGIN
+    PERFORM public.assert_table_default_clean('t1294_dirty', current_user);
+    RAISE EXCEPTION '1294 test: the guard answered cleanly for a schema whose default grants anon, so the refusal is not wired';
+  EXCEPTION WHEN insufficient_privilege THEN
+    GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_hint = PG_EXCEPTION_HINT;
+    IF v_msg NOT LIKE '%anon SELECT%' AND v_msg NOT LIKE '%anon INSERT%' THEN
+      RAISE EXCEPTION '1294 test: refused, but the message does not name the grantee and privilege: %', v_msg;
+    END IF;
+    IF v_hint IS NULL OR v_hint NOT LIKE '%exact GRANT statements%' OR v_hint NOT LIKE '%supervising partner%' THEN
+      RAISE EXCEPTION '1294 test: refused without saying what to do instead; hint was %', v_hint;
+    END IF;
+    RAISE NOTICE '1294 test: refused (42501) and the hint says what to do';
+  END;
+
+  -- 2. a default granting only a non-client role passes
+  PERFORM public.assert_table_default_clean('t1294_clean', current_user);
+  RAISE NOTICE '1294 test: a service_role-only default is not refused';
+
+  -- 3. PUBLIC is refused and reported as PUBLIC, not as a missing role
+  BEGIN
+    PERFORM public.assert_table_default_clean('t1294_public', current_user);
+    RAISE EXCEPTION '1294 test: the guard answered cleanly for a PUBLIC default';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE '1294 test: a PUBLIC default is refused';
+  END;
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+                  WHERE d.schema_name = 't1294_public' AND d.grantee = 'PUBLIC') THEN
+    RAISE EXCEPTION '1294 test: the detector did not report the PUBLIC grant as PUBLIC';
+  END IF;
+
+  -- 4. a schema that does not exist refuses rather than answering clean
+  BEGIN
+    PERFORM public.assert_table_default_clean('t1294_absent', current_user);
+    RAISE EXCEPTION '1294 test: the guard answered cleanly for a schema that does not exist';
+  EXCEPTION WHEN invalid_schema_name THEN
+    RAISE NOTICE '1294 test: a missing schema raises 3F000';
+  END;
+
+  -- 5. no owner means no answer, rather than an answer about current_user
+  BEGIN
+    PERFORM public.assert_table_default_clean('t1294_dirty', NULL);
+    RAISE EXCEPTION '1294 test: the guard accepted a NULL owner';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    RAISE NOTICE '1294 test: a NULL owner raises 22023';
+  END;
+
+  -- 6. the detector reports the dirty pair and not the clean one
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+                  WHERE d.schema_name = 't1294_dirty' AND d.acl_owner = current_user) THEN
+    RAISE EXCEPTION '1294 test: the detector did not report the dirty pair';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+              WHERE d.schema_name = 't1294_clean') THEN
+    RAISE EXCEPTION '1294 test: the detector reported the clean schema';
+  END IF;
+  RAISE NOTICE '1294 test: detector reports the dirty pair and skips the clean one';
+END
+$t$;
+
+ROLLBACK;

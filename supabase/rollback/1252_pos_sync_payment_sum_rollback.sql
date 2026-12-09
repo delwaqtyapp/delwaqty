@@ -1,6 +1,6 @@
 -- Rollback for 1252: take the payment-sum guard back out of public.cashier_sync_push.
 --
--- It reverses the same six anchored edits 1252 applied, in the same shape: it does not
+-- It reverses the same seven anchored edits 1252 applied, in the same shape: it does not
 -- restore a whole body, so it cannot overwrite 1242's stock markers on the way back. It
 -- refuses if the guard is not installed (nothing to undo) and it proves after the fact that
 -- the guard is gone and that the markers the body carried are still there.

@@ -47,7 +47,7 @@
 --
 -- WHAT THE ROLLBACK DOES
 --
--- supabase/rollback/1252_pos_sync_payment_sum_rollback.sql reverses these same six edits,
+-- supabase/rollback/1252_pos_sync_payment_sum_rollback.sql reverses these same seven edits,
 -- anchored the same way, and proves the guard is gone and 1242's markers survived. It does
 -- not restore a whole body either. (The rollback written for 1120 restored 1115's body
 -- literally and pinned the body 1120 installed as 688206252019cb1b16b0236d61ea1390 / 43138 -

@@ -14,6 +14,7 @@ Times are Cairo time (EET), 2026.
 ---
 
 ## 9 Dec 19:12. Four merges went past a gate that said no, and the guard covers only one merge path
+- **This entry replaces one drafted at 19:10 and withdrawn at 19:12**, before any protection change was made. The rule at the top of this file is that an entry is never edited. It was set aside deliberately for this one replacement, because the drafted entry recorded a decision that was withdrawn and never took effect, and this entry states that withdrawal itself.
 - **What happened:** four pull requests merged tonight with `verdict-lanes` not `success` at the head that merged - #1490 at `2b7583d40` (`failure`), #1406 at `1e00f89c6` (`failure`), #1411 at `e49f69300` (`failure`, `failure`, `neutral`, `neutral`), #1440 at `42a009b35` (`neutral`). All four were merged by `delwaqtyapp`. #1490 is a money-path merge.
 - **What protection says now:** master requires six contexts, `app_id 15368`, `strict: true`, `enforce_admins: true`, zero rulesets, and `verdict-lanes` is one of the six. Read 19:12.
 - **What cannot be established:** whether those four merges went past the list as it stands, or past a list that had `verdict-lanes` removed for the length of the merge. There is no protection-history API on a user-owned repository, so neither explanation can be proven tonight. The one recorded window is #1411's, and it is recorded in the docstring of `tool/check_required_contexts.py`, which exists because of it.

@@ -25,12 +25,16 @@ MONEY_PATHS=(
   # line existed a change to it was classed non-money, so one GO from a lane other than the
   # producer cleared it. The directories are the ones that carry the arithmetic, measured at
   # d0c772036 with git grep -ciE 'price|stock|amount|total|refund': Sales 71, Sync 68, Returns 56,
-  # Catalog 14, Close 6, Text 4 (MoneyText), plus Import, where the catalogue runner reads a price
-  # and a stock figure out of a CSV and applies them. The rest of pos/ stays non-money unless a
-  # diff names one of MONEY_RPCS, which CLIENT_PREFIXES already covers for pos/ as it does for lib/.
+  # Catalog 14, Close 6, Text 4 (MoneyText). The rest of pos/ stays non-money unless a diff names
+  # one of MONEY_RPCS, which CLIENT_PREFIXES already covers for pos/ as it does for lib/.
+  #
+  # Import/ is deliberately absent: the catalogue runner that reads a price and a stock figure out
+  # of a CSV is #1390's, and at d0c772036 there is no pos/Delwaqty.Pos.Core/Import/ in the tree and
+  # no file under pos/ contains "csv" at all. An entry that matches nothing today would make this
+  # list look wider than it is, which is the rule the MONEY_RPCS comment above already states. The
+  # change that lands #1390 adds the entry in the same commit that gives it something to match.
   "pos/Delwaqty.Pos.Core/Sales/" "pos/Delwaqty.Pos.Core/Sync/" "pos/Delwaqty.Pos.Core/Returns/"
-  "pos/Delwaqty.Pos.Core/Catalog/" "pos/Delwaqty.Pos.Core/Close/" "pos/Delwaqty.Pos.Core/Import/"
-  "pos/Delwaqty.Pos.Core/Text/"
+  "pos/Delwaqty.Pos.Core/Catalog/" "pos/Delwaqty.Pos.Core/Close/" "pos/Delwaqty.Pos.Core/Text/"
 )
 # Money by content, for the client trees where a colour change and a money call live side by side.
 # Every name here was measured in the tree at 661cb987; a name that can never fire would make the

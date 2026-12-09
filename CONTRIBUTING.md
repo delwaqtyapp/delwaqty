@@ -194,7 +194,12 @@ than an error, and the lane reports "waiting on CI" about a wait that will never
 
 **The fix is a merge, not a force-push.** Merge `origin/master` into the branch, resolve the
 conflict, push, and say the new head out loud. `supabase/migrations/DEPENDENCIES.txt` is the file
-that conflicts, and both sides' lines are kept in numeric order. Then, in the PR comment, state
+that conflicts: keep both sides' dependency lines, and do not describe the result as "in numeric
+order", because the order is not what makes it right. `tool/apply_migration.py`'s
+`load_dependencies()` returns a `{version: [deps]}` structure and `tool/derive_chain_holdout.py`
+builds `requires` edges from the `N requires ...` lines, so neither reads the file as a sequence -
+both lines kept is the whole requirement, and a claim about layout is a claim about nothing.
+Then, in the PR comment, state
 that the head is a merge of master and name what master brought in, so the next reader knows the
 diff against the previous head contains master's changes and not new work.
 

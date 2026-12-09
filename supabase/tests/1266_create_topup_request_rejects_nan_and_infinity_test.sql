@@ -11,9 +11,12 @@
 --      a test where every input is refused cannot tell a working guard from a function
 --      that refuses everything.
 --   C  the red proof of the guard itself. The old predicate is evaluated on NaN and on
---      Infinity and shown to be unable to fire - NaN <= 0 is NULL and Infinity <= 0 is
---      false - which is why the NaN case in B could not have been caught before this
---      migration. It also probes the column: numeric(12,2) stores NaN and refuses
+--      Infinity and shown to be unable to fire - NaN <= 0 is false, because NaN sorts
+--      above every other number, and Infinity <= 0 is false - which is why the NaN case
+--      in B could not have been caught before this migration. The assertion is that the
+--      old predicate is NOT TRUE, which is what "does not fire" means for a plpgsql IF;
+--      the first head of this file asserted IS NOT NULL and went red on a correct
+--      database, because the comparison is false rather than unknown. It also probes the column: numeric(12,2) stores NaN and refuses
 --      Infinity, so before 1266 a NaN request row was written and an Infinity request
 --      died on the column instead of on the guard. If the old predicate could refuse
 --      NaN, this block raises: the assertion in B would then be proving nothing.
@@ -141,8 +144,8 @@ BEGIN
   -- The old predicate, evaluated the way plpgsql evaluates an IF condition.
   v_old_on_nan := ('NaN'::numeric IS NULL OR 'NaN'::numeric <= 0);
   v_old_on_inf := ('Infinity'::numeric IS NULL OR 'Infinity'::numeric <= 0);
-  IF v_old_on_nan IS NOT NULL THEN
-    RAISE EXCEPTION 'C: the old predicate fires on NaN - then B proves nothing and this file is wrong about the hole';
+  IF v_old_on_nan IS NOT FALSE THEN
+    RAISE EXCEPTION 'C: the old predicate fires on NaN, or cannot be shown not to - then B proves nothing and this file is wrong about the hole';
   END IF;
   IF v_old_on_inf IS NOT FALSE THEN
     RAISE EXCEPTION 'C: the old predicate fires on Infinity - then B proves nothing and this file is wrong about the hole';

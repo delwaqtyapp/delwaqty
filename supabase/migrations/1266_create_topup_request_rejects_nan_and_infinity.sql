@@ -7,9 +7,12 @@
 -- supabase/migrations/*.sql`, which reports one stage and leaves md5 ae812823... / 4069.
 -- numeric has two values that are neither null nor <= 0, and a plpgsql comparison
 -- cannot catch either of them:
---   * NaN. 'NaN'::numeric <= 0 is NULL, so the IF does not fire. NaN is storable in
---     numeric(12,2), so the request row is written with amount = NaN and the owner is
---     asked to approve a top-up for an amount that is not a number.
+--   * NaN. PostgreSQL sorts NaN above every other number, so 'NaN'::numeric <= 0 is
+--     FALSE and the IF does not fire: the guard is silent, not uncertain. 855:36-38
+--     records the same ordering for the insurance ceiling. NaN is storable in
+--     numeric(12,2) and passes CHECK (amount > 0) for that same reason, so the request
+--     row is written with amount = NaN and the owner is asked to approve a top-up for an
+--     amount that is not a number.
 --   * Infinity. 'Infinity'::numeric <= 0 is false, so the IF does not fire either.
 --     numeric(12,2) refuses it at the INSERT, so the caller gets a column error out of a
 --     SECURITY DEFINER function instead of INVALID_AMOUNT.
@@ -30,10 +33,21 @@
 -- ownership check, the idempotency path, the owner notifications, the EXCEPTION handler.
 -- One guard, three added comparisons.
 --
--- PIN. The replaced body is pinned on prosrc: length 4069, md5 ae812823bd61eb58abbf562305ea4803.
--- The guard strips trailing newlines before hashing, so a replay that stores the same body
--- with one more newline is accepted and a body that differs in any other way is refused
--- with the measured values printed.
+-- PIN. The replaced body is pinned on prosrc: length 4069, and md5 of the body with its
+-- trailing newlines stripped, 1f92b3307d4ac0e5b7191a9b091e6285. The stripping is why two
+-- digests exist for one body: md5(prosrc) of 000_baseline's function is
+-- ae812823bd61eb58abbf562305ea4803 and md5(rtrim(prosrc, E'\n')) is the value pinned here.
+-- The first head of this file pinned the raw digest and compared it with the stripped one,
+-- so the guard refused the body it was written against and the file could not apply. The
+-- guard strips trailing newlines before hashing, so a replay that stores the same body with
+-- one more newline is accepted and a body that differs in any other way is refused with the
+-- measured values printed.
+--
+-- The body this file installs is pinned the same way, after the replace: stripped length
+-- 4589 and md5 0a048a545c7ef0b2547711941024eec5 (raw prosrc length 4590, whose unstripped
+-- md5 is a different digest). A replace that ran and stored something else raises instead
+-- of passing, so "the migration applied" means the body in the database is the one this
+-- file writes, not merely that no statement errored.
 --
 -- NUMBER. 1266. Master's file high-water is 1260; #1387 holds 1262, #1391 1263, #1393 1264
 -- and #1397 1265. 1117 was the first number named for this fix and it is wrong: the
@@ -61,7 +75,7 @@ BEGIN
   v_md5 := md5(rtrim(v_prosrc, E'\n'));
   RAISE NOTICE '1266 pre-image: length %, md5 %', v_len, v_md5;
 
-  IF v_len NOT BETWEEN 4069 AND 4071 OR v_md5 <> 'ae812823bd61eb58abbf562305ea4803' THEN
+  IF v_len NOT BETWEEN 4069 AND 4071 OR v_md5 <> '1f92b3307d4ac0e5b7191a9b091e6285' THEN
     RAISE EXCEPTION '1266: create_topup_request is not the body this migration was written against (live length %, md5 %) - re-pin', v_len, v_md5;
   END IF;
   IF position('IF p_amount IS NULL OR p_amount <= 0 THEN' in v_prosrc) = 0 THEN
@@ -90,9 +104,10 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
   END IF;
   -- 1266: numeric has two values that are neither null nor <= 0, so the old
-  -- one-line guard could not fire on them. NaN passes because 'NaN' <= 0 is NULL;
-  -- Infinity passes because 'Infinity' <= 0 is false and only the numeric(12,2)
-  -- column refuses it, as an error out of a SECURITY DEFINER function.
+  -- one-line guard could not fire on them. 'NaN' <= 0 is FALSE, not NULL: NaN sorts
+  -- above every number, so the comparison is false and the guard does not fire.
+  -- 'Infinity' <= 0 is false for the same reason, and only the numeric(12,2) column
+  -- refuses it, as a raw column error out of a SECURITY DEFINER function.
   IF p_amount IS NULL
      OR p_amount = 'NaN'::numeric
      OR p_amount = 'Infinity'::numeric
@@ -212,7 +227,18 @@ BEGIN
     RAISE EXCEPTION '1266: authenticated lost EXECUTE - this file changes no grant';
   END IF;
 
-  RAISE NOTICE '1266 post-image: length %, md5 %', length(v_prosrc), md5(rtrim(v_prosrc, E'\n'));
+  -- Both sides pinned, the way 1246 does it: the body this file installs is named by its own
+  -- digest, so a replace that ran and wrote something else fails here instead of being
+  -- certified by the NOTICE below. Both numbers are taken from the stripped body, the shape
+  -- the pre-image pin uses: measuring length on the raw body and the digest on the stripped
+  -- one is how the first head of this file came to refuse the body it was written against.
+  IF length(rtrim(v_prosrc, E'\n')) <> 4589
+     OR md5(rtrim(v_prosrc, E'\n')) <> '0a048a545c7ef0b2547711941024eec5' THEN
+    RAISE EXCEPTION '1266 postcheck: the installed body is stripped length %, md5 %, not 4589 / 0a048a545c7ef0b2547711941024eec5',
+      length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n'));
+  END IF;
+  RAISE NOTICE '1266 post-image: stripped length %, md5 % (raw prosrc length %)',
+    length(rtrim(v_prosrc, E'\n')), md5(rtrim(v_prosrc, E'\n')), length(v_prosrc);
   RAISE NOTICE '1266: create_topup_request refuses NULL, NaN, +Infinity, -Infinity and <= 0 with INVALID_AMOUNT';
 END
 $post$;

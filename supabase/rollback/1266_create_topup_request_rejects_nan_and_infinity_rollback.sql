@@ -1,7 +1,8 @@
 -- Rollback for 1266: put create_topup_request's one-line amount guard back.
 --
 -- READ THIS BEFORE RUNNING IT. After it commits, a caller can create a top-up request
--- with amount = NaN ('NaN'::numeric <= 0 is NULL, so the guard does not fire) and the row
+-- with amount = NaN ('NaN'::numeric <= 0 is false, because NaN sorts above every number,
+-- so the guard does not fire) and the row
 -- is written: the owner is then asked to approve a request for an amount that is not a
 -- number. 'Infinity' is still refused, but by the numeric(12,2) column, as a raw column
 -- error rather than INVALID_AMOUNT. That is the pre-1266 state, deliberately, and it is a
@@ -14,6 +15,21 @@
 -- Idempotent. No top-level BEGIN/COMMIT.
 
 SET LOCAL lock_timeout = '10s';
+
+-- The body this rollback replaces, pinned: the one 1266 installs. A rollback that runs on
+-- some other body would overwrite whatever that body was with the pre-1266 one, so it
+-- refuses instead. Both numbers are taken from the stripped body, which is the shape the
+-- migration's own post-image pin uses.
+DO $pin$
+DECLARE v_len int; v_md5 text;
+BEGIN
+  SELECT length(rtrim(p.prosrc, E'\n')), md5(rtrim(p.prosrc, E'\n')) INTO v_len, v_md5
+    FROM pg_proc p
+   WHERE p.oid = 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure;
+  IF v_len IS DISTINCT FROM 4589 OR v_md5 IS DISTINCT FROM '0a048a545c7ef0b2547711941024eec5' THEN
+    RAISE EXCEPTION '1266 rollback pins the installed body at stripped length 4589, md5 0a048a545c7ef0b2547711941024eec5 (what 1266 writes); the installed body is stripped length %, md5 %. Read the difference before rolling back.', v_len, v_md5;
+  END IF;
+END $pin$;
 
 CREATE OR REPLACE FUNCTION public.create_topup_request(p_amount numeric, p_payment_method text DEFAULT 'instapay'::text, p_transfer_reference text DEFAULT NULL::text, p_proof_path text DEFAULT NULL::text, p_message text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text)
  RETURNS jsonb
@@ -116,7 +132,14 @@ EXCEPTION
 END;
 $function$;
 DO $post$
+DECLARE v_len int; v_md5 text;
 BEGIN
+  SELECT length(rtrim(p.prosrc, E'\n')), md5(rtrim(p.prosrc, E'\n')) INTO v_len, v_md5
+    FROM pg_proc p
+   WHERE p.oid = 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure;
+  IF v_len IS DISTINCT FROM 4068 OR v_md5 IS DISTINCT FROM '1f92b3307d4ac0e5b7191a9b091e6285' THEN
+    RAISE EXCEPTION '1266 rollback: the restored body is stripped length %, md5 %, not the pre-1266 body (4068, 1f92b3307d4ac0e5b7191a9b091e6285)', v_len, v_md5;
+  END IF;
   IF position('IF p_amount IS NULL OR p_amount <= 0 THEN' in (
        SELECT p.prosrc FROM pg_proc p
         WHERE p.oid = 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure)) = 0 THEN

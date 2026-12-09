@@ -47,7 +47,16 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$PR" ] || { echo "usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--dry-run]" >&2; exit 2; }
-case "$METHOD" in merge|squash|rebase) ;; *) echo "unknown method: $METHOD" >&2; exit 2 ;; esac
+# A squashed or rebased merge rewrites the commits, and the commits are where a lane's identity
+# lives: PRODUCED BY is checked against what the tree says, so squash turns a reviewed change into
+# one whose producer nobody can read. Merge commits only.
+case "$METHOD" in
+  merge) ;;
+  squash|rebase)
+    echo "REFUSED: --method $METHOD rewrites the commits, which erases the lane identity the verdicts are built on. Only a merge commit is allowed here." >&2
+    exit 1 ;;
+  *) echo "unknown method: $METHOD" >&2; exit 2 ;;
+esac
 token="${GITHUB_TOKEN:-${TOKEN:-}}"
 [ -n "$token" ] || { echo "REFUSED: no GITHUB_TOKEN or TOKEN in the environment." >&2; exit 2; }
 export GITHUB_TOKEN="$token"
@@ -101,7 +110,13 @@ done
 # $BRANCH moving when nothing moved it. Read head and base, refuse a wrong base, and only then
 # spend the protection call.
 read -r head base < <(get "$api/pulls/$PR" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("head") or {}).get("sha") or "-", (d.get("base") or {}).get("ref") or "-")')
-[ "$head" != "-" ] || { echo "REFUSED: could not read the head of #$PR." >&2; exit 2; }
+# Empty or "-" means the API answer was not readable, which is a could-not-run (2), not a policy
+# refusal (1). Anything that branches on the two would otherwise read a network failure as a
+# decision the gate made.
+if [ -z "$head" ] || [ "$head" = "-" ] || [ -z "$base" ] || [ "$base" = "-" ]; then
+  echo "REFUSED: could not read the head and base of #$PR from the API. This is a could-not-run, not a refusal by the rules." >&2
+  exit 2
+fi
 echo "== #$PR head $head, base $base"
 # The protection read above is about $BRANCH. If the PR targets anything else, that read says
 # nothing about the branch the merge would land on, and the readback at the end would then report
@@ -119,8 +134,10 @@ if [ "$prc" != 0 ]; then
     1) echo "REFUSED: the required contexts on $BRANCH differ from tool/required_contexts_baseline.txt (exit 1)." >&2
        echo "A merge now would merge under protection nobody decided on. Fix the protection, or change the baseline in a commit with the reason." >&2 ;;
     2) echo "REFUSED: the protection check could not read the protection (exit 2)." >&2
-       echo "A check that cannot tell 'nothing to check' from 'the check did not run' must never pass, so this is a refusal and not an advisory." >&2 ;;
-    *) echo "REFUSED: the protection check failed with exit $prc." >&2 ;;
+       echo "A check that cannot tell 'nothing to check' from 'the check did not run' must never pass, so this is a refusal and not an advisory." >&2
+       exit 2 ;;
+    *) echo "REFUSED: the protection check failed with exit $prc." >&2
+       exit 2 ;;
   esac
   exit 1
 fi
@@ -137,6 +154,19 @@ if [ "$DRY" = 1 ]; then
   exit 0
 fi
 
+# The hold was read at the fetch, which is however long the protection call and the gate took ago.
+# A hold committed in that gap would be invisible, and the guarantee would be "no hold as of the
+# fetch" rather than "no hold at the merge". Re-read it here, immediately before the POST.
+if ! git fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
+  echo "REFUSED: could not re-read origin/$BRANCH immediately before the merge, so the hold state is unknown. Nothing merged." >&2
+  exit 2
+fi
+if git cat-file -e "origin/$BRANCH:tool/MERGE_HOLD" 2>/dev/null; then
+  echo "REFUSED: a hold on merges appeared on origin/$BRANCH after this run started (tool/MERGE_HOLD)." >&2
+  git show "origin/$BRANCH:tool/MERGE_HOLD" | sed -n 's/^\(owner\|reason\|since\):[[:space:]]*/  \1: /p' >&2
+  echo "Nothing merged." >&2
+  exit 1
+fi
 echo "== 3. merge #$PR ($METHOD), pinned to $head"
 out=$(curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" \
   "$api/pulls/$PR/merge" \

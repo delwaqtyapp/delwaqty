@@ -81,6 +81,20 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Refusal_Anywhere_In_The_Window_Leaves_The_Catalogue_Exactly_As_It_Was()
+        {
+            // The good row comes first, so a per-row write would leave the shop with one product
+            // at the new price and the rest at the old - a half-applied catalogue with no screen
+            // that says which rows moved. A refusal must leave the till as it was.
+            var ex = Assert.Throws<PullApplier.PullFigureUnreadable>(() => PullApplier.Apply(
+                Pull(Product("p-good", "12.50"), Product("p-bad", "\"abc\"")), _cache));
+
+            Assert.Contains("p-bad", ex.Where);
+            Assert.Null(_cache.ById("p-good"));
+            Assert.Null(_cache.ById("p-bad"));
+        }
+
+        [Fact]
         public void A_Price_With_A_Group_Separator_Is_Refused_Rather_Than_Read_As_A_Smaller_Number()
         {
             // "1,250.00" read loosely is 1.2500 - a 1000x drop. Refused instead.

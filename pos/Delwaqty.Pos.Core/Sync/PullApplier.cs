@@ -78,6 +78,12 @@ namespace Delwaqty.Pos.Core.Sync
         public static Summary Apply(string pullJson, RetailCatalogCache cache, bool fullPull)
         {
             var summary = new Summary();
+            // Nothing is written until the whole window has been read and every figure in it has
+            // been accepted. A refusal therefore leaves the till exactly as it was: half a
+            // catalogue at the new prices and half at the old is the state a merchant can least
+            // reason about, and no screen would tell him which rows moved.
+            var writes = new List<RetailProduct>();
+            var deletes = new List<string>();
             using (var doc = JsonDocument.Parse(pullJson))
             {
                 var root = doc.RootElement;
@@ -94,7 +100,7 @@ namespace Delwaqty.Pos.Core.Sync
                     foreach (var el in products.EnumerateArray())
                     {
                         returned.Add(Str(el, "id") ?? "");
-                        cache.Upsert(new RetailProduct
+                        writes.Add(new RetailProduct
                         {
                             Id = Str(el, "id"),
                             Name = Str(el, "name"),
@@ -128,7 +134,7 @@ namespace Delwaqty.Pos.Core.Sync
                         // tombstone is behind the cursor after this response, so nothing
                         // would ever put the product back.
                         if (returned.Contains(goneId)) continue;
-                        cache.Delete(goneId);
+                        deletes.Add(goneId);
                         summary.Tombstoned.Add(goneId);
                     }
                 }
@@ -158,7 +164,7 @@ namespace Delwaqty.Pos.Core.Sync
                         {
                             if (string.IsNullOrEmpty(c.Id) || c.Id.StartsWith("local-", StringComparison.Ordinal)) continue;
                             if (returned.Contains(c.Id)) continue;
-                            cache.Delete(c.Id);
+                            deletes.Add(c.Id);
                             summary.Removed.Add(c.Id + " " + (c.NameAr ?? c.Name ?? ""));
                         }
                     }
@@ -191,6 +197,14 @@ namespace Delwaqty.Pos.Core.Sync
                     summary.OpenShiftId = Str(shift, "id");
                     summary.OpenShiftFloat = Dec(shift, "opening_float", "the open shift");
                 }
+
+                // Every figure read, nothing refused: now write. The boundary this buys is exact -
+                // a refusal anywhere in the window writes nothing at all. What it does not cover is
+                // a failure of the write itself (a full disk, a locked file): the cache on this
+                // branch has no transaction API, so the writes go one by one. When the catalogue's
+                // transaction API lands with the import work, this loop is what gets wrapped in it.
+                foreach (var product in writes) cache.Upsert(product);
+                foreach (var id in deletes) cache.Delete(id);
             }
             return summary;
         }

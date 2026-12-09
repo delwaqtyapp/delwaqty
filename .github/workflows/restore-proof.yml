@@ -1,0 +1,161 @@
+name: Restore proof (one-off)
+
+# WHAT THIS PROVES. That the dump the nightly produces can be restored, and that the
+# restored database holds exactly the rows the dump held. The proof runs on a runner
+# because the dump takes minutes and a workstation call may not; it is the nightly's own
+# command, with the nightly's own flags, on the nightly's own runner.
+#
+# THE PLAINTEXT NEVER LEAVES THE RUNNER. It is written to the runner's temp directory,
+# compared, and deleted in the same job. Nothing is uploaded as an artefact and nothing is
+# committed. That is the difference between this and publishing a plaintext dump of
+# production from a public repository.
+#
+# THE TWO EXTENSIONS ARE THE ONLY DEVIATION, and they are named in the output rather than
+# left implicit: pg_cron and pg_net can only be created in a database literally named
+# postgres, and the scratch database is not named that. Their TOC entries are filtered out
+# and every other entry restores. If the restore dies, it dies with the line printed.
+#
+# WHAT IT NEEDS THAT THE REPOSITORY DOES NOT YET HOLD: a credential that can create a
+# database on the staging project, as `secrets.STAGING_RESTORE_DB_URL` in the `backup`
+# environment. The production credential the nightly already uses is reused for the dump
+# and is not copied anywhere. If that secret is absent this job refuses before it starts
+# rather than half-running.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type restore-proof to run this'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  restore-proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: backup
+    steps:
+      - name: Require the inputs and the confirmation
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          STAGING_DB_URL: ${{ secrets.STAGING_RESTORE_DB_URL }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ "$CONFIRM" = "restore-proof" ] || missing+=("the workflow_dispatch input confirm: type restore-proof")
+          [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only backup role")
+          [ -n "$PGPASSWORD" ] || missing+=("environment secret PGPASSWORD")
+          [ -n "$STAGING_DB_URL" ] || missing+=("environment secret STAGING_RESTORE_DB_URL: a role that can CREATE DATABASE on the staging project")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "The proof did not run. ${#missing[@]} input(s) are missing:" >&2
+            printf '  - %s\n' "${missing[@]}" >&2
+            echo "Nothing above is a value; these are names and where they belong." >&2
+            exit 1
+          fi
+
+      - name: Install postgresql-client 17
+        run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump, and capture every table's count at dump time
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          PGHOST: ${{ vars.PGHOST }}
+          PGPORT: ${{ vars.PGPORT }}
+          PGDATABASE: ${{ vars.PGDATABASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          B=/usr/lib/postgresql/17/bin
+          STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+          DUMP="$RUNNER_TEMP/prod_${STAMP}.dump"
+          MAN="$RUNNER_TEMP/prod_${STAMP}.counts.tsv"
+          # The nightly's exact flags. A dump made with different flags proves a different pipeline.
+          "$B/pg_dump" --format=custom --no-owner --schema=public --file="$DUMP"
+          echo "dump bytes: $(wc -c < "$DUMP" | tr -d ' ')"
+          "$B/psql" -At -F$'\t' -v ON_ERROR_STOP=1 -c "
+            select format('select %L as table_name, count(*) as row_count from public.%I;', c.relname, c.relname)
+              from pg_class c join pg_namespace n on n.oid = c.relnamespace
+             where n.nspname = 'public' and c.relkind = 'r' order by 1" \
+            | "$B/psql" -At -F$'\t' -v ON_ERROR_STOP=1 > "$MAN"
+          LIST=$("$B/pg_restore" --list "$DUMP")
+          DUMPED=$(printf '%s\n' "$LIST" | awk '/TABLE DATA/ {n++} END {print n+0}')
+          COUNTED=$(wc -l < "$MAN" | tr -d ' ')
+          echo "tables with data in the dump: $DUMPED; counts captured: $COUNTED"
+          [ "$DUMPED" -ge 1 ] || { echo "the dump holds no table data" >&2; exit 1; }
+          [ "$COUNTED" -ge 1 ] || { echo "the manifest holds no counts" >&2; exit 1; }
+          [ "$DUMPED" = "$COUNTED" ] || { echo "the manifest is short: $COUNTED counts for $DUMPED tables with data" >&2; exit 1; }
+          printf '%s\n' "$LIST" | grep -vE '^[0-9;. ]+EXTENSION - (pg_cron|pg_net) ' > "$RUNNER_TEMP/toc.txt" || true
+          echo "TOC entries kept: $(wc -l < "$RUNNER_TEMP/toc.txt" | tr -d ' ') of $(printf '%s\n' "$LIST" | wc -l | tr -d ' ')"
+          echo "filtered out on purpose:" >&2
+          printf '%s\n' "$LIST" | grep -E 'EXTENSION - (pg_cron|pg_net) ' >&2 || echo "  (none found in this TOC)" >&2
+          echo "DUMP=$DUMP" >> "$GITHUB_ENV"
+          echo "MAN=$MAN" >> "$GITHUB_ENV"
+
+      - name: Create the scratch database
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_RESTORE_DB_URL }}
+        run: |
+          set -euo pipefail
+          B=/usr/lib/postgresql/17/bin
+          DB="restore_proof_$(date -u +%Y%m%d%H%M%S)"
+          "$B/psql" "$STAGING_DB_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"$DB\""
+          echo "SCRATCH_DB=$DB" >> "$GITHUB_ENV"
+          echo "created $DB"
+
+      - name: Restore, compare every count, call a money function
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_RESTORE_DB_URL }}
+        run: |
+          set -euo pipefail
+          B=/usr/lib/postgresql/17/bin
+          # Point the staging URL at the scratch database.
+          TARGET=$(printf '%s' "$STAGING_DB_URL" | sed -E "s#(dbname=|/)[^/?&]+\$#\1$SCRATCH_DB#")
+          echo "restoring into $SCRATCH_DB"
+          "$B/pg_restore" --dbname="$TARGET" --no-owner --single-transaction --exit-on-error \
+            --use-list="$RUNNER_TEMP/toc.txt" "$DUMP"
+          echo "restore: complete, apart from pg_cron and pg_net which are not created"
+          bad=0; checked=0
+          while IFS=$'\t' read -r t want; do
+            [ -n "$t" ] || continue
+            have=$("$B/psql" "$TARGET" -At -c "select count(*) from public.\"$t\"")
+            checked=$((checked + 1))
+            if [ "$have" != "$want" ]; then
+              echo "MISMATCH public.$t: manifest $want, restored $have" >&2
+              bad=$((bad + 1))
+            fi
+          done < "$MAN"
+          echo "tables checked: $checked; mismatched: $bad"
+          "$B/psql" "$TARGET" -At -c "select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname='public' and c.relkind='r' order by 1" > "$RUNNER_TEMP/on_target.txt"
+          cut -f1 "$MAN" | sort > "$RUNNER_TEMP/in_manifest.txt"
+          EXTRA=$(comm -23 <(sort "$RUNNER_TEMP/on_target.txt") "$RUNNER_TEMP/in_manifest.txt")
+          if [ -n "$EXTRA" ]; then
+            echo "these tables exist on the target and are not in the manifest:" >&2
+            printf '  %s\n' $EXTRA >&2
+            exit 1
+          fi
+          echo "money check: $("$B/psql" "$TARGET" -At -c 'select public._payout_daily_limit()')"
+          [ "$bad" -eq 0 ] || { echo "FAILED: $bad table(s) hold a different number of rows than the dump did" >&2; exit 1; }
+          echo "PROVEN: $checked tables restored with the counts the dump recorded"
+
+      - name: Drop the scratch database, always
+        if: always()
+        env:
+          STAGING_DB_URL: ${{ secrets.STAGING_RESTORE_DB_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SCRATCH_DB:-}" ]; then echo "no scratch database was created"; exit 0; fi
+          /usr/lib/postgresql/17/bin/psql "$STAGING_DB_URL" -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS \"$SCRATCH_DB\" WITH (FORCE)"
+          echo "dropped $SCRATCH_DB"

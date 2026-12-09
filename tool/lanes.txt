@@ -1,0 +1,33 @@
+# tool/lanes.txt - the lanes the merge gate recognises as producers and approvers.
+#
+# The gate subtracts the producing lane from the approving set by name. A producer it has never
+# heard of therefore subtracts nothing, and two other lane names satisfy the two-lane rule on a
+# change whose producer nobody can name. This file is that name space: one lane per line, matched
+# case- and spacing-insensitively, `#` starts a comment. A PRODUCED BY or APPROVED BY value that
+# is not on this list is a refusal in the gate, not a pass.
+#
+# Adding a lane is a one-line change to a file under tool/, which the gate already treats as a
+# money path: it needs two lanes' GOs and the security lane like any other tool/ change.
+#
+# Names below are the strings that verdicts and commits on this repository have actually used.
+#
+# `delwaqtyapp` is not a lane. It is the account that posts the verdicts through the API, and
+# twelve verdict comments on six pull requests have carried it as a PRODUCED BY. It is listed so
+# those verdicts do not change meaning retroactively, not because the merge account produces
+# changes: a change "produced by delwaqtyapp" is a change nobody signed for. A new verdict should
+# name the lane that wrote the change.
+# `instinct` is the git author identity on commits written before the lanes were named - both
+# commits on #1527 carry it, and two GO verdicts at that head name it as PRODUCED BY. It is on
+# this list because the registry's rule is "a name that has actually been used", not because it
+# says who did the work: a change produced under it is a change nobody signed for, and a new
+# verdict should name the lane instead.
+instinct
+
+cashier-lane
+money chain lane
+ci lane
+delwaqty ci lane
+delwaqty fix lane
+code reviewer
+security reviewer
+delwaqtyapp

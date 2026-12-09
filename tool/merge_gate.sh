@@ -42,6 +42,19 @@ NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
+# The lane registry: the only producer and approver names the gate will accept. Read from the same
+# checkout as this script, so a lane list a pull request adds cannot vouch for that pull request.
+# The registry is always the one beside this script. It is deliberately not configurable: a gate
+# whose rules can be pointed at another file by an environment variable is a gate that will be
+# pointed at another file, by someone who believes they are fixing something.
+LANE_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt"
+lane_registered() {
+  local want; want=$(norm "$1")
+  [ -n "$want" ] || return 1
+  [ -r "$LANE_LIST" ] || return 1
+  awk '{ sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); print tolower($0) }' "$LANE_LIST" | tr -s ' ' | grep -qxF -- "$want"
+}
+
 money_paths_hit() {
   local f p
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
@@ -97,6 +110,14 @@ gate() {
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
+
+  # 0a. an unregistered producer is a refusal, never "no lane conflict". The two-lane rule subtracts
+  # the producing lane from the approving set by name, so a producer outside the registry subtracts
+  # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
+  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered "$produced"; then
+    echo "REFUSED: PRODUCED BY '$produced' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
+    fails=$((fails+1))
+  fi
 
   # 0. an empty or unreadable file list is a refusal, never "not money"
   if [ "${#files[@]}" -eq 0 ]; then
@@ -337,6 +358,7 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -376,6 +398,7 @@ mutations() {
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
   mutate no_security l
+  mutate no_lane_registry z4
   mutate no_sticky_hold d
   mutate no_money_paths a
   mutate no_rpc_rule n

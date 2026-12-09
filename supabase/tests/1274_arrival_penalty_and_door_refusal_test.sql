@@ -184,7 +184,7 @@ BEGIN
   ASSERT (SELECT status FROM public.orders WHERE id = o4) = 'cancelled', '1274: the refused order did not close';
   -- 22.50 fee at 7% = 1.58 commission, so the captain's earning is 20.92
   SELECT amount INTO amt FROM public.driver_earnings
-   WHERE order_id = o4 AND type = 'trip';
+   WHERE order_id = o4 AND type = 'refusal_fee';
   ASSERT amt = 20.92, '1274: the captain earning must be the fee less commission, got '||coalesce(amt::text,'null');
   SELECT amount INTO amt FROM public.driver_commission_ledger
    WHERE order_id = o4 AND kind = 'commission';

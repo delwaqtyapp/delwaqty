@@ -188,20 +188,13 @@ gate() {
     esac
   done
 
-  local stale=0
-  for ((idx=0; idx<total; idx++)); do
-    local b2 dg2
-    b2=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
-    [ "$(verdict_of "$b2")" = GO ] || continue
-    dg2=$(field_of "$b2" "DIFF" | tr -d ' ')
-    [ -n "$dg2" ] && [ "$dg2" != "$digest" ] && stale=$((stale+1))
-  done
-  if [ "$stale" -gt 0 ]; then
+  local stale; stale=$(stale_of "$dir/comments.json" "$digest")
+  if [ -n "$stale" ]; then
     # A digest is only comparable if both sides computed it from the same base. A verdict made
     # against a stale base names a different change, and saying which base this gate used is the
     # difference between a refusal a lane can act on and one it has to guess at.
     local mbs; mbs=$(jq -r '.merge_base // ""' "$dir/pr.json")
-    echo "REFUSED: a verdict names a change that is not this one - the diff digest moved since it was written, so the reviewer read something else. This gate computed the digest from merge base ${mbs:-unknown} to head $head; a verdict made against an older base names a different change."
+    echo "REFUSED: a verdict names a change that is not this one - lane(s) ${stale} last signed a different diff, so the reviewer read something else. This gate computed the digest from merge base ${mbs:-unknown} to head $head; a verdict made against an older base names a different change."
     fails=$((fails+1))
   fi
 
@@ -440,6 +433,28 @@ DIFF: d1" 2)" > "$tmp/diffgo.json"
   printf '{"head":"%s","files":["lib/features/cart/presentation/cart_page.dart"],"diff_digest":"d2","merge_base":"abcdef123456"}' "$head" > "$tmp/stalebase.json"
   run_case "zg a verdict whose digest was computed against a stale base is refused, and the gate names the base it used" 2 "$tmp/stalebase.json" "CI lane" "" "$tmp/diffgo.json" "" "merge base abcdef123456"
 
+  # The construction the reviewer ran against the real gate(): the diff moves, both lanes re-sign,
+  # and the old comments are still on the PR. Under a rule that counts every GO this PR is shut for
+  # good; under the rule, only each lane's latest GO speaks.
+  w "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane\nDIFF: d1' "$other")" 1)" \
+    "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer\nPRODUCED BY: CI lane\nDIFF: d1' "$other")" 2)" \
+    "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane\nDIFF: d2' "$head")" 3)" \
+    "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer\nPRODUCED BY: CI lane\nDIFF: d2' "$head")" 4)" > "$tmp/resigned.json"
+  run_case "zh both lanes re-sign a new digest, and the old GOs at the old one are still there" 0 "$tmp/digest2.json" "CI lane" "" "$tmp/resigned.json" "" "GATE PASS"
+  w "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane\nDIFF: d2' "$head")" 3)" \
+    "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer\nPRODUCED BY: CI lane\nDIFF: d1' "$other")" 2)" > "$tmp/oneStale.json"
+  run_case "zi one lane re-signs and the other still names the old diff" 2 "$tmp/digest2.json" "CI lane" "" "$tmp/oneStale.json" "" "security reviewer last signed a different diff"
+  # The refusal has to be reachable from the live path: produced_of runs first, and if it finds
+  # nothing the live gate returns "no verdict yet" before gate() ever runs. That made the sentence
+  # above unreachable in exactly the case it was written for, so the live path is checked here for
+  # calling the same test first - a source guard, because the self-test cannot run live().
+  local livebody stale_pos nov_pos
+  livebody=$(awk '/^live\(\) \{/{f=1} f{print} f&&/^\}$/{exit}' "${BASH_SOURCE[0]:-$0}")
+  stale_pos=$(printf '%s\n' "$livebody" | grep -n "stale_of" | head -1 | cut -d: -f1)
+  nov_pos=$(printf '%s\n' "$livebody" | grep -n "NO VERDICT YET" | head -1 | cut -d: -f1)
+  if [ -n "$stale_pos" ] && [ -n "$nov_pos" ] && [ "$stale_pos" -lt "$nov_pos" ]; then pass=$((pass+1)); echo "PASS  zj the live path tests for a stale verdict before it says there is nothing to judge"
+  else failn=$((failn+1)); echo "FAIL  zj the live path tests for a stale verdict before it says there is nothing to judge (stale_of at ${stale_pos:-nowhere}, NO VERDICT YET at ${nov_pos:-nowhere})"; fi
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -496,6 +511,7 @@ mutations() {
   mutate no_head_scope z4
   mutate no_supersede z6
   mutate no_digest ze
+  mutate stale_every_go zh
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -514,6 +530,26 @@ conclusion_for() {
     3|4) echo neutral ;;
     *) echo failure ;;
   esac
+}
+
+# stale_of <comments.json> <digest> -> the lanes whose LATEST GO names a different diff, or nothing.
+# Per lane, because a lane that re-signs has corrected itself; only its latest GO speaks for it. Old
+# comments are correct when written and cannot be deleted in practice, so counting every GO would
+# shut a PR for good the moment its diff moved and both lanes re-signed - the loop this change
+# exists to end, reintroduced as a permanent block.
+stale_of() {
+  [ -n "${2:-}" ] || return 0
+  [ "$MUTANT" = "no_digest" ] && return 0
+  local group=1
+  [ "$MUTANT" = "stale_every_go" ] && group=0
+  jq -r --arg d "$2" --argjson group "$group" '
+    [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+          | { lane: ((try (.body|capture("(?m)^APPROVED BY:[ ]*(?<a>.+)$").a) catch "") | ascii_downcase | gsub("\\s+"; " ")),
+              at: (.at // 0),
+              dg: ((try (.body|capture("(?m)^DIFF:[ ]*(?<x>\\S+)").x) catch "") // "") } ]
+    | (if $group == 1 then group_by(.lane) | map(max_by(.at)) else . end)
+    | map(select(.dg != "" and .dg != $d))
+    | map(.lane) | unique | join(", ")' "$1" 2>/dev/null || true
 }
 
 # post_check <repo> <head> <conclusion> <summary-file>
@@ -626,7 +662,10 @@ live() {
   # merge base to the head. A merge from the base branch that touches none of those leaves this
   # identical, which is the whole point - a reviewer read this diff, and this is still this diff.
   local digest
-  digest=$(jq -r '[ .[] | {f:.filename, s:.status, p:(.patch // "")} ] | sort_by(.f) | @json' "$dir/files.json" \
+  # The blob sha is in the hash because `patch` is ABSENT for binaries and for diffs too large to
+  # return: with only the patch text, two file lists differing in a binary's bytes hash the same,
+  # and a force-push that swaps a binary would keep a verdict about the old bytes.
+  digest=$(jq -r '[ .[] | {f:.filename, s:.status, h:(.sha // ""), p:(.patch // "")} ] | sort_by(.f) | @json' "$dir/files.json" \
     | sha256sum | cut -d' ' -f1)
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
@@ -645,6 +684,16 @@ live() {
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
+    # A lane whose latest GO names a different diff is a refusal, not "nothing to judge". Without
+    # this, the stale sentence in gate() was unreachable from the live path: no GO matched, so this
+    # returned "no verdict yet" and gate() never ran.
+    local stale_lanes
+    stale_lanes=$(stale_of "$dir/comments.json" "$(jq -r '.diff_digest // ""' "$dir/pr.json")")
+    if [ -n "$stale_lanes" ]; then
+      echo "REFUSED: a verdict names a change that is not this one - lane(s) $stale_lanes last signed a different diff. This gate computed the digest from merge base ${mb:-unknown} to head $head."
+      echo "NOT MERGEABLE: 1 refusal(s)"
+      rm -rf "$dir"; return 2
+    fi
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
@@ -681,7 +730,7 @@ print_diff() {
     page=$((page+1)); [ "$page" -gt 30 ] && break
   done
   files=$(printf '%s' "$all" | jq -s 'add // []')
-  digest=$(printf '%s' "$files" | jq -r '[ .[] | {f:.filename, s:.status, p:(.patch // "")} ] | sort_by(.f) | @json' | sha256sum | cut -d' ' -f1)
+  digest=$(printf '%s' "$files" | jq -r '[ .[] | {f:.filename, s:.status, h:(.sha // ""), p:(.patch // "")} ] | sort_by(.f) | @json' | sha256sum | cut -d' ' -f1)
   local mb
   mb=$(api "$api/compare/$(api "$api/pulls/$n" | jq -r '.base.sha')...$head" | jq -r '.merge_base_commit.sha // empty')
   echo "HEAD: $head"

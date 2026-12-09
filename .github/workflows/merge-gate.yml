@@ -21,6 +21,16 @@ name: Merge gate
 # own credential, immediately before merging, and merge.sh waits for that run's check at the head it
 # is about to merge. Nothing here pretends to cause it.
 #
+# One producer, and only one. A check run named verdict-lanes posted from an issue_comment run lands
+# in that run's suite, and the merge API does not read it: on #1380 a posted green in the comment
+# run's suite was refused while a fresh pull_request run's green was accepted. #1389 showed the same
+# defect from the other side - a posted green sat in a comment suite at the head while the merge
+# gate's own suite still held a red from 11:02:59, and the merge refused with "Required status check
+# verdict-lanes is failing" at a head whose newest verdict-lanes check was green. So the comment job
+# below is a report and posts nothing, and no other workflow may post a check under this name. What
+# re-judges a head is a pull_request event: the gate-rerun label, or a push. The gate says so in its
+# own refusal, because a red that does not say how to clear it invites the one fix that was removed.
+#
 # This check judges the verdicts and the base staleness. It used to judge the required contexts as
 # well, which made it red while Test, pgTAP or Harness were still running - and the only thing that
 # re-ran it was another comment, so a PR could sit red for a reason the check name did not explain.
@@ -30,34 +40,84 @@ name: Merge gate
 # belongs somewhere a reader can see it. No verdict naming the head still fails it, and an
 # unanswered HOLD still fails it.
 #
+# Why an inconclusive run is red, and is left red. The gate waits for the contexts it judges
+# instead of reading them while they are queued (see WAIT_DEADLINE in tool/merge_gate.sh), and if
+# the deadline passes with work still in flight it says so and exits 3. A job's check run can only
+# be success, failure or cancelled - Actions sets it, the script cannot - so there is no fourth
+# colour available to it. The alternative is for this workflow to post a check run of its own with
+# a neutral conclusion, and that is the thing that was removed today: a posted check under the
+# required name becomes the required context, and a gate you clear by posting is a gate that says
+# what the last poster said. So the honest shape is a red whose first line says it could not judge,
+# naming what was still running. Do not "fix" it by posting a green.
+
+# What #1389 measured, in timestamps, because "a stale red" is easy to say and hard to believe. At
+# the head that merged: a red verdict-lanes from 11:02:59 sitting in the merge gate's own suite
+# (130532764691); the newest green verdict-lanes at 11:14:43 in suite 130531876835, and a red of the
+# same name in 130531877399; a label run green at 11:15:49 in suite 130538755774; the merge at
+# 11:16:07. Ten verdict-lanes checks across four suites at one head, and the merge API read the
+# oldest red of them. That is why the counted check has one producer and the comment job posts
+# nothing: the fix is fewer check runs under the name, not a newer green among them.
+#
+# Why the comment job cannot be cancelled into a broken head, and why the head is in the
+# concurrency key. The counted check comes from a pull_request run; a run that is cancelled posts
+# nothing, so a head that lost its run has a cancelled check and no success, and the next event is
+# the only thing that can fix it. Nothing in this workflow cancels a run at a head that is still
+# live, and the report job is the only cancellable one because nothing under a required name comes
+# from it.
+#
 # The merge script itself is not in this tree yet. It lands as its own change, and the sequence it
 # implements is written out in #1385's body. Nothing in this workflow rests on it.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  # created only. edited and deleted started a run for every comment edit and every deletion on
+  # every pull request, and nothing the counted check reads changes on either: the counted check is
+  # posted by the pull_request run below, and merge.sh reads the comments itself immediately before
+  # it merges, so a verdict edited or deleted after a report has aged out is read fresh at merge
+  # time. What dropping them costs is a stale line in a job summary, which no merge decision rests
+  # on.
   issue_comment:
-    types: [created, edited, deleted]
+    types: [created]
 
 permissions:
   contents: read
 
 concurrency:
-  # Per pull request AND per event type. Two pull_request events at one head still cancel each
-  # other, which is what stops them racing. A comment run sits in its own group so that a
-  # pull_request run cannot cancel the report of what the verdicts were when the comment landed.
-  group: merge-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  # Nothing here cancels anything, and that is a correctness rule rather than tidiness.
+  #
+  # A cancelled run leaves a cancelled check run at the head. Where that check carries a required
+  # name, the head has no success on it and the only way out is another event that posts one: on
+  # the money PR this afternoon a comment arriving mid-run cancelled the run that would have posted
+  # the required check, and the branch needed an empty commit to escape. The same poisoning from
+  # the other side is #1389, where an older red under the name refused a head whose newest check
+  # was green. Both are a check run nobody meant to count deciding a merge.
+  #
+  # So the group is per pull request, per head and per event, and no run is cancelled. Two events
+  # at one head run to completion instead of one killing the other. A run whose head has been
+  # superseded is not cancelled either: it notices the head moved and stops, which costs one poll
+  # interval instead of the wait deadline.
+  group: merge-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   verdict-lanes:
     name: verdict-lanes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # Above WAIT_DEADLINE (20 minutes) with room for the gate's own work: a job killed by its own
+    # timeout reports cancelled, which is neither a refusal nor an inconclusive, and the wait would
+    # never get to say which context it was still waiting for.
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
       checks: read
+      # Read-only, and only for one thing: when a required context is red, the gate asks for the
+      # jobs of that run to name the step that failed. A check run's conclusion says a job failed;
+      # it does not say which step, or whether the tests in it ran at all, and guessing that from a
+      # log is how a real red gets dressed as an inconclusive.
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,10 +145,20 @@ jobs:
           bash tool/merge_gate.sh --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --verdicts-only
           exit $?
 
-  verdict-lanes-on-comment:
-    name: verdict-lanes on comment
+  verdict-report-on-comment:
+    # Named so it cannot be mistaken for the required context. tool/merge_gate.sh reads a context
+    # row by exact name or by name plus a space, because a matrix job is "<job> (1)" - and
+    # "verdict-lanes on comment" starts with "verdict-lanes ", so a red or cancelled report run at
+    # the head could be read as the required verdict-lanes row. This job posts nothing that counts,
+    # so the name says what it is.
+    name: verdict-report on comment
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-latest
+    # A report, and only a report: a newer comment makes an older report stale, so this one may be
+    # cancelled. Nothing under a required name comes from here.
+    concurrency:
+      group: merge-gate-report-${{ github.event.issue.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: read

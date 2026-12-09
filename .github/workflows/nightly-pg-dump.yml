@@ -64,6 +64,13 @@ name: Nightly prod dump (encrypted)
 # Actions tab. The schedule returns in the same commit that records a green run.
 on:
   workflow_dispatch:
+  # Restored on 2026-12-09 with the commit that records the first green run on the new role:
+  # run 48314723702 on chore/nightly-r2-second-destination, which dumped, encrypted, uploaded
+  # the artifact and wrote three objects to R2 with sizes verified on the far side. The header
+  # rule was "the schedule returns in the same commit that records a green run"; this is it.
+  # The dump job's own guard (vars.BACKUP_ENABLED) still decides whether it runs.
+  schedule:
+    - cron: '0 3 * * *'
 
 permissions:
   contents: read

@@ -337,7 +337,13 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
-  local rep=0 rc
+
+  # A money PR with no verdict at all: the gate refuses it (exit 2), and until this case existed
+  # nothing in the suite said so. The nearest case, "a money PR with only a code GO", has a verdict
+  # to argue about; this one has none, which is the shape that reaches the money branch with an
+  # empty nonproducing list.
+  printf '%s' '[]' > "$tmp/none.json"
+  run_case "z4 a money PR with no verdict at all" 2 "$tmp/money.json" "CI lane" "" "$tmp/none.json" "" "needs two distinct APPROVED BY values"  local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
     [ "$rc" = 0 ] || rep=$((rep+1))

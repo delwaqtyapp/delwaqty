@@ -43,7 +43,7 @@ namespace Delwaqty.Pos.Core.Import
             var products = existing ?? new List<CatalogProductRecord>();
             var opts = options ?? new ImportOptions();
             var records = CsvReader.Parse(csvText);
-            if (records.Count == 0) throw new CatalogImportFormatException("The file is empty.");
+            if (records.Count == 0) throw new CatalogImportFormatException("الملف فاضي");
 
             var header = records[0];
             var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -56,7 +56,7 @@ namespace Delwaqty.Pos.Core.Import
             if (!col.ContainsKey("name_ar")) missing.Add("name_ar");
             if (!col.ContainsKey("price")) missing.Add("price");
             if (missing.Count > 0)
-                throw new CatalogImportFormatException("The file has no " + string.Join(" or ", missing) + " column.");
+                throw new CatalogImportFormatException("الملف مفيهوش عمود " + string.Join(" أو ", missing));
 
             var byId = new Dictionary<string, CatalogProductRecord>(StringComparer.Ordinal);
             var byBarcode = new Dictionary<string, List<CatalogProductRecord>>(StringComparer.Ordinal);
@@ -134,7 +134,7 @@ namespace Delwaqty.Pos.Core.Import
                 foreach (var r in preview.RejectedRows)
                 {
                     result.Skipped++;
-                    result.SkippedReasons.Add("line " + r.Line + ": " + r.Reason);
+                    result.SkippedReasons.Add("السطر " + r.Line + ": " + r.Reason);
                 }
                 return result;
             }
@@ -144,7 +144,7 @@ namespace Delwaqty.Pos.Core.Import
                 if (row.State == ImportRowState.Rejected)
                 {
                     result.Skipped++;
-                    result.SkippedReasons.Add("line " + row.Line + ": " + row.Reason);
+                    result.SkippedReasons.Add("السطر " + row.Line + ": " + row.Reason);
                     continue;
                 }
                 if (row.State == ImportRowState.Unchanged) { result.Unchanged++; continue; }
@@ -321,27 +321,27 @@ namespace Delwaqty.Pos.Core.Import
             Dictionary<string, int> barcodeCount, ImportOptions opts)
         {
             // ---- the values the row fills in
-            if (row.PriceCell != null && row.Price == null) Reject(row, "price \"" + row.PriceCell + "\" is not a number");
-            else if (row.Price != null && row.Price.Value < 0) Reject(row, "price is negative");
+            if (row.PriceCell != null && row.Price == null) Reject(row, "السعر \"" + row.PriceCell + "\" مش رقم");
+            else if (row.Price != null && row.Price.Value < 0) Reject(row, "السعر بالسالب");
             if (row.CompareAtPriceCell != null && row.CompareAtPrice == null)
-                Reject(row, "compare_at_price \"" + row.CompareAtPriceCell + "\" is not a number");
-            else if (row.CompareAtPrice != null && row.CompareAtPrice.Value < 0) Reject(row, "compare_at_price is negative");
+                Reject(row, "سعر المقارنة \"" + row.CompareAtPriceCell + "\" مش رقم");
+            else if (row.CompareAtPrice != null && row.CompareAtPrice.Value < 0) Reject(row, "سعر المقارنة بالسالب");
 
             if (row.Unit != null && Array.IndexOf(Units, row.Unit) < 0)
-                Reject(row, "unknown unit \"" + row.Unit + "\"");
+                Reject(row, "الوحدة \"" + row.Unit + "\" مش معروفة؛ استخدم piece أو kg أو g أو litre أو pack");
 
-            if (row.StockCell != null && row.Stock == null) Reject(row, "stock \"" + row.StockCell + "\" is not a number");
-            else if (row.Stock != null && row.Stock.Value < 0) Reject(row, "stock is negative");
+            if (row.StockCell != null && row.Stock == null) Reject(row, "المخزون \"" + row.StockCell + "\" مش رقم");
+            else if (row.Stock != null && row.Stock.Value < 0) Reject(row, "المخزون بالسالب");
 
             if (row.AvailableCell != null)
             {
                 if (row.AvailableCell == "1") row.Available = true;
                 else if (row.AvailableCell == "0") row.Available = false;
-                else Reject(row, "available must be 1 or 0");
+                else Reject(row, "available لازم تكون 1 أو 0");
             }
 
             if (row.Barcode != null && barcodeCount.ContainsKey(row.Barcode) && barcodeCount[row.Barcode] > 1)
-                Reject(row, "barcode " + row.Barcode + " appears more than once in this file");
+                Reject(row, "الباركود " + row.Barcode + " متكرر أكتر من مرة في نفس الملف");
 
             // ---- which product the row is about; the first key that hits wins
             CatalogProductRecord byItemId = null, byBc = null, bySk = null, byNm = null;
@@ -375,13 +375,13 @@ namespace Delwaqty.Pos.Core.Import
             CatalogProductRecord match = null;
             if (row.ItemId != null)
             {
-                if (byItemId == null) Reject(row, "item_id " + row.ItemId + " is not a product in this shop");
+                if (byItemId == null) Reject(row, "item_id " + row.ItemId + " مش صنف في المتجر ده");
                 else match = byItemId;
             }
             if (byBc != null && match != null && !ReferenceEquals(match, byBc))
-                Reject(row, "item_id and barcode name two different products");
+                Reject(row, "item_id والباركود بيشاوروا على صنفين مختلفين");
             if (match == null) match = byBc;
-            if (ambiguousSku) Reject(row, "sku " + row.Sku + " is used by more than one product in this shop");
+            if (ambiguousSku) Reject(row, "الـ sku " + row.Sku + " مستخدم في أكتر من صنف في المتجر");
             if (match == null) match = bySk;
             if (match == null)
             {
@@ -393,20 +393,20 @@ namespace Delwaqty.Pos.Core.Import
                     // states nothing is still a guess, and the row is rejected rather than guessed.
                     var only = NarrowByName(byName[normName], row);
                     if (only != null) match = only;
-                    else Reject(row, "name_ar matches more than one product in this shop; add a barcode or a sku");
+                    else Reject(row, "الاسم مطابق لأكتر من صنف في المتجر؛ ضيف باركود أو sku");
                 }
                 else match = byNm;
             }
 
             if (match != null && row.Sku != null && bySk != null && !ReferenceEquals(bySk, match))
-                Reject(row, "sku " + row.Sku + " is already used by another product");
+                Reject(row, "الـ sku " + row.Sku + " مستخدم لصنف تاني");
 
             // ---- counted units are whole; a decimal needs a weight or a volume
             if (row.Stock != null && row.Stock.Value >= 0)
             {
                 var unit = row.Unit ?? (match != null ? match.Unit : null) ?? DefaultUnit;
                 if (Array.IndexOf(WholeUnits, unit) >= 0 && row.Stock.Value != decimal.Truncate(row.Stock.Value))
-                    Reject(row, "stock " + row.StockCell + " is fractional and unit is " + unit + "; a decimal needs kg, g or litre");
+                    Reject(row, "المخزون " + row.StockCell + " فيه كسور والوحدة " + unit + "؛ الكسور محتاجة kg أو g أو litre");
             }
 
             // ---- the picture
@@ -415,8 +415,8 @@ namespace Delwaqty.Pos.Core.Import
             // ---- what a new product needs
             if (match == null)
             {
-                if (row.NameAr == null) Reject(row, "a new product needs name_ar");
-                if (row.PriceCell == null) Reject(row, "a new product needs price");
+                if (row.NameAr == null) Reject(row, "الصنف الجديد محتاج name_ar");
+                if (row.PriceCell == null) Reject(row, "الصنف الجديد محتاج سعر");
                 if (row.StockCell == null) row.StockUntracked = true;
             }
 
@@ -439,14 +439,14 @@ namespace Delwaqty.Pos.Core.Import
                     row.ImageRef = link;
                     row.ImageSource = "link";
                 }
-                else Reject(row, "image_url \"" + link + "\" is not an http link");
+                else Reject(row, "image_url \"" + link + "\" مش لينك http");
                 return;
             }
             if (row.ImageCell != null)
             {
                 if (!HasImageExtension(row.ImageCell))
                 {
-                    Reject(row, "image \"" + row.ImageCell + "\" is not a .jpg, .jpeg, .png or .webp file");
+                    Reject(row, "الصورة \"" + row.ImageCell + "\" مش من نوع .jpg أو .jpeg أو .png أو .webp");
                     return;
                 }
                 if (opts.ImageFiles == null)
@@ -461,7 +461,7 @@ namespace Delwaqty.Pos.Core.Import
                 }
                 var found = FindImage(row.ImageCell, opts.ImageFiles);
                 if (found != null) { row.ImageRef = found; row.ImageSource = "file"; return; }
-                Reject(row, "image \"" + row.ImageCell + "\" is not in the images folder");
+                Reject(row, "الصورة \"" + row.ImageCell + "\" مش موجودة في فولدر الصور");
                 return;
             }
             if (opts.ImageFiles == null) return;

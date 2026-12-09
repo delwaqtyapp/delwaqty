@@ -80,7 +80,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(1, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
             Assert.Equal(2, preview.RejectedRows[0].Line);
-            Assert.Contains("price", preview.RejectedRows[0].Reason);
+            Assert.Contains("سعر", preview.RejectedRows[0].Reason);
         }
 
         [Fact]
@@ -124,8 +124,8 @@ namespace Delwaqty.Pos.Core.Tests
                 ",6220001,طماطم,,خضروات,kg,12.50,,40,,,,",
                 ",6220001,بطاطس,,خضروات,kg,9.00,,60,,,,"), null, null);
             Assert.Equal(2, preview.RejectedCount);
-            Assert.Contains("more than once", preview.Rows[0].Reason);
-            Assert.Contains("more than once", preview.Rows[1].Reason);
+            Assert.Contains("متكرر", preview.Rows[0].Reason);
+            Assert.Contains("متكرر", preview.Rows[1].Reason);
         }
 
         [Fact]
@@ -138,7 +138,7 @@ namespace Delwaqty.Pos.Core.Tests
             };
             var preview = CatalogImportRunner.Preview(File("p1,6220002,طماطم,,,kg,13.00,,,,"), shop, null);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("two different products", preview.Rows[0].Reason);
+            Assert.Contains("صنفين مختلفين", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -151,7 +151,7 @@ namespace Delwaqty.Pos.Core.Tests
             };
             var preview = CatalogImportRunner.Preview(File(",,لبن,,ألبان,piece,21.00,,,,"), shop, null);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("more than one product", preview.Rows[0].Reason);
+            Assert.Contains("أكتر من صنف", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -160,7 +160,7 @@ namespace Delwaqty.Pos.Core.Tests
             var shop = new List<CatalogProductRecord> { Product("p1", "طماطم", 12.5m) };
             var preview = CatalogImportRunner.Preview(File("p9,,طماطم,,,kg,12.50,,,,"), shop, null);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("not a product in this shop", preview.Rows[0].Reason);
+            Assert.Contains("مش صنف في المتجر", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -168,7 +168,7 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kilo,12.50,,,,"), null, null);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("unknown unit", preview.Rows[0].Reason);
+            Assert.Contains("الوحدة", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -176,7 +176,7 @@ namespace Delwaqty.Pos.Core.Tests
         {
             var pieces = CatalogImportRunner.Preview(File(",,طماطم,,,piece,12.50,,2.5,,,,"), null, null);
             Assert.Equal(1, pieces.RejectedCount);
-            Assert.Contains("fractional", pieces.Rows[0].Reason);
+            Assert.Contains("كسور", pieces.Rows[0].Reason);
 
             var kilos = CatalogImportRunner.Preview(File(",,لحم,,لحوم,kg,340.00,,12.5,,,,"), null, null);
             Assert.Equal(0, kilos.RejectedCount);
@@ -189,7 +189,7 @@ namespace Delwaqty.Pos.Core.Tests
             var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.5.0,,,,"), null, null);
             Assert.Equal(1, preview.RejectedCount);
             Assert.Null(preview.Rows[0].Price);
-            Assert.Contains("not a number", preview.Rows[0].Reason);
+            Assert.Contains("مش رقم", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -202,7 +202,7 @@ namespace Delwaqty.Pos.Core.Tests
             };
             var preview = CatalogImportRunner.Preview(File("p1,,طماطم,,,kg,13.00,,,,,SKU-9,"), shop, null);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("already used by another product", preview.Rows[0].Reason);
+            Assert.Contains("مستخدم لصنف تاني", preview.Rows[0].Reason);
         }
 
         // ---- pictures
@@ -213,7 +213,7 @@ namespace Delwaqty.Pos.Core.Tests
             var opts = new ImportOptions { ImageFiles = new List<string> { "potato.jpg" } };
             var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,tomato.jpg,,,"), null, opts);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("not in the images folder", preview.Rows[0].Reason);
+            Assert.Contains("فولدر الصور", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -222,7 +222,7 @@ namespace Delwaqty.Pos.Core.Tests
             var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.bmp" } };
             var preview = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,tomato.bmp,,,"), null, opts);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("is not a .jpg", preview.Rows[0].Reason);
+            Assert.Contains(".jpg", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -249,7 +249,7 @@ namespace Delwaqty.Pos.Core.Tests
 
             var bad = CatalogImportRunner.Preview(File(",,طماطم,,,kg,12.50,,40,,tomato.jpg,"), null, opts);
             Assert.Equal(1, bad.RejectedCount);
-            Assert.Contains("is not an http link", bad.Rows[0].Reason);
+            Assert.Contains("لينك http", bad.Rows[0].Reason);
         }
 
         // ---- categories
@@ -278,7 +278,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.False(result.Applied);
             Assert.Empty(sink.Created);
             Assert.Equal(1, result.Skipped);
-            Assert.Contains("line 3", result.SkippedReasons[0]);
+            Assert.Contains("السطر 3", result.SkippedReasons[0]);
         }
 
         [Fact]
@@ -294,7 +294,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(2, result.Created);
             Assert.Equal(1, result.Skipped);
             Assert.Equal(2, sink.Created.Count);
-            Assert.Contains("not a number", result.SkippedReasons[0]);
+            Assert.Contains("مش رقم", result.SkippedReasons[0]);
         }
 
         [Fact]
@@ -674,7 +674,7 @@ namespace Delwaqty.Pos.Core.Tests
             var text = File(",,أرز مصري,,بقالة,,30.00,,,,,,");
             var preview = CatalogImportRunner.Preview(text, shop, null);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("more than one product", preview.Rows[0].Reason);
+            Assert.Contains("أكتر من صنف", preview.Rows[0].Reason);
         }
 
         [Fact]
@@ -744,7 +744,7 @@ namespace Delwaqty.Pos.Core.Tests
             var preview = CatalogImportRunner.Preview(
                 File(",6220001,طماطم,,خضروات,kg,12.50,,40,tomato.jpg,,1"), null, opts);
             Assert.Equal(1, preview.RejectedCount);
-            Assert.Contains("is not in the images folder", preview.Rows[0].Reason);
+            Assert.Contains("فولدر الصور", preview.Rows[0].Reason);
         }
 
         [Fact]

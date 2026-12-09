@@ -12,7 +12,11 @@
 --      gap this file widens: the carry is identified by the obligation it came from
 --   5. driver_confirm_settlement records the amount it settled instead of closing with nothing
 --   6. the census counts A, B, C and the ledger-backed subset of C, and it is computed in one
---      place: this file calls public._1289_closure_census() instead of repeating the rule
+--      place: this file calls public._1289_closure_census() instead of repeating the rule.
+--      Read this before reading a green from case 6: the rows it seeds are rows the closure
+--      constraints refuse, so it drops those two constraints inside the test transaction to write
+--      them, and the ROLLBACK at the end of the file restores the table. A pass there is a proof of
+--      the counting query, not of the constraints; cases 1 and 2 are the proof of the constraints.
 
 BEGIN;
 

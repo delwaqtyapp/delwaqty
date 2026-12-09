@@ -432,6 +432,37 @@ jobs:
         # lets the failure step tell a file this run produced from one that was
         # already sitting under a path that happens to match.
         run: touch "$RUNNER_TEMP/golden-run-start"
+      - name: The fonts the render tests load are on the runner
+        # test/support/render_fonts.dart refuses to render without these, and that refusal is right:
+        # a missing font draws placeholder glyphs and the golden still matches, so the picture reads
+        # as a widget bug rather than a missing font. On 2026-12-09 the helper's first two callers
+        # died in setUpAll on #1501 because nothing installed NotoSansArabic - a CI gap, not a test
+        # failure, and it meant two files that assert a Stack fix had asserted nothing anywhere.
+        # The guard stays and the font arrives. This step fails the job itself, naming what is
+        # missing, so the next person reads one line instead of a stack trace about a picture.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-core
+          # render_fonts.dart reads MaterialIcons from /tmp/flutter, which is where a local SDK
+          # lives. In CI the SDK is wherever the action put it, so point that path at it rather than
+          # editing the helper to make it pass.
+          icon="$FLUTTER_ROOT/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf"
+          if [ ! -f /tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf ] && [ -f "$icon" ]; then
+            sudo mkdir -p /tmp/flutter/bin/cache/artifacts
+            sudo ln -sfn "$(dirname "$icon")" /tmp/flutter/bin/cache/artifacts/material_fonts
+          fi
+          missing=0
+          for f in \
+            /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+            /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf \
+            /tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf; do
+            if [ -f "$f" ]; then echo "present: $f"; else echo "::error::missing font $f"; missing=1; fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "noto files installed:"; ls /usr/share/fonts/truetype/noto/ 2>/dev/null | head -20 || true
+            echo "flutter root: ${FLUTTER_ROOT:-unset}"
+            exit 1
+          fi
       - name: Run tests with coverage
         run: flutter test --coverage
       - name: Upload coverage

@@ -1,0 +1,67 @@
+{
+  "_comment": "The protection audit's criteria. This file is in tool/, which is a MONEY_PATH, so changing a protection here is a two-lane change, neither lane the producer. That is by construction: if the criteria lived in the workflow, one lane could edit a protection out in one pull request.",
+  "measured_at": "1240a1b4299d3a57536205290b6a7e2f303392b0",
+  "required_contexts_in_gate": [
+    "Analyze & Format",
+    "Test",
+    "Secret scan",
+    "pgTAP RLS negative tests",
+    "adr-convention",
+    "Harness suites"
+  ],
+  "required_contexts_on_master": [
+    "Analyze & Format",
+    "Test",
+    "Secret scan",
+    "pgTAP RLS negative tests",
+    "adr-convention",
+    "verdict-lanes"
+  ],
+  "lanes": {"security": "security reviewer", "code": "code reviewer"},
+  "verdict_login": "delwaqtyapp",
+  "checks_app_slug": "github-actions",
+  "money_paths": [
+    "supabase/migrations/", "supabase/rollback/", "supabase/tests/", "supabase/harness/",
+    "supabase/functions/", "supabase/baseline/", "supabase/config.toml",
+    "tool/", ".github/workflows/", "scripts/run_rollback.sh",
+    "lib/features/customer/wallet/", "lib/features/_shared/order_payments/",
+    "lib/features/admin/financial/"
+  ],
+  "money_rpcs": [
+    "create_order", "request_refund", "admin_review_refund",
+    "admin_settle_customer_refund_from_merchant_insurance", "pos_void_sale", "cashier_sync_push",
+    "cashier_daily_close", "wallet_topup", "wallet_pay", "wallet_adjust", "wallet_refund",
+    "_wallet_credit", "_platform_credit_grant", "_platform_credit_spend", "_platform_credit_restore"
+  ],
+  "client_prefixes": ["lib/", "pos/"],
+  "context_producers": {
+    "Analyze & Format": ".github/workflows/ci.yml",
+    "Test": ".github/workflows/ci.yml",
+    "Secret scan": ".github/workflows/ci.yml",
+    "pgTAP RLS negative tests": ".github/workflows/ci.yml",
+    "adr-convention": ".github/workflows/adr-convention.yml",
+    "Harness suites": ".github/workflows/harness-suites.yml",
+    "verdict-lanes": ".github/workflows/merge-gate.yml"
+  },
+  "control_surface_workflows": [
+    "adr-convention.yml", "build-apk.yml", "ci-list-guard.yml", "ci.yml", "codeql.yml",
+    "dead-base-sweep.yml", "harness-suites.yml", "merge-gate-tests.yml", "merge-gate.yml",
+    "migration-applier-self-test.yml", "migration-number-guard.yml", "nightly-pg-dump.yml",
+    "pos-windows.yml", "postcheck-token-guard.yml", "pr-base-guard-manual.yml",
+    "pr-base-guard.yml", "pr-verdict-guard.yml", "pr-verdict-proof.yml",
+    "publish-development.yml", "returns-gap-chain.yml", "sqlbody-fixtures.yml",
+    "supabase-keepalive.yml", "workflow-lint.yml"
+  ],
+  "residue_classes": [
+    "unexpected_grant", "pending_revoke", "client_can_create",
+    "explicit_schema_create_grant", "client_reachable_without_rls"
+  ],
+  "policy_census_baseline": {
+    "public": {"anon": 4, "authenticated": 4},
+    "graphql": {"anon": 4, "authenticated": 4},
+    "graphql_public": {"anon": 4, "authenticated": 4},
+    "cron": {"anon": 0, "authenticated": 0},
+    "extensions": {"anon": 0, "authenticated": 0}
+  },
+  "required_conversation_resolution": "not relied on by this repository; recorded here rather than dropped from the audit"
+}

@@ -401,11 +401,18 @@ def main():
     if args.self_test:
         return self_test()
     new, lines = check(args.root, args.base)
+    # Coverage before the verdict, and on both paths. A check that prints its own blind spot but not
+    # what it read invites the reader to assume the coverage, which is the same defect as a green
+    # that cannot see the thing it is named after.
+    read_migrations = len([p for p in os.listdir(os.path.join(args.root, MIGRATIONS))
+                           if p.endswith('.sql')]) if os.path.isdir(os.path.join(args.root, MIGRATIONS)) else 0
+    read_tests = len([p for p in os.listdir(os.path.join(args.root, TESTS))
+                      if p.endswith('.sql')]) if os.path.isdir(os.path.join(args.root, TESTS)) else 0
+    print('read %d migration file(s) and %d test file(s) at this tree%s' % (
+        read_migrations, read_tests, ', compared against %s' % args.base if args.base else ''))
     print(LIMIT)
     if not lines:
-        print('\nno new ambiguous call: %d migration file(s), %d test file(s) read' % (
-            len(os.listdir(os.path.join(args.root, MIGRATIONS))) if os.path.isdir(os.path.join(args.root, MIGRATIONS)) else 0,
-            len(os.listdir(os.path.join(args.root, TESTS))) if os.path.isdir(os.path.join(args.root, TESTS)) else 0))
+        print('\nno new ambiguous call')
         return 0
     for line in lines:
         print('\n' + line)

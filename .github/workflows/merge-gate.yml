@@ -43,6 +43,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # The verdicts are issue comments, and reading them needs issues: read. Without it the call
+      # returns an error object, jq yields nothing, and the gate reads "no verdict" as "refused".
+      issues: read
       checks: write
     steps:
       - uses: actions/checkout@v4
@@ -62,15 +65,18 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          # The head this run was created for, from the event rather than read live: a run that
+          # reads the head at the end of its work can post a conclusion about a commit it never
+          # looked at, which is the same defect in a new place.
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
-          if [ -z "$head" ]; then echo "::error::could not read the head of #$PR_NUMBER"; exit 1; fi
+          head="$EVENT_HEAD"
+          if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
 
           # Is there a GO naming this head? That is the one question that separates "nobody has
           # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken

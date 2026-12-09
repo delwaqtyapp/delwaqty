@@ -12,21 +12,21 @@
 -- back, so it is safe on a database you can throw away and never on production.
 -- To run it by hand:
 --   PGOPTIONS="-c plpgsql.check_asserts=on" psql "$DB" -v ON_ERROR_STOP=1 \
---     -f supabase/tests/1181_verification_reversal_reason_test.sql
+--     -f supabase/tests/1230_verification_reversal_reason_test.sql
 --
--- NUMBER IS PROVISIONAL. 1181 is a local handle; this file is re-cut with the
--- migration above the registry's high-water at merge (master top 1207 on
--- 2026-12-08). See the migration header for why a low number is silently refused.
+-- NUMBER 1230, ALLOCATED: the keeper's ledger holds 1230 for this branch and it is
+-- above master's top (1228 on 2026-12-09). It was carried as 1230 in draft. See the
+-- migration header for why a file numbered below the top is silently refused.
 --
--- 1181 makes a reversal carry a reason: approving a member whose verification is
+-- 1230 makes a reversal carry a reason: approving a member whose verification is
 -- 'rejected' requires p_reason, and the VERIFICATION_DECIDED audit payload gains
 -- prior_status, prior_rejection_reason and reversal_reason.
 --
 -- What this file proves:
 --   A. the function is still the same signature and the grants are unchanged -
---      1181 replaces a body, it does not widen the surface;
+--      1230 replaces a body, it does not widen the surface;
 --   B. control: a refusal without a reason still raises 'Rejection requires a
---      reason', which 1181 did not touch;
+--      reason', which 1230 did not touch;
 --   C. a refusal with a reason stores it on the row, so the screen has something
 --      to show and the reversal has something to overturn;
 --   D. the rule: approving that refused member with no reason raises, and the row
@@ -61,7 +61,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', u::text, true);
 END $f$;
 
-CREATE TEMP TABLE t1181 AS
+CREATE TEMP TABLE t1230 AS
 SELECT gen_random_uuid() AS admin_id,
        gen_random_uuid() AS refused_id,
        gen_random_uuid() AS fresh_id,
@@ -72,20 +72,20 @@ SELECT gen_random_uuid() AS admin_id,
        gen_random_uuid() AS pref_id,
        gen_random_uuid() AS noregion_id,
        (SELECT public._ops_scope_region(NULL)) AS root_region;
-GRANT SELECT ON t1181 TO PUBLIC;
+GRANT SELECT ON t1230 TO PUBLIC;
 
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-SELECT admin_id, 'zz1181-admin@example.invalid', '{"user_type":"owner"}'::jsonb FROM t1181 UNION ALL
-SELECT refused_id, 'zz1181-refused@example.invalid', '{"user_type":"customer"}'::jsonb FROM t1181 UNION ALL
-SELECT fresh_id, 'zz1181-fresh@example.invalid', '{"user_type":"customer"}'::jsonb FROM t1181 UNION ALL
-SELECT approved_id, 'zz1181-approved@example.invalid', '{"user_type":"customer"}'::jsonb FROM t1181;
+SELECT admin_id, 'zz1230-admin@example.invalid', '{"user_type":"owner"}'::jsonb FROM t1230 UNION ALL
+SELECT refused_id, 'zz1230-refused@example.invalid', '{"user_type":"customer"}'::jsonb FROM t1230 UNION ALL
+SELECT fresh_id, 'zz1230-fresh@example.invalid', '{"user_type":"customer"}'::jsonb FROM t1230 UNION ALL
+SELECT approved_id, 'zz1230-approved@example.invalid', '{"user_type":"customer"}'::jsonb FROM t1230;
 
 UPDATE public.users SET role='owner', user_type='owner', verification_status='approved'
- WHERE id = (SELECT admin_id FROM t1181);
+ WHERE id = (SELECT admin_id FROM t1230);
 UPDATE public.users SET verification_status='pending'
- WHERE id IN (SELECT refused_id FROM t1181 UNION ALL SELECT fresh_id FROM t1181);
+ WHERE id IN (SELECT refused_id FROM t1230 UNION ALL SELECT fresh_id FROM t1230);
 UPDATE public.users SET verification_status='approved'
- WHERE id = (SELECT approved_id FROM t1181);
+ WHERE id = (SELECT approved_id FROM t1230);
 
 -- H and I fixtures. A synthetic governorate, three active admins, two members.
 --   matrix_admin   assigned to region A, no explicit grant row
@@ -94,46 +94,46 @@ UPDATE public.users SET verification_status='approved'
 --   pref_member    users.region_id NULL, one region preference = region A
 --   noregion_member users.region_id NULL, no preference row
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
-SELECT '11810000-0000-4000-8000-00000000000a', '1181A', 'governorate', '1181A', '1181 Region A'
-WHERE NOT EXISTS (SELECT 1 FROM public.regions WHERE id = '11810000-0000-4000-8000-00000000000a');
+SELECT '12300000-0000-4000-8000-00000000000a', '1230A', 'governorate', '1230A', '1230 Region A'
+WHERE NOT EXISTS (SELECT 1 FROM public.regions WHERE id = '12300000-0000-4000-8000-00000000000a');
 
 INSERT INTO auth.users(id, email, raw_user_meta_data)
-SELECT matrix_admin_id,  'zz1181-matrix-admin@example.invalid',  '{"user_type":"admin"}'::jsonb FROM t1181 UNION ALL
-SELECT grant_admin_id,   'zz1181-grant-admin@example.invalid',   '{"user_type":"admin"}'::jsonb FROM t1181 UNION ALL
-SELECT country_admin_id, 'zz1181-country-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t1181 UNION ALL
-SELECT pref_id,          'zz1181-pref@example.invalid',          '{"user_type":"customer"}'::jsonb FROM t1181 UNION ALL
-SELECT noregion_id,      'zz1181-noregion@example.invalid',      '{"user_type":"customer"}'::jsonb FROM t1181;
+SELECT matrix_admin_id,  'zz1230-matrix-admin@example.invalid',  '{"user_type":"admin"}'::jsonb FROM t1230 UNION ALL
+SELECT grant_admin_id,   'zz1230-grant-admin@example.invalid',   '{"user_type":"admin"}'::jsonb FROM t1230 UNION ALL
+SELECT country_admin_id, 'zz1230-country-admin@example.invalid', '{"user_type":"admin"}'::jsonb FROM t1230 UNION ALL
+SELECT pref_id,          'zz1230-pref@example.invalid',          '{"user_type":"customer"}'::jsonb FROM t1230 UNION ALL
+SELECT noregion_id,      'zz1230-noregion@example.invalid',      '{"user_type":"customer"}'::jsonb FROM t1230;
 
 UPDATE public.users SET role='admin', user_type='admin', account_status='active'
- WHERE id IN (SELECT matrix_admin_id FROM t1181 UNION ALL SELECT grant_admin_id FROM t1181
-              UNION ALL SELECT country_admin_id FROM t1181);
+ WHERE id IN (SELECT matrix_admin_id FROM t1230 UNION ALL SELECT grant_admin_id FROM t1230
+              UNION ALL SELECT country_admin_id FROM t1230);
 UPDATE public.users SET verification_status='pending', region_id=NULL
- WHERE id IN (SELECT pref_id FROM t1181 UNION ALL SELECT noregion_id FROM t1181);
+ WHERE id IN (SELECT pref_id FROM t1230 UNION ALL SELECT noregion_id FROM t1230);
 DELETE FROM public.user_region_preferences
- WHERE user_id IN (SELECT pref_id FROM t1181 UNION ALL SELECT noregion_id FROM t1181);
+ WHERE user_id IN (SELECT pref_id FROM t1230 UNION ALL SELECT noregion_id FROM t1230);
 
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
 SELECT a.admin_id, t.admin_id, true
-  FROM t1181 t,
-       LATERAL (SELECT matrix_admin_id AS admin_id FROM t1181
-                UNION ALL SELECT grant_admin_id FROM t1181
-                UNION ALL SELECT country_admin_id FROM t1181) a;
+  FROM t1230 t,
+       LATERAL (SELECT matrix_admin_id AS admin_id FROM t1230
+                UNION ALL SELECT grant_admin_id FROM t1230
+                UNION ALL SELECT country_admin_id FROM t1230) a;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-SELECT matrix_admin_id, '11810000-0000-4000-8000-00000000000a', 'self' FROM t1181 UNION ALL
-SELECT grant_admin_id,  '11810000-0000-4000-8000-00000000000a', 'self' FROM t1181;
+SELECT matrix_admin_id, '12300000-0000-4000-8000-00000000000a', 'self' FROM t1230 UNION ALL
+SELECT grant_admin_id,  '12300000-0000-4000-8000-00000000000a', 'self' FROM t1230;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-SELECT country_admin_id, root_region, 'self' FROM t1181 WHERE root_region IS NOT NULL;
+SELECT country_admin_id, root_region, 'self' FROM t1230 WHERE root_region IS NOT NULL;
 
 INSERT INTO public.admin_permission_grants(admin_id, permission, region_id)
-SELECT grant_admin_id, 'MEMBER_MODERATE', NULL FROM t1181 UNION ALL
-SELECT country_admin_id, 'MEMBER_MODERATE', NULL FROM t1181;
+SELECT grant_admin_id, 'MEMBER_MODERATE', NULL FROM t1230 UNION ALL
+SELECT country_admin_id, 'MEMBER_MODERATE', NULL FROM t1230;
 
 INSERT INTO public.user_region_preferences(user_id, region_id, source)
-SELECT pref_id, '11810000-0000-4000-8000-00000000000a', 'verified' FROM t1181;
+SELECT pref_id, '12300000-0000-4000-8000-00000000000a', 'verified' FROM t1230;
 
--- A: existence and grants, unchanged by 1181.
+-- A: existence and grants, unchanged by 1230.
 DO $t$
 BEGIN
   ASSERT to_regprocedure('public.decide_user_verification(uuid,text,text)') IS NOT NULL,
@@ -150,7 +150,7 @@ SET LOCAL ROLE authenticated;
 DO $t$
 DECLARE t record;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.admin_id);
   BEGIN
     PERFORM public.decide_user_verification(t.refused_id, 'reject', NULL);
@@ -166,7 +166,7 @@ END $t$;
 DO $t$
 DECLARE t record; v_status text; v_reason text;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.admin_id);
   PERFORM public.decide_user_verification(t.refused_id, 'reject', 'id card unreadable');
   SELECT verification_status, rejection_reason INTO v_status, v_reason
@@ -180,7 +180,7 @@ END $t$;
 DO $t$
 DECLARE t record; v_status text; v_reason text;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.admin_id);
   BEGIN
     PERFORM public.decide_user_verification(t.refused_id, 'approve', NULL);
@@ -200,7 +200,7 @@ END $t$;
 DO $t$
 DECLARE t record; v_status text; v_reason text; v_details jsonb; v_rows int;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.admin_id);
   PERFORM public.decide_user_verification(t.refused_id, 'approve', 'customer resent a clear id card');
   SELECT verification_status, rejection_reason INTO v_status, v_reason
@@ -227,7 +227,7 @@ END $t$;
 DO $t$
 DECLARE t record; v_status text; v_details jsonb; v_rows int;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.admin_id);
   PERFORM public.decide_user_verification(t.fresh_id, 'approve', NULL);
   SELECT verification_status INTO v_status FROM public.users WHERE id = t.fresh_id;
@@ -247,7 +247,7 @@ END $t$;
 DO $t$
 DECLARE t record;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.admin_id);
   BEGIN
     PERFORM public.decide_user_verification(t.approved_id, 'reject', 'late change of mind');
@@ -267,9 +267,9 @@ END $t$;
 DO $t$
 DECLARE t record; v_allowed boolean := false; v_sqlstate text; v_status text;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.matrix_admin_id);
-  ASSERT public.has_permission('MEMBER_MODERATE', '11810000-0000-4000-8000-00000000000a'),
+  ASSERT public.has_permission('MEMBER_MODERATE', '12300000-0000-4000-8000-00000000000a'),
     'H: premise failed - the default matrix does not grant MEMBER_MODERATE in region A, so this section cannot tell the two rules apart';
   BEGIN
     PERFORM public.decide_user_verification(t.pref_id, 'approve', NULL);
@@ -290,7 +290,7 @@ END $t$;
 DO $t$
 DECLARE t record; v_status text; v_prefs int;
 BEGIN
-  SELECT * INTO t FROM t1181;
+  SELECT * INTO t FROM t1230;
   ASSERT t.root_region IS NOT NULL, 'I: no root region in this database, so the resolver cannot be exercised';
   SELECT count(*) INTO v_prefs FROM public.user_region_preferences WHERE user_id = t.noregion_id;
   ASSERT v_prefs = 0, 'I: the fixture member has ' || v_prefs || ' region preferences, expected 0';

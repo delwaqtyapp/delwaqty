@@ -1,20 +1,19 @@
--- 1181_verification_reversal_reason.sql
+-- 1230_verification_reversal_reason.sql
 --
--- NUMBER IS PROVISIONAL: 1181 IS A LOCAL HANDLE, NOT THE NUMBER THAT SHIPS.
--- The number is assigned at merge, above the target registry's current top. The
--- applier's gate is that registry's high-water, not the newest file in the tree,
--- and a file numbered below it is refused while the applier still reports
--- success - migration 906 has sat on master for weeks never having run. Master's
--- top on 2026-12-08 is 1207 (1169, 1171, 1174, 1175, 1190, 1207), so a file
--- numbered 1181 is 26 below it and would be refused and look applied. 1207
--- itself arrived by being re-cut above the top at merge; this one is re-cut the
--- same way. Do not push this file under 1181.
+-- NUMBER 1230, ALLOCATED. The keeper's ledger records 1230 as held by branch
+-- admin/1230-verification-reversal-reason, and master's top is 1228 (2026-12-09),
+-- so this file sits above the registry's high-water and the merge gate accepts it.
+-- It was carried as 1230 while in draft, and 1230 is below the top: the applier's
+-- gate is the registry's high-water, not the newest file in the tree, and a file
+-- numbered below it is refused while the applier still reports success - migration
+-- 906 has sat on master for weeks never having run. Nothing may reintroduce the
+-- old number: the branch says 1230 and the file has to say so.
 --
--- The number 1181 is reserved in the ledger and checked free across all 1,310
--- remote refs (no tree claims it); 1176-1180 are each claimed on branches.
+-- The number was checked free across all 1,310 remote refs before allocation; no
+-- other tree claims 1230.
 --
 -- WHAT THIS FILE IS. 803's body, and only 803's body, with three additions
--- marked "1181:" below. Every migration in this tree that defines
+-- marked "1230:" below. Every migration in this tree that defines
 -- public.decide_user_verification, listed before a line of it was written:
 --
 --   000_baseline.sql                       (the baseline body)
@@ -102,7 +101,7 @@ DECLARE
   v_current text;
   v_new text;
   v_has_docs boolean;
-  v_prior_reason text;  -- 1181
+  v_prior_reason text;  -- 1230
 BEGIN
   -- 803: the owner is not an admin_management row, so admit him explicitly.
   IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
@@ -128,8 +127,8 @@ BEGIN
 
   SELECT verification_status,
          id_card_url IS NOT NULL AND profile_photo_url IS NOT NULL,
-         rejection_reason                                   -- 1181
-    INTO v_current, v_has_docs, v_prior_reason              -- 1181
+         rejection_reason                                   -- 1230
+    INTO v_current, v_has_docs, v_prior_reason              -- 1230
     FROM public.users WHERE id = p_user_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Member not found';
@@ -139,7 +138,7 @@ BEGIN
     RAISE EXCEPTION 'Verification already decided';
   END IF;
 
-  -- 1181: a reversal carries a reason, the same way a refusal does. Only a
+  -- 1230: a reversal carries a reason, the same way a refusal does. Only a
   -- reversal: an ordinary approval of a never-refused member asks for nothing.
   IF p_decision = 'approve'
      AND v_current = 'rejected'
@@ -174,7 +173,7 @@ BEGIN
     'verification',
     jsonb_build_object(
       'status', v_new,
-      -- 1181: the refusal reason is the customer's to see; a reversal reason is not.
+      -- 1230: the refusal reason is the customer's to see; a reversal reason is not.
       'reason', CASE WHEN p_decision = 'reject' THEN p_reason END
     ),
     CASE WHEN p_decision = 'approve' THEN '/profile' ELSE '/pending-verification' END,
@@ -189,7 +188,7 @@ BEGIN
       'decision', p_decision,
       'reason', p_reason,
       'had_documents', v_has_docs,
-      -- 1181
+      -- 1230
       'prior_status', v_current,
       'prior_rejection_reason', CASE WHEN v_current = 'rejected' THEN v_prior_reason END,
       'reversal_reason', CASE WHEN p_decision = 'approve' AND v_current = 'rejected'

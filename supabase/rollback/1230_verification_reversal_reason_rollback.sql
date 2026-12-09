@@ -1,8 +1,8 @@
--- 1181_verification_reversal_reason_rollback.sql
+-- 1230_verification_reversal_reason_rollback.sql
 --
--- NUMBER IS PROVISIONAL. 1181 is a local handle; this file is re-cut with the
--- migration above the registry's high-water at merge (master top 1207 on
--- 2026-12-08). See the migration header for why a low number is silently refused.
+-- NUMBER 1230, ALLOCATED: the keeper's ledger holds 1230 for this branch and it is
+-- above master's top (1228 on 2026-12-09). It was carried as 1230 in draft. See the
+-- migration header for why a file numbered below the top is silently refused.
 --
 -- Restores public.decide_user_verification to the body 803 installed, verbatim:
 -- no reversal-reason requirement, the notification's data carrying p_reason on

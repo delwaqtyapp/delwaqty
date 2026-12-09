@@ -99,8 +99,10 @@ jobs:
                 -H "Accept: application/vnd.github+json" "$url"); rc=$?
             fi
             if [ "$rc" -ne 0 ]; then
-              echo "::error::$method $url failed (curl exit $rc)"
-              printf '%s\n' "$resp"
+              # Both lines go to stderr: callers capture stdout in $( ), so a message on stdout
+              # would be swallowed into the variable and never reach the log.
+              echo "::error::$method $url failed (curl exit $rc)" >&2
+              printf '%s\n' "$resp" >&2
               return 1
             fi
             printf '%s' "$resp"
@@ -111,21 +113,21 @@ jobs:
             # `existing` empty, the code takes the create path, and a second check run appears under
             # one name - the state that can never be cleared.
             if ! list=$(api GET "$base/commits/$1/check-runs?check_name=PR%20verdict&filter=all&per_page=100"); then
-              echo "::error::could not list the check runs on $1, so whether one already exists is unknown. Refusing to guess: guessing wrong creates a second run under one name."
+              echo "::error::could not list the check runs on $1, so whether one already exists is unknown. Refusing to guess: guessing wrong creates a second run under one name." >&2
               return 1
             fi
             existing=$(printf '%s' "$list" | jq -r '[.check_runs[]? | select(.name=="PR verdict" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
             if [ -n "$existing" ]; then
               jq -n --arg c "$2" --arg t "$3" '{conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
               if ! out=$(api PATCH "$base/check-runs/$existing" /tmp/check.json); then
-                echo "::error::updating check run $existing to $2 at $1 failed; the previous conclusion is still on the head"
+                echo "::error::updating check run $existing to $2 at $1 failed; the previous conclusion is still on the head" >&2
                 return 1
               fi
               echo "PR verdict $existing updated to $2 at $1"
             else
               jq -n --arg c "$2" --arg t "$3" --arg h "$1" '{name:"PR verdict", head_sha:$h, status:"completed", conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
               if ! out=$(api POST "$base/check-runs" /tmp/check.json); then
-                echo "::error::creating the PR verdict check run at $1 failed; the head has no PR verdict at all"
+                echo "::error::creating the PR verdict check run at $1 failed; the head has no PR verdict at all" >&2
                 return 1
               fi
               echo "PR verdict posted as $2 at $1"
@@ -133,8 +135,8 @@ jobs:
             # The response is the record: read the conclusion back out of it rather than trusting
             # the request to have done what it said.
             printf '%s' "$out" | jq -e --arg c "$2" '.conclusion==$c' > /dev/null || {
-              echo "::error::the API answered, but the check run does not carry the conclusion $2 that was asked for"
-              printf '%s\n' "$out"
+              echo "::error::the API answered, but the check run does not carry the conclusion $2 that was asked for" >&2
+              printf '%s\n' "$out" >&2
               return 1
             }
           }
@@ -188,8 +190,10 @@ jobs:
                 -H "Accept: application/vnd.github+json" "$url"); rc=$?
             fi
             if [ "$rc" -ne 0 ]; then
-              echo "::error::$method $url failed (curl exit $rc)"
-              printf '%s\n' "$resp"
+              # Both lines go to stderr: callers capture stdout in $( ), so a message on stdout
+              # would be swallowed into the variable and never reach the log.
+              echo "::error::$method $url failed (curl exit $rc)" >&2
+              printf '%s\n' "$resp" >&2
               return 1
             fi
             printf '%s' "$resp"
@@ -200,21 +204,21 @@ jobs:
             # `existing` empty, the code takes the create path, and a second check run appears under
             # one name - the state that can never be cleared.
             if ! list=$(api GET "$base/commits/$1/check-runs?check_name=PR%20verdict&filter=all&per_page=100"); then
-              echo "::error::could not list the check runs on $1, so whether one already exists is unknown. Refusing to guess: guessing wrong creates a second run under one name."
+              echo "::error::could not list the check runs on $1, so whether one already exists is unknown. Refusing to guess: guessing wrong creates a second run under one name." >&2
               return 1
             fi
             existing=$(printf '%s' "$list" | jq -r '[.check_runs[]? | select(.name=="PR verdict" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
             if [ -n "$existing" ]; then
               jq -n --arg c "$2" --arg t "$3" '{conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
               if ! out=$(api PATCH "$base/check-runs/$existing" /tmp/check.json); then
-                echo "::error::updating check run $existing to $2 at $1 failed; the previous conclusion is still on the head"
+                echo "::error::updating check run $existing to $2 at $1 failed; the previous conclusion is still on the head" >&2
                 return 1
               fi
               echo "PR verdict $existing updated to $2 at $1"
             else
               jq -n --arg c "$2" --arg t "$3" --arg h "$1" '{name:"PR verdict", head_sha:$h, status:"completed", conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
               if ! out=$(api POST "$base/check-runs" /tmp/check.json); then
-                echo "::error::creating the PR verdict check run at $1 failed; the head has no PR verdict at all"
+                echo "::error::creating the PR verdict check run at $1 failed; the head has no PR verdict at all" >&2
                 return 1
               fi
               echo "PR verdict posted as $2 at $1"
@@ -222,8 +226,8 @@ jobs:
             # The response is the record: read the conclusion back out of it rather than trusting
             # the request to have done what it said.
             printf '%s' "$out" | jq -e --arg c "$2" '.conclusion==$c' > /dev/null || {
-              echo "::error::the API answered, but the check run does not carry the conclusion $2 that was asked for"
-              printf '%s\n' "$out"
+              echo "::error::the API answered, but the check run does not carry the conclusion $2 that was asked for" >&2
+              printf '%s\n' "$out" >&2
               return 1
             }
           }

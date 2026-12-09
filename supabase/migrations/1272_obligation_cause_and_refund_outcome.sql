@@ -61,9 +61,13 @@
 -- and currency interpolated, so a refunded order's reminder reads word for word like
 -- an ordinary unpaid one and reads as the platform billing the captain twice. The
 -- overdue arm now says, for any obligation whose order was refunded and whose cause is
--- recorded - whichever cause - that the customer was refunded, that the goods left with
--- the captain, and that nobody paid the merchant for them. The ordinary text is
--- unchanged for ordinary obligations, and unchanged for unknown causes.
+-- recorded, that the customer was refunded and why the amount is still on the captain -
+-- in two sentences, because the fact differs. For cause = 'delivered' the goods left
+-- with the captain and nobody paid the merchant for them. For cause =
+-- 'customer_refused' the goods went back to the merchant, so saying they left with him
+-- would be false in the one message a merchant reads while being told they owe money.
+-- The ordinary text is unchanged for ordinary obligations, and unchanged for unknown
+-- causes.
 --
 -- WHY THE SENTENCE KEYS ON THE REFUND AND NOT ON THE CAUSE. The two triggers here meet
 -- in one order only. The refund trigger fires on the payment_status transition and
@@ -305,13 +309,16 @@ DECLARE
               '. سددها عشان تفضل قادر تاخد طلبات كاش.',$q$;
   v_b2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
               '. سددها عشان تفضل قادر تاخد طلبات كاش.' ||
-              -- 1272: keyed on the refund, not on the cause. A refund recorded before
-              -- the captain's refusal leaves the row open carrying customer_refused, and
-              -- the ordinary text would bill him for the delivery the customer refused.
-              -- Any refunded row whose cause is recorded gets this sentence, whichever
-              -- cause it carries. An unknown cause keeps the ordinary text: the platform
-              -- does not know why that order was refunded and will not pretend it does.
-              CASE WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
+              -- 1272: keyed on the refund and on the recorded cause, in two branches.
+              -- A refund recorded before the captain's refusal leaves the row open
+              -- carrying customer_refused, so a sentence keyed on the refund alone has to
+              -- cover that row too - and on a refusal the goods went back to the merchant,
+              -- not out with the captain, so it cannot be the delivered wording. The
+              -- ordinary pay-it text is for rows with no recorded cause: the platform does
+              -- not know why that order was refunded and will not pretend it does.
+              CASE WHEN ob.v_order_refunded AND ob.cause = 'customer_refused' THEN
+                ' الطلب ده اترجع فلوسه للعميل، والبضاعة رجعت للتاجر، فالمبلغ لسه عليك.'
+              WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
                 ' الطلب ده اترجع فلوسه للعميل، بس البضاعة خرجت معاك ومحدش دفعها للتاجر — عشان كده المبلغ لسه عليك.'
               ELSE '' END,$q$;
 BEGIN
@@ -367,6 +374,9 @@ BEGIN
   IF position('محدش دفعها للتاجر' IN v_src) = 0 THEN
     RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep has no refunded-order sentence';
   END IF;
+  IF position('والبضاعة رجعت للتاجر' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep has no returned-goods sentence for a refused delivery, so a refused row would get the delivered wording';
+  END IF;
   IF position('سددها عشان تفضل قادر تاخد طلبات كاش' IN v_src) = 0 THEN
     RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep lost the ordinary overdue text';
   END IF;
@@ -376,8 +386,8 @@ BEGIN
   -- already broken.
   SELECT md5(prosrc), length(prosrc) INTO v_left_src, v_left_len
     FROM pg_proc WHERE oid = 'public._obligation_reminder_sweep()'::regprocedure;
-  IF v_left_src IS DISTINCT FROM 'b3a4b7b3b61f5be3ad20f78cc3f83890' OR v_left_len IS DISTINCT FROM 2874 THEN
-    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep body is md5 % length %, and the rollback pins md5 b3a4b7b3b61f5be3ad20f78cc3f83890 length 2874', v_left_src, v_left_len;
+  IF v_left_src IS DISTINCT FROM 'b086f5751546e81883cac371a34cbde6' OR v_left_len IS DISTINCT FROM 3123 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep body is md5 % length %, and the rollback pins md5 b086f5751546e81883cac371a34cbde6 length 3123', v_left_src, v_left_len;
   END IF;
 
   -- The refund trigger exists and fires only on the transition.

@@ -33,13 +33,16 @@ DECLARE
      FOR UPDATE OF o SKIP LOCKED$q$;
   v_a2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
               '. سددها عشان تفضل قادر تاخد طلبات كاش.' ||
-              -- 1272: keyed on the refund, not on the cause. A refund recorded before
-              -- the captain's refusal leaves the row open carrying customer_refused, and
-              -- the ordinary text would bill him for the delivery the customer refused.
-              -- Any refunded row whose cause is recorded gets this sentence, whichever
-              -- cause it carries. An unknown cause keeps the ordinary text: the platform
-              -- does not know why that order was refunded and will not pretend it does.
-              CASE WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
+              -- 1272: keyed on the refund and on the recorded cause, in two branches.
+              -- A refund recorded before the captain's refusal leaves the row open
+              -- carrying customer_refused, so a sentence keyed on the refund alone has to
+              -- cover that row too - and on a refusal the goods went back to the merchant,
+              -- not out with the captain, so it cannot be the delivered wording. The
+              -- ordinary pay-it text is for rows with no recorded cause: the platform does
+              -- not know why that order was refunded and will not pretend it does.
+              CASE WHEN ob.v_order_refunded AND ob.cause = 'customer_refused' THEN
+                ' الطلب ده اترجع فلوسه للعميل، والبضاعة رجعت للتاجر، فالمبلغ لسه عليك.'
+              WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
                 ' الطلب ده اترجع فلوسه للعميل، بس البضاعة خرجت معاك ومحدش دفعها للتاجر — عشان كده المبلغ لسه عليك.'
               ELSE '' END,$q$;
   v_b2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
@@ -47,8 +50,8 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._obligation_reminder_sweep()'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'b3a4b7b3b61f5be3ad20f78cc3f83890' OR v_len IS DISTINCT FROM 2874 THEN
-    RAISE EXCEPTION 'rollback 1272 pins the installed _obligation_reminder_sweep body at md5 b3a4b7b3b61f5be3ad20f78cc3f83890 length 2874; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM 'b086f5751546e81883cac371a34cbde6' OR v_len IS DISTINCT FROM 3123 THEN
+    RAISE EXCEPTION 'rollback 1272 pins the installed _obligation_reminder_sweep body at md5 b086f5751546e81883cac371a34cbde6 length 3123; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
   END IF;
 
   v_def := pg_get_functiondef('public._obligation_reminder_sweep()'::regprocedure);

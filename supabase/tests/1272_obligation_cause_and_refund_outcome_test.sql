@@ -29,7 +29,7 @@
 -- job is this file's first run.
 
 BEGIN;
-SELECT plan(18);
+SELECT plan(20);
 
 -- ── fixture ───────────────────────────────────────────────────────────────
 -- The reference rows are seeded with triggers off so no unrelated trigger fires; the
@@ -218,8 +218,10 @@ SELECT is((SELECT status FROM public.driver_obligations WHERE order_id = '000000
           'a refunded flag with no refund credit behind it resolves nothing');
 
 -- ── the reminder says why, and only when it knows why ─────────────────────
--- b2 is refunded with a surviving debt; b5 is an ordinary overdue obligation that was
--- never refunded. Both are overdue, so one sweep produces both texts.
+-- Three overdue rows, one sweep, three texts: b2 is a delivered order refunded with a
+-- surviving debt, b7 is a refused order refunded before the refusal was reported, and b5
+-- is an ordinary overdue obligation that was never refunded. Each assertion is on the
+-- row's own notification, so none of them depends on the order the sweep visits them in.
 INSERT INTO public.driver_obligations(driver_id, order_id, kind, amount, owed_to, due_at)
 VALUES ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b5','goods',40,'merchant', now() - interval '1 day');
 
@@ -234,6 +236,12 @@ SELECT ok((SELECT body FROM public.notifications
 
 SELECT ok((SELECT body FROM public.notifications
             WHERE data->>'obligation_id' = (SELECT id::text FROM public.driver_obligations
+                                             WHERE order_id = '00000000-0000-0000-0000-0000000000b2'))
+          NOT LIKE '%والبضاعة رجعت للتاجر%',
+          'case 2: a delivered obligation is not sent the refused wording, so the two branches cannot collapse into one');
+
+SELECT ok((SELECT body FROM public.notifications
+            WHERE data->>'obligation_id' = (SELECT id::text FROM public.driver_obligations
                                              WHERE order_id = '00000000-0000-0000-0000-0000000000b5'))
           NOT LIKE '%محدش دفعها للتاجر%',
           'an ordinary overdue obligation keeps the ordinary text');
@@ -241,8 +249,14 @@ SELECT ok((SELECT body FROM public.notifications
 SELECT ok((SELECT body FROM public.notifications
             WHERE data->>'obligation_id' = (SELECT id::text FROM public.driver_obligations
                                              WHERE order_id = '00000000-0000-0000-0000-0000000000b7'))
-          LIKE '%محدش دفعها للتاجر%',
-          'case 5: a refunded obligation that survived because the refund came first still gets the refunded sentence, not the pay-it text');
+          LIKE '%والبضاعة رجعت للتاجر%',
+          'case 5: the refused delivery that survived the refund is told the goods went back to the merchant');
+
+SELECT ok((SELECT body FROM public.notifications
+            WHERE data->>'obligation_id' = (SELECT id::text FROM public.driver_obligations
+                                             WHERE order_id = '00000000-0000-0000-0000-0000000000b7'))
+          NOT LIKE '%محدش دفعها للتاجر%',
+          'case 5: the refused row never gets the delivered wording, which would be false about the goods');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -31,8 +31,8 @@ ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.merchants(id, name, owner_user_id, type, status)
 SELECT shop, 'zz1289-shop', owner_uid, 'cafe', 'active' FROM zz1289;
 
-INSERT INTO public.drivers(id, user_id)
-SELECT driver, driver_uid FROM zz1289;
+INSERT INTO public.drivers(id, user_id, full_name)
+SELECT driver, driver_uid, 'zz1289 captain' FROM zz1289;
 
 -- The fixture landed, said out loud, before anything is asserted about it.
 DO $$

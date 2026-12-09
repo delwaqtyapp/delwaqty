@@ -47,6 +47,11 @@
 -- ROLLBACK: supabase/rollback/1289_obligation_closure_attribution_rollback.sql
 -- DEPENDENCIES: 749 (the primitive, the ledger, the credit helper), 1174 (the admin paths),
 --               1256 (the carry), 1286 (carried_at).
+--
+-- NUMBERING RULE (main's ruling, 2026-12-09): a migration number is the highest of the tree top and
+-- production's applied high-water, plus one, skipping every number already claimed by a pushed file
+-- on an open PR. At authoring: tree top 1286, production high-water 1285, so 1287 (#1497) and 1288
+-- (#1498) were claimed, 1289 is this file, 1290 is #1510 and 1291 belongs to the DB keeper.
 
 -- ─────────────────────────── 0. preconditions ────────────────────────────
 -- Refuse to run against a chain this file was not written for, rather than patching by anchor and

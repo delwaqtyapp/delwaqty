@@ -83,6 +83,61 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -uo pipefail
+          # Every call below is checked. curl exits 0 on an HTTP error unless --fail-with-body is
+          # given, so an unchecked call is a step that reports success while publishing nothing - and
+          # a required context that never appears blocks a merge behind a green job. The two failures
+          # that matter are different: a failed create leaves no PR verdict at all, and a failed
+          # update leaves the PREVIOUS conclusion, so a HOLD at a head that already carries green
+          # would stay green while the run that was supposed to turn it red says it did.
+          api() {
+            method=$1; url=$2; body_file=${3:-}
+            if [ -n "$body_file" ]; then
+              resp=$(curl -sS --fail-with-body -X "$method" -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" "$url" -d @"$body_file"); rc=$?
+            else
+              resp=$(curl -sS --fail-with-body -X "$method" -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" "$url"); rc=$?
+            fi
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::$method $url failed (curl exit $rc)"
+              printf '%s\n' "$resp"
+              return 1
+            fi
+            printf '%s' "$resp"
+          }
+          publish() { # $1 = head sha, $2 = conclusion, $3 = summary
+            base="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+            # Read the existing run through the checked helper: an unchecked GET that fails leaves
+            # `existing` empty, the code takes the create path, and a second check run appears under
+            # one name - the state that can never be cleared.
+            if ! list=$(api GET "$base/commits/$1/check-runs?check_name=PR%20verdict&filter=all&per_page=100"); then
+              echo "::error::could not list the check runs on $1, so whether one already exists is unknown. Refusing to guess: guessing wrong creates a second run under one name."
+              return 1
+            fi
+            existing=$(printf '%s' "$list" | jq -r '[.check_runs[]? | select(.name=="PR verdict" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+            if [ -n "$existing" ]; then
+              jq -n --arg c "$2" --arg t "$3" '{conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
+              if ! out=$(api PATCH "$base/check-runs/$existing" /tmp/check.json); then
+                echo "::error::updating check run $existing to $2 at $1 failed; the previous conclusion is still on the head"
+                return 1
+              fi
+              echo "PR verdict $existing updated to $2 at $1"
+            else
+              jq -n --arg c "$2" --arg t "$3" --arg h "$1" '{name:"PR verdict", head_sha:$h, status:"completed", conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
+              if ! out=$(api POST "$base/check-runs" /tmp/check.json); then
+                echo "::error::creating the PR verdict check run at $1 failed; the head has no PR verdict at all"
+                return 1
+              fi
+              echo "PR verdict posted as $2 at $1"
+            fi
+            # The response is the record: read the conclusion back out of it rather than trusting
+            # the request to have done what it said.
+            printf '%s' "$out" | jq -e --arg c "$2" '.conclusion==$c' > /dev/null || {
+              echo "::error::the API answered, but the check run does not carry the conclusion $2 that was asked for"
+              printf '%s\n' "$out"
+              return 1
+            }
+          }
           out=$(python3 tool/check_pr_verdict.py --pr "$PR_NUMBER" 2>&1); rc=$?
           printf '%s\n' "$out"
           # Three outcomes, and only one of them is the unjudged state. "no verdict on head" is what
@@ -95,25 +150,7 @@ jobs:
           else
             concl=failure
           fi
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          summary=$(printf '%s' "$out" | head -c 60000)
-          # One check run per head, updated in place. A second run under the same name is the thing
-          # that could never be cleared.
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$HEAD_SHA/check-runs?check_name=PR%20verdict&filter=all&per_page=100" \
-            | jq -r '[.check_runs[]? | select(.name=="PR verdict" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
-          if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "PR verdict $existing updated to $concl at $HEAD_SHA"
-          else
-            jq -n --arg c "$concl" --arg t "$summary" --arg h "$HEAD_SHA" \
-              '{name:"PR verdict", head_sha:$h, status:"completed", conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "PR verdict posted as $concl at $HEAD_SHA"
-          fi
+          publish "$HEAD_SHA" "$concl" "$(printf '%s' "$out" | head -c 60000)"
 
   verdict-on-comment:
     # A comment does not re-run the pull_request job, so the check has to be re-published from here
@@ -135,10 +172,68 @@ jobs:
           PR_NUMBER: ${{ github.event.issue.number }}
         run: |
           set -uo pipefail
-          head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" | jq -r '.head.sha // empty')
+          # Every call below is checked. curl exits 0 on an HTTP error unless --fail-with-body is
+          # given, so an unchecked call is a step that reports success while publishing nothing - and
+          # a required context that never appears blocks a merge behind a green job. The two failures
+          # that matter are different: a failed create leaves no PR verdict at all, and a failed
+          # update leaves the PREVIOUS conclusion, so a HOLD at a head that already carries green
+          # would stay green while the run that was supposed to turn it red says it did.
+          api() {
+            method=$1; url=$2; body_file=${3:-}
+            if [ -n "$body_file" ]; then
+              resp=$(curl -sS --fail-with-body -X "$method" -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" "$url" -d @"$body_file"); rc=$?
+            else
+              resp=$(curl -sS --fail-with-body -X "$method" -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" "$url"); rc=$?
+            fi
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::$method $url failed (curl exit $rc)"
+              printf '%s\n' "$resp"
+              return 1
+            fi
+            printf '%s' "$resp"
+          }
+          publish() { # $1 = head sha, $2 = conclusion, $3 = summary
+            base="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+            # Read the existing run through the checked helper: an unchecked GET that fails leaves
+            # `existing` empty, the code takes the create path, and a second check run appears under
+            # one name - the state that can never be cleared.
+            if ! list=$(api GET "$base/commits/$1/check-runs?check_name=PR%20verdict&filter=all&per_page=100"); then
+              echo "::error::could not list the check runs on $1, so whether one already exists is unknown. Refusing to guess: guessing wrong creates a second run under one name."
+              return 1
+            fi
+            existing=$(printf '%s' "$list" | jq -r '[.check_runs[]? | select(.name=="PR verdict" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+            if [ -n "$existing" ]; then
+              jq -n --arg c "$2" --arg t "$3" '{conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
+              if ! out=$(api PATCH "$base/check-runs/$existing" /tmp/check.json); then
+                echo "::error::updating check run $existing to $2 at $1 failed; the previous conclusion is still on the head"
+                return 1
+              fi
+              echo "PR verdict $existing updated to $2 at $1"
+            else
+              jq -n --arg c "$2" --arg t "$3" --arg h "$1" '{name:"PR verdict", head_sha:$h, status:"completed", conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
+              if ! out=$(api POST "$base/check-runs" /tmp/check.json); then
+                echo "::error::creating the PR verdict check run at $1 failed; the head has no PR verdict at all"
+                return 1
+              fi
+              echo "PR verdict posted as $2 at $1"
+            fi
+            # The response is the record: read the conclusion back out of it rather than trusting
+            # the request to have done what it said.
+            printf '%s' "$out" | jq -e --arg c "$2" '.conclusion==$c' > /dev/null || {
+              echo "::error::the API answered, but the check run does not carry the conclusion $2 that was asked for"
+              printf '%s\n' "$out"
+              return 1
+            }
+          }
+          if ! pr=$(api GET "https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}"); then
+            echo "::error::could not read pull request #${PR_NUMBER}, so no conclusion can be published. An unread head is not an absent verdict."
+            exit 1
+          fi
+          head=$(printf '%s' "$pr" | jq -r '.head.sha // empty')
           if [ -z "$head" ]; then
-            echo "::error::could not read the head of pull request #${PR_NUMBER}, so no conclusion can be published. An unread head is not an absent verdict."
+            echo "::error::pull request #${PR_NUMBER} answered without a head sha, so no conclusion can be published"
             exit 1
           fi
           out=$(python3 tool/check_pr_verdict.py --pr "$PR_NUMBER" 2>&1); rc=$?
@@ -150,20 +245,4 @@ jobs:
           else
             concl=failure
           fi
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          summary=$(printf '%s' "$out" | head -c 60000)
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=PR%20verdict&filter=all&per_page=100" \
-            | jq -r '[.check_runs[]? | select(.name=="PR verdict" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
-          if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "PR verdict $existing updated to $concl at $head"
-          else
-            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-              '{name:"PR verdict", head_sha:$h, status:"completed", conclusion:$c, output:{title:("PR verdict: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "PR verdict posted as $concl at $head"
-          fi
+          publish "$head" "$concl" "$(printf '%s' "$out" | head -c 60000)"

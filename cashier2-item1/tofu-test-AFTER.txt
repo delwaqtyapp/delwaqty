@@ -1,0 +1,24 @@
+TOFU RULE — every text style renders ٠١٢٣٤٥٦٧٨٩ with no tofu
+digits: ٠١٢٣٤٥٦٧٨٩ (U+0660-U+0669)
+------------------------------------------------------------------------------
+PASS displayLarge               Cairo            w400  ok
+PASS displayMedium              Cairo            w400  ok
+PASS displaySmall               Cairo            w400  ok
+PASS headlineLarge              Cairo            w600  ok
+PASS headlineMedium             Cairo            w600  ok
+PASS headlineSmall              Cairo            w600  ok
+PASS titleLarge                 Cairo            w600  ok
+PASS titleMedium                Cairo            w600  ok
+PASS titleSmall                 Cairo            w600  ok
+PASS bodyLarge                  Cairo            w400  ok
+PASS bodyMedium                 Cairo            w400  ok
+PASS bodySmall                  Cairo            w400  ok
+PASS labelLarge                 Cairo            w500  ok
+PASS labelMedium                Cairo            w500  ok
+PASS labelSmall                 Cairo            w500  ok
+PASS price                      Cairo            w800  ok
+PASS priceHero                  Cairo            w800  ok
+PASS sale-discount-value        Cairo            w800  ok
+PASS product-sellable-count     Cairo            w800  ok
+------------------------------------------------------------------------------
+styles checked: 19 · failed: 0

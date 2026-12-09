@@ -1,0 +1,10 @@
+Provenance — sale-fixed.png
+- Image: sale-fixed.png (780x1688), sha256 36835e0c17cdc291160194fe8fcf5633931ca3fcb3a991620040bb3102494c3e
+- Source file: sale.html, sha256 1c24dcf15ffe95ce5fa09d336fed7c97fa35707e1111a89abe1e9994fa306df9
+- Reference: 1-cashier2_sale-829e25d1.png (the render the UI acceptance gate read). The original HTML mockup source was not found in the workspace; sale.html is a faithful rebuild from that reference PNG.
+- Viewport: 390x844 CSS @2x = 780x1688.
+- Renderer: Google Chrome 159.0.8154.58 (headless, extracted .deb; no system install).
+- Rendered: 2026-12-09 21:27 EET.
+- Fix: the discount-value style now uses Cairo (the app font). Before, its font had no Eastern Arabic-Indic glyphs (cmap check: Liberation Sans lacks U+0660-U+0669).
+- Tofu test: before = FAIL on 2 styles (exit 1); after = PASS 19/19 (exit 0). See tofu-test-BEFORE.txt and tofu-test-AFTER.txt.
+- Attribution: in the reference render, the discount value is not readable (diamond marks, not digits). The value 20 comes from the gate read / task brief, not from the render. In this fixed render, the discount shows as ٢٠ (proper digits).

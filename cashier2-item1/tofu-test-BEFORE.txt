@@ -1,0 +1,36 @@
+TOFU RULE — BEFORE the fix (run 2026-12-09 19:18 EET, manifest with the two
+mockup overrides on Liberation Sans, reproducing the defect the gate read).
+Command: python3 tofu-test.py  →  exit 1.
+
+TOFU RULE — every text style renders ٠١٢٣٤٥٦٧٨٩ with no tofu
+digits: ٠١٢٣٤٥٦٧٨٩ (U+0660-U+0669)
+------------------------------------------------------------------------------
+PASS displayLarge               Cairo            w400  ok
+PASS displayMedium              Cairo            w400  ok
+PASS displaySmall               Cairo            w400  ok
+PASS headlineLarge              Cairo            w600  ok
+PASS headlineMedium             Cairo            w600  ok
+PASS headlineSmall              Cairo            w600  ok
+PASS titleLarge                 Cairo            w600  ok
+PASS titleMedium                Cairo            w600  ok
+PASS titleSmall                 Cairo            w600  ok
+PASS bodyLarge                  Cairo            w400  ok
+PASS bodyMedium                 Cairo            w400  ok
+PASS bodySmall                  Cairo            w400  ok
+PASS labelLarge                 Cairo            w500  ok
+PASS labelMedium                Cairo            w500  ok
+PASS labelSmall                 Cairo            w500  ok
+PASS price                      Cairo            w800  ok
+PASS priceHero                  Cairo            w800  ok
+FAIL sale-discount-value        Liberation Sans  w800  cmap missing: ٠١٢٣٤٥٦٧٨٩
+FAIL product-sellable-count     Liberation Sans  w800  cmap missing: ٠١٢٣٤٥٦٧٨٩
+------------------------------------------------------------------------------
+styles checked: 19 · failed: 2
+EXIT=1
+
+Note: the render layer passed vacuously for the two broken styles on this
+machine — Chrome falls back to Cairo for the digits, so the render looks
+correct even though the style's own font has no glyph. That is why the
+defect is insidious: it only shows where the fallback font is absent, as in
+the gate's reference renders (sale discount ♦♦, product count red ♦).
+The cmap layer is the decider and it fails both styles here.

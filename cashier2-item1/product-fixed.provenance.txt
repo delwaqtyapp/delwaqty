@@ -1,0 +1,10 @@
+Provenance — product-fixed.png
+- Image: product-fixed.png (780x1688), sha256 bcff82241eb1040f6ce5899eee47e6bde2e6b32cd944e49845d95c38ad9c98c8
+- Source file: product.html, sha256 f3ff11a835151140faa8c45298e4f2556c344137f9b581fe3355f2c5c16443a2
+- Reference: 2-cashier2_product-56f14c77.png (the render the UI acceptance gate read). The original HTML mockup source was not found in the workspace; product.html is a faithful rebuild from that reference PNG.
+- Viewport: 390x844 CSS @2x = 780x1688.
+- Renderer: Google Chrome 159.0.8154.58 (headless, extracted .deb; no system install).
+- Rendered: 2026-12-09 21:27 EET.
+- Fix: the sellable-count style now uses Cairo (the app font). Before, its font had no Eastern Arabic-Indic glyphs (cmap check: Liberation Sans lacks U+0660-U+0669).
+- Tofu test: before = FAIL on 2 styles (exit 1); after = PASS 19/19 (exit 0). See tofu-test-BEFORE.txt and tofu-test-AFTER.txt.
+- Attribution: in the reference render, the sellable count is not readable (a red diamond, not a digit). The value 0 comes from the gate read / task brief, not from the render. In this fixed render, the count shows as ٠ (a proper digit).

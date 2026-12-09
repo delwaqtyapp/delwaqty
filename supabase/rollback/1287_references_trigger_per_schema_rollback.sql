@@ -225,6 +225,7 @@ DECLARE
   v_applier text;
   v_count   int := 0;
   v_missing text;
+  v_plain   text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class
                   WHERE relnamespace = pg_catalog.pg_my_temp_schema()
@@ -249,7 +250,29 @@ BEGIN
   RAISE NOTICE '1287 rollback: restored % default ACL rows in public for %', v_count, v_applier;
 
   -- Proven, not assumed: every recorded privilege is back for that grantee, and every
-  -- one that carried the grant option carries it again.
+  -- one that carried the grant option carries it again. Two checks, because they ask
+  -- different questions and one of them used to be missing: `privileges` holds every
+  -- privilege type and `grantable` only the ones with the grant option, so a check that
+  -- unnests `grantable` alone never looks at a plain privilege. The plain check accepts a
+  -- row whether or not it carries the grant option - a privilege granted WITH GRANT OPTION
+  -- is the privilege - so it cannot refuse a correct restore.
+  SELECT string_agg(d.grantee || ':' || gp, ', ' ORDER BY 1) INTO v_plain
+    FROM public._1287_default_before d
+    CROSS JOIN LATERAL unnest(d.privileges) AS gp
+   WHERE NOT EXISTS (
+           SELECT 1
+             FROM pg_default_acl a
+             LEFT JOIN pg_namespace n ON n.oid = a.defaclnamespace
+             CROSS JOIN LATERAL aclexplode(a.defaclacl) p
+             JOIN pg_roles g ON g.oid = p.grantee
+            WHERE pg_get_userbyid(a.defaclrole) = v_applier
+              AND n.nspname = 'public'
+              AND g.rolname = d.grantee
+              AND p.privilege_type = gp);
+  IF v_plain IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: these default ACL privileges did not come back: %', v_plain;
+  END IF;
+
   SELECT string_agg(d.grantee || ':' || gp, ', ' ORDER BY 1) INTO v_missing
     FROM public._1287_default_before d
     CROSS JOIN LATERAL unnest(d.grantable) AS gp

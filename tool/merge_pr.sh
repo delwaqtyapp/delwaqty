@@ -63,11 +63,26 @@ if [ -e "$HOLD_FILE" ]; then
   exit 1
 fi
 
+# Fail closed on a missing part. A merge path that skips a check because the check is not where
+# it expected is worse than no merge path, because it will be trusted.
+for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh; do
+  [ -f "$part" ] || {
+    echo "REFUSED: $part is missing, so the merge cannot be checked. Nothing merged." >&2
+    exit 1
+  }
+done
+
 echo "== 1. protection on $BRANCH, read now"
-if ! python3 tool/check_required_contexts.py; then
-  rc=$?
-  echo "REFUSED: the required contexts on $BRANCH do not match tool/required_contexts_baseline.txt (exit $rc)." >&2
-  echo "A merge now would merge under protection nobody decided on. Fix the protection, or change the baseline in a commit with the reason." >&2
+python3 tool/check_required_contexts.py
+prc=$?
+if [ "$prc" != 0 ]; then
+  case "$prc" in
+    1) echo "REFUSED: the required contexts on $BRANCH differ from tool/required_contexts_baseline.txt (exit 1)." >&2
+       echo "A merge now would merge under protection nobody decided on. Fix the protection, or change the baseline in a commit with the reason." >&2 ;;
+    2) echo "REFUSED: the protection check could not read the protection (exit 2)." >&2
+       echo "A check that cannot tell 'nothing to check' from 'the check did not run' must never pass, so this is a refusal and not an advisory." >&2 ;;
+    *) echo "REFUSED: the protection check failed with exit $prc." >&2 ;;
+  esac
   exit 1
 fi
 

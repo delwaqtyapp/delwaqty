@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
@@ -43,6 +44,15 @@ class MerchantDetailPage extends ConsumerStatefulWidget {
 class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   Key _refreshKey = UniqueKey();
   String? _selectedCategoryId;
+
+  /// True once the shop's catalog has rendered products on this page.
+  ///
+  /// The page-level states (loading, empty, failed) belong to the first load.
+  /// After that a filter change is not a new page: swapping the populated
+  /// furniture out for the loading panel collapsed the scroll extent and threw
+  /// the customer back to the top of the shop on every chip tap, and the grid's
+  /// own inline states are what a filter change has always used.
+  bool _sawProducts = false;
   final _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -70,6 +80,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   }
 
   void _initFutures() {
+    _sawProducts = false;
     final merchantRepo = ref.read(merchantRepositoryProvider);
     final productRepo = ref.read(productRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
@@ -176,14 +187,40 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             // Desktop: cap the store page at a centered 1100px container so
             // info chips and content do not spread across the full width
             // (batch 8, item 4).
-            child: ResponsiveContent(
-              child: CustomScrollView(
-                slivers: [
-                  _buildSliverAppBar(merchant, l10n),
-                  SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+            child: ResponsiveContent(child: _buildCatalog(merchant, l10n)),
+          ),
+        );
+      },
+    );
+  }
+
+  /// The page's content, with the product list deciding what furniture exists.
+  ///
+  /// A shop with nothing to sell, or one whose product list failed, used to get
+  /// the same search field, tab row and category strip as a working shop. At
+  /// 320dp with 2x text the first screen was byte-identical in all three states,
+  /// and the empty panel sat 41dp below the fold. Only the populated state gets
+  /// that furniture now; the other three get the shop's identity and one panel
+  /// that says which state they are in.
+  Widget _buildCatalog(Merchant merchant, AppLocalizations l10n) {
+    return FutureBuilder<List<Product>>(
+      future: _filteredProductsFuture,
+      builder: (context, catalogSnap) {
+        if (catalogSnap.hasData && catalogSnap.data!.isNotEmpty) {
+          _sawProducts = true;
+        }
+        final state = _sawProducts
+            ? _CatalogState.populated
+            : _catalogStateOf(catalogSnap);
+        final populated = state == _CatalogState.populated;
+        return CustomScrollView(
+          slivers: [
+            _buildSliverAppBar(merchant, l10n),
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: populated
+                    ? [
                         _buildMerchantInfo(merchant, l10n),
                         _buildActionButtons(merchant, l10n),
                         _buildBusinessInfoDropdown(merchant, l10n),
@@ -193,24 +230,83 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                         _buildOffersAndPopular(merchant, l10n),
                         _buildCategoriesSection(l10n),
                         _buildMenuHeader(l10n),
+                      ]
+                    : [
+                        _buildMerchantInfo(merchant, l10n, compact: true),
+                        _buildCatalogPanel(state, catalogSnap.error, l10n),
                       ],
-                    ),
-                  ),
-                  _buildProductGrid(merchant, l10n),
-                  SliverToBoxAdapter(
-                    child: _buildReviewsSection(merchant, l10n),
-                  ),
-                  SliverToBoxAdapter(
-                    child: _buildSimilarMerchants(merchant, l10n),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 32)),
-                ],
               ),
             ),
-          ),
+            if (populated) _buildProductGrid(merchant, l10n),
+            SliverToBoxAdapter(child: _buildReviewsSection(merchant, l10n)),
+            SliverToBoxAdapter(child: _buildSimilarMerchants(merchant, l10n)),
+            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+          ],
         );
       },
     );
+  }
+
+  _CatalogState _catalogStateOf(AsyncSnapshot<List<Product>> snap) {
+    if (snap.connectionState == ConnectionState.waiting) {
+      return _CatalogState.loading;
+    }
+    if (snap.hasError) return _CatalogState.failed;
+    return (snap.data ?? const <Product>[]).isEmpty
+        ? _CatalogState.empty
+        : _CatalogState.populated;
+  }
+
+  /// One panel per state, in different words: still loading, nothing here, and
+  /// could not load. Only the last one offers the retry.
+  Widget _buildCatalogPanel(
+    _CatalogState state,
+    Object? error,
+    AppLocalizations l10n,
+  ) {
+    switch (state) {
+      case _CatalogState.loading:
+        return const Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            children: [
+              ShimmerCard(height: 100),
+              SizedBox(height: 12),
+              ShimmerCard(height: 100),
+              SizedBox(height: 12),
+              ShimmerCard(height: 100),
+            ],
+          ),
+        );
+      case _CatalogState.failed:
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ErrorState(
+            showArt: false,
+            message: appErrorMessage(l10n, error),
+            onRetry: () => setState(() {
+              _filteredProductsFuture = ref
+                  .read(productRepositoryProvider)
+                  .getProducts(
+                    merchantId: widget.merchantId,
+                    categoryId: _selectedCategoryId,
+                  );
+            }),
+          ),
+        );
+      case _CatalogState.empty:
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: PremiumEmptyState(
+            art: GenieKind.merchantInventory,
+            icon: Icons.shopping_bag_outlined,
+            title: l10n.noItems,
+            message: '',
+          ),
+        );
+      case _CatalogState.populated:
+        return const SizedBox.shrink();
+    }
   }
 
   Widget _buildSliverAppBar(Merchant merchant, AppLocalizations l10n) {
@@ -414,24 +510,34 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
     );
   }
 
-  Widget _buildMerchantInfo(Merchant merchant, AppLocalizations l10n) {
+  Widget _buildMerchantInfo(
+    Merchant merchant,
+    AppLocalizations l10n, {
+    bool compact = false,
+  }) {
+    // In the non-populated states this header is the only thing above the state
+    // panel, and at 2x the panel missed the fold by 49dp. The padding below is
+    // what closes that gap, so nothing the customer reads is removed to make
+    // room.
+    final outer = compact ? AppSpacing.d4 : AppSpacing.d16;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.d16,
-        AppSpacing.d16,
-        AppSpacing.d16,
-        0,
-      ),
+      padding: EdgeInsets.fromLTRB(outer, outer, outer, 0),
       child: PremiumCard(
-        padding: const EdgeInsetsDirectional.all(AppSpacing.d16),
+        padding: EdgeInsetsDirectional.all(
+          compact ? AppSpacing.d8 : AppSpacing.d16,
+        ),
         pressAnimation: false,
         onTap: null,
-        child: _buildMerchantInfoBody(merchant, l10n),
+        child: _buildMerchantInfoBody(merchant, l10n, compact: compact),
       ),
     );
   }
 
-  Widget _buildMerchantInfoBody(Merchant merchant, AppLocalizations l10n) {
+  Widget _buildMerchantInfoBody(
+    Merchant merchant,
+    AppLocalizations l10n, {
+    bool compact = false,
+  }) {
     return Padding(
       padding: EdgeInsets.zero,
       child: Column(
@@ -445,7 +551,8 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               ),
             ),
           ),
-          if (merchant.description != null &&
+          if (!compact &&
+              merchant.description != null &&
               merchant.description!.isNotEmpty) ...[
             const SizedBox(height: 6),
             AnimatedFadeIn(
@@ -622,18 +729,15 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
       future: _allProductsFuture,
       builder: (context, snap) {
         if (snap.hasError) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: ErrorState(
-              art: GenieKind.error,
-              message: appErrorMessage(l10n, snap.error),
-              onRetry: () => setState(() {
-                _allProductsFuture = ref
-                    .read(productRepositoryProvider)
-                    .getProducts(merchantId: widget.merchantId);
-              }),
-            ),
+          // Silent in the UI, visible in the log. The strip is decoration above
+          // the product list the customer came for, so a second error panel here
+          // would sit on a page that works - but a permanently broken offers
+          // call must not be invisible either.
+          debugPrint(
+            'merchant_detail: offers strip suppressed for merchant '
+            '${widget.merchantId}: ${snap.error}',
           );
+          return const SizedBox.shrink();
         }
         final products = snap.data ?? [];
         if (products.isEmpty) return const SizedBox.shrink();
@@ -2078,3 +2182,7 @@ class _CategoryChip extends StatelessWidget {
     );
   }
 }
+
+/// Which of the four things the product list can be, decided before the page
+/// draws any furniture for a section that may not exist.
+enum _CatalogState { loading, failed, empty, populated }

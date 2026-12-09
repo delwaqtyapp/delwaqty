@@ -55,7 +55,22 @@ BEGIN
 
   -- 4. the owner RPC: retired key refused by name, ordinary key still works
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  -- The rename keeps the historical value rather than discarding it: 533 created the column
+  -- NOT NULL DEFAULT 5, so row 1 carries 5 after 1288 renames it. Read it as postgres first,
+  -- then clear it - the assertion below is about what the refused RPC writes, not about what
+  -- the row already held. Without the clear it can only ever fail, and it failed for that
+  -- reason on 2026-12-09, not because a refused update wrote anything.
+  PERFORM set_config('role', 'postgres', true);
+  SELECT retired_delivery_commission_pct INTO n FROM public.merchant_wallet_settings WHERE id = 1;
+  IF n IS NULL THEN
+    RAISE EXCEPTION '1288: the rename discarded the historical value instead of keeping it';
+  END IF;
+  UPDATE public.merchant_wallet_settings SET retired_delivery_commission_pct = NULL WHERE id = 1;
+  IF (SELECT retired_delivery_commission_pct FROM public.merchant_wallet_settings WHERE id = 1) IS NOT NULL THEN
+    RAISE EXCEPTION '1288: the fixture could not clear the retired column, so the assertion below would prove nothing';
+  END IF;
   PERFORM set_config('role', 'authenticated', true);
+
   v := public.owner_update_wallet_settings(jsonb_build_object('delivery_commission_pct', 9));
   IF (v->>'ok')::boolean IS NOT FALSE OR v->>'code' IS DISTINCT FROM 'RETIRED_DELIVERY_COMMISSION' THEN
     RAISE EXCEPTION '1288: the retired key was not refused by name, got %', v;

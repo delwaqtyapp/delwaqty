@@ -49,6 +49,9 @@ CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
+# The highest changed-files page live() will fetch. The list is truncated when the producer had to
+# stop here instead of stopping because a page came back short.
+PAGE_LIMIT=30
 # VERDICTS_ONLY=1 is the mode the required context `verdict-lanes` runs in. That check answers one
 # question - do the lanes' verdicts cover this head - and skips exactly one block: the required
 # contexts. Those are required contexts in their own right, and a context still running must not
@@ -113,7 +116,18 @@ write_pr_json() {
   # with fixtures, so a fixture cannot describe a shape the producer never writes - which is how
   # files_truncated came to be stored as 1 while the refusal compared it to the string "true".
   # truncated is the string true or false and --argjson stores a real boolean.
-  local out=$1 head=$2 mergeable=$3 pathsfile=$4 hitsfile=$5 touched=$6 truncated=$7
+  local out=$1 head=$2 mergeable=$3 pathsfile=$4 hitsfile=$5 touched=$6 pages=$7
+  # truncated is computed here, from the page count the producer reached, so the self-test drives
+  # the same arithmetic live() drives instead of handing the builder a literal true. PAGE_LIMIT is
+  # the highest page live() fetches; a producer that stopped because a page came back short is not
+  # truncated, and one that stopped because it hit the limit is.
+  local truncated=false
+  if [ "${pages:-1}" -gt "$PAGE_LIMIT" ]; then truncated=true; fi
+  # MUTANT=number_truncated puts back the shape this defect had: a number where the refusal reads
+  # for the string true. It exists so the cases can be shown to go red if that ever comes back.
+  if [ "${MUTANT:-}" = "number_truncated" ]; then
+    if [ "$truncated" = "true" ]; then truncated=1; else truncated=0; fi
+  fi
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$hitsfile" \
      --slurpfile pl "$pathsfile" --argjson bt "${touched:-[]}" --argjson tr "$truncated" \
      '{head:$h, mergeable:$m, files:($pl[0] // []), files_truncated:$tr, rpc_hits:($hits[0] // []), base_touched:$bt}' > "$out"
@@ -127,7 +141,7 @@ harness_paths() {
   local wf=$1
   [ -f "$wf" ] || { echo "the workflow file is not in this checkout"; return 3; }
   python3 - "$wf" <<'PYEOF'
-import re, sys
+import os, re, sys
 path = sys.argv[1]
 try:
     text = open(path, encoding='utf-8').read()
@@ -189,9 +203,20 @@ def glob_to_re(g):
     out = []
     i = 0
     if g.startswith('**/'):
-        out.append('(?:.*/)?'); i = 3
+        # POSIX ERE, because bash =~ cannot compile a non-capturing group: it returns 2 and a
+        # non-match is read as an exemption. MUTANT=python_group puts that syntax back.
+        if os.environ.get('MUTANT') == 'python_group':
+            out.append('(?:.*/)?')
+        else:
+            out.append('(.*/)?')
+        i = 3
     while i < len(g):
-        if g.startswith('**', i):
+        if g.startswith('**/', i):
+            # A mid-pattern **/ also matches zero directories: supabase/**/*.sql matches
+            # supabase/a.sql, which a plain .*/ would not. Not reachable with today's filter, and
+            # a trap for whoever edits it next.
+            out.append('(.*/)?'); i += 3
+        elif g.startswith('**', i):
             out.append('.*'); i += 2
         elif g[i] == '*':
             out.append('[^/]*'); i += 1
@@ -449,10 +474,10 @@ self_test() {
   printf '%s' '["lib/features/cart/presentation/cart_page.dart"]' > "$tmp/p_code.json"
   printf '%s' '["supabase/migrations/1256_qr_shortfall_insurance_closed.sql"]' > "$tmp/p_supa.json"
   printf '%s' '["lib/features/cart/presentation/cart_page.dart","supabase/harness/1262_old_name.sh"]' > "$tmp/p_rename.json"
-  write_pr_json "$tmp/code_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' false
-  write_pr_json "$tmp/supa_live.json" "$head" null "$tmp/p_supa.json" "$tmp/nohits.json" '[]' false
-  write_pr_json "$tmp/rename_live.json" "$head" null "$tmp/p_rename.json" "$tmp/nohits.json" '[]' false
-  write_pr_json "$tmp/trunc_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' true
+  write_pr_json "$tmp/code_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' 1
+  write_pr_json "$tmp/supa_live.json" "$head" null "$tmp/p_supa.json" "$tmp/nohits.json" '[]' 1
+  write_pr_json "$tmp/rename_live.json" "$head" null "$tmp/p_rename.json" "$tmp/nohits.json" '[]' 1
+  write_pr_json "$tmp/trunc_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' "$((PAGE_LIMIT+1))"
 
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
@@ -574,8 +599,49 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
   if [ "$rep" = 0 ] && ! is_money lib/features/cart/presentation/cart_page.dart; then pass=$((pass+1)); echo "  OK:  is_money answers money for 300 paths 20 of 20 times, and non-money for a client path"
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
+  # live()'s own pagination, with api() stubbed: the producer stops at the page limit on a full
+  # page and writes a boolean that says so, and stops on a short page and writes one that says it
+  # did not. This is the seam the last two rounds missed - the fixture never touched live().
+  stub_live() {
+    local out=$1 last=$2
+    (
+      TOKEN=stub PR_JSON_OUT="$out" STUB_LAST="$last"
+      api() {
+        case "$1" in
+          */pulls/999) printf '{"head":{"sha":"%s"},"base":{"sha":"%s"},"mergeable":true}' "$head" "$head" ;;
+          */files*)
+            local pg=${1##*page=}
+            if [ "$pg" -lt "$STUB_LAST" ]; then
+              jq -nc --arg p "$pg" '[range(100)|{filename:("lib/f\($p)/\(.).dart"),patch:""}]'
+            else
+              jq -nc --arg p "$pg" '[range(3)|{filename:("lib/f\($p)/\(.).dart"),patch:""}]'
+            fi ;;
+          *) printf '[]' ;;
+        esac
+      }
+      live 999 stub/repo >/dev/null 2>&1
+    )
+  }
+  stub_live "$tmp/live31.json" "$((PAGE_LIMIT+1))"
+  if [ -f "$tmp/live31.json" ]; then
+    lt31=$(jq -r '.files_truncated|type' "$tmp/live31.json"); lv31=$(jq -r '.files_truncated' "$tmp/live31.json")
+    if [ "$lt31" = "boolean" ] && [ "$lv31" = "true" ]; then pass=$((pass+1)); echo "  OK:  livetrunc: live() stopped at the page limit and wrote files_truncated as a boolean true"
+    else failn=$((failn+1)); echo "FAIL  livetrunc: live() stopped at the page limit and wrote $lt31 ($lv31), wanted boolean true"; fi
+  else failn=$((failn+1)); echo "FAIL  livetrunc: live() wrote no pr.json"; fi
+  stub_live "$tmp/live3.json" 2
+  if [ -f "$tmp/live3.json" ]; then
+    st=$(jq -r '.files_truncated|type' "$tmp/live3.json"); sv=$(jq -r '.files_truncated' "$tmp/live3.json")
+    if [ "$st" = "boolean" ] && [ "$sv" = "false" ]; then pass=$((pass+1)); echo "  OK:  liveshort: live() stopped on a short page and wrote files_truncated as a boolean false"
+    else failn=$((failn+1)); echo "FAIL  liveshort: live() stopped on a short page and wrote $st ($sv), wanted boolean false"; fi
+  else failn=$((failn+1)); echo "FAIL  liveshort: live() wrote no pr.json"; fi
+
   # The stored type is the comparison's type. If this ever goes back to a number the refusal is dead,
-  # and z15 is the only thing that would notice.
+  # and z15 is the only thing that would notice. The producer's own arithmetic is exercised here: a
+  # producer that stopped at the page limit is truncated, one that stopped on a short page is not.
+  write_pr_json "$tmp/limit_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' "$PAGE_LIMIT"
+  lt=$(jq -r '.files_truncated|type' "$tmp/limit_live.json"); lv=$(jq -r '.files_truncated' "$tmp/limit_live.json")
+  if [ "$lt" = "boolean" ] && [ "$lv" = "false" ]; then pass=$((pass+1)); echo "  OK:  a producer that stopped at page $PAGE_LIMIT on a full page is not truncated"
+  else failn=$((failn+1)); echo "FAIL  a producer that stopped at page $PAGE_LIMIT stored $lt ($lv), wanted boolean false"; fi
   tt=$(jq -r '.files_truncated|type' "$tmp/trunc_live.json"); tv=$(jq -r '.files_truncated' "$tmp/trunc_live.json")
   if [ "$tt" = "boolean" ] && [ "$tv" = "true" ]; then pass=$((pass+1)); echo "  OK:  the producer stores files_truncated as a boolean ($tv), which is what the refusal compares"
   else failn=$((failn+1)); echo "FAIL  the producer stored files_truncated as $tt ($tv), and the refusal compares it to the string true"; fi
@@ -590,6 +656,22 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
   else pass=$((pass+1)); echo "  OK:  supabase/* does not match supabase/harness/deep/x.sh, as GitHub does not"; fi
   if harness_required_reason "supabase/x.sh" >/dev/null; then pass=$((pass+1)); echo "  OK:  supabase/* matches supabase/x.sh, as GitHub does"
   else failn=$((failn+1)); echo "FAIL  supabase/* did not match supabase/x.sh"; fi
+  # A leading **/ must match a path at the root as well as one under a directory. The translation
+  # for it is a group, and a group in the wrong syntax fails to compile - bash returns 2 from =~ and
+  # the non-match is read as an exemption, which is the dangerous direction.
+  printf 'on:\n  pull_request:\n    paths:\n      - "**/*.sql"\n' > "$tmp/root/.github/workflows/harness-suites.yml"
+  if harness_required_reason "supabase/tests/1262_x.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globdeep: **/*.sql matches supabase/tests/1262_x.sql, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  globdeep: **/*.sql did not match supabase/tests/1262_x.sql - the group did not compile, and a non-match is an exemption"; fi
+  if harness_required_reason "x.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globroot: **/*.sql matches a path at the root, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  globroot: **/*.sql did not match x.sql at the root"; fi
+  if harness_required_reason "docs/readme.md" >/dev/null; then failn=$((failn+1)); echo "FAIL  globdoc: **/*.sql matched docs/readme.md"
+  else pass=$((pass+1)); echo "  OK:  globdoc: **/*.sql does not match docs/readme.md"; fi
+  # A mid-pattern **/ matches zero directories too, which neither * case reaches.
+  printf 'on:\n  pull_request:\n    paths:\n      - "supabase/**/*.sql"\n' > "$tmp/root/.github/workflows/harness-suites.yml"
+  if harness_required_reason "supabase/a.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globmid: supabase/**/*.sql matches supabase/a.sql, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  globmid: supabase/**/*.sql did not match supabase/a.sql - a mid-pattern **/ must match zero directories"; fi
+  if harness_required_reason "supabase/x/y.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globmid: supabase/**/*.sql matches supabase/x/y.sql"
+  else failn=$((failn+1)); echo "FAIL  globmid: supabase/**/*.sql did not match supabase/x/y.sql"; fi
   GATE_ROOT=$save_root
 
   # The list the gate reasons about must carry both sides of a rename: a rename out of supabase/
@@ -629,6 +711,12 @@ mutations() {
   # with the suite silent, and without the exemption every client-only diff is refused.
   mutate no_harness_paths z11
   mutate no_harness_exempt z13
+  # The defect that started this: the producer stored a number and the refusal compared it to the
+  # string true. Without the boolean, the type assertion and z15 both have to go red.
+  mutate number_truncated z15
+  # The translation group in Python syntax: bash =~ cannot compile it, returns 2, and the non-match
+  # is read as an exemption, so a **/ filter stops requiring the suite it exists to require.
+  mutate python_group globdeep globroot globmid
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -649,14 +737,14 @@ live() {
   mergeable=$(printf '%s' "$pr" | jq -r '.mergeable')
   if [ -z "$head" ] || [ -z "$base_sha" ]; then echo "REFUSED: could not read the head and base of #$n"; return 2; fi
 
-  local page=1 pg truncated=false
+  local page=1 pg
   while :; do
     pg=$(api "$api/pulls/$n/files?per_page=100&page=$page")
     [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
     printf '%s' "$pg" > "$dir/page_$page.json"
     [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
     page=$((page+1))
-    if [ "$page" -gt 30 ]; then truncated=true; break; fi
+    if [ "$page" -gt "$PAGE_LIMIT" ]; then break; fi
   done
   if [ ! -f "$dir/page_1.json" ]; then
     echo "REFUSED: the changed-file list could not be read for #$n, so the gate cannot tell what it touches"
@@ -694,7 +782,10 @@ live() {
     touched='[]'
   fi
 
-  write_pr_json "$dir/pr.json" "$head" "$mergeable" "$dir/paths.json" "$dir/rpc_hits.json" "${touched:-[]}" "$truncated"
+  write_pr_json "$dir/pr.json" "$head" "$mergeable" "$dir/paths.json" "$dir/rpc_hits.json" "${touched:-[]}" "$page"
+  # The self-test drives live() with a stubbed api() and reads the pr.json the producer wrote, so
+  # the producer path is exercised and not only the builder.
+  if [ -n "${PR_JSON_OUT:-}" ]; then cp "$dir/pr.json" "$PR_JSON_OUT"; fi
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), url:(.html_url // "")} ]' \

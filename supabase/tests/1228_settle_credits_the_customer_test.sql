@@ -12,7 +12,7 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(10);
+SELECT plan(11);
 
 CREATE TEMP TABLE _1228_fx AS
 SELECT
@@ -85,6 +85,63 @@ SELECT set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111'
 -- newer, so both are set rather than assuming which this deployment has.
 SELECT set_config('request.jwt.claims',
   json_build_object('sub','11111111-1111-1111-1111-111111111111','role','authenticated')::text, true);
+
+-- 0. PRECONDITIONS. The settle evaluates thirteen conditions before it moves
+-- money, and each early return reads as a failing case rather than as a missing
+-- fixture. Three CI runs were spent that way. This case asserts every input the
+-- settle checks, so the next red names the precondition instead of the settle.
+--
+-- body line -> condition -> what the fixture sets
+--   69  auth.uid() and _is_country_admin_uid  -> owner row with role 'owner' (the
+--       handle_new_user trigger creates it, so the role is set on that row)
+--   73  _749_order_merchant_region not null   -> merchant with no region falls
+--       back to the root region; asserted here rather than assumed
+--   75  has_permission(FINANCIAL_SETTLEMENT_APPROVE, region) -> owner passes
+--   76  _merchant_insurance_enabled()         -> insurance_settings.id = 1
+--   77  amount > 0                            -> 40/100/120 as each case needs
+--   78  reason length >= 3                    -> every case passes a reason
+--   80  order exists, merchant_id not null    -> the fixture orders
+--   83  order.user_id not null                -> customer uuid
+--   90  no existing refund_payout row         -> none, except case 7 and case 9
+--       which are about the duplicate
+--   94  amount <= order total                 -> totals 100; case 10 asks 120
+--  100  payment_status = 'paid'               -> paid, except order_c (case 5)
+--  104  insurance balance >= amount           -> merchant_insurance_accounts 500
+--  107  no existing ('refund', order) credit  -> none, except case 7
+SELECT lives_ok($c0$
+DECLARE v_region uuid; v_bal numeric; v_ps text; v_total numeric;
+BEGIN
+  IF NOT public._is_owner_uid('11111111-1111-1111-1111-111111111111') THEN
+    RAISE EXCEPTION '1228 precondition: public.users role for the owner is not owner (the handle_new_user trigger wins over a plain INSERT)';
+  END IF;
+  IF NOT public._is_country_admin_uid('11111111-1111-1111-1111-111111111111') THEN
+    RAISE EXCEPTION '1228 precondition: the owner does not pass _is_country_admin_uid';
+  END IF;
+  IF NOT public._merchant_insurance_enabled() THEN
+    RAISE EXCEPTION '1228 precondition: _merchant_insurance_enabled() is false, so the settle returns insurance_disabled before moving money';
+  END IF;
+  v_region := public._749_order_merchant_region('55555555-5555-5555-5555-555555555555');
+  IF v_region IS NULL THEN
+    RAISE EXCEPTION '1228 precondition: the merchant region does not resolve and there is no root region to fall back to';
+  END IF;
+  IF NOT public.has_permission('FINANCIAL_SETTLEMENT_APPROVE', v_region) THEN
+    RAISE EXCEPTION '1228 precondition: the owner has no FINANCIAL_SETTLEMENT_APPROVE over the resolved region';
+  END IF;
+  SELECT balance INTO v_bal FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
+  IF COALESCE(v_bal,0) < 100 THEN
+    RAISE EXCEPTION '1228 precondition: the insurance wallet holds %, less than the 100 the cases debit', COALESCE(v_bal,0);
+  END IF;
+  SELECT payment_status, total_amount INTO v_ps, v_total FROM public.orders WHERE id='55555555-5555-5555-5555-555555555555';
+  IF v_ps <> 'paid' OR v_total <> 100 THEN
+    RAISE EXCEPTION '1228 precondition: the order is % with total %, expected paid and 100', v_ps, v_total;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id='55555555-5555-5555-5555-555555555555' AND kind='refund_payout') THEN
+    RAISE EXCEPTION '1228 precondition: a refund_payout row already exists for the order the first case refunds';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.wallet_transactions WHERE reference_type='refund' AND reference_id='55555555-5555-5555-5555-555555555555' AND type='credit') THEN
+    RAISE EXCEPTION '1228 precondition: a (refund, order) wallet credit already exists for the order the first case refunds';
+  END IF;
+END $c0$, 'the fixture satisfies every precondition the settle checks before it moves money');
 
 -- 1. the settle credits the customer, debits the insurance, and flips the order
 SELECT lives_ok($c1$

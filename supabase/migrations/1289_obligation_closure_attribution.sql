@@ -390,6 +390,20 @@ BEGIN
     v_carry := NULLIF(p_resolution->>'carry_id','')::uuid;
   END IF;
 
+  -- The carry's identity and amount may arrive as parameters rather than inside the resolution:
+  -- a caller that mints the row hands over what it minted. Reading them is the whole point of the
+  -- two parameters, and forgetting to read them is how a call that supplies everything still
+  -- reports that it supplied nothing.
+  IF p_carry_id IS NOT NULL THEN
+    IF v_carry IS NOT NULL AND v_carry <> p_carry_id THEN
+      RAISE EXCEPTION 'SETTLE_CARRY_ID_CONFLICT: obligation % was given carry % and its resolution names %', p_obligation_id, p_carry_id, v_carry;
+    END IF;
+    v_carry := p_carry_id;
+  END IF;
+  IF p_carry_amount IS NOT NULL THEN
+    v_carry_amount := p_carry_amount;
+  END IF;
+
   IF p_shortfall IS NOT NULL AND p_shortfall > 0 AND v_kind IS NULL THEN
     RAISE EXCEPTION 'SETTLE_SHORTFALL_UNATTRIBUTED: obligation % would close with a shortfall of % and nothing saying who decided it', p_obligation_id, p_shortfall
       USING HINT = 'pass p_resolution, one of {"kind":"carried"} {"kind":"waived","audit_id":...} {"kind":"cash_declared","audit_id":...} {"kind":"insurance"} {"kind":"merchant_borne"}';
@@ -801,6 +815,9 @@ BEGIN
   IF position('carried_from_obligation_id' in v_def) = 0
      OR position('carried_at' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 PC: the primitive does not create the carry with 1286''s carried_at marker';
+  END IF;
+  IF position('v_carry := p_carry_id' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 PC: the primitive takes p_carry_id and never reads it, so a caller that supplies the carry still settles naming nothing';
   END IF;
   IF position('SETTLE_CARRY_ID_IN_USE' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 PC: the primitive adopts an existing carry instead of refusing the id';

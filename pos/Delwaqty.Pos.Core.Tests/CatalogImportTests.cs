@@ -335,6 +335,120 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Empty(sink.Updated);
         }
 
+        [Fact]
+        public void A_Row_That_Changes_An_Existing_Products_Barcode_Is_An_Update()
+        {
+            // The row matches by item_id, and every other field agrees. Only the barcode
+            // differs - and it was the one field Compare never looked at, so this came back
+            // Unchanged and the shop kept a product it could no longer scan.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,9999999,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            var row = preview.Rows[0];
+            Assert.Equal(ImportRowState.Update, row.State);
+            Assert.Single(row.Changes);
+            Assert.Equal("barcode", row.Changes[0].Field);
+            Assert.Equal("6220001", row.Changes[0].OldValue);
+            Assert.Equal("9999999", row.Changes[0].NewValue);
+        }
+
+        [Fact]
+        public void A_Row_That_Gives_An_Existing_Product_Its_First_Barcode_Is_An_Update()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,5550001,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Update, preview.Rows[0].State);
+            Assert.Equal("barcode", preview.Rows[0].Changes[0].Field);
+            Assert.Null(preview.Rows[0].Changes[0].OldValue);
+            Assert.Equal("5550001", preview.Rows[0].Changes[0].NewValue);
+        }
+
+        [Fact]
+        public void A_Blank_Barcode_Cell_On_An_Update_Row_Leaves_The_Barcode_Alone()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
+            Assert.Equal(ImportRowState.Unchanged, preview.Rows[0].State);
+        }
+
+        [Fact]
+        public void Every_Field_A_Row_Can_Fill_Shows_Up_As_A_Change()
+        {
+            var cases = new[]
+            {
+                new[] { "barcode", "p1,9999999,طماطم,Tomato,خضروات,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "name_ar", "p1,6220001,طماطم بلدي,Tomato,خضروات,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "name_en", "p1,6220001,طماطم,Tomatoes,خضروات,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "category", "p1,6220001,طماطم,Tomato,فواكه,kg,12.50,,40,,,SKU-1,1" },
+                new[] { "unit", "p1,6220001,طماطم,Tomato,خضروات,piece,12.50,,40,,,SKU-1,1" },
+                new[] { "price", "p1,6220001,طماطم,Tomato,خضروات,kg,13.00,,40,,,SKU-1,1" },
+                new[] { "compare_at_price", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,15.00,40,,,SKU-1,1" },
+                new[] { "stock", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,41,,,SKU-1,1" },
+                new[] { "sku", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,40,,,SKU-2,1" },
+                new[] { "available", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,40,,,SKU-1,0" },
+                new[] { "image", "p1,6220001,طماطم,Tomato,خضروات,kg,12.50,,40,tomato.jpg,,SKU-1,1" },
+            };
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+            foreach (var c in cases)
+            {
+                var shop = new List<CatalogProductRecord>
+                {
+                    Product("p1", "طماطم", 12.5m, barcode: "6220001", sku: "SKU-1", unit: "kg",
+                        stock: 40m, category: "خضروات", nameEn: "Tomato"),
+                };
+                var preview = CatalogImportRunner.Preview(File(c[1]), shop, opts);
+                var row = preview.Rows[0];
+                Assert.True(row.State == ImportRowState.Update, "changing " + c[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
+                Assert.True(row.Changes.Count == 1, "changing " + c[0] + " produced " + row.Changes.Count + " changes");
+                Assert.True(row.Changes[0].Field == c[0], "changing " + c[0] + " was reported as " + row.Changes[0].Field);
+            }
+        }
+
+        [Fact]
+        public void Every_Pharmacy_Column_A_Row_Can_Fill_Shows_Up_As_A_Change()
+        {
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var values = new[]
+            {
+                new[] { "scientific_name", "Paracetamol" },
+                new[] { "form", "tablet" },
+                new[] { "concentration", "500mg" },
+                new[] { "pack_size", "24 tablets" },
+                new[] { "prescription", "1" },
+            };
+            foreach (var v in values)
+            {
+                var shop = new List<CatalogProductRecord>
+                {
+                    Product("p1", "بنادول", 45m, barcode: "6220001", unit: "pack", stock: 60m,
+                        category: "مسكنات", nameEn: "Panadol"),
+                };
+                shop[0].Extras = new Dictionary<string, string>();
+                var line = "p1,6220001,بنادول,Panadol,مسكنات,pack,45.00,,60,,,,";
+                foreach (var other in values)
+                {
+                    if (other[0] == v[0]) line += "," + v[1];
+                    else { line += "," + other[1]; shop[0].Extras[other[0]] = other[1]; }
+                }
+                var preview = CatalogImportRunner.Preview(header + "\r\n" + line + "\r\n", shop, null);
+                var row = preview.Rows[0];
+                Assert.True(row.State == ImportRowState.Update, "changing " + v[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
+                Assert.True(row.Changes.Count == 1, "changing " + v[0] + " produced " + row.Changes.Count + " changes");
+                Assert.True(row.Changes[0].Field == v[0], "changing " + v[0] + " was reported as " + row.Changes[0].Field);
+            }
+        }
+
         // ---- the real thing: a few hundred rows
 
         [Fact]

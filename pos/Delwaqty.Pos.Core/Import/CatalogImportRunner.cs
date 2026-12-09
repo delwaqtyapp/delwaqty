@@ -371,6 +371,12 @@ namespace Delwaqty.Pos.Core.Import
             Text(row, p, "category", row.Category, p.Category);
             Text(row, p, "unit", row.Unit, p.Unit);
             Text(row, p, "sku", row.Sku, p.Sku);
+            // The barcode is a match key AND a value, and it was the second one that was
+            // missing: a row naming a different barcode on a product that matched by its
+            // item_id came back Unchanged, so the shop was told nothing would change and
+            // found the product unscannable at the till. A blank barcode cell still leaves
+            // the barcode alone, like every other blank cell.
+            Text(row, p, "barcode", row.Barcode, p.Barcode);
             Text(row, p, "image", row.ImageRef, p.ImageUrl);
             Money(row, p, "price", row.Price, p.Price);
             Money(row, p, "compare_at_price", row.CompareAtPrice, p.CompareAtPrice);

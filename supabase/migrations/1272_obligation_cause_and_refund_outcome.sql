@@ -48,13 +48,34 @@
 -- waive an individual row by hand with admin_waive_obligation (000_baseline.sql:4826),
 -- which is why the conservative default is safe. Nothing here backfills.
 --
+-- WHY delivery_incidents.status IS IGNORED. Nothing in the tree ever writes status,
+-- resolution or resolved_at on delivery_incidents, so the table is append-only in
+-- practice: a refusal reported in error has no undo, and the default reads it as a fact
+-- about the order for every goods obligation born after it. That is a decision, not an
+-- oversight. Trusting a resolution that nothing sets would mean the cause silently stops
+-- being recorded the day someone starts setting it, which is the worse failure; a refusal
+-- that needs correcting is corrected by a human, and admin_waive_obligation
+-- (000_baseline.sql:4826) already exists for exactly that.
+--
 -- THE REMINDER IS PART OF THIS FILE. 1237 sends two fixed texts with only the amount
 -- and currency interpolated, so a refunded order's reminder reads word for word like
 -- an ordinary unpaid one and reads as the platform billing the captain twice. The
--- overdue arm now says, for an obligation whose order was refunded and whose cause is
--- 'delivered', that the customer was refunded, that the goods left with the captain,
--- and that nobody paid the merchant for them. The ordinary text is unchanged for
--- ordinary obligations, and unchanged for unknown causes.
+-- overdue arm now says, for any obligation whose order was refunded and whose cause is
+-- recorded - whichever cause - that the customer was refunded, that the goods left with
+-- the captain, and that nobody paid the merchant for them. The ordinary text is
+-- unchanged for ordinary obligations, and unchanged for unknown causes.
+--
+-- WHY THE SENTENCE KEYS ON THE REFUND AND NOT ON THE CAUSE. The two triggers here meet
+-- in one order only. The refund trigger fires on the payment_status transition and
+-- waives rows that already carry 'customer_refused'; the incident trigger sets the cause
+-- on rows that already exist. So a refund recorded before the captain's refusal leaves
+-- the row open with a refund behind it and the refusal stamped on afterwards, and
+-- nothing in this file waives it. That gap is a rule this file does not close: closing
+-- it would make the two triggers depend on each other's sequence, and statement order
+-- inside one function is not something a trigger enforces. What this file must not do is
+-- bill the captain for a delivery the customer refused, so the reminder sentence keys on
+-- the refund and a recorded cause, and the row reaches a human with the right words
+-- instead of the ordinary pay-it text.
 --
 -- WHAT THIS DOES NOT DO. It does not touch accounts, wallets, ledgers or the settle
 -- itself. It writes one column, one status transition on one row, and one sentence in
@@ -123,6 +144,14 @@ COMMENT ON COLUMN public.driver_obligations.cause IS
 --   with SELECT on delivery_incidents alone would be a smaller blast radius and a new
 --   role to create, own, grant and drop in the rollback - the wrong trade for one
 --   EXISTS read, and this paragraph is the record of the decision.
+--
+--   The owner is named rather than inherited: the DO block below sets it to the owner of
+--   driver_obligations, so it is a stated fact instead of an accident of which role ran
+--   the migration, and the postcheck asserts it along with prosecdef, the pinned
+--   search_path and the ACL. Those are structural assertions, and they are the only kind
+--   available here: the test runs as the owner, so it cannot show the definer doing what
+--   this paragraph claims. What it shows is that the shape the claim rests on is still
+--   installed.
 CREATE OR REPLACE FUNCTION public._obligation_cause_default()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -141,6 +170,20 @@ BEGIN
 END;
 $function$;
 REVOKE ALL ON FUNCTION public._obligation_cause_default() FROM PUBLIC, anon, authenticated;
+
+-- The owner is named, not inherited. A new function is owned by whoever applied the
+-- migration, and this is the one function in this file whose reach depends on the
+-- privilege it runs with, so its privilege is not left to be an accident of which role
+-- ran the file. It takes the owner of the table it is a trigger on, and the postcheck
+-- asserts that it did.
+DO $m1272_owner$
+DECLARE v_owner text;
+BEGIN
+  SELECT pg_get_userbyid(c.relowner) INTO v_owner
+    FROM pg_class c WHERE c.oid = 'public.driver_obligations'::regclass;
+  EXECUTE format('ALTER FUNCTION public._obligation_cause_default() OWNER TO %I', v_owner);
+END
+$m1272_owner$;
 
 DROP TRIGGER IF EXISTS driver_obligations_cause_default ON public.driver_obligations;
 CREATE TRIGGER driver_obligations_cause_default
@@ -182,8 +225,16 @@ CREATE TRIGGER delivery_incidents_cause_customer_refused
 -- ── the outcome on refund ─────────────────────────────────────────────────
 -- payment_status = 'refunded' alone is not evidence that money moved: 1234's cancel
 -- sets it even when the credit was skipped (its own todo carries that defect). So the
--- trigger resolves nothing unless the platform actually wrote a refund credit for
--- this order and this customer.
+-- trigger resolves nothing unless the platform actually wrote a refund credit for this
+-- order and this customer.
+--
+-- Two shapes of credit count, and they are the two 1234's _order_refund_credited already
+-- counts (1234:85-95): reference_type = 'refund' with reference_id = the ORDER, and
+-- reference_type = 'refund_request' with reference_id = the REQUEST id, which is the
+-- shape an approved refund request leaves (457:167 sets payment_status = 'refunded' with
+-- it). They are not one predicate with a wider list: the second compares against
+-- refund_requests.id, not against the order id, so a check that only widened the
+-- reference_type list would match nothing on the request path and resolve nothing.
 CREATE OR REPLACE FUNCTION public._obligations_on_order_refunded()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -191,10 +242,14 @@ AS $function$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.wallet_transactions wt
-     WHERE wt.reference_type = 'refund'
-       AND wt.reference_id = NEW.id
-       AND wt.type = 'credit'
+     WHERE wt.type = 'credit'
        AND wt.user_id = NEW.user_id
+       AND (
+            (wt.reference_type = 'refund' AND wt.reference_id = NEW.id)
+         OR (wt.reference_type = 'refund_request'
+             AND wt.reference_id IN (SELECT r.id FROM public.refund_requests r
+                                      WHERE r.order_id = NEW.id))
+       )
   ) THEN
     RETURN NEW;
   END IF;
@@ -250,10 +305,13 @@ DECLARE
               '. سددها عشان تفضل قادر تاخد طلبات كاش.',$q$;
   v_b2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
               '. سددها عشان تفضل قادر تاخد طلبات كاش.' ||
-              -- 1272: only for a cause we recorded and a refund that happened. An
-              -- unknown cause keeps the ordinary text, because the platform does not
-              -- know why this order was refunded and will not pretend it does.
-              CASE WHEN ob.v_order_refunded AND ob.cause = 'delivered' THEN
+              -- 1272: keyed on the refund, not on the cause. A refund recorded before
+              -- the captain's refusal leaves the row open carrying customer_refused, and
+              -- the ordinary text would bill him for the delivery the customer refused.
+              -- Any refunded row whose cause is recorded gets this sentence, whichever
+              -- cause it carries. An unknown cause keeps the ordinary text: the platform
+              -- does not know why that order was refunded and will not pretend it does.
+              CASE WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
                 ' الطلب ده اترجع فلوسه للعميل، بس البضاعة خرجت معاك ومحدش دفعها للتاجر — عشان كده المبلغ لسه عليك.'
               ELSE '' END,$q$;
 BEGIN
@@ -284,6 +342,7 @@ REVOKE ALL ON FUNCTION public._obligation_reminder_sweep() FROM PUBLIC, anon, au
 -- ── postchecks: each one can fail ─────────────────────────────────────────
 DO $m1272_pc$
 DECLARE v_src text; v_left integer; v_left_src text; v_left_len integer;
+  v_secdef boolean; v_proconfig text[]; v_proowner oid; v_proacl aclitem[];
 BEGIN
   -- The column and its check exist.
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
@@ -317,8 +376,8 @@ BEGIN
   -- already broken.
   SELECT md5(prosrc), length(prosrc) INTO v_left_src, v_left_len
     FROM pg_proc WHERE oid = 'public._obligation_reminder_sweep()'::regprocedure;
-  IF v_left_src IS DISTINCT FROM '4ac57f3ce47b7c9e6611290742ed1a69' OR v_left_len IS DISTINCT FROM 2592 THEN
-    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep body is md5 % length %, and the rollback pins md5 4ac57f3ce47b7c9e6611290742ed1a69 length 2592', v_left_src, v_left_len;
+  IF v_left_src IS DISTINCT FROM 'b3a4b7b3b61f5be3ad20f78cc3f83890' OR v_left_len IS DISTINCT FROM 2874 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep body is md5 % length %, and the rollback pins md5 b3a4b7b3b61f5be3ad20f78cc3f83890 length 2874', v_left_src, v_left_len;
   END IF;
 
   -- The refund trigger exists and fires only on the transition.
@@ -339,6 +398,32 @@ BEGIN
   -- 1256 carries born 'delivered' and never waived, so the apply stops here instead.
   IF position('delivery_incidents' IN pg_get_functiondef('public._obligation_cause_default()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1272 postcheck: _obligation_cause_default does not read delivery_incidents, so a goods obligation born after a refusal would be stamped delivered';
+  END IF;
+
+  -- The definer's shape is asserted, not trusted: a rewrite that drops SECURITY DEFINER,
+  -- loses the pinned search_path, changes the owner or hands EXECUTE back to a client
+  -- role would otherwise apply green. These are structural assertions. The test runs as
+  -- the owner, so it cannot show the definer doing what the header claims; what these
+  -- show is that the shape the claim rests on is still installed.
+  SELECT p.prosecdef, p.proconfig, p.proowner, p.proacl
+    INTO v_secdef, v_proconfig, v_proowner, v_proacl
+    FROM pg_proc p WHERE p.oid = 'public._obligation_cause_default()'::regprocedure;
+  IF v_secdef IS NOT TRUE THEN
+    RAISE EXCEPTION '1272 postcheck: _obligation_cause_default is not SECURITY DEFINER, so the refusal lookup would run with the inserting caller''s visibility';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM unnest(COALESCE(v_proconfig, ARRAY[]::text[])) c
+                  WHERE c LIKE 'search_path=%%' AND c LIKE '%%public%%' AND c LIKE '%%pg_temp%%') THEN
+    RAISE EXCEPTION '1272 postcheck: _obligation_cause_default has no search_path pinned over public and pg_temp (proconfig %)', COALESCE(array_to_string(v_proconfig, ','), 'null');
+  END IF;
+  IF v_proowner IS DISTINCT FROM (SELECT relowner FROM pg_class WHERE oid = 'public.driver_obligations'::regclass) THEN
+    RAISE EXCEPTION '1272 postcheck: _obligation_cause_default is owned by %, and driver_obligations by %; the owner is meant to be the table''s', pg_get_userbyid(v_proowner), pg_get_userbyid((SELECT relowner FROM pg_class WHERE oid = 'public.driver_obligations'::regclass));
+  END IF;
+  IF EXISTS (SELECT 1 FROM aclexplode(COALESCE(v_proacl, acldefault('f', v_proowner))) a WHERE a.grantee = 0) THEN
+    RAISE EXCEPTION '1272 postcheck: PUBLIC still holds a privilege on _obligation_cause_default';
+  END IF;
+  IF has_function_privilege('anon', 'public._obligation_cause_default()'::regprocedure, 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._obligation_cause_default()'::regprocedure, 'EXECUTE') THEN
+    RAISE EXCEPTION '1272 postcheck: anon or authenticated can execute _obligation_cause_default';
   END IF;
 END
 $m1272_pc$;

@@ -1,22 +1,27 @@
 -- 1272_obligation_cause_and_refund_outcome_test.sql
 --
--- Three refunded orders must end three different ways. A test that only proved a row
--- can be updated would pass on a mapping that waives everything, so each case below
--- starts from the same obligation and differs only in what the platform knows:
+-- The refund has two outcomes, and the cases below are worth describing as branches
+-- rather than as a count: a mapping that waived everything, or waived nothing, would
+-- still pass a test that only proved a row can be updated.
 --
---   case 1  the captain reported the customer refused (849's delivery_incidents row)
---           -> the refund WAIVES the debt.
---   case 2  the goods left the shop and nobody reported a refusal
---           -> the refund leaves the debt owing.
---   case 3  no cause recorded, which is every row that predates this migration
---           -> the refund touches nothing.
---   case 4  the customer refused BEFORE the obligation existed, which is the order the
---           row 1256 carries is born in
---           -> the obligation is born refused, and the refund WAIVES it.
+--   the WAIVE branch    case 1  the customer refused before the refund (849's
+--                              delivery_incidents row)
+--                       case 4  the customer refused before the obligation existed,
+--                              which is the order the row 1256 carries is born in
+--                       case 6  the refund was approved through the refund-request
+--                              path, whose credit carries the other reference type
+--   the LEAVE-ALONE     case 2  the goods left the shop, nobody reported a refusal
+--   branch              case 3  no cause recorded, which is every row predating this
+--                              migration
+--                       (cases 2 and 3 are two values through the same WHERE clause,
+--                       not two branches)
+--   the GAP             case 5  the refund was recorded BEFORE the refusal. Nothing
+--                              waives this row - the two triggers meet in one order
+--                              only - so what is asserted is that the reminder does not
+--                              bill him for the delivery the customer refused.
 --
--- Plus two that keep the mechanism honest: a refund flag with no credit behind it
--- resolves nothing (1234's cancel sets payment_status without always paying), and the
--- reminder text differs only for the case that has a cause and a refund.
+-- Plus the refund flag with no credit behind it (1234's cancel sets payment_status
+-- without always paying), and the reminder text for each shape.
 --
 -- Every assertion is a fact about one row, so nothing here ages with the clock.
 --
@@ -24,7 +29,7 @@
 -- job is this file's first run.
 
 BEGIN;
-SELECT plan(14);
+SELECT plan(18);
 
 -- ── fixture ───────────────────────────────────────────────────────────────
 -- The reference rows are seeded with triggers off so no unrelated trigger fires; the
@@ -47,7 +52,9 @@ VALUES
   ('00000000-0000-0000-0000-0000000000b3','00000000-0000-0000-0000-0000000000c2','delivered','paid','cash',40,40,true, now() - interval '3 days'),
   ('00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
   ('00000000-0000-0000-0000-0000000000b5','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
-  ('00000000-0000-0000-0000-0000000000b6','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days');
+  ('00000000-0000-0000-0000-0000000000b6','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
+  ('00000000-0000-0000-0000-0000000000b7','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
+  ('00000000-0000-0000-0000-0000000000b8','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days');
 
 SET LOCAL session_replication_role = origin;
 
@@ -145,6 +152,58 @@ SELECT is((SELECT status FROM public.driver_obligations WHERE order_id = '000000
           'waived',
           'case 4: the carried shortfall on a refused delivery stops owing the captain when the order is refunded');
 
+-- ── case 5: the refund is recorded before the captain reports the refusal ─
+-- The two triggers meet in one order only. The refund trigger waives rows that already
+-- carry 'customer_refused'; the incident trigger sets the cause on rows that already
+-- exist. A refund recorded first therefore leaves the row open with a refund behind it
+-- and the refusal stamped on afterwards, and nothing waives it. That gap is the rule's,
+-- not this test's to close: what is asserted here is that the row is not billed as an
+-- ordinary unpaid debt, because the reminder is the only thing between the captain and
+-- the wrong words.
+INSERT INTO public.driver_obligations(driver_id, order_id, kind, amount, owed_to, due_at)
+VALUES ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b7','goods',40,'merchant', now() - interval '1 day');
+
+INSERT INTO public.wallet_transactions(type, amount, reference_type, reference_id, balance_after, user_id)
+VALUES ('credit', 40, 'refund', '00000000-0000-0000-0000-0000000000b7', 200,
+        '00000000-0000-0000-0000-0000000000c1');
+UPDATE public.orders SET payment_status = 'refunded' WHERE id = '00000000-0000-0000-0000-0000000000b7';
+
+INSERT INTO public.delivery_incidents(ride_id, order_id, reporter_user_id, reporter_role, kind)
+VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000b7',
+        '00000000-0000-0000-0000-0000000000d1', 'driver', 'customer_refused');
+
+SELECT is((SELECT cause FROM public.driver_obligations WHERE order_id = '00000000-0000-0000-0000-0000000000b7'),
+          'customer_refused',
+          'case 5: a refusal reported after the refund still lands on the open obligation');
+SELECT is((SELECT status FROM public.driver_obligations WHERE order_id = '00000000-0000-0000-0000-0000000000b7'),
+          'open',
+          'case 5: the refund ran before the cause existed, so nothing waived it - the gap the reminder has to survive');
+
+-- ── case 6: the refund credit carries the other reference type ────────────
+-- An approved refund request sets payment_status = 'refunded' (457:167) and the credit
+-- behind it is written with reference_type = 'refund_request' whose reference_id is the
+-- REQUEST, not the order. 1234's _order_refund_credited counts both shapes (1234:85-95),
+-- and so must this, or a refused delivery refunded through the request path resolves
+-- nothing. This case is what makes that predicate a fact rather than a reading.
+INSERT INTO public.refund_requests(id, order_id, user_id, amount, reason_code, status)
+VALUES ('00000000-0000-0000-0000-0000000000f1','00000000-0000-0000-0000-0000000000b8',
+        '00000000-0000-0000-0000-0000000000c1', 40, 'missing_item', 'approved');
+
+INSERT INTO public.driver_obligations(driver_id, order_id, kind, amount, owed_to, due_at)
+VALUES ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b8','goods',40,'merchant', now() + interval '2 hours');
+INSERT INTO public.delivery_incidents(ride_id, order_id, reporter_user_id, reporter_role, kind)
+VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000b8',
+        '00000000-0000-0000-0000-0000000000d1', 'driver', 'customer_refused');
+
+INSERT INTO public.wallet_transactions(type, amount, reference_type, reference_id, balance_after, user_id)
+VALUES ('credit', 40, 'refund_request', '00000000-0000-0000-0000-0000000000f1', 240,
+        '00000000-0000-0000-0000-0000000000c1');
+UPDATE public.orders SET payment_status = 'refunded' WHERE id = '00000000-0000-0000-0000-0000000000b8';
+
+SELECT is((SELECT status FROM public.driver_obligations WHERE order_id = '00000000-0000-0000-0000-0000000000b8'),
+          'waived',
+          'case 6: a refund approved through the request path waives a refused delivery too');
+
 -- ── the refund flag alone resolves nothing ────────────────────────────────
 INSERT INTO public.driver_obligations(driver_id, order_id, kind, amount, owed_to, due_at)
 VALUES ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b4','goods',40,'merchant', now() + interval '2 hours');
@@ -178,6 +237,12 @@ SELECT ok((SELECT body FROM public.notifications
                                              WHERE order_id = '00000000-0000-0000-0000-0000000000b5'))
           NOT LIKE '%محدش دفعها للتاجر%',
           'an ordinary overdue obligation keeps the ordinary text');
+
+SELECT ok((SELECT body FROM public.notifications
+            WHERE data->>'obligation_id' = (SELECT id::text FROM public.driver_obligations
+                                             WHERE order_id = '00000000-0000-0000-0000-0000000000b7'))
+          LIKE '%محدش دفعها للتاجر%',
+          'case 5: a refunded obligation that survived because the refund came first still gets the refunded sentence, not the pay-it text');
 
 SELECT * FROM finish();
 ROLLBACK;

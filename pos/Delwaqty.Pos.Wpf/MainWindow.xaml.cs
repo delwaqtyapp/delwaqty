@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -604,9 +605,14 @@ namespace Delwaqty.Pos.Wpf
         {
             var row = StockResults.SelectedItem as SearchRow;
             decimal counted;
-            if (row == null || row.ProductId == null || !decimal.TryParse(CountedBox.Text, out counted))
+            if (row == null || row.ProductId == null)
             {
                 StatusText.Text = "اختر صنفاً مسجلاً وأدخل الكمية الفعلية";
+                return;
+            }
+            if (!MoneyText.TryParse(CountedBox.Text, out counted) || counted < 0)
+            {
+                StatusText.Text = "أدخل الكمية الفعلية بالأرقام بنقطة عشرية (مثال: 2.5)";
                 return;
             }
             _localDb.Outbox.Enqueue(OutboxPayloads.StockCount(row.ProductId, counted, "جرد يدوي"));
@@ -708,14 +714,14 @@ namespace Delwaqty.Pos.Wpf
                     if (parts.Length >= 2)
                     {
                         _currentShiftId = parts[0].Length > 0 ? parts[0] : null;
-                        decimal.TryParse(parts[1], out _currentFloat);
+                        _currentFloat = ReadStateMoney(parts[1]);
                         if (parts.Length >= 3) _serverShiftId = parts[2].Length > 0 ? parts[2] : null;
                         // Older builds stored a single pending close cash here
                         // (#117 removed the scalar — closes are queued ops now).
                         if (parts.Length >= 4)
                         {
                             decimal pc;
-                            if (decimal.TryParse(parts[3], out pc) &&
+                            if (TryReadStateMoney(parts[3], out pc) &&
                                 (_serverShiftId ?? _currentShiftId) != null)
                             {
                                 _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(
@@ -736,9 +742,35 @@ namespace Delwaqty.Pos.Wpf
                 if (File.Exists(ShiftPath)) File.Delete(ShiftPath);
                 return;
             }
+            // Written invariant, not in the current culture: this file outlives a Windows
+            // locale change, and "+ _currentFloat +" on a comma-decimal machine wrote "500,5",
+            // which the invariant reader below would then have to guess at.
             File.WriteAllText(ShiftPath,
-                (_currentShiftId ?? "") + "|" + _currentFloat + "|" +
+                (_currentShiftId ?? "") + "|" +
+                _currentFloat.ToString(CultureInfo.InvariantCulture) + "|" +
                 (_serverShiftId ?? ""));
+        }
+
+        /// <summary>
+        /// The figure in shift.json, read the way it was written.
+        ///
+        /// Invariant first: that is what SaveShiftState writes now, so a locale change between
+        /// shifts cannot reinterpret a float already on disk. The current-culture read is the
+        /// legacy path only - builds before this wrote the float in whatever culture the till
+        /// had - and it cannot misread a file this build wrote, because an invariant figure
+        /// carries no group separator to be split on. A figure neither can read is 0, as it
+        /// always was; the shift id and the server id are still recovered around it.
+        /// </summary>
+        private static bool TryReadStateMoney(string s, out decimal v)
+        {
+            if (MoneyText.TryParse(s, out v)) return true;
+            return decimal.TryParse(s, NumberStyles.Number, CultureInfo.CurrentCulture, out v);
+        }
+
+        private static decimal ReadStateMoney(string s)
+        {
+            decimal v;
+            return TryReadStateMoney(s, out v) ? v : 0m;
         }
 
         private void RefreshShiftUi()
@@ -811,7 +843,15 @@ namespace Delwaqty.Pos.Wpf
         private void OpenShift_Click(object sender, RoutedEventArgs e)
         {
             decimal floatAmount;
-            if (!decimal.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0) floatAmount = 0;
+            if (!MoneyText.TryParse(FloatBox.Text, out floatAmount) || floatAmount < 0)
+            {
+                // A float that cannot be read must not become a zero float. This figure is what
+                // DailyCloseCalculator uses for expected cash at close, so a silent zero makes the
+                // drawer wrong for the whole shift, and the cashier never learns why. Refuse here,
+                // visibly, and leave the shift exactly as it was.
+                StatusText.Text = "العهدة مش مقروءة — اكتب المبلغ بالأرقام بنقطة عشرية (مثال: 500.50)";
+                return;
+            }
             if (_currentShiftId != null)
             {
                 // A shift that opened itself on the first sale carries a zero float, and
@@ -849,9 +889,9 @@ namespace Delwaqty.Pos.Wpf
         {
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
             decimal closing;
-            if (!decimal.TryParse(ClosingCashBox.Text, out closing))
+            if (!MoneyText.TryParse(ClosingCashBox.Text, out closing) || closing < 0)
             {
-                CloseResultText.Text = "أدخل النقدية الفعلية أولاً";
+                CloseResultText.Text = "أدخل النقدية الفعلية بالأرقام بنقطة عشرية (مثال: 500.50)";
                 return;
             }
             var result = DailyCloseCalculator.Compute(_currentFloat,

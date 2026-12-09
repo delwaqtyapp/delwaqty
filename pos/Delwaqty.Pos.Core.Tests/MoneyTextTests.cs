@@ -123,6 +123,34 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         /// <summary>
+        /// ".5" and "5." are what a person types meaning half a pound and five pounds, and they
+        /// are read as 0.5 and 5 - not refused. Refusing is for a separator this app never prints
+        /// ("12,5"), the case where reading it generously would silently change the figure by ten.
+        /// A half-typed point has no second reading, so there is nothing to be ambiguous about.
+        /// </summary>
+        [Theory]
+        [InlineData(".5", "0.5")]
+        [InlineData("5.", "5")]
+        [InlineData("0.5", "0.5")]
+        [InlineData("5.0", "5")]
+        [InlineData(" 5. ", "5")]
+        public void A_Half_Typed_Decimal_Point_Is_The_Amount_A_Human_Reads(string typed, string expected)
+        {
+            var saved = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo("de-DE");
+                decimal v;
+                Assert.True(MoneyText.TryParse(typed, out v));
+                Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), v);
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = saved;
+            }
+        }
+
+        /// <summary>
         /// A comma is refused, not read as a group separator. "12,5" becoming 125 is the same
         /// silent factor of ten in the other direction, so it is refused loudly instead.
         /// </summary>

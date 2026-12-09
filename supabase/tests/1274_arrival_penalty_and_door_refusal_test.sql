@@ -12,8 +12,8 @@
 -- collected credits the whole fee to the captain as platform-borne compensation
 -- and posts no commission; an order with no delivery fee is refused rather than
 -- charged a substitute number; the unique index that makes a second credit for
--- one order impossible is present; and the 2-arg report an old build calls refuses
--- with APP_UPDATE_REQUIRED instead of moving money on a guess.
+-- one order impossible is present; and the 2-arg report the shipped app calls still
+-- works, closing the order and paying the fee as the platform's.
 --
 -- Fixtures roll back.
 BEGIN;
@@ -32,6 +32,7 @@ DECLARE
   o5 uuid := gen_random_uuid();  -- fee not collected
   o6 uuid := gen_random_uuid();  -- no fee on the order
   o7 uuid := gen_random_uuid();  -- customer tries to cancel after arrival
+  o8 uuid := gen_random_uuid();  -- the shipped app's 2-arg refusal
   r1 uuid := gen_random_uuid();
   r2 uuid := gen_random_uuid();
   r3 uuid := gen_random_uuid();
@@ -39,6 +40,7 @@ DECLARE
   r5 uuid := gen_random_uuid();
   r6 uuid := gen_random_uuid();
   r7 uuid := gen_random_uuid();
+  r8 uuid := gen_random_uuid();
   v jsonb; n integer; amt numeric; st text; cby text; v_def text; ins text; vmd5 text; vlen integer;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu]) x;
@@ -70,7 +72,8 @@ BEGIN
            (o4, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 22.50, 122.50),
            (o5, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 18, 118),
            (o6, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 0, 100),
-           (o7, cu, m1, '1274 shop', dr, 'preparing',  'pending', 'cash', 100, 20, 120);
+           (o7, cu, m1, '1274 shop', dr, 'preparing',  'pending', 'cash', 100, 20, 120),
+           (o8, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 15, 115);
 
   INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
                            pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
@@ -89,6 +92,8 @@ BEGIN
            (r6, cu, m1, o6, 'food_delivery', 'motorcycle', 'inTrip',
             30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
            (r7, cu, m1, o7, 'food_delivery', 'motorcycle', 'arrived',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
+           (r8, cu, m1, o8, 'food_delivery', 'motorcycle', 'inTrip',
             30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200);
 
   -- ── 1. a caller who is not the shop's owner is refused, and nothing moves ──
@@ -210,11 +215,27 @@ BEGIN
   ASSERT (SELECT status FROM public.orders WHERE id = o6) = 'delivering', '1274: the fee-less refusal closed the order anyway';
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o6), '1274: the fee-less refusal paid something';
 
-  -- ── 9. the old 2-arg call refuses instead of guessing ─────────────────────
+  -- ── 9. the old 2-arg call still works: the platform bears the fee ─────────
+  -- This is the signature the shipped app calls, so it has to keep working and it
+  -- has to be right: the order closes, the captain is paid the fee by the platform
+  -- as one ledger row, no commission is charged on money the platform pays, and the
+  -- merchant takes no share. The new answer (did he collect it in cash) is asked of
+  -- callers that can give it; it is not taken away from callers that cannot.
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(o6, 'old build');
+  v := public.captain_report_customer_refused(o8, 'old build, customer refused');
   PERFORM set_config('role', 'none', true);
-  ASSERT (v->>'code') = 'APP_UPDATE_REQUIRED', '1274: the 2-arg report must refuse, got '||v::text;
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1274: the 2-arg report must still work, got '||v::text;
+  ASSERT (SELECT status FROM public.orders WHERE id = o8) = 'cancelled', '1274: the 2-arg refusal did not close the order';
+  SELECT amount INTO amt FROM public.driver_earnings
+   WHERE order_id = o8 AND type = 'cancellation_compensation';
+  ASSERT amt = 15, '1274: the 2-arg refusal must pay the platform-borne fee, got '||coalesce(amt::text,'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o8 AND type = 'trip'),
+    '1274: the 2-arg path must not book the fee as a trip earning';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger WHERE order_id = o8),
+    '1274: no commission may be charged on a fee the platform pays';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_ledger WHERE order_id = o8),
+    '1274: the merchant must take no share of a refusal fee';
 
   -- ── 10. the arrival stamp itself ──────────────────────────────────────────
   -- a fresh fix 1.4 km away is recorded and not verified

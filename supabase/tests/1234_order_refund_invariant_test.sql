@@ -379,10 +379,7 @@ BEGIN
   v_w0 := pg_temp.wallet();
 
   PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000005');
-  -- 1274: the third argument says whether the captain collected the delivery fee
-  -- in cash. This case is about the refund invariant, so it takes the
-  -- platform-borne path the case was written against.
-  v := public.captain_report_customer_refused('1a000000-0000-0000-0000-000000000112', '1229 case 10', false);
+  v := public.captain_report_customer_refused('1a000000-0000-0000-0000-000000000112', '1229 case 10');
   IF coalesce((v ->> 'ok')::boolean, false) IS NOT TRUE THEN RAISE EXCEPTION '1229 case 10: the report was refused: %', v; END IF;
   IF (v ->> 'refunded')::numeric <> 0 THEN
     RAISE EXCEPTION '1229 case 10: the report claims a refund of % on an order that was already credited', v ->> 'refunded';

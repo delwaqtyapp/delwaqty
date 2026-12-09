@@ -457,41 +457,22 @@ $function$;
 REVOKE ALL ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text) TO authenticated, postgres, service_role;
 -- ─────────────── F. the door refusal: who holds the delivery fee ────────────
--- The 2-arg signature is what the shipped app calls. It is replaced by a
--- refusal rather than by a default: the answer "did the customer pay the fee"
--- decides whether the platform pays the captain, and a default would either pay
--- a fee the captain already has in his hand or leave him unpaid for a fee the
--- customer walked away from. Neither is a guess worth making, so an app that
--- does not ask gets APP_UPDATE_REQUIRED and no money moves. The cost of that
--- refusal is one app build, and the apps are a closed family trial with no
--- live captain base, so no working captain is stranded by it.
--- Refuse to replace a body this file was not written against: 1234 rewrote this
--- function's refund path after 849, and 1260eca8 / 7928 is what the chain leaves
--- here. If a later file has moved it again, the right answer is to read that
--- file, not to overwrite it.
-DO $refusal_pre$
-DECLARE v_md5 text; v_len integer;
-BEGIN
-  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
-    FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' OR v_len IS DISTINCT FROM 7928 THEN
-    RAISE EXCEPTION '1274: the installed 2-arg captain_report_customer_refused is md5 % length %, not the body 1234 leaves (1260eca8 / 7928); refusing to replace a body this file was not written against',
-      v_md5, v_len;
-  END IF;
-END $refusal_pre$;
-
-CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  -- 1274: the fee-collection answer is required. See the 3-arg function.
-  RETURN jsonb_build_object('ok', false, 'code', 'APP_UPDATE_REQUIRED',
-                            'message', 'This build cannot report a refusal: it does not say whether the delivery fee was collected. Update the captain app.');
-END;
-$function$;
+-- The two-argument signature is what the shipped app calls
+-- (lib/data/supabase_delivery_data_source.dart:431), so it is NOT replaced here. It
+-- keeps working exactly as 849 and 1234 left it: the order closes, the captain is
+-- paid the fee by the platform, and no commission is charged on money the platform
+-- itself pays him. A stub that refused the old build would take refusal reporting
+-- away from every captain on the current APK, silently, until a new build reached
+-- his phone, and a captain mid-order cannot update.
+--
+-- The three-argument form is ADDED ALONGSIDE it for the answer the new build can
+-- give: whether he collected the fee in cash at the door. That answer decides who
+-- bears the fee (his, less commission, if he holds it; the platform's, in full, if
+-- the customer walked away), so it is asked rather than guessed - but asked of
+-- callers that can answer, not of every caller.
+--
+-- Nothing about the 2-arg body is re-emitted: a body this file does not change is a
+-- body this file must not touch, in either direction.
 
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text, p_fee_collected boolean)
  RETURNS jsonb
@@ -802,6 +783,7 @@ END $g$;
 DO $post$
 DECLARE
   v_ok boolean;
+  v_src text;
 BEGIN
   -- the evidence columns are ours, not something a later file renamed
   IF (SELECT count(*) FROM information_schema.columns
@@ -826,14 +808,24 @@ BEGIN
     RAISE EXCEPTION '1274 postcheck: anon can execute merchant_cancel_order_after_arrival';
   END IF;
 
-  -- the 3-arg refusal exists and the 2-arg one refuses
+  -- The fee-aware report exists AND the old one still does the work. The second
+  -- half is the assertion that matters: a stub here would pass a check for "the
+  -- function exists" while breaking the app that is already installed.
   SELECT (to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)') IS NOT NULL)
     INTO v_ok;
   IF NOT v_ok THEN
     RAISE EXCEPTION '1274 postcheck: the fee-aware refusal report is missing';
   END IF;
-  IF position('APP_UPDATE_REQUIRED' in
-       (SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report does not refuse the old app';
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report the shipped app calls is gone';
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF position('APP_UPDATE_REQUIRED' in v_src) > 0 THEN
+    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report is a stub, so the installed app cannot report a refusal';
+  END IF;
+  IF position('_finalize_order_cancel' in v_src) = 0
+     OR position('cancellation_compensation' in v_src) = 0 THEN
+    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report no longer closes the order and pays the captain';
   END IF;
 END $post$;

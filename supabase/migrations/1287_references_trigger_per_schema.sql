@@ -1,6 +1,8 @@
 -- 1287: close the client REFERENCES/TRIGGER surface, with a pre-image that is true on a fresh
 -- install, on production and on a restore of production. Supersedes 1236 and 906, both of which
 -- stay unapplied there.
+-- Predecessor: supabase/migrations/1236_references_trigger_client_surface.sql blob d576b2d4dd294ce3b83253b469f31b75c0f49715
+-- Predecessor: supabase/migrations/906_references_trigger_client_surface.sql blob 5d6d0c53ed850dbaf970e16dd71ef5b5fdc4ceec
 --
 -- WITHOUT THIS FILE THE REFERENCES/TRIGGER REVOKE NEVER LANDS ON PRODUCTION, and that is the
 -- fact this header exists to carry. The deploy lane applied 57 files on the night of 2026-12-09:

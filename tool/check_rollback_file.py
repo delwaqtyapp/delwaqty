@@ -487,7 +487,12 @@ def problems_for(name, text):
 
 def check(path, out=sys.stdout):
     p = Path(path)
-    text = p.read_text(encoding="utf-8")
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as exc:
+        print("%s: refused: cannot read the file: %s"
+              % (p.name, exc.strerror or exc), file=out)
+        return 2
     problems = problems_for(p.name, text)
     stem = p.name[: -len("_rollback.sql")] if p.name.endswith("_rollback.sql") else p.name
     if stem in BEGIN_EXCEPTIONS and not problems:

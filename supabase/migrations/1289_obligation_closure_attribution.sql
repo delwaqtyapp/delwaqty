@@ -416,13 +416,17 @@ BEGIN
   -- SETTLE_SHORTFALL_UNBACKED, which named a missing artefact rather than the contradiction, and
   -- the payout failed on a shortfall of nothing. Refuse the contradiction by its own name.
   --
-  -- 'carried' is exempt on purpose: that branch may report the difference as p_carry_amount while
-  -- p_shortfall stays 0, because the difference moves to a row of its own and does not stay on the
-  -- row being settled. Every other kind describes a difference that stayed, so it needs one.
-  IF v_kind IS NOT NULL AND v_kind <> 'carried'
-     AND (p_shortfall IS NULL OR p_shortfall <= 0) THEN
-    RAISE EXCEPTION 'SETTLE_RESOLUTION_WITHOUT_SHORTFALL: obligation % was handed resolution % and no shortfall to attribute (p_shortfall %)', p_obligation_id, v_kind, COALESCE(p_shortfall, 0)
-      USING HINT = 'a row that settles in full records no resolution; pass p_resolution only when p_shortfall is above zero';
+  -- The predicate is the difference the row will actually hold, NOT p_shortfall. p_shortfall is a
+  -- parameter that callers legitimately leave at zero: the kill-switch carry branch settles with
+  -- p_shortfall 0 and p_settled_amount v_cash while the difference on the row is real, because it
+  -- names that difference as p_carry_amount and the carry row holds it. A guard keyed on the
+  -- parameter would reject the one call this file exists to keep working, and it would look right
+  -- while doing it. `amount - settled_amount <= 0` is the condition the closure constraint itself
+  -- uses for "there is no difference", so this checks what the table checks.
+  IF v_kind IS NOT NULL AND ob.amount - COALESCE(p_settled_amount, ob.amount) <= 0 THEN
+    RAISE EXCEPTION 'SETTLE_RESOLUTION_WITHOUT_SHORTFALL: obligation % was handed resolution % and settles in full, so there is no difference to attribute (amount %, settled %)',
+      p_obligation_id, v_kind, ob.amount, COALESCE(p_settled_amount, ob.amount)
+      USING HINT = 'a row that settles in full records no resolution; pass p_resolution only when amount - settled_amount is above zero';
   END IF;
 
   IF v_kind IS NOT NULL THEN

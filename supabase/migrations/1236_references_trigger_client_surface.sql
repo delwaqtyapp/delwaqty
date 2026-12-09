@@ -36,7 +36,8 @@
 --   tool/apply_migration.py takes it from the digits of `version` in
 --   supabase_migrations.schema_migrations. So a number below the tree's top is
 --   NOT automatically refused - it is refused only if the registry has already
---   reached it. The tree top was 1207 at 1d1186f31 and is 1234 at e42e0505;
+--   reached it. The tree top was 1207 at 1d1186f31, 1234 at e42e0505 and is 1235 at
+--   b94b5049, where this file was re-read.
 --   production's registry figure is unresolved between 877 and 1023. A number chosen
 --   to be safe therefore has to clear EVERY reading of the registry, not merely be
 --   "high": 1236 clears all of them, while 1119 clears only the 1023 reading and

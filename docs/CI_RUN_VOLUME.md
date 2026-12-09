@@ -18,10 +18,16 @@ save money.
 
 Two independent readings.
 
-The measurement lane read workflow runs for the window 11:12-11:40 EET on 2026-12-09: 500 runs
+The measurement lane read workflow runs for the half hour starting 11:12 on 2026-12-09: 500 runs
 across 36 distinct head commits, 125 of them cancelled. Merge gate alone was 157 runs with 86
-cancelled. The same reading found 812 runs of the pull request base branch guard in a day, and 35
-groups of duplicate runs on the same head commit in a 500-run sample.
+cancelled. That window is 11:12-11:40 UTC, which is 13:12-13:40 EET; the first version of this note
+labelled it EET and the runs are not there. The same reading found 812 runs of the pull request base
+branch guard in a day, and 35 groups of duplicate runs on the same head commit in a 500-run sample.
+
+Counted here for the same window, 11:12-11:40 UTC: 535 runs across 37 distinct heads, 136
+cancelled, of which Merge gate was 163 runs, PR verdict 78, PR base branch 67, Returns chain 35,
+Migration applier self-test 34 and CI/CD 34. So in half an hour of a day this project produced more
+merge gate runs than the whole of a quiet day.
 
 Counted from the API here for the 24 hours before 2026-12-09T12:00Z, over the newest 1000 runs and
 67 distinct heads:

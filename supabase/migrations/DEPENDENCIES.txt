@@ -224,3 +224,12 @@
 1252 requires 1242
 
 1256 requires 749 896 595 908
+
+# Why 1272 requires 1256: 1272 adds the cause column to the goods obligations 1256
+# creates and resolves them on refund. Without 1256 there are no such rows to resolve,
+# and 1272's default-cause trigger would be recording a fact about a path that does
+# not exist.
+# Why 1272 requires 1237: 1272 replaces the _obligation_reminder_sweep body 1237
+# installs, and pins it at 1237's md5 (429c234e... / 1820) before replacing it, so a
+# chain that applied 1272 over an older sweep body would abort rather than patch it.
+1272 requires 1256 1237

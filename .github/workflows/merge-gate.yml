@@ -41,7 +41,10 @@ jobs:
     # its own app id; the one context that has ever read "Expected" on this repository was the one
     # this workflow created itself with POST /check-runs.
     name: verdict-lanes
-    if: github.event_name == 'pull_request'
+    # A GO posted after this job last ran has to be able to turn this head green, or the gate is a
+    # wall rather than a door. The comment path judges the head the comment names, and refuses when
+    # that is not the live head - a verdict about another commit does not judge this one.
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -52,7 +55,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # A comment payload carries no pull_request.base.sha, so a comment run checks out master
+          # and the step refuses if the pull request's base is anything else. Judging a stacked
+          # branch's pull request against master's gate would be a different gate than the one that
+          # will merge it.
+          ref: ${{ github.event.pull_request.base.sha || 'master' }}
           persist-credentials: false
           fetch-depth: 1
       - name: The gate must exist on the base branch
@@ -66,14 +73,45 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          auth="Authorization: Bearer $GITHUB_TOKEN"
+          pr=$(curl -sS -H "$auth" -H "Accept: application/vnd.github+json" "$api/pulls/$PR_NUMBER")
+          live=$(printf '%s' "$pr" | jq -r '.head.sha // empty')
+          base_ref=$(printf '%s' "$pr" | jq -r '.base.ref // empty')
+
+          # Three states, not two: this head was judged, this head was never judged, or we could not
+          # tell which head was meant. The last two are refusals with a reason, never a green.
+          if [ -z "$live" ]; then
+            echo "::error title=verdict-lanes::COULD NOT TELL which head this pull request has. Nothing was judged."
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            if [ "$base_ref" != "master" ]; then
+              echo "::error title=verdict-lanes::this pull request targets '$base_ref', not master, and a comment run checks out master's gate. Nothing was judged."
+              exit 1
+            fi
+            named=$(printf '%s' "$COMMENT_BODY" | sed -n 's/^HEAD:[[:space:]]*[`*]*\([0-9a-fA-F]\{7,40\}\)[`*]*.*/\1/p' | head -1 | tr 'A-Z' 'a-z')
+            if [ -z "$named" ]; then
+              echo "::error title=verdict-lanes::COULD NOT TELL which head this comment means: it carries no HEAD: line naming a commit. Nothing was judged."
+              exit 1
+            fi
+            case "$live" in
+              "$named"*) echo "the comment names $named, the live head is $live: judging this head" ;;
+              *) echo "::error title=verdict-lanes::THIS HEAD WAS NEVER JUDGED. The comment names $named; the pull request head is $live. A verdict about another commit does not judge this one."
+                 exit 1 ;;
+            esac
+          fi
+
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
           {
-            echo "## verdict-lanes"
+            echo "## verdict-lanes at $live"
             echo '```'
             printf '%s\n' "$out" | head -c 60000
             echo '```'

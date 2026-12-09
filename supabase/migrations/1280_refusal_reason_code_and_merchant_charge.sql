@@ -66,7 +66,17 @@ $a0$;
 
 -- ─────────── the reason code ──────────────────────────────────────────────
 ALTER TABLE public.delivery_incidents
-  ADD COLUMN IF NOT EXISTS refusal_reason_code text;
+  ADD COLUMN IF NOT EXISTS refusal_reason_code text,
+  -- The door check writes these two. Without them the held branch of the report
+  -- path raises 42703 the first time a captain reports from somewhere other than
+  -- the door, which is the normal case for a refusal reported on the road.
+  ADD COLUMN IF NOT EXISTS refusal_fee_held boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS refusal_fee_held_reason text;
+
+COMMENT ON COLUMN public.delivery_incidents.refusal_fee_held IS
+  'The captain''s fee for this trip was not paid at report time and waits for review.';
+COMMENT ON COLUMN public.delivery_incidents.refusal_fee_held_reason IS
+  'Why the door check held the fee. Read by the reviewer, never shown to the customer.';
 
 DO $chk$
 BEGIN
@@ -348,6 +358,88 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, text) TO authenticated;
+
+-- ─────────── the exit from a hold ─────────────────────────────────────────
+-- The report path holds the fee when the captain is not at the door. A hold with
+-- no way out is worse than no hold: the money is owed, the customer is told
+-- nothing, and the only repair is a hand-written UPDATE. This is the reviewed
+-- release. It is the same shape 1159 gave it, without the debt model around it.
+CREATE OR REPLACE FUNCTION public.admin_release_held_refusal_fee(p_incident_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_inc public.delivery_incidents%rowtype;
+  v_order public.orders%rowtype;
+  v_ride uuid;
+  v_driver uuid;
+  v_fee numeric;
+  v_exists integer;
+BEGIN
+  IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  SELECT * INTO v_inc FROM public.delivery_incidents WHERE id = p_incident_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+  IF v_inc.kind <> 'customer_refused' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_REFUSAL', 'kind', v_inc.kind);
+  END IF;
+  IF NOT v_inc.refusal_fee_held THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_HELD');
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = v_inc.order_id;
+  v_driver := v_order.driver_id;
+  IF v_driver IS NULL THEN
+    -- the finalizer clears orders.driver_id; the incident still names who
+    -- reported it, and that reporter is the captain of this trip
+    SELECT d.id INTO v_driver FROM public.drivers d WHERE d.user_id = v_inc.reporter_user_id;
+  END IF;
+  SELECT r.id INTO v_ride FROM public.rides r WHERE r.order_id = v_inc.order_id
+   ORDER BY r.created_at DESC LIMIT 1;
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  IF v_driver IS NULL OR v_ride IS NULL OR v_fee <= 0 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTHING_TO_PAY',
+                              'driver', v_driver IS NOT NULL, 'ride', v_ride IS NOT NULL, 'fee', v_fee);
+  END IF;
+
+  -- The same unique (order, type) the report path relies on: a release after the
+  -- fee was already paid is a duplicate, not a second payment.
+  SELECT count(*) INTO v_exists FROM public.driver_earnings e
+   WHERE e.order_id = v_inc.order_id AND e.type = 'cancellation_compensation';
+  IF v_exists > 0 THEN
+    UPDATE public.delivery_incidents
+       SET refusal_fee_held = false,
+           refusal_fee_held_reason = left(coalesce(refusal_fee_held_reason, '') || ' | released: the fee was already on the ledger', 300)
+     WHERE id = p_incident_id;
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_PAID', 'duplicate', true);
+  END IF;
+
+  INSERT INTO public.driver_earnings
+    (driver_id, ride_id, order_id, type, amount, currency, description)
+  VALUES (v_driver, v_ride, v_inc.order_id, 'cancellation_compensation', v_fee, 'EGP',
+          'Released after review: the refusal stands and the trip is paid (order '
+          || left(v_inc.order_id::text, 8) || ')');
+
+  UPDATE public.delivery_incidents
+     SET refusal_fee_held = false,
+         refusal_fee_held_reason = left(coalesce(refusal_fee_held_reason, '') || ' | released by review', 300)
+   WHERE id = p_incident_id;
+
+  PERFORM public.write_audit('REFUSAL_FEE_RELEASED', 'delivery_incidents', p_incident_id::text,
+    jsonb_build_object('order_id', v_inc.order_id, 'driver_id', v_driver, 'amount', v_fee));
+
+  RETURN jsonb_build_object('ok', true, 'code', 'OK', 'amount', v_fee, 'driver_id', v_driver);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.admin_release_held_refusal_fee(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_release_held_refusal_fee(uuid) TO authenticated;
+
 
 
 -- ─────────── postcheck ────────────────────────────────────────────────────

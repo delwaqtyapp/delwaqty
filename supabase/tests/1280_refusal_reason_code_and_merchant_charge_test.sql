@@ -8,6 +8,8 @@
 --      cancellation_compensation row for the fee. This file does not touch that path.
 --   D  'not_wanted' charges the merchant nothing.
 --   E  what this file must NOT bring in: no customer debt table, no waiver table.
+--   F  the door check: at the door the fee is paid at report time; away from it the
+--      fee is held on the incident with its reason, and the reviewed release pays it.
 --
 -- The fixture and the report helper are 1159's, unchanged: they drive the real path
 -- (captain_report_customer_refused -> the finalizer -> the order row) rather than
@@ -18,7 +20,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(14);
+SELECT plan(21);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -196,6 +198,50 @@ SELECT is((pg_temp.t912_report((SELECT o_paid FROM _t912), 'مش عايزه', 'n
 SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, _t912 t
             WHERE l.order_id = t.o_paid),
   0::bigint, 'the merchant is charged nothing when the customer simply did not want it');
+
+
+-- ── F: the door check decides paid now or held for review ────────────────
+-- o_short and o_paid were reported with the fixture's fix sitting on the dropoff
+-- point, so they took the paid branch. Assert it, because a branch nobody asserts
+-- is a branch nobody knows is entered.
+SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_paid AND e.type = 'cancellation_compensation'),
+  1::bigint, 'at the door: the fee is paid at report time');
+
+-- The captain reports the next one from a hundred kilometres away. Same driver,
+-- fresh fix, so the hold is the distance and not the age.
+UPDATE public.driver_locations
+   SET latitude = 30.9, longitude = 31.9, updated_at = now()
+ WHERE driver_id = (SELECT d1 FROM _t912);
+
+SELECT is((pg_temp.t912_report((SELECT o_damaged FROM _t912), 'تالف', 'damaged') ->> 'captain_fee_held'),
+  'true', 'away from the door: the fee is held, not paid');
+SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_damaged),
+  'true', 'the incident carries the hold for the reviewer');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_damaged),
+  0::bigint, 'a held fee is not on the captain ledger yet');
+
+-- and the hold has an exit: finance releases it, and the ledger moves
+DO $rel$ DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(
+         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged));
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('t912.release', v::text, true);
+END $rel$;
+SELECT is((current_setting('t912.release', true)::jsonb ->> 'code'),
+  'OK', 'finance releases the held fee');
+SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_damaged),
+  'cancellation_compensation/15.00', 'the released fee lands on the captain ledger once');
+SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_damaged),
+  'false', 'the hold is cleared once it is paid');
 
 -- ── E: the models this file deliberately does not bring ──────────────────
 SELECT ok(to_regclass('public.customer_delivery_debts') IS NULL,

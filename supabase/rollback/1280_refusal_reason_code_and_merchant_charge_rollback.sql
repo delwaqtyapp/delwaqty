@@ -180,7 +180,11 @@ ALTER TABLE public.delivery_incidents
   DROP CONSTRAINT IF EXISTS delivery_incidents_refusal_reason_code_check;
 
 ALTER TABLE public.delivery_incidents
+  DROP COLUMN IF EXISTS refusal_fee_held,
+  DROP COLUMN IF EXISTS refusal_fee_held_reason,
   DROP COLUMN IF EXISTS refusal_reason_code;
+
+DROP FUNCTION IF EXISTS public.admin_release_held_refusal_fee(uuid);
 
 DROP FUNCTION IF EXISTS public._refusal_fee_at_door(uuid, uuid);
 

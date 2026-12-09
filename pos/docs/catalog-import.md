@@ -81,6 +81,32 @@ When a row carries both `item_id` and `barcode`, the two must agree. If the `ite
 product and the `barcode` names another, the row is rejected: applying it would merge two
 products into one, or move a barcode off the product that is actually wearing it.
 
+### One product, one row
+
+A file that lists the same product twice does not import it twice. Two rows are the same product
+when they carry the same `name_ar` and nothing that tells them apart: no `barcode`, no `sku`, no
+differing `item_id`, the same `unit`, and no size. Both rows are **rejected**, and each one names
+the other line:
+
+> الصنف ده متكرر مرتين، حدد الباركود أو غيّر الاسم (السطر 10)
+
+The file then stops the way any file with a rejected row stops: nothing is written unless the shop
+accepts a partial import, and then everything else lands and those two rows do not.
+
+The preview refuses, so sending the same file again gives the same answer - the preview reads the
+file as it is sent. Change the file and send it again. There are three ways out, and the message
+names the first two: fill the barcode on one of the rows, change one of the names, or drop one of
+the two rows.
+
+Two rows with one name are two products, and both import, when something tells them apart: a
+`barcode`, a `sku` or an `item_id` that differs; a `unit` that differs (a kilo of rice and a bag
+of rice are two products, and the grocery template carries both); or a size in the pharmacy
+columns (`form`, `concentration`, `pack_size` - 24 tablets and 48 tablets are two products).
+
+What does not count is a key only one of the two rows carries. One row with a barcode and one
+without is still the same product written twice: the row without has nothing to be matched by, so
+it would land as a second product wearing the same name. That pair is refused as well.
+
 ## Categories
 
 `category` is text on the product, and the text is the category. Nothing is created: not a
@@ -110,7 +136,8 @@ product a blank cell leaves the category alone, like every other blank cell.
 ## Templates, one per merchant type
 
 `pos/docs/templates/` carries a starter file per type, five rows each, so a shop sees
-the shape instead of guessing:
+the shape instead of guessing. `grocery.csv` carries seven: its last two rows are one product
+sold two ways - loose by the kilo and in a bag - which is the case a shop most often gets wrong.
 
 - `grocery.csv` - pieces and packs, weights for loose goods.
 - `meat.csv` - everything by `kg`, prices per kilo, fractional stock.
@@ -172,8 +199,9 @@ written:
   that is not a number, a negative price, unknown `unit`, a barcode that appears twice in the
   file, a name that matches more than one product,
   an `item_id` that matches no product in this shop, an `image` named but not found in the
-  folder, an `item_id` and a `barcode` that point at two different products, or a `sku` already
-  used by a different product.
+  folder, an `item_id` and a `barcode` that point at two different products, a `sku` already
+  used by a different product, or a second row with the same name and nothing to tell the two
+  apart (see One product, one row).
 
 Two rules that exist because they cost money when they are wrong:
 

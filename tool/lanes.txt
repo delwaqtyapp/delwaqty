@@ -10,6 +10,12 @@
 # money path: it needs two lanes' GOs and the security lane like any other tool/ change.
 #
 # Names below are the strings that verdicts and commits on this repository have actually used.
+#
+# `delwaqtyapp` is not a lane. It is the account that posts the verdicts through the API, and
+# twelve verdict comments on six pull requests have carried it as a PRODUCED BY. It is listed so
+# those verdicts do not change meaning retroactively, not because the merge account produces
+# changes: a change "produced by delwaqtyapp" is a change nobody signed for. A new verdict should
+# name the lane that wrote the change.
 cashier-lane
 money chain lane
 ci lane

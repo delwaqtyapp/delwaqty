@@ -429,7 +429,9 @@ namespace Delwaqty.Pos.Wpf
         private void Discount_Changed(object sender, TextChangedEventArgs e)
         {
             decimal d;
-            if (decimal.TryParse(DiscountBox.Text, out d))
+            // Read the box the way it is written: MoneyText.Money is invariant, so the parse
+            // must be too, or "12.50" becomes 1250 on a comma-decimal Windows.
+            if (MoneyText.TryParse(DiscountBox.Text, out d))
             {
                 try { _sale.SetDiscount(d); } catch (ArgumentOutOfRangeException) { }
                 // SetDiscount clamps to the subtotal: show the clamped value

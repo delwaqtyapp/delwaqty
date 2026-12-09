@@ -71,5 +71,71 @@ namespace Delwaqty.Pos.Core.Tests
                 Thread.CurrentThread.CurrentCulture = saved;
             }
         }
+
+        /// <summary>
+        /// The falsification this fix rests on, pinned rather than described: on a Windows
+        /// whose decimal separator is a comma, the culture-blind read of the invariant prefill
+        /// is off by a factor of a hundred. A reader can see the size of the error instead of
+        /// taking it on trust, and the test fails if the platform ever stops doing this.
+        /// </summary>
+        [Fact]
+        public void The_Culture_Blind_Parse_Reads_Twelve_Fifty_As_Twelve_Hundred_And_Fifty()
+        {
+            var saved = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo("de-DE");
+                decimal naive;
+                Assert.True(decimal.TryParse("12.50", out naive));
+                Assert.Equal(1250m, naive);
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = saved;
+            }
+        }
+
+        /// <summary>
+        /// What the boxes prefill is what they read back, whatever Windows the till runs on.
+        /// These are the two prefilled boxes: the discount box and InputDialog's amount.
+        /// </summary>
+        [Theory]
+        [InlineData("12.5")]
+        [InlineData("25")]
+        [InlineData("0.05")]
+        [InlineData("12345.75")]
+        [InlineData("-12.5")]
+        public void Money_Is_Read_Back_As_Written_On_A_Comma_Decimal_Windows(string value)
+        {
+            var saved = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = new CultureInfo("de-DE");
+                var v = decimal.Parse(value, CultureInfo.InvariantCulture);
+                decimal back;
+                Assert.True(MoneyText.TryParse(MoneyText.Money(v), out back));
+                Assert.Equal(MoneyText.Round(v), back);
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = saved;
+            }
+        }
+
+        /// <summary>
+        /// A comma is refused, not read as a group separator. "12,5" becoming 125 is the same
+        /// silent factor of ten in the other direction, so it is refused loudly instead.
+        /// </summary>
+        [Theory]
+        [InlineData("12,5")]
+        [InlineData("1,234")]
+        [InlineData("1.234,56")]
+        [InlineData("")]
+        [InlineData("abc")]
+        public void A_Separator_This_App_Never_Prints_Is_Refused(string text)
+        {
+            decimal v;
+            Assert.False(MoneyText.TryParse(text, out v));
+        }
     }
 }

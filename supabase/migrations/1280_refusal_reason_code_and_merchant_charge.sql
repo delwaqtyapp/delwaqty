@@ -630,11 +630,23 @@ END $chk$;
 -- CI found the second one - the fixture died at financial_permissions with 23514 and
 -- every assertion downstream of the grant fell over.
 --
--- The guard below refuses if the installed definition is not 457's list, so a later
--- migration that widened or narrowed it is a loud failure here rather than a silent
--- overwrite.
+-- The guard below refuses unless the installed definition is exactly 457's seven values (or exactly
+-- those seven plus the one this file adds, on a re-application), so a later migration that widened
+-- or narrowed it is a loud failure here rather than a silent overwrite. Comparing one member is not
+-- that check: a list that still holds review_refund and has gained or lost any other value would
+-- pass it and then be replaced with 457's seven, which is precisely the silent overwrite the
+-- comment above promises cannot happen. So the values are read out of the installed definition and
+-- compared as a set.
 DO $permck$
-DECLARE v_def text;
+DECLARE
+  v_def text;
+  v_vals text[];
+  v_457 constant text[] := ARRAY['adjust_wallet_balance','approve_wallet_funding',
+    'manage_receiving_accounts','reject_wallet_funding','review_refund',
+    'view_financial_transactions','view_funding_requests'];
+  v_widened constant text[] := ARRAY['adjust_wallet_balance','approve_wallet_funding',
+    'manage_receiving_accounts','reject_wallet_funding','review_refund',
+    'reverse_captain_compensation','view_financial_transactions','view_funding_requests'];
 BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_def
     FROM pg_constraint
@@ -643,12 +655,14 @@ BEGIN
   IF v_def IS NULL THEN
     RAISE EXCEPTION '1280: financial_permissions_permission_check is missing; this file assumes 457 installed it';
   END IF;
-  IF position('review_refund' in v_def) = 0 THEN
-    RAISE EXCEPTION '1280: financial_permissions_permission_check no longer allows review_refund, so it is not 457''s list: %', v_def;
-  END IF;
-  IF position('reverse_captain_compensation' in v_def) > 0 THEN
+  SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals
+    FROM regexp_matches(v_def, '''([a-z_]+)''', 'g') AS m;
+  IF v_vals = v_widened THEN
     RAISE NOTICE '1280: financial_permissions_permission_check already allows reverse_captain_compensation';
     RETURN;
+  END IF;
+  IF v_vals IS DISTINCT FROM v_457 THEN
+    RAISE EXCEPTION '1280: financial_permissions_permission_check holds %, which is neither 457''s seven values nor those seven plus reverse_captain_compensation. This file will not replace a list it did not read: nothing has been changed.', v_vals;
   END IF;
   ALTER TABLE public.financial_permissions DROP CONSTRAINT financial_permissions_permission_check;
   ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_permission_check
@@ -657,19 +671,25 @@ BEGIN
       'reverse_captain_compensation']));
 END $permck$;
 
+-- The postcheck reads the same set back, so it proves the widening kept every value 457 had rather
+-- than that one of them survived.
 DO $permck2$
+DECLARE v_def text; v_vals text[];
+  v_widened constant text[] := ARRAY['adjust_wallet_balance','approve_wallet_funding',
+    'manage_receiving_accounts','reject_wallet_funding','review_refund',
+    'reverse_captain_compensation','view_financial_transactions','view_funding_requests'];
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                  WHERE conrelid = 'public.financial_permissions'::regclass
-                    AND conname = 'financial_permissions_permission_check'
-                    AND pg_get_constraintdef(oid) LIKE '%reverse_captain_compensation%') THEN
-    RAISE EXCEPTION '1280 postcheck: financial_permissions_permission_check does not allow reverse_captain_compensation, so granting it raises 23514 and the release is owner-only';
+  SELECT pg_get_constraintdef(oid) INTO v_def
+    FROM pg_constraint
+   WHERE conrelid = 'public.financial_permissions'::regclass
+     AND conname = 'financial_permissions_permission_check';
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1280 postcheck: financial_permissions_permission_check is missing after this file ran';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                  WHERE conrelid = 'public.financial_permissions'::regclass
-                    AND conname = 'financial_permissions_permission_check'
-                    AND pg_get_constraintdef(oid) LIKE '%review_refund%') THEN
-    RAISE EXCEPTION '1280 postcheck: the permission check lost review_refund, which 457 added; widening must not narrow';
+  SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals
+    FROM regexp_matches(v_def, '''([a-z_]+)''', 'g') AS m;
+  IF v_vals IS DISTINCT FROM v_widened THEN
+    RAISE EXCEPTION '1280 postcheck: the permission check holds %, not 457''s seven plus reverse_captain_compensation. Either the new value did not land (the grant still raises 23514 and the release is owner-only) or a value 457 had was lost.', v_vals;
   END IF;
 END $permck2$;
 

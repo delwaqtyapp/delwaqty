@@ -213,10 +213,16 @@ SELECT ok(EXISTS (SELECT 1 FROM pg_constraint
                      AND contype = 'c'
                      AND pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%'),
   'the ledger kind check allows the refusal fee');
+-- The amount here is the same numeric the ledger row carries, at the scale the column has, so it
+-- renders 15.00 and not 15: the assertion above already expects -15.00 from the same fee. The old
+-- expectation here was '15', which is a formatting the code never produced; it read as a
+-- non-deterministic failure and was neither non-deterministic nor a second row. A second row for
+-- this user and order would raise "more than one row returned" out of the scalar subquery rather
+-- than change the value, so this single assertion covers both the content and the row count.
 SELECT is((SELECT n.type || '/' || (n.data ->> 'amount') || '/' || (n.data ->> 'refusal_reason_code')
              FROM public.notifications n, _t912 t
             WHERE n.user_id = t.mow AND n.data ->> 'order_id' = t.o_short::text),
-  'merchant/15/short', 'the shop owner is told the order, the reason and the amount');
+  'merchant/15.00/short', 'the shop owner is told the order, the reason and the amount');
 
 -- The returned flag must describe the ledger, not the attempt: it reads what
 -- _mwallet_post returned, so a charge that did not happen cannot be reported as one.

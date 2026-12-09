@@ -83,6 +83,11 @@ DEFAULT_FLOOR = 1286
 
 NUM_RE = re.compile(r'^(\d+[a-z]*)_')
 PRED_RE = re.compile(r'^--\s*Predecessor:\s*(.+?)\s*$', re.I)
+# A header may name a migration file for reasons that are not a claim about where its body came
+# from - 1291's header names the tree top in order to show how its number was arrived at. The
+# check cannot tell those apart by shape, so the header says which one it is: a path declared on a
+# `Not a predecessor:` line is not a claim anywhere in that header, and every other named path is.
+NOT_PRED_RE = re.compile(r'^--\s*Not a predecessor:\s*(\S+\.sql)\s*$', re.I)
 PAIR_RE = re.compile(r'^(\S+\.sql)\s+blob\s+([0-9a-f]{7,40})$', re.I)
 # A predecessor claim is recognised by its SHAPE, not by a verb alone. The first version of
 # this check matched the bare word REPLACE, so a header that said `CREATE OR REPLACE` - the
@@ -94,6 +99,13 @@ PAIR_RE = re.compile(r'^(\S+\.sql)\s+blob\s+([0-9a-f]{7,40})$', re.I)
 # verb TOGETHER WITH a number that could be a migration number. `OR REPLACE` is removed first
 # so the SQL verb cannot supply the verb half on its own.
 CLAIM_VERB_RE = re.compile(r'\b(supersed\w*|replac\w+|renumber\w*|re-?cut\b|based on)\b', re.I)
+# Negation of a claim verb, before it ("does not replace", "never superseded") and after it
+# ("replaces no file", "supersedes nothing"). Dropped before the claim test, occurrence by
+# occurrence, so a real claim in the same line or header still fires.
+NEG_BEFORE_RE = re.compile(r'\b(?:no|not|never|nor|cannot|n\'t)\s+(?:longer\s+|ever\s+)?'
+                           r'(supersed\w*|replac\w+|renumber\w*|re-?cut|based on)\b', re.I)
+NEG_AFTER_RE = re.compile(r'\b(supersed\w*|replac\w+|renumber\w*|re-?cut|based on)\s+'
+                          r'(?:no|nothing|none|neither)\b', re.I)
 SQL_OR_REPLACE_RE = re.compile(r'\bor\s+replace\b', re.I)
 MIGRATION_PATH_RE = re.compile(r'(?<![\w./-])[A-Za-z0-9_./-]*\d+[a-z]*_[A-Za-z0-9_]+\.sql\b', re.I)
 MIGRATION_NUMBER_RE = re.compile(r'(?<![\w.])[1-9]\d{2,3}[a-z]?(?![\w.])')
@@ -111,6 +123,14 @@ def is_predecessor_claim(line, own_name=None):
     if 'predecessor' in line.lower():
         return True
     verb_source = SQL_OR_REPLACE_RE.sub(' ', line)
+    # A NEGATED verb is not a claim, and an honest header needs to be able to say so out loud:
+    # "this file replaces no file in this tree, because 1285 has no file in this tree" is the
+    # sentence that makes 1291's `Predecessor: none` honest, and the first version of this check
+    # reported it as a prose claim. A check must not make the honest description harder to write
+    # than the dishonest one. Only the negated occurrence is dropped: an unnegated claim elsewhere
+    # in the same header still fires, so "replaces no file, supersedes 1284" is still a claim.
+    verb_source = NEG_BEFORE_RE.sub(' ', verb_source)
+    verb_source = NEG_AFTER_RE.sub(' ', verb_source)
     return bool(CLAIM_VERB_RE.search(verb_source) and MIGRATION_NUMBER_RE.search(verb_source))
 
 
@@ -171,8 +191,17 @@ def examine(root, path, name):
             continue
         preds.append(('pair', pm.group(1), pm.group(2).lower(), lineno))
 
+    marked = [os.path.basename(m.group(1))
+              for m in (NOT_PRED_RE.match(l) for _, l in head) if m]
+
+    def _unmarked(line):
+        for base in marked:
+            line = line.replace(base, ' ')
+        return line
+
     claims = [(lineno, line) for lineno, line in head
-              if not PRED_RE.match(line) and is_predecessor_claim(line, name)]
+              if not PRED_RE.match(line) and not NOT_PRED_RE.match(line)
+              and is_predecessor_claim(_unmarked(line), name)]
     if not preds:
         if claims:
             problems.append('%s:%d: the header claims a predecessor in prose and names no path and no blob; '
@@ -283,8 +312,37 @@ def self_test():
         d, blob = repo('a', '-- Predecessor: none')
         code, lines = check(d, 1286)
         cases.append(('declares none, green', code, 0))
+
+        # The honest sentence that `Predecessor: none` needs, and that the first version of this
+        # check reported as a prose claim: a negated verb is not a claim.
+        d, blob = repo('neg', '-- Predecessor: none\n'
+                               '-- This file replaces no file in this tree, because 1237 has no file\n'
+                               '-- in this tree.')
+        code, lines = check(d, 1286)
+        cases.append(('"replaces no file" is not a claim, green', code, 0))
+
+        # The same negation must not swallow a real claim standing beside it.
+        d, blob = repo('neg2', '-- Predecessor: none\n'
+                               '-- This file replaces no file, and it supersedes 1237 in part.')
+        code, lines = check(d, 1286)
+        cases.append(('"replaces no file, supersedes 1237" is still a claim, red',
+                      code != 0, True))
+        # Its own green run, not the previous case's `lines`: coupling a case to the variable left
+        # by the case above it is how a self-test goes quiet without anyone noticing.
+        d, blob = repo('count', '-- Predecessor: none')
+        code, lines = check(d, 1286)
         cases.append(('a pass names the examined count', any('ok, 1 file(s) examined' in l for l in lines), True))
         cases.append(('and the first line names the floor', any('at or below 1286 not examined' in l for l in lines), True))
+
+        # Naming a file for a reason that is not a predecessor, and saying so, is not a claim.
+        d, blob = repo('mark', '-- Predecessor: none\n'
+                                '-- tree top 1286 (`1286_carried_shortfall_not_payable_by_code.sql`), so 1291.\n'
+                                '-- Not a predecessor: supabase/migrations/1286_carried_shortfall_not_payable_by_code.sql')
+        cases.append(('a marked path named for context is not a claim, green', check(d, 1286)[0], 0))
+
+        d, blob = repo('unmark', '-- Predecessor: none\n'
+                                 '-- tree top 1286 (`1286_carried_shortfall_not_payable_by_code.sql`), so 1291.')
+        cases.append(('the same mention without the marker is a claim, red', check(d, 1286)[0] != 0, True))
 
         d, blob = repo('b', '-- Predecessor: supabase/migrations/1236_base.sql blob %s' % blob)
         cases.append(('names an existing path and blob, green', check(d, 1286)[0], 0))

@@ -641,6 +641,8 @@ DO $permck$
 DECLARE
   v_def text;
   v_vals text[];
+  v_457_sorted text[];
+  v_widened_sorted text[];
   v_457 constant text[] := ARRAY['adjust_wallet_balance','approve_wallet_funding',
     'manage_receiving_accounts','reject_wallet_funding','review_refund',
     'view_financial_transactions','view_funding_requests'];
@@ -657,11 +659,19 @@ BEGIN
   END IF;
   SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals
     FROM regexp_matches(v_def, '''([a-z_]+)''', 'g') AS m;
-  IF v_vals = v_widened THEN
+  -- Compare as sets, never as ordered lists. The literals above are written in reading
+  -- order, and 'reverse_captain_compensation' sorts before 'review_refund', so an
+  -- element-wise comparison against them is false even when the constraint holds
+  -- exactly the right eight values. Sorting one literal would fix this instance and
+  -- break again on the next value added in a comfortable position, so both sides are
+  -- normalised here instead.
+  SELECT array_agg(x ORDER BY x) INTO v_457_sorted FROM unnest(v_457) x;
+  SELECT array_agg(x ORDER BY x) INTO v_widened_sorted FROM unnest(v_widened) x;
+  IF v_vals = v_widened_sorted THEN
     RAISE NOTICE '1280: financial_permissions_permission_check already allows reverse_captain_compensation';
     RETURN;
   END IF;
-  IF v_vals IS DISTINCT FROM v_457 THEN
+  IF v_vals IS DISTINCT FROM v_457_sorted THEN
     RAISE EXCEPTION '1280: financial_permissions_permission_check holds %, which is neither 457''s seven values nor those seven plus reverse_captain_compensation. This file will not replace a list it did not read: nothing has been changed.', v_vals;
   END IF;
   ALTER TABLE public.financial_permissions DROP CONSTRAINT financial_permissions_permission_check;
@@ -675,6 +685,7 @@ END $permck$;
 -- than that one of them survived.
 DO $permck2$
 DECLARE v_def text; v_vals text[];
+  v_widened_sorted text[];
   v_widened constant text[] := ARRAY['adjust_wallet_balance','approve_wallet_funding',
     'manage_receiving_accounts','reject_wallet_funding','review_refund',
     'reverse_captain_compensation','view_financial_transactions','view_funding_requests'];
@@ -688,7 +699,11 @@ BEGIN
   END IF;
   SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals
     FROM regexp_matches(v_def, '''([a-z_]+)''', 'g') AS m;
-  IF v_vals IS DISTINCT FROM v_widened THEN
+  -- Same set comparison as the precheck: 'reverse_captain_compensation' sorts before
+  -- 'review_refund', so comparing v_vals to the literal as written would raise on a
+  -- constraint that holds exactly the right values.
+  SELECT array_agg(x ORDER BY x) INTO v_widened_sorted FROM unnest(v_widened) x;
+  IF v_vals IS DISTINCT FROM v_widened_sorted THEN
     RAISE EXCEPTION '1280 postcheck: the permission check holds %, not 457''s seven plus reverse_captain_compensation. Either the new value did not land (the grant still raises 23514 and the release is owner-only) or a value 457 had was lost.', v_vals;
   END IF;
 END $permck2$;

@@ -32,6 +32,8 @@ namespace Delwaqty.Pos.Core.Import
         private static readonly string[] WholeUnits = { "piece", "pack" };
         private static readonly string[] PharmacyColumns =
             { "scientific_name", "form", "concentration", "pack_size", "prescription" };
+        /// <summary>The columns that state a size. Two rows with one name and two sizes are two products.</summary>
+        private static readonly string[] SizeColumns = { "form", "concentration", "pack_size" };
 
         public const string DefaultUnit = "piece";
 
@@ -87,8 +89,11 @@ namespace Delwaqty.Pos.Core.Import
             }
 
             var seenCategories = new HashSet<string>(categories, StringComparer.Ordinal);
+            var sameProductTwice = SameProductTwice(preview.Rows);
             foreach (var row in preview.Rows)
             {
+                List<int> alsoOn;
+                if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
                 Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts);
                 switch (row.State)
                 {
@@ -143,6 +148,81 @@ namespace Delwaqty.Pos.Core.Import
             }
             result.Applied = true;
             return result;
+        }
+
+        /// <summary>
+        /// The rows that are the same product written twice: the same name, and nothing in the
+        /// row that tells the two apart. Both rows would land as a new product of the same name,
+        /// or both would write over the same existing product, and the shop would find its stock
+        /// counted twice or one row silently winning. The file is refused on those rows instead
+        /// of the import guessing which one the shop meant. Returns every offending line, mapped
+        /// to the other lines it collides with.
+        ///
+        /// A barcode or a sku the two rows disagree on does tell them apart, and so does an
+        /// explicit unit that differs or a size in the pharmacy columns (form, concentration,
+        /// pack_size): a kilo of rice and a bag of rice share a name and are two products, and
+        /// refusing that file would teach the shop to stop importing its real catalogue. A key
+        /// only one of the two rows carries is not a difference - the other row still has nothing
+        /// to be told apart by.
+        /// </summary>
+        private static Dictionary<int, List<int>> SameProductTwice(IList<ImportRow> rows)
+        {
+            var found = new Dictionary<int, List<int>>();
+            var byName = new Dictionary<string, List<ImportRow>>(StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                var name = ArabicNormalizer.Normalize(row.NameAr);
+                if (name == null) continue;
+                List<ImportRow> list;
+                if (!byName.TryGetValue(name, out list)) { list = new List<ImportRow>(); byName[name] = list; }
+                list.Add(row);
+            }
+            foreach (var kv in byName)
+            {
+                var group = kv.Value;
+                for (int i = 0; i < group.Count; i++)
+                {
+                    for (int j = i + 1; j < group.Count; j++)
+                    {
+                        if (TellsThemApart(group[i], group[j])) continue;
+                        AddLine(found, group[i].Line, group[j].Line);
+                        AddLine(found, group[j].Line, group[i].Line);
+                    }
+                }
+            }
+            return found;
+        }
+
+        private static void AddLine(Dictionary<int, List<int>> found, int line, int other)
+        {
+            List<int> others;
+            if (!found.TryGetValue(line, out others)) { others = new List<int>(); found[line] = others; }
+            if (!others.Contains(other)) others.Add(other);
+        }
+
+        private static bool TellsThemApart(ImportRow a, ImportRow b)
+        {
+            if (a.ItemId != null && b.ItemId != null && !string.Equals(a.ItemId, b.ItemId, StringComparison.Ordinal)) return true;
+            if (a.Barcode != null && b.Barcode != null && !string.Equals(a.Barcode, b.Barcode, StringComparison.Ordinal)) return true;
+            if (a.Sku != null && b.Sku != null && !string.Equals(a.Sku, b.Sku, StringComparison.OrdinalIgnoreCase)) return true;
+            var unitA = a.Unit ?? DefaultUnit;
+            var unitB = b.Unit ?? DefaultUnit;
+            if (!string.Equals(unitA, unitB, StringComparison.OrdinalIgnoreCase)) return true;
+            for (int i = 0; i < SizeColumns.Length; i++)
+            {
+                string x, y;
+                a.Extras.TryGetValue(SizeColumns[i], out x);
+                b.Extras.TryGetValue(SizeColumns[i], out y);
+                if (!string.Equals(x, y, StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        private static string SameProductReason(List<int> alsoOn)
+        {
+            var lines = new List<string>();
+            for (int i = 0; i < alsoOn.Count; i++) lines.Add(alsoOn[i].ToString());
+            return "الصنف ده متكرر مرتين، حدد الباركود أو غيّر الاسم (السطر " + string.Join(" والسطر ", lines) + ")";
         }
 
         private static void Add(Dictionary<string, List<CatalogProductRecord>> map, string key, CatalogProductRecord p)

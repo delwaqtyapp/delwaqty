@@ -461,8 +461,11 @@ BEGIN
   -- three-argument form a client uses the moment it passes a reason - and 1234's postcheck names
   -- its five doors, so nothing watched this one. Without the three lines below the customer could
   -- be credited above the order total (a prior refund under the refund_request key does not collide
-  -- with the wallet's uniqueness key), and a `duplicate` from _wallet_credit, which answers ok:true,
-  -- would flip the order to refunded and report money that was never credited.
+  -- with the wallet's uniqueness key), and a wallet that already holds a 'refund' credit for the
+  -- order would be read as a fresh credit - flipping the order to refunded and reporting money that
+  -- was never credited. That second half is 1234's own no-op guard shape, not a defect this file
+  -- introduces; the guard below is what answers it, and the duplicate check after _wallet_credit
+  -- cannot fire behind that guard (its key is the same wallet, type and reference).
   v_already := public._order_refund_credited(p_order_id);
   v_refund := greatest(round(v_ceiling - v_already, 2), 0);
   IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
@@ -900,10 +903,13 @@ BEGIN
   -- 1234's invariant covers five doors by name. This file opened a sixth, so the check that it
   -- asks the helper lives here, on the body this file installs: a door that does not ask
   -- _order_refund_credited can credit a customer above the order total.
-  IF position('_order_refund_credited' in (
+  -- Assert the call statement, not the helper's name. A name-only substring is satisfied by a
+  -- comment that mentions the helper, so it would stay green after someone deleted the call - and
+  -- this check exists to catch exactly that deletion.
+  IF position('v_already := public._order_refund_credited(p_order_id)' in (
        SELECT prosrc FROM pg_proc
         WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION '1292 postcheck: the three-argument report path does not ask _order_refund_credited, so it is outside 1234''s refund invariant';
+    RAISE EXCEPTION '1292 postcheck: the three-argument report path does not run v_already := public._order_refund_credited(p_order_id), so it is outside 1234''s refund invariant';
   END IF;
 
   -- The door check is an internal helper and must not be reachable by a client role.

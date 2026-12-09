@@ -438,9 +438,10 @@ BEGIN
     pg_temp.t912_report((SELECT o_prior FROM _t912), 'ناقص', 'short')::text, true);
 
   -- The duplicate: this customer's wallet already holds a 'refund' credit for the order, which is
-  -- the wallet's own uniqueness key. _wallet_credit answers ok:true with duplicate:true, and the
-  -- first version of this file read that as a credit, flipped the order to refunded and reported
-  -- money that was never credited.
+  -- the wallet's own uniqueness key. The door's wallet-row guard answers before _wallet_credit is
+  -- ever called, so this case proves the guard: nothing is credited and the door reports 0 rather
+  -- than the ceiling it did not credit. The duplicate check inside the door cannot fire behind that
+  -- guard - same wallet, same type, same reference - so this case does not reach it.
   PERFORM public._wallet_credit(
     p_user_id := (SELECT cust FROM _t912), p_amount := 5,
     p_description := 'an earlier refund on this order',
@@ -450,7 +451,7 @@ BEGIN
 END $$;
 
 SELECT is(current_setting('t912.prior_before')::numeric, 10::numeric,
-  'fixture: the prior partial refund is not on the ledger');
+  'fixture: the prior partial refund is on the ledger at 10 before the door runs');
 SELECT is((current_setting('t912.prior_res')::jsonb ->> 'refunded')::numeric, 15::numeric,
   'over a prior 10 refund the three-argument door credits 15 of the 25 ceiling, never 25 again');
 SELECT is(public._order_refund_credited((SELECT o_prior FROM _t912)), 25::numeric,
@@ -458,7 +459,7 @@ SELECT is(public._order_refund_credited((SELECT o_prior FROM _t912)), 25::numeri
 SELECT is((SELECT o.payment_status FROM public.orders o, _t912 t WHERE o.id = t.o_prior), 'refunded',
   'the order is refunded once the cumulative reaches the ceiling');
 SELECT is((current_setting('t912.dupe_res')::jsonb ->> 'refunded')::numeric, 0::numeric,
-  'a duplicate credit is not a refund: the door reports 0, not the amount it did not credit');
+  'with a refund-keyed credit already on the order the door credits nothing and reports 0, not the ceiling it did not credit');
 SELECT is((SELECT o.payment_status FROM public.orders o, _t912 t WHERE o.id = t.o_dupe), 'paid',
   'the order does not flip to refunded on a duplicate that credited nothing');
 

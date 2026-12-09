@@ -1,0 +1,105 @@
+name: Branch pgTAP
+
+# A branch with no pull request had no CI at all: ci.yml triggers on push only for
+# master and release/**, and on pull_request for every base. 300 sampled runs hold
+# 236 pull_request runs and 29 push runs, all 29 on master, and the repository's
+# event stream shows about 35 branch pushes a day. So the work in those pushes was
+# never tested, and one of them carries a live regression today (see the PR body).
+#
+# This runs the same loop the required pgTAP job runs, on a branch that has no open
+# PR. It is deliberately NOT named pgTAP RLS negative tests: a branch push must never
+# be able to satisfy a required context.
+#
+# It runs the whole suite rather than a selector. The required job is 145 s end to
+# end, about 100 s of which is setup that does not depend on the test count, so a
+# selector saves about 35 s and buys a matching rule that misses the case this exists
+# for: feat/pos-stock-wrappers carries no 981 test, and the assertion that catches it
+# lives in 589.
+#
+# Advisory, not blocking: nothing merges from a branch with no PR. It reports which
+# test file failed and prints the failing assertion, which is the whole value.
+on:
+  push:
+    branches-ignore: [master, 'release/**']
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/rollback/**'
+      - 'supabase/tests/**'
+      - 'tool/run_sql_tests.sh'
+      - '.github/workflows/branch-pgtap.yml'
+concurrency:
+  group: branch-pgtap-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  has-open-pr:
+    # A pull request already runs this head in ci.yml. Running it again here would
+    # double the cost of every PR push for the same answer.
+    runs-on: ubuntu-latest
+    outputs:
+      open: ${{ steps.q.outputs.open }}
+    steps:
+      - id: q
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          n=$(gh api "repos/${{ github.repository }}/pulls?state=open&head=${{ github.repository_owner }}:${{ github.ref_name }}" --jq 'length' 2>/dev/null || echo 0)
+          if [ "${n:-0}" -gt 0 ]; then open=true; else open=false; fi
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          echo "open pull request on this branch: $open"
+  pgtap:
+    needs: has-open-pr
+    if: needs.has-open-pr.outputs.open == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Migration filenames the CLI will apply
+        # Before this job builds a database. `supabase db start` skips a migration
+        # whose filename does not match <digits>_<name>.sql, prints one line about
+        # it and exits 0, so the database this job tests could be missing a
+        # migration without the job saying so. The same script runs in analyze for
+        # the PR verdict; this copy is what keeps this job from building the
+        # database in the first place.
+        run: python3 tool/check_migration_filenames.py
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: the
+        # transaction-control check is a parse of each file, not a scan of its text,
+        # so a missing parser is no check at all. Same pin as the applier self-test.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
+      - name: Start local database
+        # --debug is not decoration: without it a migration that RAISEs a notice
+        # about what it changed writes into silence, and the log says nothing.
+        #
+        # The probe, the reclaim and the retry live in the script, because the old
+        # loop retried a start that had left its own port reservation behind: on
+        # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
+        # listening on 54322, and each attempt was colliding with the one before it.
+        run: tool/start_local_db.sh --debug
+      # The already-applied proof is deliberately absent: it applies 1208 by name and
+      # is a statement about the master chain, not about this branch.
+      - name: Install pgTAP and test helpers
+        run: >-
+          psql "postgresql://postgres:postgres@localhost:54322/postgres"
+          -v ON_ERROR_STOP=1
+          -c "create extension if not exists pgtap;"
+          -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
+      - name: Seed default commission rules
+        # Production has one open-ended rule each (merchant 3, driver 7, provider 7); settlement now refuses to run without them.
+        run: >-
+          psql "postgresql://postgres:postgres@localhost:54322/postgres"
+          -v ON_ERROR_STOP=1
+          -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: Run every SQL test under supabase/tests
+        # The loop itself, unchanged, lives in tool/run_sql_tests.sh: the same file
+        # ci.yml's required job runs, so the two cannot drift.
+        run: tool/run_sql_tests.sh

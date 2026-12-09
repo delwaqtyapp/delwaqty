@@ -32,7 +32,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  # Per pull request AND per event type. Two pull_request events at one head still cancel each
+  # other, which is what stops them racing. A comment run sits in its own group on purpose: it
+  # fires the pull_request run, and if that run cancelled it, the job that proves the event
+  # happened would be killed before it could say so.
+  group: merge-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:
@@ -61,6 +65,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          # The head this run exists for. If it moved, the gate refuses rather than judging a
+          # commit this run's check would then describe. The new head gets its own event.
+          EXPECT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e
           bash tool/merge_gate.sh --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --verdicts-only
@@ -71,48 +78,57 @@ jobs:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      issues: write
       pull-requests: read
-      checks: write
+      checks: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          persist-credentials: false
-          fetch-depth: 1
-      - name: Gate the head and post the check
+      - name: Fire a pull_request run, which is where the check has to come from
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.issue.number }}
+          LABEL: gate-rerun
         run: |
-          if [ ! -f tool/merge_gate.sh ]; then
-            echo "tool/merge_gate.sh is not on the default branch; nothing to post."
-            exit 1
-          fi
-          set +e
-          bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --verdicts-only > /tmp/gate.txt 2>&1
-          rc=$?
-          cat /tmp/gate.txt
-          # The head this check reports is the head the gate actually judged, not whatever the head is
-          # when the conclusion is posted. Those two are the same thing only if nothing moved during
-          # the run, so the gate's own first line is the only honest source for it, and a head that
-          # moved mid-run turns the pass into a failure rather than landing on an unjudged commit.
-          judged=$(sed -n 's/^head: \([0-9a-f]\{40\}\)$/\1/p' /tmp/gate.txt | head -1)
-          current=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r .head.sha)
-          if [ -z "$judged" ]; then
-            echo "::error::the gate did not report the head it judged, so no conclusion can be posted against one"
-            exit 1
-          fi
-          if [ "$judged" != "$current" ]; then
-            echo "::error::the gate judged $judged and the head is now $current, so this run proves nothing about the current head and is posted as a failure"
-            rc=1
-          fi
-          if [ "$rc" = 0 ]; then conclusion=success; else conclusion=failure; fi
-          jq -n --arg name verdict-lanes --arg sha "$judged" --arg c "$conclusion" --rawfile text /tmp/gate.txt \
-            '{name:$name, head_sha:$sha, status:"completed", conclusion:$c,
-              output:{title:("merge gate: " + $c), summary:($text|.[0:60000])}}' > /tmp/check.json
-          curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" -d @/tmp/check.json | jq -r '"check run \(.id // "?") \(.conclusion // .message)"'
-          exit $rc
+          set -u
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          auth=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          # Why this job does not post a check run of its own.
+          # A verdict arrives as a comment, and a check posted by this run does not satisfy the
+          # required context. Measured on #1380 at c4339333b: same head, same verdicts, a green
+          # verdict-lanes check posted from this suite (check run 148224925944) was refused by the
+          # merge API with 405 "Required status check verdict-lanes is failing", and a green check
+          # from a fresh pull_request run (148225897607) was accepted. Protection evaluates the
+          # check run belonging to the pull_request run's suite. So this job's only product is the
+          # event: it toggles a label, the pull_request run that follows judges the head, and
+          # Actions posts the check itself in a suite protection counts.
+          #
+          # Add then remove. If the label is absent the add fires and the remove fires again; if it
+          # is present the add is a no-op and the remove is the event that counts. Either way at
+          # least one pull_request event, and the label always ends absent.
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${auth[@]}" "$api/labels" \
+            -d "{\"name\":\"$LABEL\",\"color\":\"ededed\",\"description\":\"Fires a fresh merge-gate run on the current head\"}")
+          case "$code" in 201|422) ;; *) echo "::error::could not ensure the $LABEL label exists (HTTP $code), so the toggle below cannot be trusted"; exit 1 ;; esac
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${auth[@]}" "$api/issues/$PR_NUMBER/labels" -d "{\"labels\":[\"$LABEL\"]}")
+          case "$code" in 200|201) ;; *) echo "::error::adding $LABEL returned HTTP $code, so no pull_request event was fired and no check will appear"; exit 1 ;; esac
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE "${auth[@]}" "$api/issues/$PR_NUMBER/labels/$LABEL")
+          case "$code" in 200|204|404) ;; *) echo "::error::removing $LABEL returned HTTP $code; the label is left on the pull request and every later edit fires a run"; exit 1 ;; esac
+
+          # Prove an event happened instead of assuming it. No run means no context, which blocks
+          # the merge, so that is a failure here rather than something to discover later.
+          head=$(curl -sS "${auth[@]}" "$api/pulls/$PR_NUMBER" | jq -r .head.sha)
+          for i in $(seq 1 18); do
+            sleep 5
+            found=$(curl -sS "${auth[@]}" "$api/commits/$head/check-runs?per_page=100&filter=all" \
+              | jq -r --arg since "$since" '[.check_runs[]|select(.name=="verdict-lanes")|select(.started_at >= $since)]|length')
+            if [ "${found:-0}" -gt 0 ]; then
+              echo "a fresh verdict-lanes run started at $head after the toggle; the check will come from that run"
+              exit 0
+            fi
+          done
+          echo "::error::no verdict-lanes check run started at $head within 90 seconds of the toggle, so the required context will not appear and the merge stays blocked. The toggle did not fire a pull_request run."
+          exit 1

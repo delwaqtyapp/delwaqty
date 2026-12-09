@@ -100,6 +100,13 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
+  # A run is created for one head and posts a conclusion against it. If the head moved while this
+  # run was working, the conclusion would describe a commit nothing here looked at. The caller that
+  # knows which head it asked about passes it in EXPECT_HEAD; a mismatch refuses rather than judging.
+  if [ -n "${EXPECT_HEAD:-}" ] && [ "$head" != "$EXPECT_HEAD" ]; then
+    echo "REFUSED: this run was created for $EXPECT_HEAD and the head is now $head, so a conclusion here would describe a commit this run never judged"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
@@ -140,21 +147,40 @@ gate() {
   fi
 
   # 2. verdicts naming this head
-  local idx n total go_lanes=() hold_lanes=() l
+  local idx n total go_lanes=() hold_lanes=() l diag=() other_sha=()
   total=$(jq 'length' "$dir/comments.json")
   for ((idx=0; idx<total; idx++)); do
-    local body v lane ch
+    local body v lane ch tag
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
+    tag=$(jq -r --argjson i "$idx" '.[$i].url // empty' "$dir/comments.json")
+    [ -n "$tag" ] || tag="comment at $(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")"
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO)
+        # A refusal has to say which field is missing. "no GO naming the head" told a lane that had
+        # written a real review that it had reviewed nothing, and it had to come back and ask.
+        if [ -z "$ch" ]; then diag+=("$tag: VERDICT: GO with no HEAD line, so nothing says which head it approves")
+        elif [ "$ch" != "$head" ]; then diag+=("$tag: HEAD $ch, which is not this head $head")
+        elif [ -z "$lane" ]; then diag+=("$tag: HEAD $head but no APPROVED BY line, so no lane is named")
+        else go_lanes+=("$lane"); fi ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
-      *) ;;
+      *) if printf '%s' "$body" | grep -qE '[0-9a-f]{40}'; then other_sha+=("$tag"); fi ;;
     esac
   done
+
+  why_verdicts() {
+    [ "${#diag[@]}" -gt 0 ] || [ "${#other_sha[@]}" -gt 0 ] || return 0
+    echo "WHY: a verdict is three lines at the start of the comment - HEAD: <full 40-char sha>, VERDICT: GO, APPROVED BY: <lane>. Here is what the comments on this pull request were missing:"
+    local d
+    for d in "${diag[@]:-}"; do [ -n "$d" ] && echo "  $d"; done
+    if [ "${#other_sha[@]}" -gt 0 ]; then
+      echo "  ${#other_sha[@]} comment(s) name a head but are not in verdict form at all (no line starting VERDICT: GO), e.g. ${other_sha[0]}"
+    fi
+    return 0
+  }
 
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
@@ -176,7 +202,8 @@ gate() {
       local row; for row in "${rpc_rows[@]}"; do echo "  ${row%%|*}   (names ${row##*|})"; done
     fi
     if [ "${#nonproducing[@]}" -lt 2 ]; then
-      echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
+      echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. A verdict is HEAD: <full sha>, VERDICT: GO, APPROVED BY: <lane>. Found: ${nonproducing[*]:-none}"
+      why_verdicts
       fails=$((fails+1))
     fi
     if [ "$MUTANT" = "no_security" ]; then
@@ -184,12 +211,14 @@ gate() {
     elif grep -qx "$(norm "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
     else
-      echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
+      echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. A verdict is HEAD: <full sha>, VERDICT: GO, APPROVED BY: <lane>. Found: ${nonproducing[*]:-none}"
+      why_verdicts
       fails=$((fails+1))
     fi
   else
     if [ "${#nonproducing[@]}" -lt 1 ]; then
-      echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced)"
+      echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced). A verdict is HEAD: <full sha>, VERDICT: GO, APPROVED BY: <lane>."
+      why_verdicts
       fails=$((fails+1))
     fi
   fi
@@ -345,6 +374,16 @@ APPROVED BY: security reviewer
   run_case "z6 verdicts-only, unanswered security HOLD" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
   run_case "z7 verdicts-only, base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   VERDICTS_ONLY=0
+  EXPECT_HEAD=$other
+  run_case "z8 a run created for another head refuses rather than judging this one" 2 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "this run was created for"
+  unset EXPECT_HEAD
+  # A refusal must name the field, not just say the verdict is not there.
+  w "$(cmt "VERDICT: GO
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
+  w "$(cmt "code reviewer GO - reviewed $head, all paths read" 2)" > "$tmp/house.json"
+  run_case "z9 a GO with no HEAD line names the missing field" 2 "$tmp/code.json" "CI lane" "" "$tmp/nohead.json" "" "no HEAD line"
+  run_case "z10 the old house style is named as not in verdict form" 2 "$tmp/code.json" "CI lane" "" "$tmp/house.json" "" "not in verdict form"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -444,7 +483,7 @@ live() {
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), url:(.html_url // "")} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |

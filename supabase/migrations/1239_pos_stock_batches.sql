@@ -1,5 +1,5 @@
--- 1211_pos_stock_batches.sql
--- Previously 967_pos_stock_batches.sql; renumbered to 1211 so the series can land in order.
+-- 1239_pos_stock_batches.sql
+-- Previously 967_pos_stock_batches.sql; renumbered to 1239 so the series can land in order.
 -- Cashier inventory: one truth for stock, with batches and dates.
 --
 -- The problem this closes:
@@ -983,7 +983,7 @@ $backfill$;
 -- pg_attribute for the table. Adding a column therefore changes the hash even when no
 -- policy body and no table grant changed, so widening a pinned table is a re-pin
 -- event. The first run of this file without it failed at its own postcheck with
--- '1211: 471 policy pin drift after the re-pin: products', which is the assertion
+-- '1239: 471 policy pin drift after the re-pin: products', which is the assertion
 -- doing exactly what it exists for: naming the table whose pin went stale.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('pos_stock_moves',   public._cashier_policy_set_md5('pos_stock_moves')),

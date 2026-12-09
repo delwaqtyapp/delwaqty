@@ -28,11 +28,11 @@ HELD = [
     '1000_pos_create_sale_stamps_stock_applied.sql',
     '1001_return_stock_rowcount.sql',
     '1057_merchant_receipts.sql',
-    '1214_pos_stock_exact_kinds.sql',
-    '1216_pos_stock_drop_product_inventory.sql',
-    '1217_pos_void_core_stock_and_deferred.sql',
-    '1218_pos_void_restore_ledger.sql',
-    '1219_pos_stock_ledger_ownership.sql',
+    '1242_pos_stock_exact_kinds.sql',
+    '1244_pos_stock_drop_product_inventory.sql',
+    '1245_pos_void_core_stock_and_deferred.sql',
+    '1246_pos_void_restore_ledger.sql',
+    '1247_pos_stock_ledger_ownership.sql',
 ]
 
 
@@ -76,12 +76,12 @@ def main():
         # there with no entry reached psql as `select coalesce(::text,'MISSING')` and the step died
         # on a syntax error that named no file. This is that case, and it is the one that happened.
         ('a derived file with no entry names it instead of running SQL',
-         HELD, ('1217_unregistered_derived.sql',), 1, ['1217_unregistered_derived.sql']),
+         HELD, ('1245_unregistered_derived.sql',), 1, ['1245_unregistered_derived.sql']),
         ('a held file and a derived file both without entries name both',
-         HELD + ['1140b_other.sql'], ('1217_unregistered_derived.sql',), 1,
-         ['1140b_other.sql', '1217_unregistered_derived.sql']),
+         HELD + ['1140b_other.sql'], ('1245_unregistered_derived.sql',), 1,
+         ['1140b_other.sql', '1245_unregistered_derived.sql']),
         ('a registered derived file passes the same guard',
-         HELD, ('1215_pos_stock_availability_expiry_and_scope.sql',), 0, []),
+         HELD, ('1243_pos_stock_availability_expiry_and_scope.sql',), 0, []),
     ]
     bad = 0
     for name, held, rest, want_rc, want_named in cases:

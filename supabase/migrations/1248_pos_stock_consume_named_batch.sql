@@ -1,4 +1,4 @@
--- 1220: a named batch means that batch.
+-- 1248: a named batch means that batch.
 --
 -- 1. _pos_stock_consume took whatever the batches' FEFO order gave it and ignored the batch
 --    the caller named, so a merchant who withdrew batch X had the write-off take the nearest
@@ -9,41 +9,41 @@
 --    The seven-argument signature is DROPPED rather than left beside the new one. A function
 --    with a defaulted eighth argument makes every seven-argument call resolve to the new body,
 --    but the old one would still exist and could be reached by an exact-arity lookup, so two
---    bodies would be installed for one rule - the defect 1215 exists to stop.
+--    bodies would be installed for one rule - the defect 1243 exists to stop.
 --
 -- 2. _pos_stock_apply_internal's write_off and return_supplier arms now pass the p_batch_id the door
 --    already proved belongs to this merchant and this product. The sale arm does not: a sale
 --    draws from sellable stock and names no batch, and a count is about the total.
---    The arms are patched in _pos_stock_apply_internal, NOT in pos_stock_apply. Since 1215 the
+--    The arms are patched in _pos_stock_apply_internal, NOT in pos_stock_apply. Since 1243 the
 --    public door only checks membership and ownership and hands the call to the internal, and the
 --    internal is where the arms live. A patch aimed at the door finds no arm to replace, and
 --    without the assertion in section 2 that would have been a silent no-op: the file would have
 --    applied cleanly and changed nothing. That is the first thing this file's own assert caught.
 --
--- Rollback: supabase/rollback/1220_pos_stock_consume_named_batch_rollback.sql drops the
+-- Rollback: supabase/rollback/1248_pos_stock_consume_named_batch_rollback.sql drops the
 -- eight-argument function, restores the SEVEN-argument signature AND the seven-argument body
--- exactly as 1215 installs it (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters - asserted on the way out,
--- so a rollback that restores a body that is not the one 1215 emits stops instead of shipping),
+-- exactly as 1243 installs it (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters - asserted on the way out,
+-- so a rollback that restores a body that is not the one 1243 emits stops instead of shipping),
 -- and puts _pos_stock_apply_internal's arm back the way it was.
 --
--- Order matters, and it is the only exact-arity hazard this drop creates. 1215's rollback
+-- Order matters, and it is the only exact-arity hazard this drop creates. 1243's rollback
 -- drops the SEVEN-argument signature with DROP FUNCTION IF EXISTS; once this file has run that
--- function is gone, so that DROP becomes a no-op and rolling 1215 back WITHOUT rolling 1220
+-- function is gone, so that DROP becomes a no-op and rolling 1243 back WITHOUT rolling 1248
 -- back first would leave the eight-argument accountant installed beside the restored
 -- six-argument one. Rollbacks run in reverse order, and this file's rollback is what puts the
--- seven-argument signature back where 1215's rollback expects to find it.
+-- seven-argument signature back where 1243's rollback expects to find it.
 --
 -- Enumerated before the drop, so the list is not a guess: `to_regprocedure` and `pronargs`
 -- lookups of this function appear nowhere in the tree except this file's own guard and
--- post-image, no test asserts its signature set, and the remaining mentions are 1215's REVOKE
--- (seven arguments, at apply time), 1211's and 1215's rollback REVOKEs (six), and 1215's
+-- post-image, no test asserts its signature set, and the remaining mentions are 1243's REVOKE
+-- (seven arguments, at apply time), 1239's and 1243's rollback REVOKEs (six), and 1243's
 -- rollback DROP (seven, discussed above). The only count-by-name assertion in the harness
 -- (`451_harness.sh`) counts get_my_products_count, get_my_products_by_ids,
 -- admin_get_merchants_count and get_my_merchant_profile, not this function.
 
 -- ===================== 1. the accountant takes the batch it was given =====================
 
--- The entitlement to replace: the installed seven-argument body must BE 1215's body, by md5
+-- The entitlement to replace: the installed seven-argument body must BE 1243's body, by md5
 -- and length. A body that merely looks like it is not it, and a re-pin on a guess is how a
 -- file replaces somebody else's fix without noticing.
 DO $consume_pre_image$

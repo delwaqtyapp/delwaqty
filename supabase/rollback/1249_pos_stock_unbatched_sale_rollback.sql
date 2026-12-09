@@ -1,17 +1,17 @@
--- Rollback for 1221: a product with no batch rows can be sold
+-- Rollback for 1249: a product with no batch rows can be sold
 --
--- 1221 replaced two bodies and created one function, so this restores the two bodies it
+-- 1249 replaced two bodies and created one function, so this restores the two bodies it
 -- replaced - it does not drop them. A rollback that dropped the predicate and left the
 -- patched accountant and gate behind would have half-run, and the next reader would read
 -- the migration as reverted when the behaviour was still installed.
 --
---   1. _price_order_line: the unbatched arm goes back to 1215's inline NOT EXISTS, in the
---      whitespace 1215 installed it with, so the restored body is the body 1215 emitted.
---   2. _pos_stock_consume: back to 1220's body verbatim, the one 1221's pre-image guard
+--   1. _price_order_line: the unbatched arm goes back to 1243's inline NOT EXISTS, in the
+--      whitespace 1243 installed it with, so the restored body is the body 1243 emitted.
+--   2. _pos_stock_consume: back to 1248's body verbatim, the one 1249's pre-image guard
 --      pinned.
---   3. _pos_stock_is_unbatched: dropped, because 1221 created it and nothing else uses it.
+--   3. _pos_stock_is_unbatched: dropped, because 1249 created it and nothing else uses it.
 --
--- What this cannot do: nothing. 1221 created no table, moved no row and wrote no ledger
+-- What this cannot do: nothing. 1249 created no table, moved no row and wrote no ledger
 -- entry of its own; the moves an unbatched sale wrote stay in pos_stock_moves, because
 -- those are sales that happened and a rollback does not un-sell them.
 
@@ -42,7 +42,7 @@ BEGIN
 END
 $gate_restore$;
 
--- ===================== 2. the accountant goes back to 1220's body =====================
+-- ===================== 2. the accountant goes back to 1248's body =====================
 
 CREATE OR REPLACE FUNCTION public._pos_stock_consume(
   p_product_id uuid,

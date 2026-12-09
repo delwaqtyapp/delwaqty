@@ -1,16 +1,16 @@
--- Rollback of 1220: the seven-argument accountant comes back, body and signature.
+-- Rollback of 1248: the seven-argument accountant comes back, body and signature.
 --
 -- What it restores, exactly:
---   * _pos_stock_consume  the SEVEN-argument signature, with the body 1215 installs verbatim
+--   * _pos_stock_consume  the SEVEN-argument signature, with the body 1243 installs verbatim
 --                         (md5 4e770a2bf70f268e1b7fff8e4348fec1, 3633 characters). The digest is asserted after the
---                         create, so a rollback that restores a body which is not the one 1215
+--                         create, so a rollback that restores a body which is not the one 1243
 --                         emits stops here rather than shipping a third body.
 --   * the eight-argument  gone, asserted from to_regprocedure after the restore, so a half
 --     accountant          rolled back state - both signatures installed - cannot pass quietly.
 --   * _pos_stock_apply_internal  its write_off/return_supplier arm back to the call that named no
 --                         batch, because that is the signature that is installed again.
 --
--- What it does NOT touch: everything else 1215 installs. This file only reverses 1220.
+-- What it does NOT touch: everything else 1243 installs. This file only reverses 1248.
 
 DROP FUNCTION IF EXISTS public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean, bigint);
 
@@ -115,7 +115,7 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean) FROM PUBLIC;
 
--- The proof that what came back is what 1215 emits, read from pg_proc rather than trusted.
+-- The proof that what came back is what 1243 emits, read from pg_proc rather than trusted.
 DO $rb_digest$
 DECLARE
   v_src text;

@@ -1,6 +1,6 @@
--- 1222: a refusal that names the wrong cause sends the merchant to the wrong place.
+-- 1250: a refusal that names the wrong cause sends the merchant to the wrong place.
 --
--- 1215's gate refuses a sale when the sellable quantity is short, and names expiry when the
+-- 1243's gate refuses a sale when the sellable quantity is short, and names expiry when the
 -- whole of the stock is there but dead. Both of those assume the batch records are complete.
 -- They are not complete for a product whose levels exist and hold less than both the
 -- requested quantity and products.stock_quantity. That is what a partial backfill leaves
@@ -23,8 +23,8 @@
 -- Nothing is written and nothing moves: the arm raises before any UPDATE lands, as the other
 -- two do. The way back is a stock count, which the app already has a door for.
 --
--- Numbering: 1220 and 1221 are this branch's follow-ups and master is at 1175, so this
--- takes 1222.
+-- Numbering: 1248 and 1249 are this branch's follow-ups and master is at 1175, so this
+-- takes 1250.
 
 DO $gate$
 DECLARE

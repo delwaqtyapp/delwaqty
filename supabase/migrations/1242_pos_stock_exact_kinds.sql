@@ -1,8 +1,28 @@
--- 1214_pos_stock_exact_kinds.sql
--- Previously 983_pos_stock_exact_kinds.sql; renumbered to 1214 so the series can land in order.
+-- 1242_pos_stock_exact_kinds.sql
+-- Previously 983_pos_stock_exact_kinds.sql; renumbered to 1242 so the series can land in order.
 -- The ledger says what happened, and the first-run disagreement is a screen, not a log row.
 --
--- 1211 gave every legacy writer a translated movement, but it had to guess the kind from
+-- TWO THINGS ABOUT THE NUMBERS IN THIS FILE, because a reader will notice both.
+--
+-- 1. THE _finalize_order_cancel PIN NAMES A NEW BODY, AND THAT IS DELIBERATE. This file's
+--    surgery was written against the body 919 installed (7fdfe294... / 3151). master's
+--    1234, the order refund invariant, re-emitted _finalize_order_cancel, so on the master
+--    this file now sits on, that is no longer the installed body and the pin below refuses
+--    - correctly, because a pin that passes on a body nobody wrote it for is not a pin. The
+--    pin now names what 1234 installs: ef4a087d81414bc10f869316942ce7be / 6499, measured
+--    from 1234_order_refund_invariant.sql's own dollar-quoted body. The surgery itself is
+--    unchanged and still applies: 1234 keeps the restock block this file wraps in
+--    pos.stock_kind = 'void_restore', byte for byte and exactly once, and 1234's refund half
+--    is not touched by anything here.
+-- 2. THE NUMBERS INSIDE DOLLAR-QUOTED TEXT KEEP THE OLD SERIES. A comment inside a function
+--    body is part of the installed text, so renumbering one moves that body's md5 and breaks
+--    every pin downstream that names it - 1245, 1246 and 1247 pin bodies this file composes.
+--    So the renumber stopped at the dollar quotes: the file's own identity, its header and
+--    its references outside the bodies are 1242, and the "1214:" markers inside the bodies
+--    are what those bodies said when they were verified. 1234 sets the same precedent in its
+--    own header for its "1229:" markers.
+--
+-- 1239 gave every legacy writer a translated movement, but it had to guess the kind from
 -- the sign of the delta, and it decided who owns the ledger row by asking whether a
 -- movement already existed at now(). Both were guesses:
 --   * the guess of kind turned a count correction, a return, an undo and a void restore
@@ -20,13 +40,13 @@
 --
 -- No top-level BEGIN/COMMIT. DDL is top-level.
 --
--- Numbering note: 1213's header and 1212's header call the table drop 969 and this file 1214
--- in a different order. The current numbers are 1214 = this file, 1216 = the table drop and
+-- Numbering note: 1241's header and 1240's header call the table drop 969 and this file 1242
+-- in a different order. The current numbers are 1242 = this file, 1244 = the table drop and
 -- the Dart read repoint.
 
 -- ===================== 0. the kinds the live writers actually emit =====================
 
--- 856 already widened this constraint to include 'return_undo'; 1211 replaced the
+-- 856 already widened this constraint to include 'return_undo'; 1239 replaced the
 -- constraint with a list that does not contain it, so cashier_return_undo would fail on
 -- its own movement row. The list below is the union of every kind a live writer emits,
 -- and it is the complete set, not a superset: a kind nobody writes is a kind nobody reads.
@@ -207,7 +227,9 @@ BEGIN
   IF v_src LIKE '%pos.stock_kind%' THEN
     RAISE NOTICE '1214: _finalize_order_cancel already states its kind, skipped';
   ELSE
-    IF md5(v_src) <> '7fdfe2949adbf9d94669acb21c274e71' OR length(v_src) <> 3151 THEN
+    -- 1234's body, not 919's: master re-emitted _finalize_order_cancel for the refund
+    -- invariant. See the header. The anchor below is present in it exactly once.
+    IF md5(v_src) <> 'ef4a087d81414bc10f869316942ce7be' OR length(v_src) <> 6499 THEN
       RAISE EXCEPTION '1214: _finalize_order_cancel is not the body this migration was written against (live md5 %, length %) - re-pin before rewriting', md5(v_src), length(v_src);
     END IF;
     v_def := pg_get_functiondef(v_oid);
@@ -503,7 +525,7 @@ $admin_upsert_product$;
 
 -- ===================== 3. the first-run disagreement, kept where it can be seen =====================
 
--- product_inventory is a copy, and after 1212 nothing keeps it in step. Where it and
+-- product_inventory is a copy, and after 1240 nothing keeps it in step. Where it and
 -- products disagree the copy can be ahead for exactly two reasons: a sale, void, cancel or
 -- return decremented products and the copy never heard, or the old auto_sync trigger seeded
 -- an invented 50. It has no path to be a fresher human count, because a human count goes
@@ -511,7 +533,7 @@ $admin_upsert_product$;
 -- disagreement is not something to average away or to write to a log table nobody opens:
 -- it is a row the merchant sees on the board and closes himself.
 --
--- The rows live here, not in product_inventory, so they survive 1216 dropping that table.
+-- The rows live here, not in product_inventory, so they survive 1244 dropping that table.
 CREATE TABLE IF NOT EXISTS public.pos_stock_reconcile (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   merchant_id uuid NOT NULL REFERENCES public.merchants(id) ON DELETE CASCADE,
@@ -548,7 +570,7 @@ CREATE POLICY pos_stock_reconcile_read ON public.pos_stock_reconcile FOR SELECT 
 
 -- Snapshot and repair. Safe to run twice: the snapshot conflicts on (merchant, product),
 -- and the repair only touches products that are tracked at zero, which after the first run
--- is none of them. Safe after 1216: with product_inventory gone the whole block is a no-op,
+-- is none of them. Safe after 1244: with product_inventory gone the whole block is a no-op,
 -- and nothing else here reads that table.
 DO $r983$
 DECLARE
@@ -616,7 +638,7 @@ BEGIN
 END
 $r983$;
 
--- The pin for the table this file adds a policy to. Same idiom as 1211: without it the 471
+-- The pin for the table this file adds a policy to. Same idiom as 1239: without it the 471
 -- drift test reports the new table as unpinned.
 INSERT INTO public.cashier_policy_pins(table_name, pin)
 VALUES ('pos_stock_reconcile', public._cashier_policy_set_md5('pos_stock_reconcile'))

@@ -1,43 +1,43 @@
--- 1217_pos_void_core_stock_and_deferred.sql
--- Previously 1053_pos_void_core_stock_and_deferred.sql; renumbered to 1217 so the series can land in order.
--- _pos_void_core keeps 1214's stock kinds and 985's deferred commission reversal in one body.
+-- 1245_pos_void_core_stock_and_deferred.sql
+-- Previously 1053_pos_void_core_stock_and_deferred.sql; renumbered to 1245 so the series can land in order.
+-- _pos_void_core keeps 1242's stock kinds and 985's deferred commission reversal in one body.
 --
--- Why this file exists. 1214 rewrites _pos_void_core by anchor replacement on production's live
+-- Why this file exists. 1242 rewrites _pos_void_core by anchor replacement on production's live
 -- body, adding pos.stock_kind = 'void_restore' and pos.stock_ledger = 'caller' around both
 -- restores. 985 creates the same function from that same production body and changes the
 -- platform_commissions reversal from status = 'computed' to status IN ('computed','deferred');
--- it contains no stock_kind at all. Numeric order is 1214, then 985, then 1218, so 985 installs a
--- body that has lost 1214's fix, 985's precondition only requires the function to exist, and
+-- it contains no stock_kind at all. Numeric order is 1242, then 985, then 1246, so 985 installs a
+-- body that has lost 1242's fix, 985's precondition only requires the function to exist, and
 -- 985's postcheck then asserts the body 985 itself installed. Two green checks over a lost fix.
 --
 -- Provenance, one line each:
---   1214 (PR #1214): the two set_config pairs, 'pos.stock_kind' = 'void_restore' and
+--   1242 (PR #1242): the two set_config pairs, 'pos.stock_kind' = 'void_restore' and
 --     'pos.stock_ledger' = 'caller', around the staff arm's restore and the legacy arm's
---     restore. Lifted verbatim from 1214's own replace anchors.
+--     restore. Lifted verbatim from 1242's own replace anchors.
 --   985 (PR #933): the reversal widened to status IN ('computed','deferred'). It is already in
 --     the body this file starts from, so it is not re-applied here: it is the pre-image.
 --
--- 1218's pin exists because neither file could see the other. 1218 pins _pos_void_core at the body
+-- 1246's pin exists because neither file could see the other. 1246 pins _pos_void_core at the body
 -- it expects to find, so a body that drifted is refused rather than rewritten; before this file
--- that body was 1214's output, which 985 overwrites and which therefore can never be what a
+-- that body was 1242's output, which 985 overwrites and which therefore can never be what a
 -- database in this chain holds.
 --
--- Chain and order, rehearsed end to end: 881, 945, 958, 984, 985, 1217, 1218. 985 pins
+-- Chain and order, rehearsed end to end: 881, 945, 958, 984, 985, 1245, 1246. 985 pins
 -- platform_commission_summary at 958's body, cashier_return_sale at 984's body and
 -- pos_create_sale at 945's body, while 985's DEPENDENCIES line names only 984 and 945. The
 -- declared dependency is wrong: 958 is in this chain, and anyone reading the manifest instead of
--- this line will order it wrong. 1214 pins cashier_sync_push at 837's body, which 881 installs,
+-- this line will order it wrong. 1242 pins cashier_sync_push at 837's body, which 881 installs,
 -- so 881 is a prerequisite of this chain and not only of the cashier lane. 999, 1000 and 1001
--- do not pin _pos_void_core, so the chain stops at 1218.
+-- do not pin _pos_void_core, so the chain stops at 1246.
 --
--- The legacy arm's UPDATE ... AND stock_quantity IS NOT NULL is not restructured here. 1214 only
--- wraps set_config calls around it and 1218 replaces the text that follows it, so the anchor 1218
+-- The legacy arm's UPDATE ... AND stock_quantity IS NOT NULL is not restructured here. 1242 only
+-- wraps set_config calls around it and 1246 replaces the text that follows it, so the anchor 1246
 -- depends on survives this composition byte for byte.
 --
 -- Pins. Both are measured, out of pg_proc, on the rehearsal run of this file against a
 -- production-shaped restore. The pre-image is 985's own postcheck value, the body 985 guarantees
 -- it installed. The post-image is 8372914b34208fbcc32b4b741a5214a7 / 5435, what that run read
--- back after this file applied; 1218 pins its own output the same way, at
+-- back after this file applied; 1246 pins its own output the same way, at
 -- 889b4ee3a13792e75ad802f8697dcdc7 / 6115. The unfilled-slot guard below stays as an invariant:
 -- an empty slot refuses rather than passing.
 --

@@ -1,12 +1,12 @@
--- 1215_rollback_scope_test.sql
+-- 1243_rollback_scope_test.sql
 --
--- Run after 1215's rollback. Fixtures rolled back.
+-- Run after 1243's rollback. Fixtures rolled back.
 --
--- What is pinned here: the two checks 1215 put at the door of _pos_stock_apply_internal
--- survive the rollback. They are the one part of 1215 the rollback keeps, and the reason is
--- in that file's body: public.pos_stock_apply - 1211's RPC, still granted to authenticated
+-- What is pinned here: the two checks 1243 put at the door of _pos_stock_apply_internal
+-- survive the rollback. They are the one part of 1243 the rollback keeps, and the reason is
+-- in that file's body: public.pos_stock_apply - 1239's RPC, still granted to authenticated
 -- after the rollback - hands the helper p_batch_id and p_receipt_id straight from the caller,
--- and the bodies 1211 shipped look those ids up by id alone. _pos_stock_move_place selects
+-- and the bodies 1239 shipped look those ids up by id alone. _pos_stock_move_place selects
 -- the batch by id and writes under the batch's own merchant_id, so reversing the checks lets
 -- any signed-in merchant move another merchant's batch by naming it.
 --

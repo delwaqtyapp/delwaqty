@@ -1,5 +1,5 @@
--- 1216_pos_stock_drop_product_inventory.sql
--- Previously 989_pos_stock_drop_product_inventory.sql; renumbered to 1216 so the series can land in order.
+-- 1244_pos_stock_drop_product_inventory.sql
+-- Previously 989_pos_stock_drop_product_inventory.sql; renumbered to 1244 so the series can land in order.
 --
 -- Do not apply this migration to a database serving an app build older than merchant app
 -- c35dd392. That build is the first that stops reading product_inventory and calls
@@ -8,13 +8,13 @@
 
 -- The second copy of stock is gone, and the merchant screen reads the board.
 --
--- 1213 stopped every server writer of product_inventory; 1214 snapshotted the products it
+-- 1241 stopped every server writer of product_inventory; 1242 snapshotted the products it
 -- disagreed about into pos_stock_reconcile and closed the loop for the merchant. What is
 -- left is the table itself and the merchant app's read of it. Both go here, together,
 -- because a frozen copy that a screen still reads is a screen showing numbers that stopped
 -- moving: that is a regression on the merchant's main profit line, not a tidy-up.
 --
--- Ordering is enforced, not assumed. This file refuses to run unless 1214 recorded its
+-- Ordering is enforced, not assumed. This file refuses to run unless 1242 recorded its
 -- snapshot, so a missing reconcile table is a loud failure instead of a lost number.
 --
 -- The purge function is replaced in this file, not in 726 where it was written: 726 is

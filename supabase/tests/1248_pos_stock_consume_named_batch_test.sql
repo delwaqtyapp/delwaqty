@@ -1,4 +1,4 @@
--- 1220: a named batch means that batch.
+-- 1248: a named batch means that batch.
 --
 -- The accountant took whatever the batches' FEFO order gave it and ignored the batch the
 -- caller named, so a merchant who withdrew batch B had the write-off take batch A instead -

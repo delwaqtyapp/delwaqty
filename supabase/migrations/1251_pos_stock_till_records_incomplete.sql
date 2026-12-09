@@ -1,6 +1,6 @@
--- 1223: the same refusal, on the door the merchant actually stands at.
+-- 1251: the same refusal, on the door the merchant actually stands at.
 --
--- 1222 gave the checkout gate a third refusal: when the batch records hold less than both
+-- 1250 gave the checkout gate a third refusal: when the batch records hold less than both
 -- the request and the stock column, the merchant is told his records are incomplete and to
 -- count the product, instead of being told he has no stock. That fixed the gate. The till
 -- never asks the gate. staff_create_walk_in_sale checks is_available and then moves the
@@ -17,9 +17,9 @@
 -- still say INSUFFICIENT_STOCK, because that is the truth about an empty shelf.
 --
 -- Numbering: this series first took 1178 and 1179, read off master at 1175 and the branch's
--- 1220/1221 - and 1178 was already held by #1330's pharmacy migration, which is what a number
--- read off master while other branches are in flight gets you. The two files are 1222 and
--- 1223 now. The numbers moved; the position in the chain did not, which is what the pre-image
+-- 1248/1249 - and 1178 was already held by #1330's pharmacy migration, which is what a number
+-- read off master while other branches are in flight gets you. The two files are 1250 and
+-- 1251 now. The numbers moved; the position in the chain did not, which is what the pre-image
 -- pins below require.
 
 DO $consume$

@@ -1,6 +1,6 @@
--- 1215_pos_stock_availability_expiry_and_scope_rollback.sql
+-- 1243_pos_stock_availability_expiry_and_scope_rollback.sql
 --
--- Undoes 1215 and nothing else. 1215 carries nine concerns; this file reverses all nine,
+-- Undoes 1243 and nothing else. 1243 carries nine concerns; this file reverses all nine,
 -- because a rollback that reverses four of them is a file that lies about what it did.
 --
 --   9. a live sale takes only sellable stock, and the helper the gate calls
@@ -15,45 +15,45 @@
 --
 -- The bodies are re-emitted verbatim rather than rebuilt at run time, and the three that a
 -- later migration composes are re-emitted in their composed form, which is the form the
--- database actually holds before 1215 runs:
+-- database actually holds before 1243 runs:
 --
---   products_stock_accounting  1211's body with 1214's ledger-ownership replacement applied
+--   products_stock_accounting  1239's body with 1242's ledger-ownership replacement applied
 --                              md5 24f15c0a428953deb39a1d7e7df97977 / 5193
---   cashier_inventory_board    as 1214 emits it
---   _pos_stock_write_totals    as 1211 emits it
---   _pos_stock_consume         as 1211 emits it, six arguments, the shape 1215 replaced
---   _pos_stock_apply_internal  as 1211 emits it, door checks included, md5
---                              1004599b34bebdc3b4455df9378e5380 / 5220 - 1211 carries the
+--   cashier_inventory_board    as 1242 emits it
+--   _pos_stock_write_totals    as 1239 emits it
+--   _pos_stock_consume         as 1239 emits it, six arguments, the shape 1243 replaced
+--   _pos_stock_apply_internal  as 1239 emits it, door checks included, md5
+--                              1004599b34bebdc3b4455df9378e5380 / 5220 - 1239 carries the
 --                              checks, so restoring its body verbatim is why they survive a
---                              rollback of 1215
+--                              rollback of 1243
 --
--- The bodies were extracted from 1211 and 1214 by a script, not retyped, and the extractor
+-- The bodies were extracted from 1239 and 1242 by a script, not retyped, and the extractor
 -- was calibrated on products_stock_accounting first: it reproduces md5
--- 699762dab77e060b00356bd44c9b46ac / 4875, which is the pin 1214 itself asserts against
--- 1211's body. The composed form above is that body with 1214's two literal replacements
--- applied in the same order 1214 applies them.
+-- 699762dab77e060b00356bd44c9b46ac / 4875, which is the pin 1242 itself asserts against
+-- 1239's body. The composed form above is that body with 1242's two literal replacements
+-- applied in the same order 1242 applies them.
 --
 -- Exercised against a WASM PostgreSQL 19 with stubbed roles and no pgcrypto: this proves the
 -- statements reverse the shapes they touch, and it does not prove the file runs clean against
 -- production's version. Two limits on that run
--- worth naming: the state it was applied to was a reconstruction of what 1215 leaves behind
+-- worth naming: the state it was applied to was a reconstruction of what 1243 leaves behind
 -- (the objects listed above, the pins row, and the four bodies at the digests above), not a
 -- replay of the chain from 000_baseline, so a dependency this file inherits from a migration
 -- outside that list is not covered by the run; and the roles it ran under were bare roles with
 -- no grants, so the run proves the statements parse and reverse the shapes, not that a real
--- role has the privileges to execute them. Fifteen checks passed: every object 1215 creates is
+-- role has the privileges to execute them. Fifteen checks passed: every object 1243 creates is
 -- gone, the six-argument _pos_stock_consume is back and the seven-argument one is gone, the
--- four pinned bodies are at their pre-1215 digests, and no surviving body mentions withdrawn_at.
+-- four pinned bodies are at their pre-1243 digests, and no surviving body mentions withdrawn_at.
 -- Environment: PGlite 0.6.2, PostgreSQL 19.0 on wasm32, auth.uid() stubbed to read
 -- request.jwt.claim.sub, no pgcrypto.
 --
 -- The statements added for concerns 7-9 were exercised separately, in the same environment:
--- with the bodies in the state 1215 leaves them, the reverse replacement takes
+-- with the bodies in the state 1243 leaves them, the reverse replacement takes
 -- _price_order_line from two calls to the helper to none and back to the stock_quantity-only
 -- gate; puts p_is_available back to DEFAULT true and the write back to
 -- COALESCE(p_is_available, true); leaves no function calling the helper at the moment it is
 -- dropped; re-takes the products pin so the drift set is empty; and an order against a
--- product whose only stock is expired is allowed again, which is the pre-1215 behaviour,
+-- product whose only stock is expired is allowed again, which is the pre-1243 behaviour,
 -- deliberately restored. That run used stub bodies for the two functions it reverses, so it
 -- proves the replacement text and the order of the statements, not the deployed bodies. CI's
 -- chain run is the first execution against the real ones.
@@ -217,7 +217,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
--- 1. the derived-column trigger goes back to the one column 1211 guarded
+-- 1. the derived-column trigger goes back to the one column 1239 guarded
 DROP TRIGGER IF EXISTS trg_products_stock_accounting ON public.products;
 CREATE TRIGGER trg_products_stock_accounting
   BEFORE UPDATE OF stock_quantity ON public.products
@@ -261,7 +261,7 @@ DROP POLICY IF EXISTS pos_stock_flags_read ON public.pos_stock_flags;
 DELETE FROM public.cashier_policy_pins WHERE table_name = 'pos_stock_flags';
 DROP TABLE IF EXISTS public.pos_stock_flags;
 
--- 4. expired stock is sellable again, in the shape 1211 installed
+-- 4. expired stock is sellable again, in the shape 1239 installed
 DROP FUNCTION IF EXISTS public._pos_stock_consume(uuid, numeric, text, text, text, boolean, boolean);
 CREATE OR REPLACE FUNCTION public._pos_stock_consume(
   p_product_id uuid,
@@ -600,16 +600,16 @@ $function$;
 REVOKE ALL ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.cashier_inventory_board(uuid, integer, integer) TO authenticated;
 
--- ===================== what 1215 added after its first six concerns =====================
+-- ===================== what 1243 added after its first six concerns =====================
 
 -- 9. the sellable gate is undone in place, and only then is the helper dropped.
 --
 -- The bodies are not re-emitted from the tree here. A tree extraction of _price_order_line
--- from 234 does not reproduce the body 1214 pins against - it lands on md5
+-- from 234 does not reproduce the body 1242 pins against - it lands on md5
 -- 9dc13723df4ce878e2254951114761ec at 3533/3535, not 401b228fdb442d61bead16d7efe7afb6 at
--- 3535 - so this file cannot honestly claim to restore the pre-1215 text by retyping it. What
--- it does instead is reverse exactly the two blocks 1215 replaced, starting from the body the
--- database holds: that body is 1214's output with 1215's two replacements in it, by
+-- 3535 - so this file cannot honestly claim to restore the pre-1243 text by retyping it. What
+-- it does instead is reverse exactly the two blocks 1243 replaced, starting from the body the
+-- database holds: that body is 1242's output with 1243's two replacements in it, by
 -- construction, and the reverse replacement is the same text in the other direction.
 --
 -- The order matters and it is the whole point of the report this file answers. Dropping
@@ -664,11 +664,11 @@ END
 $rollback_price_order_line$;
 REVOKE EXECUTE ON FUNCTION public._price_order_line(uuid, jsonb, boolean) FROM PUBLIC, anon, authenticated;
 
--- 8. the edit door, back to the default it had. Before 1215 an omitted flag meant "set it
+-- 8. the edit door, back to the default it had. Before 1243 an omitted flag meant "set it
 --    on": p_is_available defaulted to true and the write supplied true for a NULL. Both are
 --    reversed, because either one alone leaves the door in a state that never existed.
 --    The default is matched by pattern rather than by text: pg_get_functiondef deparses a NULL
---    default as NULL::boolean, so the literal 1215 wrote is not the literal it reads back.
+--    default as NULL::boolean, so the literal 1243 wrote is not the literal it reads back.
 DO $rollback_admin_upsert_product$
 DECLARE
   v_oid oid := to_regprocedure('public.admin_upsert_product(uuid,uuid,text,text,numeric,numeric,text,text,boolean,integer)');
@@ -714,8 +714,8 @@ $rollback_sellable_guard$;
 DROP FUNCTION IF EXISTS public._pos_stock_sellable(uuid);
 
 -- 1. the products pin, back to the hash of a column list without withdrawn_at.
---    Dropping the column restores the third input of 471's md5 to what it was before 1215, so
---    the pin is re-taken for the same reason 1215 re-took it: a column was removed and nothing
+--    Dropping the column restores the third input of 471's md5 to what it was before 1243, so
+--    the pin is re-taken for the same reason 1243 re-took it: a column was removed and nothing
 --    else moved. Without this line the drift check reports products on every deployment after a
 --    rollback, and the next person re-pins it without knowing why it moved.
 INSERT INTO public.cashier_policy_pins(table_name, pin)

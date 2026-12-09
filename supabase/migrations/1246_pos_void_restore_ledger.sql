@@ -1,14 +1,14 @@
--- 1218_pos_void_restore_ledger.sql
--- Previously 1054_pos_void_restore_ledger.sql; renumbered to 1218 so the series can land in order.
+-- 1246_pos_void_restore_ledger.sql
+-- Previously 1054_pos_void_restore_ledger.sql; renumbered to 1246 so the series can land in order.
 -- A voided legacy sale puts the stock back and now says so on the ledger.
 --
--- The loss. 1214 made every stock writer state its kind and whether it owns the ledger row, so
+-- The loss. 1242 made every stock writer state its kind and whether it owns the ledger row, so
 -- the trigger stopped inferring either. _pos_void_core has two arms:
 --
 --   * a staff sale (staff_id NOT NULL): the arm inserts its own 'void_restore' movement, and
---     1214 told the trigger the caller owns the row. One row, right kind. Correct.
+--     1242 told the trigger the caller owns the row. One row, right kind. Correct.
 --   * a genuinely legacy sale (staff_id NULL): the arm restores products.stock_quantity from
---     1214's stock_applied and inserts NO movement at all. 1214 told the trigger the caller owns
+--     1242's stock_applied and inserts NO movement at all. 1242 told the trigger the caller owns
 --     the row on this arm too, so nothing wrote one either. The stock came back and the ledger
 --     never said why: the ledger's sum stopped equalling the stock, which is the disagreement
 --     the merchant sees on the reconcile screen and cannot explain.
@@ -20,13 +20,13 @@
 -- 'void_restore' movement for each line whose product is this merchant's and tracked, with the
 -- same quantity the UPDATE added. The trigger stays told the caller owns the row.
 --
--- Pre-image pinned: _pos_void_core as 1217 composes it, md5 8372914b34208fbcc32b4b741a5214a7 / 5435.
+-- Pre-image pinned: _pos_void_core as 1245 composes it, md5 8372914b34208fbcc32b4b741a5214a7 / 5435.
 -- Post-image asserted: 80a363120c867fdc4721a816684dd33b / 6111.
 --
 -- The post-image is MEASURED, not subtracted. It comes from replaying this file's own two steps
--- in a script - 985's body, then 1217's two anchor replacements, then this file's single
+-- in a script - 985's body, then 1245's two anchor replacements, then this file's single
 -- insertion - and hashing each stage. The instrument was calibrated before its output was
--- believed: it reproduces 985's body as 5d9080e5 / 4959 and 1217's output as 8372914b / 5435,
+-- believed: it reproduces 985's body as 5d9080e5 / 4959 and 1245's output as 8372914b / 5435,
 -- both of which the apply chain has since confirmed, and its final stage gives 80a36312 / 6111,
 -- which is exactly what the chain reported live. An earlier cut carried 6292c85d / 6110, which
 -- came from subtracting four characters by hand from 889b4ee3 / 6115 and getting the length
@@ -35,8 +35,8 @@
 -- The pre-image, and the post-image as it stood before the comment inside the body lost its number,
 -- were measured at 12:19 EET on 2026-12-07 from the file bytes, with no server, and the
 -- instrument was checked before its output was trusted: the _pos_void_core body literal was taken out
--- of 985 at master and hashed on its own first, giving 5d9080e5 / 4959, which is the pre-image 1217
--- declares - so the extractor reproduces the bytes Postgres stores rather than a copy of them. 1217's
+-- of 985 at master and hashed on its own first, giving 5d9080e5 / 4959, which is the pre-image 1245
+-- declares - so the extractor reproduces the bytes Postgres stores rather than a copy of them. 1245's
 -- two anchor replacements then gave 8372914b / 5435, and this file's single insertion into that body
 -- gave 889b4ee3 / 6115.
 --
@@ -47,9 +47,9 @@
 -- than renumbering it is the fix that does not go stale again: the same instrument, run again after
 -- the deletion, gives 6292c85db3740dba1d17d34bb8a668fc / 6110.
 --
--- An earlier cut pinned 1214's output, fc2cf5f5 / 3705, and no database in this chain holds it: 985
--- recreates _pos_void_core after 1214 from production's body and drops the stock kinds, which is the
--- loss 1217 exists to repair. A pin describes a body, so this one describes the body that is actually
+-- An earlier cut pinned 1242's output, fc2cf5f5 / 3705, and no database in this chain holds it: 985
+-- recreates _pos_void_core after 1242 from production's body and drops the stock kinds, which is the
+-- loss 1245 exists to repair. A pin describes a body, so this one describes the body that is actually
 -- in place when this file runs. The gate refuses on any drift rather than rewriting a body it was not
 -- written against. No top-level BEGIN/COMMIT: the applier wraps the batch. DDL is top-level so the
 -- Management API does not split it.

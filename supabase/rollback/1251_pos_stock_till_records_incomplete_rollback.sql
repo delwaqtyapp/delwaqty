@@ -1,10 +1,10 @@
--- Rollback for 1223: the accountant's third refusal goes back.
+-- Rollback for 1251: the accountant's third refusal goes back.
 --
--- 1223 replaced one function body and created nothing, so this restores the body it
--- replaced. It pins what it expects to find (1223's) and asserts the restored body is byte
--- for byte the one 1221 installed, md5 73589c7ca69c73e111f7d6a50e660a80 / 5111.
+-- 1251 replaced one function body and created nothing, so this restores the body it
+-- replaced. It pins what it expects to find (1251's) and asserts the restored body is byte
+-- for byte the one 1249 installed, md5 73589c7ca69c73e111f7d6a50e660a80 / 5111.
 --
--- What this cannot do: nothing. 1223 wrote no table, moved no row and wrote no ledger
+-- What this cannot do: nothing. 1251 wrote no table, moved no row and wrote no ledger
 -- entry; a refusal that never fired left no trace behind it.
 
 DO $consume_restore$

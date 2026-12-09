@@ -1,33 +1,33 @@
--- 1216_pos_stock_drop_product_inventory_rollback.sql
+-- 1244_pos_stock_drop_product_inventory_rollback.sql
 --
 -- What this rollback does, and what it cannot do.
 --
 -- CANNOT: product_inventory does not come back. The table and every row it held were dropped
--- by 1216, and nothing in this repository keeps a copy of a dropped table. 1214 snapshotted the
+-- by 1244, and nothing in this repository keeps a copy of a dropped table. 1242 snapshotted the
 -- products it disagreed about into pos_stock_reconcile, which is a reconciliation record and not
 -- a copy of the table: it says which products disagreed and by how much, not what the inventory
 -- rows said. A merchant who needs the old numbers after a rollback has the reconcile rows and
 -- the stock levels, not the table.
 --
 -- CANNOT: product_inventory's own row in _906_surface_before, and its cashier_policy_pins row.
--- 1216 deleted both, and both are derived from the live table: the surface is read from
+-- 1244 deleted both, and both are derived from the live table: the surface is read from
 -- pg_class, pg_attribute, pg_policies and has_table_privilege, and the pin is
 -- _cashier_policy_set_md5('product_inventory'). With the table gone there is nothing to derive
 -- them from, and a value written here by hand would be a guess wearing a hash.
 --
--- DOES: puts _906_surface_before back the way 1216 found it, by removing the eight rows 1216
+-- DOES: puts _906_surface_before back the way 1244 found it, by removing the eight rows 1244
 -- added - the tables the stock series created and pinned, which had no recorded surface before
--- it. They are named rather than derived, for the same reason 1216 names them.
+-- it. They are named rather than derived, for the same reason 1244 names them.
 --
 -- DELIBERATE, and the list check names it: this rollback leaves
--- admin_purge_demo_merchant as 1216 replaced it, and does not restore 726's body. The original
+-- admin_purge_demo_merchant as 1244 replaced it, and does not restore 726's body. The original
 -- deletes from product_inventory as one step of its cleanup; with the table gone it raises
 -- 42P01 the first time an owner purges a demo shop, and this rollback cannot bring the table
 -- back. Restoring 726's body would put that failure back and leave it there. So the
 -- replacement stays, the purge keeps working, and the only thing it no longer does is clean a
 -- table that no longer exists.
 --
--- DOES NOT restore 726's admin_purge_demo_merchant. 1216 replaced it because the original
+-- DOES NOT restore 726's admin_purge_demo_merchant. 1244 replaced it because the original
 -- deletes from product_inventory as one step of its cleanup, and the original would raise 42P01
 -- the first time an owner purged a demo shop once the table was gone. Restoring it here would
 -- put that failure back while the table stays dropped, so the replacement stays. The purge

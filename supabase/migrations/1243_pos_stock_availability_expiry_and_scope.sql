@@ -1,8 +1,8 @@
--- 1215_pos_stock_availability_expiry_and_scope.sql
--- Previously 986_pos_stock_expiry_and_scope.sql; renumbered to 1215 so the series can land in order.
+-- 1243_pos_stock_availability_expiry_and_scope.sql
+-- Previously 986_pos_stock_expiry_and_scope.sql; renumbered to 1243 so the series can land in order.
 -- Nine things the review found, all of them about a number that is confident and wrong.
 --
--- 1. The derived columns could be written around the accountant. 1211 refuses a direct
+-- 1. The derived columns could be written around the accountant. 1239 refuses a direct
 --    write to products.shelf_qty and products.store_qty inside products_stock_accounting,
 --    but attached that trigger to UPDATE OF stock_quantity only, so a statement that
 --    changed nothing but shelf_qty never fired it. The columns are the numbers the board
@@ -10,7 +10,7 @@
 --    to all three columns here. The body needs no change: the refusal is the first thing
 --    it does.
 --
--- 2. A batch id has to prove it belongs to this product and this merchant. 1211 now carries
+-- 2. A batch id has to prove it belongs to this product and this merchant. 1239 now carries
 --    this check itself, at its own door, because public.pos_stock_apply is granted to
 --    authenticated and hands the helper the caller's own ids; this file keeps it in the body it
 --    re-emits and adds the expiry and availability work below. Without it, _pos_stock_move_place
@@ -46,8 +46,8 @@
 --    derived from the writer rather than passed blind: a movement that is not a sale may
 --    reach dead stock, because a write-off, a supplier return and a downward count all
 --    exist to move it out, and a sale may reach it only when the replay marker
---    pos.stock_replay is set - which 1214's cashier_sync_push patch sets and nothing else
---    does. Neither kind nor ledger ownership can be the discriminator: 1214 gives the live
+--    pos.stock_replay is set - which 1242's cashier_sync_push patch sets and nothing else
+--    does. Neither kind nor ledger ownership can be the discriminator: 1242 gives the live
 --    walk-in sale and the offline push the identical pair, kind 'sale' with ledger
 --    'caller', so no formula over those two facts separates them. A writer that states
 --    nothing is a live sale and is refused, which is the direction a default has to fall.
@@ -65,7 +65,7 @@
 --    NULL and the write keeps the current value. The automatic hide at zero is untouched,
 --    so a product nobody withdrew still follows the stock in both directions.
 --
--- Numbering: 985 belongs to the cashier team, so this takes 1215.
+-- Numbering: 985 belongs to the cashier team, so this takes 1243.
 
 
 -- ===================== 1. the derived columns, all three of them =====================
@@ -90,7 +90,7 @@ COMMENT ON COLUMN public.products.store_qty IS
 -- derivation reads it. Every caller that tests is_available IS NOT TRUE is unchanged.
 --
 -- A note on the rename, because the next person will be tempted: this file was
--- 1215_pos_stock_expiry_and_scope.sql until it grew a products column. Renaming it is safe
+-- 1243_pos_stock_expiry_and_scope.sql until it grew a products column. Renaming it is safe
 -- only because it has never been applied to any target, so no registry row records its
 -- stem. The registry keys identity and high-water on the number, but its `name` column is
 -- compared against the file's stem on reconcile - so renaming a migration that has run
@@ -102,11 +102,11 @@ COMMENT ON COLUMN public.products.withdrawn_at IS
 -- The pin is re-taken here, and the reason is the column and nothing else. 471's md5 is
 -- three inputs - the policy set, the RLS flags, and the anon/authenticated privileges
 -- enumerated per column - so adding a column changes the hash while no policy body and no
--- table grant moved. 1211 wrote the same note for the same reason when it widened this
+-- table grant moved. 1239 wrote the same note for the same reason when it widened this
 -- table, and its postcheck failed with '471 policy pin drift after the re-pin: products'
--- the first time it ran without one. Nothing in 1211-1215 issues a GRANT, REVOKE, CREATE
+-- the first time it ran without one. Nothing in 1239-1243 issues a GRANT, REVOKE, CREATE
 -- POLICY or ALTER POLICY naming public.products, and the only ALTER TABLE on it since
--- 1211's pin is this one, so the drift CI reported is the new column appearing in the
+-- 1239's pin is this one, so the drift CI reported is the new column appearing in the
 -- column list. Re-taking a pin is the one act here that can make a real privilege change
 -- look like maintenance, so: if the drift ever names products again and no column was
 -- added, that is a finding and not a re-pin.
@@ -307,21 +307,21 @@ REVOKE ALL ON FUNCTION public._pos_stock_consume(uuid, numeric, text, text, text
 
 -- ===================== 4. the accountant passes "already happened" through =====================
 
--- The body is 1211's with the 1214 ledger-ownership fix in it, plus one change: whether a
+-- The body is 1239's with the 1242 ledger-ownership fix in it, plus one change: whether a
 -- consumption may reach a dead batch. The old text passed true to everyone, so a live sale
 -- took the expired batch before the fresh one. The first replacement derived the answer from
--- the kind and the ledger ownership, and that cannot work: 1214 gives the live walk-in
+-- the kind and the ledger ownership, and that cannot work: 1242 gives the live walk-in
 -- (staff_create_walk_in_sale) and the offline replay (cashier_sync_push) the identical pair,
 -- kind 'sale' with ledger 'caller', so no formula over those two facts separates them. The
--- difference is a fact only the replay states, so 1214's cashier_sync_push patch sets
+-- difference is a fact only the replay states, so 1242's cashier_sync_push patch sets
 -- pos.stock_replay and nothing else does. Here: a non-sale movement may reach dead stock (a
 -- write-off, a supplier return and a downward count all exist to move it out); a sale may
 -- reach it only when the replay marker is set. A writer that states nothing is a live sale
 -- and is refused, which is the direction a default has to fall.
 -- The accountant is re-created whole below, which is the one shape that can replace
--- somebody else's fix without noticing. 1214 rewrote this body to make each writer
+-- somebody else's fix without noticing. 1242 rewrote this body to make each writer
 -- state the ledger ownership and the kind; that surgery lives nowhere else, so this
--- asserts the body being replaced IS 1214's output before replacing it, and asserts
+-- asserts the body being replaced IS 1242's output before replacing it, and asserts
 -- afterwards that what is installed is what this file promised. The first assertion
 -- is the entitlement to replace; the second is the proof of the replacement.
 DO $acct_pre_image$
@@ -528,12 +528,12 @@ END $acct_post_image$;
 
 -- _pos_stock_write_totals is the apply path's version of 6c, and it derived is_available
 -- unconditionally: a merchant who withdrew a product and then booked stock in through
--- pos_stock_apply had it put back on sale. Re-created here rather than edited in 1211
--- because 1211's body is what the chain pins, and a pinned body that changes underneath
+-- pos_stock_apply had it put back on sale. Re-created here rather than edited in 1239
+-- because 1239's body is what the chain pins, and a pinned body that changes underneath
 -- its pin leaves the pin meaning nothing. The guard is the consistency test alone: there
 -- is no incoming statement to compare against here, this function is the writer, so it
 -- derives when the value the row already holds is one the derivation could have produced
--- and leaves a value that disagrees with its own stock alone. The rest is 1211's body.
+-- and leaves a value that disagrees with its own stock alone. The rest is 1239's body.
 CREATE OR REPLACE FUNCTION public._pos_stock_write_totals(p_product_id uuid)
 RETURNS void
 LANGUAGE plpgsql

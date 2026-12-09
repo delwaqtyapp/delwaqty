@@ -1,4 +1,4 @@
--- 1211: a merchant owner cannot write the batch tables directly.
+-- 1239: a merchant owner cannot write the batch tables directly.
 --
 -- pos_stock_batches, pos_stock_receipts and pos_alert_dismissals were created with
 -- `FOR ALL TO authenticated` policies scoped to the owner or an admin, while
@@ -10,7 +10,7 @@
 -- Two verbs a merchant owner had from that policy, and both are the defect this series
 -- exists to remove, wearing the series' own clothes:
 --
---   * UPDATE pos_stock_batches SET expiry_date = ... - 1215's expiry rule reads that column,
+--   * UPDATE pos_stock_batches SET expiry_date = ... - 1243's expiry rule reads that column,
 --     so the till sells expired stock with no ops row and no ledger row;
 --   * DELETE FROM pos_stock_batches - pos_stock_levels.batch_id is ON DELETE CASCADE, so the
 --     levels go with it: quantity is gone, products.shelf_qty/store_qty go stale, and the
@@ -37,7 +37,7 @@
 -- each of the three tables, so a REVOKE that also closed reads - or a policy that closed them -
 -- is caught here rather than by the first shop that opened the stock board.
 --
--- The grants here come from default privileges, not from this file: 1211 creates the tables and
+-- The grants here come from default privileges, not from this file: 1239 creates the tables and
 -- grants nothing, so what `authenticated` holds depends on which role applied the chain.
 -- 000_baseline's `FOR ROLE postgres` defaults grant it SELECT, REFERENCES, TRIGGER and MAINTAIN
 -- and no write verb, while the `FOR ROLE supabase_admin` defaults (wrapped in

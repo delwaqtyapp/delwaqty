@@ -1,4 +1,4 @@
--- 1221: a product with no batch rows can be sold
+-- 1249: a product with no batch rows can be sold
 --
 -- 1140's case (e) is the defect: a product with stock_quantity = 5 and no
 -- pos_stock_levels rows at all. The sellable gate in _price_order_line lets the line

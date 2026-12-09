@@ -1,11 +1,11 @@
--- Rollback for 1222: the third refusal arm goes back.
+-- Rollback for 1250: the third refusal arm goes back.
 --
--- 1222 replaced one function body and created nothing, so this restores the body it
--- replaced instead of dropping anything. It pins the body it expects to find (1222's) and
--- asserts the restored body is byte for byte the one 1221 installed, md5
+-- 1250 replaced one function body and created nothing, so this restores the body it
+-- replaced instead of dropping anything. It pins the body it expects to find (1250's) and
+-- asserts the restored body is byte for byte the one 1249 installed, md5
 -- 89ab2d8c8c884f63c81a267858c69884 / 4928. A rollback that only compiles is not a rollback.
 --
--- What this cannot do: nothing. 1222 wrote no table, moved no row and wrote no ledger
+-- What this cannot do: nothing. 1250 wrote no table, moved no row and wrote no ledger
 -- entry; the refusals it adds are messages, and a refusal that never fired left no trace.
 
 DO $gate_restore$

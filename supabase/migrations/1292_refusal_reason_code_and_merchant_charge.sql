@@ -27,7 +27,7 @@
 -- merchant-fault cases (missing, wrong, spoiled); the mapping of those three to the
 -- merchant charge here is his rule applied, not a new one.
 --
--- ROLLBACK: supabase/rollback/1280_refusal_reason_code_and_merchant_charge_rollback.sql
+-- ROLLBACK: supabase/rollback/1292_refusal_reason_code_and_merchant_charge_rollback.sql
 --
 -- NUMBER: this was opened as 1279 and renumbered before merge, because the DB keeper
 -- opened PR #1462 with 1279 minutes later and 1279 lands first. The first PR opened
@@ -326,6 +326,9 @@ DECLARE
   v_reason_code text := nullif(btrim(coalesce(p_reason_code, '')), '');
   v_fee numeric := 0;
   v_refund numeric := 0;
+  v_ceiling numeric := 0;
+  v_already numeric := 0;
+  v_credited numeric := 0;
   v_paid boolean := false;
   v_merchant_fault boolean := false;
   v_incident uuid;
@@ -428,6 +431,8 @@ BEGIN
   ELSE
     v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
   END IF;
+  -- This path's ceiling, kept before v_refund is reduced by what other doors already credited.
+  v_ceiling := v_refund;
   v_paid := v_order.payment_status = 'paid';
 
   INSERT INTO public.delivery_incidents
@@ -452,7 +457,28 @@ BEGIN
     coalesce(v_note, 'Customer did not take the delivery'),
     false, false, true, 'customer');
 
-  IF v_paid AND v_refund > 0 THEN
+  -- 1234's invariant, kept on this door. This file opens a sixth door to the same money - the
+  -- three-argument form a client uses the moment it passes a reason - and 1234's postcheck names
+  -- its five doors, so nothing watched this one. Without the three lines below the customer could
+  -- be credited above the order total (a prior refund under the refund_request key does not collide
+  -- with the wallet's uniqueness key), and a `duplicate` from _wallet_credit, which answers ok:true,
+  -- would flip the order to refunded and report money that was never credited.
+  v_already := public._order_refund_credited(p_order_id);
+  v_refund := greatest(round(v_ceiling - v_already, 2), 0);
+  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
+    -- No path produces this state; a legacy row can still be one. The money stays visibly owed
+    -- rather than the captain's report failing on an order he cannot close.
+    PERFORM public.write_audit(
+      'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
+      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund,
+                         'refusal_reason_code', v_reason_code));
+  ELSIF v_paid AND v_refund > 0
+     AND NOT EXISTS (SELECT 1
+                       FROM public.wallet_transactions wt
+                       JOIN public.wallets w ON w.id = wt.wallet_id
+                      WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
+                        AND wt.type = 'credit'
+                        AND w.user_id = v_order.user_id) THEN
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
     v_credit := public._wallet_credit(
       p_user_id := v_order.user_id,
@@ -464,12 +490,19 @@ BEGIN
       p_reference_type := 'refund',
       p_reference_id := p_order_id
     );
-    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    -- A duplicate is nothing credited, whatever ok says.
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
+       OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
       RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
     END IF;
-    UPDATE public.orders
-       SET payment_status = 'refunded', updated_at = now()
-     WHERE id = p_order_id;
+    v_credited := v_refund;
+    v_already := round(v_already + v_refund, 2);
+    -- Refunded only when the customer has everything this path allows: cumulative, not this call.
+    IF v_already >= v_ceiling THEN
+      UPDATE public.orders
+         SET payment_status = 'refunded', updated_at = now()
+       WHERE id = p_order_id;
+    END IF;
   END IF;
 
   -- The captain is paid the fee by the platform, and it is a ledger row so the
@@ -532,7 +565,7 @@ BEGIN
     'incident_id', v_incident,
     'refusal_reason_code', v_reason_code,
     'fee_collected', v_paid,
-    'refunded', case when v_paid then v_refund else 0 end,
+    'refunded', v_credited,
     'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
     'captain_compensation', v_fee,
     'captain_fee_paid', (v_fee > 0 AND v_at_door),
@@ -541,6 +574,12 @@ BEGIN
     'driver_id', v_driver);
 END;
 $function$;
+
+-- The door check answers a captain's distance to a ride's dropoff and whether his fix is fresh. It
+-- is an internal helper like every other function this file installs, and SECURITY DEFINER without a
+-- REVOKE leaves EXECUTE with PUBLIC, anon included: a location oracle for the unauthenticated role.
+-- The postcheck below asserts the grants rather than trusting this line.
+REVOKE ALL ON FUNCTION public._refusal_fee_at_door(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
 REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, text) TO authenticated;
@@ -856,6 +895,21 @@ BEGIN
   END IF;
   IF to_regclass('public.refusal_waivers') IS NOT NULL THEN
     RAISE EXCEPTION '1292 postcheck: refusal_waivers exists; the waiver model is not this file';
+  END IF;
+
+  -- 1234's invariant covers five doors by name. This file opened a sixth, so the check that it
+  -- asks the helper lives here, on the body this file installs: a door that does not ask
+  -- _order_refund_credited can credit a customer above the order total.
+  IF position('_order_refund_credited' in (
+       SELECT prosrc FROM pg_proc
+        WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1292 postcheck: the three-argument report path does not ask _order_refund_credited, so it is outside 1234''s refund invariant';
+  END IF;
+
+  -- The door check is an internal helper and must not be reachable by a client role.
+  IF has_function_privilege('anon', 'public._refusal_fee_at_door(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._refusal_fee_at_door(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1292 postcheck: a client role can execute _refusal_fee_at_door, which answers a captain''s distance to the dropoff';
   END IF;
 END
 $pc$;

@@ -14,6 +14,8 @@
 --   F3 a caller without the financial permission is refused before any row is
 --      written, and the same incident is releasable by a caller who has it.
 --   G  the charge does not start the merchant lock clock, and real commission does.
+--   H  1234's refund invariant on the three-argument door: it caps at what other doors already
+--      credited, and a duplicate credit from _wallet_credit is not counted as a refund.
 --
 -- The fixture and the report helper are 1159's, unchanged: they drive the real path
 -- (captain_report_customer_refused -> the finalizer -> the order row) rather than
@@ -24,7 +26,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(38);
+SELECT plan(44);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -33,7 +35,8 @@ CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, 
                          r_reject uuid, r_mreject uuid, r_settle uuid,
                          o_paid uuid, o_short uuid, o_paidshort uuid, o_wrong uuid,
                          o_damaged uuid, o_none uuid, o_invalid uuid, o_debt uuid,
-                         o_reject uuid, o_mreject uuid, o_settle uuid);
+                         o_reject uuid, o_mreject uuid, o_settle uuid,
+                         o_prior uuid, o_dupe uuid, r_prior uuid, r_dupe uuid);
 GRANT SELECT ON _t912 TO anon, authenticated;
 -- The fixture records which step died and why, in the test's own title: the CI log
 -- cuts a failing line at about 120 characters and drops the died: diagnostic.
@@ -57,6 +60,8 @@ DECLARE v_grant jsonb; v_step text := 'declare'; v_reg uuid := gen_random_uuid()
         o_invalid uuid := gen_random_uuid(); o_debt uuid := gen_random_uuid();
         o_reject uuid := gen_random_uuid(); o_mreject uuid := gen_random_uuid();
         o_settle uuid := gen_random_uuid();
+        o_prior uuid := gen_random_uuid(); o_dupe uuid := gen_random_uuid();
+        r_prior uuid := gen_random_uuid(); r_dupe uuid := gen_random_uuid();
 BEGIN
   -- financial_permissions has foreign keys to auth.users, so the six ids exist there
   -- first, as 601_admin_money_fixes_test and financial_helpers_561_regression seed them.
@@ -118,7 +123,9 @@ BEGIN
            (o_debt,     cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
            (o_reject,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
            (o_mreject,  cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
-           (o_settle,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending');
+           (o_settle,   cu, m1, d1, 'delivering', 10, 15, 25, 'pending'),
+           (o_prior,    cu, m1, d1, 'delivering', 10, 15, 25, 'paid'),
+           (o_dupe,     cu, m1, d1, 'delivering', 10, 15, 25, 'paid');
 
   v_step := 'rides';
   INSERT INTO public.rides(id, driver_id, order_id, status,
@@ -134,7 +141,9 @@ BEGIN
            (r_debt, d1, o_debt, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_reject, d1, o_reject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r_mreject, d1, o_mreject, 'inTrip', 30.0, 31.0, 30.1, 31.1),
-           (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+           (r_settle, d1, o_settle, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_prior, d1, o_prior, 'inTrip', 30.0, 31.0, 30.1, 31.1),
+           (r_dupe,  d1, o_dupe, 'inTrip', 30.0, 31.0, 30.1, 31.1);
   -- the captain is at the door: the arrival check is what decides whether
   -- the fee is paid at report time or held for review
   INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
@@ -148,7 +157,8 @@ BEGIN
     r_paid, r_short, r_paidshort, r_wrong, r_damaged, r_none, r_invalid, r_debt,
     r_reject, r_mreject, r_settle,
     o_paid, o_short, o_paidshort, o_wrong, o_damaged, o_none, o_invalid, o_debt,
-    o_reject, o_mreject, o_settle);
+    o_reject, o_mreject, o_settle,
+    o_prior, o_dupe, r_prior, r_dupe);
 EXCEPTION WHEN OTHERS THEN
   INSERT INTO _t912_fxerr VALUES (v_step, SQLSTATE || ' ' || SQLERRM);
 END
@@ -403,6 +413,54 @@ SELECT ok(to_regclass('public.refusal_waivers') IS NULL,
 SELECT is((SELECT o.status || '/' || o.cancelled_by FROM public.orders o, _t912 t
             WHERE o.id = t.o_short),
   'cancelled/customer', 'the refusal closes the order the way it always did');
+
+-- ── H: 1234's refund invariant, on the three-argument door ────────────────
+-- This door is a sixth way to the same money, and 1234's postcheck names its five doors one by one,
+-- so nothing watched this one. Both cases below are what the first version of this file shipped
+-- broken: no case set up a prior refund, so a green run was consistent with both.
+DO $$
+DECLARE v_req uuid;
+BEGIN
+  -- A prior partial refund under the refund_request key. It does not collide with the wallet's
+  -- uniqueness key (user, type, reference_id = the order), so without the cap this door credits the
+  -- full ceiling on top of it and the customer ends up above the order total.
+  INSERT INTO public.refund_requests(order_id, user_id, amount, reason_code, status, approved_amount)
+  SELECT t.o_prior, t.cust, 10, 'missing_item', 'approved', 10 FROM _t912 t
+  RETURNING id INTO v_req;
+  PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+  PERFORM public._wallet_credit(
+    p_user_id := (SELECT cust FROM _t912), p_amount := 10,
+    p_description := 'prior partial refund on this order',
+    p_reference_type := 'refund_request', p_reference_id := v_req);
+  PERFORM set_config('t912.prior_before',
+    public._order_refund_credited((SELECT o_prior FROM _t912))::text, true);
+  PERFORM set_config('t912.prior_res',
+    pg_temp.t912_report((SELECT o_prior FROM _t912), 'ناقص', 'short')::text, true);
+
+  -- The duplicate: this customer's wallet already holds a 'refund' credit for the order, which is
+  -- the wallet's own uniqueness key. _wallet_credit answers ok:true with duplicate:true, and the
+  -- first version of this file read that as a credit, flipped the order to refunded and reported
+  -- money that was never credited.
+  PERFORM public._wallet_credit(
+    p_user_id := (SELECT cust FROM _t912), p_amount := 5,
+    p_description := 'an earlier refund on this order',
+    p_reference_type := 'refund', p_reference_id := (SELECT o_dupe FROM _t912));
+  PERFORM set_config('t912.dupe_res',
+    pg_temp.t912_report((SELECT o_dupe FROM _t912), 'ناقص', 'short')::text, true);
+END $$;
+
+SELECT is(current_setting('t912.prior_before')::numeric, 10::numeric,
+  'fixture: the prior partial refund is not on the ledger');
+SELECT is((current_setting('t912.prior_res')::jsonb ->> 'refunded')::numeric, 15::numeric,
+  'over a prior 10 refund the three-argument door credits 15 of the 25 ceiling, never 25 again');
+SELECT is(public._order_refund_credited((SELECT o_prior FROM _t912)), 25::numeric,
+  'the credited total over the order stops at the ceiling');
+SELECT is((SELECT o.payment_status FROM public.orders o, _t912 t WHERE o.id = t.o_prior), 'refunded',
+  'the order is refunded once the cumulative reaches the ceiling');
+SELECT is((current_setting('t912.dupe_res')::jsonb ->> 'refunded')::numeric, 0::numeric,
+  'a duplicate credit is not a refund: the door reports 0, not the amount it did not credit');
+SELECT is((SELECT o.payment_status FROM public.orders o, _t912 t WHERE o.id = t.o_dupe), 'paid',
+  'the order does not flip to refunded on a duplicate that credited nothing');
 
 SELECT * FROM finish();
 ROLLBACK;

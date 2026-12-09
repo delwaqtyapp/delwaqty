@@ -48,7 +48,6 @@ namespace Delwaqty.Pos.Core.Import
         public const string ImageWrongFormat = "الصورة \"{0}\" مش من نوع .jpg أو .jpeg أو .png أو .webp";
         public const string ImageNotInFolder = "الصورة \"{0}\" مش موجودة في فولدر الصور";
         public const string PictureNoFolderGiven = "مفيش فولدر صور اتحدد، فالصورة \"{0}\" مش هتتحفظ والصنف هيتحفظ من غير صورة";
-        public const string PictureFileNotCopied = "صورة \"{0}\" من الفولدر مش هتتحفظ في الكاشير لسه؛ الصنف هيتحفظ من غير صورة";
 
         // ---- the file itself
         public const string FileEmpty = "الملف فاضي";
@@ -66,7 +65,7 @@ namespace Delwaqty.Pos.Core.Import
             BarcodeTwiceInFile, ItemIdNotInShop, ItemIdAndBarcodeDisagree, SkuUsedByMany, SkuTaken,
             NameMatchesMany, SameProductTwice,
             NewNeedsName, NewNeedsPrice,
-            ImageLinkNotHttp, ImageWrongFormat, ImageNotInFolder, PictureNoFolderGiven, PictureFileNotCopied,
+            ImageLinkNotHttp, ImageWrongFormat, ImageNotInFolder, PictureNoFolderGiven,
             FileEmpty, FileMissingColumn,
         };
 

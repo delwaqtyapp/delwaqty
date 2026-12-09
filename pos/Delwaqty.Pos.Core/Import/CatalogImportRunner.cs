@@ -256,7 +256,7 @@ namespace Delwaqty.Pos.Core.Import
         {
             var lines = new List<string>();
             for (int i = 0; i < alsoOn.Count; i++) lines.Add(alsoOn[i].ToString());
-            return "الصنف ده متكرر مرتين، حدد الباركود أو غيّر الاسم (السطر " + string.Join(" والسطر ", lines) + ")";
+            return ImportRefusals.Say(ImportRefusals.SameProductTwice, string.Join(" والسطر ", lines));
         }
 
         private static void Add(Dictionary<string, List<CatalogProductRecord>> map, string key, CatalogProductRecord p)

@@ -53,7 +53,7 @@
 # today - and a manifest that names a file which is not here is a refusal on
 # every run. It goes in with the change that lands them.
 
-851 requires 849
+1066 requires 849   # 851, renumbered above the 1023 mark
 910 requires 471
 971 requires 410 361 408 610
 

@@ -390,7 +390,7 @@ DECLARE
   v_def text;
 BEGIN
   SELECT pg_get_functiondef(
-           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure)
+           'public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text,numeric)'::regprocedure)
     INTO v_def;
   ASSERT v_def IS NOT NULL, '941I: the twelve-argument create_order is missing';
   ASSERT position('941: referral free weekly delivery' in v_def) > 0,

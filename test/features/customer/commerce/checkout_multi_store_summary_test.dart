@@ -7,13 +7,44 @@ import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/cart_repository.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/order_repository.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_providers.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+
+/// The cart's merchant lookup, answered. Without it the real repository is
+/// asked for m1, throws, and the provider's retry keeps pumpAndSettle from
+/// ever settling on the three TOTAL_MISMATCH tests.
+class _OpenMerchants implements MerchantRepository {
+  @override
+  Future<Merchant?> getMerchantById(String id) async => Merchant(
+    id: id,
+    name: 'Test',
+    type: MerchantType.restaurant,
+    latitude: 0,
+    longitude: 0,
+    isOpenNow: true,
+    createdAt: DateTime(2024),
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw UnimplementedError();
+}
+
+/// pumpAndSettle cannot be used while the total-changed dialog is up: the
+/// Place Order button keeps its indeterminate spinner for as long as the order
+/// is being placed, and that spinner's ticker never lets the tree settle. A
+/// fixed run of frames is enough for the dialog to animate in.
+Future<void> _pumpFrames(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
 
 class _FakeAuth extends AuthStateNotifier {
   @override
@@ -162,6 +193,11 @@ class _ScriptedOrderRepository implements OrderRepository {
   /// not on the text of checkout_page.dart: a rail reached through a helper
   /// in another file never shows up here as anything but what was sent.
   final List<String?> sentPaymentMethods = [];
+
+  /// The total each call carried as the number the customer was shown. The
+  /// point of 1268 is that this equals the number on the button, so a test
+  /// asserts on it rather than on the text of checkout_page.dart.
+  final List<double?> sentExpectedTotals = [];
   var calls = 0;
 
   @override
@@ -183,9 +219,11 @@ class _ScriptedOrderRepository implements OrderRepository {
     String? checkoutGroupId,
     String? recipientName,
     String? recipientPhone,
+    double? expectedTotal,
   }) async {
     sentGroupIds.add(checkoutGroupId);
     sentPaymentMethods.add(paymentMethod);
+    sentExpectedTotals.add(expectedTotal);
     final result = results[calls++];
     if (result is Exception) throw result;
     return result as Order;
@@ -292,6 +330,200 @@ void main() {
     expect(find.text('10 EGP'), findsWidgets);
     expect(find.text('110 EGP'), findsWidgets);
     expect(find.text('15 EGP'), findsNothing);
+  });
+
+  testWidgets('one cart: the total sent is the total the button showed, '
+      'platform credit included (1268)', (tester) async {
+    final orderRepo = _ScriptedOrderRepository([
+      placedOrder('o1', 'm1', 'Store One'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          // The customer is shown 100 + 10 - 15 = 95. The cart's own total is
+          // 110: it knows nothing about the platform credit, so sending it
+          // would charge a number the customer never saw and the server would
+          // refuse the order with TOTAL_MISMATCH.
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The button's number, and the number the server must be told, are one.
+    expect(find.text('95 EGP'), findsWidgets);
+
+    await tester.tap(find.text('Place Order'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.calls, 1);
+    expect(orderRepo.sentExpectedTotals.single, 95.0);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('TOTAL_MISMATCH: the server total is shown and only an explicit '
+      'yes sends it (1268)', (tester) async {
+    final orderRepo = _ScriptedOrderRepository([
+      Exception(
+        'TOTAL_MISMATCH: this order totals 120.00 but the customer was shown 95.00',
+      ),
+      placedOrder('o1', 'm1', 'Store One'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          merchantRepositoryProvider.overrideWithValue(_OpenMerchants()),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Place Order'));
+    await _pumpFrames(tester);
+
+    // The screen said 95 and the server said 120. Nothing is re-sent yet: the
+    // customer is shown the server's number and asked about it.
+    expect(orderRepo.calls, 1);
+    expect(find.text('The total has changed'), findsOneWidget);
+    // The figure is the server's, with its piastres, and the exact string the
+    // l10n template produces - not merely "something containing 120".
+    expect(
+      find.text('This order now totals 120 EGP. Place it at this price?'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    // The retry carries the number the customer just agreed to, not the one
+    // the stale screen computed.
+    expect(orderRepo.calls, 2);
+    expect(orderRepo.sentExpectedTotals[1], 120.0);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('TOTAL_MISMATCH: a change inside the same pound is still '
+      'visible, because the dialog states the piastres (1268)', (tester) async {
+    final orderRepo = _ScriptedOrderRepository([
+      Exception(
+        'TOTAL_MISMATCH: this order totals 95.40 but the customer was shown 95.00',
+      ),
+      placedOrder('o1', 'm1', 'Store One'),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          merchantRepositoryProvider.overrideWithValue(_OpenMerchants()),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Place Order'));
+    await _pumpFrames(tester);
+
+    // The screen behind the dialog reads 95 EGP and the server's 95.40 rounds
+    // to the same pound. A dialog that dropped the piastres would say 95 too,
+    // and the customer would be asked to accept a price that reads as the one
+    // already on screen - the guard firing with nothing to see.
+    expect(find.text('95 EGP'), findsWidgets);
+    expect(
+      find.text('This order now totals 95.40 EGP. Place it at this price?'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('This order now totals 95 EGP. Place it at this price?'),
+      findsNothing,
+    );
+
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.calls, 2);
+    expect(orderRepo.sentExpectedTotals[1], 95.4);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('TOTAL_MISMATCH declined: the order is not placed (1268)', (
+    tester,
+  ) async {
+    final orderRepo = _ScriptedOrderRepository([
+      Exception(
+        'TOTAL_MISMATCH: this order totals 120.00 but the customer was shown 95.00',
+      ),
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_FakeAuth.new),
+          userLocationProvider.overrideWith(_FixedLocation.new),
+          cartProvider.overrideWith(_OneCart.new),
+          orderRepositoryProvider.overrideWithValue(orderRepo),
+          merchantRepositoryProvider.overrideWithValue(_OpenMerchants()),
+          multiStoreCartEnabledProvider.overrideWith((_) async => true),
+          platformCreditProvider.overrideWith((ref, due) async => 15.0),
+        ],
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: Locale('en'),
+          home: CheckoutPage(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Place Order'));
+    await _pumpFrames(tester);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(orderRepo.calls, 1);
+    expect(orderRepo.sentExpectedTotals, [95.0]);
+
+    // Flush the cart-change debounce timer so the tree disposes cleanly.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('group persisted, carts cleared, one store added: the +5 '

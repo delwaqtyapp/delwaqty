@@ -97,6 +97,7 @@ class _ScriptedOrderRepository implements OrderRepository {
     String? checkoutGroupId,
     String? recipientName,
     String? recipientPhone,
+    double? expectedTotal,
   }) async {
     sentPaymentMethods.add(paymentMethod);
     final result = results[calls++];

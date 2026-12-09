@@ -44,7 +44,12 @@ jobs:
   gate:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
-    name: merge gate
+    #
+    # And not called "merge gate" either, which is what it was until 2026-12-09. That name reads as
+    # a judgement in the checks list, and this job is green whenever the script merely ran - it is
+    # green on a head the script refused. Two of us built a fail-open theory on that reading in one
+    # evening, which is the whole argument for the name saying what it is.
+    name: gate script ran (not a verdict)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:

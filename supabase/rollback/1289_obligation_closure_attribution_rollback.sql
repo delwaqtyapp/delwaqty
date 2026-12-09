@@ -1,0 +1,196 @@
+-- 1289 rollback: put the closure rule back the way it was found.
+--
+-- Order matters: the functions that write the new columns go back first, then the primitive, then
+-- the columns and constraints they wrote to. Every reverse patch is anchored and guarded the same
+-- way the forward patch is: an anchor that does not appear exactly once raises and changes nothing,
+-- so a half-rolled-back database is not a state this file can leave behind.
+--
+-- What this does NOT restore: the values the forward file backfilled in the census (category B's
+-- settled_amount and category C's merchant_borne resolution). Those rows were closed without a
+-- record and the backfill is the only trace that says so; erasing it on the way back would destroy
+-- the evidence rather than the rule. The columns they live in are dropped, and with them the values.
+
+DO $rb_fns$
+DECLARE v_def text; v_a text; v_b text; v_n int;
+BEGIN
+  -- (6) merchant_stop_remittance
+  v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure);
+
+  v_b := $q$    v_audit := public.log_admin_action('OBLIGATION_SHORTFALL_CASH_AT_DOOR', 'driver_obligation',
+      ob.id::text, NULL,
+      jsonb_build_object('shortfall', v_short, 'received_now', round(p_actual_amount, 2), 'settled_amount', ob.amount),
+      p_reason, 'GLOBAL');
+    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance_cash', round(p_actual_amount, 2), ob.amount, v_short, v_short,
+      jsonb_build_object('kind', 'cash_declared', 'audit_id', v_audit));$q$;
+  v_a := $q$    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance_cash', round(p_actual_amount, 2), ob.amount, v_short, v_short);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n = 1 THEN v_def := replace(v_def, v_b, v_a); END IF;
+
+  v_b := $q$    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0,
+      CASE WHEN v_excess > 0 THEN '{"kind":"merchant_borne"}'::jsonb ELSE '{"kind":"insurance"}'::jsonb END);$q$;
+  v_a := $q$    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n = 1 THEN v_def := replace(v_def, v_b, v_a); END IF;
+
+  v_b := $q$  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric; v_audit uuid;$q$;
+  v_a := $q$  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n = 1 THEN v_def := replace(v_def, v_b, v_a); END IF;
+  EXECUTE v_def;
+
+  -- (5) captain_confirm_remittance_qr
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  v_b := $q$      PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, v_short, 0,
+        CASE WHEN v_ins_off THEN '{"kind":"carried"}'::jsonb
+             WHEN v_excess > 0 THEN '{"kind":"merchant_borne"}'::jsonb
+             ELSE '{"kind":"insurance"}'::jsonb END);$q$;
+  v_a := $q$      PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, v_short, 0);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the QR shortfall settlement does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  EXECUTE replace(v_def, v_b, v_a);
+
+  -- (4) admin_settle_from_insurance
+  v_def := pg_get_functiondef('public.admin_settle_from_insurance(uuid,text)'::regprocedure);
+  v_b := $q$  PERFORM public._749_settle_obligation(ob.id, 'insurance_guarantee', 0, v_consumed, v_excess, 0,
+    CASE WHEN v_excess > 0 THEN '{"kind":"merchant_borne"}'::jsonb ELSE '{"kind":"insurance"}'::jsonb END);$q$;
+  v_a := $q$  PERFORM public._749_settle_obligation(ob.id, 'insurance_guarantee', 0, v_consumed, v_excess, 0);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the insurance settlement does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  EXECUTE replace(v_def, v_b, v_a);
+
+  -- (3) admin_resolve_cash_dispute: both branches
+  v_def := pg_get_functiondef('public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure);
+  v_b := $q$UPDATE public.driver_obligations
+     SET status = 'settled', updated_at = now(),
+         settled_at = COALESCE(settled_at, now()),
+         settled_via = COALESCE(settled_via, 'admin_cash_dispute_upheld'),
+         settled_amount = COALESCE(settled_amount, amount),
+         actual_amount = COALESCE(actual_amount, settled_amount, amount),
+         shortfall = COALESCE(shortfall, 0)
+   WHERE id = v_ob.id;$q$;
+  v_a := $q$UPDATE public.driver_obligations SET status = 'settled', updated_at = now() WHERE id = v_ob.id;$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the uphold branch does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  v_def := replace(v_def, v_b, v_a);
+
+  -- The reopen branch: cut from the marker comment to the end of the carry block, and put the two
+  -- original statements back. Anchored on the two statements rather than on the whole comment.
+  v_b := $q$-- 1289: reopening is legitimate; erasing the record of the previous closure is not. The row
+  -- keeps what the overturned settlement was, and says when it was overturned.
+  UPDATE public.driver_obligations
+     SET status = 'open',
+         prior_settled_at = COALESCE(prior_settled_at, settled_at),
+         prior_settled_via = COALESCE(prior_settled_via, settled_via),
+         prior_settled_amount = COALESCE(prior_settled_amount, settled_amount),
+         reopened_at = now(),
+         settled_at = NULL, settled_via = NULL, settled_amount = NULL,
+         due_at = now() + interval '2 hours', updated_at = now()
+   WHERE id = v_ob.id;$q$;
+  v_a := $q$UPDATE public.driver_obligations
+     SET status = 'open', settled_at = NULL, settled_via = NULL,
+         due_at = now() + interval '2 hours', updated_at = now()
+   WHERE id = v_ob.id;$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the reopen branch does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  v_def := replace(v_def, v_b, v_a);
+  -- and the carry waiver that followed it
+  v_n := position('OBLIGATION_CARRY_WAIVED_ON_REOPEN' in v_def);
+  IF v_n > 0 THEN
+    v_def := regexp_replace(v_def,
+      '\s*-- The carry this settlement created is the same debt[\s\S]*?END IF;\s*END IF;',
+      '', 'g');
+  END IF;
+  EXECUTE v_def;
+
+  -- (2) merchant_confirm_obligation_paid
+  v_def := pg_get_functiondef('public.merchant_confirm_obligation_paid(uuid)'::regprocedure);
+  v_b := $q$     SET status = 'settled', settled_at = now(), settled_via = 'merchant_confirm',
+         settled_amount = v_ob.amount, actual_amount = v_ob.amount, shortfall = 0,
+         updated_at = now()$q$;
+  v_a := $q$     SET status = 'settled', settled_at = now(), settled_via = 'merchant_confirm',
+         updated_at = now()$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the merchant_confirm closure does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  EXECUTE replace(v_def, v_b, v_a);
+
+  -- (1) driver_confirm_settlement
+  v_def := pg_get_functiondef('public.driver_confirm_settlement(uuid,text)'::regprocedure);
+  v_b := $q$     SET status = 'settled', settled_at = now(), settled_via = 'admin_code',
+         settled_amount = v_ob.amount, actual_amount = v_ob.amount, shortfall = 0,
+         settlement_code = NULL, updated_at = now()$q$;
+  v_a := $q$     SET status = 'settled', settled_at = now(), settled_via = 'admin_code',
+         settlement_code = NULL, updated_at = now()$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the driver_confirm closure does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  EXECUTE replace(v_def, v_b, v_a);
+END
+$rb_fns$;
+
+-- The primitive goes back to the 749 body, byte for byte. The pin is the same one the forward file
+-- refuses to run against, so a rollback that lands on a drifted body is a rollback that says so.
+DROP FUNCTION IF EXISTS public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb);
+
+CREATE OR REPLACE FUNCTION public._749_settle_obligation(p_obligation_id uuid, p_settled_via text,
+  p_actual_amount numeric, p_settled_amount numeric, p_shortfall numeric, p_cash_topup numeric)
+ RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE ob public.driver_obligations%ROWTYPE;
+BEGIN
+  UPDATE public.driver_obligations SET status = 'settled', settled_at = now(),
+    settled_via = p_settled_via, actual_amount = p_actual_amount,
+    settled_amount = p_settled_amount, shortfall = p_shortfall, cash_topup_amount = p_cash_topup,
+    updated_at = now()
+   WHERE id = p_obligation_id AND status = 'open'
+  RETURNING * INTO ob;
+  -- Only a row that actually transitioned, and only the goods leg: the sale
+  -- completed, so both commissions post on the settled goods total.
+  IF FOUND AND ob.kind = 'goods' AND ob.order_id IS NOT NULL THEN
+    PERFORM public._749_post_remittance_commissions(ob.driver_id, ob.merchant_id, ob.order_id, ob.amount);
+  END IF;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
+
+DO $rb_pin$
+DECLARE v_md5 text; v_len int;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure;
+  IF v_md5 <> '72bad96b07881d37b6d4238972f69f4c' OR v_len <> 726 THEN
+    RAISE EXCEPTION '1289 rollback: the restored primitive is md5 % / length %, not the 749 body (72bad96b07881d37b6d4238972f69f4c, 726)', v_md5, v_len;
+  END IF;
+END
+$rb_pin$;
+
+-- The constraints and the columns. Dropping the columns drops their foreign keys with them.
+DROP INDEX IF EXISTS public.driver_obligations_carried_from_uidx;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_closure_attribution_check;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_vocabulary_check;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_reopen_record_check;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_audit_fkey;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_ledger_fkey;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_carry_fkey;
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_carried_from_fkey;
+ALTER TABLE public.driver_obligations
+  DROP COLUMN IF EXISTS shortfall_resolution,
+  DROP COLUMN IF EXISTS shortfall_audit_id,
+  DROP COLUMN IF EXISTS shortfall_ledger_id,
+  DROP COLUMN IF EXISTS shortfall_carry_id,
+  DROP COLUMN IF EXISTS carried_from_obligation_id,
+  DROP COLUMN IF EXISTS prior_settled_at,
+  DROP COLUMN IF EXISTS prior_settled_via,
+  DROP COLUMN IF EXISTS prior_settled_amount,
+  DROP COLUMN IF EXISTS reopened_at;

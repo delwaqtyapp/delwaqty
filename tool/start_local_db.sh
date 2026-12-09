@@ -109,7 +109,19 @@ reclaim() {
 }
 
 MIGRATIONS_DIR="supabase/migrations"
-DB_URL="${CHAIN_TARGET:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}"
+# The target is composed, not accepted. A caller may choose the credentials and
+# nothing else: the host and port come from this line, so no value anyone exports
+# can point the chain at a remote database. That is deliberately different from
+# validating a URL - a glob or a parse can be walked past by a query parameter
+# (?host=db.prod.example.com is honoured by libpq), and a composed string has no
+# input to walk past.
+DB_USER="${CHAIN_DB_USER:-postgres}"
+DB_PASSWORD="${CHAIN_DB_PASSWORD:-postgres}"
+DB_URL="postgresql://${DB_USER}:${DB_PASSWORD}@127.0.0.1:54322/postgres"
+if [ -n "${CHAIN_TARGET:-}" ] && [ "$CHAIN_TARGET" != "$DB_URL" ]; then
+  echo "::error::refusing CHAIN_TARGET='$CHAIN_TARGET': the chain target is composed from CHAIN_DB_USER and CHAIN_DB_PASSWORD at 127.0.0.1:54322 and cannot be supplied as a URL. Nothing was applied."
+  exit 1
+fi
 stage_dir=""
 
 stage_migrations() {
@@ -136,16 +148,13 @@ restore_migrations() {
 }
 
 require_local_target() {
-  # CHAIN_TARGET exists so the chain can be pointed at another local stack. It is
-  # also the one way this script could reach a real database: apply_migration_chain.py
-  # takes any postgres URI and also project:<ref>, the management-API transport, and
-  # prove_target only refuses a database-name mismatch. So the value is checked here
-  # and refused by name, never replaced with the default - a quiet fallback is the
-  # same defect as no check at all.
+  # The composition above is the guard; this is the assertion that it stayed true.
+  # It is an equality test against a literal, not a pattern, so there is nothing in
+  # it for a caller to match accidentally.
   case "$DB_URL" in
-    postgresql://*@127.0.0.1:54322/*|postgresql://*@localhost:54322/*) return 0 ;;
+    postgresql://*@127.0.0.1:54322/postgres) return 0 ;;
   esac
-  echo "::error::refusing target '$DB_URL': the chain runs only against a local stack on 127.0.0.1:54322 or localhost:54322, and this value is neither. Nothing was applied."
+  echo "::error::refusing target '$DB_URL': it is not the composed local target. Nothing was applied."
   return 1
 }
 

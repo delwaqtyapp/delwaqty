@@ -336,7 +336,12 @@ BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
   v_credit := public._wallet_credit(v_req.user_id, v_amount,
     'Refund for order ' || v_req.order_id::text, 'refund_request', p_request_id);
-  IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
+  -- 1229: the duplicate flag is read here too, so all four doors read the same
+  -- two things. It is unreachable today - a request is only approvable from
+  -- pending and the key is the request id, so a second approval cannot reach the
+  -- credit - but it is one guard away from the shape this migration fixes.
+  IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
+     OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
     RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
   END IF;
 
@@ -456,7 +461,7 @@ CREATE OR REPLACE FUNCTION public._finalize_order_cancel(p_order_id uuid, p_acto
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 declare
   v_order public.orders%rowtype;
@@ -760,7 +765,7 @@ BEGIN
     'driver_id', v_driver);
 END;
 $function$;
-)
+
 -- ===================== postcheck =====================
 
 DO $post$

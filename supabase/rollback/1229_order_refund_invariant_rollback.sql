@@ -9,12 +9,17 @@
 -- Agent: money-chain
 
 DO $drift$
-DECLARE v_body text;
+DECLARE v_md5 text; v_len integer;
 BEGIN
-  SELECT prosrc INTO v_body FROM pg_proc WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
-  IF v_body IS NULL THEN RAISE EXCEPTION '1229 rollback: admin_settle_customer_refund_from_merchant_insurance is absent'; END IF;
-  IF position('_order_refund_credited' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 rollback: the installed admin_settle_customer_refund_from_merchant_insurance body is not the one 1229 wrote; refusing to overwrite a body this file did not install';
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: admin_settle_customer_refund_from_merchant_insurance is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM '5c2bf74950c9dc59283b616c4feff986' OR v_len IS DISTINCT FROM 9975 THEN
+    RAISE EXCEPTION '1229 rollback: the installed admin_settle_customer_refund_from_merchant_insurance body is md5 % length %, not the md5 5c2bf74950c9dc59283b616c4feff986 length 9975 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 
@@ -157,12 +162,17 @@ END;
 $function$;
 
 DO $drift$
-DECLARE v_body text;
+DECLARE v_md5 text; v_len integer;
 BEGIN
-  SELECT prosrc INTO v_body FROM pg_proc WHERE oid = 'public.admin_review_refund(uuid,boolean,text,numeric)'::regprocedure;
-  IF v_body IS NULL THEN RAISE EXCEPTION '1229 rollback: admin_review_refund is absent'; END IF;
-  IF position('_order_refund_credited' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 rollback: the installed admin_review_refund body is not the one 1229 wrote; refusing to overwrite a body this file did not install';
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.admin_review_refund(uuid,boolean,text,numeric)'::regprocedure;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: admin_review_refund is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM 'efd5fbcb825d520438cc1616daa5f597' OR v_len IS DISTINCT FROM 5055 THEN
+    RAISE EXCEPTION '1229 rollback: the installed admin_review_refund body is md5 % length %, not the md5 efd5fbcb825d520438cc1616daa5f597 length 5055 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 
@@ -241,12 +251,17 @@ BEGIN
 END $$;
 
 DO $drift$
-DECLARE v_body text;
+DECLARE v_md5 text; v_len integer;
 BEGIN
-  SELECT prosrc INTO v_body FROM pg_proc WHERE oid = 'public.request_refund(uuid,text,text,numeric)'::regprocedure;
-  IF v_body IS NULL THEN RAISE EXCEPTION '1229 rollback: request_refund is absent'; END IF;
-  IF position('_order_refund_credited' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 rollback: the installed request_refund body is not the one 1229 wrote; refusing to overwrite a body this file did not install';
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.request_refund(uuid,text,text,numeric)'::regprocedure;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: request_refund is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM '783a6778cbdb1df0546b21cdf1b03e7d' OR v_len IS DISTINCT FROM 2900 THEN
+    RAISE EXCEPTION '1229 rollback: the installed request_refund body is md5 % length %, not the md5 783a6778cbdb1df0546b21cdf1b03e7d length 2900 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 
@@ -305,12 +320,17 @@ BEGIN
 END $$;
 
 DO $drift$
-DECLARE v_body text;
+DECLARE v_md5 text; v_len integer;
 BEGIN
-  SELECT prosrc INTO v_body FROM pg_proc WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure;
-  IF v_body IS NULL THEN RAISE EXCEPTION '1229 rollback: _finalize_order_cancel is absent'; END IF;
-  IF position('_order_refund_credited' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 rollback: the installed _finalize_order_cancel body is not the one 1229 wrote; refusing to overwrite a body this file did not install';
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._finalize_order_cancel(uuid,text,text,boolean,boolean,boolean,text)'::regprocedure;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: _finalize_order_cancel is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM 'effd5e520b85f038453fc4478fb0382f' OR v_len IS DISTINCT FROM 4752 THEN
+    RAISE EXCEPTION '1229 rollback: the installed _finalize_order_cancel body is md5 % length %, not the md5 effd5e520b85f038453fc4478fb0382f length 4752 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 
@@ -318,7 +338,7 @@ CREATE OR REPLACE FUNCTION public._finalize_order_cancel(p_order_id uuid, p_acto
  RETURNS void
  LANGUAGE plpgsql
  SECURITY DEFINER
- SET search_path TO 'public'
+ SET search_path TO 'public', 'pg_temp'
 AS $function$
 declare
   v_order public.orders%rowtype;
@@ -408,12 +428,17 @@ end;
 $function$;
 
 DO $drift$
-DECLARE v_body text;
+DECLARE v_md5 text; v_len integer;
 BEGIN
-  SELECT prosrc INTO v_body FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
-  IF v_body IS NULL THEN RAISE EXCEPTION '1229 rollback: captain_report_customer_refused is absent'; END IF;
-  IF position('_order_refund_credited' in v_body) = 0 THEN
-    RAISE EXCEPTION '1229 rollback: the installed captain_report_customer_refused body is not the one 1229 wrote; refusing to overwrite a body this file did not install';
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS NULL THEN RAISE EXCEPTION '1229 rollback: captain_report_customer_refused is absent'; END IF;
+  -- Pinned to the body 1229 installs, not to a token it contains: a later
+  -- migration that re-emitted this body and kept the helper call would otherwise
+  -- be overwritten with the pre-1229 text, and this file would report a restore
+  -- it did not restore.
+  IF v_md5 IS DISTINCT FROM '90cc1164047e2f321ac60b215d8ccacc' OR v_len IS DISTINCT FROM 7134 THEN
+    RAISE EXCEPTION '1229 rollback: the installed captain_report_customer_refused body is md5 % length %, not the md5 90cc1164047e2f321ac60b215d8ccacc length 7134 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 

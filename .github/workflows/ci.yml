@@ -375,6 +375,27 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: A fixture does not switch role and read its own temp table at once
+        # AGENTS.md, "The fixture reads as the owning role, before it switches". A
+        # statement that sets a restricted role and reads a temp table the file
+        # created fails with `permission denied for table <name>`, which reads like a
+        # schema problem and is not one: the cause is the order of two things in one
+        # statement. A CTE has no promised order between its columns and its reads, so
+        # the shape cannot be sequenced and the fix is to read the row first.
+        #
+        # The shape shipped three times in one night (1288's rollback test, #1510's
+        # fixture, and 449_seed before them), each copied from the nearest neighbouring
+        # test, which is why this reads the tree rather than one file.
+        #
+        # It fails on that shape and on a file whose role argument it cannot read, and
+        # never skips a file. The second shape - a read in a later statement than a
+        # switch - is printed and counted and does not fail: 73 reads across 7 files at
+        # the commit this landed, all in files that pass CI. Each is labelled
+        # unexplained and not proven safe, because a passing file says the read has not
+        # broken yet, not that it is sound.
+        run: |
+          python3 tool/check_fixture_role_reads.py --self-test
+          python3 tool/check_fixture_role_reads.py
   test:
     name: Test
     runs-on: ubuntu-latest

@@ -85,6 +85,11 @@ TABLE = {
     # because the tree is not its input; the API is. Its own --self-test covers
     # the case where a baseline exists but records nothing.
     'tool/check_required_contexts.py': ['--baseline', '{root}/none.txt'],
+    # Reads every pgTAP file for a statement that sets a role and reads the file's own
+    # temp table at once. Pointed at a tree with no tests it refuses rather than passing
+    # over nothing: "no .sql file was found under supabase/tests, so nothing was checked.
+    # An empty input is not a pass.", exit 1.
+    'tool/check_fixture_role_reads.py': ['--root', '{root}'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

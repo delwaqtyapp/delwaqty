@@ -95,9 +95,31 @@ keep working wherever they are.
 
 The function deletes by URL, and only a URL under its own public origin, and
 only one under the caller's own `<uid>/` prefix (or `categories/` for the owner
-account). Objects orphaned by an account deletion or a replaced logo are not
-swept yet; that is a follow-up, and R2 storage is a fraction of a piastre per
-object.
+account). Objects orphaned by an account deletion, a replaced logo, or a photo
+picked and then abandoned are not swept yet; that is a follow-up.
+
+## What the orphans cost
+
+A fraction is not a figure, so here is the arithmetic. Cloudflare's R2 pricing
+page, read on 2026-12-09: Standard storage is $0.015 / GB-month on a
+subscription that started before 2027-01-01 and $0.0185 / GB-month from
+2027-03-15; the first 10 GB-month each month is free; egress is free.
+
+The case that turns a fraction into a line item is a merchant who replaces their
+logo twelve times a month for a year. A picked photo is resized to at most
+1280 px, so call an object 300 KB:
+
+    144 objects a year x 300 KB       = 43 MB a merchant a year
+    0.043 GB x $0.015 / GB-month      = $0.00065 a month for that merchant
+    10 GB free tier / 0.043 GB        = about 230 such merchants before the
+                                        first storage charge at all
+
+So every orphan in the bucket stays inside the free tier until roughly 230
+merchants are each doing that, and the charge after it is $0.00065 a merchant a
+month, which is less than a tenth of a US cent. That is why sweeping is a
+follow-up and not work on this branch. What would change the answer: a larger
+resize, the 2027 rate, or the free tier being spent by the images themselves
+rather than by the orphans.
 
 ## Not covered here
 

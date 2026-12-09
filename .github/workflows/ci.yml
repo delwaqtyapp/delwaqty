@@ -451,11 +451,17 @@ jobs:
             sudo mkdir -p /tmp/flutter/bin/cache/artifacts
             sudo ln -sfn "$(dirname "$icon")" /tmp/flutter/bin/cache/artifacts/material_fonts
           fi
+          # The paths are read from the helper's own list rather than repeated here. A second copy
+          # would go green checking a file nothing loads the day someone moves a path, which is this
+          # defect one indirection out.
+          mapfile -t want < <(grep -oE "'/[^']+'" test/support/render_font_paths.dart | tr -d "'" | sort -u)
+          if [ "${#want[@]}" -eq 0 ]; then
+            echo "::error::no font paths could be read from test/support/render_font_paths.dart, so this check would examine nothing"
+            exit 1
+          fi
+          echo "checking ${#want[@]} font path(s) read from the helper's list"
           missing=0
-          for f in \
-            /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
-            /usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf \
-            /tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf; do
+          for f in "${want[@]}"; do
             if [ -f "$f" ]; then echo "present: $f"; else echo "::error::missing font $f"; missing=1; fi
           done
           if [ "$missing" -ne 0 ]; then

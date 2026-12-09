@@ -2,28 +2,16 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// The fonts a render harness has to load before it can produce a picture worth
-/// looking at.
-///
-/// MaterialIcons is the one that gets forgotten, and forgetting it fails
-/// silently: every icon in the picture renders as an empty box, the golden still
-/// matches, and the picture looks like a widget bug rather than a missing font.
-/// That is exactly what happened to the admin panel renders on 7 Dec, where a
-/// visibility icon read as a stray checkbox next to a switch.
-///
-/// Every path is checked, so a moved font fails loudly instead of quietly
-/// changing what the picture shows.
-const _fonts = <String, List<String>>{
-  'Roboto': ['/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'],
-  'NotoArabic': ['/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf'],
-  'MaterialIcons': [
-    '/tmp/flutter/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
-  ],
-};
+import 'render_font_paths.dart';
 
-/// Loads every family above, or throws naming the file that is missing.
+/// Loads every family listed in `render_font_paths.dart`, or throws naming the file that is missing.
+///
+/// The list lives in its own file because the `Test` job in `.github/workflows/ci.yml` checks the
+/// same paths on the runner before any test runs. Two copies of a path list is one indirection away
+/// from a green that proves nothing: move a path here and a workflow with its own copy goes green
+/// checking a file nothing reads.
 Future<void> loadRenderFonts() async {
-  for (final entry in _fonts.entries) {
+  for (final entry in renderFontPaths.entries) {
     final loader = FontLoader(entry.key);
     for (final path in entry.value) {
       final file = File(path);

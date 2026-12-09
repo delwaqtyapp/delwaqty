@@ -136,6 +136,17 @@ produced_of() {  # produced_of <comments.json> <head> [diff-digest]
     END { if (sup==1) for (l in bp) print bp[l] }' | sort -u | awk 'BEGIN{ORS=""} NR>1{print " | "} {print}'
 }
 
+# go_count_at <comments.json> <head> [diff-digest] -> how many GO verdicts name this change.
+# The conclusion the required check carries is chosen by a GO count, so that count has to come from
+# the same place every other verdict decision comes from: go_rows. Read out of the whole body, a
+# verdict REQUEST that quotes the template counted as a GO, and a head with nothing but a request was
+# refused correctly and then posted `failure` - a red that sits on that head for good, which is the
+# exact state conclusion_after's own comment says must never happen. Two places that each decide what
+# a verdict is will always disagree; this is the second place, and it now asks the first one.
+go_count_at() {
+  go_rows "$1" | awk -F'\t' -v head="$2" -v digest="${3:-}" '($3==head) || (digest!="" && $4==digest)' | wc -l | tr -d ' '
+}
+
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
@@ -498,6 +509,22 @@ DIFF: d1" 2)" > "$tmp/diffgo.json"
   w "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane\nDIFF: d2' "$head")" 3)" \
     "$(cmt "$(tmpl "$other" d1)" 2)" > "$tmp/tmpl_beside.json"
   run_case "zl a template quoted beside a real GO adds no lane that must re-sign" 0 "$tmp/digest2.json" "CI lane" "" "$tmp/tmpl_beside.json" "" "GATE PASS"
+  # zk asks what the gate DID, not what the check SAID, so it stayed green while the check posted
+  # `failure` for a head whose only comment was a verdict request. A test that asks only what the gate
+  # did will pass while the check lies about it, so these two ask the conclusion itself: the count the
+  # check is chosen by, and the conclusion that count produces, on the same refusal text.
+  local tcnt tconc rcnt rconc
+  printf 'NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge.\n' > "$tmp/nov.txt"
+  tcnt=$(go_count_at "$tmp/tmpl_only.json" "$head" "")
+  tconc=$(conclusion_after 2 "${tcnt:-1}" "$tmp/nov.txt")
+  if [ "$tcnt" = 0 ] && [ "$tconc" = neutral ]; then pass=$((pass+1)); echo "PASS  zm a head whose only comment is a verdict request posts neutral, not failure (GOs at the head: $tcnt, conclusion: $tconc)"
+  else failn=$((failn+1)); echo "FAIL  zm a head whose only comment is a verdict request posts neutral, not failure (GOs at the head: ${tcnt:-unset}, conclusion: ${tconc:-unset})"; fi
+  # The control: the same refusal text, the same code, one real GO at this head. If this stays
+  # neutral too, the count is not what is being read and the case above proves nothing.
+  rcnt=$(go_count_at "$tmp/a.json" "$head" "")
+  rconc=$(conclusion_after 2 "${rcnt:-1}" "$tmp/nov.txt")
+  if [ "$rcnt" = 1 ] && [ "$rconc" = failure ]; then pass=$((pass+1)); echo "PASS  zn the same refusal with one real GO at the head still posts failure (GOs at the head: $rcnt, conclusion: $rconc)"
+  else failn=$((failn+1)); echo "FAIL  zn the same refusal with one real GO at the head still posts failure (GOs at the head: ${rcnt:-unset}, conclusion: ${rconc:-unset})"; fi
   # The refusal has to be reachable from the live path: produced_of runs first, and if it finds
   # nothing the live gate returns "no verdict yet" before gate() ever runs. That made the sentence
   # above unreachable in exactly the case it was written for, so the live path is checked here for
@@ -566,7 +593,7 @@ mutations() {
   mutate no_supersede z6
   mutate no_digest ze
   mutate stale_every_go zh
-  mutate template_counts zl
+  mutate template_counts zl zm
   mutate money_always q2
   # zk, not q and not q2. q's diff is money, so the money rule refuses it and the claim that the
   # verdict-shape rule protects it was false. q2 is the non-money twin built to carry that claim,
@@ -768,8 +795,10 @@ live() {
     { echo "## merge gate: #$n at \`$head\`"; echo '```'; cat "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   if [ -n "${POST_CHECK:-}" ]; then
+    # 1, not 0, when the file cannot be read: an unreadable comment list must not turn a refusal
+    # into a neutral by making the count look like "nobody signed this".
     local has=1
-    has=$(jq -r --arg h "$head" '[ .[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) ] | length' "$dir/comments.json" 2>/dev/null || echo 1)
+    [ -r "$dir/comments.json" ] && has=$(go_count_at "$dir/comments.json" "$head" "$digest")
     post_check "$repo" "$head" "$(conclusion_after "$rc" "${has:-1}" "$out")" "$out"
   fi
   rm -rf "$dir"

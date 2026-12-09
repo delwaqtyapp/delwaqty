@@ -1,0 +1,32 @@
+# Throwaway probe. Question: does a fresh RED verdict-lanes check at a head
+# supersede an older GREEN at the same head for protection?
+name: Probe verdict check
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+permissions:
+  checks: write
+  pull-requests: read
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post a verdict-lanes check with the conclusion the pull request body asks for
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -u
+          body=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r '.body // ""')
+          conclusion=$(printf '%s' "$body" | sed -n 's/.*conclusion=\([a-z]*\).*/\1/p' | head -1)
+          [ -n "$conclusion" ] || conclusion=success
+          echo "posting verdict-lanes conclusion=$conclusion at $HEAD_SHA"
+          code=$(curl -sS -o /tmp/resp.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" \
+            -d "{\"name\":\"verdict-lanes\",\"head_sha\":\"$HEAD_SHA\",\"status\":\"completed\",\"conclusion\":\"$conclusion\",\"output\":{\"title\":\"probe\",\"summary\":\"probe\"}}")
+          echo "check-run POST -> $code"; cat /tmp/resp.json
+          [ "$code" = 201 ]

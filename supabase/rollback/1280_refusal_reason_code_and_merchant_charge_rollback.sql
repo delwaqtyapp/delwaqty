@@ -181,3 +181,9 @@ ALTER TABLE public.delivery_incidents
 
 ALTER TABLE public.delivery_incidents
   DROP COLUMN IF EXISTS refusal_reason_code;
+
+DROP FUNCTION IF EXISTS public._refusal_fee_at_door(uuid, uuid);
+
+ALTER TABLE public.platform_settings
+  DROP COLUMN IF EXISTS refusal_arrival_radius_m,
+  DROP COLUMN IF EXISTS refusal_location_max_age_s;

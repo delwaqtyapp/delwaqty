@@ -53,6 +53,9 @@ BEGIN
   IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
     RAISE EXCEPTION '1280 A0: _mwallet_post is missing; 533 must land first';
   END IF;
+  IF to_regclass('public.platform_settings') IS NULL THEN
+    RAISE EXCEPTION '1280 A0: platform_settings is missing, so the door check has no settings row';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'merchants'
                     AND column_name = 'owner_user_id') THEN
@@ -77,6 +80,74 @@ BEGIN
   END IF;
 END
 $chk$;
+
+-- ─────────── the two settings the door check reads ────────────────────────
+-- The report path asks whether the captain is at the door when he reports, because
+-- that is what decides whether the fee is paid at report time or held for review.
+-- The two numbers are settings, not constants, so they are columns with the same
+-- defaults 1159 gave them.
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS refusal_arrival_radius_m numeric NOT NULL DEFAULT 150,
+  ADD COLUMN IF NOT EXISTS refusal_location_max_age_s integer NOT NULL DEFAULT 120;
+
+COMMENT ON COLUMN public.platform_settings.refusal_arrival_radius_m IS
+  'Metres from the dropoff point inside which a refusal report counts as at the door.';
+COMMENT ON COLUMN public.platform_settings.refusal_location_max_age_s IS
+  'Seconds beyond which the captain''s last location fix is too old to decide the door check.';
+
+CREATE OR REPLACE FUNCTION public._refusal_fee_at_door(p_driver uuid, p_ride uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_radius numeric := 150;
+  v_max_age integer := 120;
+  v_fix timestamptz;
+  v_lat double precision;
+  v_lon double precision;
+  v_dlat double precision;
+  v_dlon double precision;
+  v_dist double precision;
+BEGIN
+  SELECT coalesce(s.refusal_arrival_radius_m, 150), coalesce(s.refusal_location_max_age_s, 120)
+    INTO v_radius, v_max_age
+    FROM public.platform_settings s WHERE s.id = 'default';
+  v_radius := coalesce(v_radius, 150);
+  v_max_age := coalesce(v_max_age, 120);
+
+  SELECT r.dropoff_latitude::double precision, r.dropoff_longitude::double precision
+    INTO v_dlat, v_dlon
+    FROM public.rides r WHERE r.id = p_ride;
+  IF v_dlat IS NULL OR v_dlon IS NULL THEN
+    RETURN jsonb_build_object('at_door', false,
+      'reason', 'the trip has no dropoff point to measure against');
+  END IF;
+
+  SELECT l.updated_at, l.latitude::double precision, l.longitude::double precision
+    INTO v_fix, v_lat, v_lon
+    FROM public.driver_locations l WHERE l.driver_id = p_driver;
+  IF v_fix IS NULL THEN
+    RETURN jsonb_build_object('at_door', false,
+      'reason', 'no location fix on record for the captain');
+  END IF;
+  IF v_fix < now() - make_interval(secs => v_max_age) THEN
+    RETURN jsonb_build_object('at_door', false,
+      'reason', 'the last fix was ' || round(extract(epoch FROM now() - v_fix))::text || ' seconds old');
+  END IF;
+
+  v_dist := 111320.0 * sqrt(
+    power(v_lat - v_dlat, 2)
+    + power((v_lon - v_dlon) * cos(radians(v_dlat)), 2));
+  IF v_dist <= v_radius THEN
+    RETURN jsonb_build_object('at_door', true, 'distance_m', round(v_dist));
+  END IF;
+  RETURN jsonb_build_object('at_door', false, 'distance_m', round(v_dist),
+    'reason', 'the last fix was ' || round(v_dist)::text || ' m from the dropoff point (limit '
+              || round(v_radius)::text || ' m)');
+END;
+$function$;
 
 -- ─────────── the report path ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(

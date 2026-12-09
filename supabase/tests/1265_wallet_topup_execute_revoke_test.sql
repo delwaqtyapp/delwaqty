@@ -15,6 +15,13 @@
 --      dropped would be measuring nothing. The body's md5 is deliberately not
 --      pinned here: a later migration may legitimately change wallet_topup, and a
 --      test that fails on every legitimate change gets deleted.
+--   D  the revoke is what closes it. 218_rpc_grant_lockdown.sql already revoked
+--      EXECUTE on both overloads in the tree on 2026-11-22, so a database built from
+--      master arrives here closed and A and B would pass with 1265 deleted. D owns its
+--      pre-state: it GRANTs EXECUTE back to authenticated on both overloads, proves the
+--      grant took, re-runs the migration file itself, and asserts the refusal is back.
+--      It runs inside a transaction that is rolled back, so the grant never outlives
+--      this file.
 --
 -- Note on the anon arms: anon held no EXECUTE on either overload in the prod
 -- snapshot (000_baseline.sql:25334-25335 revoke PUBLIC, and no anon grant). The
@@ -142,3 +149,81 @@ BEGIN
   RAISE NOTICE 'C: both wallet_topup overloads still SECURITY DEFINER with search_path pinned';
 END
 $c$;
+
+-- D: the revoke is what closes it --------------------------------------------
+BEGIN;
+
+DO $d0$
+DECLARE
+  v_sig  text;
+  v_open int := 0;
+  v_sigs text[] := ARRAY[
+    'public.wallet_topup(numeric,text,text,text)',
+    'public.wallet_topup(uuid,numeric,text,text,uuid)'
+  ];
+BEGIN
+  FOREACH v_sig IN ARRAY v_sigs LOOP
+    IF to_regprocedure(v_sig) IS NULL THEN
+      RAISE NOTICE 'D: % absent here, skipped', v_sig;
+      CONTINUE;
+    END IF;
+
+    BEGIN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', v_sig);
+    EXCEPTION WHEN insufficient_privilege THEN
+      RAISE EXCEPTION 'D: cannot open the pre-state - this role may not GRANT on % because it does not own it, so D would prove nothing', v_sig;
+    END;
+
+    IF NOT has_function_privilege('authenticated', v_sig, 'EXECUTE') THEN
+      RAISE EXCEPTION 'D: the GRANT did not take on % - the pre-state is not open and D proves nothing', v_sig;
+    END IF;
+    v_open := v_open + 1;
+  END LOOP;
+
+  IF v_open = 0 THEN
+    RAISE EXCEPTION 'D: neither overload is installed here, so D proves nothing';
+  END IF;
+  RAISE NOTICE 'D: pre-state opened on % overload(s) - authenticated holds EXECUTE again', v_open;
+END
+$d0$;
+
+-- Re-run the migration itself, not a copy of its statement: a copy would keep passing
+-- after the file stopped revoking.
+\i supabase/migrations/1265_wallet_topup_execute_revoke.sql
+
+DO $d1$
+DECLARE
+  v_bad  text[] := '{}';
+  v_sig  text;
+  v_sigs text[] := ARRAY[
+    'public.wallet_topup(numeric,text,text,text)',
+    'public.wallet_topup(uuid,numeric,text,text,uuid)'
+  ];
+BEGIN
+  FOREACH v_sig IN ARRAY v_sigs LOOP
+    IF to_regprocedure(v_sig) IS NULL THEN
+      CONTINUE;
+    END IF;
+    IF has_function_privilege('authenticated', v_sig, 'EXECUTE') THEN
+      v_bad := v_bad || ('authenticated still has EXECUTE on ' || v_sig);
+    END IF;
+    IF has_function_privilege('anon', v_sig, 'EXECUTE') THEN
+      v_bad := v_bad || ('anon still has EXECUTE on ' || v_sig);
+    END IF;
+    IF NOT has_function_privilege('service_role', v_sig, 'EXECUTE') THEN
+      v_bad := v_bad || ('service_role lost EXECUTE on ' || v_sig);
+    END IF;
+    IF NOT has_function_privilege('postgres', v_sig, 'EXECUTE') THEN
+      v_bad := v_bad || ('postgres lost EXECUTE on ' || v_sig);
+    END IF;
+  END LOOP;
+
+  IF array_length(v_bad, 1) IS NOT NULL THEN
+    RAISE EXCEPTION 'D: re-running the file left % defect(s): % - the revoke in 1265 does not close what it names',
+      array_length(v_bad, 1), array_to_string(v_bad, ' | ');
+  END IF;
+  RAISE NOTICE 'D: re-running the file shut the door it opened, and postgres and service_role still hold EXECUTE';
+END
+$d1$;
+
+ROLLBACK;

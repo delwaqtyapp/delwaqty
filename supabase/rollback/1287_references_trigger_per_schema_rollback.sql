@@ -15,13 +15,14 @@
 --
 -- ONE THING TO KNOW BEFORE RUNNING IT, and it is the difference between this file and 906's: on a
 -- database where 906 ran first - every fresh install, including CI - 1287 found nothing to revoke,
--- recorded nothing, and moved no pin. Rolling 1287 back there has nothing of its own to restore,
--- and this file does not call that a success: the grant block refuses when _1287_revoked is empty
--- and no default ACL rows were recorded. That is deliberate. A rollback that reports success over a
--- surface it did not touch reads exactly like one that restored it, and here the difference matters:
--- the privileges in that database were removed by 906, and 906's own rollback is what puts them
--- back. Rolling back 1287 does not reverse 906 and must not pretend to. On production, where 906 is
--- unapplied and 1287 did the work, this rollback is the whole reversal.
+-- recorded nothing, and moved no pin. Rolling 1287 back there has nothing of its own to restore, and
+-- the grant block says so with a NOTICE and lets the rollback succeed. That is deliberate in both
+-- directions: a rollback that fails when there is nothing to do is a broken rollback, and operators
+-- who learn to ignore rollback failures ignore the ones that matter. What it must not do is claim a
+-- restore it did not make, so the NOTICE names where the surface actually went: the privileges in
+-- that database were removed by 906, and 906's own rollback is what puts them back. Rolling back
+-- 1287 does not reverse 906 and does not pretend to. On production, where 906 is unapplied and 1287
+-- did the work, this rollback is the whole reversal.
 --
 -- Refusals here are RAISE EXCEPTION, never ASSERT. plpgsql.check_asserts is a session setting, so an
 -- ASSERT-based refusal is a comment in any session that has it off, and the file would then report
@@ -177,12 +178,20 @@ BEGIN
   END LOOP;
   RAISE NOTICE '1287 rollback: re-granted % recorded grant rows', v_count;
   -- An apply that changed only the applier's default ACL leaves the relation record
-  -- empty and is still reversible: the defaults block below restores it. Refuse only
-  -- when there is nothing at all to put back.
-  IF NOT (v_count > 0 OR EXISTS (SELECT 1 FROM public._1287_default_before)) THEN
-    RAISE EXCEPTION '1287 rollback: _1287_revoked is empty and no default ACL rows were recorded, so '
-      'there is nothing of 1287''s own to restore. On a database where 906 ran first that is the '
-      'expected state: 906 removed the surface, and 906''s rollback is what puts it back.';
+  -- empty and is still reversible: the defaults block below restores it. Nothing
+  -- recorded at all is a NOTICE, not a refusal - there is nothing to undo. Recorded
+  -- rows that none of which came back is the failure.
+  IF NOT EXISTS (SELECT 1 FROM public._1287_revoked)
+     AND NOT EXISTS (SELECT 1 FROM public._1287_default_before) THEN
+    -- Nothing of 1287's own to undo. That is the expected state on every database where 906 ran
+    -- first, and it is not a failure: the surface those relations lost was removed by 906.
+    RAISE NOTICE '1287 rollback: nothing of 1287''s own to restore - _1287_revoked is empty and no '
+      'default ACL rows were recorded. On a database where 906 ran first that is the expected state: '
+      '906 removed the surface, and 906''s rollback is what puts it back.';
+  ELSIF v_count = 0 THEN
+    -- Rows were recorded and not one of them came back: the restore did not do its work.
+    RAISE EXCEPTION '1287 rollback: _1287_revoked holds % recorded row(s) and none was granted back, '
+      'so the restore did not do its work', (SELECT count(*) FROM public._1287_revoked);
   END IF;
 END
 $grant$;

@@ -95,6 +95,11 @@ namespace Delwaqty.Pos.Core.Import
                 List<int> alsoOn;
                 if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
                 Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts);
+                if (row.Warnings.Count > 0)
+                {
+                    preview.WarningCount++;
+                    if (row.State == ImportRowState.New) preview.NewWithoutPicture++;
+                }
                 switch (row.State)
                 {
                     case ImportRowState.New:
@@ -442,6 +447,16 @@ namespace Delwaqty.Pos.Core.Import
                 if (!HasImageExtension(row.ImageCell))
                 {
                     Reject(row, "image \"" + row.ImageCell + "\" is not a .jpg, .jpeg, .png or .webp file");
+                    return;
+                }
+                if (opts.ImageFiles == null)
+                {
+                    // No folder was handed over, so there is nothing to check the name against. The
+                    // row lands without a picture and the preview says so: rejecting it would tell
+                    // the shop his file is wrong when what happened is that the folder was never
+                    // asked for, and a shipped template would refuse itself on first use.
+                    row.Warnings.Add("no images folder was supplied, so this row lands without its picture ("
+                        + row.ImageCell + ")");
                     return;
                 }
                 var found = FindImage(row.ImageCell, opts.ImageFiles);

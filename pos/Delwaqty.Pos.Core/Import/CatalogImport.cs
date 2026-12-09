@@ -42,6 +42,14 @@ namespace Delwaqty.Pos.Core.Import
 
         public string Reason { get { return string.Join("; ", Reasons); } }
 
+        /// <summary>
+        /// Things the shop should know about a row that is still written. A warning never stops a
+        /// row: it is something that happened to the import, not something wrong with the file.
+        /// </summary>
+        public readonly List<string> Warnings = new List<string>();
+
+        public string Warning { get { return string.Join("; ", Warnings); } }
+
         // Keys the row is matched on.
         public string ItemId;
         public string Barcode;
@@ -99,6 +107,21 @@ namespace Delwaqty.Pos.Core.Import
         public int NewWithoutStock;
         /// <summary>Category names the file introduces that this shop does not already carry, by name.</summary>
         public readonly List<string> NewCategories = new List<string>();
+
+        /// <summary>Rows that are written but carry something the shop should see first.</summary>
+        public int WarningCount;
+        /// <summary>New products that land without a picture because no images folder was supplied.</summary>
+        public int NewWithoutPicture;
+
+        public List<ImportRow> WarningRows
+        {
+            get
+            {
+                var list = new List<ImportRow>();
+                foreach (var r in Rows) if (r.Warnings.Count > 0) list.Add(r);
+                return list;
+            }
+        }
 
         public List<ImportRow> RejectedRows
         {

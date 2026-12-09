@@ -289,9 +289,16 @@ BEGIN
   -- which is exactly what the rollback did before it was corrected. Each block
   -- below performs the reversal the rollback performs and asserts where it lands.
   v_def := pg_get_functiondef('public.accept_ride_request(uuid,uuid)'::regprocedure);
-  ins := substring(v_def from position('/* 1274 A:' in v_def)
+  -- The marker is searched WITH its two leading spaces. Without them the extracted
+  -- block is two characters short of what 1274 spliced, the removal leaves those two
+  -- spaces behind, and the body lands on 4582 instead of the 4580 the forward file pins
+  -- as the pre-image. That is exactly what this assertion caught on its first CI run:
+  -- "removing the insert left accept_ride_request as .../4582, not the chain-left body
+  -- a6b3b59f/4580". The rollback was never wrong - it reverses with the constant it
+  -- wrote, spaces included - this proof was.
+  ins := substring(v_def from position('  /* 1274 A:' in v_def)
                        for position('  UPDATE ride_requests SET status = ''accepted'', responded_at = NOW()' in v_def)
-                         - position('/* 1274 A:' in v_def));
+                         - position('  /* 1274 A:' in v_def));
   ASSERT length(ins) > 0, '1274: the accept_ride_request insert was not found, so this proof cannot run';
   EXECUTE replace(v_def, ins || '  UPDATE ride_requests SET status = ''accepted'', responded_at = NOW()',
                         '  UPDATE ride_requests SET status = ''accepted'', responded_at = NOW()');

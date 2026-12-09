@@ -95,6 +95,43 @@ BEGIN
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1289 rollback: the kill-switch carry insert does not appear exactly once in its patched form; nothing has been changed';
   END IF;
+  v_def := replace(v_def, v_b, v_a);
+
+  -- (5b) the kill-switch branch of the same function, undone in the reverse of the order B5b
+  -- applied it. B5b first took the 1286 carry insert out of this function and then rewrote the
+  -- settlement beside it; undoing them the other way round would leave the branch with the
+  -- accumulation in the wrong place. Each step anchors on the text the step before it produced,
+  -- so a body that does not match raises here rather than leaving a function that calls the
+  -- nine-argument primitive this file has already dropped.
+  v_b := $q$        -- The carry is not written here any more: this call mints its id and hands it over
+        -- with the amount, the primitive writes the carry, settles the row and then proves the row
+        -- it named is there, open, on this order and holding v_short.
+        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
+          '{"kind":"carried"}'::jsonb, gen_random_uuid(), v_short);$q$;
+  v_a := $q$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the kill-switch settlement does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  v_def := replace(v_def, v_b, v_a);
+
+  v_b := $q$        v_carry_total := v_carry_total + v_short;
+        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
+  v_a := $q$        IF ob.order_id IS NOT NULL THEN
+          -- 1286: the marker. This row is a debt the delivery code must not settle:
+          -- it holds cash that did not arrive, and only a cash route can close it.
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at)
+          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now()
+           WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
+                              WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open')
+          ON CONFLICT DO NOTHING;
+        END IF;
+        v_carry_total := v_carry_total + v_short;
+        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the kill-switch carry insert does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
   EXECUTE replace(v_def, v_b, v_a);
 
   -- (4) admin_settle_from_insurance

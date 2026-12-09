@@ -376,20 +376,24 @@ BEGIN
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M1: list reversed failed, got %', j; END IF;
 
   -- ============ M3: payout paid + reversal ============
-  -- w4 was approved by the owner above: the approve-time debit (20) is posted
+  -- NNNN: approval writes no ledger row. The debit lands when the transfer is
+  -- recorded, so a payout that is approved and never paid cannot take the money out of
+  -- the merchant's balance. The assertion this replaces ("the approve-time debit is
+  -- posted") asserted the defect that file exists to remove.
   PERFORM pg_temp.as_user(o);
-  IF NOT EXISTS (SELECT 1 FROM public.merchant_ledger
-                  WHERE merchant_id = m2 AND entry_type = 'debit' AND amount = 20) THEN
-    RAISE EXCEPTION '601 M3: approve-time debit missing'; END IF;
-  -- mark paid: status flips, no new ledger row
-  j := public.admin_mark_payout_paid(w4, '601 bank sent');
+  IF EXISTS (SELECT 1 FROM public.merchant_ledger
+              WHERE merchant_id = m2 AND entry_type = 'debit' AND amount = 20) THEN
+    RAISE EXCEPTION '601 M3: approval wrote a ledger debit - the debit belongs at mark-paid'; END IF;
+  -- mark paid: status flips, the debit is written once and names the request
+  j := public.admin_mark_payout_paid(w4, '601 bank sent', 'TRF-601');
   IF (j->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '601 M3: mark paid failed: %', j; END IF;
   IF (SELECT status FROM public.merchant_payout_requests WHERE id = w4) <> 'paid'
      OR (SELECT paid_by FROM public.merchant_payout_requests WHERE id = w4) IS DISTINCT FROM o
      OR (SELECT paid_at FROM public.merchant_payout_requests WHERE id = w4) IS NULL THEN
     RAISE EXCEPTION '601 M3: not paid / paid_by/paid_at not recorded'; END IF;
-  SELECT count(*) INTO n FROM public.merchant_ledger WHERE merchant_id = m2 AND entry_type = 'debit';
-  IF n <> 1 THEN RAISE EXCEPTION '601 M3: mark paid must not write ledger, debits %', n; END IF;
+  SELECT count(*) INTO n FROM public.merchant_ledger
+   WHERE merchant_id = m2 AND entry_type = 'debit' AND payout_request_id = w4;
+  IF n <> 1 THEN RAISE EXCEPTION '601 M3: mark paid must write exactly one debit naming the request, got %', n; END IF;
   -- reverse the paid payout: reason required, compensating CREDIT row
   -- (not 'reversal': every balance consumer treats non-credit as a debit)
   j := public.admin_reverse_payout(w4, NULL);
@@ -411,7 +415,7 @@ BEGIN
   -- a reversed payout cannot be reversed or marked paid again
   j := public.admin_reverse_payout(w4, 'again');
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION '601 M3: double reversal allowed, got %', j; END IF;
-  j := public.admin_mark_payout_paid(w4, NULL);
+  j := public.admin_mark_payout_paid(w4, NULL, 'TRF-601-b');
   IF j->>'code' <> 'INVALID_STATE' THEN RAISE EXCEPTION '601 M3: reversed payout marked paid, got %', j; END IF;
 
   -- ============ catalog assertions ============
@@ -419,7 +423,7 @@ BEGIN
     RAISE EXCEPTION '601: admin_review_withdrawal missing'; END IF;
   IF to_regprocedure('public.admin_mark_withdrawal_paid(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_mark_withdrawal_paid missing'; END IF;
-  IF to_regprocedure('public.admin_mark_payout_paid(uuid,text)') IS NULL THEN
+  IF to_regprocedure('public.admin_mark_payout_paid(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_mark_payout_paid missing'; END IF;
   IF to_regprocedure('public.admin_reverse_payout(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '601: admin_reverse_payout missing'; END IF;

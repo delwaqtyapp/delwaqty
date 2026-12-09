@@ -18,13 +18,13 @@
 --      write cannot move the authority columns or claim source = 'verified'.
 --   6. a payout carries the region that decided it, an approval with no
 --      authority is refused rather than recorded as an approved row nobody can
---      pay, and mark-paid refuses when the approve-time debit is missing.
+--      pay, and a paid payout whose debit is not there cannot be reversed.
 
 DO $t$
 DECLARE
   v_targets regprocedure[] := ARRAY[
     'public.admin_review_payout(uuid,boolean,text)'::regprocedure,
-    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_mark_payout_paid(uuid,text,text)'::regprocedure,
     'public.admin_reverse_payout(uuid,text)'::regprocedure,
     'public.admin_direct_topup(text,uuid,numeric,text)'::regprocedure,
     'public.admin_create_settlement_code(uuid)'::regprocedure,
@@ -101,15 +101,20 @@ BEGIN
     RAISE EXCEPTION '971: admin_review_payout does not record the approval region';
   END IF;
   FOREACH v_fn IN ARRAY ARRAY[
-    'public.admin_mark_payout_paid(uuid,text)'::regprocedure,
+    'public.admin_mark_payout_paid(uuid,text,text)'::regprocedure,
     'public.admin_reverse_payout(uuid,text)'::regprocedure
   ] LOOP
     v_def := pg_get_functiondef(v_fn);
     IF position('v_region := v_req.region_authority_id;' in v_def) = 0 THEN
       RAISE EXCEPTION '971: % does not read the recorded approval region', v_fn;
     END IF;
-    IF position('LEDGER_NOT_RECONCILED' in v_def) = 0 THEN
-      RAISE EXCEPTION '971: % does not reconcile the approve-time debit', v_fn;
+    -- NNNN: the reconciliation moved with the debit. Mark-paid writes the debit and
+    -- names the request on it; the reversal finds it by that column before it credits
+    -- anything. The assertion is the same question 971 asked (is the debit tied to
+    -- this request, or is this door guessing) against the mechanism that answers it
+    -- now, rather than against a code string that no longer exists.
+    IF position('payout_request_id' in v_def) = 0 THEN
+      RAISE EXCEPTION '971: % does not tie the ledger row to the payout request', v_fn;
     END IF;
   END LOOP;
   FOREACH v_fn IN ARRAY ARRAY[
@@ -247,7 +252,7 @@ $t5$;
 --        records platform authority rather than a region that would say
 --        something false about who decided, and a regional admin still cannot
 --        finish that row;
---    (d) mark-paid refuses when the approve-time debit is missing.
+--    (d) a paid payout whose debit is missing cannot be reversed.
 DO $t6$
 DECLARE
   v_owner uuid := gen_random_uuid();
@@ -266,6 +271,7 @@ DECLARE
   v_req uuid;
   v_req2 uuid;
   v_res jsonb;
+  v_caught text;
   -- _is_country_admin_uid needs an assignment with scope 'descendants' on a
   -- region with no parent, so the admin in this block holds the country root.
   v_country constant uuid := '00000000-0000-0000-0000-000000000001';
@@ -336,7 +342,7 @@ BEGIN
   -- keeps its teeth under the owner.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req, '971 paid');
+  v_res := public.admin_mark_payout_paid(v_req, '971 paid', '971-TRF-A');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: mark-paid failed after the member moved their choice: %', v_res;
@@ -420,7 +426,7 @@ BEGIN
   -- A regional admin still cannot finish it: there is no region to be inside.
   PERFORM set_config('request.jwt.claim.sub', v_admin::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform', '971-TRF-B');
   PERFORM set_config('role','none',true);
   -- 1022: refused at the gate now, so the code is FORBIDDEN rather than
   -- REGION_UNKNOWN. The protection this case exists for - a delegated admin
@@ -435,7 +441,7 @@ BEGIN
   -- The platform owner can.
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req4, '971 platform');
+  v_res := public.admin_mark_payout_paid(v_req4, '971 platform', '971-TRF-C');
   PERFORM set_config('role','none',true);
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the platform owner could not pay a platform-authority row: %', v_res;
@@ -470,18 +476,42 @@ BEGIN
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '971: the third approval failed: %', v_res;
   END IF;
-  DELETE FROM public.merchant_ledger
-   WHERE merchant_id = v_m4 AND entry_type = 'debit'
-     AND description = 'Payout request ' || v_req5::text;
+  -- NNNN: the approval writes no ledger row any more, so the state this case is about
+  -- (a paid payout with nothing debited behind it) is only reachable after the paid
+  -- step. The guard moved with the debit: the reversal refuses to credit against a
+  -- debit that is not there, instead of minting money.
+  IF EXISTS (SELECT 1 FROM public.merchant_ledger
+              WHERE merchant_id = v_m4 AND entry_type = 'debit') THEN
+    RAISE EXCEPTION '971: the approval wrote a ledger debit - the debit belongs at mark-paid';
+  END IF;
   PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
   PERFORM set_config('role','authenticated',true);
-  v_res := public.admin_mark_payout_paid(v_req5, '971 no debit');
+  v_res := public.admin_mark_payout_paid(v_req5, '971 paid', '971-TRF-D');
   PERFORM set_config('role','none',true);
-  IF v_res->>'code' IS DISTINCT FROM 'LEDGER_NOT_RECONCILED' THEN
-    RAISE EXCEPTION '971: mark-paid accepted a row whose debit is missing: %', v_res;
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION '971: the paid step failed: %', v_res;
   END IF;
-  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req5) IS DISTINCT FROM 'approved' THEN
-    RAISE EXCEPTION '971: the refused mark-paid changed the row';
+  DELETE FROM public.merchant_ledger
+   WHERE merchant_id = v_m4 AND entry_type = 'debit'
+     AND payout_request_id = v_req5;
+  v_caught := NULL;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', v_sup::text, true);
+    PERFORM set_config('role','authenticated',true);
+    v_res := public.admin_reverse_payout(v_req5, '971 no debit');
+    PERFORM set_config('role','none',true);
+  EXCEPTION WHEN OTHERS THEN
+    v_caught := SQLERRM;
+    PERFORM set_config('role','none',true);
+  END;
+  IF v_caught IS NULL THEN
+    RAISE EXCEPTION '971: the reversal credited a paid payout whose debit is missing: %', v_res;
+  END IF;
+  IF position('is paid but no' in v_caught) = 0 THEN
+    RAISE EXCEPTION '971: the refusal was not the ledger reconciliation: %', v_caught;
+  END IF;
+  IF (SELECT status FROM public.merchant_payout_requests WHERE id = v_req5) IS DISTINCT FROM 'paid' THEN
+    RAISE EXCEPTION '971: the refused reversal changed the row';
   END IF;
 
   -- fixtures out

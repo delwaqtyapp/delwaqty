@@ -67,7 +67,7 @@ begin
   assert v_r->>'code' = 'SELF_REVIEW_NOT_ALLOWED', '1022: the owner reviewed his own payout: '||v_r::text;
   v_r := public.admin_review_payout(v_req,true);
   assert (v_r->>'ok')::boolean, '1022: the owner could not approve: '||v_r::text;
-  v_r := public.admin_mark_payout_paid(v_req,'1022');
+  v_r := public.admin_mark_payout_paid(v_req,'1022','TRF-1022');
   assert (v_r->>'ok')::boolean, '1022: the owner could not mark paid: '||v_r::text;
   v_r := public.admin_reverse_payout(v_req,'1022 reversal');
   assert (v_r->>'ok')::boolean, '1022: the owner could not reverse: '||v_r::text;

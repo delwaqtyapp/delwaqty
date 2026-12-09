@@ -121,13 +121,20 @@ BEGIN
   v_r := public.admin_review_payout(v_id, true);
   ASSERT (v_r->>'ok')::boolean, '417: approve failed: ' || v_r::text;
   ASSERT (SELECT status FROM public.merchant_payout_requests WHERE id=v_id) = 'approved', '417: not approved';
-  ASSERT (SELECT amount FROM public.merchant_ledger WHERE merchant_id=m1 AND entry_type='debit') = 100,
-    '417: approve posted no debit';
+  -- NNNN: the approval posts no debit; the debit lands when the transfer is recorded.
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_ledger WHERE merchant_id=m1 AND entry_type='debit'),
+    '417: the approval posted a debit - the debit belongs at mark-paid';
   v_r := public.admin_review_payout(v_id, true);
   ASSERT v_r->>'code' = 'INVALID_STATE', '417: double review allowed';
 
-  -- U1 one-arg call now that nothing is pending (positional default
-  -- resolution; PostgREST proven by worker rig + catalog assertion below)
+  -- U1 one-arg call now that nothing is live (positional default
+  -- resolution; PostgREST proven by worker rig + catalog assertion below).
+  -- NNNN: an approved request is still live - the one-live rule covers pending AND
+  -- approved, because an approved amount is no longer in the ledger - so the row is
+  -- settled by recording the transfer before the merchant may ask again.
+  PERFORM set_config('request.jwt.claim.sub', adm::text, true);
+  v_r := public.admin_mark_payout_paid(v_id, '417 transfer', '417-TRF-1');
+  ASSERT (v_r->>'ok')::boolean, '417: settling the approved row failed: ' || v_r::text;
   PERFORM set_config('request.jwt.claim.sub', u1::text, true);
   v_r := public.merchant_request_payout(50);
   ASSERT (v_r->>'ok')::boolean, '417: one-arg call failed: ' || v_r::text;
@@ -153,6 +160,9 @@ BEGIN
   PERFORM set_config('role','authenticated',true);
   v_r := public.admin_review_payout(v_id2, true);
   ASSERT (v_r->>'ok')::boolean, '417: funded approve failed';
+  -- NNNN: settle it before the merchant asks again; an approved row is live.
+  v_r := public.admin_mark_payout_paid(v_id2, '417 transfer 2', '417-TRF-2');
+  ASSERT (v_r->>'ok')::boolean, '417: settling the second approved row failed: ' || v_r::text;
   PERFORM set_config('request.jwt.claim.sub', u3::text, true);
   v_r := public.merchant_request_payout(10, m3);
   v_id2 := (v_r->>'id')::uuid;

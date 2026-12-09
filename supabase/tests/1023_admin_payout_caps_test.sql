@@ -119,6 +119,11 @@ begin
   assert v_lvl = 'region',
     '1023: the approval recorded authority_level '||coalesce(v_lvl,'NULL');
 
+  -- NNNN: an approved request is still live - the approved amount is no longer in the
+  -- ledger, so the one-live rule covers 'approved' as well as 'pending' - and the
+  -- first 5000 is settled by recording the transfer before the merchant asks again.
+  v_r := public.admin_mark_payout_paid(v_id, '1023 transfer 1', '1023-TRF-1');
+  assert (v_r->>'ok')::boolean, '1023: settling the first 5000 failed: '||v_r::text;
   perform set_config('request.jwt.claim.sub',u_m::text,true);
   v_r := public.merchant_request_payout(5000, m1);
   assert (v_r->>'ok')::boolean, '1023: a second 5000 refused although the day allows 10000: '||v_r::text;
@@ -126,6 +131,10 @@ begin
   perform set_config('request.jwt.claim.sub',u_owner::text,true);
   v_r := public.admin_review_payout(v_id,true);
   assert (v_r->>'ok')::boolean, '1023: the owner could not approve the second 5000: '||v_r::text;
+  -- NNNN: settled as well, so the day total is two paid 5000s rather than two live ones,
+  -- and the carried-over row below can be inserted at all.
+  v_r := public.admin_mark_payout_paid(v_id, '1023 transfer 2', '1023-TRF-2');
+  assert (v_r->>'ok')::boolean, '1023: settling the second 5000 failed: '||v_r::text;
 
   -- 10000 spent, so one more unit is over the day
   perform set_config('request.jwt.claim.sub',u_m::text,true);

@@ -413,9 +413,14 @@ BEGIN
   PERFORM 1 FROM public.merchant_payout_requests
    WHERE id=v_payout AND authority_level='platform' AND region_authority_id IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION '971: the platform approval did not record platform authority'; END IF;
+  -- NNNN: the approval posts no debit. The debit lands when the transfer is recorded,
+  -- which is the step that makes this balance drop, so the settlement-model switch
+  -- below still sees a spent balance.
   PERFORM 1 FROM public.merchant_ledger
    WHERE merchant_id=m AND entry_type='debit' AND amount=50;
-  IF NOT FOUND THEN RAISE EXCEPTION 'payout debit missing'; END IF;
+  IF FOUND THEN RAISE EXCEPTION 'the approval posted a debit - the debit belongs at mark-paid'; END IF;
+  a := public.admin_mark_payout_paid(v_payout, 'settlement transfer', 'SETTLE-TRF-1');
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'payout paid failed: %', a; END IF;
 
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);
@@ -433,7 +438,12 @@ BEGIN
   IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout failed: %', a; END IF;
   PERFORM set_config('request.jwt.claim.sub', adm::text, true);
   PERFORM set_config('role','authenticated',true);
-  PERFORM public.admin_review_payout(v_payout, true);
+  a := public.admin_review_payout(v_payout, true);
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second approval failed: %', a; END IF;
+  -- NNNN: the second payout is settled too, because approval no longer moves the
+  -- balance; the model switch below is about a merchant whose money has left.
+  a := public.admin_mark_payout_paid(v_payout, 'settlement transfer 2', 'SETTLE-TRF-2');
+  IF a->>'ok' <> 'true' THEN RAISE EXCEPTION 'second payout paid failed: %', a; END IF;
   PERFORM set_config('role','none',true);
   PERFORM set_config('request.jwt.claim.sub', m_user::text, true);
   PERFORM set_config('role','authenticated',true);

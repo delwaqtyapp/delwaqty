@@ -25,12 +25,18 @@
 -- WHAT THIS DOES. Shuts both, and nothing else:
 --   * platform_settlements: REVOKE INSERT, UPDATE, DELETE FROM authenticated, and drop the policy.
 --     Neither client uses the door; the admin screen selects and submits through the RPC.
---   * pos_sales: REVOKE DELETE FROM authenticated, and replace `pos_sales_admin` with a FOR SELECT
---     policy carrying the same USING expression. **This also removes admin INSERT and UPDATE through
---     the client role, because the policy was what allowed them.** The writes go through the definer
+--   * pos_sales: REVOKE INSERT, UPDATE and DELETE FROM authenticated, and replace `pos_sales_admin`
+--     with a FOR SELECT policy carrying the same USING expression. The writes go through the definer
 --     RPCs (`pos_create_sale` and the void paths), so nothing in the product loses a path - but if an
---     admin tool ever needs INSERT or UPDATE on the table directly, grant those two and leave DELETE
---     out.
+--     admin tool ever needs a write on the table directly, that is a GRANT someone makes on purpose,
+--     with a name and a reason attached.
+--
+--     The three verbs are revoked rather than left to the policy, and that is deliberate. The old
+--     policy was FOR ALL, so it was what allowed the client role's INSERT and UPDATE: closing them by
+--     replacing the policy with a FOR SELECT one closes them only for as long as nobody adds a
+--     FOR UPDATE or FOR ALL policy back. A revoke has to be undone on purpose. A verb held shut by the
+--     absence of a policy is a verb waiting for the next person to write one, and the postcheck would
+--     keep passing while it reopened.
 --
 -- RECORDED, NOT FIXED: `orders_update_merchant_owner` (UPDATE on public.orders, USING and WITH CHECK
 -- `(user_id = auth.uid()) OR _is_merchant_owner_only(merchant_id)`) reads as though `merchant_id`
@@ -62,7 +68,7 @@ BEGIN
   EXECUTE 'DROP POLICY IF EXISTS settlements_admin_insert ON public.platform_settlements';
 
   -- pos_sales: DELETE out, and the FOR ALL policy replaced by the SELECT half of it.
-  EXECUTE 'REVOKE DELETE ON public.pos_sales FROM authenticated';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.pos_sales FROM authenticated';
   EXECUTE 'DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales';
   EXECUTE 'CREATE POLICY pos_sales_admin ON public.pos_sales FOR SELECT TO authenticated USING (_admin_write_scope(_merchant_region_id(merchant_id)))';
 
@@ -82,6 +88,8 @@ BEGIN
       CASE WHEN has_table_privilege('authenticated','public.platform_settlements','INSERT') THEN 'platform_settlements INSERT' END,
       CASE WHEN has_table_privilege('authenticated','public.platform_settlements','UPDATE') THEN 'platform_settlements UPDATE' END,
       CASE WHEN has_table_privilege('authenticated','public.platform_settlements','DELETE') THEN 'platform_settlements DELETE' END,
+      CASE WHEN has_table_privilege('authenticated','public.pos_sales','INSERT') THEN 'pos_sales INSERT' END,
+      CASE WHEN has_table_privilege('authenticated','public.pos_sales','UPDATE') THEN 'pos_sales UPDATE' END,
       CASE WHEN has_table_privilege('authenticated','public.pos_sales','DELETE') THEN 'pos_sales DELETE' END
     ]) AS p
    WHERE p IS NOT NULL;
@@ -102,6 +110,6 @@ BEGIN
     RAISE EXCEPTION '1257: the pos_sales policy pin still drifts after the re-pin';
   END IF;
 
-  RAISE NOTICE '1257: settlements INSERT/UPDATE/DELETE and pos_sales DELETE are closed to authenticated; pos_sales_admin is SELECT-only';
+  RAISE NOTICE '1257: settlements INSERT/UPDATE/DELETE and pos_sales INSERT/UPDATE/DELETE are closed to authenticated; pos_sales_admin is SELECT-only';
 END
 $door$;

@@ -3,7 +3,7 @@
 -- 1257 did four things, and this file undoes exactly those four:
 --   1. REVOKE INSERT, UPDATE, DELETE ON public.platform_settlements FROM authenticated
 --   2. DROP POLICY settlements_admin_insert ON public.platform_settlements
---   3. REVOKE DELETE ON public.pos_sales FROM authenticated
+--   3. REVOKE INSERT, UPDATE, DELETE ON public.pos_sales FROM authenticated
 --   4. DROP POLICY pos_sales_admin ON public.pos_sales and create it again as SELECT-only
 --
 -- The state restored here is the one the tree carries, read out of a database built from it
@@ -21,10 +21,10 @@
 --     public._admin_write_scope(public._merchant_region_id(merchant_id)) expression in USING
 --     and in WITH CHECK, as 359_close_admin_passthroughs.sql:115-120 defines it.
 --
--- The FOR ALL half is the one that is easy to lose. 1257 revoked only DELETE on pos_sales, and
--- the INSERT and UPDATE the client role held there came from the policy's being FOR ALL. A
--- rollback that restored the DELETE grant alone would leave an admin able to delete a sale and
--- still unable to insert one.
+-- The FOR ALL half is the one that is easy to lose. 1257 revoked INSERT, UPDATE and DELETE on
+-- pos_sales, and the INSERT and UPDATE the client role held there came from the policy's being FOR
+-- ALL as well as from the table grant. A rollback that restored the DELETE grant alone would leave
+-- an admin able to delete a sale and still unable to insert one.
 --
 -- Each policy is dropped before it is created, so the file leaves the same state whether or not
 -- 1257 was applied: where it was not, the DROP takes the policy 1257 would have dropped and the
@@ -38,7 +38,7 @@ CREATE POLICY settlements_admin_insert ON public.platform_settlements
   FOR INSERT TO authenticated
   WITH CHECK ((admin_id = auth.uid()) AND public._is_country_admin_uid(auth.uid()));
 
-GRANT DELETE ON public.pos_sales TO authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.pos_sales TO authenticated;
 
 DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales;
 CREATE POLICY pos_sales_admin ON public.pos_sales
@@ -68,6 +68,10 @@ BEGIN
            THEN 'platform_settlements UPDATE' END,
       CASE WHEN NOT has_table_privilege('authenticated','public.platform_settlements','DELETE')
            THEN 'platform_settlements DELETE' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','INSERT')
+           THEN 'pos_sales INSERT' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','UPDATE')
+           THEN 'pos_sales UPDATE' END,
       CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','DELETE')
            THEN 'pos_sales DELETE' END
     ]) AS p
@@ -103,6 +107,6 @@ BEGIN
     RAISE EXCEPTION 'r1257: the pos_sales policy pin still drifts after the restore';
   END IF;
 
-  RAISE NOTICE 'r1257: platform_settlements INSERT/UPDATE/DELETE and pos_sales DELETE are open to authenticated again; settlements_admin_insert is back as 000_baseline.sql:19853 created it and 367:105 altered it, pos_sales_admin is back as 359:115-120 defines it, and the pos_sales pin is retaken';
+  RAISE NOTICE 'r1257: platform_settlements INSERT/UPDATE/DELETE and pos_sales INSERT/UPDATE/DELETE are open to authenticated again; settlements_admin_insert is back as 000_baseline.sql:19853 created it and 367:105 altered it, pos_sales_admin is back as 359:115-120 defines it, and the pos_sales pin is retaken';
 END
 $r1257$;

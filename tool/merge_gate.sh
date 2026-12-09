@@ -108,7 +108,12 @@ gate() {
   local ctx missing=0
   for ctx in "${REQUIRED_CONTEXTS[@]}"; do
     local row st cc app
-    row=$(jq -r --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.completed_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$dir/checks.json")
+    # Order by started_at, never completed_at. The gate updates one check run in place per head,
+    # so a conclusion can change while completed_at keeps the time the run first finished -
+    # verdict-lanes at 7b587eb84 read completed_at 13:24:37Z with a conclusion that flipped later.
+    # "The last run" as computed from completed_at is not necessarily the run whose conclusion is
+    # live. started_at and the run id both move when a new run appears.
+    row=$(jq -r --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.started_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$dir/checks.json")
     st=${row%%|*}; cc=${row#*|}; cc=${cc%%|*}; app=${row##*|}
     if [ "$app" != "-" ] && [ "$app" != "github-actions" ]; then
       echo "REFUSED: the required context '$ctx' comes from app '$app', not Actions, so it does not count"

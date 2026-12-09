@@ -602,6 +602,19 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
   run_case "z14 a client-only diff with Harness suites red still refuses" 2 "$tmp/code_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_harness_red.json" "PENDING: Harness suites"
   run_case "z15 a truncated changed-file list refuses, built by the producer" 2 "$tmp/trunc_live.json" "CI lane" "" "$tmp/a.json" "" "truncated"
   run_case "z16 a rename out of supabase/ still requires Harness suites, because previous_filename is in the list" 2 "$tmp/rename_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_none.json" "Harness suites is required for this diff"
+  # PRODUCED BY is the one field no other rule reads: the self-approval check compares APPROVED BY
+  # against the producer the gate resolved itself, not against this string. So a wrong-but-agreed
+  # label is harmless and a disagreeing one is fatal, which is what it was on #1423 - a reviewed,
+  # tested fix held because two lanes wrote two different strings. Both directions are here, or the
+  # refusal case could pass for some other reason and prove nothing.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'cashier lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'money chain lane')" 3)" > "$tmp/pbd.json"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'money chain lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'money chain lane')" 3)" > "$tmp/pbdok.json"
+  # The seam. gate() takes the producer as an argument and never reads PRODUCED BY out of a comment,
+  # so the disagreement rule is unreachable from a fixture: two GOs naming different producers pass
+  # here. That is why z19 has to drive live(). If this case ever goes red, the rule moved into gate()
+  # and z19 should move with it.
+  run_case "z17 the fixture path does not read PRODUCED BY at all, so it cannot refuse a disagreement" 0 "$tmp/code.json" "money chain lane" "" "$tmp/pbd.json"
+  run_case "z18 the same two GOs agreeing on PRODUCED BY pass" 0 "$tmp/money.json" "money chain lane" "" "$tmp/pbdok.json"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -640,6 +653,37 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
     else failn=$((failn+1)); echo "FAIL  livetrunc: live() stopped at the page limit and wrote $lt31 ($lv31), wanted boolean true"; fi
   else failn=$((failn+1)); echo "FAIL  livetrunc: live() wrote no pr.json"; fi
   stub_live "$tmp/live3.json" 2
+  # PRODUCED BY is read in live(), from the verdict text, and nowhere else. So the refusal that held
+  # #1423 for an hour can only be proved through live(), with api() stubbed to serve the comments.
+  stub_verdicts() { # comments-file out-json
+    (
+      TOKEN=stub PR_JSON_OUT="$2" STUB_COMMENTS="$1"
+      api() {
+        case "$1" in
+          */pulls/999) printf '{"head":{"sha":"%s"},"base":{"sha":"%s"},"mergeable":true}' "$head" "$head" ;;
+          */files*) printf '[{"filename":"lib/features/cart/presentation/cart_page.dart","patch":""}]' ;;
+          */comments*) cat "$STUB_COMMENTS" ;;
+          */check-runs*)
+            jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" \
+              '{check_runs: ($names|map({name:.,status:"completed",conclusion:"success",completed_at:"2026-12-09T12:00:00Z",app:{slug:"github-actions"}}))}' ;;
+          *) printf '[]' ;;
+        esac
+      }
+      live 999 stub/repo 2>&1
+      echo "LIVE-EXIT=$?"
+    )
+  }
+  gh_cmt() { jq -nc --arg b "$1" --arg at "${2:-2026-12-09T12:00:00Z}" '{user:{login:"delwaqtyapp"}, body:$b, created_at:$at, html_url:"https://example.invalid/c"}'; }
+  jq -s '.' <(gh_cmt "$(body "$head" GO 'code reviewer' 'cashier lane')" 2026-12-09T11:00:00Z) \
+            <(gh_cmt "$(body "$head" GO 'security reviewer' 'money chain lane')" 2026-12-09T11:05:00Z) > "$tmp/vbad.json"
+  jq -s '.' <(gh_cmt "$(body "$head" GO 'code reviewer' 'money chain lane')" 2026-12-09T11:00:00Z) \
+            <(gh_cmt "$(body "$head" GO 'security reviewer' 'money chain lane')" 2026-12-09T11:05:00Z) > "$tmp/vok.json"
+  outv=$(stub_verdicts "$tmp/vbad.json" "$tmp/vbad_pr.json")
+  if grep -qF "disagree about PRODUCED BY" <<<"$outv" && grep -q "LIVE-EXIT=2" <<<"$outv"; then pass=$((pass+1)); echo "  OK:  z19 live() refuses two GOs that name different producers"
+  else failn=$((failn+1)); echo "FAIL  z19 live() did not refuse a PRODUCED BY disagreement"; printf '%s\n' "$outv" | sed 's/^/      /'; fi
+  outv=$(stub_verdicts "$tmp/vok.json" "$tmp/vok_pr.json")
+  if ! grep -qF "disagree about PRODUCED BY" <<<"$outv" && grep -q "LIVE-EXIT=0" <<<"$outv"; then pass=$((pass+1)); echo "  OK:  z20 live() accepts two GOs that name the same producer"
+  else failn=$((failn+1)); echo "FAIL  z20 live() refused two GOs that agree on PRODUCED BY"; printf '%s\n' "$outv" | sed 's/^/      /'; fi
   if [ -f "$tmp/live3.json" ]; then
     st=$(jq -r '.files_truncated|type' "$tmp/live3.json"); sv=$(jq -r '.files_truncated' "$tmp/live3.json")
     if [ "$st" = "boolean" ] && [ "$sv" = "false" ]; then pass=$((pass+1)); echo "  OK:  liveshort: live() stopped on a short page and wrote files_truncated as a boolean false"
@@ -714,6 +758,7 @@ mutations() {
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
   mutate no_security l
+  mutate no_produced_singleton z19
   mutate no_sticky_hold d
   mutate no_money_paths a
   mutate no_rpc_rule n
@@ -813,7 +858,9 @@ live() {
     echo "REFUSED: no GO verdict states PRODUCED BY, so the gate cannot tell whether the approving lane produced the change"
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
-  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
+  if [ "$MUTANT" != "no_produced_singleton" ]; then
+    case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
+  fi
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
   local rc; gate "$dir" "$produced"; rc=$?

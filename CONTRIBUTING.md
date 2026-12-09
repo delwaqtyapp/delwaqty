@@ -152,7 +152,11 @@ that should be a commit rather than a setting someone flipped.
 The check needs a token with admin read on the repository, which the Actions `GITHUB_TOKEN` does
 not have - the protection endpoint returns 403 to it. That is why this lives in the merge path
 rather than in a workflow job: a job that cannot read the protection would report either a
-permanent red or a green that means nothing.
+permanent red or a green that means nothing. Do not "fix" that by adding an admin-read token to
+the repository's secrets. This repository is public, a long-lived admin token in it is exactly the
+class of credential the 2026-12-09 secret scan found in the history, and the merge-path version is
+the better check anyway: the token that merges is the token that reads, so there is no gap between
+what the check saw and what the merge did.
 
 ## Reading a CI job log or golden-failures artifact
 

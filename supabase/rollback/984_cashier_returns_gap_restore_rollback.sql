@@ -316,7 +316,10 @@ ALTER TABLE public.pos_stock_moves ADD CONSTRAINT pos_stock_moves_kind_check
 
 DO $post$
 DECLARE
-  v_src text;
+  v_src          text;
+  v_ledger_state text;
+  v_ledger       text;
+  v_high         int;
 BEGIN
   IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '837') THEN
     -- 837 ran here: this database had the six-argument close before 984, gets 837's body back, and
@@ -344,6 +347,52 @@ BEGIN
   -- is the operator's, printed loudly rather than taken - and printed only here, after every
   -- assertion above has passed, because removing the row after a rollback that did not commit
   -- leaves a half-applied state the applier cannot see.
-  RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. The 984 row is still there, so the next pending-only deployment WILL NOT re-apply 984. Remove it before the next deployment if the returns feature should come back: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''984''; and expect DELETE 1 - DELETE 0 means it was already gone, and someone should ask why. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the returns objects behind and the next deployment will select 984 again.';
+  --
+  -- This block already reads the ledger, but it read version 837, and the notice below then
+  -- asserted a fact about version 984 that nothing had read - two sentences before telling the
+  -- operator a DELETE 0 would mean the row had already gone. So the 984 row is read here, after
+  -- every assertion above has passed, and the notice is emitted from the branch the read chose.
+  -- A read that fails is caught rather than raised: an unreadable ledger must not abort a
+  -- restore that has already happened, and it must not be reported as a row this file saw.
+  BEGIN
+    IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
+      v_ledger_state := 'no_table';
+      v_ledger := 'this database has no supabase_migrations.schema_migrations table, so this file did not check for a 984 row';
+    ELSE
+      -- The high-water is what decides whether a missing row makes 984 applicable again, and the
+      -- answer is not the obvious one: the applier refuses a version at or below it even when the
+      -- row is absent (tool/apply_migration.py, plan), and rolling back never lowers it. Read here
+      -- so the notice reports it instead of promising a reapplication the tool would refuse.
+      SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)
+        INTO v_high
+        FROM supabase_migrations.schema_migrations
+       WHERE version ~ '^[0-9]';
+      IF EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '984') THEN
+        v_ledger_state := 'recorded';
+        v_ledger := 'the 984 row is still in supabase_migrations.schema_migrations';
+      ELSE
+        v_ledger_state := 'absent';
+        v_ledger := format('there is no 984 row in supabase_migrations.schema_migrations, and the registry high-water here is %s', v_high);
+      END IF;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    v_ledger_state := 'unknown';
+    v_ledger := format('this file could not read supabase_migrations.schema_migrations (SQLSTATE %s: %s), so it does not know whether a 984 row exists', SQLSTATE, SQLERRM);
+  END;
+
+  IF v_ledger_state = 'recorded' THEN
+    RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. The 984 row is still there, read after the restore, so the next pending-only deployment WILL NOT re-apply 984. Remove it before the next deployment if the returns feature should come back: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''984''; and expect DELETE 1 - a DELETE 0 now means the row went between this read and your delete, which someone should ask about. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the returns objects behind and the next deployment will select 984 again.';
+  ELSIF v_ledger_state = 'absent' THEN
+    RAISE NOTICE '984 rollback: the pre-984 shape is restored, and there is no 984 row in '
+      'supabase_migrations.schema_migrations, so there is nothing in the ledger to keep or delete. If you '
+      'expected a 984 row here, find out why it is gone before doing anything else: a row deleted by hand '
+      'looks exactly like this. %s',
+      CASE WHEN 984 <= v_high
+           THEN format('This registry''s high-water is %s, at or above 984, so a pending-only deployment will not select 984 even though its row is missing: the applier refuses a version at or below the high-water, and rolling back never lowers it. Nothing this rollback does lowers the high-water - it restores the pre-984 shape - so that reading stands unless a migration above 984 lands first. The returns feature therefore has to come back as a new migration number, reviewed with its own pre-image guard, and until it does it stays absent.', v_high)
+           ELSE format('This registry''s high-water is %s, below 984, so as things stand a pending-only deployment will select 984 again if its file is still in the tree, and the returns feature comes back with it; nothing in the ledger has to change for that to happen. That holds only while the high-water stays below 984: it was read at this moment, and a migration that lands above it before that deployment makes the applier refuse 984 instead. If that is not what you want, the alternative is a new migration number, reviewed with its own pre-image guard.', v_high)
+      END;
+  ELSE
+    RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: it restored the pre-984 shape and did NOT touch supabase_migrations.schema_migrations. On the ledger this file can only report what it saw, and %. If a 984 row is there, the next pending-only deployment WILL NOT re-apply 984, so remove it before the next deployment if the returns feature should come back - after confirming this rollback committed, because removing the row after a rollback that did not commit leaves a half-applied state the applier cannot see. Confirm the row first: select version from supabase_migrations.schema_migrations where version = ''984'';', v_ledger;
+  END IF;
 END
 $post$;

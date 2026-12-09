@@ -8466,6 +8466,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get posErrStock => 'الكمية المتوفرة من أحد الأصناف غير كافية';
 
   @override
+  String get posErrRecordsIncomplete =>
+      'سجلات الدفعات مش متطابقة مع كمية الصنف. اعمل جرد للصنف وظبط الكمية عشان تقدر تبيعه.';
+
+  @override
   String get posErrUnavailable => 'أحد الأصناف لم يعد متاحًا';
 
   @override
@@ -13058,4 +13062,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'كابتن $name';
   }
+
+  @override
+  String get adminPayoutCapsUnknown =>
+      'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
+
+  @override
+  String get reversalReasonRequired => 'سبب إلغاء الرفض (مطلوب)';
+
+  @override
+  String get reversalReasonHint =>
+      'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
 }

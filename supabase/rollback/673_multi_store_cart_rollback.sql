@@ -180,6 +180,27 @@ begin
   return NEW;
 end;
 $function$;
+-- search_path sweep: the restore above sets search_path without pg_temp, and a pg_temp
+-- that is not listed is searched FIRST, so 'public' alone is the vulnerable form, not the
+-- hardened one. Listing it explicitly is what 550/549/840 do; this line keeps the rollback
+-- from quietly undoing them.
+ALTER FUNCTION public.merchants_guard_sensitive_fields() SET search_path TO public, pg_temp;
+
+DO $search_path_sweep$
+BEGIN
+  IF to_regprocedure('public.merchants_guard_sensitive_fields()') IS NULL THEN
+    RAISE EXCEPTION 'search_path sweep: public.merchants_guard_sensitive_fields() is not in the database after the restore above';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p CROSS JOIN LATERAL unnest(p.proconfig) AS c
+     WHERE p.oid = to_regprocedure('public.merchants_guard_sensitive_fields()')
+       AND c ILIKE 'search_path=%pg_temp%'
+  ) THEN
+    RAISE EXCEPTION 'search_path sweep: public.merchants_guard_sensitive_fields() restored with search_path that does not list pg_temp';
+  END IF;
+END
+$search_path_sweep$;
+
 
 DROP FUNCTION IF EXISTS public.multi_store_cart_enabled();
 DROP FUNCTION IF EXISTS public.admin_set_merchant_fulfillment_type(uuid, text, text);
@@ -204,8 +225,13 @@ BEGIN
     RAISE EXCEPTION '673 rollback proof: create_order not restored to a known post-672 body (len %, md5 %)', length(v_prosrc), md5(v_prosrc);
   END IF;
   -- Guard back to the pinned 470 body.
-  IF md5(pg_get_functiondef('public.merchants_guard_sensitive_fields()'::regprocedure))
-     IS DISTINCT FROM 'cf9197551e989bb1dce77702b846eb17' THEN
+  -- prosrc, not pg_get_functiondef: the footer carries the search_path setting this file
+  -- sets in the $search_path_sweep$ block above, so a digest of the definition would move
+  -- with it. The body is what this proof is about. Digest computed from the literal body
+  -- restored above (2068 characters); the definition digest cf919755 is the 470 pin.
+  IF (SELECT md5(p.prosrc) FROM pg_proc p
+       WHERE p.oid = 'public.merchants_guard_sensitive_fields()'::regprocedure)
+     IS DISTINCT FROM '5d4656402f35947f0ba250f5f46a2306' THEN
     RAISE EXCEPTION '673 rollback proof: merchants_guard_sensitive_fields not restored';
   END IF;
   -- View back to the pinned live definition, barrier option and ACL.

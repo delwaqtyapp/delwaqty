@@ -84,6 +84,12 @@ WHAT A RUN STILL CANNOT CHECK, BY NAME (the 878-945 band, measured 2026-12-06)
   * Refuses a file that is not the one on origin/master (--allow-uncommitted
     overrides; the reason is printed), and refuses a file that contains its own
     transaction control or a psql meta-command.
+  * Refuses a file whose text is not the one its caller validated, when the caller
+    passes --expect-md5. A caller that resolved the file, printed its digest and
+    then launched this tool has read the same file twice at two different times:
+    if the checkout moved in between, this tool would otherwise commit SQL nobody
+    checked, and the caller's own postcheck would only notice afterwards.
+    tool/restore_recipe.py passes it for exactly that reason.
 
 THE TRANSACTION CHECK IS A PARSE, NOT A TEXT SCAN
 
@@ -145,6 +151,11 @@ USAGE
     # Does the database agree with these files? Read-only: the statements are
     # checked to be reads and the session is set read-only by the server.
     tool/apply_migration.py --target ... --verify supabase/migrations/*.sql
+
+    # The caller already resolved this file and accepted this digest: refuse if
+    # the text on disk is not that text any more. One file per run.
+    tool/apply_migration.py --target ... --apply --confirm 878 \
+        --expect-md5 3934eac7... supabase/migrations/878_x.sql
 
     # The same, as a gate: a file that could not be verified at all fails too.
     tool/apply_migration.py --target ... --verify --strict supabase/migrations/*.sql
@@ -901,11 +912,34 @@ def build_batch(migration):
 # ---------------------------------------------------------------------------
 # Planning and applying
 # ---------------------------------------------------------------------------
-def resolve_all(paths, allow_uncommitted, check_transactions=True):
+def check_expected_digest(migrations, expect_md5):
+    """Refuse when the text that would run is not the text the caller validated.
+
+    Separate from resolve_all so it can be proven without a repository checkout, and
+    because it is the whole of the caller's pin: everything else here re-derives the
+    file at its own time.
+    """
+    if len(migrations) != 1:
+        raise Refused("--expect-md5 describes one file's text, and %d files were named. "
+                      "Pass one file per run, or drop --expect-md5." % len(migrations))
+    found = migrations[0]
+    if found.md5 != expect_md5:
+        raise Refused("%s is %s on disk now, and the caller validated %s. The file changed "
+                      "between the two reads, so the SQL that would run is not the SQL "
+                      "that was checked. Nothing was applied."
+                      % (found.name, found.md5, expect_md5))
+
+
+def resolve_all(paths, allow_uncommitted, check_transactions=True, expect_md5=None):
     """Validate every file, before anything connects.
 
     A refusal that happens after connecting is a refusal that can happen after
     committing, so this stage runs first and touches nothing but the files.
+
+    expect_md5 is the digest a caller validated for the one file it is asking for.
+    Without it this tool re-derives the text itself, which answers the same question
+    at a later time: a checkout that moved in between gets committed under a number
+    somebody already checked a different body for.
     """
     migrations = [resolve_input(p, allow_uncommitted, check_transactions)
                   for p in paths]
@@ -914,6 +948,8 @@ def resolve_all(paths, allow_uncommitted, check_transactions=True):
         raise Refused("the same version was named twice: %s" % versions)
     if versions != sorted(versions, key=lambda v: (int(re.match(r"[0-9]+", v).group(0)), v)):
         raise Refused("files must be named in ascending order: %s" % versions)
+    if expect_md5 is not None:
+        check_expected_digest(migrations, expect_md5)
     return migrations
 
 
@@ -1707,6 +1743,50 @@ def self_test():
             except AssertionError:
                 ok = False
             case("refused before a transport exists: %s" % label, ok)
+
+        # The digest a caller accepted, against the text this tool would apply. A
+        # caller that resolved the file and printed its digest has read it at one
+        # time and launched this tool at another; if the checkout moved in between,
+        # the SQL that would run is not the SQL that was checked. MIGRATIONS_DIR
+        # points at tmp here, so these go through the real resolve_input.
+        digest_path = tmp / "998_validated.sql"
+        digest_path.write_text("SELECT 1;\n", encoding="utf-8")
+        accepted = Migration(digest_path).md5
+        digest_path.write_text("SELECT 2;\n", encoding="utf-8")
+        changed = Migration(digest_path).md5
+        other_path = tmp / "997_other.sql"
+        other_path.write_text("SELECT 1;\n", encoding="utf-8")
+        mismatch = ""
+        try:
+            resolve_all([str(digest_path)], True, expect_md5=accepted)
+        except Refused as exc:
+            mismatch = str(exc)
+        case("a file that changed since it was validated is refused", mismatch != "")
+        case("that refusal names both digests", accepted in mismatch and changed in mismatch)
+        try:
+            resolve_all([str(digest_path)], True, expect_md5=changed)
+            current_digest_passes = True
+        except Refused:
+            current_digest_passes = False
+        case("the digest the file has now is not refused", current_digest_passes)
+        case("--expect-md5 describes one file's text",
+             refused(lambda: resolve_all([str(other_path), str(digest_path)], True,
+                                         expect_md5=changed)))
+        digest_argv = [str(digest_path), "--target", "project:abc", "--apply",
+                       "--allow-uncommitted", "--confirm", "998"]
+        stopped_before_transport = False
+        try:
+            stopped_before_transport = main(digest_argv + ["--expect-md5", accepted]) != 0
+        except AssertionError:
+            stopped_before_transport = False
+        case("refused before a transport exists: the file changed since it was validated",
+             stopped_before_transport)
+        reached_transport = False
+        try:
+            main(digest_argv + ["--expect-md5", changed])
+        except AssertionError:
+            reached_transport = True
+        case("the digest the file has now is not what stops the run", reached_transport)
     finally:
         globals()["transport_for"] = saved_transport
         globals()["MIGRATIONS_DIR"] = saved_dir
@@ -1935,6 +2015,9 @@ def main(argv):
                              "whose object is already there")
     parser.add_argument("--allow-uncommitted", action="store_true",
                         help="apply a file that is not the one on origin/master")
+    parser.add_argument("--expect-md5", metavar="HEX",
+                        help="the md5 of the file text the caller validated; refuse, before "
+                             "connecting, if the file on disk hashes to anything else")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
@@ -1964,7 +2047,8 @@ def main(argv):
         # Every file is checked before a transport is constructed, so a refusal
         # cannot land on the far side of a connection - let alone of a commit.
         migrations = resolve_all(args.files, args.allow_uncommitted,
-                                 check_transactions=not args.verify)
+                                 check_transactions=not args.verify,
+                                 expect_md5=args.expect_md5)
         versions = [m.version for m in migrations]
         transport = transport_for(args.target)
         database, server, _user = prove_target(transport)

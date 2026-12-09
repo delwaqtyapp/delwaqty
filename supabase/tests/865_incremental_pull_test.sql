@@ -23,15 +23,22 @@ DECLARE
   p1 uuid := gen_random_uuid();
   p2 uuid := gen_random_uuid();
   p3 uuid := gen_random_uuid();
-  r1 jsonb; r2 jsonb; r3 jsonb; r4 jsonb; r5 jsonb; r6 jsonb; r7 jsonb;
+  r1 jsonb; r2 jsonb; r3 jsonb; r3b jsonb; r4 jsonb; r5 jsonb; r6 jsonb; r7 jsonb;
   cur jsonb; v_err text;
 BEGIN
   INSERT INTO auth.users(id, email) VALUES (own, 'z861.owner@example.invalid'), (oth, 'z861.other@example.invalid');
   INSERT INTO public.merchants(id, name, owner_user_id, type, status) VALUES (mer, 'z861-shop', own, 'food', 'active');
   INSERT INTO public.cashier_licenses(merchant_id, license_key, plan, pro, status, grace_days)
     VALUES (mer, '865-K1', 'core_monthly', true, 'active', 3);
-  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available) VALUES
-    (p1, mer, 'p1', 10, 100, true), (p2, mer, 'p2', 20, 100, true);
+  -- The fixture products were last touched a minute ago, not "now". now() is
+  -- transaction-start time, so inside this one transaction an insert, a pull and a delete
+  -- all carry the same instant: the first pull's cursor equals the tombstone's deleted_at,
+  -- and no predicate can tell "later" from "the same instant". A minute of daylight lets
+  -- the deletion be genuinely after the cursor, which is the real shape - a till pulls, and
+  -- the product is deleted afterwards - and the cursor stays the server's own value.
+  INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available, updated_at) VALUES
+    (p1, mer, 'p1', 10, 100, true, now() - interval '1 minute'),
+    (p2, mer, 'p2', 20, 100, true, now() - interval '1 minute');
   INSERT INTO public.pos_customers(id, merchant_id, name) VALUES (c1, mer, 'c1'), (c2, mer, 'c2');
   INSERT INTO public.pos_debt_ledger(merchant_id, customer_id, kind, amount) VALUES (mer, c1, 'charge', 50);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', own, 'role', 'authenticated')::text, true);
@@ -54,6 +61,10 @@ BEGIN
   ASSERT (r2->'cursor'->>'ledger_after') = (cur->>'ledger_after'), '865 B: the ledger cursor moved with nothing new';
 
   -- C: a deleted product is reported once, and is no longer in the list
+  -- 1131 refuses to delete a product that has stock movements, which is the right refusal for a
+  -- merchant and the wrong one for a fixture teardown: the movement record goes first, then the
+  -- product, so the tombstone this block is about is still what the pull reports.
+  DELETE FROM public.pos_stock_moves WHERE product_id = p2;
   DELETE FROM public.products WHERE id = p2;
   r3 := public.cashier_sync_pull(mer, (cur->>'products_since')::timestamptz,
       (cur->>'customers_since')::timestamptz, (cur->>'ledger_after')::bigint);
@@ -63,6 +74,20 @@ BEGIN
   ASSERT (SELECT count(*) FROM jsonb_array_elements(r3->'products') x WHERE (x->>'id')::uuid = p2) = 0,
     '865 C: the deleted product came back as a product';
   cur := r3->'cursor';
+
+  -- C2: the tombstone now sits exactly at the cursor the response handed back, and a
+  --     strict predicate must not deliver it again. This is what 1161 changed: with
+  --     "deleted_at >= v_boundary" the cursor is the tombstone's own timestamp, so every
+  --     poll re-sent the same deletion forever. Nothing else in this file fails under
+  --     ">=" - B has no tombstone yet and F and H read with a boundary older than it - so
+  --     this assertion is the only one that pins the strict comparison rather than the
+  --     text of it.
+  r3b := public.cashier_sync_pull(mer, (cur->>'products_since')::timestamptz,
+      (cur->>'customers_since')::timestamptz, (cur->>'ledger_after')::bigint);
+  ASSERT jsonb_array_length(r3b->'products_deleted') = 0,
+    '865 C2: the same tombstone came back twice';
+  ASSERT (cur->>'products_since')::timestamptz = (SELECT max(deleted_at) FROM public.pos_product_tombstones WHERE merchant_id = mer),
+    '865 C2: the cursor is not the tombstone it just delivered, so the duplicate case is not being tested';
 
   -- D: a deactivated customer is returned as inactive; an untouched one is not
   UPDATE public.pos_customers SET is_active = false WHERE id = c2;
@@ -101,6 +126,7 @@ BEGIN
   --    saved the newer cursor, and nothing ever sent that deletion again.
   INSERT INTO public.products(id, merchant_id, name, price, stock_quantity, is_available)
     VALUES (p3, mer, 'p3', 30, 5, true);
+  DELETE FROM public.pos_stock_moves WHERE product_id = p3;
   DELETE FROM public.products WHERE id = p3;
   UPDATE public.pos_product_tombstones SET deleted_at = now() - interval '10 minutes'
    WHERE merchant_id = mer AND product_id = p3;

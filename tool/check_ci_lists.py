@@ -213,6 +213,13 @@ def run(workflow_dir=".github/workflows", out=sys.stdout):
     files = sorted(Path(workflow_dir).glob("*.yml")) + sorted(
         Path(workflow_dir).glob("*.yaml")
     )
+    if not files:
+        print(
+            "ci list guard: no workflow file was found under %s, so nothing was "
+            "checked. An empty input is not a pass." % workflow_dir,
+            file=out,
+        )
+        return 1
     for path in files:
         problems += check_workflow(path, out=out)
     if problems:

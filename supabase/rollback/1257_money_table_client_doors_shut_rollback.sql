@@ -1,10 +1,16 @@
 -- Rollback for 1257: put back the two client doors the migration shut on the money tables.
 --
 -- 1257 did four things, and this file undoes exactly those four:
---   1. REVOKE INSERT, UPDATE, DELETE ON public.platform_settlements FROM authenticated
+--   1. REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.platform_settlements FROM authenticated, anon
 --   2. DROP POLICY settlements_admin_insert ON public.platform_settlements
---   3. REVOKE INSERT, UPDATE, DELETE ON public.pos_sales FROM authenticated
+--   3. REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.pos_sales FROM authenticated, anon
 --   4. DROP POLICY pos_sales_admin ON public.pos_sales and create it again as SELECT-only
+--
+-- The anon half is restored for the same reason the authenticated half is: a rollback returns the
+-- database to the state the tree carried before the migration, and `anon` held INSERT, UPDATE, DELETE
+-- and TRUNCATE on both tables there (000_baseline.sql:22288-22316, 22318-22346). Restoring only the
+-- client role would leave a rollback that does not roll back, and the next reader would have to guess
+-- which of the two states this file meant to leave behind.
 --
 -- The state restored here is the one the tree carries, read out of a database built from it
 -- (master cb620b35a, 472 migrations, then pg_policies and has_table_privilege) rather than
@@ -31,14 +37,16 @@
 -- CREATE writes back the same definition. Nothing here touches data, drops a table or changes a
 -- function.
 
-GRANT INSERT, UPDATE, DELETE ON public.platform_settlements TO authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.platform_settlements TO authenticated, anon;
+GRANT TRUNCATE ON public.platform_settlements TO authenticated, anon;
 
 DROP POLICY IF EXISTS settlements_admin_insert ON public.platform_settlements;
 CREATE POLICY settlements_admin_insert ON public.platform_settlements
   FOR INSERT TO authenticated
   WITH CHECK ((admin_id = auth.uid()) AND public._is_country_admin_uid(auth.uid()));
 
-GRANT INSERT, UPDATE, DELETE ON public.pos_sales TO authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.pos_sales TO authenticated, anon;
+GRANT TRUNCATE ON public.pos_sales TO authenticated, anon;
 
 DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales;
 CREATE POLICY pos_sales_admin ON public.pos_sales
@@ -73,7 +81,27 @@ BEGIN
       CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','UPDATE')
            THEN 'pos_sales UPDATE' END,
       CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','DELETE')
-           THEN 'pos_sales DELETE' END
+           THEN 'pos_sales DELETE' END,
+      CASE WHEN NOT has_table_privilege('anon','public.platform_settlements','INSERT')
+           THEN 'platform_settlements INSERT (anon)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.platform_settlements','UPDATE')
+           THEN 'platform_settlements UPDATE (anon)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.platform_settlements','DELETE')
+           THEN 'platform_settlements DELETE (anon)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.pos_sales','INSERT')
+           THEN 'pos_sales INSERT (anon)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.pos_sales','UPDATE')
+           THEN 'pos_sales UPDATE (anon)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.pos_sales','DELETE')
+           THEN 'pos_sales DELETE (anon)' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.platform_settlements','TRUNCATE')
+           THEN 'platform_settlements TRUNCATE (authenticated)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.platform_settlements','TRUNCATE')
+           THEN 'platform_settlements TRUNCATE (anon)' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','TRUNCATE')
+           THEN 'pos_sales TRUNCATE (authenticated)' END,
+      CASE WHEN NOT has_table_privilege('anon','public.pos_sales','TRUNCATE')
+           THEN 'pos_sales TRUNCATE (anon)' END
     ]) AS p
    WHERE p IS NOT NULL;
 
@@ -107,6 +135,6 @@ BEGIN
     RAISE EXCEPTION 'r1257: the pos_sales policy pin still drifts after the restore';
   END IF;
 
-  RAISE NOTICE 'r1257: platform_settlements INSERT/UPDATE/DELETE and pos_sales INSERT/UPDATE/DELETE are open to authenticated again; settlements_admin_insert is back as 000_baseline.sql:19853 created it and 367:105 altered it, pos_sales_admin is back as 359:115-120 defines it, and the pos_sales pin is retaken';
+  RAISE NOTICE 'r1257: platform_settlements and pos_sales INSERT/UPDATE/DELETE/TRUNCATE are open to authenticated and anon again; settlements_admin_insert is back as 000_baseline.sql:19853 created it and 367:105 altered it, pos_sales_admin is back as 359:115-120 defines it, and the pos_sales pin is retaken';
 END
 $r1257$;

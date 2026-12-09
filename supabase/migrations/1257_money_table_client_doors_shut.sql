@@ -23,9 +23,11 @@
 --      client writes the table directly.
 --
 -- WHAT THIS DOES. Shuts both, and nothing else:
---   * platform_settlements: REVOKE INSERT, UPDATE, DELETE FROM authenticated, and drop the policy.
+--   * platform_settlements: REVOKE INSERT, UPDATE, DELETE and TRUNCATE FROM authenticated and anon,
+--     and drop the policy.
 --     Neither client uses the door; the admin screen selects and submits through the RPC.
---   * pos_sales: REVOKE INSERT, UPDATE and DELETE FROM authenticated, and replace `pos_sales_admin`
+--   * pos_sales: REVOKE INSERT, UPDATE, DELETE and TRUNCATE FROM authenticated and anon, and replace
+--     `pos_sales_admin`
 --     with a FOR SELECT policy carrying the same USING expression. The writes go through the definer
 --     RPCs (`pos_create_sale` and the void paths), so nothing in the product loses a path - but if an
 --     admin tool ever needs a write on the table directly, that is a GRANT someone makes on purpose,
@@ -37,6 +39,26 @@
 --     FOR UPDATE or FOR ALL policy back. A revoke has to be undone on purpose. A verb held shut by the
 --     absence of a policy is a verb waiting for the next person to write one, and the postcheck would
 --     keep passing while it reopened.
+--
+-- WHY ANON AS WELL, AND WHY TRUNCATE. Both tables also grant `anon` every write verb the client role
+-- had - INSERT, UPDATE, DELETE and TRUNCATE (000_baseline.sql:22288-22316, 22318-22346) - and the
+-- first cut of this file revoked from `authenticated` only. That leaves the defect this file exists
+-- to close standing one role wider, and refused today only because no policy on either table is a
+-- write policy for anon. That is the argument three paragraphs up, applied to the role the shipped
+-- key reaches: a verb held shut by the absence of a policy is a verb waiting for the next person to
+-- write one. The revokes below name both roles and the postcheck asserts both, so the title is true
+-- for both.
+--
+-- TRUNCATE is revoked for the reason it is held, not for a reachable exploit. Row-level security does
+-- not apply to TRUNCATE at all - no policy can bound it, so the grant is the whole protection - and
+-- PostgREST does not issue it, which makes it unreachable through the API today. "Not reachable
+-- today" is the sentence that stops being true the day a route or a definer function takes a verb
+-- from its caller. It was held for no reason, and it is taken away for that reason.
+--
+-- RECORDED, NOT FIXED: anon also holds MAINTAIN, REFERENCES and TRIGGER on both tables. None of the
+-- three writes a row - MAINTAIN covers VACUUM, ANALYZE, REINDEX and CLUSTER, REFERENCES lets a role
+-- create a foreign key pointing at the table, TRIGGER lets it create a trigger on it - so they sit
+-- outside this file's subject. They are named so the next reader does not have to rediscover them.
 --
 -- RECORDED, NOT FIXED: `orders_update_merchant_owner` (UPDATE on public.orders, USING and WITH CHECK
 -- `(user_id = auth.uid()) OR _is_merchant_owner_only(merchant_id)`) reads as though `merchant_id`
@@ -69,11 +91,13 @@ DECLARE
   v_grants text;
 BEGIN
   -- platform_settlements: the door out of the client role entirely.
-  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.platform_settlements FROM authenticated';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.platform_settlements FROM authenticated, anon';
+  EXECUTE 'REVOKE TRUNCATE ON public.platform_settlements FROM authenticated, anon';
   EXECUTE 'DROP POLICY IF EXISTS settlements_admin_insert ON public.platform_settlements';
 
   -- pos_sales: DELETE out, and the FOR ALL policy replaced by the SELECT half of it.
-  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.pos_sales FROM authenticated';
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.pos_sales FROM authenticated, anon';
+  EXECUTE 'REVOKE TRUNCATE ON public.pos_sales FROM authenticated, anon';
   EXECUTE 'DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales';
   EXECUTE 'CREATE POLICY pos_sales_admin ON public.pos_sales FOR SELECT TO authenticated USING (_admin_write_scope(_merchant_region_id(merchant_id)))';
 
@@ -95,7 +119,17 @@ BEGIN
       CASE WHEN has_table_privilege('authenticated','public.platform_settlements','DELETE') THEN 'platform_settlements DELETE' END,
       CASE WHEN has_table_privilege('authenticated','public.pos_sales','INSERT') THEN 'pos_sales INSERT' END,
       CASE WHEN has_table_privilege('authenticated','public.pos_sales','UPDATE') THEN 'pos_sales UPDATE' END,
-      CASE WHEN has_table_privilege('authenticated','public.pos_sales','DELETE') THEN 'pos_sales DELETE' END
+      CASE WHEN has_table_privilege('authenticated','public.pos_sales','DELETE') THEN 'pos_sales DELETE' END,
+      CASE WHEN has_table_privilege('anon','public.platform_settlements','INSERT') THEN 'platform_settlements INSERT (anon)' END,
+      CASE WHEN has_table_privilege('anon','public.platform_settlements','UPDATE') THEN 'platform_settlements UPDATE (anon)' END,
+      CASE WHEN has_table_privilege('anon','public.platform_settlements','DELETE') THEN 'platform_settlements DELETE (anon)' END,
+      CASE WHEN has_table_privilege('anon','public.pos_sales','INSERT') THEN 'pos_sales INSERT (anon)' END,
+      CASE WHEN has_table_privilege('anon','public.pos_sales','UPDATE') THEN 'pos_sales UPDATE (anon)' END,
+      CASE WHEN has_table_privilege('anon','public.pos_sales','DELETE') THEN 'pos_sales DELETE (anon)' END,
+      CASE WHEN has_table_privilege('authenticated','public.platform_settlements','TRUNCATE') THEN 'platform_settlements TRUNCATE (authenticated)' END,
+      CASE WHEN has_table_privilege('anon','public.platform_settlements','TRUNCATE') THEN 'platform_settlements TRUNCATE (anon)' END,
+      CASE WHEN has_table_privilege('authenticated','public.pos_sales','TRUNCATE') THEN 'pos_sales TRUNCATE (authenticated)' END,
+      CASE WHEN has_table_privilege('anon','public.pos_sales','TRUNCATE') THEN 'pos_sales TRUNCATE (anon)' END
     ]) AS p
    WHERE p IS NOT NULL;
 
@@ -115,6 +149,6 @@ BEGIN
     RAISE EXCEPTION '1257: the pos_sales policy pin still drifts after the re-pin';
   END IF;
 
-  RAISE NOTICE '1257: settlements INSERT/UPDATE/DELETE and pos_sales INSERT/UPDATE/DELETE are closed to authenticated; pos_sales_admin is SELECT-only';
+  RAISE NOTICE '1257: settlements and pos_sales INSERT/UPDATE/DELETE/TRUNCATE are closed to authenticated and anon; pos_sales_admin is SELECT-only';
 END
 $door$;

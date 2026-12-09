@@ -1,21 +1,24 @@
 -- 1256_commission_arbiter_test.sql
 --
 -- 1256 replaced driver_obligations_order_kind_uidx with a partial index that
--- also requires status = 'open'. Two facts follow, and both are measured here
--- against the installed schema rather than read out of a function body:
+-- also requires status = 'open'. Three facts follow, and all of them are
+-- measured against the installed schema rather than read out of a body:
 --
 --   A. a cash order with a driver commission rate present settles through
 --      _record_order_settlement without raising. This is the case a reviewer
 --      said would fail with 42P10 the first time the commission branch ran.
 --      That branch no longer exists (749 removed the commission obligation),
 --      so the case is kept as the one that would catch a replacement insert.
---   B. an ON CONFLICT clause carrying the OLDER, WEAKER predicate
---      (ride_id IS NULL AND order_id IS NOT NULL) still finds an arbiter
---      against the new, stronger index predicate. Arbiter inference asks the
---      index predicate to imply the statement's predicate, so a stronger
---      index predicate is still inferred by the older clause. If B ever
---      fails, every insert written against the old clause is a landmine and
---      this file is where it shows up, in one line.
+--   B. arbiter inference runs one way only: the statement's predicate has to
+--      imply the index predicate. A clause written against the pre-1256 index
+--      (ride_id IS NULL AND order_id IS NOT NULL) does NOT infer the new,
+--      stronger predicate and raises 42P10 - and neither does the weaker
+--      clause (order_id IS NOT NULL) that several other ledgers use. This was
+--      measured on CI, not assumed: the first version of this file asserted
+--      the opposite and came back 42P10.
+--   C. the predicate 1256 writes, which is the index predicate exactly,
+--      inserts cleanly. Together with B that is the whole contract: on this
+--      table, an upsert either spells the index predicate or fails loudly.
 --
 -- The two assertions on platform_commissions and driver_obligations are what
 -- make A mean something: the driver commission row proves the rate was present
@@ -25,7 +28,7 @@
 -- Agent: money chain
 
 BEGIN;
-SELECT plan(7);
+SELECT plan(10);
 
 -- ── fixture: actors, one merchant, one captain, one rate ──────────────────
 INSERT INTO auth.users (id, email) VALUES
@@ -49,8 +52,8 @@ VALUES ('1256d000-0000-0000-0000-000000000001','1256c000-0000-0000-0000-00000000
 ON CONFLICT (id) DO UPDATE SET status = 'approved', is_verified = true, is_active = true;
 
 -- An 'account' rule is the most specific kind get_commission_rate reads, so
--- these two win over any account_type default the database ships with and the
--- settlement cannot fail for a reason other than the one under test.
+-- these two win over the account_type defaults the CI seed installs and the
+-- settlement cannot fail for a missing-rate reason and look like a pass.
 INSERT INTO public.commission_rules (entity_type, entity_key, rate, currency, effective_from, is_active, description)
 VALUES
   ('account','1256c000-0000-0000-0000-000000000003',10,'EGP',CURRENT_DATE - 30,true,'1256 probe: driver rate'),
@@ -93,20 +96,49 @@ SELECT is(
     WHERE order_id = '1256e000-0000-0000-0000-000000000001' AND kind = 'commission'),
   0, 'A: no commission obligation row (749 removed that branch)');
 
--- ── B. does the older, weaker clause still infer the new index? ───────────
-SELECT lives_ok(
+-- ── B. inference runs statement => index, so old clauses raise ────────────
+SELECT throws_ok(
   $sql$INSERT INTO public.driver_obligations
          (driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at)
        VALUES ('1256d000-0000-0000-0000-000000000001', NULL,
                '1256e000-0000-0000-0000-000000000002', NULL, 'commission', 2, 'EGP', 'platform',
                now() + interval '1 hour')
        ON CONFLICT (order_id, kind) WHERE ride_id IS NULL AND order_id IS NOT NULL DO NOTHING$sql$,
-  'B: the pre-1256 ON CONFLICT clause still infers the status-aware partial index');
+  '42P10',
+  'there is no unique or exclusion constraint matching the ON CONFLICT specification',
+  'B: the pre-1256 clause does not infer the status-aware partial index');
+
+SELECT throws_ok(
+  $sql$INSERT INTO public.driver_obligations
+         (driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at)
+       VALUES ('1256d000-0000-0000-0000-000000000001', NULL,
+               '1256e000-0000-0000-0000-000000000002', NULL, 'commission', 2, 'EGP', 'platform',
+               now() + interval '1 hour')
+       ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING$sql$,
+  '42P10',
+  'there is no unique or exclusion constraint matching the ON CONFLICT specification',
+  'B: the weaker order_id-only clause does not infer it either');
 
 SELECT is(
   (SELECT count(*)::int FROM public.driver_obligations
     WHERE order_id = '1256e000-0000-0000-0000-000000000002'),
-  1, 'B: the probe row landed, so the clause matched an arbiter rather than erroring');
+  0, 'B: neither refused insert left a row behind');
+
+-- ── C. the predicate 1256 writes is the one that works ───────────────────
+SELECT lives_ok(
+  $sql$INSERT INTO public.driver_obligations
+         (driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at)
+       VALUES ('1256d000-0000-0000-0000-000000000001', NULL,
+               '1256e000-0000-0000-0000-000000000002', NULL, 'commission', 2, 'EGP', 'platform',
+               now() + interval '1 hour')
+       ON CONFLICT (order_id, kind)
+         WHERE ride_id IS NULL AND order_id IS NOT NULL AND status = 'open' DO NOTHING$sql$,
+  'C: the index predicate spelled out inserts cleanly');
+
+SELECT is(
+  (SELECT count(*)::int FROM public.driver_obligations
+    WHERE order_id = '1256e000-0000-0000-0000-000000000002'),
+  1, 'C: the row landed');
 
 SELECT * FROM finish();
 ROLLBACK;

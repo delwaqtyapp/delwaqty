@@ -227,10 +227,10 @@ BEGIN
 END $b4$;
 $c4$, 'a settle with a live request closes it as approved');
 
--- 5. cancel then settle refuses, and leaves everything where it was
+-- 5. an already refunded order refuses, and leaves everything where it was
 SELECT lives_ok($c5$
 DO $b5$
-DECLARE v jsonb; v_w0 numeric; v_b0 numeric; v_w1 numeric; v_b1 numeric;
+DECLARE v jsonb; v_w0 numeric; v_b0 numeric; v_w1 numeric; v_b1 numeric; v_ps text;
 BEGIN
   SELECT balance INTO v_w0 FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   SELECT balance INTO v_b0 FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
@@ -239,8 +239,16 @@ BEGIN
   SELECT balance INTO v_w1 FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   SELECT balance INTO v_b1 FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
   IF v_w1 <> v_w0 OR v_b1 <> v_b0 THEN RAISE EXCEPTION '1228 case 5: the refusal moved money - wallet % -> %, insurance % -> %', v_w0, v_w1, v_b0, v_b1; END IF;
+  -- This is the only case whose order starts as refunded, so an edit that
+  -- re-flipped it would leave the balances alone and pass silently. Assert the
+  -- status and the absence of the ledger row, not just the money.
+  SELECT payment_status INTO v_ps FROM public.orders WHERE id='77777777-7777-7777-7777-777777777777';
+  IF v_ps IS DISTINCT FROM 'refunded' THEN RAISE EXCEPTION '1228 case 5: the order is % after the refusal, and it was refunded before the call - a refusal must not re-flip it', COALESCE(v_ps,'(null)'); END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id='77777777-7777-7777-7777-777777777777' AND kind='refund_payout') THEN
+    RAISE EXCEPTION '1228 case 5: a refund_payout ledger row was written for a refused settle';
+  END IF;
 END $b5$;
-$c5$, 'cancel then settle refuses and leaves the merchant unchanged');
+$c5$, 'an order that is already refunded refuses, stays refunded and writes no ledger row');
 
 -- 6. a PARTIAL is allowed: the customer is credited, the merchant debited, and
 --    the order stays PAID because the money did not all come back
@@ -265,10 +273,18 @@ $c6$, 'a partial refund credits and debits but leaves the order paid');
 --    merchant is not debited for a credit that will not be made
 SELECT lives_ok($c7$
 DO $b7$
-DECLARE v jsonb; v_b0 numeric; v_b1 numeric; v_ps text;
+DECLARE v jsonb; v_w0 numeric; v_w1 numeric; v_w2 numeric; v_b0 numeric; v_b1 numeric; v_ps text;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal','on',true);
+  SELECT balance INTO v_w0 FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   PERFORM public._wallet_credit('22222222-2222-2222-2222-222222222222', 100, '1228 case 7 standing credit', 'refund', '88888888-8888-8888-8888-888888888888');
+  -- The starting state this case needs is a credit that exists. Assert it
+  -- rather than assume it, the way case 9 asserts its setup partial.
+  SELECT balance INTO v_w1 FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
+  IF v_w1 - v_w0 <> 100 THEN RAISE EXCEPTION '1228 case 7 setup: the standing credit moved the wallet % not 100', v_w1 - v_w0; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.wallet_transactions WHERE reference_type='refund' AND reference_id='88888888-8888-8888-8888-888888888888' AND type='credit') THEN
+    RAISE EXCEPTION '1228 case 7 setup: no (refund, order) wallet credit exists, so the settle would not be refused for the reason under test';
+  END IF;
   SELECT balance INTO v_b0 FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
   v := public.admin_settle_customer_refund_from_merchant_insurance('88888888-8888-8888-8888-888888888888', 100, '1228 case 7');
   IF (v->>'code') IS DISTINCT FROM 'REFUND_ALREADY_CREDITED' THEN RAISE EXCEPTION '1228 case 7: a settle over an existing credit did not refuse by name: %', v; END IF;
@@ -276,6 +292,8 @@ BEGIN
   SELECT payment_status INTO v_ps FROM public.orders WHERE id='88888888-8888-8888-8888-888888888888';
   IF v_b1 <> v_b0 THEN RAISE EXCEPTION '1228 case 7: the merchant was debited for a credit that was not made - insurance % -> %', v_b0, v_b1; END IF;
   IF v_ps <> 'paid' THEN RAISE EXCEPTION '1228 case 7: the order was flipped to % for a credit that was not made', v_ps; END IF;
+  SELECT balance INTO v_w2 FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
+  IF v_w2 <> v_w1 THEN RAISE EXCEPTION '1228 case 7: the refused settle still credited the customer - wallet % -> %', v_w1, v_w2; END IF;
   IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id='88888888-8888-8888-8888-888888888888' AND kind='refund_payout') THEN
     RAISE EXCEPTION '1228 case 7: a refund_payout ledger row was written for a credit that was not made';
   END IF;
@@ -334,6 +352,9 @@ BEGIN
   SELECT balance INTO v_b1 FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
   SELECT payment_status INTO v_ps FROM public.orders WHERE id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   IF v_w1 <> v_w0 OR v_b1 <> v_b0 OR v_ps <> 'paid' THEN RAISE EXCEPTION '1228 case 10: the refusal moved something - wallet % -> %, insurance % -> %, order %', v_w0, v_w1, v_b0, v_b1, v_ps; END IF;
+  IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' AND kind='refund_payout') THEN
+    RAISE EXCEPTION '1228 case 10: a refund_payout ledger row was written for a refused settle';
+  END IF;
 END $b10$;
 $c10$, 'an amount over the order total is refused and changes nothing');
 

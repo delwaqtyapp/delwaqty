@@ -42,7 +42,7 @@ way of the nightly.
   run: |
     set -euo pipefail
     for v in SUPABASE_URL SUPABASE_ANON_KEY; do
-      [ -n "${!v:-}" ] || { echo "::error::$v is not set for staging"; exit 1; }
+      [ -n "${!v:-}" ] || { echo "::error::STAGING_$v is not set for the staging environment"; exit 1; }
     done
     umask 077
     cat > .env.staging <<EOF
@@ -65,6 +65,26 @@ Three properties worth keeping:
   not leave credentials on a runner that may be reused;
 - the workflow declares `environment: staging`, so the values exist only for a job that says it is
   deploying to staging.
+
+## What a developer sees when a key is missing
+
+Verbatim, so it can be searched for at 11pm. With `STAGING_SUPABASE_URL` absent from the
+environment, the step stops before the build and the job's log carries:
+
+```
+Run for v in SUPABASE_URL SUPABASE_ANON_KEY; do
+  ...
+::error::STAGING_SUPABASE_URL is not set for the staging environment
+Error: Process completed with exit code 1.
+```
+
+The same line appears as an annotation on the pull request or run, and the build step never starts,
+so no artifact is produced. The message names the secret to add and where it lives: the `staging`
+environment, not the repository secrets, if the environment shape is the one in use.
+
+If the file is written but a value is empty because a secret exists with an empty value, the
+failure moves to `ConfigValidator` at runtime and reads as an app problem. That is why the check is
+`[ -n "${!v:-}" ]` on the value and not on whether the secret is defined.
 
 ## What is needed from the owner
 

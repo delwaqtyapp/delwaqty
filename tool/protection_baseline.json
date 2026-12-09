@@ -82,5 +82,9 @@
     "cron|authenticated": 0,
     "extensions|anon": 0,
     "extensions|authenticated": 0
+  },
+  "e4_warning_list": {
+    "rule": "E4 reports a money-shaped symbol only when it is called in the source (the name is followed by '(' ) and is not in MONEY_RPCS.",
+    "why": "The spec's literal patterns are _wallet_* and _platform_credit_* with a leading underscore, so wallet_pay and wallet_transfer - the calls a client actually makes - match none of them and the warning could never fire on the shape it names. Widened to the client spellings it produced 44 warnings on master including wallet_id, wallet_page and wallet_module: a list that fires on everything is indistinguishable from one that fires on nothing, because nobody reads either. Calls only, which is the line that leaves a list a person will read."
   }
 }

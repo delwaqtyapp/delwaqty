@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Sales;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -31,9 +32,11 @@ namespace Delwaqty.Pos.Wpf
         {
             decimal price;
             int stock;
-            if (!decimal.TryParse(PriceBox.Text, out price) || price < 0)
+            // The price is typed here, and it is read the way the till prints money: invariant.
+            // "12.50" on a comma-decimal Windows used to save as 1250.
+            if (!MoneyText.TryParse(PriceBox.Text, out price) || price < 0)
             {
-                MessageBox.Show(this, "أدخل سعراً صحيحاً", "إضافة صنف",
+                MessageBox.Show(this, "أدخل سعراً صحيحاً بالأرقام بنقطة عشرية (مثال: 12.50)", "إضافة صنف",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }

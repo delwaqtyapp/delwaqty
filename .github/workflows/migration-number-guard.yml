@@ -16,6 +16,12 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      # The ledger check reads the ledger and the migrations tree together, so a
+      # change to either has to run it. docs/MIGRATION_NUMBERS.md is not on master
+      # yet (#1369); until it lands the step prints that the ledger is absent and
+      # passes. The moment it lands this becomes a real gate on every PR.
+      - 'tool/check_ledger_two_way.py'
+      - 'docs/MIGRATION_NUMBERS.md'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:
@@ -39,3 +45,9 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+      - name: Ledger covers every number, both ways
+        # A LANDED row with no file, or a numbered file with no row, is a red run
+        # here rather than something a reader of the ledger has to notice. On a
+        # pull_request the checkout is the merge commit, so $GITHUB_SHA is the tree
+        # both the ledger and the migrations are read from.
+        run: python3 tool/check_ledger_two_way.py --tree "$GITHUB_SHA"

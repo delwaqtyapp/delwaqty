@@ -5950,6 +5950,7 @@ DECLARE
   v jsonb;
   v_bal numeric;
   v_res numeric;
+  v_pre numeric;
 BEGIN
 -- The switch, stated here rather than inherited from whichever section ran
 -- last: a case that quietly ran in the closed state would prove nothing.
@@ -5967,6 +5968,10 @@ SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts
 -- cover d1 happens to have left after the sections above.
 UPDATE public.driver_insurance_accounts SET balance = reserved + 100, updated_at = now()
  WHERE driver_id=d1;
+-- The number the case starts from, read back rather than derived: the cover is
+-- set on top of whatever the sections above left reserved, so "the balance
+-- before" is not the balance saved earlier.
+SELECT balance INTO v_pre FROM public.driver_insurance_accounts WHERE driver_id=d1;
 -- The QR scan settles EVERY open goods obligation between this captain and this
 -- merchant in one loop, so the case needs exactly one: clear whatever earlier
 -- sections left open for the pair (this file rolls back at the end).
@@ -6019,8 +6024,9 @@ IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
     WHERE merchant_id=m1 AND order_id=o AND kind='stop_remittance_shortfall' AND amount=100) THEN
   RAISE EXCEPTION '§4v-ON: the merchant must be credited only the 100 consumed (capped at available cover)';
 END IF;
-IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_bal - 100 THEN
-  RAISE EXCEPTION '§4v-ON: the captain cover must be debited exactly the 100 it covered';
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_pre - 100 THEN
+  RAISE EXCEPTION '§4v-ON: the captain cover must be debited exactly the 100 it covered, balance % not %',
+    (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1), v_pre - 100;
 END IF;
 -- The row settles for the cash that arrived and records the shortfall.
 IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'settled'

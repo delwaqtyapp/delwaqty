@@ -364,6 +364,16 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: The mutation proof harness can tell a red from a green
+        # tool/mutation_proof.py applies a migration, applies its inverse, runs a
+        # named test and requires it to fail, then restores and requires it green.
+        # This step runs its self-test only: the harness needs a database and a
+        # target, and a run that proved nothing about this repository would still
+        # print a verdict. The self-test scripts a fake runner, so the verdicts that
+        # matter are exercised without one - including the two the harness exists to
+        # refuse: a test that stays green under the mutation, and a restore that does
+        # not take, which must name the database as left in the mutated state.
+        run: python3 tool/mutation_proof.py --self-test
   test:
     name: Test
     runs-on: ubuntu-latest

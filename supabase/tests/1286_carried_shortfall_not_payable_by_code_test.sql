@@ -66,16 +66,19 @@ BEGIN
   -- the carried order: the delivery's own obligation settled by the remittance QR path
   -- with a shortfall, and the shortfall carried as a second, open row - the shape 1256
   -- creates. Both rows exist for the same order, which is what the partial unique index
-  -- on status = 'open' allows.
-  INSERT INTO public.driver_obligations(id, driver_id, order_id, merchant_id, kind, amount,
-                                        owed_to, due_at, status, settled_at, settled_via,
-                                        actual_amount, settled_amount, shortfall)
-    VALUES (ob_settled, dr, o_carried, m1, 'goods', 100, 'merchant', now() - interval '2 hours',
-            'settled', now(), 'stop_remittance', 60, 60, 40);
+  -- on status = 'open' allows. The carry is written first because 1289's closure
+  -- constraint requires a shortfall to name the artefact that resolved it, and this one
+  -- was carried.
   INSERT INTO public.driver_obligations(id, driver_id, order_id, merchant_id, kind, amount,
                                         owed_to, due_at, carried_at)
     VALUES (ob_carried, dr, o_carried, m1, 'goods', 40, 'merchant', now() + interval '24 hours',
             now());
+  INSERT INTO public.driver_obligations(id, driver_id, order_id, merchant_id, kind, amount,
+                                        owed_to, due_at, status, settled_at, settled_via,
+                                        actual_amount, settled_amount, shortfall,
+                                        shortfall_resolution, shortfall_carry_id)
+    VALUES (ob_settled, dr, o_carried, m1, 'goods', 100, 'merchant', now() - interval '2 hours',
+            'settled', now(), 'stop_remittance', 60, 60, 40, 'carried', ob_carried);
 
   -- ── 1. the carried row is refused, by name, and nothing moves ─────────────
   PERFORM set_config('request.jwt.claim.sub', du::text, true);

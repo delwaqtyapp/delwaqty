@@ -129,43 +129,74 @@ def classify(pr, comments, body=''):
                      '"APPROVED BY: <lane>", and a line "HEAD: <sha>" naming %s' % head[:12])
         return 1, lines
 
-    comment, f = verdicts[-1]
-    where = 'comment %s by %s at %s' % (comment.get('id'), (comment.get('user') or {}).get('login'),
-                                        comment.get('created_at'))
-    # A head is named by the HEAD field or not at all. This used to fall back to the first
-    # 7-40 character hex token anywhere in the comment, which meant a GO that never named a
-    # head passed on a sha it happened to mention in prose - the exact shape this gate exists
-    # to refuse, arrived at from inside the gate. The self-test's no-head case had no hex token
-    # in it, so the fallback was never reached by a test: a case that cannot reach the branch it
-    # is meant to cover.
-    claimed = ''
-    head_field = f.get('HEAD', '')
-    if head_field:
-        m = SHA.search(head_field)
-        claimed = m.group(1) if m else ''
-    if not claimed:
-        lines.append('the latest verdict names no head sha, and head is %s' % head)
-        lines.append('  %s' % where)
-        lines.append('  a head is named by a HEAD line; a sha in the prose is not one, because a GO '
-                     'that never named a head would otherwise pass on a token it happened to mention')
-        lines.append('  add "HEAD: %s" to the verdict' % head)
-        return 1, lines
-    if not names_head(claimed, head):
+    norm = lambda v: re.sub(r'\s+', ' ', (v or '').strip().strip('`*')).lower()
+
+    def head_of(f):
+        hf = f.get('HEAD', '')
+        if not hf:
+            return ''
+        m = SHA.search(hf)
+        return m.group(1) if m else ''
+
+    # Every lane that posted a verdict on THIS head has to be GO. Taking only the last comment
+    # made the colour depend on who posted last: on head 245d2b2c1 one run at 22:47:25Z read the
+    # security lane's "APPROVE, not GO" and went red, and a second run 18 seconds later at
+    # 22:47:43Z read the code lane's HOLD and went red for a different reason - the same two
+    # verdicts in the other order would have been green. A check whose answer is a race is worse
+    # than no check, because it looks like a gate.
+    if os.environ.get('VERDICT_LAST_ONLY'):
+        # The old rule, kept only so the self-test can put it back and watch the two order cases
+        # disagree. It is never set in a workflow.
+        last = [verdicts[-1]]
+        on_head = [(c, f) for c, f in last if head_of(f) and names_head(head_of(f), head)]
+    else:
+        on_head = [(c, f) for c, f in verdicts if head_of(f) and names_head(head_of(f), head)]
+
+    if not on_head:
+        comment, f = verdicts[-1]
+        where = 'comment %s by %s at %s' % (comment.get('id'),
+                                           (comment.get('user') or {}).get('login'),
+                                           comment.get('created_at'))
+        claimed = head_of(f)
+        if not claimed:
+            lines.append('the latest verdict names no head sha, and head is %s' % head)
+            lines.append('  %s' % where)
+            lines.append('  a head is named by a HEAD line; a sha in the prose is not one, because a '
+                         'GO that never named a head would otherwise pass on a token it happened to '
+                         'mention')
+            lines.append('  add "HEAD: %s" to the verdict' % head)
+            return 1, lines
         lines.append('verdict names %s, head is %s' % (claimed, head))
         lines.append('  %s' % where)
         lines.append('  the verdict was written about a different tree; the head moved after it, '
                      'so it approves a change that is no longer this pull request')
         return 1, lines
-    if not verdict_is_go(f.get('VERDICT', '')):
-        lines.append('the latest verdict on head %s is %s, not GO' % (head, f.get('VERDICT')))
-        lines.append('  %s' % where)
+
+    # The latest verdict from each lane governs that lane: a lane that re-posted at this head has
+    # changed its mind, and the later comment is its answer.
+    per_lane = {}
+    for c, f in on_head:
+        per_lane[norm(f.get('APPROVED BY')) or '(no APPROVED BY)'] = (c, f)
+
+    holding = [(lane, c, f) for lane, (c, f) in per_lane.items()
+               if not verdict_is_go(f.get('VERDICT', ''))]
+    if holding:
+        for lane, c, f in holding:
+            lines.append('lane %s says %s at head %s, not GO' % (lane, (f.get('VERDICT') or '').strip() or '(empty)', head))
+            lines.append('  comment %s at %s' % (c.get('id'), c.get('created_at')))
+        if len(per_lane) > 1:
+            lines.append('  %d lane(s) posted a verdict at this head: %s'
+                         % (len(per_lane), ', '.join(sorted(per_lane))))
+            lines.append("  every lane that posted at this head has to be GO; one GO does not answer "
+                         "another lane's HOLD")
         return 1, lines
-    approved = f.get('APPROVED BY', '').strip()
-    if not approved:
-        lines.append('the verdict on head %s names no APPROVED BY' % head)
-        lines.append('  %s' % where)
-        lines.append('  a GO with no approving lane cannot be told from a lane approving itself')
-        return 1, lines
+
+    for lane, (c, f) in per_lane.items():
+        if lane == '(no APPROVED BY)':
+            lines.append('a verdict at head %s names no APPROVED BY' % head)
+            lines.append('  comment %s at %s' % (c.get('id'), c.get('created_at')))
+            lines.append('  a GO with no approving lane cannot be told from a lane approving itself')
+            return 1, lines
 
     produced = ''
     for c in human:
@@ -173,22 +204,35 @@ def classify(pr, comments, body=''):
         if pf.get('PRODUCED BY'):
             produced = pf['PRODUCED BY'].strip()
     if not produced:
-        pb = parse_fields(body).get('PRODUCED BY', '').strip()
-        produced = pb
-    norm = lambda s: re.sub(r'\s+', ' ', s.strip().strip('`*')).lower()
-    if produced and norm(produced) == norm(approved):
-        lines.append('self-approval on head %s: APPROVED BY and PRODUCED BY are both "%s"'
-                     % (head, approved))
-        lines.append('  %s' % where)
+        produced = parse_fields(body).get('PRODUCED BY', '').strip()
+    # The merge gate refuses a head whose GO verdicts do not state PRODUCED BY, so this check has
+    # to refuse it too: two gates that disagree about the same rule means the red one gets worked
+    # around. It used to warn here and pass, which is how a self-approval clause is skipped.
+    if not produced:
+        lines.append('no verdict or body at head %s states PRODUCED BY' % head)
+        lines.append('  without it the self-approval clause cannot be evaluated, and the merge gate '
+                     'refuses the same head for the same reason')
+        lines.append('  add "PRODUCED BY: <lane>" to the verdict or to the pull request body')
         return 1, lines
 
-    lines.append('verdict on head %s: GO, approved by %s' % (head, approved))
-    lines.append('  %s' % where)
-    if produced:
-        lines.append('  produced by %s' % produced)
-    else:
-        lines.append('  produced-by is stated nowhere on this pull request, so the self-approval '
-                     'clause was not evaluated; the merge note names it')
+    for lane, (c, f) in per_lane.items():
+        if norm(produced) == lane:
+            lines.append('self-approval on head %s: APPROVED BY and PRODUCED BY are both "%s"'
+                         % (head, f.get('APPROVED BY', '').strip()))
+            lines.append('  comment %s at %s' % (c.get('id'), c.get('created_at')))
+            return 1, lines
+
+    lanes = ', '.join('%s' % f.get('APPROVED BY', '').strip() for _c, f in
+                      [per_lane[k] for k in sorted(per_lane)])
+    lines.append('verdict on head %s: GO, approved by %s' % (head, lanes))
+    for lane in sorted(per_lane):
+        c, f = per_lane[lane]
+        lines.append('  %s: comment %s by %s at %s' % (lane, c.get('id'),
+                                                      (c.get('user') or {}).get('login'),
+                                                      c.get('created_at')))
+    lines.append('  produced by %s' % produced)
+    if len(per_lane) > 1:
+        lines.append('  %d lanes posted a verdict at this head and all of them are GO' % len(per_lane))
     return 0, lines
 
 
@@ -280,7 +324,25 @@ SELF_TEST_CASES = [
     ('abbreviated head, no produced-by stated', 1,
      [{'id': 11, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': '- **VERDICT:** GO\n  **HEAD:** %s\n  **APPROVED BY:** code reviewer' % ('a' * 12)}],
-     '', 0, 'self-approval clause was not evaluated'),
+     '', 1, 'states PRODUCED BY'),
+    ('security GO and code HOLD, GO posted first', 1,
+     [{'id': 20, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer' % ('a' * 40)},
+      {'id': 21, 'created_at': '2026-12-08T00:01:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: HOLD\nAPPROVED BY: code reviewer' % ('a' * 40)}],
+     'PRODUCED BY: the lane', 1, 'lane code reviewer says HOLD'),
+    ('security GO and code HOLD, HOLD posted first', 1,
+     [{'id': 22, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: HOLD\nAPPROVED BY: code reviewer' % ('a' * 40)},
+      {'id': 23, 'created_at': '2026-12-08T00:01:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer' % ('a' * 40)}],
+     'PRODUCED BY: the lane', 1, 'lane code reviewer says HOLD'),
+    ('two lanes both GO at this head', 1,
+     [{'id': 24, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: security reviewer' % ('a' * 40)},
+      {'id': 25, 'created_at': '2026-12-08T00:01:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('a' * 40)}],
+     'PRODUCED BY: the lane', 0, '2 lanes posted a verdict at this head and all of them are GO'),
 ]
 
 
@@ -318,6 +380,26 @@ def self_test():
     print('%-4s %-46s exit=%d want=3' % ('ok' if ok else 'FAIL', 'an empty --pr refuses with a sentence', code))
     if not ok:
         failures.append('an empty --pr returned %d, wanted 3' % code)
+
+    # The mutant: with the old last-comment-only rule put back, the same two verdicts in the other
+    # order have to come out GREEN. That is the defect - the colour followed whoever posted last -
+    # and this is the check that fails if the aggregation is ever removed.
+    order_case = [c for c in SELF_TEST_CASES if c[0].startswith('security GO and code HOLD, HOLD')][0]
+    _n, _num, _comments, _body, _want, _phrase = order_case
+    _pr = {'number': 1, 'head': {'sha': head}, 'base': {'ref': 'master'}, 'draft': False}
+    os.environ['VERDICT_LAST_ONLY'] = '1'
+    try:
+        mutant_code, mutant_lines = classify(_pr, _comments, _body)
+    finally:
+        os.environ.pop('VERDICT_LAST_ONLY', None)
+    checks += 1
+    ok = mutant_code == 0
+    print('%-4s %-46s exit=%d want=0' % ('ok' if ok else 'FAIL',
+                                         'mutant: last-comment-only passes the HOLD', mutant_code))
+    if not ok:
+        failures.append('with the last-comment-only rule put back the HOLD-then-GO case returned %d, '
+                        'wanted 0 - the aggregation is not what makes it red\n%s'
+                        % (mutant_code, '\n'.join(mutant_lines)))
 
     if failures:
         print('\nSELF-TEST FAILED - %d of %d checks did not fire as expected:\n%s'

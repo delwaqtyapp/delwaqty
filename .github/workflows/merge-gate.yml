@@ -30,6 +30,16 @@ name: Merge gate
 # belongs somewhere a reader can see it. No verdict naming the head still fails it, and an
 # unanswered HOLD still fails it.
 #
+# Why an inconclusive run is red, and is left red. The gate waits for the contexts it judges
+# instead of reading them while they are queued (see WAIT_DEADLINE in tool/merge_gate.sh), and if
+# the deadline passes with work still in flight it says so and exits 3. A job's check run can only
+# be success, failure or cancelled - Actions sets it, the script cannot - so there is no fourth
+# colour available to it. The alternative is for this workflow to post a check run of its own with
+# a neutral conclusion, and that is the thing that was removed today: a posted check under the
+# required name becomes the required context, and a gate you clear by posting is a gate that says
+# what the last poster said. So the honest shape is a red whose first line says it could not judge,
+# naming what was still running. Do not "fix" it by posting a green.
+
 # The merge script itself is not in this tree yet. It lands as its own change, and the sequence it
 # implements is written out in #1385's body. Nothing in this workflow rests on it.
 
@@ -54,6 +64,10 @@ jobs:
     name: verdict-lanes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # Above WAIT_DEADLINE (20 minutes) with room for the gate's own work: a job killed by its own
+    # timeout reports cancelled, which is neither a refusal nor an inconclusive, and the wait would
+    # never get to say which context it was still waiting for.
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read

@@ -38,6 +38,11 @@ CLIENT_PREFIXES=("lib/" "pos/")
 # therefore judged in BOTH modes, and its exemption is decided by the diff read against the filter
 # in the workflow file - never by the check's silence. A present check that is not a success refuses
 # whatever the paths are; the exemption is for a check that never reported.
+# How long the gate waits for its peers at a head before it says it could not judge. 20 minutes is
+# the longest span measured for the five contexts at one head - 12m26s at c4339333b, 10:12:44Z to
+# 10:25:10Z - plus about sixty per cent. Measured, not rounded.
+WAIT_DEADLINE=${WAIT_DEADLINE:-1200}
+WAIT_INTERVAL=${WAIT_INTERVAL:-20}
 REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
 
 # The gate runs from a checkout of the BASE branch (merge-gate.yml checks the base out and runs this
@@ -105,6 +110,18 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
     f == 1 { next }
     /^[[:space:]]*>/ { next }
     { print }' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+}
+
+# --- the clock -----------------------------------------------------------------
+# The wait below is driven through these two so a test can run it on a fake clock instead of
+# sleeping for twenty minutes. FAKE_NOW_FILE is set only by the self-test.
+clock() { if [ -n "${FAKE_NOW_FILE:-}" ]; then cat "$FAKE_NOW_FILE"; else date +%s; fi; }
+nap() {
+  if [ -n "${FAKE_NOW_FILE:-}" ]; then
+    echo $(( $(cat "$FAKE_NOW_FILE") + $1 )) > "$FAKE_NOW_FILE"
+  else
+    sleep "$1"
+  fi
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -277,6 +294,50 @@ harness_required_reason() {
   return 1
 }
 
+ctx_row() {
+  # One required context as "status|conclusion|app", from the same checks.json the gate reads. The
+  # gate and the wait both call this, so there is one place that decides what a context's state is.
+  jq -r --arg n "$2" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.completed_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$1/checks.json"
+}
+
+wait_for_peers() {
+  # The gate starts from the same pull_request event as the contexts it judges, so it usually reads
+  # them while they are still queued, prints PENDING for each, and reports failure - a red that
+  # nothing re-runs when a peer completes. Waiting is the only way to tell "not finished yet" from
+  # "failed". Returns 0 when every required context has completed, 3 when the deadline passed with
+  # work still in flight, which is INCONCLUSIVE and is not a refusal.
+  local dir=$1 deadline running ctx row
+  deadline=$(( $(clock) + WAIT_DEADLINE ))
+  while :; do
+    refresh_checks "$dir"
+    running=""
+    for ctx in "${REQUIRED_CONTEXTS[@]}"; do
+      if [ "$ctx" = "Harness suites" ] && ! harness_required_reason "$(jq -r '.files[]?' "$dir/pr.json")" >/dev/null; then
+        continue
+      fi
+      row=$(ctx_row "$dir" "$ctx")
+      case "$row" in
+        completed\|*) ;;
+        *)
+          # MUTANT=pending_is_failure is the behaviour this wait exists to replace: a context that
+          # has not finished yet is reported as a failure of the head.
+          if [ "${MUTANT:-}" = "pending_is_failure" ]; then
+            echo "REFUSED: $ctx has not completed ($row)"
+            return 2
+          fi
+          running="$running$ctx ($row) " ;;
+      esac
+    done
+    if [ -z "$running" ]; then return 0; fi
+    if [ "$(clock)" -ge "$deadline" ]; then
+      echo "INCONCLUSIVE: the gate could not judge this head. After ${WAIT_DEADLINE}s these contexts had not completed: $running"
+      echo "INCONCLUSIVE: this is not a refusal - the gate did not judge the change. Re-run it once those contexts have concluded."
+      return 3
+    fi
+    nap "$WAIT_INTERVAL"
+  done
+}
+
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
@@ -312,7 +373,7 @@ gate() {
   for ctx in "${REQUIRED_CONTEXTS[@]}"; do
     if [ "$VERDICTS_ONLY" = "1" ] && [ "$ctx" != "Harness suites" ]; then continue; fi
     local row st cc app
-    row=$(jq -r --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.completed_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$dir/checks.json")
+    row=$(ctx_row "$dir" "$ctx")
     st=${row%%|*}; cc=${row#*|}; cc=${cc%%|*}; app=${row##*|}
     if [ "$app" != "-" ] && [ "$app" != "github-actions" ]; then
       echo "REFUSED: the required context '$ctx' comes from app '$app', not Actions, so it does not count"
@@ -692,6 +753,37 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
   if [ "$ren" = 3 ]; then pass=$((pass+1)); echo "  OK:  the path list carries both sides of a rename (3 paths from 2 files)"
   else failn=$((failn+1)); echo "FAIL  the path list dropped a rename side: got $ren paths, wanted 3"; fi
 
+  # --- the wait, on a fake clock -------------------------------------------
+  # A real deadline is twenty minutes; the clock and the sleep are the two things the wait reads,
+  # so the test drives both and the deadline cases run in milliseconds.
+  mkdir -p "$tmp/wd"
+  write_pr_json "$tmp/wd/pr.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' 1
+  w_pending() {
+    printf '%s' '[{"name":"Analyze & Format","status":"completed","conclusion":"success","completed_at":"a","app":"github-actions"},{"name":"Test","status":"in_progress","conclusion":null,"completed_at":null,"app":"github-actions"}]' > "$tmp/wd/checks.json"
+  }
+  w_done() {
+    printf '%s' '[{"name":"Analyze & Format","status":"completed","conclusion":"success","completed_at":"a","app":"github-actions"},{"name":"Test","status":"completed","conclusion":"success","completed_at":"b","app":"github-actions"},{"name":"Secret scan","status":"completed","conclusion":"success","completed_at":"c","app":"github-actions"},{"name":"pgTAP RLS negative tests","status":"completed","conclusion":"success","completed_at":"d","app":"github-actions"},{"name":"adr-convention","status":"completed","conclusion":"success","completed_at":"e","app":"github-actions"}]' > "$tmp/wd/checks.json"
+  }
+  printf '1000' > "$tmp/now"; wpolls=0
+  refresh_checks() { wpolls=$((wpolls+1)); if [ "$wpolls" -lt 3 ]; then w_pending; else w_done; fi; }
+  FAKE_NOW_FILE="$tmp/now" WAIT_DEADLINE=300 WAIT_INTERVAL=20 wait_for_peers "$tmp/wd" > "$tmp/w1.out" 2>&1; w1=$?
+  if [ "$w1" = 0 ] && [ "$wpolls" = 3 ]; then pass=$((pass+1)); echo "  OK:  waitgreen: the wait returned 0 after $wpolls polls, when the last context completed"
+  else failn=$((failn+1)); echo "FAIL  waitgreen: the wait returned $w1 after $wpolls polls, wanted 0 after 3"; fi
+  printf '1000' > "$tmp/now"
+  refresh_checks() {
+    printf '%s' '[{"name":"Analyze & Format","status":"completed","conclusion":"success","completed_at":"a","app":"github-actions"},{"name":"Test","status":"completed","conclusion":"failure","completed_at":"b","app":"github-actions"},{"name":"Secret scan","status":"completed","conclusion":"success","completed_at":"c","app":"github-actions"},{"name":"pgTAP RLS negative tests","status":"completed","conclusion":"success","completed_at":"d","app":"github-actions"},{"name":"adr-convention","status":"completed","conclusion":"success","completed_at":"e","app":"github-actions"}]' > "$tmp/wd/checks.json"
+  }
+  FAKE_NOW_FILE="$tmp/now" WAIT_DEADLINE=300 WAIT_INTERVAL=20 wait_for_peers "$tmp/wd" > "$tmp/w2.out" 2>&1; w2=$?
+  if [ "$w2" = 0 ]; then pass=$((pass+1)); echo "  OK:  waitred: a completed failure ends the wait with 0 and is left to the gate to refuse"
+  else failn=$((failn+1)); echo "FAIL  waitred: the wait returned $w2 on a completed failure, wanted 0 so the gate refuses it"; fi
+  printf '1000' > "$tmp/now"
+  refresh_checks() { w_pending; }
+  FAKE_NOW_FILE="$tmp/now" WAIT_DEADLINE=60 WAIT_INTERVAL=20 wait_for_peers "$tmp/wd" > "$tmp/w3.out" 2>&1; w3=$?
+  if [ "$w3" = 3 ] && grep -q "INCONCLUSIVE" "$tmp/w3.out" && grep -q "Test" "$tmp/w3.out" && ! grep -q "REFUSED" "$tmp/w3.out"; then
+    pass=$((pass+1)); echo "  OK:  waitdeadline: at the deadline the wait returned 3, named Test, and did not say REFUSED"
+  else failn=$((failn+1)); echo "FAIL  waitdeadline: returned $w3, wanted 3 with INCONCLUSIVE naming Test and no REFUSED: $(head -1 "$tmp/w3.out")"; fi
+  unset -f refresh_checks
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -728,6 +820,8 @@ mutations() {
   # The translation group in Python syntax: bash =~ cannot compile it, returns 2, and the non-match
   # is read as an exemption, so a **/ filter stops requiring the suite it exists to require.
   mutate python_group globdeep globroot globmid
+  # The race itself: a context still running reported as a failure of the head.
+  mutate pending_is_failure waitdeadline
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -736,6 +830,12 @@ mutations() {
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+
+refresh_checks() {
+  # Re-read the check runs at the head. CHECKS_URL is set by live(); the self-test replaces this
+  # function, which is how the wait is driven without a network or a real clock.
+  api "$CHECKS_URL" | jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$1/checks.json"
+}
 
 live() {
   local n=$1 repo=$2 dir; dir=$(mktemp -d)
@@ -802,8 +902,8 @@ live() {
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), url:(.html_url // "")} ]' \
     > "$dir/comments.json"
 
-  api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+  CHECKS_URL="$api/commits/$head/check-runs?per_page=100"
+  refresh_checks "$dir"
 
   local produced
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
@@ -816,6 +916,20 @@ live() {
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
+  # Full mode judges the required contexts, so it has to wait for them: it starts from the same
+  # event they start from, and reading them while they are queued is what made it report PENDING
+  # and then failure at a head nothing re-ran. Verdicts-only mode judges the verdicts and the base,
+  # not the contexts, so it does not wait.
+  if [ "$VERDICTS_ONLY" != "1" ]; then
+    local w; wait_for_peers "$dir"; w=$?
+    if [ "$w" = 3 ]; then
+      if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        { echo "## merge gate: #$n at \`$head\` - INCONCLUSIVE"; echo '```'; echo "the gate waited ${WAIT_DEADLINE}s and could not judge this head; the contexts still running are named in the log above. This is not a refusal."; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      fi
+      rm -rf "$dir"
+      return 3
+    fi
+  fi
   local rc; gate "$dir" "$produced"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

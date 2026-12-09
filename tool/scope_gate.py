@@ -20,9 +20,14 @@ the pull request's diff against the merge target.
   SCOPE subset  contributes the paths and globs its COVERS line names
   no COVERS     contributes nothing: a subset with an empty set, not a full one
 
-Only the LAST verdict marker at the merge head counts. An earlier marker at the same head is
-printed as SUPERSEDED and contributes nothing, so a HOLD followed by a GO at one sha is a GO
-and a GO followed by a HOLD at one sha is a HOLD.
+A verdict replaces a lane's judgement; it never shrinks the set of files anyone has read at that
+head. So the LAST marker at the merge head decides GO or HOLD - a HOLD followed by a GO at one sha
+is a GO, and a GO followed by a HOLD at one sha is a HOLD - while the COVERS lines of every GO at
+that head are unioned. A later GO naming a strict subset of an earlier one therefore adds nothing
+and takes nothing away, and the paths it leaves out are printed as kept by the union rather than
+silently dropped. This was a real refusal: the security lane posted a GO at a head where the code
+lane's GO already carried SCOPE full, its COVERS line was prose rather than paths, and a gate that
+read only the last marker reported 0 of 3 covered on a diff two lanes had read.
 
 What this proves: every path in the diff is named by a GO that covers it.
 What it does not prove: that the lane read the lines it covered. A COVERS line is the
@@ -106,6 +111,7 @@ def decide(paths, comments, head, login, changed_between=None):
             return 8, out
 
     covered, saw_marker, prose = set(), False, []
+    latest_hit = None
     for c in keep:
         if c["login"].endswith("[bot]"):
             continue
@@ -126,17 +132,19 @@ def decide(paths, comments, head, login, changed_between=None):
                 out.append("%s: GO with no COVERS line - covers nothing (subset, empty set)" % url)
                 continue
             if covers.strip().lower() == "all" or scope == "full":
-                covered |= set(paths)
+                hit = set(paths)
                 out.append("%s: SCOPE %s COVERS all - covers every path" % (url, scope or "unstated"))
             elif scope == "delta":
                 d = set(changed_between(vhead, head) if changed_between else [])
-                covered |= d & set(paths)
-                out.append("%s: delta verdict - covers %d path(s) changed since %s" % (url, len(d & set(paths)), vhead[:9]))
+                hit = d & set(paths)
+                out.append("%s: delta verdict - covers %d path(s) changed since %s" % (url, len(hit), vhead[:9]))
             else:
                 names = [x.strip().strip("`").strip() for x in covers.split(",") if x.strip()]
                 hit = glob_hit(names, paths)
-                covered |= hit
                 out.append("%s: subset verdict - names %d, covers %d path(s) in this diff" % (url, len(names), len(hit)))
+            covered |= hit
+            if mine and url == mine[-1]["url"]:
+                latest_hit = set(hit)
         elif vhead and verdict:
             if verdict.upper().startswith("GO") and (field(body, "SCOPE") or "").lower() == "delta":
                 d = set(changed_between(vhead, head) if changed_between else [])
@@ -162,6 +170,12 @@ def decide(paths, comments, head, login, changed_between=None):
             out.append("PROSE FALLBACK: %s - treated as SCOPE full, COVERS all (%d path(s), at or below the bound)"
                        % (prose[-1], len(paths)))
 
+    if latest_hit is not None:
+        kept = sorted(set(paths) & covered - latest_hit)
+        if kept:
+            out.append("  KEPT BY THE UNION: %s - covered by an earlier GO at this head and not named "
+                       "by the latest, because a verdict replaces a lane's judgement and never shrinks "
+                       "the set of files anyone has read" % ", ".join(kept[:20]))
     uncovered = sorted(set(paths) - covered)
     out.append("SCOPE GATE: PR diff has %d path(s); covered %d; uncovered %d"
                % (len(paths), len(covered), len(uncovered)))
@@ -258,6 +272,17 @@ def self_test():
                   [v("GO", "full", "all", head="b" * 40)], 1, "not this head"))
     cases.append(("a verdict from another login is ignored", three,
                   [v("GO", "full", "all", login="someone-else")], 1, "not an accepted verdict author"))
+    # A verdict replaces a lane's judgement, never the set of files read at that head. The
+    # security lane posted a GO whose COVERS was prose after the code lane's SCOPE full, and a
+    # gate that let the later marker decide reported 0 of 3 covered on a diff both lanes had read.
+    cases.append(("a later GO naming a strict subset does not shrink the coverage", three,
+                  [v("GO", "full", "all", url="u1", at="1"),
+                   v("GO", "subset", "a.sql", url="u2", at="2")], 0, "KEPT BY THE UNION: b.sql, c.sql"))
+    # The control: with nothing behind it, the same subset verdict is the ordinary refusal, and
+    # the refusal names the paths nobody covered. A full GO at another head does not stand in.
+    cases.append(("a subset GO with no covering verdict behind it names the uncovered paths", three,
+                  [v("GO", "full", "all", head="b" * 40, url="u1", at="1"),
+                   v("GO", "subset", "a.sql", url="u2", at="2")], 1, "UNCOVERED: b.sql, c.sql"))
     cases.append(("a prose GO is full on a small diff", three,
                   [{"login": "delwaqtyapp", "body": "GO at %s" % H, "url": "u", "created_at": "1"}],
                   0, "PROSE FALLBACK"))

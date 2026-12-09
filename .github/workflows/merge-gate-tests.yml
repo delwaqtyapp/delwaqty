@@ -4,6 +4,10 @@ name: Merge gate tests
 # rule is removed. The self-test drives the gate over fixture JSON: no token, no network,
 # no pull request. The second step removes one rule at a time and requires the cases that
 # depend on it to go red, because a test that has never been red is a test of nothing.
+#
+# The fifty-run loop that used to be a third step now lives in merge-gate-flake.yml, nightly. It
+# costs about fifteen minutes, and it was running on every gate PR to catch a race in the
+# self-test's own code.
 
 on:
   pull_request:
@@ -31,11 +35,3 @@ jobs:
         run: bash tool/merge_gate.sh --self-test
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
-      - name: The cases, fifty times - a race shows as a red on some run and not others
-        run: |
-          red=0
-          for i in $(seq 1 50); do
-            bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
-          done
-          echo "self-test loop: $red red of 50 runs"
-          [ "$red" = 0 ]

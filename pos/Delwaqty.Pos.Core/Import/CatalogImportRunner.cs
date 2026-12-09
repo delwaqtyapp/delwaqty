@@ -259,16 +259,17 @@ namespace Delwaqty.Pos.Core.Import
             }
 
             CatalogProductRecord match = null;
+            string matchedBy = null;
             if (row.ItemId != null)
             {
                 if (byItemId == null) Reject(row, "item_id " + row.ItemId + " is not a product in this shop");
-                else match = byItemId;
+                else { match = byItemId; matchedBy = "item_id"; }
             }
             if (byBc != null && match != null && !ReferenceEquals(match, byBc))
                 Reject(row, "item_id and barcode name two different products");
-            if (match == null) match = byBc;
+            if (match == null && byBc != null) { match = byBc; matchedBy = "barcode"; }
             if (ambiguousSku) Reject(row, "sku " + row.Sku + " is used by more than one product in this shop");
-            if (match == null) match = bySk;
+            if (match == null && bySk != null) { match = bySk; matchedBy = "sku"; }
             if (match == null)
             {
                 if (ambiguousName) Reject(row, "name_ar matches more than one product in this shop; add a barcode or a sku");
@@ -301,6 +302,7 @@ namespace Delwaqty.Pos.Core.Import
             if (match == null) { row.State = ImportRowState.New; return; }
 
             row.ProductId = match.Id;
+            row.MatchedBy = matchedBy;
             Compare(row, match);
             row.State = row.Changes.Count > 0 ? ImportRowState.Update : ImportRowState.Unchanged;
         }

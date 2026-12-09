@@ -82,9 +82,36 @@ namespace Delwaqty.Pos.Core.Import
         /// <summary>The product this row matched, for an update or an unchanged row.</summary>
         public string ProductId;
 
+        /// <summary>
+        /// The key the row matched on: "item_id", "barcode", "sku" or "name_ar". Apply re-reads
+        /// by this key and no weaker one, because a row that falls back to a weaker key after a
+        /// stronger one failed is a row that lands on a different product.
+        /// </summary>
+        public string MatchedBy;
+
         public readonly List<ImportFieldChange> Changes = new List<ImportFieldChange>();
 
         public bool IsWritten { get { return State == ImportRowState.New || State == ImportRowState.Update; } }
+
+        /// <summary>
+        /// The same row with no changes recorded, so apply can compare it against the catalogue
+        /// as it stands without touching what the preview showed.
+        /// </summary>
+        public ImportRow Fresh()
+        {
+            var c = new ImportRow
+            {
+                Line = Line, State = State, MatchedBy = MatchedBy, ItemId = ItemId, Barcode = Barcode,
+                Sku = Sku, NameAr = NameAr, NameEn = NameEn, Category = Category, Unit = Unit,
+                Price = Price, CompareAtPrice = CompareAtPrice, Stock = Stock, Available = Available,
+                ImageRef = ImageRef, ImageSource = ImageSource, ImageCell = ImageCell,
+                ImageUrlCell = ImageUrlCell, PriceCell = PriceCell,
+                CompareAtPriceCell = CompareAtPriceCell, StockCell = StockCell, AvailableCell = AvailableCell,
+                StockUntracked = StockUntracked, ProductId = ProductId,
+            };
+            foreach (var kv in Extras) c.Extras[kv.Key] = kv.Value;
+            return c;
+        }
     }
 
     /// <summary>What the file would do, before anything is written.</summary>
@@ -140,11 +167,59 @@ namespace Delwaqty.Pos.Core.Import
     }
 
     /// <summary>Where an applied import writes. The local catalogue sink lands with the model extension.</summary>
+    /// <summary>
+    /// How one row of the file ended. These are the contract's words and the only ones a result
+    /// may use: see pos/docs/catalog-import-apply-contract.md.
+    /// </summary>
+    public enum ImportOutcome
+    {
+        /// <summary>The preview said new, and no product matches the row now.</summary>
+        Created,
+        /// <summary>The preview said new, but a product matches the row now. Nothing is created.</summary>
+        Adopted,
+        /// <summary>The preview said update, the product is there, and the row's fields differ from it.</summary>
+        Updated,
+        /// <summary>As updated, and a field had moved since the preview. The row still wins.</summary>
+        UpdatedOverChange,
+        /// <summary>The product is there and nothing the row fills in differs from it now.</summary>
+        Unchanged,
+        /// <summary>The preview said update and the product is gone. Nothing is created in its place.</summary>
+        SkippedDeleted,
+        /// <summary>The row failed validation in the preview.</summary>
+        SkippedRejected,
+        /// <summary>The file had a rejected row and the shop did not accept a partial import.</summary>
+        SkippedNotAccepted,
+    }
+
+    /// <summary>What happened to one row of the file, in the contract's words.</summary>
+    public sealed class ImportRowOutcome
+    {
+        public int Line;
+        public ImportOutcome Outcome;
+        public string ProductId;
+        /// <summary>For updated_over_change: each field that moved, what the preview showed, what it is now.</summary>
+        public readonly List<ImportFieldChange> Moved = new List<ImportFieldChange>();
+        /// <summary>Why the row was not written, or anything else the shop should know about it.</summary>
+        public string Reason;
+    }
+
+    /// <summary>
+    /// Where an applied import writes. Apply re-reads the shop through this sink, writes through
+    /// it, and the sink owns the one transaction: either every row apply decided to write lands,
+    /// or none does.
+    /// </summary>
     public interface ICatalogImportSink
     {
+        /// <summary>The shop's catalogue as it stands, read at the moment apply writes.</summary>
+        IList<CatalogProductRecord> ReadAll();
+        /// <summary>Open the write. Everything apply writes until Commit lands in one transaction.</summary>
+        void Begin();
         /// <summary>Create the product and return its id.</summary>
         string Create(ImportRow row);
         void Update(string productId, ImportRow row);
+        void Commit();
+        /// <summary>Undo everything written since Begin. Called when a write throws.</summary>
+        void Rollback();
     }
 
     public sealed class ImportResult
@@ -152,8 +227,17 @@ namespace Delwaqty.Pos.Core.Import
         /// <summary>False when the run wrote nothing because the file had rejected rows and partial import was not accepted.</summary>
         public bool Applied;
         public int Created;
+        public int Adopted;
         public int Updated;
+        /// <summary>Updated, and a field had moved in the catalogue since the preview.</summary>
+        public int UpdatedOverChange;
         public int Unchanged;
+        /// <summary>Rows the preview said were updates, whose product is no longer there.</summary>
+        public int SkippedDeleted;
+        /// <summary>Rows not written because the file had a rejected row and a partial import was not accepted.</summary>
+        public int SkippedNotAccepted;
+        /// <summary>Every row, in the contract's words, in file order.</summary>
+        public readonly List<ImportRowOutcome> Outcomes = new List<ImportRowOutcome>();
         /// <summary>Rows not written, with the line and the reason, so the shop is told what was skipped and why.</summary>
         public int Skipped;
         public readonly List<string> SkippedReasons = new List<string>();

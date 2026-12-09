@@ -90,14 +90,30 @@ produced_of() {
     jq -r --arg head "$2" '
       [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
             | select((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
-            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
+            | (.body | (try capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p catch null))
+            | select(. != null) ]
       | unique | join(" | ")' "$1" 2>/dev/null || true
   else
     jq -r '
       [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
-            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
+            | (.body | (try capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p catch null))
+            | select(. != null) ]
       | unique | join(" | ")' "$1" 2>/dev/null || true
   fi
+}
+
+# unstated_of <comments.json> <head> -> the GO verdicts that name this head and state no PRODUCED BY.
+# capture() throws when the line is missing, and the reader used to swallow the throw with `|| true`:
+# one GO without a PRODUCED BY line blanked the field for every GO at that head, and live() then
+# reported "NO VERDICT YET" about a head that had been reviewed. It refused, so it was not a hole -
+# but a refusal that cannot name the comment to fix sends the reader hunting through the thread.
+unstated_of() {
+  jq -r --arg head "$2" '
+    [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+          | select((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
+          | select((.body|test("(?m)^PRODUCED BY:[ ]*.+$"))|not)
+          | "comment \(.id // "unknown-id") at \(.at // 0)" ]
+    | join(", ")' "$1" 2>/dev/null || true
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
@@ -195,7 +211,12 @@ gate() {
     elif grep -qx "$(norm "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
     else
+      local near
+      near=$(printf '%s\n' "${nonproducing[@]:-}" | grep -i 'security' | grep -vx "$(norm "$SECURITY_LANE")" | head -3 || true)
       echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
+      if [ -n "$near" ]; then
+        echo "NOTE: \"$near\" contains 'security' but is not the value the gate compares. It compares the whole APPROVED BY value exactly, so only \"$SECURITY_LANE\" counts; a longer form, such as one with a brand prefix, matches nothing and looks like a lane that never signed."
+      fi
       fails=$((fails+1))
     fi
   else
@@ -366,6 +387,22 @@ APPROVED BY: security reviewer
   if [ "$pv" = "cashier lane" ]; then pass=$((pass+1)); echo "PASS  z4 an older head's GO does not vote on PRODUCED BY (got: $pv)"
   else failn=$((failn+1)); echo "FAIL  z4 an older head's GO does not vote on PRODUCED BY (got: ${pv:-nothing})"; fi
   run_case "z5 a GO at an older head with another PRODUCED BY beside a GO at this head" 0 "$tmp/code.json" "cashier lane" "" "$tmp/heads.json" "" "GATE PASS"
+  # A GO that states no PRODUCED BY line used to blank the field for every GO at that head, because
+  # capture() throws and the throw was swallowed. It must be ignored, and it must be nameable.
+  jq -n --arg h "$head" '[
+    {id: 900001, author: "a", at: 2, body: ("HEAD: \($h)\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: cashier lane")},
+    {id: 900002, author: "a", at: 5, body: ("HEAD: \($h)\nVERDICT: GO\nAPPROVED BY: security reviewer")}
+  ]' > "$tmp/unstated.json"
+  local pv2; pv2=$(produced_of "$tmp/unstated.json" "$head")
+  if [ "$pv2" = "cashier lane" ]; then pass=$((pass+1)); echo "PASS  z6 a GO with no PRODUCED BY does not blank the others (got: $pv2)"
+  else failn=$((failn+1)); echo "FAIL  z6 a GO with no PRODUCED BY does not blank the others (got: ${pv2:-nothing})"; fi
+  local us; us=$(unstated_of "$tmp/unstated.json" "$head")
+  if [ "$us" = "comment 900002 at 5" ]; then pass=$((pass+1)); echo "PASS  z7 the GO that stated nothing is named ($us)"
+  else failn=$((failn+1)); echo "FAIL  z7 the GO that stated nothing is named (got: ${us:-nothing})"; fi
+  # The near miss: a lane string with a brand prefix is not the lane. It must refuse, and it must say
+  # which value was close, or the reviewer sees "found: none" and cannot tell it signed in the wrong words.
+  w "$(cmt "$(body "$head" GO 'Delwaqty security reviewer' 'CI lane')" 2)" > "$tmp/near.json"
+  run_case "z8 a brand-prefixed lane name is not the lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/near.json" "" "contains 'security' but is not the value the gate compares"
 
   local rep=0 rc
   for i in $(seq 1 20); do
@@ -487,7 +524,7 @@ live() {
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {id, author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
@@ -498,6 +535,11 @@ live() {
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
+    local unstated; unstated=$(unstated_of "$dir/comments.json" "$head")
+    if [ -n "$unstated" ]; then
+      echo "REFUSED: a GO verdict names this head but states no PRODUCED BY, so the gate cannot tell which lane produced it. A head that was reviewed is not a head nobody has reviewed. Comments that stated nothing: $unstated"
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi

@@ -170,6 +170,34 @@ class of credential the 2026-12-09 secret scan found in the history, and the mer
 the better check anyway: the token that merges is the token that reads, so there is no gap between
 what the check saw and what the merge did.
 
+### The exact strings a verdict has to carry
+
+The gate compares whole values, exactly. `APPROVED BY: Delwaqty security reviewer` matches nothing,
+because the value it compares against is `security reviewer` - and a signature that does not count
+looks exactly like a lane that never signed. Copy one of these:
+
+    APPROVED BY: security reviewer
+    APPROVED BY: code reviewer
+
+On a money path, one lane goes in `PRODUCED BY:` and the other two in `APPROVED BY:`, and the
+security one has to be the security lane by name. The gate now says so in the refusal: when a value
+contains `security` but is not the string it compares, it prints that value and the exact one to
+use, and when a GO names the head but states no `PRODUCED BY` at all, it refuses and names the
+comment. Read that line before asking a lane to sign again - the failure mode it replaces was
+silence, and silence is the one thing a signature check must never produce.
+
+### Diff against the merge-base, and name the sha you compared against
+
+    git fetch origin
+    git diff --stat origin/master...HEAD     # three dots: the merge-base
+
+Three dots, not two. On 2026-12-09 a security GO was signed with a scope of seven files on a
+one-file pull request, because the reviewer's local `origin/master` was several commits behind the
+branch's merge-base, so everything merged since appeared in its diff as if this PR had added it.
+Two dots against a moving master answers a different question, and it answers it differently an
+hour later. Put the sha you compared against in the verdict, so the next reader can tell which
+question was answered.
+
 ## Reading a CI job log or golden-failures artifact
 
 CI-log access is per-agent: the credential lives with the agent / CI team

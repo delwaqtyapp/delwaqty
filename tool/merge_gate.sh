@@ -103,12 +103,29 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 }
 
 # --- the logic, over three fixture files -------------------------------------
-# pr.json      { "head": "<sha>", "files": ["path", ...], "rpc_hits": [{file,rpc}], "base_touched": [path] }
+# pr.json      { "head": "<sha>", "parents": ["<sha>", ...], "files": ["path", ...], "rpc_hits": [{file,rpc}], "base_touched": [path] }
+#              parents is empty for an ordinary head and carries the two parents of a merge commit.
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
+  # A verdict is read against the head AND its parents (see the rule at the top of this file). On a
+  # squash or fast-forward there are no parents and on_tree() is the old equality test; on a
+  # merge-commit merge the parents are the trees a reviewer could actually have named.
+  local parents=(); mapfile -t parents < <(jq -r '.parents[]?' "$dir/pr.json")
+  on_tree() {
+    local s=$1 p
+    [ -n "$s" ] || return 1
+    [ "$s" = "$head" ] && return 0
+    for p in "${parents[@]:-}"; do [ -n "$p" ] && [ "$s" = "$p" ] && return 0; done
+    return 1
+  }
+  local tree_re="$head" p2
+  for p2 in "${parents[@]:-}"; do [ -n "$p2" ] && tree_re="$tree_re|$p2"; done
+  # Two states, kept apart on purpose: saw_verdict says a verdict exists somewhere on this pull
+  # request, other_tree names the heads it names when none of them is on this tree.
+  local saw_verdict=0 other_tree=()
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
@@ -152,13 +169,37 @@ gate() {
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
+    # Record the state once, for every verdict shape, before the branch that acts on it: a verdict
+    # that exists and names a head off this tree is not the same thing as no verdict at all.
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO|HOLD|NOGO)
+        saw_verdict=1
+        if [ -n "$ch" ] && ! on_tree "$ch"; then other_tree+=("$ch${lane:+ by $lane}"); fi ;;
+    esac
+    case "$v" in
+      GO) if [ -n "$ch" ] && on_tree "$ch" && [ -n "$lane" ]; then
+            go_lanes+=("$lane")
+            [ "$ch" = "$head" ] || echo "SIGNED BY A PARENT: $ch is a parent of $head and carries $lane's GO"
+          fi ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
     esac
   done
+
+  # A head nobody has verdicted and a head whose verdicts name another tree are different states, and
+  # they print differently (the rule at the top of this file). The first is nothing judged yet: it
+  # exits 4, which the workflow reports as neutral, and a neutral still blocks a required check. The
+  # second is a refusal: somebody judged something that is not this, and calling that "nothing to
+  # judge" is how #1490 merged money-path code at 6fab14d1 on one lane's GO at a different commit.
+  no_verdict() {
+    if [ "$saw_verdict" = 1 ]; then
+      echo "REFUSED: A VERDICT EXISTS BUT NAMES A DIFFERENT TREE - no verdict names this head or any parent of it. On the record: ${other_tree[*]:-verdicts with no HEAD line}"
+    else
+      echo "REFUSED: NO VERDICT EXISTS ANYWHERE - no verdict-form comment on this pull request names any head"
+      NOVERDICT=1
+    fi
+  }
 
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
@@ -182,7 +223,7 @@ gate() {
     if [ "${#nonproducing[@]}" -lt 2 ]; then
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
-      [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
+      [ "${#nonproducing[@]}" -gt 0 ] || no_verdict
     fi
     if [ "$MUTANT" = "no_security" ]; then
       :
@@ -194,9 +235,8 @@ gate() {
     fi
   else
     if [ "${#nonproducing[@]}" -lt 1 ]; then
-      echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced)"
+      no_verdict
       fails=$((fails+1))
-      NOVERDICT=1
     fi
   fi
 
@@ -216,11 +256,11 @@ gate() {
         echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY."
         fails=$((fails+1)); continue
       fi
-      answer=$(jq -r --argjson at "$hat" --arg lane "$hlane" --arg head "$head" '
+      answer=$(jq -r --argjson at "$hat" --arg lane "$hlane" --arg tree "$tree_re" '
         [ .[] | select((.at // 0) > $at) | (.body // "") as $b
           | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
           | select(($b|test("(?m)^APPROVED BY:\\s*" + ($lane|gsub(" "; " ")) ; "i")))
-          | select($b|contains($head)) ] | length' "$dir/comments.json")
+          | select($b|test($tree)) ] | length' "$dir/comments.json")
       if [ "${answer:-0}" = 0 ]; then
         echo "REFUSED: $hlane posted a HOLD and has not posted a GO of its own naming this head since. Another lane's GO does not answer it, and neither does a GO at an older head."
         fails=$((fails+1))
@@ -256,6 +296,7 @@ self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
+  local p1="3333333333333333333333333333333333333333" p2="4444444444444444444444444444444444444444"
   local CH=( "Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites" )
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
@@ -308,6 +349,15 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" 'NO-GO' 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/r.json"
   w "$(cmt "$(body "$head" HOLD 'security reviewer' 'CI lane')" 1)" "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 5)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/t.json"
 
+  # A merge-commit head: the merge created the head, so no reviewer could have named it. The trees
+  # a reviewer could have named are the parents, and the fixtures below are that case both ways.
+  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2]}' "$tmp/money.json" > "$tmp/mergemoney.json"
+  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2]}' "$tmp/code.json" > "$tmp/mergecode.json"
+  w "$(cmt "$(body "$p1" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$p1" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/f2.json"
+  w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/f3.json"
+  w > "$tmp/f4.json"
+  w "$(cmt "$(body "$p1" HOLD 'security reviewer' 'CI lane')" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/f5.json"
+
   run_case "a money PR with only a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
   run_case "b money PR with security and code GOs" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
   run_case "c non-money PR with one code GO" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
@@ -315,7 +365,11 @@ APPROVED BY: security reviewer
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
   # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
   # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
-  run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
+  run_case "f a verdict naming another head is a refusal, not nothing-to-judge" 2 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "A VERDICT EXISTS BUT NAMES A DIFFERENT TREE"
+  run_case "f2 a merge-commit head signed by a parent's GOs" 0 "$tmp/mergemoney.json" "CI lane" "" "$tmp/f2.json" "" "SIGNED BY A PARENT"
+  run_case "f3 a merge-commit head whose only verdict names an unrelated tree" 2 "$tmp/mergemoney.json" "CI lane" "" "$tmp/f3.json" "" "A VERDICT EXISTS BUT NAMES A DIFFERENT TREE"
+  run_case "f4 no verdict anywhere is nothing-to-judge, and exits 4" 4 "$tmp/mergecode.json" "CI lane" "" "$tmp/f4.json" "" "NO VERDICT EXISTS ANYWHERE"
+  run_case "f5 a HOLD at a parent answered by a GO at the head" 0 "$tmp/mergemoney.json" "CI lane" "" "$tmp/f5.json" "" "GATE PASS"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
@@ -466,9 +520,13 @@ live() {
     touched='[]'
   fi
 
+  # The head's parents. On an ordinary head this is the single commit behind it and on_tree() is the
+  # equality test it always was; on a merge-commit merge these are the trees a reviewer could name.
+  local pars; pars=$(api "$api/commits/$head" | jq -c '[.parents[]?.sha]' 2>/dev/null || echo '[]')
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson par "${pars:-[]}" \
+     '{head:$h, parents:$par, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \

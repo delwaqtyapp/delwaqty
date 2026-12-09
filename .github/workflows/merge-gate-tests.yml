@@ -1,0 +1,29 @@
+name: Merge gate tests
+
+# The merge gate decides what a verdict has to be, so it gets a test that fails
+# when the rule is removed. The self-test drives the gate over fixture JSON: no
+# token, no network, no pull request.
+
+on:
+  pull_request:
+    paths:
+      - 'tool/merge_gate.sh'
+      - '.github/workflows/merge-gate-tests.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'tool/merge_gate.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  self-test:
+    name: Merge gate self-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the gate cases
+        run: bash tool/merge_gate.sh --self-test

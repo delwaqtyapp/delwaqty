@@ -75,6 +75,18 @@ void main() {
       expect(stockItemMatchesQuery(item, '9999'), isFalse);
     });
 
+    test('copyWith keeps the search fields', () {
+      final copy = _item(
+        '1',
+        'Tea',
+        barcode: '6221001',
+        nameAr: 'شاي',
+      ).copyWith(stockQuantity: 9);
+      expect(copy.barcode, '6221001');
+      expect(copy.nameAr, 'شاي');
+      expect(stockItemMatchesQuery(copy, '6221001'), isTrue);
+    });
+
     test('a product without a barcode never matches a code', () {
       expect(stockItemMatchesQuery(_item('1', 'شاي'), '6221001'), isFalse);
     });

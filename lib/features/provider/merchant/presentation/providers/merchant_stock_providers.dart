@@ -64,6 +64,8 @@ class MerchantStockItem {
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
       isInStock: isInStock ?? this.isInStock,
       imageUrl: imageUrl,
+      barcode: barcode,
+      nameAr: nameAr,
     );
   }
 }
@@ -184,7 +186,9 @@ class StockNotifier {
 
 final stockNotifierProvider = Provider<StockNotifier>(StockNotifier.new);
 
-/// Client-side search over the board's rows, which are the whole catalog
+/// Client-side search over the board's rows, which are every product that
+/// tracks stock (a product with a NULL stock_quantity is untracked and is not
+/// on the board, so it is not missing from the database)
 /// (cashier_inventory_board has no LIMIT): product name at any position,
 /// Arabic name, or a barcode under the shared normalization. The board does
 /// not carry category, so category is not searched here.

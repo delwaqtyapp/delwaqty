@@ -249,12 +249,35 @@ $function$;
 REVOKE ALL ON FUNCTION public._749_settle_obligation(uuid, text, numeric, numeric, numeric, numeric) FROM PUBLIC, anon, authenticated;
 
 DO $rb_pin$
-DECLARE v_md5 text; v_len int;
+DECLARE v_md5 text; v_len int; v_secdef boolean; v_cfg text[]; v_acl aclitem[];
 BEGIN
-  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+  SELECT md5(prosrc), length(prosrc), prosecdef, proconfig, proacl
+    INTO v_md5, v_len, v_secdef, v_cfg, v_acl
     FROM pg_proc WHERE oid = 'public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric)'::regprocedure;
   IF v_md5 <> '72bad96b07881d37b6d4238972f69f4c' OR v_len <> 726 THEN
     RAISE EXCEPTION '1289 rollback: the restored primitive is md5 % / length %, not the 749 body (72bad96b07881d37b6d4238972f69f4c, 726)', v_md5, v_len;
+  END IF;
+
+  -- The body hash proves the text. It does not prove the door.
+  --
+  -- This function is not CREATE OR REPLACE'd back into existence: the forward file DROPPED the
+  -- six-argument form, so the statement above CREATES it, and a created function carries
+  -- PostgreSQL's default privileges - EXECUTE to PUBLIC - until something revokes them. The REVOKE
+  -- a few lines up does that, and a body hash cannot see whether it worked. A SECURITY DEFINER
+  -- function that comes back executable by anon is a privileged door standing open in a file that
+  -- reads as a clean restoration, and it is invisible to every hash check in this repository.
+  IF NOT v_secdef THEN
+    RAISE EXCEPTION '1289 rollback: the restored primitive is not SECURITY DEFINER, so it no longer runs with the rights the forward migration gave it';
+  END IF;
+  IF v_cfg IS NULL OR NOT EXISTS (SELECT 1 FROM unnest(v_cfg) c WHERE c LIKE 'search_path=%') THEN
+    RAISE EXCEPTION '1289 rollback: the restored primitive carries no search_path pin (proconfig %)', COALESCE(v_cfg::text, 'NULL');
+  END IF;
+  IF v_acl IS NOT NULL AND EXISTS (
+       SELECT 1 FROM unnest(v_acl) a
+        WHERE a::text LIKE '=%'            -- PUBLIC
+           OR a::text LIKE 'anon=%'
+           OR a::text LIKE 'authenticated=%') THEN
+    RAISE EXCEPTION '1289 rollback: the restored primitive is executable by PUBLIC, anon or authenticated after the rollback (proacl %)', v_acl::text;
   END IF;
 END
 $rb_pin$;

@@ -12,7 +12,13 @@ BEGIN
   SELECT prosrc INTO v_body FROM pg_proc
    WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
   IF v_body IS NULL THEN RAISE EXCEPTION '1228 rollback: the function is absent'; END IF;
-  IF position('PARTIAL_REFUND_NOT_SUPPORTED' in v_body) = 0 OR position('_wallet_credit(' in v_body) = 0 THEN
+  -- The token this guards on has to be one the 1228 body actually contains
+  -- AFTER apply, or the guard is always true and the rollback can never run. It
+  -- used to test for PARTIAL_REFUND_NOT_SUPPORTED, which 1228 deletes: the count
+  -- in the installed body is zero, so every rollback refused, naming a body
+  -- mismatch that was not there. '>= o.total_amount' is the flip gate 1228
+  -- writes, and 1228's own postcheck proves it is present after apply.
+  IF position('>= o.total_amount' in v_body) = 0 OR position('_wallet_credit(' in v_body) = 0 THEN
     RAISE EXCEPTION '1228 rollback: the installed body is not the one 1228 wrote; refusing to overwrite a body this file did not install';
   END IF;
 END $drift$;

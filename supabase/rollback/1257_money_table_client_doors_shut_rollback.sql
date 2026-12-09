@@ -1,0 +1,94 @@
+-- Rollback for 1257: put back the two client doors the migration shut on the money tables.
+--
+-- 1257 did four things, and this file undoes exactly those four:
+--   1. REVOKE INSERT, UPDATE, DELETE ON public.platform_settlements FROM authenticated
+--   2. DROP POLICY settlements_admin_insert ON public.platform_settlements
+--   3. REVOKE DELETE ON public.pos_sales FROM authenticated
+--   4. DROP POLICY pos_sales_admin ON public.pos_sales and create it again as SELECT-only
+--
+-- The state restored here is the one the tree carries, read out of a database built from it
+-- (master cb620b35a, 472 migrations, then pg_policies and has_table_privilege) rather than
+-- copied from a header:
+--   * `authenticated` held SELECT, INSERT, UPDATE and DELETE on both tables.
+--   * settlements_admin_insert was an INSERT policy for `authenticated` whose WITH CHECK is
+--     ((admin_id = auth.uid()) AND public._is_country_admin_uid(auth.uid())), the expression
+--     367_admin_policy_sweep_stage2.sql:105 sets with ALTER POLICY on the policy 359 created.
+--     367 altered only the WITH CHECK, so the command and the role are the ones the live
+--     catalog carries: INSERT, `authenticated`.
+--   * pos_sales_admin was FOR ALL TO authenticated, with the same
+--     public._admin_write_scope(public._merchant_region_id(merchant_id)) expression in USING
+--     and in WITH CHECK, as 359_close_admin_passthroughs.sql:115-120 defines it.
+--
+-- The FOR ALL half is the one that is easy to lose. 1257 revoked only DELETE on pos_sales, and
+-- the INSERT and UPDATE the client role held there came from the policy's being FOR ALL. A
+-- rollback that restored the DELETE grant alone would leave an admin able to delete a sale and
+-- still unable to insert one.
+--
+-- Each policy is dropped before it is created, so the file leaves the same state whether or not
+-- 1257 was applied: where it was not, the DROP takes the policy 1257 would have dropped and the
+-- CREATE writes back the same definition. Nothing here touches data, drops a table or changes a
+-- function.
+
+GRANT INSERT, UPDATE, DELETE ON public.platform_settlements TO authenticated;
+
+DROP POLICY IF EXISTS settlements_admin_insert ON public.platform_settlements;
+CREATE POLICY settlements_admin_insert ON public.platform_settlements
+  FOR INSERT TO authenticated
+  WITH CHECK ((admin_id = auth.uid()) AND public._is_country_admin_uid(auth.uid()));
+
+GRANT DELETE ON public.pos_sales TO authenticated;
+
+DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales;
+CREATE POLICY pos_sales_admin ON public.pos_sales
+  FOR ALL TO authenticated
+  USING (public._admin_write_scope(public._merchant_region_id(merchant_id)))
+  WITH CHECK (public._admin_write_scope(public._merchant_region_id(merchant_id)));
+
+DO $r1257$
+DECLARE
+  v_missing text;
+BEGIN
+  -- Postcheck: each of the four doors, asserted by name, so a rollback that restored three of
+  -- them fails here instead of reading like a success.
+  SELECT string_agg(p, ', ') INTO v_missing
+    FROM unnest(ARRAY[
+      CASE WHEN NOT has_table_privilege('authenticated','public.platform_settlements','INSERT')
+           THEN 'platform_settlements INSERT' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.platform_settlements','UPDATE')
+           THEN 'platform_settlements UPDATE' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.platform_settlements','DELETE')
+           THEN 'platform_settlements DELETE' END,
+      CASE WHEN NOT has_table_privilege('authenticated','public.pos_sales','DELETE')
+           THEN 'pos_sales DELETE' END
+    ]) AS p
+   WHERE p IS NOT NULL;
+
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'r1257: a client write privilege is still missing after the grant: %', v_missing;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'public' AND tablename = 'platform_settlements'
+       AND policyname = 'settlements_admin_insert'
+       AND cmd = 'INSERT' AND roles = ARRAY['authenticated']::name[]
+       AND with_check LIKE '%admin_id = auth.uid()%'
+       AND with_check LIKE '%_is_country_admin_uid%'
+  ) THEN
+    RAISE EXCEPTION 'r1257: settlements_admin_insert is not back as the INSERT policy for authenticated with the 367 WITH CHECK';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = 'public' AND tablename = 'pos_sales'
+       AND policyname = 'pos_sales_admin'
+       AND cmd = 'ALL' AND roles = ARRAY['authenticated']::name[]
+       AND qual LIKE '%_admin_write_scope%'
+       AND with_check LIKE '%_admin_write_scope%'
+  ) THEN
+    RAISE EXCEPTION 'r1257: pos_sales_admin is not back as the FOR ALL policy for authenticated, so INSERT and UPDATE through the client role are still shut';
+  END IF;
+
+  RAISE NOTICE 'r1257: platform_settlements INSERT/UPDATE/DELETE and pos_sales DELETE are open to authenticated again; settlements_admin_insert and pos_sales_admin are back with the definitions 367 and 359 gave them';
+END
+$r1257$;

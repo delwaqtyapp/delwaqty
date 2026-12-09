@@ -48,8 +48,10 @@
 -- superuser, and the `supabase_admin` table default in public still grants anon and authenticated
 -- INSERT, UPDATE, DELETE and TRUNCATE. That is 1257's subject, not this file's.
 --
--- REVERSIBLE: both revokes are restorable with GRANT, and the dropped policy's definition is quoted
--- above verbatim, so a rollback is a copy of this header. No data changes, no object is created.
+-- REVERSIBLE: both revokes are restorable with GRANT and the dropped policy is restorable from its
+-- definition quoted above. The rollback is a file, not a copy of this header:
+-- supabase/rollback/1257_money_table_client_doors_shut_rollback.sql. No data changes, no object is
+-- created.
 
 DO $door$
 DECLARE

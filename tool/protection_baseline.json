@@ -86,5 +86,11 @@
   "e4_warning_list": {
     "rule": "E4 reports a money-shaped symbol only when it is called in the source (the name is followed by '(' ) and is not in MONEY_RPCS.",
     "why": "The spec's literal patterns are _wallet_* and _platform_credit_* with a leading underscore, so wallet_pay and wallet_transfer - the calls a client actually makes - match none of them and the warning could never fire on the shape it names. Widened to the client spellings it produced 44 warnings on master including wallet_id, wallet_page and wallet_module: a list that fires on everything is indistinguishable from one that fires on nothing, because nobody reads either. Calls only, which is the line that leaves a list a person will read."
+  },
+  "workflow": {
+    "path": ".github/workflows/protection-audit.yml",
+    "context": "protection-audit",
+    "token_secret": "PROTECTION_AUDIT_TOKEN",
+    "token_note": "The default GITHUB_TOKEN cannot read branch protection, so the workflow needs a fine-grained token with Administration: read. While that secret is absent the audit fails closed and this context is red - which is why the context is added to REQUIRED_CONTEXTS only after the audit has been seen green on a real pull request."
   }
 }

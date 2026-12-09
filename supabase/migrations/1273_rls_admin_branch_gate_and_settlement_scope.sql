@@ -177,7 +177,9 @@ ALTER POLICY settlements_admin_region ON public.platform_settlements
              AND region_id IN (SELECT public._admin_scope_region_ids())));
 
 -- The guard accepts the pre-state and the post-state, so on its own it cannot prove that the
--- four ALTER POLICY statements above landed. This does: it asserts the post-state by name, and
+-- four ALTER POLICY statements above landed. This does: it asserts the post-state by name - the
+-- gate and every predicate each ALTER carries beside it, so an ALTER that dropped one of them
+-- cannot apply green and leave that policy broader for admins than it was - and
 -- it raises rather than leave a half-gated file behind. A migration that cannot fail when its
 -- own DDL did nothing is a migration that reports success for work it did not do.
 DO $post$
@@ -194,6 +196,12 @@ BEGIN
        SELECT 1 FROM pg_policies p
         WHERE p.schemaname = 'public' AND p.tablename = t.tbl AND p.policyname = t.pol
           AND position('_is_active_admin_uid'
+                       in coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) > 0
+          AND position('admin_has_row_permission'
+                       in coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) > 0
+          AND position('_merchant_region_id'
+                       in coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) > 0
+          AND position('_admin_write_scope'
                        in coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) > 0)
     UNION ALL
     SELECT 'platform_settlements.settlements_admin_region'

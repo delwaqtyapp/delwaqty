@@ -56,7 +56,7 @@
 -- THE PLAN COUNT. 1 (the four policies are present) + 27 (nine identities x three
 -- tables, after vs before) + 8 (the equality is not the equality of two empty sets) +
 -- 2 (the EXISTS rewrite: no row set moved, guard passes) + 2 (the = ANY rewrite, same
--- two questions) = 40.
+-- two questions) + 1 (the guard refuses a policy that lost a predicate) = 41.
 --
 -- NOT EXECUTED when written: this environment has no PostgreSQL server, so CI's pgTAP
 -- job is this file's first run.
@@ -65,7 +65,7 @@
 -- 356, 652 - the files that last wrote these four policies and the helpers they call.
 
 BEGIN;
-SELECT plan(40);
+SELECT plan(41);
 
 -- ── seed ──────────────────────────────────────────────────────────────────
 -- Small enough to run as a test, shaped like the measurement set: shops near one
@@ -324,6 +324,32 @@ SELECT is((SELECT count(*)::int FROM snap a JOIN snap b
 
 SELECT ok(public._rls_admin_gate_ok(),
           'the pre-state guard passes the = ANY (ARRAY(...)) form too, so the guard is not pinned to one spelling');
+
+-- ── the guard must be able to say no ──────────────────────────────────────
+-- Everything above asks the guard to accept something. A guard that only ever answers true is
+-- indistinguishable from `RETURN true`, and that is the one thing a guard in this file must not
+-- be: it is the only thing standing between a drifted policy and four ALTER POLICY statements
+-- applied on top of it. So feed it the state it exists to reject - a policy that still carries
+-- the gate but has lost _admin_write_scope, which is exactly an edit that would leave the policy
+-- broader for admins - and require it to refuse.
+ALTER POLICY "Admins can view all orders" ON public.orders
+  USING ((SELECT public._is_active_admin_uid((SELECT auth.uid())))
+         AND admin_has_row_permission('ORDER_VIEW'::text, _merchant_region_id(merchant_id)));
+
+SELECT ok(NOT public._rls_admin_gate_ok(),
+          'the guard refuses a policy that lost a predicate its branch depends on, so it can fail');
+
+-- Put the migration's own definition back, from the capture, so the file ends where it started.
+DO $restore_one$
+DECLARE r record;
+BEGIN
+  SELECT * INTO r FROM pol_new WHERE tablename = 'orders' AND policyname = 'Admins can view all orders';
+  IF r.with_check IS NULL THEN
+    EXECUTE format('ALTER POLICY %I ON public.%I USING (%s)', r.policyname, r.tablename, r.qual);
+  ELSE
+    EXECUTE format('ALTER POLICY %I ON public.%I USING (%s) WITH CHECK (%s)', r.policyname, r.tablename, r.qual, r.with_check);
+  END IF;
+END $restore_one$;
 
 SELECT * FROM finish();
 ROLLBACK;

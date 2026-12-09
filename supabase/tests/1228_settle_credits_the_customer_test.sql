@@ -53,6 +53,20 @@ INSERT INTO public.merchant_insurance_accounts (merchant_id, balance)
 VALUES ('44444444-4444-4444-4444-444444444444', 500)
 ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
 
+-- The merchant insurance switch is OFF by default (1227 makes
+-- merchant_insurance_enabled NOT NULL DEFAULT false), and the settle answers
+-- {"ok": true, "insurance_disabled": true} and returns before any money moves
+-- when it is off. _merchant_insurance_enabled() reads insurance_settings.id = 1,
+-- so the switch is turned on here; without this every case passes the permission
+-- gate and then does nothing.
+DO $sw$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.insurance_settings WHERE id = 1) THEN
+    INSERT INTO public.insurance_settings (id) VALUES (1);
+  END IF;
+  UPDATE public.insurance_settings SET merchant_insurance_enabled = true, insurance_enabled = true WHERE id = 1;
+END $sw$;
+
 INSERT INTO public.wallets (user_id, balance) VALUES ('22222222-2222-2222-2222-222222222222', 0);
 
 INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, subtotal, total_amount) VALUES

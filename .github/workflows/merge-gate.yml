@@ -58,24 +58,47 @@ name: Merge gate
 # oldest red of them. That is why the counted check has one producer and the comment job posts
 # nothing: the fix is fewer check runs under the name, not a newer green among them.
 #
+# Why the comment job cannot be cancelled into a broken head, and why the head is in the
+# concurrency key. The counted check comes from a pull_request run; a run that is cancelled posts
+# nothing, so a head that lost its run has a cancelled check and no success, and the next event is
+# the only thing that can fix it. Nothing in this workflow cancels a run at a head that is still
+# live, and the report job is the only cancellable one because nothing under a required name comes
+# from it.
+#
 # The merge script itself is not in this tree yet. It lands as its own change, and the sequence it
 # implements is written out in #1385's body. Nothing in this workflow rests on it.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  # created only. edited and deleted started a run for every comment edit and every deletion on
+  # every pull request, and nothing the counted check reads changes on either: the counted check is
+  # posted by the pull_request run below, and merge.sh reads the comments itself immediately before
+  # it merges, so a verdict edited or deleted after a report has aged out is read fresh at merge
+  # time. What dropping them costs is a stale line in a job summary, which no merge decision rests
+  # on.
   issue_comment:
-    types: [created, edited, deleted]
+    types: [created]
 
 permissions:
   contents: read
 
 concurrency:
-  # Per pull request AND per event type. Two pull_request events at one head still cancel each
-  # other, which is what stops them racing. A comment run sits in its own group so that a
-  # pull_request run cannot cancel the report of what the verdicts were when the comment landed.
-  group: merge-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
+  # Nothing here cancels anything, and that is a correctness rule rather than tidiness.
+  #
+  # A cancelled run leaves a cancelled check run at the head. Where that check carries a required
+  # name, the head has no success on it and the only way out is another event that posts one: on
+  # the money PR this afternoon a comment arriving mid-run cancelled the run that would have posted
+  # the required check, and the branch needed an empty commit to escape. The same poisoning from
+  # the other side is #1389, where an older red under the name refused a head whose newest check
+  # was green. Both are a check run nobody meant to count deciding a merge.
+  #
+  # So the group is per pull request, per head and per event, and no run is cancelled. Two events
+  # at one head run to completion instead of one killing the other. A run whose head has been
+  # superseded is not cancelled either: it notices the head moved and stops, which costs one poll
+  # interval instead of the wait deadline.
+  group: merge-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   verdict-lanes:
@@ -122,10 +145,20 @@ jobs:
           bash tool/merge_gate.sh --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --verdicts-only
           exit $?
 
-  verdict-lanes-on-comment:
-    name: verdict-lanes on comment
+  verdict-report-on-comment:
+    # Named so it cannot be mistaken for the required context. tool/merge_gate.sh reads a context
+    # row by exact name or by name plus a space, because a matrix job is "<job> (1)" - and
+    # "verdict-lanes on comment" starts with "verdict-lanes ", so a red or cancelled report run at
+    # the head could be read as the required verdict-lanes row. This job posts nothing that counts,
+    # so the name says what it is.
+    name: verdict-report on comment
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-latest
+    # A report, and only a report: a newer comment makes an older report stale, so this one may be
+    # cancelled. Nothing under a required name comes from here.
+    concurrency:
+      group: merge-gate-report-${{ github.event.issue.number }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: read

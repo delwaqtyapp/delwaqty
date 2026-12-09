@@ -313,9 +313,22 @@ wait_for_peers() {
   # nothing re-runs when a peer completes. Waiting is the only way to tell "not finished yet" from
   # "failed". Returns 0 when every required context has completed, 3 when the deadline passed with
   # work still in flight, which is INCONCLUSIVE and is not a refusal.
-  local dir=$1 deadline running ctx row
+  local dir=$1 deadline running ctx row headnow
   deadline=$(( $(clock) + WAIT_DEADLINE ))
   while :; do
+    # A run whose head has been superseded has nothing left to judge: the contexts it is waiting for
+    # belong to a commit that is no longer being built. Stopping here costs one poll interval. Left
+    # to run, it would wait out the whole deadline and then report INCONCLUSIVE about a dead head -
+    # and because this workflow never cancels a run (a cancelled run leaves a cancelled check at
+    # the head), that wait would happen on every push. It cannot change a verdict: gate() refuses
+    # on the same mismatch a moment later.
+    if [ -n "${EXPECT_HEAD:-}" ] && [ -n "${PR_API:-}" ]; then
+      headnow=$(api "$PR_API" | jq -r '.head.sha // empty' 2>/dev/null)
+      if [ -n "$headnow" ] && [ "$headnow" != "$EXPECT_HEAD" ]; then
+        echo "STOPPED: this run was created for $EXPECT_HEAD and the head is now $headnow, so it stopped waiting for contexts at a head that is no longer being built"
+        return 2
+      fi
+    fi
     refresh_checks "$dir"
     running=""
     for ctx in "${REQUIRED_CONTEXTS[@]}"; do
@@ -1006,6 +1019,7 @@ live() {
   # event they start from, and reading them while they are queued is what made it report PENDING
   # and then failure at a head nothing re-ran. Verdicts-only mode judges the verdicts and the base,
   # not the contexts, so it does not wait.
+  PR_API="$api/pulls/$n"
   if [ "$VERDICTS_ONLY" != "1" ]; then
     local w; wait_for_peers "$dir"; w=$?
     if [ "$w" = 3 ]; then

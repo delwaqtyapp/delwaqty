@@ -1079,7 +1079,19 @@ def main(argv=None):
     if args.self_test:
         return 0 if self_test(mutants=args.mutants) else 1
 
-    baseline = load_json(args.baseline)
+    # A checker that cannot read its baseline must refuse, not traceback. The
+    # zero-input probe counts a traceback as a crash rather than a refusal, and it
+    # is right to: a stack trace is not a decision. This mirrors
+    # check_required_contexts.py, which refuses a missing baseline the same way.
+    try:
+        baseline = load_json(args.baseline)
+    except FileNotFoundError:
+        print("REFUSED: %s is missing, so there is no baseline to audit against" % args.baseline)
+        return 2
+    except json.JSONDecodeError as exc:
+        print("REFUSED: %s is not valid JSON (%s), so there is no baseline to audit against"
+              % (args.baseline, exc))
+        return 2
     lines = audit(args.root, args.actual, args.residue, baseline, sha=args.sha,
                   run_gate_self_test=args.run_gate_self_test)
     text, counts = render(lines, args.sha)

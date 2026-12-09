@@ -82,12 +82,24 @@ jobs:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --head "$EVENT_HEAD" 2>&1)
           rc=$?
           printf '%s\n' "$out"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
+
+          # The pin, in this job too. The gate reads the head itself inside live(), so without
+          # --head above and this comparison a push landing between the event and that read gives
+          # one head's verdict and the other head's check - the defect this file exists to remove,
+          # in the job that did not get the fix. The comment job has carried both lines since it
+          # was written; this is the same two lines, and the gate's own first line is the evidence
+          # that it judged the sha the event named.
+          judged=$(printf '%s\n' "$out" | sed -n 's/^head: \([0-9a-f]\{40\}\)$/\1/p' | head -1)
+          if [ "$judged" != "$head" ]; then
+            echo "::error::the gate judged '${judged:-nothing}', not the event head $head; posting no conclusion for a head it did not read"
+            exit 1
+          fi
 
           # One question: did the gate pass? Everything else is a failure. Neutral is deliberately
           # not a possibility: it satisfies a required check on GitHub, so "nothing to judge yet"

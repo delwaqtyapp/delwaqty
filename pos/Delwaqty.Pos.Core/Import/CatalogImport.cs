@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+
+namespace Delwaqty.Pos.Core.Import
+{
+    /// <summary>A file that cannot be read as a catalogue at all, as opposed to a row that is rejected.</summary>
+    public sealed class CatalogImportFormatException : Exception
+    {
+        public CatalogImportFormatException(string message) : base(message) { }
+    }
+
+    /// <summary>What apply will do to one row of the file.</summary>
+    public enum ImportRowState
+    {
+        /// <summary>No product in this shop matches the row. Apply creates it.</summary>
+        New,
+        /// <summary>A product matches and at least one filled field differs. Apply writes those fields.</summary>
+        Update,
+        /// <summary>A product matches and nothing the row fills in differs. Apply writes nothing.</summary>
+        Unchanged,
+        /// <summary>The row will not be written, and <see cref="ImportRow.Reason"/> says why.</summary>
+        Rejected,
+    }
+
+    /// <summary>One field the row would change, old value to new value, as the preview shows it.</summary>
+    public sealed class ImportFieldChange
+    {
+        public string Field;
+        public string OldValue;
+        public string NewValue;
+    }
+
+    /// <summary>One row of the file, read and judged. A blank cell is null here, never zero and never empty text.</summary>
+    public sealed class ImportRow
+    {
+        /// <summary>1-based line in the file, so the preview can name the row the shop has to fix.</summary>
+        public int Line;
+        public ImportRowState State;
+
+        /// <summary>Every reason this row is rejected, not only the first: fixing one at a time is a loop.</summary>
+        public readonly List<string> Reasons = new List<string>();
+
+        public string Reason { get { return string.Join("; ", Reasons); } }
+
+        // Keys the row is matched on.
+        public string ItemId;
+        public string Barcode;
+        public string Sku;
+
+        // Values the row fills in. Null means the cell was blank.
+        public string NameAr;
+        public string NameEn;
+        public string Category;
+        public string Unit;
+        public decimal? Price;
+        public decimal? CompareAtPrice;
+        public decimal? Stock;
+        public bool? Available;
+
+        /// <summary>The picture the row resolved: an https link, or the file name it found in the images folder.</summary>
+        public string ImageRef;
+        /// <summary>Where <see cref="ImageRef"/> came from: "link", "file", "barcode-file", "sku-file", or null.</summary>
+        public string ImageSource;
+        /// <summary>The raw `image` cell (a file name), null when blank.</summary>
+        public string ImageCell;
+        /// <summary>The raw `image_url` cell, null when blank.</summary>
+        public string ImageUrlCell;
+        /// <summary>Raw numeric cells, kept so a blank cell can be told from one filled with something that is not a number.</summary>
+        public string PriceCell;
+        public string CompareAtPriceCell;
+        public string StockCell;
+        public string AvailableCell;
+        /// <summary>Pharmacy columns, by contract name.</summary>
+        public readonly Dictionary<string, string> Extras = new Dictionary<string, string>();
+
+        /// <summary>
+        /// A new row whose stock cell was blank. Stock stays untracked (NULL) rather than
+        /// becoming a claim of zero, and the preview counts these rows before apply.
+        /// </summary>
+        public bool StockUntracked;
+
+        /// <summary>The product this row matched, for an update or an unchanged row.</summary>
+        public string ProductId;
+
+        public readonly List<ImportFieldChange> Changes = new List<ImportFieldChange>();
+
+        public bool IsWritten { get { return State == ImportRowState.New || State == ImportRowState.Update; } }
+    }
+
+    /// <summary>What the file would do, before anything is written.</summary>
+    public sealed class ImportPreview
+    {
+        public readonly List<ImportRow> Rows = new List<ImportRow>();
+        public int NewCount;
+        public int UpdateCount;
+        public int UnchangedCount;
+        public int RejectedCount;
+        /// <summary>New products that will be imported with stock untracked, because the file did not say.</summary>
+        public int NewWithoutStock;
+        /// <summary>Category names the file introduces that this shop does not already carry, by name.</summary>
+        public readonly List<string> NewCategories = new List<string>();
+
+        public List<ImportRow> RejectedRows
+        {
+            get
+            {
+                var list = new List<ImportRow>();
+                foreach (var r in Rows) if (r.State == ImportRowState.Rejected) list.Add(r);
+                return list;
+            }
+        }
+    }
+
+    /// <summary>What the shop's catalogue holds today, as the importer sees it.</summary>
+    public sealed class CatalogProductRecord
+    {
+        public string Id;
+        public string Name;
+        public string NameAr;
+        public string Category;
+        public string Unit;
+        public string Barcode;
+        public string Sku;
+        public string ImageUrl;
+        public decimal Price;
+        public decimal? CompareAtPrice;
+        public decimal? Stock;
+        public bool Available = true;
+        public Dictionary<string, string> Extras;
+    }
+
+    public sealed class ImportOptions
+    {
+        /// <summary>
+        /// File names present in the images folder. Null means the caller supplied no folder,
+        /// so a named picture is recorded but its absence is not checked - an import run with
+        /// no folder must not reject every row that names one.
+        /// </summary>
+        public IList<string> ImageFiles;
+    }
+
+    /// <summary>Where an applied import writes. The local catalogue sink lands with the model extension.</summary>
+    public interface ICatalogImportSink
+    {
+        /// <summary>Create the product and return its id.</summary>
+        string Create(ImportRow row);
+        void Update(string productId, ImportRow row);
+    }
+
+    public sealed class ImportResult
+    {
+        /// <summary>False when the run wrote nothing because the file had rejected rows and partial import was not accepted.</summary>
+        public bool Applied;
+        public int Created;
+        public int Updated;
+        public int Unchanged;
+        /// <summary>Rows not written, with the line and the reason, so the shop is told what was skipped and why.</summary>
+        public int Skipped;
+        public readonly List<string> SkippedReasons = new List<string>();
+    }
+}

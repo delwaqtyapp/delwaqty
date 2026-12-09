@@ -73,6 +73,24 @@
 -- does not require a reason for approving a customer who was never refused -
 -- asking there would train admins to type "." into the box. Signature, volatility,
 -- SECURITY DEFINER, search_path and grants are unchanged: CREATE OR REPLACE keeps them.
+--
+-- KNOWN AND UNFIXED: THE PRIOR STATE IS NOT VERSIONED. The member row is locked
+-- (SELECT ... FOR UPDATE) and the status and the rejection reason are read under
+-- that lock, so the audit pairs the reason given now with a refusal that is
+-- accurate at write time. The lock serialises two decisions; it does not version
+-- them. An approval submitted against the state the admin saw is indistinguishable
+-- from one submitted after a newer refusal landed in between, so the refusal this
+-- approval clears need not be the refusal the reason was written for, and the
+-- record then reads as a reversal of the newer refusal explained by the older one.
+-- Raised against this file by CodeRabbit on PR #1348 (2026-12-08 09:21Z); the
+-- security review lane could not find the item in its own record and declined to
+-- supply wording for it, so the finding is the bot's and this note is mine.
+-- The fix is a compare-and-swap, not a longer lock: carry the observed prior status
+-- or a version token into the call, compare it under the lock, and refuse with a
+-- distinct code on mismatch so the drawer can refresh instead of retrying. That is
+-- a signature change, so it is a design decision and a separate commit. The
+-- approval behaviour predates this file; what this file adds is the audit pairing
+-- that makes the mismatch legible. Untested: no test in this tree exercises it.
 
 CREATE OR REPLACE FUNCTION public.decide_user_verification(p_user_id uuid, p_decision text, p_reason text DEFAULT NULL::text)
  RETURNS void

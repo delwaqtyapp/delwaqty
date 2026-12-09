@@ -2,10 +2,30 @@
 -- that locks orders as it walks them, and confirm_handoff goes back to taking
 -- the handoff row before the captain's insurance account.
 --
--- Restore only: 904 creates no object, so there is nothing to drop. One DO
--- block, no BEGIN/COMMIT (the runner applies --single-transaction and a
--- COMMIT here would end its transaction early). The postcheck reads both
--- bodies back and proves the pre-904 text is what is installed.
+-- Restore, then drop. 904 creates one object: public._904_handoff_refusal(uuid, boolean),
+-- the mismatch rule confirm_handoff calls. This file puts both bodies back first, so nothing
+-- calls it, and drops it last. No BEGIN/COMMIT anywhere (the runner applies
+-- --single-transaction and a COMMIT here would end its transaction early).
+--
+-- The body check runs before anything is changed, so a function of that name that some later
+-- change rewrote stops this file before it has touched a body, not after.
+DO $r904_pre$
+DECLARE
+  v_def text;
+BEGIN
+  IF to_regprocedure('public._904_handoff_refusal(uuid, boolean)') IS NULL THEN
+    RAISE NOTICE '904 rollback: _904_handoff_refusal is not present, so there is nothing to drop';
+    RETURN;
+  END IF;
+  v_def := pg_get_functiondef('public._904_handoff_refusal(uuid, boolean)'::regprocedure);
+  IF position('COMPLAINT_OPEN' in v_def) = 0
+     OR position('CAPTAIN_CHANGED' in v_def) = 0
+     OR position('IF NOT p_settles THEN RETURN NULL; END IF;' in v_def) = 0 THEN
+    RAISE EXCEPTION '904 rollback: public._904_handoff_refusal(uuid, boolean) is not the body 904 installed - the mismatch rule it exists for is not in it - so this file will not drop it; nothing has been changed by this attempt';
+  END IF;
+END
+$r904_pre$;
+
 DO $rollback$
 DECLARE
   v_def text;
@@ -125,3 +145,23 @@ BEGIN
   END IF;
 END
 $rollback$;
+
+-- ── drop the helper 904 created ─────────────────────────────────────────────
+-- 904 creates public._904_handoff_refusal(uuid, boolean), a SECURITY DEFINER function that
+-- confirm_handoff calls. Restoring the two bodies leaves it in place with nothing calling it, so a
+-- rollback that stops above this point leaves an object behind that this migration is the only
+-- reason for - and the next reader has to work out whether something still depends on it. It is
+-- dropped only when the body is the one 904 installed: a function of that name that some later
+-- change rewrote is not this file's to delete, and deleting it would take that change with it.
+-- The precondition above refused unless this is 904's body, and confirm_handoff is back to 894's
+-- body above, so nothing calls it any more. plpgsql bodies are not dependency-tracked, so the drop
+-- is not blocked by the reference that used to exist.
+DROP FUNCTION IF EXISTS public._904_handoff_refusal(uuid, boolean);
+DO $r904_drop$
+BEGIN
+  IF to_regprocedure('public._904_handoff_refusal(uuid, boolean)') IS NOT NULL THEN
+    RAISE EXCEPTION '904 rollback postcheck: the mismatch helper 904 created is still installed';
+  END IF;
+  RAISE NOTICE '904 rollback: the mismatch helper 904 created is dropped';
+END
+$r904_drop$;

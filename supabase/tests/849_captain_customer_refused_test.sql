@@ -65,10 +65,10 @@ $t$, 'fixture: one captain, one customer, four delivering-or-not orders');
 -- who may call it
 SELECT set_config('request.jwt.claim.sub', (SELECT cust FROM _t849)::text, true);
 SELECT set_config('role', 'authenticated', true);
-SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849)) ->> 'code'),
+SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849), NULL, false) ->> 'code'),
   'FORBIDDEN', 'the customer cannot report his own refusal');
 SELECT set_config('request.jwt.claim.sub', (SELECT other_uid FROM _t849)::text, true);
-SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849)) ->> 'code'),
+SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849), NULL, false) ->> 'code'),
   'FORBIDDEN', 'another captain cannot report this order');
 SELECT set_config('role', 'postgres', true);
 
@@ -80,7 +80,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o2);
+  v := public.captain_report_customer_refused(t.o2, NULL, false);
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'INVALID_STATE' THEN
     RAISE EXCEPTION 'an order that is not delivering was closed: %', v;
@@ -99,7 +99,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o3);
+  v := public.captain_report_customer_refused(t.o3, NULL, false);
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'DELIVERY_PROVEN' THEN
     RAISE EXCEPTION 'an order the customer already scanned was closed as a refusal: %', v;
@@ -119,7 +119,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o1, 'اتصلت مرتين ومحدش رد');
+  v := public.captain_report_customer_refused(t.o1, 'اتصلت مرتين ومحدش رد', false);
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'the captain could not report the refusal: %', v;
@@ -165,7 +165,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o1, 'تاني');
+  v := public.captain_report_customer_refused(t.o1, 'تاني', false);
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'ALREADY_REPORTED' THEN
     RAISE EXCEPTION 'a second report was not recognised: %', v;
@@ -189,7 +189,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o4);
+  v := public.captain_report_customer_refused(t.o4, NULL, false);
   PERFORM set_config('role', 'postgres', true);
   IF (v ->> 'fee_collected')::boolean IS NOT FALSE THEN
     RAISE EXCEPTION 'an unpaid order claimed the fee was collected: %', v;

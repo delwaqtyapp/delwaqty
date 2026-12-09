@@ -12,8 +12,9 @@
 -- collected credits the whole fee to the captain as platform-borne compensation
 -- and posts no commission; an order with no delivery fee is refused rather than
 -- charged a substitute number; the unique index that makes a second credit for
--- one order impossible is present; and the 2-arg report the shipped app calls still
--- works, closing the order and paying the fee as the platform's.
+-- one order impossible is present; and the 2-arg report every build in the tree
+-- calls still works: it closes the order, records fee collection as unrecorded, and
+-- moves no money, because it cannot know whether the captain already holds the fee.
 --
 -- Fixtures roll back.
 BEGIN;
@@ -41,6 +42,8 @@ DECLARE
   r6 uuid := gen_random_uuid();
   r7 uuid := gen_random_uuid();
   r8 uuid := gen_random_uuid();
+  r9 uuid := gen_random_uuid();    -- the arrival stamp case
+  r10 uuid := gen_random_uuid();   -- the stale fix case
   v jsonb; n integer; amt numeric; st text; cby text; v_def text; ins text; vmd5 text; vlen integer;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu]) x;
@@ -190,6 +193,8 @@ BEGIN
     '1274: a fee the captain collected must not also be paid by the platform';
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_ledger WHERE order_id = o4),
     '1274: the merchant must take no share of a refusal fee';
+  SELECT refusal_fee_collection INTO st FROM public.delivery_incidents WHERE order_id = o4;
+  ASSERT st = 'collected', '1274: the incident must record that the fee was collected, got '||coalesce(st,'null');
   SELECT commission_amount INTO amt FROM public.platform_commissions
    WHERE reference_id = o4 AND reference_type = 'order_driver';
   ASSERT amt = 1.58, '1274: the platform commission row must record the 1.58, got '||coalesce(amt::text,'null');
@@ -206,6 +211,8 @@ BEGIN
     '1274: no commission may be charged on a fee the platform pays';
   ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o5),
     '1274: no commission row may be written for a guaranteed fee';
+  SELECT refusal_fee_collection INTO st FROM public.delivery_incidents WHERE order_id = o5;
+  ASSERT st = 'not_collected', '1274: the incident must record that the fee was not collected, got '||coalesce(st,'null');
 
   -- ── 8. no fee on the order: refused, never a substituted number ────────────
   PERFORM set_config('role', 'authenticated', true);
@@ -215,45 +222,45 @@ BEGIN
   ASSERT (SELECT status FROM public.orders WHERE id = o6) = 'delivering', '1274: the fee-less refusal closed the order anyway';
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o6), '1274: the fee-less refusal paid something';
 
-  -- ── 9. the old 2-arg call still works: the platform bears the fee ─────────
-  -- This is the signature the shipped app calls, so it has to keep working and it
-  -- has to be right: the order closes, the captain is paid the fee by the platform
-  -- as one ledger row, no commission is charged on money the platform pays, and the
-  -- merchant takes no share. The new answer (did he collect it in cash) is asked of
-  -- callers that can give it; it is not taken away from callers that cannot.
+  -- ── 9. the 2-arg call closes the order and moves no money ─────────────────
+  -- Every build in the tree calls this signature, so it has to keep working: the
+  -- order closes and the incident is written. It cannot say whether the captain holds
+  -- the fee in cash, so it records 'unrecorded' and pays nothing - not the fee, not a
+  -- conditional amount, nothing. The fee is settled with him by hand off that row.
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v := public.captain_report_customer_refused(o8, 'old build, customer refused');
   PERFORM set_config('role', 'none', true);
   ASSERT COALESCE((v->>'ok')::boolean, false), '1274: the 2-arg report must still work, got '||v::text;
+  ASSERT (v->>'fee_collection') = 'unrecorded', '1274: the 2-arg report must say the fee collection is unrecorded, got '||coalesce(v->>'fee_collection','null');
   ASSERT (SELECT status FROM public.orders WHERE id = o8) = 'cancelled', '1274: the 2-arg refusal did not close the order';
-  SELECT amount INTO amt FROM public.driver_earnings
-   WHERE order_id = o8 AND type = 'cancellation_compensation';
-  ASSERT amt = 15, '1274: the 2-arg refusal must pay the platform-borne fee, got '||coalesce(amt::text,'null');
-  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o8 AND type = 'trip'),
-    '1274: the 2-arg path must not book the fee as a trip earning';
+  SELECT refusal_fee_collection INTO st FROM public.delivery_incidents WHERE order_id = o8;
+  ASSERT st = 'unrecorded', '1274: the incident must carry the third state, got '||coalesce(st,'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o8),
+    '1274: the 2-arg path must pay nothing at all';
   ASSERT NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger WHERE order_id = o8),
-    '1274: no commission may be charged on a fee the platform pays';
-  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_ledger WHERE order_id = o8),
-    '1274: the merchant must take no share of a refusal fee';
+    '1274: the 2-arg path must not post a commission on money it did not pay';
 
   -- ── 10. the arrival stamp itself ──────────────────────────────────────────
+  -- Every ride in this fixture shares one created_at: the whole test is a single
+  -- transaction, so now() is one value for all of them. A pick like "the newest
+  -- arrived ride for this captain" is therefore an arbitrary row among identical
+  -- timestamps, and an assertion built on it passes or fails on the order the
+  -- planner returns. Each case below keeps the id its insert returned and reads
+  -- that row, and calls the function with that id.
   -- a fresh fix 1.4 km away is recorded and not verified
   INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
                            pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
                            driver_id, accepted_at)
-    VALUES (gen_random_uuid(), cu, m1, NULL, 'courier', 'motorcycle', 'matched',
+    VALUES (r9, cu, m1, NULL, 'courier', 'motorcycle', 'matched',
             30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now());
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.driver_arrive((SELECT r.id FROM public.rides r
-                              WHERE r.driver_id = dr AND r.status = 'matched'
-                              ORDER BY r.created_at DESC LIMIT 1), dr);
+  v := public.driver_arrive(r9, dr);
   PERFORM set_config('role', 'none', true);
   ASSERT COALESCE((v->>'success')::boolean, false), '1274: arrival must not be refused for a distance, got '||v::text;
   ASSERT NOT COALESCE((v->>'arrival_verified')::boolean, false), '1274: 1.4 km from the shop must not verify';
-  SELECT arrival_distance_m INTO amt FROM public.rides
-   WHERE driver_id = dr AND status = 'arrived' ORDER BY created_at DESC LIMIT 1;
+  SELECT arrival_distance_m INTO amt FROM public.rides WHERE id = r9;
   ASSERT amt IS NOT NULL AND amt > 1000, '1274: the arrival distance must be recorded, got '||coalesce(amt::text,'null');
 
   -- a stale fix records nothing and verifies nothing
@@ -263,17 +270,14 @@ BEGIN
   INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
                            pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
                            driver_id, accepted_at)
-    VALUES (gen_random_uuid(), cu, m1, NULL, 'courier', 'motorcycle', 'matched',
+    VALUES (r10, cu, m1, NULL, 'courier', 'motorcycle', 'matched',
             30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now());
   PERFORM set_config('role', 'authenticated', true);
-  v := public.driver_arrive((SELECT r.id FROM public.rides r
-                              WHERE r.driver_id = dr AND r.status = 'matched'
-                              ORDER BY r.created_at DESC LIMIT 1), dr);
+  v := public.driver_arrive(r10, dr);
   PERFORM set_config('role', 'none', true);
   ASSERT COALESCE((v->>'success')::boolean, false), '1274: a stale fix must not block arrival, got '||v::text;
   ASSERT NOT COALESCE((v->>'arrival_verified')::boolean, false), '1274: a stale fix must not verify';
-  SELECT arrival_distance_m INTO amt FROM public.rides
-   WHERE driver_id = dr AND status = 'arrived' ORDER BY created_at DESC LIMIT 1;
+  SELECT arrival_distance_m INTO amt FROM public.rides WHERE id = r10;
   ASSERT amt IS NULL, '1274: a stale fix must record no distance, got '||coalesce(amt::text,'null');
 
   -- ── 11. the rollback's target is the body the chain leaves, not the first writer ──

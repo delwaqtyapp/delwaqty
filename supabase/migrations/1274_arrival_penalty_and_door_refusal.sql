@@ -456,23 +456,256 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text) TO authenticated, postgres, service_role;
+-- ─────────────── the third state: fee collection unrecorded ─────────────────
+-- A refusal reports one of three things about the delivery fee: the captain collected
+-- it in cash, he did not, or nobody said. The third is not a NULL to be read as
+-- "no": an old build cannot answer, and a row that says "not collected" when nobody
+-- asked is a row that pays the captain from the platform on a guess. 'unrecorded' is
+-- what routes the money to a person: the incidents carrying it are the queue someone
+-- works, merchant or ops, settling the fee with the captain by hand.
+ALTER TABLE public.delivery_incidents
+  ADD COLUMN IF NOT EXISTS refusal_fee_collection text DEFAULT 'unrecorded';
+
+DO $fc$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'delivery_incidents_refusal_fee_collection_check') THEN
+    ALTER TABLE public.delivery_incidents
+      ADD CONSTRAINT delivery_incidents_refusal_fee_collection_check
+      CHECK (refusal_fee_collection IS NULL
+             OR refusal_fee_collection = ANY (ARRAY['collected'::text,
+                                                    'not_collected'::text,
+                                                    'unrecorded'::text]));
+  END IF;
+END
+$fc$;
+
+COMMENT ON COLUMN public.delivery_incidents.refusal_fee_collection IS
+  'collected: the captain holds the cash. not_collected: the customer walked away. unrecorded: nobody asked, so the fee is settled by hand.';
+
 -- ─────────────── F. the door refusal: who holds the delivery fee ────────────
--- The two-argument signature is what the shipped app calls
--- (lib/data/supabase_delivery_data_source.dart:431), so it is NOT replaced here. It
--- keeps working exactly as 849 and 1234 left it: the order closes, the captain is
--- paid the fee by the platform, and no commission is charged on money the platform
--- itself pays him. A stub that refused the old build would take refusal reporting
--- away from every captain on the current APK, silently, until a new build reached
--- his phone, and a captain mid-order cannot update.
+-- Two signatures, two contracts, and the difference is what each one can know.
 --
--- The three-argument form is ADDED ALONGSIDE it for the answer the new build can
--- give: whether he collected the fee in cash at the door. That answer decides who
--- bears the fee (his, less commission, if he holds it; the platform's, in full, if
--- the customer walked away), so it is asked rather than guessed - but asked of
--- callers that can answer, not of every caller.
+-- The 2-arg form is what every build in the tree calls. It closes the order and
+-- records the incident, and it records fee collection as 'unrecorded', because that
+-- build cannot answer. It moves NO money: not the delivery fee, not a conditional
+-- payment, nothing. Paying here would pay some refusals twice - the captain who took
+-- the cash and reports anyway - with nothing in the data to tell that from a customer
+-- who walked away. Refusing the call instead would strand a captain who completed a
+-- delivery with no way to close the order. So it closes, it records, and the fee
+-- waits on the incident for a person.
 --
--- Nothing about the 2-arg body is re-emitted: a body this file does not change is a
--- body this file must not touch, in either direction.
+-- The 3-arg form is the only path that can pay, because it is the only one that is
+-- told the answer. Collected in cash: the fee is his, less the platform's commission,
+-- which is posted as a wallet debt taken at his next top-up. Not collected: the
+-- platform guarantees the fee and credits it in full, with no commission on money it
+-- is paying itself.
+--
+-- The cost of the 2-arg shape is one manual settlement per old-build refusal, and it
+-- is zero on any day no old build is in a hand. The app change that sends the answer
+-- is what ends it.
+
+-- The body below is 1234's, pinned first. It is replaced here deliberately: the pay
+-- line is the one thing that must not survive, and the incident insert is the one
+-- thing that must carry the third state. Everything else - the refund of total less
+-- the fee, the finalizer, the idempotency, the audit - is 1234's, unchanged.
+DO $refusal_pre$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' OR v_len IS DISTINCT FROM 7928 THEN
+    RAISE EXCEPTION '1274: the installed 2-arg captain_report_customer_refused is md5 % length %, not the body 1234 leaves (1260eca8284cfbf61708b88f71557887 / 7928); refusing to replace a body this file was not written against', v_md5, v_len;
+  END IF;
+END $refusal_pre$;
+
+CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_order public.orders%rowtype;
+  v_ride uuid;
+  v_driver uuid;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_fee numeric := 0;
+  v_refund numeric := 0;
+  v_already numeric := 0;
+  v_credited numeric := 0;
+  v_paid boolean := false;
+  v_incident uuid;
+  v_credit jsonb;
+  v_existing uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+  END IF;
+  IF p_order_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
+  END IF;
+  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
+  END IF;
+
+  -- Only the captain carrying this order may report it. The shared finalizer
+  -- clears orders.driver_id when it closes the order, so a second tap from the
+  -- same captain arrives with no driver left on the order: the incident's own
+  -- reporter is what authorizes that repeat, and nobody else gets it.
+  v_driver := v_order.driver_id;
+  IF v_driver IS NULL OR NOT EXISTS (
+       SELECT 1 FROM public.drivers d
+        WHERE d.user_id = v_uid AND d.id = v_driver) THEN
+    SELECT i.id INTO v_existing
+      FROM public.delivery_incidents i
+     WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+       AND i.reporter_user_id = v_uid
+     LIMIT 1;
+    IF v_existing IS NOT NULL THEN
+      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                                'duplicate', true, 'incident_id', v_existing,
+                                'status', v_order.status);
+    END IF;
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+
+  SELECT r.id INTO v_ride
+    FROM public.rides r
+   WHERE r.order_id = p_order_id
+   ORDER BY r.created_at DESC
+   LIMIT 1;
+  IF v_ride IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NO_RIDE');
+  END IF;
+
+  -- Idempotent: a second tap answers the first report instead of paying twice.
+  SELECT i.id INTO v_existing
+    FROM public.delivery_incidents i
+   WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
+   LIMIT 1;
+  IF v_existing IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
+                              'duplicate', true, 'incident_id', v_existing,
+                              'status', v_order.status);
+  END IF;
+
+  IF v_order.status IN ('delivered', 'cancelled') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUSABLE', 'status', v_order.status);
+  END IF;
+  IF v_order.status <> 'delivering' THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', v_order.status);
+  END IF;
+
+  -- The customer's scan is the only proof of delivery. If it already happened,
+  -- the delivery happened: this path must not close the order as a refusal.
+  IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c
+              WHERE c.ride_id = v_ride AND c.stage = 'dropoff'
+                AND c.verified_at IS NOT NULL) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'DELIVERY_PROVEN',
+                              'status', v_order.status);
+  END IF;
+
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
+  v_paid := v_order.payment_status = 'paid';
+
+  -- 1274: the old build cannot say whether he collected the fee in cash, so the
+  -- incident records the truth - unrecorded - and the money waits for a person.
+  INSERT INTO public.delivery_incidents
+    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status,
+     refusal_fee_collection)
+  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
+          coalesce(v_note, 'Customer did not take the delivery'), 'open',
+          'unrecorded')
+  RETURNING id INTO v_incident;
+
+  -- The goods do not come back to the shop's shelf: they left with the captain.
+  -- So no restock, and no automatic refund: the delivery fee stays behind.
+  -- The return of the goods to the shop is not modelled yet (no return trip, no
+  -- restock, no shop credit): that absence is a known gap, not an oversight.
+  --
+  -- Both sides record the cause as the customer, the ride included: a report
+  -- that counts a captain's cancellation rate must not charge him for a
+  -- customer's refusal, and he is the one person in this flow who did nothing
+  -- wrong.
+  PERFORM public._finalize_order_cancel(
+    p_order_id, 'customer',
+    coalesce(v_note, 'Customer did not take the delivery'),
+    false, false, true, 'customer');
+
+  -- 1229: what is still owed after every door's refunds, under this path's
+  -- own ceiling - it keeps the delivery fee, so it can refund at most
+  -- total - fee. The cap is summed over the order; the duplicate guard is per
+  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
+  -- one row per customer per order and a row another customer holds cannot
+  -- collide with this one. When this customer's row exists this path credits
+  -- nothing and says so instead of reporting a refund.
+  v_already := public._order_refund_credited(p_order_id);
+  v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
+  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
+    -- The same state the cancel documents: no path produces it, a legacy row
+    -- can still be one, and the money stays visibly owed rather than the
+    -- captain's report failing on an order he cannot close. Nothing is
+    -- credited, and 'refunded' below reports 0.
+    PERFORM public.write_audit(
+      'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
+      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
+  ELSIF v_paid AND v_refund > 0
+     AND NOT EXISTS (SELECT 1
+                       FROM public.wallet_transactions wt
+                       JOIN public.wallets w ON w.id = wt.wallet_id
+                      WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
+                        AND wt.type = 'credit'
+                        AND w.user_id = v_order.user_id) THEN
+    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+    v_credit := public._wallet_credit(
+      p_user_id := v_order.user_id,
+      p_amount := v_refund,
+      p_description := 'Refund for order ' || p_order_id::text
+                       || ' not taken (delivery fee ' || v_fee::text || ' kept)',
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+    );
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
+       OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
+      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
+    END IF;
+    v_credited := v_refund;
+    v_already := round(v_already + v_refund, 2);
+    -- 1229: refunded only when the customer has everything except the fee.
+    IF v_already >= round(coalesce(v_order.total_amount, 0) - v_fee, 2) THEN
+      UPDATE public.orders
+         SET payment_status = 'refunded', updated_at = now()
+       WHERE id = p_order_id;
+    END IF;
+  END IF;
+
+  -- 1274: nothing is paid on this path. The old build cannot say whether the captain
+  -- already holds the fee in cash, so paying here would pay some refusals twice, with
+  -- nothing in the data to separate a walk-away from a captain who kept the money. The
+  -- incident carries 'unrecorded' and the fee is settled with him by hand.
+
+  RETURN jsonb_build_object(
+    'ok', true, 'code', 'OK', 'status', 'cancelled',
+    'incident_id', v_incident,
+    'fee_collected', v_paid,
+    'refunded', v_credited,
+    'delivery_fee_kept', case when v_paid then v_fee else 0 end,
+    'captain_compensation', 0,
+    'fee_collection', 'unrecorded',
+    'driver_id', v_driver);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text) TO authenticated, postgres, service_role;
 
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text, p_fee_collected boolean)
  RETURNS jsonb
@@ -586,9 +819,11 @@ BEGIN
   v_paid := v_order.payment_status = 'paid';
 
   INSERT INTO public.delivery_incidents
-    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status)
+    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status,
+     refusal_fee_collection)
   VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
-          coalesce(v_note, 'Customer did not take the delivery'), 'open')
+          coalesce(v_note, 'Customer did not take the delivery'), 'open',
+          CASE WHEN p_fee_collected THEN 'collected' ELSE 'not_collected' END)
   RETURNING id INTO v_incident;
 
   -- The goods do not come back to the shop's shelf: they left with the captain.
@@ -784,6 +1019,8 @@ DO $post$
 DECLARE
   v_ok boolean;
   v_src text;
+  v_md5 text;
+  v_len integer;
 BEGIN
   -- the evidence columns are ours, not something a later file renamed
   IF (SELECT count(*) FROM information_schema.columns
@@ -824,8 +1061,30 @@ BEGIN
   IF position('APP_UPDATE_REQUIRED' in v_src) > 0 THEN
     RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report is a stub, so the installed app cannot report a refusal';
   END IF;
-  IF position('_finalize_order_cancel' in v_src) = 0
-     OR position('cancellation_compensation' in v_src) = 0 THEN
-    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report no longer closes the order and pays the captain';
+  IF position('_finalize_order_cancel' in v_src) = 0 THEN
+    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report no longer closes the order';
+  END IF;
+  IF position('unrecorded' in v_src) = 0 THEN
+    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report does not record fee collection as unrecorded';
+  END IF;
+  IF position('cancellation_compensation' in v_src) > 0
+     OR position('driver_earnings' in v_src) > 0 THEN
+    RAISE EXCEPTION '1274 postcheck: the 2-arg refusal report pays the delivery fee, and it cannot know whether it should';
+  END IF;
+  -- and it is exactly the body this file wrote, which is the body the rollback pins
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '12590ed6e35aafada64ed590d0d26e60' OR v_len IS DISTINCT FROM 7978 THEN
+    RAISE EXCEPTION '1274 postcheck: the installed 2-arg refusal report is md5 % length %, not the body this file wrote (12590ed6 / 7978)', v_md5, v_len;
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure;
+  IF position('not_collected' in v_src) = 0 OR position('cancellation_compensation' in v_src) = 0 THEN
+    RAISE EXCEPTION '1274 postcheck: the 3-arg report does not pay the guaranteed fee on the not_collected path';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+                    AND column_name = 'refusal_fee_collection') THEN
+    RAISE EXCEPTION '1274 postcheck: delivery_incidents.refusal_fee_collection is missing';
   END IF;
 END $post$;

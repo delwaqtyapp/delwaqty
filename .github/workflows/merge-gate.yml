@@ -6,9 +6,20 @@ name: Merge gate
 # It runs from a checkout of the BASE branch, never from the pull request's own head. A PR that can
 # edit the script that judges it is not gated, and that is the whole reason for the ref below.
 #
-# A verdict arrives as a comment and does not move the head, so a second job re-evaluates the head on
-# issue_comment and posts the same check name through the API. That job is the only one with any
-# write scope, and it is checks: write - it cannot edit the PR, comment, or push.
+# Which check run protection actually counts was measured, not assumed:
+#   - #1380 at c4339333b: a green verdict-lanes check in the issue_comment run's suite
+#     (148224925944) was refused by the merge API with 405 "Required status check verdict-lanes is
+#     failing"; a green check from a fresh pull_request run (148225897607) was accepted.
+#   - a throwaway protected branch whose only required context was verdict-lanes: a green
+#     verdict-lanes check in a workflow_dispatch run's suite at the head, the only check of that
+#     name at that head, was refused with 405 "Required status check verdict-lanes is expected".
+# Only a check run belonging to a pull_request run is read. Neither workflow_dispatch nor
+# repository_dispatch qualifies, and a label toggle performed with GITHUB_TOKEN cannot help either,
+# because an event caused by GITHUB_TOKEN does not start a workflow run at all.
+#
+# So the counted check comes from a pull_request run that the executor fires from merge.sh with its
+# own credential, immediately before merging, and merge.sh waits for that run's check at the head it
+# is about to merge. Nothing here pretends to cause it.
 #
 # This check judges the verdicts and the base staleness. It used to judge the required contexts as
 # well, which made it red while Test, pgTAP or Harness were still running - and the only thing that
@@ -19,8 +30,8 @@ name: Merge gate
 # belongs somewhere a reader can see it. No verdict naming the head still fails it, and an
 # unanswered HOLD still fails it.
 #
-# The merge path itself is not in this tree yet. That is a gap, it is being closed as its own
-# change, and nothing in this workflow rests on it.
+# The merge script itself is not in this tree yet. It lands as its own change, and the sequence it
+# implements is written out in #1385's body. Nothing in this workflow rests on it.
 
 on:
   pull_request:
@@ -33,9 +44,8 @@ permissions:
 
 concurrency:
   # Per pull request AND per event type. Two pull_request events at one head still cancel each
-  # other, which is what stops them racing. A comment run sits in its own group on purpose: it
-  # fires the pull_request run, and if that run cancelled it, the job that proves the event
-  # happened would be killed before it could say so.
+  # other, which is what stops them racing. A comment run sits in its own group so that a
+  # pull_request run cannot cancel the report of what the verdicts were when the comment landed.
   group: merge-gate-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
@@ -65,8 +75,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          # The head this run exists for. If it moved, the gate refuses rather than judging a
-          # commit this run's check would then describe. The new head gets its own event.
+          # The head this run exists for. If it moved, the gate refuses rather than posting a green
+          # for a commit it did not judge. This is a belt: the load-bearing assertion is in
+          # merge.sh, which only accepts a verdict-lanes check at the exact head it is merging,
+          # from a pull_request suite created after its own toggle.
           EXPECT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e
@@ -78,60 +90,46 @@ jobs:
     if: github.event_name == 'issue_comment' && github.event.issue.pull_request
     runs-on: ubuntu-latest
     permissions:
-      issues: write
+      contents: read
       pull-requests: read
-      checks: read
     steps:
-      - name: Fire a pull_request run, which is where the check has to come from
+      - name: Resolve the base branch of the pull request
+        id: base
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.issue.number }}
-          LABEL: gate-rerun
         run: |
           set -u
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          # Two lines, not one array literal: tool/check_ci_lists.py reads a list that names the
-          # same flag twice as drift, and it is right to - so the headers are appended instead.
-          auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
-          auth+=(-H "Accept: application/vnd.github+json")
-          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-
-          # Why this job does not post a check run of its own.
-          # A verdict arrives as a comment, and a check posted by this run does not satisfy the
-          # required context. Measured on #1380 at c4339333b: same head, same verdicts, a green
-          # verdict-lanes check posted from this suite (check run 148224925944) was refused by the
-          # merge API with 405 "Required status check verdict-lanes is failing", and a green check
-          # from a fresh pull_request run (148225897607) was accepted. Protection evaluates the
-          # check run belonging to the pull_request run's suite. So this job's only product is the
-          # event: it toggles a label, the pull_request run that follows judges the head, and
-          # Actions posts the check itself in a suite protection counts.
-          #
-          # Add then remove. If the label is absent the add fires and the remove fires again; if it
-          # is present the add is a no-op and the remove is the event that counts. Either way at
-          # least one pull_request event, and the label always ends absent.
-
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${auth[@]}" "$api/labels" \
-            -d "{\"name\":\"$LABEL\",\"color\":\"ededed\",\"description\":\"Fires a fresh merge-gate run on the current head\"}")
-          case "$code" in 201|422) ;; *) echo "::error::could not ensure the $LABEL label exists (HTTP $code), so the toggle below cannot be trusted"; exit 1 ;; esac
-
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${auth[@]}" "$api/issues/$PR_NUMBER/labels" -d "{\"labels\":[\"$LABEL\"]}")
-          case "$code" in 200|201) ;; *) echo "::error::adding $LABEL returned HTTP $code, so no pull_request event was fired and no check will appear"; exit 1 ;; esac
-
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE "${auth[@]}" "$api/issues/$PR_NUMBER/labels/$LABEL")
-          case "$code" in 200|204|404) ;; *) echo "::error::removing $LABEL returned HTTP $code; the label is left on the pull request and every later edit fires a run"; exit 1 ;; esac
-
-          # Prove an event happened instead of assuming it. No run means no context, which blocks
-          # the merge, so that is a failure here rather than something to discover later.
-          head=$(curl -sS "${auth[@]}" "$api/pulls/$PR_NUMBER" | jq -r .head.sha)
-          for i in $(seq 1 18); do
-            sleep 5
-            found=$(curl -sS "${auth[@]}" "$api/commits/$head/check-runs?per_page=100&filter=all" \
-              | jq -r --arg since "$since" '[.check_runs[]|select(.name=="verdict-lanes")|select(.started_at >= $since)]|length')
-            if [ "${found:-0}" -gt 0 ]; then
-              echo "a fresh verdict-lanes run started at $head after the toggle; the check will come from that run"
-              exit 0
-            fi
-          done
-          echo "::error::no verdict-lanes check run started at $head within 90 seconds of the toggle, so the required context will not appear and the merge stays blocked. The toggle did not fire a pull_request run."
-          exit 1
+          sha=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER" | jq -r '.base.sha // empty')
+          if [ -z "$sha" ]; then
+            echo "::error::could not read the base sha of pull request $PR_NUMBER"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Report the verdicts at this head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set +e
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "${{ github.repository }}" --verdicts-only 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          {
+            echo "### Verdicts at this head"
+            echo
+            echo '```'
+            printf '%s\n' "$out"
+            echo '```'
+            echo
+            echo 'This job is a report. It is not the required `verdict-lanes` context and protection does not count it: measured on #1380 and on a throwaway protected branch, a check run in an issue_comment suite and one in a workflow_dispatch suite are both ignored, and only a check run belonging to a pull_request run is read.'
+            echo
+            echo 'The counted check comes from the pull_request run the executor fires from `merge.sh` with its own credential, immediately before it merges, and `merge.sh` waits for that run'"'"'s `verdict-lanes` check at the head it is about to merge.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

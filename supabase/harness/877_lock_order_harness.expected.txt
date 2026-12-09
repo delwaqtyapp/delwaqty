@@ -1,8 +1,17 @@
+harness self-test: the extractor takes the exact signature and skips a decoy placed before it
 case1-deadlock: OK (release held the reservation, A closed the cycle, 40P01 on exactly one session, state consistent)
 case2-block-then-complete: OK (release waited on the account first, then released, no deadlock)
 877 lock order: OK
 
 Notes:
+- the self-test runs before any database work. On 2026-12-09 a migration added a
+  helper called _driver_insurance_release_zero_holds, the extractor's prefix
+  match took the helper's body, and case2 failed on the helper's lock order -
+  which reads as a lock bug in the release. Harness suites was red on two heads
+  of that pull request for a reason that had nothing to do with the code under
+  test. The extractor now matches the exact signature line, and the self-test
+  keeps it that way: its decoy extends the target's name and sits before the
+  real definition, which is the shape that fooled the prefix match.
 - case1's 40P01 lands on whichever backend runs the deadlock check: local
   runs aborted the release, an earlier revision aborted the other session.
   The harness therefore asserts "exactly one session carries 40P01", not

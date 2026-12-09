@@ -62,6 +62,70 @@ ADMIN_URL="${1:?usage: 877_lock_order_harness.sh <admin-db-url>}"
 fail_safety() { echo "SAFETY REFUSAL: $1" >&2; exit 1; }
 fail_case()   { echo "CASE FAILURE: $1" >&2; exit 2; }
 
+# The exact signature, not a prefix of the name. A prefix match here was fooled
+# on 2026-12-09 by a migration that added a helper called
+# _driver_insurance_release_zero_holds: the extractor took the helper's body,
+# case2 then reported the helper's lock order as the release's, and Harness
+# suites went red on two heads of a money-path migration for a reason that had
+# nothing to do with the migration. Every definition of this function - 749,
+# 877, 907 and later - is written with this exact line, so the negative control
+# and the live body still extract.
+RELEASE_SIGNATURE='CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)'
+
+# Pull the shipped body of one revision: from the CREATE line to the closing
+# $function$; line. Nothing is re-typed, so the harness tests the file.
+extract_body() { # file out
+  awk -v sig="$RELEASE_SIGNATURE" '
+    !f && $0 == sig { f = 1 }
+    f { print }
+    f && $0 == "$function$;" { exit }
+  ' "$1" > "$2"
+  [ -s "$2" ] || fail_case "could not extract _driver_insurance_release from $1"
+  grep -q '^\$function\$;' "$2" || fail_case "extracted body from $1 has no terminator"
+}
+
+# The extractor's own case, run before any database work because the bug it
+# catches is a name, and a name is visible without a database. The decoy extends
+# the target's name AND sits before the real definition - the shape that fooled
+# the prefix match. A decoy placed after the real body would have passed even
+# then, so it would prove nothing. This case was run red against the prefix
+# match before the exact match replaced it.
+self_test_extractor() {
+  local dir first
+  dir="$(mktemp -d)"
+  cat > "$dir/both.sql" <<'SQL'
+CREATE OR REPLACE FUNCTION public._driver_insurance_release_zero_holds()
+ RETURNS integer LANGUAGE plpgsql
+AS $function$
+BEGIN
+  -- decoy body: an extractor that starts here is testing this, not the release
+  RETURN 0;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)
+ RETURNS boolean LANGUAGE plpgsql
+AS $function$
+BEGIN
+  RETURN true;
+END;
+$function$;
+SQL
+  extract_body "$dir/both.sql" "$dir/out.sql"
+  first="$(head -1 "$dir/out.sql")"
+  if [ "$first" != "$RELEASE_SIGNATURE" ]; then
+    echo "harness self-test: the extractor started at '$first' instead of the release signature" >&2
+    rm -rf "$dir"; exit 2
+  fi
+  if grep -q 'decoy body' "$dir/out.sql"; then
+    echo "harness self-test: the extractor followed a decoy whose name extends the target's" >&2
+    rm -rf "$dir"; exit 2
+  fi
+  rm -rf "$dir"
+  echo "harness self-test: the extractor takes the exact signature and skips a decoy placed before it"
+}
+self_test_extractor
+
 [ "${HARNESS_CONFIRM_DISPOSABLE:-}" = "yes" ] \
   || fail_safety "set HARNESS_CONFIRM_DISPOSABLE=yes to confirm a disposable database"
 
@@ -155,17 +219,6 @@ DSN="$BASE_URL/$NEWDB"
 
 psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 
-# Pull the shipped body of one revision: from the CREATE line to the closing
-# $function$; line. Nothing is re-typed, so the harness tests the file.
-extract_body() { # file out
-  awk '
-    !f && index($0, "CREATE OR REPLACE FUNCTION public._driver_insurance_release") == 1 { f = 1 }
-    f { print }
-    f && $0 == "$function$;" { exit }
-  ' "$1" > "$2"
-  [ -s "$2" ] || fail_case "could not extract _driver_insurance_release from $1"
-  grep -q '^\$function\$;' "$2" || fail_case "extracted body from $1 has no terminator"
-}
 
 # Stub schema: same column names and types the shipped body expects, no
 # triggers, no policies. A uuid key keeps the body's uuid parameters comparable.

@@ -524,7 +524,7 @@ $c13$, 'the duplicate guard is per wallet: a refund row for another customer doe
 SELECT lives_ok($c14$
 DO $b14$
 DECLARE v_order uuid := '1a000000-0000-0000-0000-000000000115';
-        v_st text; v_ps text; v_rows int; v_audit int;
+        v_st text; v_ps text; v_rows int; v_audit int; v_owed numeric;
 BEGIN
   PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000001');
   INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status,
@@ -541,10 +541,16 @@ BEGIN
   SELECT count(*) INTO v_rows FROM public.wallet_transactions
    WHERE reference_type = 'refund' AND reference_id = v_order AND type = 'credit';
   IF v_rows <> 0 THEN RAISE EXCEPTION '1229 case 14: % refund rows exist for an order with no customer', v_rows; END IF;
-  SELECT count(*) INTO v_audit FROM public.activity_logs
+  SELECT count(*), max((details ->> 'amount_owed')::numeric) INTO v_audit, v_owed
+    FROM public.activity_logs
    WHERE action = 'REFUND_OWED_NO_CUSTOMER' AND resource_id = v_order::text;
   IF v_audit <> 1 THEN
     RAISE EXCEPTION '1229 case 14: % REFUND_OWED_NO_CUSTOMER audit rows exist, expected exactly one', v_audit;
+  END IF;
+  -- the row is half the fact; the number in it is the other half, and an audit
+  -- that records the wrong amount is worse than none
+  IF v_owed IS DISTINCT FROM 100 THEN
+    RAISE EXCEPTION '1229 case 14: the audit row says % is owed, not the 100 the order carries', v_owed;
   END IF;
 END $b14$;
 $c14$, 'a paid order with no customer is closed without a refund, stays paid, and records the refund as owed');

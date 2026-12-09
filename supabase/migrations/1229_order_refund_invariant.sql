@@ -539,7 +539,10 @@ begin
       perform public.write_audit(
         'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
         jsonb_build_object('reason', p_reason, 'actor', p_actor,
-                           'amount_owed', v_order.total_amount));
+                           -- the same quantity 849 reports: what is left of this
+                           -- order's ceiling, not the whole total, so two rows
+                           -- about one debt cannot disagree
+                           'amount_owed', greatest(round(v_order.total_amount - v_already, 2), 0)));
     elsif not exists (select 1
                      from public.wallet_transactions wt
                      join public.wallets w on w.id = wt.wallet_id

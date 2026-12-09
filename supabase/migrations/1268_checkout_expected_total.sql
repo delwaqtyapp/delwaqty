@@ -5,9 +5,10 @@
 -- it by hand: a guessed number can collide with another open branch. If it has to move, the
 -- keeper moves it, and the file names, the "1268:" tags in this file, the rollback and the
 -- test, and the DEPENDENCIES line all move together.
--- The contract migration that drops the default is 1269. It is reserved and NOT written: it
--- must be the higher of the two, because this file only adds the parameter and that one stops
--- letting callers leave it out.
+-- The contract migration that drops the default is NOT written and NOT numbered: the keeper
+-- issues numbers, and 1269 went to another file. When it is written it must be the higher of
+-- the two, because this file only adds the parameter and that one stops letting callers leave
+-- it out.
 --
 -- WHAT WAS WRONG
 --   The checkout screen shows a total and the customer presses a button that says that number.

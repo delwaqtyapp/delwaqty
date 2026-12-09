@@ -194,14 +194,6 @@ namespace Delwaqty.Pos.Core.Import
         /// </summary>
         public IList<string> ImageFiles;
 
-        /// <summary>
-        /// Whether the catalogue this import writes can hold the five pharmacy columns
-        /// (scientific_name, form, concentration, pack_size, prescription). The cashier's own
-        /// catalogue cannot yet, so a file that fills any of them is refused rather than imported
-        /// with five columns dropped on the floor. When the pharmacy schema lands, the caller that
-        /// knows the shop's type sets this and the refusal becomes an import.
-        /// </summary>
-        public bool PharmacyColumnsSupported;
     }
 
     /// <summary>Where an applied import writes. The local catalogue sink lands with the model extension.</summary>
@@ -248,6 +240,21 @@ namespace Delwaqty.Pos.Core.Import
     /// </summary>
     public interface ICatalogImportSink
     {
+        /// <summary>
+        /// Whether this catalogue can hold the five pharmacy columns (scientific_name, form,
+        /// concentration, pack_size, prescription). One place, read by the preview and read again
+        /// by apply: a catalogue that cannot hold them refuses the file rather than dropping them,
+        /// and a preview cannot promise what the sink will not keep.
+        /// </summary>
+        bool SupportsPharmacyColumns { get; }
+
+        /// <summary>
+        /// Whether this catalogue can store a picture that came from the import's images folder.
+        /// The till's own catalogue holds a picture link, not a file, so a file picture is refused
+        /// until the copy exists.
+        /// </summary>
+        bool SupportsPictureFiles { get; }
+
         /// <summary>The shop's catalogue as it stands, read at the moment apply writes.</summary>
         IList<CatalogProductRecord> ReadAll();
         /// <summary>Open the write. Everything apply writes until Commit lands in one transaction.</summary>

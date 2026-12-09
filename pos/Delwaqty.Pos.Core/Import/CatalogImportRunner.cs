@@ -40,6 +40,24 @@ namespace Delwaqty.Pos.Core.Import
         /// <summary>Read the file and say what applying it would do. Writes nothing.</summary>
         public static ImportPreview Preview(string csvText, IList<CatalogProductRecord> existing, ImportOptions options)
         {
+            // A caller holding a list rather than a sink is describing a catalogue that cannot hold
+            // the pharmacy columns and cannot store a picture file - the cashier's catalogue today.
+            return PreviewCore(csvText, existing, options, false, true);
+        }
+
+        /// <summary>
+        /// The preview the door runs: the shop comes from the sink and so does what the sink can
+        /// hold, so the two surfaces cannot disagree about what will be kept.
+        /// </summary>
+        public static ImportPreview PreviewWithSink(string csvText, ICatalogImportSink sink, ImportOptions options)
+        {
+            if (sink == null) throw new ArgumentNullException("sink");
+            return PreviewCore(csvText, sink.ReadAll(), options, sink.SupportsPharmacyColumns, sink.SupportsPictureFiles);
+        }
+
+        private static ImportPreview PreviewCore(string csvText, IList<CatalogProductRecord> existing,
+            ImportOptions options, bool pharmacySupported, bool pictureFilesSupported)
+        {
             var products = existing ?? new List<CatalogProductRecord>();
             var opts = options ?? new ImportOptions();
             var records = CsvReader.Parse(csvText);
@@ -94,13 +112,15 @@ namespace Delwaqty.Pos.Core.Import
             {
                 List<int> alsoOn;
                 if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
-                Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts);
+                Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts, pharmacySupported);
+                if (!pictureFilesSupported && row.ImageSource == "file")
+                    row.Warnings.Add(PictureFileNotCopied(row.ImageRef));
                 if (row.Warnings.Count > 0)
                 {
                     preview.WarningCount++;
                     if (row.State == ImportRowState.New) preview.NewWithoutPicture++;
                 }
-                if (!opts.PharmacyColumnsSupported)
+                if (!pharmacySupported)
                 {
                     foreach (var kv in row.Extras)
                         if (!preview.PharmacyColumns.Contains(kv.Key)) preview.PharmacyColumns.Add(kv.Key);
@@ -155,6 +175,40 @@ namespace Delwaqty.Pos.Core.Import
                 return result;
             }
 
+            // The sink has the last word on what it can keep. A preview built against a catalogue
+            // that could hold these columns is not permission for a sink that cannot: refuse the
+            // file rather than write rows with their data dropped on the floor.
+            var cannotKeep = CannotKeep(preview, sink);
+            if (cannotKeep.Count > 0)
+            {
+                result.Applied = false;
+                result.Unchanged = preview.UnchangedCount;
+                foreach (var row in preview.Rows)
+                {
+                    string why;
+                    if (cannotKeep.TryGetValue(row, out why))
+                    {
+                        result.Skipped++;
+                        result.SkippedReasons.Add("line " + row.Line + ": " + why);
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, why));
+                    }
+                    else if (row.State == ImportRowState.Rejected)
+                    {
+                        result.Skipped++;
+                        result.SkippedReasons.Add("line " + row.Line + ": " + row.Reason);
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, row.Reason));
+                    }
+                    else if (row.State == ImportRowState.New || row.State == ImportRowState.Update)
+                    {
+                        result.SkippedNotAccepted++;
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedNotAccepted,
+                            "the file carries data this catalogue cannot keep and nothing was written"));
+                    }
+                    else result.Outcomes.Add(Outcome(row, ImportOutcome.Unchanged, null));
+                }
+                return result;
+            }
+
             // The preview is a snapshot; the catalogue is the truth. Read it now, by the key each
             // row matched on, and never a weaker one.
             var shop = new ShopIndex(sink.ReadAll());
@@ -171,6 +225,21 @@ namespace Delwaqty.Pos.Core.Import
                 throw;
             }
             return result;
+        }
+
+        /// <summary>
+        /// The rows whose data this sink cannot keep, each with the reason the shop is given. One
+        /// rule per capability, read from the sink itself.
+        /// </summary>
+        private static Dictionary<ImportRow, string> CannotKeep(ImportPreview preview, ICatalogImportSink sink)
+        {
+            var cannot = new Dictionary<ImportRow, string>();
+            foreach (var row in preview.Rows)
+            {
+                if (row.State == ImportRowState.Rejected || row.State == ImportRowState.Unchanged) continue;
+                if (!sink.SupportsPharmacyColumns && row.Extras.Count > 0) cannot[row] = PharmacyNotSupported(row.Extras);
+            }
+            return cannot;
         }
 
         private static void ApplyRow(ImportRow row, ShopIndex shop, ICatalogImportSink sink, ImportResult result)
@@ -537,7 +606,7 @@ namespace Delwaqty.Pos.Core.Import
             Dictionary<string, List<CatalogProductRecord>> byBarcode,
             Dictionary<string, List<CatalogProductRecord>> bySku,
             Dictionary<string, List<CatalogProductRecord>> byName,
-            Dictionary<string, int> barcodeCount, ImportOptions opts)
+            Dictionary<string, int> barcodeCount, ImportOptions opts, bool pharmacySupported)
         {
             // ---- the values the row fills in
             if (row.PriceCell != null && row.Price == null) Reject(row, "price \"" + row.PriceCell + "\" is not a number");
@@ -559,7 +628,7 @@ namespace Delwaqty.Pos.Core.Import
                 else Reject(row, "available must be 1 or 0");
             }
 
-            if (row.Extras.Count > 0 && !opts.PharmacyColumnsSupported)
+            if (row.Extras.Count > 0 && !pharmacySupported)
                 Reject(row, PharmacyNotSupported(row.Extras));
 
             if (row.Barcode != null && barcodeCount.ContainsKey(row.Barcode) && barcodeCount[row.Barcode] > 1)
@@ -785,6 +854,17 @@ namespace Delwaqty.Pos.Core.Import
                 if (filled.ContainsKey(PharmacyColumns[i])) names.Add(PharmacyColumns[i]);
             return "الكاشير مش بياخد كتالوج صيدلية لسه، والأعمدة دي ملهاش مكان فيه: "
                 + string.Join(", ", names) + "، فمحصلش استيراد";
+        }
+
+        /// <summary>
+        /// A picture that came out of the images folder, in a catalogue that stores a link rather
+        /// than a file. The row still lands - a product without its picture is still the product -
+        /// but the door says which rows will be missing one, in the shop's words, so nobody finds
+        /// out at the till.
+        /// </summary>
+        private static string PictureFileNotCopied(string file)
+        {
+            return "صورة \"" + (file ?? "") + "\" من الفولدر مش هتتحفظ في الكاشير لسه؛ الصنف هيتحفظ من غير صورة";
         }
 
         private static void Reject(ImportRow row, string reason)

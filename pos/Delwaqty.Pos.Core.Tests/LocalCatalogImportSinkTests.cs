@@ -35,6 +35,34 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Real_Catalogue_That_Fails_Mid_Apply_Is_Left_As_It_Was()
+        {
+            // Not a fake sink: the real cache, real transaction, and a write that fails on the
+            // second row. A file that half-lands is a catalogue the shop cannot trust, so the
+            // question is what the catalogue holds afterwards, not what the result says.
+            var text = Csv(
+                "6221031234567,طماطم,Tomato,خضروات,kg,12.50,,40,,,1",
+                "6221031234568,بطاطس,Potato,خضروات,kg,9.00,,60,,,1",
+                "6221031234569,بصل,Onion,خضروات,kg,7.00,,30,,,1");
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                var ids = 0;
+                Func<string> newId = () =>
+                {
+                    if (++ids == 2) throw new IOException("disk full");
+                    return "id-" + ids;
+                };
+                var sink = new LocalCatalogImportSink(cache, newId);
+
+                var preview = CatalogImportRunner.PreviewWithSink(text, sink, null);
+                Assert.Equal(3, preview.NewCount);
+                Assert.Throws<IOException>(() => CatalogImportRunner.Apply(preview, sink, false));
+
+                Assert.Equal(0, cache.Count());
+            }
+        }
+
+        [Fact]
         public void An_Import_Writes_The_Catalogue_And_A_Second_Run_Changes_Nothing()
         {
             var text = Csv(

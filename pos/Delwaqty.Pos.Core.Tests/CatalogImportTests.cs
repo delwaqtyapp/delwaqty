@@ -44,6 +44,11 @@ namespace Delwaqty.Pos.Core.Tests
                 _shop = shop ?? new List<CatalogProductRecord>();
             }
 
+            /// <summary>What this catalogue can hold. Set it to stand for a shop whose schema has
+            /// the pharmacy columns.</summary>
+            public bool SupportsPharmacyColumns { get; set; }
+            public bool SupportsPictureFiles { get; set; }
+
             public IList<CatalogProductRecord> ReadAll() { return _shop; }
             public void Begin() { Began = true; }
             public string Create(ImportRow row) { Created.Add(row); return "new-" + Created.Count; }
@@ -53,12 +58,13 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         /// <summary>
-        /// A catalogue that can hold the pharmacy columns. The cashier's own catalogue cannot, so
-        /// the tests that are about those columns have to say so; every other test gets the refusal.
+        /// A sink whose catalogue can hold the pharmacy columns. The cashier's own catalogue
+        /// cannot, so the tests about those columns hand the preview a sink that can; every other
+        /// test gets the refusal, because the list overload stands for the cashier's catalogue.
         /// </summary>
-        private static ImportOptions PharmacyShop()
+        private static RecordingSink PharmacySink(List<CatalogProductRecord> shop = null)
         {
-            return new ImportOptions { PharmacyColumnsSupported = true };
+            return new RecordingSink(shop) { SupportsPharmacyColumns = true };
         }
 
         /// <summary>A sink whose second write throws, to prove the write is one transaction.</summary>
@@ -66,6 +72,8 @@ namespace Delwaqty.Pos.Core.Tests
         {
             public readonly List<string> Written = new List<string>();
             public bool Committed, RolledBack;
+            public bool SupportsPharmacyColumns { get; set; }
+            public bool SupportsPictureFiles { get; set; }
             public IList<CatalogProductRecord> ReadAll() { return new List<CatalogProductRecord>(); }
             public void Begin() { }
             public string Create(ImportRow row)
@@ -482,7 +490,7 @@ namespace Delwaqty.Pos.Core.Tests
                     if (other[0] == v[0]) line += "," + v[1];
                     else { line += "," + other[1]; shop[0].Extras[other[0]] = other[1]; }
                 }
-                var preview = CatalogImportRunner.Preview(header + "\r\n" + line + "\r\n", shop, PharmacyShop());
+                var preview = CatalogImportRunner.PreviewWithSink(header + "\r\n" + line + "\r\n", PharmacySink(shop), null);
                 var row = preview.Rows[0];
                 Assert.True(row.State == ImportRowState.Update, "changing " + v[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
                 Assert.True(row.Changes.Count == 1, "changing " + v[0] + " produced " + row.Changes.Count + " changes");
@@ -635,7 +643,7 @@ namespace Delwaqty.Pos.Core.Tests
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,15.00,,20,,,,,Paracetamol,tablet,500 mg,24 tablets,0\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.Preview(text, null, PharmacyShop());
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(2, preview.NewCount);
         }
@@ -734,7 +742,7 @@ namespace Delwaqty.Pos.Core.Tests
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.Preview(text, shop, PharmacyShop());
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), null);
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.UnchangedCount);
             Assert.Equal("p2", preview.Rows[0].ProductId);
@@ -948,6 +956,68 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(7, result.Created);
         }
 
+        // ---- the sink has the last word on what it can keep
+
+        [Fact]
+        public void A_Sink_That_Cannot_Hold_Pharmacy_Columns_Refuses_The_File_Instead_Of_Dropping_Them()
+        {
+            // The preview ran against a catalogue with the columns, so it said the file was fine.
+            // Apply runs against the catalogue that will actually take the rows, and that one has
+            // nowhere to put them. Writing the row anyway would keep a pharmacy's product with its
+            // scientific name, form, concentration, pack size and prescription dropped - the exact
+            // defect a preview-only refusal leaves open.
+            var text = "barcode,name_ar,price,scientific_name,form,concentration,pack_size,prescription\r\n"
+                + "6221031234599,بنادول 500,25.00,Paracetamol,أقراص,500mg,20,1\r\n";
+            var shop = new List<CatalogProductRecord>();
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(shop), null);
+            Assert.Equal(1, preview.NewCount);
+
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Equal(0, result.Created);
+            Assert.Equal(1, result.Skipped);
+            Assert.Contains(result.SkippedReasons, r => r.Contains("scientific_name"));
+            Assert.Empty(shop);
+        }
+
+        [Fact]
+        public void The_Preview_And_The_Sink_Agree_Because_They_Read_The_Same_Answer()
+        {
+            // One rule, one place: the preview asks the sink what it can hold, so a sink that says
+            // it can hold the columns previews as an import and a sink that says it cannot previews
+            // as a refusal. Nothing else carries a copy of that answer.
+            var text = "barcode,name_ar,price,scientific_name,form,concentration,pack_size,prescription\r\n"
+                + "6221031234599,بنادول 500,25.00,Paracetamol,أقراص,500mg,20,1\r\n";
+
+            var canHold = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
+            var cannotHold = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), null);
+
+            Assert.Empty(canHold.PharmacyColumns);
+            Assert.Equal(1, canHold.NewCount);
+            Assert.Equal(5, cannotHold.PharmacyColumns.Count);
+            Assert.Equal(0, cannotHold.NewCount);
+        }
+
+        [Fact]
+        public void A_Picture_From_The_Folder_Is_Named_As_A_Warning_And_The_Row_Still_Lands()
+        {
+            // The till's catalogue holds a picture link, not a file, so the copy is not there yet.
+            // The row is still the product, so it lands; the door names it, so nobody finds out at
+            // the till that the picture is missing.
+            var text = "barcode,name_ar,price,image\r\n6221031234567,طماطم,12.50,tomato.jpg\r\n";
+            var opts = new ImportOptions { ImageFiles = new List<string> { "tomato.jpg" } };
+
+            var preview = CatalogImportRunner.PreviewWithSink(text, new RecordingSink(), opts);
+
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.WarningCount);
+            Assert.Contains("tomato.jpg", string.Join(" ", preview.WarningRows[0].Warnings));
+        }
+
         // ---- a pharmacy file, and the catalogue that cannot hold it
 
         [Fact]
@@ -980,7 +1050,7 @@ namespace Delwaqty.Pos.Core.Tests
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",6221031234600,بانادول أدفانس,,مسكنات,pack,45.00,,60,,,,,Paracetamol,tablet,500mg,24 tablets,0\r\n";
-            var preview = CatalogImportRunner.Preview(text, null, PharmacyShop());
+            var preview = CatalogImportRunner.PreviewWithSink(text, PharmacySink(), null);
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.NewCount);
             Assert.Empty(preview.PharmacyColumns);

@@ -10,8 +10,8 @@ namespace Delwaqty.Pos.Core.Import
     ///
     /// This sink is the catalogue the cashier has today, which has nowhere to put the five
     /// pharmacy columns - so it is the sink for a shop whose import already refused a pharmacy
-    /// file. <see cref="ImportOptions.PharmacyColumnsSupported"/> stays false for it, and a
-    /// pharmacy row never reaches this class.
+    /// file. It answers false to both capabilities, so a pharmacy row and a picture that lives in
+    /// the images folder are refused before they reach it.
     /// </summary>
     public sealed class LocalCatalogImportSink : ICatalogImportSink
     {
@@ -30,6 +30,14 @@ namespace Delwaqty.Pos.Core.Import
             _cache = cache;
             _newId = newId ?? (() => Guid.NewGuid().ToString());
         }
+
+        /// <summary>The till's catalogue has nowhere to put the five pharmacy columns, so a pharmacy
+        /// file is refused rather than imported with five columns dropped.</summary>
+        public bool SupportsPharmacyColumns { get { return false; } }
+
+        /// <summary>It holds a picture link, not a file: a picture from the images folder is refused
+        /// until the copy into the device exists (the storage push, its own change).</summary>
+        public bool SupportsPictureFiles { get { return false; } }
 
         public IList<CatalogProductRecord> ReadAll()
         {

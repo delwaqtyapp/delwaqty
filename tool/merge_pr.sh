@@ -125,6 +125,28 @@ print(json.dumps({
 PYP
 }
 
+# --- the merge record must have values, not blanks --------------------------------------------
+# A compare call that fails or answers without a merge base would leave the commit message saying
+# "head X; merge base ; behind_by  at merge" - a record that is present, populated with nothing,
+# and reads as evidence. That is worse than no record, so an incomplete compare refuses the merge
+# (exit 2, could-not-run) instead of merging with blanks.
+merge_fields() { # $1 compare.json -> "merge_base behind_by"
+  python3 - "$1" <<'PYF'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception as e:
+    print("REFUSED: the compare of the head against the branch could not be read (%s), so the merge record would be empty. Nothing merged." % str(e)[:120])
+    sys.exit(2)
+mb = (d.get("merge_base_commit") or {}).get("sha") or ""
+behind = d.get("behind_by")
+if not mb or behind is None:
+    print("REFUSED: the compare answered without a merge base or behind_by, so the merge record would say head, merge base and behind_by and have none of them. Nothing merged.")
+    sys.exit(2)
+print("%s %s" % (mb, behind))
+PYF
+}
+
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
@@ -154,6 +176,19 @@ self_test() {
   grep -q 'merge base 222222222; behind_by 3' <<<"$(jq -r .commit_message <<<"$payload")" || ok=0
   if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  the merge body pins the head and records the merge base and behind_by";
   else failn=$((failn+1)); echo "FAIL  the merge body: $payload"; fi
+
+  jq -n '{behind_by:3, merge_base_commit:{sha:"2222222222222222222222222222222222222222"}}' > "$tmp/cmp_ok.json"
+  jq -n '{behind_by:0}' > "$tmp/cmp_nomb.json"
+  printf 'not json' > "$tmp/cmp_bad.json"
+  runf() { # name want file
+    local name=$1 want=$2 out got
+    out=$(merge_fields "$3" 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runf "a compare with a merge base and behind_by is accepted" 0 "$tmp/cmp_ok.json"
+  runf "a compare without a merge base refuses the merge" 2 "$tmp/cmp_nomb.json"
+  runf "an unreadable compare refuses the merge" 2 "$tmp/cmp_bad.json"
 
   echo "self-test: $pass passed, $failn failed"
   rm -rf "$tmp"
@@ -285,9 +320,9 @@ if git cat-file -e "origin/$BRANCH:tool/MERGE_HOLD" 2>/dev/null; then
   exit 1
 fi
 echo "== 3. merge #$PR ($METHOD), pinned to $head"
-cmp=$(get "$api/compare/$head...$BRANCH")
-behind=$(printf '%s' "$cmp" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("behind_by") or 0))')
-mb=$(printf '%s' "$cmp" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("merge_base_commit") or {}).get("sha") or "")')
+get "$api/compare/$head...$BRANCH" > "$tmpd/compare.json"
+fields=$(merge_fields "$tmpd/compare.json") || { echo "$fields" >&2; exit 2; }
+mb=${fields% *}; behind=${fields##* }
 out=$(curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" \
   "$api/pulls/$PR/merge" \
   -d "$(merge_payload "$head" "$METHOD" "$mb" "$behind")")

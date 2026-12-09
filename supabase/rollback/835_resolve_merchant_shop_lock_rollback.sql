@@ -29,6 +29,13 @@
 
 -- Guard: the database must hold the 835 body. Otherwise the function was
 -- revised somewhere and this rollback is not the right one for it.
+
+--
+-- Every refusal in this file is RAISE EXCEPTION, never ASSERT: plpgsql.check_asserts is a
+-- session setting, and a refusal that a session setting can disable is not a refusal. The
+-- message is passed as a parameter to a bare '%' rather than written as the format string,
+-- so a message that later gains a percent sign still raises the sentence it means to.
+
 DO $guard$
 DECLARE
   v_oid oid := to_regprocedure('public.resolve_my_merchant()');
@@ -44,8 +51,9 @@ BEGIN
   IF v_src IS NULL THEN
     RETURN;
   END IF;
-  ASSERT md5(v_src) = c_body_md5 AND length(v_src) = c_body_len,
-    '835 rollback: resolve_my_merchant body drifted; this rollback was written for the 835 body only';
+  IF NOT (md5(v_src) = c_body_md5 AND length(v_src) = c_body_len) THEN
+    RAISE EXCEPTION '%', '835 rollback: resolve_my_merchant body drifted; this rollback was written for the 835 body only';
+  END IF;
 END
 $guard$;
 
@@ -160,10 +168,11 @@ DECLARE
   v_src text;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = to_regprocedure('public.resolve_my_merchant()');
-  ASSERT v_src IS NOT NULL
+  IF NOT (v_src IS NOT NULL
      AND md5(v_src) = '9186fcf6a4404e6c19397738f8b5b5d4'
-     AND length(v_src) = 2995,
-    '835 rollback: the restored body is not the pre-835 body';
+     AND length(v_src) = 2995) THEN
+    RAISE EXCEPTION '%', '835 rollback: the restored body is not the pre-835 body';
+  END IF;
 END
 $verify$;
 

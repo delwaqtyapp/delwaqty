@@ -5,6 +5,11 @@
 -- (705 depends on the repaired columns); if 705 is already applied,
 -- roll 705 back first.
 --
+-- Every refusal in this file is RAISE EXCEPTION, never ASSERT: plpgsql.check_asserts is a
+-- session setting, and a refusal that a session setting can disable is not a refusal. The
+-- message is passed as a parameter to a bare '%' rather than written as the format string,
+-- so a message that later gains a percent sign still raises the sentence it means to.
+--
 -- DATA LOSS (unavoidable, documented — prod data is demo):
 --   * The backfilled values (weight 1000 g, money 10 EGP, pack 10,
 --     carton 30, liter 1 L) are not recoverable — the pre-repair rows
@@ -266,8 +271,9 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after
     FROM public.cashier_policy_pin_drift() d;
-  ASSERT v_after IS NULL,
-    '910 rollback: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+  IF v_after IS NOT NULL THEN
+    RAISE EXCEPTION '%', '910 rollback: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+  END IF;
 END $$;
 
 -- 11. Remove the marker and its guard: after this rollback 910 has not run

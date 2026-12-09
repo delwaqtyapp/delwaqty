@@ -13,13 +13,21 @@
 -- a CREATE that failed after that would leave the function gone. In one block
 -- the pair is one step: either both happen or neither does.
 
+--
+-- Every refusal in this file is RAISE EXCEPTION, never ASSERT: plpgsql.check_asserts is a
+-- session setting, and a refusal that a session setting can disable is not a refusal. The
+-- message is passed as a parameter to a bare '%' rather than written as the format string,
+-- so a message that later gains a percent sign still raises the sentence it means to.
+
 DO $a0$
 BEGIN
-  ASSERT to_regprocedure('public.get_merchant_deliveries(uuid,text)') IS NOT NULL,
-    'rollback: get_merchant_deliveries missing';
-  ASSERT (SELECT prorettype FROM pg_proc
-           WHERE oid = 'public.get_merchant_deliveries(uuid,text)'::regprocedure) = 'record'::regtype,
-    'rollback: 659 is not applied - nothing to roll back';
+  IF to_regprocedure('public.get_merchant_deliveries(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '%', 'rollback: get_merchant_deliveries missing';
+  END IF;
+  IF NOT ((SELECT prorettype FROM pg_proc
+           WHERE oid = 'public.get_merchant_deliveries(uuid,text)'::regprocedure) = 'record'::regtype) THEN
+    RAISE EXCEPTION '%', 'rollback: 659 is not applied - nothing to roll back';
+  END IF;
 END $a0$;
 
 -- the CREATE below starts owned by the applier, so the pre-DROP owner is kept
@@ -68,17 +76,21 @@ GRANT EXECUTE ON FUNCTION public.get_merchant_deliveries(uuid, text) TO authenti
 
 DO $do$
 BEGIN
-  ASSERT (SELECT prorettype FROM pg_proc
-           WHERE oid = 'public.get_merchant_deliveries(uuid,text)'::regprocedure) = 'public.rides'::regtype,
-    'rollback: return type is not SETOF rides';
-  ASSERT position('SELECT * FROM rides' in
-           pg_get_functiondef('public.get_merchant_deliveries(uuid,text)'::regprocedure)) > 0,
-    'rollback: body is not the pre-659 body';
-  ASSERT position('_merchant_owner_or_scoped_admin' in
-           pg_get_functiondef('public.get_merchant_deliveries(uuid,text)'::regprocedure)) > 0,
-    'rollback: the 617 gate was not restored';
-  ASSERT has_function_privilege('authenticated', 'public.get_merchant_deliveries(uuid,text)'::regprocedure, 'EXECUTE'),
-    'rollback: authenticated lost EXECUTE';
+  IF NOT ((SELECT prorettype FROM pg_proc
+           WHERE oid = 'public.get_merchant_deliveries(uuid,text)'::regprocedure) = 'public.rides'::regtype) THEN
+    RAISE EXCEPTION '%', 'rollback: return type is not SETOF rides';
+  END IF;
+  IF NOT (position('SELECT * FROM rides' in
+           pg_get_functiondef('public.get_merchant_deliveries(uuid,text)'::regprocedure)) > 0) THEN
+    RAISE EXCEPTION '%', 'rollback: body is not the pre-659 body';
+  END IF;
+  IF NOT (position('_merchant_owner_or_scoped_admin' in
+           pg_get_functiondef('public.get_merchant_deliveries(uuid,text)'::regprocedure)) > 0) THEN
+    RAISE EXCEPTION '%', 'rollback: the 617 gate was not restored';
+  END IF;
+  IF NOT (has_function_privilege('authenticated', 'public.get_merchant_deliveries(uuid,text)'::regprocedure, 'EXECUTE')) THEN
+    RAISE EXCEPTION '%', 'rollback: authenticated lost EXECUTE';
+  END IF;
 END $do$;
 
 DROP TABLE IF EXISTS _659_rb_owner;

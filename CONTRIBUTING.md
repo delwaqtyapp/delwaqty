@@ -170,6 +170,38 @@ class of credential the 2026-12-09 secret scan found in the history, and the mer
 the better check anyway: the token that merges is the token that reads, so there is no gap between
 what the check saw and what the merge did.
 
+## A head with no runs was never judged
+
+`mergeable_state=dirty` means the head has a merge conflict with its base, and GitHub does not
+start `pull_request` workflows while a PR has one. No run is created, no check is published, and
+the PR keeps whatever checks it already had. On 2026-12-09 that produced a head whose entire check
+list was one bot - `CodeRabbit completed success` - with **zero** Actions runs at that sha. Read as
+a check list it looks quiet. It was never judged, and no amount of waiting changes that.
+
+The tell, in full: **a head whose only check is CodeRabbit and whose Actions run count is zero is a
+conflicted head, not a quiet one.** Two calls settle it:
+
+- `GET /repos/{owner}/{repo}/pulls/{n}` - `mergeable: false` with `mergeable_state: dirty`
+- `GET /repos/{owner}/{repo}/actions/runs?head_sha={sha}` - `total_count: 0`
+
+"No verdict yet" and "no run at all" are identical in a check list that holds one bot. Before
+reporting a head as pending, read the run count. Before reporting it as green, read the checks.
+
+**The usual way to land in it is a push seconds after master moves.** On 2026-12-09 one head was
+pushed 85 seconds after the merge that moved master, and two branches conflicted on the same file
+that night. Nothing in the push output says anything is wrong; the PR shows a check list rather
+than an error, and the lane reports "waiting on CI" about a wait that will never end.
+
+**The fix is a merge, not a force-push.** Merge `origin/master` into the branch, resolve the
+conflict, push, and say the new head out loud. `supabase/migrations/DEPENDENCIES.txt` is the file
+that conflicts, and both sides' lines are kept in numeric order. Then, in the PR comment, state
+that the head is a merge of master and name what master brought in, so the next reader knows the
+diff against the previous head contains master's changes and not new work.
+
+The principle generalises past this repository: **a PR whose state is `dirty` cannot be reviewed,
+cannot be merged, and cannot be judged, and each of those three reads as something different from
+the outside.**
+
 ## Reading a CI job log or golden-failures artifact
 
 CI-log access is per-agent: the credential lives with the agent / CI team

@@ -45,7 +45,22 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN
       EXECUTE format('CREATE ROLE %I', v_role);
     END IF;
-    EXECUTE format('ALTER ROLE %I WITH LOGIN BYPASSRLS NOSUPERUSER NOCREATEDB', v_role);
+    -- backup_ro logs in: it is the dumping role, named by the nightly workflow's
+    -- PGUSER secret and by the nightly runner, and it needs BYPASSRLS so the dump
+    -- sees every row instead of every row RLS allows it to see.
+    --
+    -- backup does NOT log in, deliberately. It is named only by 1260's array, and
+    -- nothing in this repo, no workflow, no vault entry and no session has ever used
+    -- it: it is a role that can read every row and has no reader. It is kept because
+    -- production's ACLs name it and a rebuild has to reproduce those ACLs, and it is
+    -- kept NOLOGIN because a door nobody walks through should be shut. Do not switch
+    -- it back on to "match production" without knowing why production has it off -
+    -- the decision is recorded here precisely so the next reader does not undo it.
+    IF v_role = 'backup' THEN
+      EXECUTE format('ALTER ROLE %I WITH NOLOGIN BYPASSRLS NOSUPERUSER NOCREATEDB', v_role);
+    ELSE
+      EXECUTE format('ALTER ROLE %I WITH LOGIN BYPASSRLS NOSUPERUSER NOCREATEDB', v_role);
+    END IF;
   END LOOP;
 END
 $roles$;
@@ -63,8 +78,11 @@ BEGIN
   END IF;
   FOR r IN SELECT rolname, rolcanlogin, rolbypassrls FROM pg_roles
             WHERE rolname IN ('backup', 'backup_ro') ORDER BY rolname LOOP
-    IF NOT r.rolcanlogin THEN
-      RAISE EXCEPTION 'restore_roles: % cannot log in; production''s can', r.rolname;
+    IF r.rolname = 'backup' AND r.rolcanlogin THEN
+      RAISE EXCEPTION 'restore_roles: backup can log in; it is deliberately NOLOGIN - see the note above before changing this';
+    END IF;
+    IF r.rolname = 'backup_ro' AND NOT r.rolcanlogin THEN
+      RAISE EXCEPTION 'restore_roles: backup_ro cannot log in; it is the dumping role and must';
     END IF;
     IF NOT r.rolbypassrls THEN
       RAISE EXCEPTION 'restore_roles: % does not hold BYPASSRLS; production''s does, and a dump taken as it would silently miss rows', r.rolname;

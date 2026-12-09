@@ -94,8 +94,8 @@ UPDATE public.users SET verification_status='approved'
 --   pref_member    users.region_id NULL, one region preference = region A
 --   noregion_member users.region_id NULL, no preference row
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
-SELECT '12300000-0000-4000-8000-00000000000a', '1230A', 'governorate', '1230A', '1230 Region A'
-WHERE NOT EXISTS (SELECT 1 FROM public.regions WHERE id = '12300000-0000-4000-8000-00000000000a');
+SELECT '12300000-0000-4000-8000-00000000000a'::uuid, '1230A', 'governorate', '1230A', '1230 Region A'
+WHERE NOT EXISTS (SELECT 1 FROM public.regions WHERE id = '12300000-0000-4000-8000-00000000000a'::uuid);
 
 INSERT INTO auth.users(id, email, raw_user_meta_data)
 SELECT matrix_admin_id,  'zz1230-matrix-admin@example.invalid',  '{"user_type":"admin"}'::jsonb FROM t1230 UNION ALL
@@ -120,18 +120,18 @@ SELECT a.admin_id, t.admin_id, true
                 UNION ALL SELECT country_admin_id FROM t1230) a;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-SELECT matrix_admin_id, '12300000-0000-4000-8000-00000000000a', 'self' FROM t1230 UNION ALL
-SELECT grant_admin_id,  '12300000-0000-4000-8000-00000000000a', 'self' FROM t1230;
+SELECT matrix_admin_id, '12300000-0000-4000-8000-00000000000a'::uuid, 'self' FROM t1230 UNION ALL
+SELECT grant_admin_id,  '12300000-0000-4000-8000-00000000000a'::uuid, 'self' FROM t1230;
 
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
 SELECT country_admin_id, root_region, 'self' FROM t1230 WHERE root_region IS NOT NULL;
 
 INSERT INTO public.admin_permission_grants(admin_id, permission, region_id)
-SELECT grant_admin_id, 'MEMBER_MODERATE', NULL FROM t1230 UNION ALL
-SELECT country_admin_id, 'MEMBER_MODERATE', NULL FROM t1230;
+SELECT grant_admin_id, 'MEMBER_MODERATE', NULL::uuid FROM t1230 UNION ALL
+SELECT country_admin_id, 'MEMBER_MODERATE', NULL::uuid FROM t1230;
 
 INSERT INTO public.user_region_preferences(user_id, region_id, source)
-SELECT pref_id, '12300000-0000-4000-8000-00000000000a', 'verified' FROM t1230;
+SELECT pref_id, '12300000-0000-4000-8000-00000000000a'::uuid, 'verified' FROM t1230;
 
 -- A: existence and grants, unchanged by 1230.
 DO $t$
@@ -269,7 +269,7 @@ DECLARE t record; v_allowed boolean := false; v_sqlstate text; v_status text;
 BEGIN
   SELECT * INTO t FROM t1230;
   PERFORM pg_temp.as_user(t.matrix_admin_id);
-  ASSERT public.has_permission('MEMBER_MODERATE', '12300000-0000-4000-8000-00000000000a'),
+  ASSERT public.has_permission('MEMBER_MODERATE', '12300000-0000-4000-8000-00000000000a'::uuid),
     'H: premise failed - the default matrix does not grant MEMBER_MODERATE in region A, so this section cannot tell the two rules apart';
   BEGIN
     PERFORM public.decide_user_verification(t.pref_id, 'approve', NULL);

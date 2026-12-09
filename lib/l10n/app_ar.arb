@@ -5274,5 +5274,13 @@
   "supplyReceiptsPayerCounter": "كاشير",
   "supplyReceiptsCaptainName": "كابتن {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
-  "adminPayoutCapsUnknown": "تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف."
+  "adminPayoutCapsUnknown": "تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.",
+  "reversalReasonRequired": "سبب إلغاء الرفض (مطلوب)",
+  "@reversalReasonRequired": {
+    "description": "يظهر عندما يوافق المشرف على عضو مرفوض تحققه."
+  },
+  "reversalReasonHint": "ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.",
+  "@reversalReasonHint": {
+    "description": "تلميح تحت حقل سبب إلغاء الرفض."
+  }
 }

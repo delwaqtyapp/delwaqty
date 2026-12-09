@@ -24329,6 +24329,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The payout limit could not be read, so the limit on this approval is unknown.'**
   String get adminPayoutCapsUnknown;
+
+  /// Shown when an admin approves a member whose verification is currently refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversal reason (required)'**
+  String get reversalReasonRequired;
+
+  /// Hint under the reversal reason field.
+  ///
+  /// In en, this message translates to:
+  /// **'What changed since the refusal? This is recorded in the audit.'**
+  String get reversalReasonHint;
 }
 
 class _AppLocalizationsDelegate

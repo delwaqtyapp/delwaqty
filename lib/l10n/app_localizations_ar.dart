@@ -13066,4 +13066,11 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get adminPayoutCapsUnknown =>
       'تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.';
+
+  @override
+  String get reversalReasonRequired => 'سبب إلغاء الرفض (مطلوب)';
+
+  @override
+  String get reversalReasonHint =>
+      'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
 }

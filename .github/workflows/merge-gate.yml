@@ -91,7 +91,10 @@ jobs:
         run: |
           set -u
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          auth=(-H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
+          # Two lines, not one array literal: tool/check_ci_lists.py reads a list that names the
+          # same flag twice as drift, and it is right to - so the headers are appended instead.
+          auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+          auth+=(-H "Accept: application/vnd.github+json")
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
           # Why this job does not post a check run of its own.

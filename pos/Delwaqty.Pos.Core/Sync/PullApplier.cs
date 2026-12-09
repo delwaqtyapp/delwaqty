@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using Delwaqty.Pos.Core.Catalog;
 
@@ -98,8 +99,8 @@ namespace Delwaqty.Pos.Core.Sync
                             Id = Str(el, "id"),
                             Name = Str(el, "name"),
                             NameAr = Str(el, "name_ar"),
-                            Price = Dec(el, "price") ?? 0m,
-                            Stock = Dec(el, "stock"),
+                            Price = Money(el, "price", "product " + (Str(el, "id") ?? "(no id)")),
+                            Stock = Dec(el, "stock", "product " + (Str(el, "id") ?? "(no id)")),
                             Barcode = Str(el, "barcode"),
                             UpdatedAt = Str(el, "updated_at"),
                         });
@@ -178,7 +179,7 @@ namespace Delwaqty.Pos.Core.Sync
                             Id = Str(el, "id"),
                             Name = Str(el, "name"),
                             Phone = Str(el, "phone"),
-                            Balance = Dec(el, "balance") ?? 0m,
+                            Balance = Money(el, "balance", "customer " + (Str(el, "id") ?? "(no id)")),
                         });
                         summary.Customers++;
                     }
@@ -188,7 +189,7 @@ namespace Delwaqty.Pos.Core.Sync
                     shift.ValueKind == JsonValueKind.Object)
                 {
                     summary.OpenShiftId = Str(shift, "id");
-                    summary.OpenShiftFloat = Dec(shift, "opening_float");
+                    summary.OpenShiftFloat = Dec(shift, "opening_float", "the open shift");
                 }
             }
             return summary;
@@ -201,12 +202,83 @@ namespace Delwaqty.Pos.Core.Sync
                 : null;
         }
 
-        private static decimal? Dec(JsonElement el, string name)
+        /// <summary>
+        /// A figure the server sent, read the way the server wrote it.
+        ///
+        /// Invariant, and the group separator is not allowed: "12.50" is 12.50 on every machine,
+        /// and "1,250.00" is refused rather than read as 1.2500. The old reader used the device's
+        /// culture, so on a Windows whose decimal separator is a comma (de, fr, ru, tr) a
+        /// server-sent "12.50" became 1250.00 - a ten-for-one price rise nobody typed.
+        ///
+        /// A figure that is PRESENT and cannot be read stops the pull with a failure that names
+        /// the product and the field. It does not become null and it never becomes zero: a price
+        /// written as 0.00 is a product the shop gives away, and it looks to the merchant exactly
+        /// like the platform setting the price. An ABSENT figure stays absent - that is the server
+        /// saying nothing, which is a different fact from saying something unreadable.
+        /// </summary>
+        private static decimal? Dec(JsonElement el, string name, string where)
         {
             if (!el.TryGetProperty(name, out var v)) return null;
+            if (v.ValueKind == JsonValueKind.Null) return null;
             if (v.ValueKind == JsonValueKind.Number && v.TryGetDecimal(out var d)) return d;
-            if (v.ValueKind == JsonValueKind.String && decimal.TryParse(v.GetString(), out var s)) return s;
-            return null;
+            if (v.ValueKind == JsonValueKind.String)
+            {
+                var text = (v.GetString() ?? "").Trim();
+                if (text.Length == 0) return null;
+                decimal parsed;
+                if (decimal.TryParse(text, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                        CultureInfo.InvariantCulture, out parsed))
+                    return parsed;
+                throw new PullFigureUnreadable(where, name, text);
+            }
+            throw new PullFigureUnreadable(where, name, v.GetRawText());
+        }
+
+        /// <summary>
+        /// A figure the server sent that this till cannot read, named so the merchant knows which
+        /// row and which column. It stops the pull rather than writing a guess: a stale catalogue
+        /// is visible to the shop, a wrong price is not.
+        /// </summary>
+        public sealed class PullFigureUnreadable : Exception
+        {
+            public PullFigureUnreadable(string where, string field, string value)
+                : base(Describe(where, field, value))
+            {
+                Where = where;
+                Field = field;
+                Value = value;
+            }
+
+            public string Where { get; private set; }
+            public string Field { get; private set; }
+            public string Value { get; private set; }
+
+            private static string Describe(string where, string field, string value)
+            {
+                return "المزامنة وقفت: " + FieldArabic(field) + " اللي جه من السيرفر لـ " + where
+                    + " مش رقم مقروء (" + (value ?? "") + "). البيع شغال بالبيانات القديمة، ومحصلش تغيير.";
+            }
+
+            private static string FieldArabic(string field)
+            {
+                if (field == "price") return "السعر";
+                if (field == "compare_at_price") return "سعر المقارنة";
+                if (field == "stock") return "المخزون";
+                if (field == "balance") return "الرصيد";
+                if (field == "opening_float") return "عهدة أول الشيفت";
+                return field;
+            }
+        }
+
+        /// <summary>
+        /// A figure that must be there. products.price is numeric NOT NULL on the server, so a
+        /// product row without a readable price is a malformed response, not a cheap product.
+        /// </summary>
+        private static decimal Money(JsonElement el, string name, string where)
+        {
+            var value = Dec(el, name, where);
+            if (!value.HasValue) throw new PullFigureUnreadable(where, name, "(missing)");
+            return value.Value;
         }
     }
 }

@@ -286,6 +286,8 @@
   "cashOnDelivery": "الدفع عند الاستلام",
   "cashOnDeliveryHint": "يتم التحصيل عند التوصيل",
   "totalIncludesDelivery": "الإجمالي شامل التوصيل",
+  "deliveryFeeIncluded": "منها رسوم التوصيل {amount}",
+  "@deliveryFeeIncluded": {"placeholders": {"amount": {"type": "String"}}},
   "creditCard": "بطاقة ائتمان",
   "digitalWallet": "المحفظة الرقمية",
   "selectPaymentMethod": "اختر طريقة الدفع",

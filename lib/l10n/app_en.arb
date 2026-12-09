@@ -291,6 +291,8 @@
   "cashOnDelivery": "Cash on Delivery",
   "cashOnDeliveryHint": "Collected by the courier on delivery",
   "totalIncludesDelivery": "Total, delivery included",
+  "deliveryFeeIncluded": "Includes {amount} delivery fee",
+  "@deliveryFeeIncluded": {"placeholders": {"amount": {"type": "String"}}},
   "creditCard": "Credit Card",
   "digitalWallet": "Digital Wallet",
   "selectPaymentMethod": "Select Payment Method",

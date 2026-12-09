@@ -209,7 +209,11 @@ BEGIN
   ASSERT v_reason IS NULL, 'E: the customer-facing refusal reason survived the approval';
 
   -- identified by its own content: the reason this scenario passed, exactly once.
-  SELECT count(*), max(details) INTO v_rows, v_details
+  -- The value is taken from the single aggregated row rather than by max(): jsonb
+  -- has no btree operator class, so max(jsonb) does not exist, and "largest audit
+  -- payload" is not what this case means. The count assertion below is what
+  -- establishes there is exactly one row, and it runs before the value is used.
+  SELECT count(*), (array_agg(details))[1] INTO v_rows, v_details
     FROM public.activity_logs
    WHERE action = 'VERIFICATION_DECIDED'
      AND resource_id = t.refused_id::text
@@ -233,7 +237,7 @@ BEGIN
   SELECT verification_status INTO v_status FROM public.users WHERE id = t.fresh_id;
   ASSERT v_status = 'approved', 'F: status is ' || coalesce(v_status,'null');
 
-  SELECT count(*), max(details) INTO v_rows, v_details
+  SELECT count(*), (array_agg(details))[1] INTO v_rows, v_details
     FROM public.activity_logs
    WHERE action = 'VERIFICATION_DECIDED'
      AND resource_id = t.fresh_id::text

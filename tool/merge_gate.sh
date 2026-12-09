@@ -122,7 +122,13 @@ write_pr_json() {
   # the highest page live() fetches; a producer that stopped because a page came back short is not
   # truncated, and one that stopped because it hit the limit is.
   local truncated=false
-  if [ "${pages:-1}" -gt "$PAGE_LIMIT" ]; then truncated=true; fi
+  case "${pages:-1}" in
+    ''|*[!0-9]*)
+      # A page count that is not a number cannot be compared, and a comparison that errors reads as
+      # false - which would store "not truncated" for a list nobody counted. Fail closed instead.
+      truncated=true ;;
+    *) if [ "${pages:-1}" -gt "$PAGE_LIMIT" ]; then truncated=true; fi ;;
+  esac
   # MUTANT=number_truncated puts back the shape this defect had: a number where the refusal reads
   # for the string true. It exists so the cases can be shown to go red if that ever comes back.
   if [ "${MUTANT:-}" = "number_truncated" ]; then
@@ -214,8 +220,13 @@ def glob_to_re(g):
         if g.startswith('**/', i):
             # A mid-pattern **/ also matches zero directories: supabase/**/*.sql matches
             # supabase/a.sql, which a plain .*/ would not. Not reachable with today's filter, and
-            # a trap for whoever edits it next.
-            out.append('(.*/)?'); i += 3
+            # a trap for whoever edits it next. MUTANT=python_group puts the uncompilable syntax
+            # back here too, so globmid has a red case of its own.
+            if os.environ.get('MUTANT') == 'python_group':
+                out.append('(?:.*/)?')
+            else:
+                out.append('(.*/)?')
+            i += 3
         elif g.startswith('**', i):
             out.append('.*'); i += 2
         elif g[i] == '*':
@@ -640,8 +651,8 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
   # producer that stopped at the page limit is truncated, one that stopped on a short page is not.
   write_pr_json "$tmp/limit_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' "$PAGE_LIMIT"
   lt=$(jq -r '.files_truncated|type' "$tmp/limit_live.json"); lv=$(jq -r '.files_truncated' "$tmp/limit_live.json")
-  if [ "$lt" = "boolean" ] && [ "$lv" = "false" ]; then pass=$((pass+1)); echo "  OK:  a producer that stopped at page $PAGE_LIMIT on a full page is not truncated"
-  else failn=$((failn+1)); echo "FAIL  a producer that stopped at page $PAGE_LIMIT stored $lt ($lv), wanted boolean false"; fi
+  if [ "$lt" = "boolean" ] && [ "$lv" = "false" ]; then pass=$((pass+1)); echo "  OK:  a producer that stopped at page $PAGE_LIMIT on a short page is not truncated"
+  else failn=$((failn+1)); echo "FAIL  a producer that stopped at page $PAGE_LIMIT on a short page stored $lt ($lv), wanted boolean false"; fi
   tt=$(jq -r '.files_truncated|type' "$tmp/trunc_live.json"); tv=$(jq -r '.files_truncated' "$tmp/trunc_live.json")
   if [ "$tt" = "boolean" ] && [ "$tv" = "true" ]; then pass=$((pass+1)); echo "  OK:  the producer stores files_truncated as a boolean ($tv), which is what the refusal compares"
   else failn=$((failn+1)); echo "FAIL  the producer stored files_truncated as $tt ($tv), and the refusal compares it to the string true"; fi

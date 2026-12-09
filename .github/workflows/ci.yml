@@ -388,11 +388,12 @@ jobs:
         # test, which is why this reads the tree rather than one file.
         #
         # It fails on that shape and on a file whose role argument it cannot read, and
-        # never skips a file. The second shape - a read in a later statement than a
-        # switch - is printed and counted and does not fail: 73 reads across 7 files at
-        # the commit this landed, all in files that pass CI. Each is labelled
-        # unexplained and not proven safe, because a passing file says the read has not
-        # broken yet, not that it is sound.
+        # never skips a file it cannot parse. The second shape - a read in a later
+        # statement than a switch - is printed and counted, and the count is ratcheted in
+        # tool/check_fixture_role_reads_count.txt so that it can only go down. At the
+        # commit this landed that count is 0: the first version reported 73, and all of
+        # them were the check misreading a grant to two roles or a grant written ON TABLE,
+        # so the number was the checker's bug and not the tree's.
         run: |
           python3 tool/check_fixture_role_reads.py --self-test
           python3 tool/check_fixture_role_reads.py

@@ -1,0 +1,5 @@
+# The reads this check reports and does not fail, recorded when the check landed.
+# One line per file: <path> <count>, and a total. The number only goes down - a run that
+# reports more fails, and a run that reports fewer says to lower the line in the same
+# commit. Every one of these is unexplained and not proven safe.
+total 0

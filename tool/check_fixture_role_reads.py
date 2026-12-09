@@ -20,14 +20,28 @@ and its reads, so this cannot be reasoned about - it is the shape that broke. It
 has no baseline: the first one is a failure to fix.
 
 REPORTED, not failed: a read of a temp table in a later statement than a switch
-to a restricted role, with no switch back in between. That shape is in 73 places
-across 7 files at the commit this check landed, and every one of those files
-passes CI. A passing file is not evidence the read is sound - it says the read
-has not broken yet - and this check cannot tell which of the 73 are safe, so
-each is printed with its line numbers and labelled unexplained, not proven safe.
-Failing on them would need a baseline of files nobody can justify, and a green
-line a future reader reads as an endorsement is worse than no line. Whether to
-fail on them is a decision for whoever can run one.
+to a restricted role, with no switch back in between. That shape is in ZERO
+places in the population this check reads at the commit it landed, and the road
+to zero is worth keeping in the file: the first version reported 73 reads across
+7 files, and every one of them was this check's own bug rather than the tree's.
+It read `GRANT ... TO anon, authenticated` as a grant to `anon` alone, and
+`GRANT SELECT ON TABLE zz TO authenticated` as a grant on a table called
+`table`, so it reported six files that had already granted the role it was
+worried about. One read was left, in `supabase/tests/quarantine/`, which the
+pgTAP job does not run, and a file that does not run cannot fail there.
+
+A read of this shape that survives the grant reading is still not evidence of a
+sound read - a passing file says the read has not broken yet - so it is printed
+with its line numbers and labelled unexplained, not proven safe, and the count
+is ratcheted in `tool/check_fixture_role_reads_count.txt`: a run that reports
+more fails.
+
+The count ratchets. `tool/check_fixture_role_reads_count.txt` records how many reads
+were unexplained when this check landed, per file and in total, and a run that reports
+more than the file records fails: an increase is a new instance of the shape and the
+warning list must not grow. A run that reports fewer prints that the file is now too
+high and says to lower it in the same commit, because a number nobody lowers is a number
+that stops describing the tree.
 
 What it reads: `set_config('role', ...)`, `SET [LOCAL|SESSION] ROLE` where that
 is the whole statement, `RESET ROLE`, and `GRANT SELECT ON <table> TO <role>` in
@@ -64,7 +78,13 @@ SET_ROLE = re.compile(r'\A\s*SET[ \t]+(?:LOCAL[ \t]+|SESSION[ \t]+)?ROLE[ \t]+([
 RESET_ROLE = re.compile(r'\bRESET\s+ROLE\b', re.I)
 GRANT_READ = re.compile(
     r'\bGRANT\s+(?:SELECT|ALL)(?:\s+PRIVILEGES)?\s+ON\s+([A-Za-z_][A-Za-z0-9_]*)'
-    r'\s+TO\s+([A-Za-z_][A-Za-z0-9_]*)', re.I)
+    r'\s+TO\s+([^;]*)', re.I)
+# `GRANT SELECT ON TABLE zz TO authenticated` is the same grant as without the word TABLE, and
+# reading the word as the table name is how the first version left three files on the list that
+# had already granted the role.
+GRANT_READ = re.compile(
+    r'\bGRANT\s+(?:SELECT|ALL)(?:\s+PRIVILEGES)?\s+ON\s+(?:TABLE\s+)?'
+    r'([A-Za-z_][A-Za-z0-9_]*)\s+TO\s+([^;]*)', re.I)
 OWNING_ROLES = {'postgres', 'none'}
 
 
@@ -191,7 +211,13 @@ def scan_file(path, root):
 
     granted = set()
     for m in GRANT_READ.finditer(code):
-        granted.add((m.group(1).lower(), m.group(2).lower()))
+        table = m.group(1).lower()
+        # `TO anon, authenticated` grants to both. Reading only the first name is how the first
+        # version of this check reported two files that had already granted the role.
+        for role in m.group(2).split(','):
+            name = role.strip().split()[0].lower() if role.strip() else ''
+            if name:
+                granted.add((table, name))
 
     problems, failed, reported = [], [], []
     last_restricted = None
@@ -247,9 +273,91 @@ def scan_file(path, root):
     return problems, failed, reported
 
 
+BASELINE = 'tool/check_fixture_role_reads_count.txt'
+
+
+def read_baseline(path):
+    """Return (total, {path: count}) or (None, None) when the file is not there."""
+    if not os.path.exists(path):
+        return None, None
+    total = None
+    per_file = {}
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split()
+            if len(parts) != 2:
+                return 'bad', None
+            name, value = parts
+            try:
+                value = int(value)
+            except ValueError:
+                return 'bad', None
+            if name == 'total':
+                total = value
+            else:
+                per_file[name] = value
+    if total is None:
+        return 'bad', None
+    return total, per_file
+
+
+def ratchet(root, reported):
+    """Compare the reported reads with the recorded count. Return problems."""
+    path = os.path.join(root, BASELINE)
+    total, per_file = read_baseline(path)
+    if total is None:
+        return ['%s is not in the tree, so an increase in the reported reads would not be '
+                'caught. A warning with no count is a warning that grows.' % BASELINE], []
+    if total == 'bad':
+        return ['%s does not parse: every line is "<path> <count>" or "total <count>", and '
+                'one line is neither, so the ratchet cannot be read' % BASELINE], []
+    seen = {}
+    for rel, _line, _table, _created, _switch in reported:
+        seen[rel] = seen.get(rel, 0) + 1
+    problems, notes = [], []
+    for rel, n in sorted(seen.items()):
+        was = per_file.get(rel, 0)
+        if n > was:
+            problems.append('%s reports %d unexplained read(s) and %s records %d. The count only '
+                            'goes down: a new read in a later statement than a role switch is the '
+                            'shape this file exists for, and it fails here rather than joining the '
+                            'list.' % (rel, n, BASELINE, was))
+        elif n < was:
+            notes.append('%s reports %d unexplained read(s) and %s records %d; lower that line in '
+                         'the same commit.' % (rel, n, BASELINE, was))
+    for rel, was in sorted(per_file.items()):
+        if rel not in seen:
+            notes.append('%s no longer reports any read and %s records %d; delete that line in the '
+                         'same commit.' % (rel, BASELINE, was))
+    if len(reported) > total:
+        problems.append('the tree reports %d unexplained read(s) and %s records %d in total. The '
+                        'count only goes down.' % (len(reported), BASELINE, total))
+    elif len(reported) < total:
+        notes.append('the tree reports %d unexplained read(s) and %s records %d; lower the total '
+                     'in the same commit.' % (len(reported), BASELINE, total))
+    return problems, notes
+
+
+# The two directories the pgTAP job does not run: the vendor library it installs, and the
+# quarantine, whose files run on purpose and fail for a known reason. A file that does not run
+# cannot fail in CI, so a read in one is not the hazard this check exists for. Both are counted
+# and printed rather than silently dropped, so the population is visible on every run.
+NOT_RUN = ('vendor', 'quarantine')
+
+
 def scan(root):
     tests_dir = os.path.join(root, 'supabase', 'tests')
-    files = sorted(glob.glob(os.path.join(tests_dir, '**', '*.sql'), recursive=True))
+    everything = sorted(glob.glob(os.path.join(tests_dir, '**', '*.sql'), recursive=True))
+    files, skipped = [], 0
+    for path in everything:
+        rel = os.path.relpath(path, tests_dir)
+        if rel.split(os.sep)[0] in NOT_RUN:
+            skipped += 1
+        else:
+            files.append(path)
     if not files:
         return 0, [], [], ['no .sql file was found under %s, so nothing was checked. An empty '
                            'input is not a pass.' % os.path.relpath(tests_dir, root)]
@@ -259,18 +367,29 @@ def scan(root):
         problems.extend(p)
         failed.extend(f)
         reported.extend(r)
+    if skipped:
+        print('fixture_role_reads: %d file(s) under %s are not run by the pgTAP job and were not '
+              'read' % (skipped, ' and '.join(NOT_RUN)))
     return len(files), failed, reported, problems
 
 
 def self_test():
     cases = []
 
-    def tree(files):
+    def ratcheted(root):
+        files, fails, reports, problems = scan(root)
+        rp, _rn = ratchet(root, reports) if files else ([], [])
+        return files, fails, reports, problems + rp
+
+    def tree(files, baseline='total 0\n'):
         root = tempfile.mkdtemp()
         os.makedirs(os.path.join(root, 'supabase', 'tests'), exist_ok=True)
+        os.makedirs(os.path.join(root, 'tool'), exist_ok=True)
         for name, body in files.items():
             with open(os.path.join(root, 'supabase', 'tests', name), 'w') as fh:
                 fh.write(body)
+        with open(os.path.join(root, BASELINE), 'w') as fh:
+            fh.write('# self-test baseline\n' + baseline)
         return root
 
     root = tree({'a_test.sql': (
@@ -295,8 +414,27 @@ def self_test():
     root = tree({'a_test.sql': (
         "CREATE TEMP TABLE zz ON COMMIT DROP AS SELECT 1 AS n;\n"
         "SELECT set_config('role', 'authenticated', true);\n"
-        "SELECT is((SELECT n FROM zz), 1, 'x');\n")})
+        "SELECT is((SELECT n FROM zz), 1, 'x');\n")},
+        baseline='total 1\nsupabase/tests/a_test.sql 1\n')
     cases.append(('a later statement after a switch', scan(root), 0, 1))
+
+    root = tree({'a_test.sql': (
+        "CREATE TEMP TABLE zz ON COMMIT DROP AS SELECT 1 AS n;\n"
+        "SELECT set_config('role', 'authenticated', true);\n"
+        "SELECT is((SELECT n FROM zz), 1, 'x');\n")}, baseline='total 0\n')
+    cases.append(('a reported read the count file does not record', ratcheted(root), 1, 1))
+
+    root = tree({'a_test.sql': (
+        "CREATE TEMP TABLE zz ON COMMIT DROP AS SELECT 1 AS n;\n"
+        "SELECT set_config('role', 'authenticated', true);\n"
+        "SELECT is((SELECT n FROM zz), 1, 'x');\n")},
+        baseline='total 1\nsupabase/tests/a_test.sql 1\n')
+    cases.append(('the same read, recorded in the count file', ratcheted(root), 0, 1))
+
+    root = tree({'a_test.sql': (
+        "CREATE TEMP TABLE zz ON COMMIT DROP AS SELECT 1 AS n;\n")}, baseline='')
+    os.remove(os.path.join(root, BASELINE))
+    cases.append(('a tree with no count file', ratcheted(root), 1, 0))
 
     root = tree({'a_test.sql': (
         "CREATE TEMP TABLE zz ON COMMIT DROP AS SELECT 1 AS n;\n"
@@ -374,7 +512,11 @@ def main(argv=None):
     if args.self_test:
         return self_test()
 
-    files, failed, reported, problems = scan(os.path.abspath(args.root))
+    root = os.path.abspath(args.root)
+    files, failed, reported, problems = scan(root)
+    ratchet_problems, ratchet_notes = [], []
+    if files:
+        ratchet_problems, ratchet_notes = ratchet(root, reported)
 
     for p in problems:
         print('fixture_role_reads: %s' % p, file=sys.stderr)
@@ -387,15 +529,25 @@ def main(argv=None):
               'fail on this shape, see the docstring'
               % (rel, line, table, created, switch))
 
-    if problems or failed:
-        print('fixture_role_reads: %d statement(s) switch role and read a temp table at once and '
-              '%d problem(s). Nothing here is a style question: the statement fails with '
-              'permission denied and the cause is that two things happen in one statement.'
-              % (len(failed), len(problems)), file=sys.stderr)
+    for n in ratchet_notes:
+        print('fixture_role_reads: ratchet: %s' % n)
+    for p in ratchet_problems:
+        print('fixture_role_reads: ratchet: %s' % p, file=sys.stderr)
+
+    if problems or failed or ratchet_problems:
+        if failed or problems:
+            print('fixture_role_reads: %d statement(s) switch role and read a temp table at once '
+                  'and %d problem(s). Nothing here is a style question: the statement fails with '
+                  'permission denied and the cause is that two things happen in one statement.'
+                  % (len(failed), len(problems)), file=sys.stderr)
+        if ratchet_problems:
+            print('fixture_role_reads: %d ratchet problem(s): the reported reads grew, or the count '
+                  'file cannot be read.' % len(ratchet_problems), file=sys.stderr)
         return 1
 
     print('fixture_role_reads: %d test file(s) read; no statement both switches role and reads a '
           'temp table its file created' % files)
+    print('fixture_role_reads: the count matches %s' % BASELINE)
     print('fixture_role_reads: %d read(s) in a later statement than a role switch were reported '
           'and not failed. Each one is unexplained and not proven safe: the file it is in passes '
           'CI today, which says the read has not broken yet and not that it is sound. That shape '

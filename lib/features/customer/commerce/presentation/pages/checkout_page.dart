@@ -26,6 +26,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/summary_row.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'package:delwaqty/core/utils/money_format.dart';
 
@@ -1202,29 +1203,21 @@ class _SummaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = context.textTheme;
+    // The label wraps instead of ending in "...": at 320dp with 2x text an
+    // ellipsised Arabic label reads as a truncated word and looks
+    // deliberate, which is worse than the overflow it replaced.
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              style: textTheme.bodyMedium?.copyWith(
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: textTheme.bodyMedium?.copyWith(
-              color: color,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: SummaryRow(
+        label: label,
+        value: value,
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+        ),
+        valueStyle: textTheme.bodyMedium?.copyWith(
+          color: color,
+          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+        ),
       ),
     );
   }

@@ -64,7 +64,13 @@ INSERT INTO public.orders (id, user_id, merchant_id, merchant_name, driver_id, s
                            payment_status, payment_method, subtotal, delivery_fee, total_amount)
 VALUES ('1256e000-0000-0000-0000-000000000001','1256c000-0000-0000-0000-000000000001',
         '1256b000-0000-0000-0000-000000000001','1256 merchant',
-        '1256d000-0000-0000-0000-000000000001','delivering','pending','cash',100,20,120);
+        '1256d000-0000-0000-0000-000000000001','delivering','pending','cash',100,20,120),
+       -- the probe's own order, so the upsert cases can never fail on the FK to
+       -- orders: a clause that infers an arbiter has to reach the insert, and the
+       -- first version of this file proved the point by dying on 23503 instead.
+       ('1256e000-0000-0000-0000-000000000002','1256c000-0000-0000-0000-000000000001',
+        '1256b000-0000-0000-0000-000000000001','1256 merchant',
+        NULL,'pending','pending','cash',100,20,120);
 
 -- ── A. the case the reviewer described: cash, rate present, settles ───────
 UPDATE public.orders SET status = 'delivered' WHERE id = '1256e000-0000-0000-0000-000000000001';

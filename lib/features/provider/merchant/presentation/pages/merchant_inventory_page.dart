@@ -119,7 +119,8 @@ class _InventoryBodyState extends ConsumerState<_InventoryBody> {
         final visible = items
             .where((i) => stockItemMatchesQuery(i, _query))
             .toList();
-        // The board returns every product that tracks stock, so the chips
+        // The board returns every product that tracks stock (stock_quantity
+        // not NULL; an untracked product is not on it), so the chips
         // count the whole list.
         final catalogTotal = items.length;
         final searching = _query.trim().isNotEmpty;

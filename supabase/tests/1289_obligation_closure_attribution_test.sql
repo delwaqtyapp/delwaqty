@@ -505,6 +505,10 @@ BEGIN
   -- What the scan actually wrote, read from the rows rather than assumed: the scan walks every
   -- open obligation for this captain and merchant and takes what cash is left, so the number it
   -- reports has to equal the sum of the carries it created - not the difference on one row.
+  -- Compared against the sum of the carry rows and NOT against the cash that arrived, because the
+  -- cash is one number from one obligation and the report is a total across every obligation the
+  -- loop touched. An equality with the cash would pass while the total was wrong for any fixture
+  -- with more than one obligation in it, which is the fixture this case has.
   SELECT COALESCE(sum(d.amount), 0) INTO v_carried_written
     FROM public.driver_obligations d
    WHERE d.carried_from_obligation_id IN (v_obA, v_obB);

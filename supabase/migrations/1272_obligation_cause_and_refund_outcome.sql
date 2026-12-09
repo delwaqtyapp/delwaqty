@@ -100,9 +100,29 @@ COMMENT ON COLUMN public.driver_obligations.cause IS
 -- obligations that already existed when the refusal is reported. Both orderings are
 -- covered, and the test exercises both.
 --
--- SECURITY DEFINER so the lookup answers the same way for whoever inserts the row: a
+-- SECURITY DEFINER, so the lookup answers the same way for whoever inserts the row: a
 -- caller whose RLS hides delivery_incidents would otherwise stamp 'delivered' on a
--- refusal it cannot see. The function only reads, and it is revoked from every role.
+-- refusal it cannot see. Three things bound it.
+--
+--   The search_path is pinned on the function itself, `public, pg_temp`. A definer
+--   function without a pinned path is the classic escalation: a caller who can create
+--   objects in a schema earlier on the path can redirect an unqualified name inside the
+--   body to their own function. Every name in this body is schema-qualified and the
+--   path is fixed.
+--
+--   It is revoked from PUBLIC, anon and authenticated, and it still runs, because a
+--   trigger function is invoked by the trigger mechanism and not by a caller holding
+--   EXECUTE. That revoke is deliberate; do not "fix" it.
+--
+--   It runs as the migration runner's role, which owns both tables (postgres on the
+--   deployed database). That is more than this body needs on its own, so reachability
+--   is what bounds it: the only roles that can insert into driver_obligations are
+--   postgres and service_role (000_baseline.sql:21130-21131), so a merchant or a
+--   customer cannot make the trigger fire; the body is fixed at creation; and it reads
+--   one boolean about one order and assigns one column on the new row. A dedicated role
+--   with SELECT on delivery_incidents alone would be a smaller blast radius and a new
+--   role to create, own, grant and drop in the rollback - the wrong trade for one
+--   EXISTS read, and this paragraph is the record of the decision.
 CREATE OR REPLACE FUNCTION public._obligation_cause_default()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'

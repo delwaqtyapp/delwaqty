@@ -51,8 +51,14 @@ permissions:
   pull-requests: read
   checks: write
 
+# Per EVENT, not per pull request. A comment and a push are two different runs of the same
+# question, and a shared group with cancel-in-progress lets the newer one kill the older: on #1504
+# the issue_comment run cancelled the pull_request run at the head, so nothing published PR verdict
+# at all - the exact "required context that never appears" this workflow exists to avoid. Push runs
+# still cancel each other, and comment runs still cancel each other; a comment no longer kills the
+# run that a push started.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:

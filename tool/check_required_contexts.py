@@ -126,12 +126,27 @@ def main(argv):
     if "--self-test" in argv:
         return self_test()
     record = "--record" in argv
-    baseline = read_baseline(BASELINE)
+    # --baseline exists so this checker can be pointed at a path that is not
+    # there. Every other checker in tool/ takes its input as a path for exactly
+    # that reason: tool/check_zero_input_refusal.py has to show that each one
+    # refuses an empty input, and without this flag the only empty input this
+    # one had was "no token", which is a different claim.
+    baseline_path = BASELINE
+    rest = [a for a in argv if a != "--record"]
+    if rest:
+        if rest[0] == "--baseline" and len(rest) == 2:
+            baseline_path = Path(rest[1])
+        elif rest[0].startswith("--baseline=") and len(rest) == 1:
+            baseline_path = Path(rest[0].split("=", 1)[1])
+        else:
+            print("REFUSED: unrecognised argument(s) %r" % (rest,))
+            return 2
+    baseline = read_baseline(baseline_path)
     if baseline is None:
-        print("REFUSED: %s is missing, so there is nothing to compare against" % BASELINE)
+        print("REFUSED: %s is missing, so there is nothing to compare against" % baseline_path)
         return 2
     if not baseline:
-        print("REFUSED: %s records no contexts, so every live list would differ" % BASELINE)
+        print("REFUSED: %s records no contexts, so every live list would differ" % baseline_path)
         return 2
     live, err = fetch_live(REPO, BRANCH)
     if live is None:

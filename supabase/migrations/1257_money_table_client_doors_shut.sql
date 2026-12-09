@@ -1,0 +1,91 @@
+-- 1257: two client doors on money tables that the product never uses, shut.
+--
+-- Read at master `661cb98739f0ff925b62b106c65b662f9572a098`; tip 1256. Production reads cited below
+-- were taken 2026-12-09 10:41-10:44 EET, project bttnlkmwhorjamzemwda, read-only.
+--
+-- WHAT WAS FOUND. A read of the policies on the 20 money tables returned 26 policies, every one
+-- applying to `authenticated` and none to `anon`. Two of them grant a capability no client uses and
+-- no trigger bounds:
+--
+--   1. `platform_settlements`, policy `settlements_admin_insert`, last word at
+--      367_admin_policy_sweep_stage2.sql:105: WITH CHECK (admin_id = auth.uid() AND
+--      _is_country_admin_uid(auth.uid())). Nothing else bounds the row - no INSERT trigger - so
+--      `amount`, `status` and `region_id` are whatever the inserter writes. A country admin can
+--      insert `status = 'approved'` directly and skip the submit-then-review path that
+--      `submit_settlement_request` enforces, and outstanding is computed as collected minus the SUM
+--      of approved settlements: a forged approved row masks a shortfall in the platform's own cash
+--      accounting. Reach today is the owner's account plus the `+sim-customer` simulation account,
+--      which is what makes this a door to shut rather than an incident.
+--
+--   2. `pos_sales`, policy `pos_sales_admin`, FOR ALL TO authenticated on
+--      _admin_write_scope(_merchant_region_id(merchant_id)). `pos_sales` has no triggers at all, so
+--      every in-scope admin holds DELETE on it. Production rows are voided, never deleted, and no
+--      client writes the table directly.
+--
+-- WHAT THIS DOES. Shuts both, and nothing else:
+--   * platform_settlements: REVOKE INSERT, UPDATE, DELETE FROM authenticated, and drop the policy.
+--     Neither client uses the door; the admin screen selects and submits through the RPC.
+--   * pos_sales: REVOKE DELETE FROM authenticated, and replace `pos_sales_admin` with a FOR SELECT
+--     policy carrying the same USING expression. **This also removes admin INSERT and UPDATE through
+--     the client role, because the policy was what allowed them.** The writes go through the definer
+--     RPCs (`pos_create_sale` and the void paths), so nothing in the product loses a path - but if an
+--     admin tool ever needs INSERT or UPDATE on the table directly, grant those two and leave DELETE
+--     out.
+--
+-- RECORDED, NOT FIXED: `orders_update_merchant_owner` (UPDATE on public.orders, USING and WITH CHECK
+-- `(user_id = auth.uid()) OR _is_merchant_owner_only(merchant_id)`) reads as though `merchant_id`
+-- were client-writable, and it is not: `orders_guard_sensitive` is a BEFORE UPDATE trigger since
+-- 000_baseline.sql:19480, last defined at 556_public_table_select_revokes.sql:240, and for
+-- `authenticated` and `anon` it raises unless only `status` and `updated_at` differ. So the WITH
+-- CHECK can only ever see the merchant the row already had. **The whole protection is that one
+-- trigger and its freeze list, and the policy is written as if the column were writable - any edit
+-- to that list reopens this silently.** That is why the sentence is here rather than a change: the
+-- fix would rewrite a working path (the merchant kitchen updates status through this door) to close
+-- a hole a trigger already closes.
+--
+-- NOT THIS FILE'S BUSINESS, recorded because it was found in the same read: the platform's only
+-- superuser is `supabase_admin`, `pg_auth_members` holds no member of it, `postgres` is not a
+-- superuser, and the `supabase_admin` table default in public still grants anon and authenticated
+-- INSERT, UPDATE, DELETE and TRUNCATE. That is 1257's subject, not this file's.
+--
+-- REVERSIBLE: both revokes are restorable with GRANT, and the dropped policy's definition is quoted
+-- above verbatim, so a rollback is a copy of this header. No data changes, no object is created.
+
+DO $door$
+DECLARE
+  v_grants text;
+BEGIN
+  -- platform_settlements: the door out of the client role entirely.
+  EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON public.platform_settlements FROM authenticated';
+  EXECUTE 'DROP POLICY IF EXISTS settlements_admin_insert ON public.platform_settlements';
+
+  -- pos_sales: DELETE out, and the FOR ALL policy replaced by the SELECT half of it.
+  EXECUTE 'REVOKE DELETE ON public.pos_sales FROM authenticated';
+  EXECUTE 'DROP POLICY IF EXISTS pos_sales_admin ON public.pos_sales';
+  EXECUTE 'CREATE POLICY pos_sales_admin ON public.pos_sales FOR SELECT TO authenticated USING (_admin_write_scope(_merchant_region_id(merchant_id)))';
+
+  -- Postcheck: assert the state this file exists to create, by name.
+  SELECT string_agg(p, ', ') INTO v_grants
+    FROM unnest(ARRAY[
+      CASE WHEN has_table_privilege('authenticated','public.platform_settlements','INSERT') THEN 'platform_settlements INSERT' END,
+      CASE WHEN has_table_privilege('authenticated','public.platform_settlements','UPDATE') THEN 'platform_settlements UPDATE' END,
+      CASE WHEN has_table_privilege('authenticated','public.platform_settlements','DELETE') THEN 'platform_settlements DELETE' END,
+      CASE WHEN has_table_privilege('authenticated','public.pos_sales','DELETE') THEN 'pos_sales DELETE' END
+    ]) AS p
+   WHERE p IS NOT NULL;
+
+  IF v_grants IS NOT NULL THEN
+    RAISE EXCEPTION '1257: a client write privilege survived the revoke: %', v_grants;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='platform_settlements' AND policyname='settlements_admin_insert') THEN
+    RAISE EXCEPTION '1257: settlements_admin_insert still exists';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='pos_sales' AND policyname='pos_sales_admin' AND cmd='SELECT') THEN
+    RAISE EXCEPTION '1257: pos_sales_admin is not the SELECT-only policy this file creates';
+  END IF;
+
+  RAISE NOTICE '1257: settlements INSERT/UPDATE/DELETE and pos_sales DELETE are closed to authenticated; pos_sales_admin is SELECT-only';
+END
+$door$;

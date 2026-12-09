@@ -11,6 +11,8 @@
 --   4. the primitive creates the carry for an obligation with no order_id at all, which is the
 --      gap this file widens: the carry is identified by the obligation it came from
 --   5. driver_confirm_settlement records the amount it settled instead of closing with nothing
+--   6. the census counts A, B, C and the ledger-backed subset of C, and it is computed in one
+--      place: this file calls public._1289_closure_census() instead of repeating the rule
 
 BEGIN;
 
@@ -180,5 +182,62 @@ BEGIN
   ASSERT (SELECT settled_amount FROM public.driver_obligations WHERE id = v_ob) = 100,
     'the closure records no settled amount, which is the defect this file removes';
 END $$;
+
+-- ─── 6. the census counts each population, and there is one copy of the rule ───
+-- This calls public._1289_closure_census() rather than repeating its WHERE clauses, because a
+-- second copy in a test is a copy that can agree with itself while disagreeing with the migration.
+-- The function is the one place those four counts are computed; the census block in the migration
+-- prints its NOTICE from the same function.
+--
+-- The three rows below cannot exist on a database that carries 1289's closure constraints - that is
+-- precisely what the constraint does, and it is why category A can only be found in data written
+-- before the rule. So the two constraints are dropped inside this transaction, the rows are written,
+-- the counts are asserted, and the file's ROLLBACK restores the table.
+DO $$
+DECLARE v0 jsonb; v1 jsonb;
+BEGIN
+  -- Callable with nothing of its own seeded, and honest about the answer: on a database with no
+  -- obligations every count is 0, and 0 is not a result to pass on. What proves the query finds rows
+  -- is the deltas below, not this call.
+  v0 := public._1289_closure_census();
+  ASSERT (v0 ? 'a') AND (v0 ? 'b') AND (v0 ? 'c') AND (v0 ? 'c_linked'),
+    'the census does not answer all four counts: ' || v0::text;
+  ASSERT (v0->>'a')::int >= 0 AND (v0->>'b')::int >= 0
+     AND (v0->>'c')::int >= 0 AND (v0->>'c_linked')::int >= 0,
+    'the census answered a count below zero: ' || v0::text;
+
+  ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_closure_attribution_check;
+  ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_vocabulary_check;
+
+  -- A: settled, no settled_via
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_amount)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 100;
+
+  -- B: settled with a via, no settled_amount
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_via)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 'zz1289_census';
+
+  -- C: settled with a difference and no resolution, and no merchant_borne_excess row to point at
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_via, settled_amount)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 'zz1289_census', 60;
+
+  v1 := public._1289_closure_census();
+
+  ASSERT (v1->>'a')::int - (v0->>'a')::int = 1,
+    'A did not grow by one for a settled row with no settled_via; before ' || v0::text || ', after ' || v1::text;
+  ASSERT (v1->>'b')::int - (v0->>'b')::int = 1,
+    'B did not grow by one for a settled row with no settled_amount; before ' || v0::text || ', after ' || v1::text;
+  ASSERT (v1->>'c')::int - (v0->>'c')::int = 1,
+    'C did not grow by one for a settled row with an unresolved difference; before ' || v0::text || ', after ' || v1::text;
+  ASSERT (v1->>'c_linked')::int - (v0->>'c_linked')::int = 0,
+    'C counted a row as ledger-backed when no merchant_borne_excess row names it; before ' || v0::text || ', after ' || v1::text;
+END $$;
+
 
 ROLLBACK;

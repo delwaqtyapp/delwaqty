@@ -171,6 +171,11 @@ END
 $rb_pin$;
 
 -- The constraints and the columns. Dropping the columns drops their foreign keys with them.
+--
+-- The census function goes first: it reads shortfall_resolution and the columns below, so a database
+-- that keeps it would keep a function that fails the moment the columns go. A rollback leaves no
+-- function behind that cannot run.
+DROP FUNCTION IF EXISTS public._1289_closure_census();
 DROP INDEX IF EXISTS public.driver_obligations_carried_from_uidx;
 ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_closure_attribution_check;
 ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_vocabulary_check;

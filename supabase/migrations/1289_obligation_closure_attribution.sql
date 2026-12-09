@@ -151,27 +151,50 @@ CREATE UNIQUE INDEX IF NOT EXISTS driver_obligations_carried_from_uidx
 -- ─────────────────────────── 2. the census ───────────────────────────────
 -- Counted, treated, and printed. A constraint that fails on existing data in production is a
 -- constraint that gets dropped in a hurry, so the number comes before the constraint.
+--
+-- THE FOUR POPULATIONS ARE COMPUTED IN ONE PLACE, AND THIS IS IT. The census block below raises its
+-- NOTICE from this function, and supabase/tests/1289_obligation_closure_attribution_test.sql calls
+-- the same function on rows it seeds. A second copy of these WHERE clauses in a test would be a test
+-- that can agree with itself while disagreeing with the file it claims to cover - the defect this
+-- repository keeps finding in two-vocabulary lists. Anything that needs these numbers later calls
+-- this function rather than re-deriving them.
+--
+-- It is callable on an empty database and answers zeros without erroring, because that is the honest
+-- answer for a database with no obligations. A test that seeds nothing therefore reads zeros, and
+-- its assertion has to say so rather than let 0 pass as a result.
+CREATE OR REPLACE FUNCTION public._1289_closure_census()
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT jsonb_build_object(
+    'a', (SELECT count(*) FROM public.driver_obligations
+           WHERE status = 'settled' AND settled_via IS NULL),
+    'b', (SELECT count(*) FROM public.driver_obligations
+           WHERE status = 'settled' AND settled_via IS NOT NULL AND settled_amount IS NULL),
+    'c', (SELECT count(*) FROM public.driver_obligations
+           WHERE status = 'settled' AND settled_via IS NOT NULL AND settled_amount IS NOT NULL
+             AND amount - settled_amount > 0 AND shortfall_resolution IS NULL),
+    'c_linked', (SELECT count(*) FROM public.driver_obligations d
+                  WHERE d.status = 'settled' AND d.settled_via IS NOT NULL
+                    AND d.settled_amount IS NOT NULL
+                    AND d.amount - d.settled_amount > 0 AND d.shortfall_resolution IS NULL
+                    AND EXISTS (SELECT 1 FROM public.merchant_cash_ledger l
+                                 WHERE l.merchant_id = d.merchant_id
+                                   AND l.kind = 'merchant_borne_excess'
+                                   AND l.order_id IS NOT DISTINCT FROM d.order_id))
+  );
+$function$;
+REVOKE ALL ON FUNCTION public._1289_closure_census() FROM PUBLIC, anon, authenticated;
+
 DO $census1289$
 DECLARE
-  v_a int; v_b int; v_c int; v_c_linked int; v_backfilled_b int := 0; v_backfilled_c int := 0;
+  v jsonb; v_a int; v_b int; v_c int; v_c_linked int; v_backfilled_b int := 0; v_backfilled_c int := 0;
 BEGIN
-  SELECT count(*) INTO v_a FROM public.driver_obligations
-   WHERE status = 'settled' AND settled_via IS NULL;
-
-  SELECT count(*) INTO v_b FROM public.driver_obligations
-   WHERE status = 'settled' AND settled_via IS NOT NULL AND settled_amount IS NULL;
-
-  SELECT count(*) INTO v_c FROM public.driver_obligations
-   WHERE status = 'settled' AND settled_via IS NOT NULL AND settled_amount IS NOT NULL
-     AND amount - settled_amount > 0 AND shortfall_resolution IS NULL;
-
-  SELECT count(*) INTO v_c_linked FROM public.driver_obligations d
-   WHERE d.status = 'settled' AND d.settled_via IS NOT NULL AND d.settled_amount IS NOT NULL
-     AND d.amount - d.settled_amount > 0 AND d.shortfall_resolution IS NULL
-     AND EXISTS (SELECT 1 FROM public.merchant_cash_ledger l
-                  WHERE l.merchant_id = d.merchant_id
-                    AND l.kind = 'merchant_borne_excess'
-                    AND l.order_id IS NOT DISTINCT FROM d.order_id);
+  v := public._1289_closure_census();
+  v_a := (v->>'a')::int;
+  v_b := (v->>'b')::int;
+  v_c := (v->>'c')::int;
+  v_c_linked := (v->>'c_linked')::int;
 
   RAISE NOTICE '1289 census: A (settled, no settled_via) = % -> grandfathered; B (settled, no settled_amount) = % -> backfilled from the declaring writer; C (settled with a difference, no resolution) = %, of which % have a merchant_borne_excess ledger row to point at and the rest are grandfathered',
     v_a, v_b, v_c, v_c_linked;

@@ -131,8 +131,6 @@ jobs:
             if [ "$got" != "$concl" ]; then echo "::error::asked to post $concl and GitHub reports $got for the new check run at $head"; exit 1; fi
             echo "verdict-lanes created as $got at $head (HTTP $code, read back from the response)"
           fi
-            echo "verdict-lanes posted as $concl at $head"
-          fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
           exit 0

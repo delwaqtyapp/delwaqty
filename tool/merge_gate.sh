@@ -368,6 +368,25 @@ APPROVED BY: security reviewer
     failn=$((failn+1)); echo "FAIL  zd an unsigned head posted $(conclusion_for 4), which GitHub counts as satisfying the required check"
   fi
 
+  # shape_decision: the three answers, including the one that used to be misreported. $tmp was
+  # removed above (the mapping cases do not need files), so it is recreated for these fixtures.
+  mkdir -p "$tmp"
+  jq -n --arg h "$head" '[{at:1, body:("HEAD: "+$h+"\nVERDICT: GO\nPRODUCED BY: CI lane")}]' > "$tmp/sh_prod.json"
+  jq -n --arg h "$head" '[{at:2, body:("HEAD: "+$h+"\nVERDICT: GO")}]' > "$tmp/sh_bare.json"
+  jq -n --arg h "$head" '[{at:3, body:"HEAD: deadbeef\nVERDICT: GO\nPRODUCED BY: CI lane"}]' > "$tmp/sh_none.json"
+  runsh() { # name want file [text]
+    local name=$1 want=$2 out got
+    out=$(shape_decision "$tmp/$3" "$head" 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runsh "shape_producer a GO naming the head with a producer is a verdict" 0 sh_prod.json
+  runsh "shape_malformed a GO naming the head with no producer line is malformed, not 'no verdict'" 2 sh_bare.json
+  runsh "shape_none no GO naming the head is nothing to judge" 4 sh_none.json
+  local shmsg; shmsg=$(shape_decision "$tmp/sh_bare.json" "$head" 2>&1)
+  if grep -q 'MALFORMED GO' <<<"$shmsg"; then pass=$((pass+1)); echo "PASS  shape_message the malformed branch says MALFORMED GO and names the comment"
+  else failn=$((failn+1)); echo "FAIL  shape_message the malformed branch did not say MALFORMED GO: $shmsg"; fi
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -433,6 +452,26 @@ conclusion_for() {
   esac
 }
 
+# --- what shape of verdict is at this head -----------------------------------
+# Three answers, and they are not the same answer. A GO naming the head with a PRODUCED BY line is
+# a verdict (0). A GO naming the head with no producer line is MALFORMED (2) - a reviewer has
+# signed, the line is missing, and telling them "no verdict yet" sends them looking for a review
+# that already happened. No GO naming the head at all is 4: nothing to judge, which the caller
+# posts as a failure rather than a neutral. Split out of live() so the self-test can exercise it;
+# live() itself needs a token and a PR and is not reachable from the suite.
+shape_decision() { # $1 comments.json ; $2 head
+  local cj="$1" head="$2" bare prod
+  prod=$(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select(.body|test("(?m)^PRODUCED BY:"))] | length' "$cj" 2>/dev/null || echo 0)
+  if [ "${prod:-0}" != 0 ]; then return 0; fi
+  bare=$(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select((.body|test("(?m)^PRODUCED BY:"))|not)] | length' "$cj" 2>/dev/null || echo 0)
+  if [ "${bare:-0}" != 0 ]; then
+    echo "MALFORMED GO: a GO verdict names this head but carries no PRODUCED BY line, so there is no producing lane to judge. This is not 'no verdict yet' - a reviewer has signed. The comment(s): $(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select((.body|test("(?m)^PRODUCED BY:"))|not) | .at] | join(", ")' "$cj" 2>/dev/null || true). Add the line 'PRODUCED BY: <lane>' and the gate can read it."
+    return 2
+  fi
+  echo "NO VERDICT YET: no GO verdict names this head at all, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+  return 4
+}
+
 live() {
   local n=$1 repo=$2 dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
@@ -495,24 +534,15 @@ live() {
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced malformed
+  local produced shape
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
-  # A GO naming this head with no PRODUCED BY line is not "no verdict yet". Saying so sends the next
-  # person looking for a reviewer who has already reviewed, and the fix is one line in a comment
-  # they can see. Name the comment and the missing field instead.
-  malformed=$(jq -r --arg h "$head" '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO")) and (.body|test("(?m)^PRODUCED BY:"))) ] | length' "$dir/comments.json" 2>/dev/null || echo 0)
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
-    local bare
-    bare=$(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | .at] | length' "$dir/comments.json" 2>/dev/null || echo 0)
-    if [ "${bare:-0}" != 0 ]; then
-      echo "MALFORMED GO: a GO verdict names this head but carries no PRODUCED BY line, so there is no producing lane to judge. This is not 'no verdict yet' - a reviewer has signed. The comment(s): $(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select((.body|test("(?m)^PRODUCED BY:"))|not) | .at] | join(", ")' "$dir/comments.json" 2>/dev/null || true). Add the line 'PRODUCED BY: <lane>' and the gate can read it."
-      echo "NOT MERGEABLE: 1 refusal(s)"
-      return 2
-    fi
-    echo "NO VERDICT YET: no GO verdict names this head at all, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
-    return 4
+    shape=$(shape_decision "$dir/comments.json" "$head"); shrc=$?
+    echo "$shape"
+    [ "$shrc" = 2 ] && echo "NOT MERGEABLE: 1 refusal(s)"
+    return "$shrc"
   fi
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi

@@ -39,6 +39,18 @@ jobs:
             exit 1
           fi
           echo "pr-base-guard.yml matches ${base}"
+      - name: Every run block parses as shell
+        # YAML reads a `run:` block as a string, so a step can be dead code while the check below
+        # stays green. #1476 at a2d465e64 carried an orphan `fi` and an orphan echo left over from
+        # a replaced block: bash parses a whole script before running any of it, so nothing in that
+        # step ran, no check run was posted, and every merge was blocked by an absent context. The
+        # checker's own --self-test proves it rejects an orphan fi, so this is not a guard that
+        # matches nothing.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          python3 tool/check_workflow_run_blocks.py --self-test
+          python3 tool/check_workflow_run_blocks.py
       - name: Parse each workflow file strictly
         run: |
           set -euo pipefail

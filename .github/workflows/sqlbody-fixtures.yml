@@ -1,0 +1,54 @@
+name: SQL body fixtures
+
+# Two lanes reconstructed a function body by pairing dollar-quote markers by position on
+# 9 December, and both got a wrong body: 1242's cashier_sync_push came out 40326 instead
+# of 40385, and 1246's header comment - which mentions "$n$" in prose - shifted every
+# block after it by one. tool/sqlbody.py is the one lexer that answers "what will Postgres
+# store as prosrc" and "what does this migration do to that body", and tool/test_sqlbody.py
+# is its ten groups of fixtures, taken from those two failures and from real files.
+#
+# This job runs the fixtures on any pull request that touches the migrations - a body is
+# what a migration installs, so a migration change is a body change - and on the module
+# itself. It also sweeps every migration in the tree, because the fixtures name eight
+# files and the chain applies all of them: a refusal on a file no fixture names would
+# otherwise reach a reviewer as silence.
+#
+# The expected digests in the fixtures are the ones the apply chain already confirmed
+# live, not values this module produced. The fixtures say where each one is written down.
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/sqlbody.py'
+      - 'tool/test_sqlbody.py'
+      - '.github/workflows/sqlbody-fixtures.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/migrations/**'
+      - 'tool/sqlbody.py'
+      - 'tool/test_sqlbody.py'
+      - '.github/workflows/sqlbody-fixtures.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    name: Every body the migrations install, and every rewrite of one
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The steps below run tool/test_sqlbody.py from the checked out tree, which on
+          # a pull_request is the PR's merge commit: PR-controlled code. Nothing here runs
+          # an authenticated git command, so the checkout token has no reason to be on
+          # disk for it to read.
+          persist-credentials: false
+      - name: Fixtures
+        run: python3 tool/test_sqlbody.py
+      - name: Every migration in the tree, read without a refusal
+        # The count line is the evidence: it states the population it read, not just what
+        # it found. A run that read fewer files than the directory holds has to be visible.
+        run: python3 tool/sqlbody.py sweep supabase/migrations

@@ -16,6 +16,13 @@
 # those verdicts do not change meaning retroactively, not because the merge account produces
 # changes: a change "produced by delwaqtyapp" is a change nobody signed for. A new verdict should
 # name the lane that wrote the change.
+# `instinct` is the git author identity on commits written before the lanes were named - both
+# commits on #1527 carry it, and two GO verdicts at that head name it as PRODUCED BY. It is on
+# this list because the registry's rule is "a name that has actually been used", not because it
+# says who did the work: a change produced under it is a change nobody signed for, and a new
+# verdict should name the lane instead.
+instinct
+
 cashier-lane
 money chain lane
 ci lane

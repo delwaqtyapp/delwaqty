@@ -44,7 +44,10 @@ norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ */
 
 # The lane registry: the only producer and approver names the gate will accept. Read from the same
 # checkout as this script, so a lane list a pull request adds cannot vouch for that pull request.
-LANE_LIST=${LANE_LIST:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt}
+# The registry is always the one beside this script. It is deliberately not configurable: a gate
+# whose rules can be pointed at another file by an environment variable is a gate that will be
+# pointed at another file, by someone who believes they are fixing something.
+LANE_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt"
 lane_registered() {
   local want; want=$(norm "$1")
   [ -n "$want" ] || return 1

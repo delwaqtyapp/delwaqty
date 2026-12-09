@@ -8,7 +8,7 @@ is short, so a number that landed without a row - or a row that claims a file
 which is not there - is a red run rather than something a reader has to notice.
 
   python3 tool/check_ledger_two_way.py --tree origin/master
-  python3 tool/check_ledger_two_way.py --tree "$GITHUB_SHA" --floor 1002
+  python3 tool/check_ledger_two_way.py --tree "$GITHUB_SHA" --base "$BASE_SHA" --floor 1002
 
 Exit codes: 0 both directions agree, 2 a direction is short or the inputs
 cannot be read. Never prints zero for an input it could not read.
@@ -23,6 +23,7 @@ MIGRATIONS = "supabase/migrations"
 ROW_NUM = re.compile(r"^\**(\d{4})\**$")
 ROW_RANGE = re.compile(r"^\**(\d{4})\**\s*[-\u2013]\s*\**(\d{4})")
 FILENAME_NUM = re.compile(r"^(\d+)_")
+STATE_LANDED = re.compile(r"\**\s*LANDED\b")
 
 
 def git(*args):
@@ -71,6 +72,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tree", default="HEAD",
                     help="commit or ref whose tree is checked (default HEAD)")
+    ap.add_argument("--base", default=None,
+                    help="commit the change is compared against; a ledger present there "
+                         "and absent from --tree is a deletion and fails")
     ap.add_argument("--floor", type=int, default=1002,
                     help="lowest migration number the ledger is expected to cover")
     args = ap.parse_args()
@@ -78,7 +82,16 @@ def main():
     sha = git("rev-parse", "--verify", args.tree + "^{commit}").strip()
     text = read_ledger(sha)
     if text is None:
-        print("ledger %s is absent from %s (%s); nothing to compare"
+        if args.base:
+            base = git("rev-parse", "--verify", args.base + "^{commit}").strip()
+            if read_ledger(base) is not None:
+                print("ledger %s exists at the base %s (%s) and is absent from %s (%s):"
+                      " this tree deletes it" % (LEDGER, args.base, base, args.tree, sha))
+                return 2
+            print("ledger %s is absent from both the base %s (%s) and %s (%s);"
+                  " nothing to compare" % (LEDGER, args.base, base, args.tree, sha))
+            return 0
+        print("ledger %s is absent from %s (%s) and no base was given; nothing to compare"
               % (LEDGER, args.tree, sha))
         return 0
 
@@ -102,7 +115,7 @@ def main():
 
     covered = {n for _, numbers, _ in rows for n in numbers}
     landed = [(ln, numbers) for ln, numbers, state in rows
-              if re.search(r"LANDED", state[:40])]
+              if STATE_LANDED.match(state)]
 
     missing_file = [(ln, n) for ln, numbers in landed for n in numbers
                     if n not in tree_numbers]

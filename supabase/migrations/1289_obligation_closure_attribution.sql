@@ -100,7 +100,8 @@ ALTER TABLE public.driver_obligations
   ADD COLUMN IF NOT EXISTS prior_settled_at timestamptz,
   ADD COLUMN IF NOT EXISTS prior_settled_via text,
   ADD COLUMN IF NOT EXISTS prior_settled_amount numeric,
-  ADD COLUMN IF NOT EXISTS reopened_at timestamptz;
+  ADD COLUMN IF NOT EXISTS reopened_at timestamptz,
+  ADD COLUMN IF NOT EXISTS reopened_satisfied_amount numeric;
 
 COMMENT ON COLUMN public.driver_obligations.shortfall_resolution IS
   'How the difference between amount and settled_amount was discharged: carried, waived, cash_declared, insurance, merchant_borne. NULL on a settled row means there was no difference.';
@@ -108,6 +109,8 @@ COMMENT ON COLUMN public.driver_obligations.carried_from_obligation_id IS
   'On a carried row: the settled obligation whose shortfall this row holds. The carry is identified by this column, not by order_id, so a ride-keyed shortfall can carry too.';
 COMMENT ON COLUMN public.driver_obligations.reopened_at IS
   'Set when a settlement was overturned. prior_settled_at / _via / _amount keep what the overturned settlement was, because a reopened row must still be able to say it was once settled and by whom.';
+COMMENT ON COLUMN public.driver_obligations.reopened_satisfied_amount IS
+  'On a reopened row: how much of it was already paid by the carry the overturned settlement created. The reopened debt is this much smaller, and the payment is not erased by the reopen.';
 
 DO $fk1289$
 BEGIN
@@ -205,6 +208,24 @@ END
 $census1289$;
 
 -- ─────────────────── 3. the constraints the table now carries ─────────────
+-- WHAT BLOCKS A VALIDATE, and the query that counts it. A NOT VALID constraint that nobody can
+-- explain is a constraint somebody drops in a year. Each of the three constraints below is blocked
+-- by exactly the population this query returns, and by nothing else:
+--
+--   SELECT count(*) FROM public.driver_obligations
+--    WHERE status = 'settled'
+--      AND (settled_via IS NULL OR settled_amount IS NULL
+--           OR (amount - settled_amount > 0
+--               AND (shortfall_resolution IS NULL
+--                    OR (shortfall_resolution = 'carried' AND shortfall_carry_id IS NULL)
+--                    OR (shortfall_resolution IN ('waived','cash_declared') AND shortfall_audit_id IS NULL)
+--                    OR (shortfall_resolution IN ('insurance','merchant_borne') AND shortfall_ledger_id IS NULL))));
+--
+-- What clears it: one decision per row, by the owner or by an admin acting on his instruction -
+-- waive it with a reason, point it at the record that discharged it, or close it - and then
+-- ALTER TABLE public.driver_obligations VALIDATE CONSTRAINT <name>. The census above prints that
+-- count on every application, so the number is never unknown for the database in front of you; it
+-- is only unknown for the one this file was written against.
 DO $chk1289$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_shortfall_vocabulary_check') THEN
@@ -264,7 +285,7 @@ BEGIN
     ALTER TABLE public.driver_obligations VALIDATE CONSTRAINT driver_obligations_reopen_record_check;
     RAISE NOTICE '1289: no row violates the closure attribution rule, so the constraints are VALID on this database';
   ELSE
-    RAISE NOTICE '1289: % settled row(s) predate the rule and cannot be made to satisfy it without inventing an authority for them. The constraints are NOT VALID: they bind every row written from now on, and those % row(s) are the named follow-up.', v_left, v_left;
+    RAISE NOTICE '1289: % settled row(s) predate the rule and cannot be made to satisfy it without inventing an authority for them. The constraints are NOT VALID: they bind every row written from now on. What blocks VALIDATE is exactly the population the census query in the comment above this block returns, and what clears it is one decision per row, then VALIDATE CONSTRAINT. The count above is that number on this database.', v_left, v_left;
   END IF;
 END
 $val1289$;
@@ -426,38 +447,82 @@ BEGIN
   END IF;
   v_def := replace(v_def, v_a, v_b);
 
+  -- The reopen needs two locals: the carry it is about to deal with, and how much of the reopened
+  -- debt was already paid.
+  v_a := $q$  v_ob public.driver_obligations%ROWTYPE;$q$;
+  v_b := $q$  v_ob public.driver_obligations%ROWTYPE;
+  v_carry public.driver_obligations%ROWTYPE;
+  v_satisfied numeric := 0;$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 B3: the admin_resolve_cash_dispute declaration appears % times, not once; nothing has been changed', v_n;
+  END IF;
+  v_def := replace(v_def, v_a, v_b);
+
   v_a := $q$UPDATE public.driver_obligations
      SET status = 'open', settled_at = NULL, settled_via = NULL,
          due_at = now() + interval '2 hours', updated_at = now()
    WHERE id = v_ob.id;$q$;
   v_b := $q$-- 1289: reopening is legitimate; erasing the record of the previous closure is not. The row
   -- keeps what the overturned settlement was, and says when it was overturned.
+  -- The carry this settlement created is the same debt the reopened row now owes again, so it
+  -- cannot simply be left open: that charges the captain twice. Three states, and the third is
+  -- named rather than folded into the others:
+  --   open     unpaid  -> waived, with the reason recorded
+  --   settled  paid    -> kept as a payment against the reopened debt, and the row says how much
+  --   other    neither -> refused, because the money question needs a person
+  IF v_ob.shortfall_carry_id IS NOT NULL THEN
+    SELECT * INTO v_carry FROM public.driver_obligations
+     WHERE id = v_ob.shortfall_carry_id FOR UPDATE;
+    IF FOUND THEN
+      IF v_carry.status = 'open' THEN
+        UPDATE public.driver_obligations SET status = 'waived', updated_at = now()
+         WHERE id = v_carry.id AND status = 'open';
+        PERFORM public.log_admin_action('OBLIGATION_CARRY_WAIVED_ON_REOPEN', 'driver_obligation',
+          v_carry.id::text, NULL,
+          jsonb_build_object('reopened_obligation', v_ob.id, 'settlement_overturned', true),
+          'the settlement that created this carry was overturned, so the debt is back on the parent row',
+          'GLOBAL');
+      ELSIF v_carry.status = 'settled' THEN
+        v_satisfied := COALESCE(v_carry.settled_amount, v_carry.amount, 0);
+        UPDATE public.driver_obligations
+           SET carried_from_obligation_id = v_ob.id, updated_at = now()
+         WHERE id = v_carry.id AND carried_from_obligation_id IS NULL;
+        PERFORM public.log_admin_action('OBLIGATION_REOPEN_KEEPS_PAID_CARRY', 'driver_obligation',
+          v_carry.id::text, NULL,
+          jsonb_build_object('reopened_obligation', v_ob.id, 'already_paid', v_satisfied,
+                             'carry_settled_via', v_carry.settled_via),
+          'the carry was paid before the settlement was overturned; the payment stays against the reopened debt',
+          'GLOBAL');
+      ELSE
+        RAISE EXCEPTION 'REOPEN_CARRY_STATE_UNRESOLVED: carry % is in state %, which is neither an unpaid carry to waive nor a paid carry to keep, so nothing has been reopened', v_carry.id, v_carry.status
+          USING HINT = 'settle, waive or dispute the carry to a final state, or reopen the parent by hand with a record';
+      END IF;
+    END IF;
+  END IF;
   UPDATE public.driver_obligations
      SET status = 'open',
          prior_settled_at = COALESCE(prior_settled_at, settled_at),
          prior_settled_via = COALESCE(prior_settled_via, settled_via),
          prior_settled_amount = COALESCE(prior_settled_amount, settled_amount),
          reopened_at = now(),
+         reopened_satisfied_amount = v_satisfied,
          settled_at = NULL, settled_via = NULL, settled_amount = NULL,
          due_at = now() + interval '2 hours', updated_at = now()
-   WHERE id = v_ob.id;
-  -- The carry this settlement created is the same debt the reopened row now owes again. Leaving
-  -- it open would charge the captain twice, so it is waived with a record rather than deleted.
-  IF v_ob.shortfall_carry_id IS NOT NULL THEN
-    UPDATE public.driver_obligations
-       SET status = 'waived', updated_at = now()
-     WHERE id = v_ob.shortfall_carry_id AND status = 'open';
-    IF FOUND THEN
-      PERFORM public.log_admin_action('OBLIGATION_CARRY_WAIVED_ON_REOPEN', 'driver_obligation',
-        v_ob.shortfall_carry_id::text, NULL,
-        jsonb_build_object('reopened_obligation', v_ob.id, 'settlement_overturned', true),
-        'the settlement that created this carry was overturned, so the debt is back on the parent row',
-        'GLOBAL');
-    END IF;
-  END IF;$q$;
+   WHERE id = v_ob.id;$q$;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1289 B3: the reopen branch appears % times, not once; nothing has been changed', v_n;
+  END IF;
+  v_def := replace(v_def, v_a, v_b);
+
+  -- The captain's notice quotes the amount to remit. With a paid carry kept against the reopened
+  -- debt, that number is smaller, and telling him the full amount would ask for money twice.
+  v_a := $q$trim(to_char(v_ob.amount, 'FM999990.##'))$q$;
+  v_b := $q$trim(to_char(v_ob.amount - v_satisfied, 'FM999990.##'))$q$;
+  v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 B3: the captain notice amount appears % times, not once; nothing has been changed', v_n;
   END IF;
   v_def := replace(v_def, v_a, v_b);
   EXECUTE v_def;
@@ -465,6 +530,12 @@ BEGIN
   v_def := pg_get_functiondef('public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure);
   IF position('prior_settled_via = COALESCE(prior_settled_via, settled_via)' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 B3 postcheck: the reopen branch still erases the previous closure';
+  END IF;
+  IF position('REOPEN_CARRY_STATE_UNRESOLVED' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 B3 postcheck: the reopen does not name the carry state it cannot resolve';
+  END IF;
+  IF position('OBLIGATION_REOPEN_KEEPS_PAID_CARRY' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 B3 postcheck: the reopen does not keep a paid carry against the reopened debt';
   END IF;
   IF position('admin_cash_dispute_upheld' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 B3 postcheck: the uphold branch still records no attribution';

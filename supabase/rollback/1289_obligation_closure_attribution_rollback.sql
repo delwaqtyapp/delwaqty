@@ -11,7 +11,7 @@
 -- the evidence rather than the rule. The columns they live in are dropped, and with them the values.
 
 DO $rb_fns$
-DECLARE v_def text; v_a text; v_b text; v_n int;
+DECLARE v_def text; v_a text; v_b text; v_n int; v_start int; v_stop int; v_tail text;
 BEGIN
   -- (6) merchant_stop_remittance
   v_def := pg_get_functiondef('public.merchant_stop_remittance(uuid,numeric,text,text,uuid)'::regprocedure);
@@ -79,35 +79,30 @@ BEGIN
   END IF;
   v_def := replace(v_def, v_b, v_a);
 
-  -- The reopen branch: cut from the marker comment to the end of the carry block, and put the two
-  -- original statements back. Anchored on the two statements rather than on the whole comment.
-  v_b := $q$-- 1289: reopening is legitimate; erasing the record of the previous closure is not. The row
-  -- keeps what the overturned settlement was, and says when it was overturned.
-  UPDATE public.driver_obligations
-     SET status = 'open',
-         prior_settled_at = COALESCE(prior_settled_at, settled_at),
-         prior_settled_via = COALESCE(prior_settled_via, settled_via),
-         prior_settled_amount = COALESCE(prior_settled_amount, settled_amount),
-         reopened_at = now(),
-         settled_at = NULL, settled_via = NULL, settled_amount = NULL,
-         due_at = now() + interval '2 hours', updated_at = now()
-   WHERE id = v_ob.id;$q$;
+  -- The reopen branch: cut from the 1289 marker through the end of the block, and put the original
+  -- statement back. The cut is positional and guarded, because the block this reverses is longer
+  -- than an anchor would comfortably be.
   v_a := $q$UPDATE public.driver_obligations
      SET status = 'open', settled_at = NULL, settled_via = NULL,
          due_at = now() + interval '2 hours', updated_at = now()
    WHERE id = v_ob.id;$q$;
-  v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
-  IF v_n <> 1 THEN
-    RAISE EXCEPTION '1289 rollback: the reopen branch does not appear exactly once in its patched form; nothing has been changed';
+  v_start := position('-- 1289: reopening is legitimate' in v_def);
+  IF v_start = 0 THEN
+    RAISE EXCEPTION '1289 rollback: the reopen branch marker is not in admin_resolve_cash_dispute; nothing has been changed';
   END IF;
-  v_def := replace(v_def, v_b, v_a);
-  -- and the carry waiver that followed it
-  v_n := position('OBLIGATION_CARRY_WAIVED_ON_REOPEN' in v_def);
-  IF v_n > 0 THEN
-    v_def := regexp_replace(v_def,
-      '\s*-- The carry this settlement created is the same debt[\s\S]*?END IF;\s*END IF;',
-      '', 'g');
+  v_tail := '         due_at = now() + interval ''2 hours'', updated_at = now()' || chr(10) || '   WHERE id = v_ob.id;';
+  v_stop := position(v_tail in substring(v_def from v_start));
+  IF v_stop = 0 THEN
+    RAISE EXCEPTION '1289 rollback: the end of the reopen block is not where this file expects it; nothing has been changed';
   END IF;
+  v_def := overlay(v_def placing v_a from v_start for (v_stop + length(v_tail) - 1));
+  -- the declaration the reopen needed
+  v_def := replace(v_def, $q$  v_ob public.driver_obligations%ROWTYPE;
+  v_carry public.driver_obligations%ROWTYPE;
+  v_satisfied numeric := 0;$q$, $q$  v_ob public.driver_obligations%ROWTYPE;$q$);
+  -- and the captain's notice, which now quotes the reduced amount
+  v_def := replace(v_def, $q$trim(to_char(v_ob.amount - v_satisfied, 'FM999990.##'))$q$,
+                          $q$trim(to_char(v_ob.amount, 'FM999990.##'))$q$);
   EXECUTE v_def;
 
   -- (2) merchant_confirm_obligation_paid
@@ -193,4 +188,5 @@ ALTER TABLE public.driver_obligations
   DROP COLUMN IF EXISTS prior_settled_at,
   DROP COLUMN IF EXISTS prior_settled_via,
   DROP COLUMN IF EXISTS prior_settled_amount,
-  DROP COLUMN IF EXISTS reopened_at;
+  DROP COLUMN IF EXISTS reopened_at,
+  DROP COLUMN IF EXISTS reopened_satisfied_amount;

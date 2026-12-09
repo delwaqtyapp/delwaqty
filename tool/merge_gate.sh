@@ -37,7 +37,13 @@ SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
-MUTANT=${MUTANT:-none}
+# NOT read from the environment. It was `${MUTANT:-none}`, and MUTANT disables the money rules - the
+# money classification, the RPC rule, the security lane, the sticky HOLD and staleness. A workflow
+# that ran the pull request's own copy of merge-gate.yml could set `env: MUTANT: no_security`, the
+# gate would print GATE PASS, and the wrapper would publish success: a pull request switching off the
+# gate that judges it. The mutant path is a test affordance, reachable only from --self-test --mutants,
+# which sets this variable in this shell.
+MUTANT=none
 NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
@@ -365,7 +371,8 @@ mutations() {
   mutate() {
     local m=$1; shift
     local out reds want
-    out=$(MUTANT="$m" self_test 2>&1)
+    MUTANT=$m
+    out=$(self_test 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     echo "=== MUTANT $m -> $reds case(s) red"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'

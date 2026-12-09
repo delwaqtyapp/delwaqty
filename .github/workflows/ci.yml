@@ -30,6 +30,11 @@ on:
         required: false
         default: ''
         type: string
+      mutant_file:
+        description: 'A SQL file to apply before the named test, so that test must FAIL. Requires only_test_file, and only works on a manual run. This is how a mutant is proved in CI: the job goes GREEN when the test is caught, and says which assertion went red.'
+        required: false
+        default: ''
+        type: string
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -672,7 +677,109 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: The mutant turns the named test red
+        id: mutant
+        # A mutant is a change that must break a test, and proving one means applying it and
+        # watching the named test fail. Nothing in this repository could do that before: the suite
+        # runs every file once, and the keeper's sandbox cannot build the chain at all (no postgis
+        # control file, no docker), so a mutant "proved" outside CI was a sentence rather than a
+        # run. This step is dispatch-only by its `if` and by the input's own existence, so no push
+        # or pull request can name a mutant and turn a red suite green.
+        #
+        # The verdict is NOT this step's exit code reaching the conclusion by accident: a caught
+        # mutant exits 0 here and the explicit line is printed by the assert step below. Red is
+        # reserved for the three ways this can be worthless - the control run already failing, the
+        # mutant not applying, or the test passing under it.
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mutant_file != '' }}
+        env:
+          MUTANT_FILE: ${{ github.event.inputs.mutant_file }}
+          ONLY_TEST_FILE: ${{ github.event.inputs.only_test_file }}
+        run: |
+          set -euo pipefail
+          rm -f /tmp/mutant_verdict.env
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "::error::mutant mode is a manual run only; it is not reachable from a push or a pull request."
+            exit 1
+          fi
+          if [ -z "${ONLY_TEST_FILE}" ]; then
+            echo "::error::mutant_file is set with no only_test_file. A mutant is proved against one named test, not against the whole suite."
+            exit 1
+          fi
+          for f in "${MUTANT_FILE}" "${ONLY_TEST_FILE}"; do
+            if [ ! -f "$f" ]; then
+              echo "::error file=$f::named in the dispatch, but not in the tree"
+              exit 1
+            fi
+          done
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          export PGOPTIONS="-c plpgsql.check_asserts=on"
+
+          echo "== control: the named test must pass before the mutant, or it proves nothing about the mutant"
+          if ! psql "$DB" -v ON_ERROR_STOP=1 -f "${ONLY_TEST_FILE}" > /tmp/mutant_control.log 2>&1; then
+            echo "::error file=${ONLY_TEST_FILE}::the named test already fails with no mutant applied, so a red under the mutant would not be the mutant's doing"
+            tail -40 /tmp/mutant_control.log
+            exit 1
+          fi
+          echo "   control green: ${ONLY_TEST_FILE} passes unmutated"
+
+          echo "== applying the mutant"
+          if ! psql "$DB" -v ON_ERROR_STOP=1 -f "${MUTANT_FILE}" > /tmp/mutant_apply.log 2>&1; then
+            echo "::error file=${MUTANT_FILE}::the mutant did not apply, so nothing was mutated and nothing is proved"
+            tail -40 /tmp/mutant_apply.log
+            exit 1
+          fi
+          echo "   applied: ${MUTANT_FILE}"
+
+          set +e
+          psql "$DB" -v ON_ERROR_STOP=1 -f "${ONLY_TEST_FILE}" > /tmp/mutant_run.log 2>&1
+          rc=$?
+          set -e
+          tail -40 /tmp/mutant_run.log
+          if [ "$rc" -eq 0 ]; then
+            echo "::error file=${ONLY_TEST_FILE}::the named test passed with the mutant applied, so the mutant is not covered by it"
+            exit 1
+          fi
+
+          # The failure has to be locatable, or "it went red" is not a record of anything.
+          red=$(grep -m1 -E 'not ok [0-9]+|assertion failed|ERROR:' /tmp/mutant_run.log || true)
+          if [ -z "$red" ]; then
+            echo "::error::the named test exited $rc under the mutant, but the log carries no failing assertion and no error, so the cause cannot be named"
+            exit 1
+          fi
+          {
+            echo "MUTANT_FILE=${MUTANT_FILE}"
+            echo "TEST_FILE=${ONLY_TEST_FILE}"
+            echo "RED_LINE=${red//$'\n'/ }"
+            echo "EXIT=${rc}"
+            echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          } > /tmp/mutant_verdict.env
+          echo "   the named test went red under the mutant, exit $rc"
+
+      - name: Assert the mutant verdict
+        # Green in mutant mode means exactly one thing: the mutant applied, the named test ran, and
+        # it failed. The evidence file is the only way that can be true, so a mutant that applied
+        # nothing, or a named test that never ran, cannot add up to a pass however the steps above
+        # exited.
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.mutant_file != '' }}
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.mutant.outcome }}" != "success" ] || [ ! -f /tmp/mutant_verdict.env ]; then
+            echo "::error::mutant mode did not produce a verdict. Either the mutant did not apply, the named test did not run, or it passed under the mutant. This run proves nothing."
+            exit 1
+          fi
+          # shellcheck disable=SC1091
+          . /tmp/mutant_verdict.env
+          echo "MUTANT PROVED: ${MUTANT_FILE} broke ${TEST_FILE}; the red was \"${RED_LINE}\" (exit ${EXIT}). Run: ${RUN_URL}"
+          {
+            echo "### Mutant proved"
+            echo ""
+            echo "| mutant | test | red | run |"
+            echo "|---|---|---|---|"
+            echo "| \`${MUTANT_FILE}\` | \`${TEST_FILE}\` | \`${RED_LINE}\` | ${RUN_URL} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Run every SQL test under supabase/tests
+        if: ${{ github.event.inputs.mutant_file == '' }}
         env:
           ONLY_TEST_FILE: ${{ github.event.inputs.only_test_file }}
         # Every .sql file under supabase/tests runs because it exists. There is no

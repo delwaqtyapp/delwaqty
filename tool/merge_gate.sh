@@ -90,7 +90,21 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # --- the logic, over three fixture files -------------------------------------
 # pr.json      { "head": "<sha>", "files": ["path", ...], "rpc_hits": [{file,rpc}], "base_touched": [path] }
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
-# checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
+# checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "started_at": "...", "completed_at": "...", "app": "github-actions" }]
+
+# The projection from the API's check-run objects to the rows gate() reads. Live mode and the
+# self-test both come through this one function, because the sort in gate() keys on started_at: a
+# projection that forgets to fetch it leaves every key empty, a stable sort then keeps whatever
+# order the API returned, and the gate reads a conclusion that is not the live one - the same bug
+# the sort was written to fix, with nothing raising to say so. Case z4 in the self-test is the one
+# that goes red when this field is missing.
+project_checks() {
+  if [ "$MUTANT" = "no_started_at" ]; then
+    jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]'
+  else
+    jq '[.check_runs[] | {name, status, conclusion, started_at, completed_at, app: (.app.slug // "none")}]'
+  fi
+}
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
@@ -342,6 +356,28 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  # The sort keys on started_at, and this pair is the case that fails if the projection stops
+  # fetching it. Two runs of one required context disagree: the one that started later finished
+  # first and failed, the one that started earlier finished last and succeeded. By started_at the
+  # gate reads the failure; by completed_at it reads the success; with started_at missing from the
+  # projection both keys are empty, the stable sort keeps the API order - success last - and the
+  # gate reads the success again. So the case is red whichever way the field is lost, and the same
+  # two runs swapped is the control that says it is not red for some other reason.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" \
+    '{check_runs: ($names|map({name:.,status:"completed",conclusion:"success",started_at:"2026-12-09T09:00:00Z",completed_at:"2026-12-09T09:30:00Z",app:{slug:"github-actions"}}))}' \
+    > "$tmp/api_checks.json"
+  jq '.check_runs += [
+        {name:"Test",status:"completed",conclusion:"failure",started_at:"2026-12-09T12:00:00Z",completed_at:"2026-12-09T12:05:00Z",app:{slug:"github-actions"}},
+        {name:"Test",status:"completed",conclusion:"success",started_at:"2026-12-09T10:00:00Z",completed_at:"2026-12-09T13:24:37Z",app:{slug:"github-actions"}}]' \
+    "$tmp/api_checks.json" > "$tmp/api_checks_ts.json"
+  project_checks < "$tmp/api_checks_ts.json" > "$tmp/checks_ts.json"
+  run_case "z4 a later-started Test run failed after an earlier one succeeded" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_ts.json" "PENDING: Test (completed|failure)"
+  jq '.check_runs += [
+        {name:"Test",status:"completed",conclusion:"success",started_at:"2026-12-09T12:00:00Z",completed_at:"2026-12-09T12:05:00Z",app:{slug:"github-actions"}},
+        {name:"Test",status:"completed",conclusion:"failure",started_at:"2026-12-09T10:00:00Z",completed_at:"2026-12-09T13:24:37Z",app:{slug:"github-actions"}}]' \
+    "$tmp/api_checks.json" > "$tmp/api_checks_rev.json"
+  project_checks < "$tmp/api_checks_rev.json" > "$tmp/checks_rev.json"
+  run_case "z5 the later-started Test run succeeded" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_rev.json" "GATE PASS"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -385,6 +421,7 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate no_started_at z4
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -464,8 +501,7 @@ live() {
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
     > "$dir/comments.json"
 
-  api "$api/commits/$head/check-runs?per_page=100" |
-    jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+  api "$api/commits/$head/check-runs?per_page=100" | project_checks > "$dir/checks.json"
 
   local produced
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)

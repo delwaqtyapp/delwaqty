@@ -446,10 +446,20 @@ captain ledgers were never caller-reachable in the first place.
 
 ## Default ACL census on production, 2026-12-09
 
-`supabase_admin` default ACL rows granting REFERENCES or TRIGGER, measured from
-`pg_default_acl` joined through `aclexplode`, per schema. Counts only:
+`supabase_admin` default ACLs granting REFERENCES or TRIGGER. **Three different numbers in
+this area are all correct and all call themselves "rows", which is how a census gets read as
+a contradiction.** Each is given here with the unit it is counted in.
 
-| schema | rows | grantees |
+**18 `pg_default_acl` entries** - one per role, object type and schema, three per schema
+(the `r`, `S` and `f` object types) across six schemas.
+
+**12 exploded REFERENCES/TRIGGER privileges for `anon` and `authenticated`** - 4 in each of
+`public`, `graphql` and `graphql_public`, and none in `cron` or `extensions`, because those
+two schemas grant only to `postgres`.
+
+**32 exploded privileges for every grantee**, unevenly across six schemas:
+
+| schema | privileges | grantees |
 |---|---|---|
 | `public` | 8 | anon, authenticated, postgres, service_role |
 | `graphql` | 8 | anon, authenticated, postgres, service_role |
@@ -458,10 +468,16 @@ captain ledgers were never caller-reachable in the first place.
 | `cron` | 2 | postgres |
 | `extensions` | 2 | postgres |
 
-**32 rows across six schemas.** `supabase_functions` does not exist on this project, which
-is why a file that pins "4 rows in each of four schemas = 16" refuses here with
-`expected 16, found 12`: 12 is three schemas times four, and the fourth schema is absent,
-not unprivileged.
+**A schema in this census is not the same as a schema with a row for a given grantee**, and
+a migration's loop that iterates the census conflates the two. Measured against
+`anon`/`authenticated` only, three schemas have 4 and `cron` and `extensions` have **0**;
+counted over every grantee, all six schemas have something but two of them have 2. A
+postcheck that asserts "exactly 4 in every schema in the census" therefore refuses on
+production at `cron` and `extensions`.
+
+`supabase_functions` does not exist on this project, which is why a file that pins "4 rows
+in each of four schemas = 16" refuses here with `expected 16, found 12`: 12 is three schemas
+times four, and the fourth schema is absent, not unprivileged.
 
 The row that matters for anyone writing a later revoke: **`postgres` is itself a grantee of
 REFERENCES and TRIGGER default ACLs in `public`, `graphql` and `graphql_public`.** A table

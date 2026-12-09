@@ -1,4 +1,4 @@
--- 1208_settle_credits_the_customer_test.sql
+-- 1224_settle_credits_the_customer_test.sql
 --
 -- Six cases for the settle that now credits the customer in the same
 -- transaction as the merchant-insurance debit. Each case is its own lives_ok

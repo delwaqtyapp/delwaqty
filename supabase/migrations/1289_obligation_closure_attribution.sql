@@ -441,6 +441,20 @@ BEGIN
     END IF;
   END IF;
 
+  -- The carry is written BEFORE the row it belongs to names it, because the reference is
+  -- immediate and the settling row may not point at a row that does not exist yet. It goes in
+  -- under status 'disputed', which the one-open-goods-per-order index does not cover, and is
+  -- opened as soon as the settling row has closed and the order is free. The transient status
+  -- never leaves this transaction: if anything below raises, the whole call rolls back.
+  IF v_kind = 'carried' AND v_carry IS NOT NULL THEN
+    INSERT INTO public.driver_obligations
+      (id, driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at,
+       status, carried_at, carried_from_obligation_id)
+    VALUES
+      (v_carry, ob.driver_id, ob.ride_id, ob.order_id, ob.merchant_id, 'goods', v_carry_amount,
+       ob.currency, 'merchant', now() + interval '24 hours', 'disputed', now(), p_obligation_id);
+  END IF;
+
   UPDATE public.driver_obligations SET status = 'settled', settled_at = now(),
     settled_via = p_settled_via, actual_amount = p_actual_amount,
     settled_amount = p_settled_amount, shortfall = p_shortfall, cash_topup_amount = p_cash_topup,
@@ -449,21 +463,10 @@ BEGIN
     updated_at = now()
    WHERE id = p_obligation_id AND status = 'open'
   RETURNING * INTO ob;
-  -- The carry is written BEFORE the row it belongs to names it, because the reference is immediate
-  -- and the settling row may not point at a row that does not exist yet. It goes in under
-  -- status 'disputed', which the one-open-goods-per-order index does not cover, and is opened as
-  -- soon as the settling row has closed and the order is free. The transient status never leaves
-  -- this transaction: if anything below raises, the whole call rolls back.
-  IF v_kind = 'carried' AND v_carry IS NOT NULL THEN
-    INSERT INTO public.driver_obligations
-      (id, driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at,
-       status, carried_at, carried_from_obligation_id)
-    VALUES
-      (v_carry, ob.driver_id, ob.ride_id, ob.order_id, ob.merchant_id, 'goods', v_carry_amount,
-       ob.currency, 'merchant', now() + interval '24 hours', 'disputed', now(), p_obligation_id);
 
-    -- The settling row has closed, so this order holds no open goods obligation any more and the
-    -- carry can be opened. Then the assertion reads it back.
+  -- The settling row has closed, so this order holds no open goods obligation any more and the
+  -- carry can be opened. Then the assertion reads it back.
+  IF v_kind = 'carried' AND v_carry IS NOT NULL THEN
     UPDATE public.driver_obligations SET status = 'open', updated_at = now()
      WHERE id = v_carry AND status = 'disputed';
 

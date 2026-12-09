@@ -188,8 +188,17 @@ BEGIN
   -- An apply that changed only the applier's default ACL leaves the relation record
   -- empty and is still reversible: the defaults block below restores it. Refuse only
   -- when there is nothing at all to put back.
-  IF NOT (v_count > 0 OR EXISTS (SELECT 1 FROM public._906_default_before)) THEN
-    RAISE EXCEPTION '%', '906 rollback: _906_revoked is empty and no default ACL rows were recorded, so there is nothing to restore';
+  IF NOT EXISTS (SELECT 1 FROM public._906_revoked)
+     AND NOT EXISTS (SELECT 1 FROM public._906_default_before) THEN
+    -- Nothing of 906's own to undo. That is a state to report, not a failure: there is
+    -- nothing to restore, and a rollback that fails when there is nothing to do teaches
+    -- operators to ignore the failures that matter.
+    RAISE NOTICE '906 rollback: nothing of 906''s own to restore - _906_revoked is empty and no '
+      'default ACL rows were recorded';
+  ELSIF EXISTS (SELECT 1 FROM public._906_revoked) AND v_count = 0 THEN
+    -- Rows were recorded and not one of them came back: the restore did not do its work.
+    RAISE EXCEPTION '906 rollback: _906_revoked holds % recorded row(s) and none was granted back, '
+      'so the restore did not do its work', (SELECT count(*) FROM public._906_revoked);
   END IF;
 END
 $grant$;

@@ -76,9 +76,13 @@ else
 fi
 REF_LINES=$(wc -l < "$WORK/reference.sql")
 [ "$REF_LINES" -gt 100 ] || fail "the reference dump is $REF_LINES lines, which is not a schema - refusing to compare against it"
-grep -q 'products' "$WORK/reference.sql" || fail "the reference dump has no products table - is it the right schema?"
-if grep -q 'unit text' "$WORK/reference.sql"; then
-  fail "the reference dump already carries products.unit, so it was taken WITH 1264 - it must come from a chain built without it"
+grep -q '^CREATE TABLE public.products (' "$WORK/reference.sql" || fail "the reference dump has no public.products table - is it the right schema?"
+# The column this file is about, read inside the products table's own block. A grep for 'unit text'
+# over the whole dump matches any table with a column called unit - this schema has one, at
+# public.radar_thresholds.unit - and the first version of this guard refused a correct reference
+# because of it. A block is the only place a dump can be asked this question.
+if sed -n '/^CREATE TABLE public.products (/,/^);/p' "$WORK/reference.sql" | grep -q '^    unit '; then
+  fail "the reference dump's products table already carries unit, so it was taken WITH 1264 - it must come from a chain built without it"
 fi
 printf '1264 proof: reference dump is %s lines and has no products.unit\n' "$REF_LINES"
 

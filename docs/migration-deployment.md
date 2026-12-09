@@ -271,10 +271,30 @@ here so nobody discovers it during an outage:
   `--no-owner` on a hosted target. The restored database's default ACLs
   belong to the role that ran the restore, not to the original owners.
 
-The recovery order is: management-API path for `auth` first, then the
-dump, then the five constraints, then call a money function and check it
-answers. Counts and object lists do not prove a restore; the function
-answering does.
+The recovery order, and what a failure at each step tells you — the order
+exists so that a failure tells you where you are:
+
+1. **`auth` through the management API.** If this fails, you have no users
+   and every step after it is unverifiable: the five constraints cannot be
+   created against a missing parent table, and a money function will answer
+   with an error that looks like a restore defect but is not. Stop here; do
+   not restore `public` onto a target with no `auth` schema.
+2. **Restore the dump.** An error outside the 14 classified ones above means
+   the artefact is not the one this section measured. Stop and compare the
+   sha256 before retrying.
+3. **Re-add the five constraints.** If one refuses because of orphan rows,
+   the restored data references user ids that are not in the `auth` table you
+   restored at step 1 — the two artefacts are from different moments. Take
+   both again from the same moment; do not delete the orphans to make the
+   constraint fit.
+4. **Call a money function and check it answers.** A refusal is the signature
+   you are looking for: the guards came back. An answer that is wrong — a
+   balance that does not match the ledger — means the data is restored but
+   the functions are not the versions that data expects; compare the
+   function's `prosrc` against the tree before trusting the restore. A
+   connection error is not a test result: the function never ran.
+
+Counts and object lists do not prove a restore; the function answering does.
 
 ## A postcheck must be able to fail
 

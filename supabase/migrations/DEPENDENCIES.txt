@@ -211,3 +211,14 @@
 # Why 1251 requires 1249: the same edge on the till side. 1251 replaces the _pos_stock_consume
 # body 1249 installs, and its pre-image guard refuses any other.
 1251 requires 1249
+# Why 1252 requires 1242, and why the reason is not visible in 1252's own anchors: 1252 applies
+# the payment-sum guard to cashier_sync_push by anchored replaces, and all seven anchors resolve
+# against 1115's body as well as against the body 1242 leaves, because 1242 edits different
+# regions of the same function. So a chain that applies 1252 first does not fail at 1252 - it
+# succeeds, installs the guard onto a body carrying none of 1242's pos.stock_kind, pos.stock_ledger
+# or pos.stock_replay markers, and then 1242 refuses because its pin names the body 1252 just
+# replaced. Measured on 2026-12-09: the returns-chain harness held 1242-1251 out of its startup
+# set and applied 1252 as 453/453, and 1242 died on "cashier_sync_push is not the body this
+# migration was written against (live md5 1a907afd..., length 44315)". The body 1252 is written
+# for is the one 1242 leaves, so the dependency is real even though no anchor shows it.
+1252 requires 1242

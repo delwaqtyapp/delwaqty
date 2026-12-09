@@ -234,6 +234,10 @@ gate() {
   local money=0
   if [ "$MUTANT" != "no_money_paths" ] && is_money "${files[@]}"; then money=1; fi
   if [ "$MUTANT" != "no_rpc_rule" ] && [ "${#rpc_rows[@]}" -gt 0 ]; then money=1; fi
+  # The mutant the money rule needs in the other direction: every diff is money. A case that says
+  # "this non-money diff is not refused for money reasons" proves nothing unless there is a run in
+  # which the money rule would have refused it, and this is that run.
+  [ "$MUTANT" = "money_always" ] && money=1
 
   if [ "$money" = 1 ]; then
     if is_money "${files[@]}"; then
@@ -563,6 +567,7 @@ mutations() {
   mutate no_digest ze
   mutate stale_every_go zh
   mutate template_counts zl
+  mutate money_always q2
   # zk, not q and not q2. q's diff is money, so the money rule refuses it and the claim that the
   # verdict-shape rule protects it was false. q2 is the non-money twin built to carry that claim,
   # and it does not carry it either: measured 2026-12-09, under this mutant q2 still exits 4 with

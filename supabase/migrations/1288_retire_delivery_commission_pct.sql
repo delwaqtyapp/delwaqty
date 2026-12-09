@@ -1,4 +1,4 @@
--- 1287: retire merchant_wallet_settings.delivery_commission_pct
+-- 1288: retire merchant_wallet_settings.delivery_commission_pct
 --
 -- 533 shipped the merchant wallet with two percentages and a header stating the
 -- model as "3% of orders.subtotal (before discounts) + 5% of the accepted
@@ -34,8 +34,13 @@
 -- merchant_commission_pct DEFAULT 3, still resolved through
 -- _resolve_commission_rate (749:545) at charge time.
 --
--- Numbering: 1287. Master high-water at open: 1273. Numbers already taken by
--- open PRs at open: 1257, 1259-1272, 1274-1281, 1283, 1284, 1285, 1286.
+-- Numbering: 1288. What is measured: check_migration_numbers --next-free
+-- reported the highest number on origin/master as 1273 when this branch was
+-- cut, and 1286 is held by the carried-shortfall migration in its own PR.
+-- What is not measured: which number another lane is about to open. This file
+-- first took 1287; the ledger keeper is re-cutting a duplicate 1286 to 1287,
+-- and that takes precedence, so this file moved up one. The ledger allocates
+-- from here; if it says otherwise this file renumbers before merge.
 
 -- ---------- 1-3. the column ----------
 ALTER TABLE public.merchant_wallet_settings
@@ -45,7 +50,7 @@ ALTER TABLE public.merchant_wallet_settings
   ALTER COLUMN retired_delivery_commission_pct DROP NOT NULL,
   ALTER COLUMN retired_delivery_commission_pct DROP DEFAULT;
 
-DO $c1287$
+DO $c1288$
 BEGIN
   -- the CHECK follows the rename; rename it too so it does not advertise the
   -- retired name. Auto-generated name, so guard it.
@@ -56,36 +61,36 @@ BEGIN
       RENAME CONSTRAINT merchant_wallet_settings_delivery_commission_pct_check
       TO merchant_wallet_settings_retired_delivery_commission_pct_check;
   END IF;
-END $c1287$;
+END $c1288$;
 
 COMMENT ON COLUMN public.merchant_wallet_settings.retired_delivery_commission_pct IS
-  'RETIRED by 1287. This drove the 5% delivery-quote leg that 749 removed from _direct_commission_post (Q-5 DECIDED). Nothing reads it; no default; do not wire it up again without an owner decision recorded in the migration that does it.';
+  'RETIRED by 1288. This drove the 5% delivery-quote leg that 749 removed from _direct_commission_post (Q-5 DECIDED). Nothing reads it; no default; do not wire it up again without an owner decision recorded in the migration that does it.';
 
 -- ---------- 4-5. the two owner RPCs, patched from their installed bodies ----------
 -- Both bodies are pinned by md5(prosrc) and length(prosrc) so a drift in 533 is
 -- a loud failure here instead of a silent overwrite of someone else's change.
-DO $g1287$
+DO $g1288$
 DECLARE v_src text;
 BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.owner_update_wallet_settings(jsonb)'::regprocedure;
   IF v_src LIKE '%RETIRED_DELIVERY_COMMISSION%' THEN
-    RAISE NOTICE '1287: owner_update_wallet_settings already patched';
+    RAISE NOTICE '1288: owner_update_wallet_settings already patched';
   ELSIF md5(v_src) <> '36d4ce2afe0d81262105775b01924e36' OR length(v_src) <> 1434 THEN
-    RAISE EXCEPTION '1287: owner_update_wallet_settings body drifted (md5 % length %), expected 36d4ce2afe0d81262105775b01924e36 / 1434',
+    RAISE EXCEPTION '1288: owner_update_wallet_settings body drifted (md5 % length %), expected 36d4ce2afe0d81262105775b01924e36 / 1434',
       md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.owner_get_wallet_settings()'::regprocedure;
   IF v_src LIKE '%retired_delivery_commission_pct%' THEN
-    RAISE NOTICE '1287: owner_get_wallet_settings already patched';
+    RAISE NOTICE '1288: owner_get_wallet_settings already patched';
   ELSIF md5(v_src) <> 'cbe1541634f54ebbeb7299cf4a77d99f' OR length(v_src) <> 499 THEN
-    RAISE EXCEPTION '1287: owner_get_wallet_settings body drifted (md5 % length %), expected cbe1541634f54ebbeb7299cf4a77d99f / 499',
+    RAISE EXCEPTION '1288: owner_get_wallet_settings body drifted (md5 % length %), expected cbe1541634f54ebbeb7299cf4a77d99f / 499',
       md5(v_src), length(v_src);
   END IF;
-END $g1287$;
+END $g1288$;
 
--- 1287: the 5% delivery-quote setting is retired; the key is refused by name
+-- 1288: the 5% delivery-quote setting is retired; the key is refused by name
 -- and the assignment removed. Everything else in this body is 533's, verbatim.
 CREATE OR REPLACE FUNCTION public.owner_update_wallet_settings(p_settings jsonb)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -95,7 +100,7 @@ DECLARE k text; allowed text[] := ARRAY['merchant_commission_pct','unlock_buffer
 BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
   IF p_settings IS NULL OR jsonb_typeof(p_settings) <> 'object' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID'); END IF;
-  -- 1287: the 5% delivery-quote leg was removed by 749 (Q-5 DECIDED). The
+  -- 1288: the 5% delivery-quote leg was removed by 749 (Q-5 DECIDED). The
   -- setting that drove it is retired: refuse it by name so an owner client
   -- learns why, rather than a generic UNKNOWN_KEY or silence.
   IF p_settings ? 'delivery_commission_pct' THEN
@@ -117,14 +122,14 @@ BEGIN
 END;
 $function$;
 
--- 1287: the retired setting is withheld from the owner UI.
+-- 1288: the retired setting is withheld from the owner UI.
 CREATE OR REPLACE FUNCTION public.owner_get_wallet_settings()
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
 AS $function$
 BEGIN
   IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
-  -- 1287: the retired 5% delivery-quote setting is not a live number; it is
+  -- 1288: the retired 5% delivery-quote setting is not a live number; it is
   -- withheld from the owner UI so it cannot be read back as one.
   RETURN jsonb_build_object('ok', true,
     'settings', (SELECT to_jsonb(s) - 'id' - 'retired_delivery_commission_pct' FROM public.merchant_wallet_settings s WHERE id = 1),
@@ -134,44 +139,44 @@ END;
 $function$;
 
 -- ---------- postcheck ----------
-DO $p1287$
+DO $p1288$
 DECLARE v text;
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
                 AND column_name = 'delivery_commission_pct') THEN
-    RAISE EXCEPTION '1287 postcheck: delivery_commission_pct still exists';
+    RAISE EXCEPTION '1288 postcheck: delivery_commission_pct still exists';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
                     AND column_name = 'retired_delivery_commission_pct'
                     AND is_nullable = 'YES' AND column_default IS NULL) THEN
-    RAISE EXCEPTION '1287 postcheck: retired column is missing, NOT NULL, or still carries a default';
+    RAISE EXCEPTION '1288 postcheck: retired column is missing, NOT NULL, or still carries a default';
   END IF;
   IF (SELECT column_default::numeric FROM information_schema.columns
        WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
          AND column_name = 'merchant_commission_pct') IS DISTINCT FROM 3 THEN
-    RAISE EXCEPTION '1287 postcheck: merchant_commission_pct default is no longer 3';
+    RAISE EXCEPTION '1288 postcheck: merchant_commission_pct default is no longer 3';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.merchant_commission_ledger'::regclass
                     AND pg_get_constraintdef(oid) LIKE '%delivery_commission%') THEN
-    RAISE EXCEPTION '1287 postcheck: merchant_commission_ledger no longer accepts the historical delivery_commission kind';
+    RAISE EXCEPTION '1288 postcheck: merchant_commission_ledger no longer accepts the historical delivery_commission kind';
   END IF;
   v := pg_get_functiondef('public.owner_update_wallet_settings(jsonb)'::regprocedure);
   IF position('delivery_commission_pct = COALESCE' in v) > 0 THEN
-    RAISE EXCEPTION '1287 postcheck: owner_update_wallet_settings still writes the retired column';
+    RAISE EXCEPTION '1288 postcheck: owner_update_wallet_settings still writes the retired column';
   END IF;
   IF position('RETIRED_DELIVERY_COMMISSION' in v) = 0 THEN
-    RAISE EXCEPTION '1287 postcheck: owner_update_wallet_settings does not refuse the retired key by name';
+    RAISE EXCEPTION '1288 postcheck: owner_update_wallet_settings does not refuse the retired key by name';
   END IF;
   v := pg_get_functiondef('public.owner_get_wallet_settings()'::regprocedure);
   IF position('retired_delivery_commission_pct' in v) = 0 THEN
-    RAISE EXCEPTION '1287 postcheck: owner_get_wallet_settings still exposes the retired setting';
+    RAISE EXCEPTION '1288 postcheck: owner_get_wallet_settings still exposes the retired setting';
   END IF;
-END $p1287$;
+END $p1288$;
 
--- Rollback: supabase/rollback/1287_retire_delivery_commission_pct_rollback.sql
+-- Rollback: supabase/rollback/1288_retire_delivery_commission_pct_rollback.sql
 -- (renames the column back to NOT NULL DEFAULT 5, drops the comment, renames the
 -- CHECK back, and reinstates 533's two owner RPC bodies behind a pin on what
 -- this file installed).

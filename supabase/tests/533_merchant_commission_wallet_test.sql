@@ -29,9 +29,9 @@ BEGIN
            (o3, m1, 'instapay', 'fixture-payee', 'confirmed', 10, 50);
 
   -- defaults
-  -- 1287: delivery_commission_pct drove the 5% delivery-quote leg that 749
-  -- removed (Q-5) and 1287 retired the column. Only the live merchant rate is
-  -- asserted here; the retired setting is covered by 1287's own test.
+  -- 1288: delivery_commission_pct drove the 5% delivery-quote leg that 749
+  -- removed (Q-5) and 1288 retired the column. Only the live merchant rate is
+  -- asserted here; the retired setting is covered by 1288's own test.
   IF (SELECT merchant_commission_pct FROM public.merchant_wallet_settings) <> 3 THEN RAISE EXCEPTION 'default pct'; END IF;
   IF (SELECT grace_hours FROM public.merchant_wallet_limits WHERE region_id IS NULL) <> 12 OR (SELECT debt_cap FROM public.merchant_wallet_limits WHERE region_id IS NULL) <> 500 THEN RAISE EXCEPTION 'default limits'; END IF;
 

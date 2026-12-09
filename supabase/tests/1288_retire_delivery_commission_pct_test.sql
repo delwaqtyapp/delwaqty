@@ -1,6 +1,6 @@
 -- Run after 533 and 749. Fixtures roll back.
 --
--- 1287 retires merchant_wallet_settings.delivery_commission_pct, the setting
+-- 1288 retires merchant_wallet_settings.delivery_commission_pct, the setting
 -- that drove the 5% delivery-quote leg 749 removed (Q-5). This file asserts
 -- four things: the old column is gone and cannot supply a number, the live
 -- merchant rate is untouched, the retired key is refused BY NAME at the owner
@@ -22,18 +22,18 @@ BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
                 AND column_name = 'delivery_commission_pct') THEN
-    RAISE EXCEPTION '1287: delivery_commission_pct still exists on merchant_wallet_settings';
+    RAISE EXCEPTION '1288: delivery_commission_pct still exists on merchant_wallet_settings';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
                     AND column_name = 'retired_delivery_commission_pct') THEN
-    RAISE EXCEPTION '1287: retired_delivery_commission_pct is missing';
+    RAISE EXCEPTION '1288: retired_delivery_commission_pct is missing';
   END IF;
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
                 AND column_name = 'retired_delivery_commission_pct'
                 AND (is_nullable <> 'YES' OR column_default IS NOT NULL)) THEN
-    RAISE EXCEPTION '1287: the retired column can still supply a number (nullable=%, default=%)',
+    RAISE EXCEPTION '1288: the retired column can still supply a number (nullable=%, default=%)',
       (SELECT is_nullable FROM information_schema.columns WHERE table_schema='public' AND table_name='merchant_wallet_settings' AND column_name='retired_delivery_commission_pct'),
       (SELECT column_default FROM information_schema.columns WHERE table_schema='public' AND table_name='merchant_wallet_settings' AND column_name='retired_delivery_commission_pct');
   END IF;
@@ -43,14 +43,14 @@ BEGIN
    WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
      AND column_name = 'merchant_commission_pct';
   IF n IS DISTINCT FROM 3 THEN
-    RAISE EXCEPTION '1287: merchant_commission_pct default is %, expected 3', n;
+    RAISE EXCEPTION '1288: merchant_commission_pct default is %, expected 3', n;
   END IF;
 
   -- 3. the historical ledger kind is still accepted (pre-749 rows must read)
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.merchant_commission_ledger'::regclass
                     AND pg_get_constraintdef(oid) LIKE '%delivery_commission%') THEN
-    RAISE EXCEPTION '1287: merchant_commission_ledger no longer accepts the historical delivery_commission kind';
+    RAISE EXCEPTION '1288: merchant_commission_ledger no longer accepts the historical delivery_commission kind';
   END IF;
 
   -- 4. the owner RPC: retired key refused by name, ordinary key still works
@@ -58,42 +58,42 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
   v := public.owner_update_wallet_settings(jsonb_build_object('delivery_commission_pct', 9));
   IF (v->>'ok')::boolean IS NOT FALSE OR v->>'code' IS DISTINCT FROM 'RETIRED_DELIVERY_COMMISSION' THEN
-    RAISE EXCEPTION '1287: the retired key was not refused by name, got %', v;
+    RAISE EXCEPTION '1288: the retired key was not refused by name, got %', v;
   END IF;
   IF (SELECT retired_delivery_commission_pct FROM public.merchant_wallet_settings WHERE id = 1) IS NOT NULL THEN
-    RAISE EXCEPTION '1287: a refused update still wrote the retired column';
+    RAISE EXCEPTION '1288: a refused update still wrote the retired column';
   END IF;
 
   -- counter-case: the same RPC still moves the live rate
   v := public.owner_update_wallet_settings(jsonb_build_object('merchant_commission_pct', 4));
   IF (v->>'ok')::boolean IS NOT TRUE THEN
-    RAISE EXCEPTION '1287: an ordinary settings update was refused, got %', v;
+    RAISE EXCEPTION '1288: an ordinary settings update was refused, got %', v;
   END IF;
   SELECT merchant_commission_pct INTO n FROM public.merchant_wallet_settings WHERE id = 1;
   IF n IS DISTINCT FROM 4 THEN
-    RAISE EXCEPTION '1287: merchant_commission_pct did not move to 4, is %', n;
+    RAISE EXCEPTION '1288: merchant_commission_pct did not move to 4, is %', n;
   END IF;
 
   -- counter-case: an unknown key is still refused as UNKNOWN_KEY, not as retired
   v := public.owner_update_wallet_settings(jsonb_build_object('nonsense', 1));
   IF v->>'code' IS DISTINCT FROM 'UNKNOWN_KEY' THEN
-    RAISE EXCEPTION '1287: an unknown key no longer reports UNKNOWN_KEY, got %', v;
+    RAISE EXCEPTION '1288: an unknown key no longer reports UNKNOWN_KEY, got %', v;
   END IF;
 
   -- 5. the getter withholds the retired setting
   v := public.owner_get_wallet_settings();
   IF (v->'settings') ? 'delivery_commission_pct' OR (v->'settings') ? 'retired_delivery_commission_pct' THEN
-    RAISE EXCEPTION '1287: the owner settings payload still exposes the retired setting, got %', v->'settings';
+    RAISE EXCEPTION '1288: the owner settings payload still exposes the retired setting, got %', v->'settings';
   END IF;
   IF (v->'settings'->>'merchant_commission_pct')::numeric IS DISTINCT FROM 4 THEN
-    RAISE EXCEPTION '1287: the owner settings payload does not carry the live rate, got %', v->'settings';
+    RAISE EXCEPTION '1288: the owner settings payload does not carry the live rate, got %', v->'settings';
   END IF;
 
   -- 6. a non-owner is still forbidden, and the refusal is FORBIDDEN, not RETIRED
   PERFORM set_config('request.jwt.claim.sub', '', true);
   BEGIN
     v := public.owner_update_wallet_settings(jsonb_build_object('delivery_commission_pct', 9));
-    RAISE EXCEPTION '1287: an anonymous caller was not refused';
+    RAISE EXCEPTION '1288: an anonymous caller was not refused';
   EXCEPTION WHEN others THEN
     IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF;
   END;

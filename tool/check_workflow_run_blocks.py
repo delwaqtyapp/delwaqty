@@ -31,6 +31,12 @@ except ImportError:  # pragma: no cover - CI has PyYAML; this is the honest answ
 # so the shell is read from the step, then from the job's defaults, then from the workflow's, and
 # anything that is not bash/sh is skipped and counted rather than guessed at.
 POSIX_SHELLS = ("bash", "sh")
+# An allowlist, not a denylist: these are the shells that are known not to be bash and that this
+# checker therefore cannot parse. Anything else it does not recognise is a configuration error and
+# is red, because the likeliest typo in a workflow - `shell: bashh` - would otherwise buy a silent
+# pass: the block is skipped, named, and the run still exits 0. A named skip that exits 0 is a pass
+# with a footnote.
+SKIP_SHELLS = ("pwsh", "powershell", "cmd", "python")
 
 
 def effective_shell(doc, job, step):
@@ -68,6 +74,44 @@ def check_text(text):
         os.unlink(path)
 
 
+def classify_shell(shell):
+    """"posix" to parse it, "skip" for a shell known not to be bash, "unknown" to fail on."""
+    if shell in POSIX_SHELLS:
+        return "posix"
+    if shell in SKIP_SHELLS:
+        return "skip"
+    return "unknown"
+
+
+def run_check(paths):
+    """Return (bad, skipped, checked). bad is a list of (path, job, where, error)."""
+    checked = 0
+    skipped = []
+    bad = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh)
+        except Exception as exc:
+            bad.append((path, "-", "-", "unreadable YAML: %s" % str(exc)[:160]))
+            continue
+        for job_name, index, step_name, run, shell in blocks(doc):
+            kind = classify_shell(shell)
+            if kind == "skip":
+                skipped.append((path, job_name, index, shell))
+                continue
+            if kind == "unknown":
+                bad.append((path, job_name, "step %d %s" % (index, ("(%s)" % step_name) if step_name else ""),
+                            "unrecognised shell %r: this checker parses %s and skips %s, so a shell it does not "
+                            "know would be parsed by nothing. Fix the shell name." % (shell, "/".join(POSIX_SHELLS), "/".join(SKIP_SHELLS))))
+                continue
+            checked += 1
+            ok, err = check_text(run)
+            if not ok:
+                bad.append((path, job_name, "step %d %s" % (index, ("(%s)" % step_name) if step_name else ""), err.splitlines()[0] if err else "bash -n failed"))
+    return bad, skipped, checked
+
+
 def self_test():
     good = "set -e\necho hi\nif true; then echo yes; fi\n"
     bad = 'set -e\necho hi\nif true; then echo yes; fi\necho "posted"\nfi\n'
@@ -84,6 +128,31 @@ def self_test():
     else:
         print("FAIL  an orphan fi was accepted - the checker cannot see the defect it exists for")
         failures += 1
+    # An unrecognised shell must be red, not skipped. The probe that found this hole was a block
+    # declaring `shell: bashh` carrying an orphan fi: it was skipped, named, and the run exited 0.
+    import shutil
+    probe = tempfile.mkdtemp()
+    try:
+        good_yml = os.path.join(probe, "unknown_shell.yml")
+        with open(good_yml, "w", encoding="utf-8") as fh:
+            fh.write("jobs:\n  p:\n    runs-on: ubuntu-latest\n    steps:\n      - name: s\n        shell: bashh\n        run: |\n          echo hi\n          fi\n")
+        bad_, skipped_, checked_ = run_check([good_yml])
+        if bad_ and any("unrecognised shell" in b[3] for b in bad_):
+            print("PASS  an unrecognised shell is red rather than skipped")
+        else:
+            print("FAIL  an unrecognised shell was skipped: bad=%r skipped=%r" % (bad_, skipped_))
+            failures += 1
+        pwsh_yml = os.path.join(probe, "pwsh.yml")
+        with open(pwsh_yml, "w", encoding="utf-8") as fh:
+            fh.write("jobs:\n  p:\n    runs-on: ubuntu-latest\n    steps:\n      - name: s\n        shell: pwsh\n        run: |\n          Write-Host hi\n")
+        bad2, skipped2, checked2 = run_check([pwsh_yml])
+        if not bad2 and len(skipped2) == 1:
+            print("PASS  a pwsh block is skipped and named, not failed")
+        else:
+            print("FAIL  a pwsh block was not handled as a named skip: bad=%r skipped=%r" % (bad2, skipped2))
+            failures += 1
+    finally:
+        shutil.rmtree(probe, ignore_errors=True)
     print("self-test: %s" % ("ok" if failures == 0 else "%d failed" % failures))
     return 0 if failures == 0 else 1
 
@@ -95,24 +164,7 @@ def main():
     if not paths:
         print("FAIL: no workflow files found, so nothing was checked. This is not a pass.")
         return 2
-    checked = 0
-    skipped = []
-    bad = []
-    for path in paths:
-        try:
-            with open(path, encoding="utf-8") as fh:
-                doc = yaml.safe_load(fh)
-        except Exception as exc:
-            bad.append((path, "-", "-", "unreadable YAML: %s" % str(exc)[:160]))
-            continue
-        for job_name, index, step_name, run, shell in blocks(doc):
-            if shell not in POSIX_SHELLS:
-                skipped.append((path, job_name, index, shell))
-                continue
-            checked += 1
-            ok, err = check_text(run)
-            if not ok:
-                bad.append((path, job_name, "step %d %s" % (index, ("(%s)" % step_name) if step_name else ""), err.splitlines()[0] if err else "bash -n failed"))
+    bad, skipped, checked = run_check(paths)
     for path, job_name, where, err in bad:
         print("FAIL  %s :: %s :: %s :: %s" % (path, job_name, where, err))
     for path, job_name, index, shell in skipped:

@@ -1706,9 +1706,15 @@ IF (SELECT count(*) FROM public.merchant_insurance_ledger
   WHERE merchant_id=m1 AND order_id=o AND kind='refund_payout') <> 1 THEN
   RAISE EXCEPTION '§4u F2: duplicate refund must write no second refund_payout row';
 END IF;
-IF (SELECT payment_status FROM public.orders WHERE id=o) <> 'refunded'
-   AND (SELECT status FROM public.orders WHERE id=o) <> 'refunded' THEN
-  RAISE EXCEPTION '§4u: refund must mark the order refunded';
+-- 1228 rule change, not a code change. The merge-lane lead's 04:16 decision
+-- (todo-01M9C79Z0BCAJ52S02KSHDJQK9) removed the flip on a partial refund: an
+-- order becomes 'refunded' only when the refund reaches the order total, because
+-- marking it refunded on 150 of 165 tells the customer they got all their money
+-- back. This assertion previously demanded exactly that: it required a
+-- 150-of-165 refund to mark the order refunded.
+IF (SELECT payment_status FROM public.orders WHERE id=o) = 'refunded'
+   OR (SELECT status FROM public.orders WHERE id=o) = 'refunded' THEN
+  RAISE EXCEPTION '§4u: a 150-of-165 partial refund must leave the order paid, not refunded';
 END IF;
 -- insufficient balance blocks the refund: 300 > 250 available -> rejected, no negative
 -- (fresh order: the F2 guard above already covers the repeat call on `o`)

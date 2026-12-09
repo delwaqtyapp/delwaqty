@@ -619,7 +619,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: A narrowed run says so
-        if: ${{ needs.changes.outputs.db != 'false' }}
         # The job name cannot carry this marker: a required context is matched by exact
         # name, so the name is a constant. The marker goes where a human and the run's own
         # annotations read it, and a narrowed green still cannot be mistaken for a suite green.

@@ -14,6 +14,14 @@
 -- No BEGIN/COMMIT: the applier owns the transaction.
 DO $g$
 BEGIN
+  IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE kind = 'refusal_delivery_fee') THEN
+    RAISE EXCEPTION '1280 rollback refused: a merchant wallet carries a refusal_delivery_fee charge, and the six-value kind check would not hold it';
+  END IF;
+END
+$g$;
+
+DO $g2$
+BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                 AND column_name = 'refusal_reason_code')
@@ -21,7 +29,7 @@ BEGIN
     RAISE EXCEPTION '1280 rollback refused: an incident carries a refusal_reason_code, and dropping the column would lose it';
   END IF;
 END
-$g$;
+$g2$;
 
 DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, text);
 
@@ -100,3 +108,24 @@ BEGIN
 END;
 $function$
 ;
+
+-- ─────────── the ledger kind goes back to six ────────────────────────────
+DO $k$
+DECLARE v_con text;
+BEGIN
+  FOR v_con IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'public.merchant_commission_ledger'::regclass
+       AND contype = 'c'
+       AND pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT %I', v_con);
+  END LOOP;
+END
+$k$;
+
+ALTER TABLE public.merchant_commission_ledger
+  ADD CONSTRAINT merchant_commission_ledger_kind_check
+  CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
+                           'commission_reversal'::text, 'delivery_commission_reversal'::text,
+                           'adjust'::text]));

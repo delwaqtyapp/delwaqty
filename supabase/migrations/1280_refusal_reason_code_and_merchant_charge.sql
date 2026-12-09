@@ -165,6 +165,40 @@ BEGIN
 END;
 $function$;
 
+-- ─────────── the ledger kind the charge uses ──────────────────────────────
+-- 533 wrote the kind check inline on the column, so its name is the one Postgres
+-- generated. It is found by its definition rather than by name, and replaced with
+-- the same six values plus the one this file posts. Without this the charge below
+-- raises 23514 and the merchant is never billed.
+DO $k$
+DECLARE v_con text;
+BEGIN
+  FOR v_con IN
+    SELECT conname FROM pg_constraint
+     WHERE conrelid = 'public.merchant_commission_ledger'::regclass
+       AND contype = 'c'
+       AND pg_get_constraintdef(oid) LIKE '%delivery_commission_reversal%'
+       AND pg_get_constraintdef(oid) NOT LIKE '%refusal_delivery_fee%'
+  LOOP
+    EXECUTE format('ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT %I', v_con);
+  END LOOP;
+END
+$k$;
+
+DO $k2$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.merchant_commission_ledger'::regclass
+                    AND conname = 'merchant_commission_ledger_kind_check') THEN
+    ALTER TABLE public.merchant_commission_ledger
+      ADD CONSTRAINT merchant_commission_ledger_kind_check
+      CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
+                               'commission_reversal'::text, 'delivery_commission_reversal'::text,
+                               'adjust'::text, 'refusal_delivery_fee'::text]));
+  END IF;
+END
+$k2$;
+
 -- ─────────── the report path ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
   p_order_id uuid,
@@ -191,6 +225,8 @@ DECLARE
   v_existing uuid;
   v_door jsonb;
   v_at_door boolean := false;
+  v_merchant_owner uuid;
+  v_reason_ar text;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
@@ -348,6 +384,36 @@ BEGIN
      WHERE id = v_incident;
   END IF;
 
+  -- The merchant bears the trip when the fault is his. 533's _mwallet_post is the
+  -- only writer of the wallet balance, and its unique (order_id, kind) index makes
+  -- this once per order, so a retry cannot charge him twice. On 'not_wanted' the
+  -- fee stays with the platform and nothing is charged, as 849 had it. The header
+  -- used to say a capture trigger posted this; there is no trigger in this file and
+  -- none on master, so the charge is posted here, where the fault is decided.
+  IF v_merchant_fault AND v_fee > 0 AND v_order.merchant_id IS NOT NULL THEN
+    PERFORM public._mwallet_post(
+      v_order.merchant_id, 'refusal_delivery_fee', -v_fee, p_order_id,
+      'delivery fee for a refused delivery (' || v_reason_code || ')', NULL);
+    v_reason_ar := CASE v_reason_code WHEN 'short' THEN 'ناقص'
+                                      WHEN 'wrong' THEN 'غلط'
+                                      ELSE 'تالف' END;
+    SELECT m.owner_user_id INTO v_merchant_owner
+      FROM public.merchants m WHERE m.id = v_order.merchant_id;
+    IF v_merchant_owner IS NOT NULL THEN
+      -- Named, with the order, the reason and the amount: never a dip he has to
+      -- guess at, and it says where the appeal lives.
+      INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+      VALUES (v_merchant_owner, 'خصم رسوم توصيل',
+              format('الطلب رقم %s اترفض استلامه لأن الطلب %s، واتخصم من محفظتك رسوم التوصيل %s جنيه. لو الطلب كان سليم، اعترض على الخصم من محفظتك وهنراجعه.',
+                     left(p_order_id::text, 8), v_reason_ar, v_fee),
+              'merchant',
+              jsonb_build_object('event', 'refusal_fee_charged',
+                                 'order_id', p_order_id, 'amount', v_fee,
+                                 'refusal_reason_code', v_reason_code),
+              true);
+    END IF;
+  END IF;
+
   RETURN jsonb_build_object(
     'ok', true, 'code', 'OK', 'status', 'cancelled',
     'incident_id', v_incident,
@@ -358,6 +424,7 @@ BEGIN
     'captain_compensation', v_fee,
     'captain_fee_paid', (v_fee > 0 AND v_at_door),
     'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
+    'merchant_charged', (v_merchant_fault AND v_fee > 0),
     'driver_id', v_driver);
 END;
 $function$;
@@ -553,8 +620,18 @@ BEGIN
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure;
-  IF position('refusal_delivery_fee' in v_src) = 0 THEN
+  -- The charge is posted by this body, through 533's writer, so both strings are in
+  -- the object being asserted. The version of this check that shipped in the first
+  -- six commits asked for a string the body never contained and could never pass.
+  IF position('_mwallet_post' in v_src) = 0
+     OR position('refusal_delivery_fee' in v_src) = 0 THEN
     RAISE EXCEPTION '1280 postcheck: the merchant charge is not on the report path';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.merchant_commission_ledger'::regclass
+                    AND contype = 'c'
+                    AND pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%') THEN
+    RAISE EXCEPTION '1280 postcheck: the ledger kind check does not allow refusal_delivery_fee, so the charge would raise 23514';
   END IF;
   IF position('INVALID_REASON' in v_src) = 0 THEN
     RAISE EXCEPTION '1280 postcheck: the reason is not validated on the report path';

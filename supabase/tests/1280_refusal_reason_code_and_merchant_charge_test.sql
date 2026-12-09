@@ -23,7 +23,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(31);
+SELECT plan(33);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -205,6 +205,17 @@ SELECT is((SELECT i.refusal_reason_code FROM public.delivery_incidents i, _t912 
 SELECT is((SELECT l.kind || '/' || l.amount::text FROM public.merchant_commission_ledger l, _t912 t
             WHERE l.order_id = t.o_short),
   'refusal_delivery_fee/-15.00', 'the merchant is charged the delivery fee on his own ledger');
+-- The charge is money, so it is asserted where it lands and nowhere else: the kind
+-- the constraint now allows, and the notification that tells him it happened.
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint
+                   WHERE conrelid = 'public.merchant_commission_ledger'::regclass
+                     AND contype = 'c'
+                     AND pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%'),
+  'the ledger kind check allows the refusal fee');
+SELECT is((SELECT n.type || '/' || (n.data ->> 'amount') || '/' || (n.data ->> 'refusal_reason_code')
+             FROM public.notifications n, _t912 t
+            WHERE n.user_id = t.mow AND n.data ->> 'order_id' = t.o_short::text),
+  'merchant/15/short', 'the shop owner is told the order, the reason and the amount');
 
 -- ── C: the captain's pay is 849's, untouched by this file ────────────────
 SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t

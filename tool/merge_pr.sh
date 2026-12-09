@@ -14,6 +14,12 @@
 # reads back the PR's `merged` field and the base ref, because a 200 from the merge endpoint is
 # not the same claim as "it is merged and the branch is at the merge commit".
 #
+# 3. No hold is in force. A hold is a file, tool/MERGE_HOLD, committed with an owner and a
+#    reason. It is a file rather than a message because on 2026-12-09 a hold was relayed into one
+#    lane's conversation and #1428 merged through it from another lane that had never been told.
+#    A hold that a merge cannot read is not a hold. Removing the file is a commit, so lifting a
+#    hold is as visible as imposing one.
+#
 # Usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--dry-run]
 #
 # Requires GITHUB_TOKEN or TOKEN in the environment, with admin read on the repository: the
@@ -48,6 +54,14 @@ export GITHUB_TOKEN="$token"
 
 api="https://api.github.com/repos/$REPO"
 get() { curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1"; }
+
+HOLD_FILE="tool/MERGE_HOLD"
+if [ -e "$HOLD_FILE" ]; then
+  echo "REFUSED: a hold on merges is in force ($HOLD_FILE)." >&2
+  sed -n 's/^\(owner\|reason\|since\):[[:space:]]*/  \1: /p' "$HOLD_FILE" >&2
+  echo "Nothing merged. Lifting the hold is a commit that removes the file." >&2
+  exit 1
+fi
 
 echo "== 1. protection on $BRANCH, read now"
 if ! python3 tool/check_required_contexts.py; then

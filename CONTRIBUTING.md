@@ -149,6 +149,18 @@ supposed to block a merge is not being enforced. A context that appears live but
 the baseline is also a refusal: a new required check changes what every open PR must satisfy, and
 that should be a commit rather than a setting someone flipped.
 
+A hold on merges is a file, `tool/MERGE_HOLD`, not a message. It carries an owner, a reason and a
+date, and while it exists `tool/merge_pr.sh` refuses and prints all three. Imposing a hold is a
+commit and lifting it is a commit, so both are visible in the history. This exists because on
+2026-12-09 a hold was relayed into one lane's conversation and a merge from another lane went
+through it: a hold that a merge cannot read is not a hold.
+
+Do not order anything by a check run's `completed_at`. The merge gate updates one check run in
+place per head, so a conclusion can change while `completed_at` keeps the time the run first
+finished - on 2026-12-09 `verdict-lanes` read `completed_at 13:24:37Z` with a conclusion that
+flipped much later. Order by `started_at` or by the run id, and when the question is "was the
+verdict posted before the merge", use the verdict comment's own `created_at`.
+
 The check needs a token with admin read on the repository, which the Actions `GITHUB_TOKEN` does
 not have - the protection endpoint returns 403 to it. That is why this lives in the merge path
 rather than in a workflow job: a job that cannot read the protection would report either a

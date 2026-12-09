@@ -73,6 +73,7 @@ TABLE = {
     # nobody has ever shown to refuse an empty input - which is the defect this
     # check exists to find, found in its own table first.
     'tool/check_chain_registry.py': ['--repo-root', '{root}'],
+    'tool/check_extension_function_qualification.py': ['--root', '{root}'],
     # Reads every DO block that compares a token against a function body and refuses a
     # postcheck already true of the pre-image. Pointed at a tree with no migrations it
     # refuses rather than passing over nothing: "postcheck check: no migrations under

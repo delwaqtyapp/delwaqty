@@ -100,7 +100,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_extension_function_qualification)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -194,6 +194,16 @@ jobs:
           # is the right one; only the chain's own run can.
           python3 tool/check_chain_registry.py --self-test
           python3 tool/check_chain_registry.py
+          # A DDL expression resolves its function when the statement runs, under the
+          # session's search_path, not the body's. pgcrypto and uuid-ossp live in schema
+          # `extensions`, so an unqualified call in a DEFAULT, a CHECK, a GENERATED column
+          # or an index expression cannot be created on a database that does not put
+          # `extensions` on the path - which is every database built from empty. It was
+          # invisible in every environment we had until one was built from empty and died
+          # at 340_cashier_core.sql:156. Bodies are out of scope: they resolve at run time.
+          # The baseline holds the one accepted occurrence, and a stale entry fails too.
+          python3 tool/check_extension_function_qualification.py --self-test
+          python3 tool/check_extension_function_qualification.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with

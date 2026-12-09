@@ -1,0 +1,1 @@
+supabase/migrations/340_cashier_core.sql  gen_random_bytes  DEFAULT encode(gen_random_bytes(32), 'hex')

@@ -15,11 +15,17 @@
 --
 -- ONE THING TO KNOW BEFORE RUNNING IT, and it is the difference between this file and 906's: on a
 -- database where 906 ran first - every fresh install, including CI - 1287 found nothing to revoke,
--- recorded nothing, and moved no pin. Rolling 1287 back there restores nothing, which is correct
--- and is not the same as failing: the privileges in that database were removed by 906, and 906's
--- own rollback is what reverses them. Rolling back 1287 does not reverse 906 and must not pretend
--- to. On production, where 906 is unapplied and 1287 did the work, this rollback is the whole
--- reversal.
+-- recorded nothing, and moved no pin. Rolling 1287 back there has nothing of its own to restore,
+-- and this file does not call that a success: the grant block refuses when _1287_revoked is empty
+-- and no default ACL rows were recorded. That is deliberate. A rollback that reports success over a
+-- surface it did not touch reads exactly like one that restored it, and here the difference matters:
+-- the privileges in that database were removed by 906, and 906's own rollback is what puts them
+-- back. Rolling back 1287 does not reverse 906 and must not pretend to. On production, where 906 is
+-- unapplied and 1287 did the work, this rollback is the whole reversal.
+--
+-- Refusals here are RAISE EXCEPTION, never ASSERT. plpgsql.check_asserts is a session setting, so an
+-- ASSERT-based refusal is a comment in any session that has it off, and the file would then report
+-- success having refused nothing. The eleven refusals below were ASSERT until 2026-12-09.
 --
 -- Proved is not the same as safe to run: rolling this back on production re-opens the client
 -- REFERENCES/TRIGGER surface on every relation 1287 closed.
@@ -48,9 +54,10 @@ BEGIN
   -- the function returns SETOF text: alias it before aggregating
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '1287 rollback: a cashier policy pin had already drifted before this rollback (' || v_drift
-    || '); restoring the recorded pins would hide that change';
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: a cashier policy pin had already drifted before this rollback (%); '
+      'restoring the recorded pins would hide that change', v_drift;
+  END IF;
 
   SELECT role_name INTO v_applier FROM public._1287_applier;
   IF v_applier IS NULL THEN
@@ -66,13 +73,15 @@ BEGIN
     INTO v_replaced
     FROM public._1287_revoked r
    WHERE to_regclass(format('%I.%I', r.schema_name, r.relname)) IS DISTINCT FROM r.rel_oid;
-  ASSERT v_replaced IS NULL,
-    '1287 rollback: these relations are no longer the ones 1287 acted on, so they must not be given its '
-    'grants: ' || coalesce(v_replaced, '');
+  IF v_replaced IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: these relations are no longer the ones 1287 acted on, so they must '
+      'not be given its grants: %', v_replaced;
+  END IF;
 
-  -- Every block below restores something. Under ON_ERROR_STOP a failed assertion above stops the
-  -- file; a hand-run carries on to the next statement, so each block checks this flag instead of
-  -- trusting that the prechecks passed. After a refusal nothing is restored, and the records stay.
+  -- Every block below restores something. A refusal above raises, which aborts this block; a
+  -- hand-run in psql then carries on to the next statement, so each later block checks this flag
+  -- instead of trusting that the prechecks passed. After a refusal nothing is restored, and the
+  -- records stay.
   EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _1287_rb_pre (ok boolean)';
   INSERT INTO _1287_rb_pre VALUES (true);
 END
@@ -170,8 +179,11 @@ BEGIN
   -- An apply that changed only the applier's default ACL leaves the relation record
   -- empty and is still reversible: the defaults block below restores it. Refuse only
   -- when there is nothing at all to put back.
-  ASSERT v_count > 0 OR EXISTS (SELECT 1 FROM public._1287_default_before),
-    '1287 rollback: _1287_revoked is empty and no default ACL rows were recorded, so there is nothing to restore';
+  IF NOT (v_count > 0 OR EXISTS (SELECT 1 FROM public._1287_default_before)) THEN
+    RAISE EXCEPTION '1287 rollback: _1287_revoked is empty and no default ACL rows were recorded, so '
+      'there is nothing of 1287''s own to restore. On a database where 906 ran first that is the '
+      'expected state: 906 removed the surface, and 906''s rollback is what puts it back.';
+  END IF;
 END
 $grant$;
 
@@ -243,9 +255,10 @@ BEGIN
               AND g.rolname = d.grantee
               AND p.privilege_type = gp
               AND p.is_grantable);
-  ASSERT v_missing IS NULL,
-    '1287 rollback: these default ACL grants did not come back with the grant option 1287 dropped: '
-    || coalesce(v_missing, '');
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: these default ACL grants did not come back with the grant option '
+      '1287 dropped: %', v_missing;
+  END IF;
 END
 $defaults$;
 
@@ -273,8 +286,9 @@ BEGIN
     FROM public.cashier_policy_pins p
     JOIN public._1287_pin_before b USING (table_name)
    WHERE p.pin IS DISTINCT FROM b.pin;
-  ASSERT v_bad IS NULL,
-    '1287 rollback: these pins do not match the pre-1287 dump: ' || coalesce(v_bad, '');
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: these pins do not match the pre-1287 dump: %', v_bad;
+  END IF;
 END
 $pin$;
 
@@ -308,8 +322,9 @@ BEGIN
                    ELSE has_column_privilege(r.grantee, format('%I.%I', r.schema_name, r.relname),
                                              r.column_name, r.privilege)
               END);
-  ASSERT v_missing IS NULL,
-    '1287 rollback: these recorded privileges did not come back: ' || coalesce(v_missing, '');
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: these recorded privileges did not come back: %', v_missing;
+  END IF;
 
   -- the before/after dump, both directions: what the rollback added must be
   -- exactly the recorded rows, and it must have removed nothing.
@@ -322,10 +337,11 @@ BEGIN
     SELECT format('%I.%I', schema_name, relname) || ':' || grantee || ':' || privilege AS x
       FROM public._1287_revoked WHERE column_name = '') s;
 
-  ASSERT v_added IS NOT DISTINCT FROM v_recorded,
-    '1287 rollback: the privileges this rollback added are not exactly the recorded rows; added: '
-    || coalesce(array_to_string(v_added, ', '), '(none)')
-    || '; recorded: ' || coalesce(array_to_string(v_recorded, ', '), '(none)');
+  IF v_added IS DISTINCT FROM v_recorded THEN
+    RAISE EXCEPTION '1287 rollback: the privileges this rollback added are not exactly the recorded '
+      'rows; added: %; recorded: %', coalesce(array_to_string(v_added, ', '), '(none)'),
+      coalesce(array_to_string(v_recorded, ', '), '(none)');
+  END IF;
 
   -- the column-level grants, the same two-directional proof
   SELECT array_agg(x ORDER BY x) INTO v_coladded FROM (
@@ -335,36 +351,41 @@ BEGIN
   SELECT array_agg(x ORDER BY x) INTO v_colrecorded FROM (
     SELECT format('%I.%I', schema_name, relname) || '.' || column_name || ':' || grantee || ':' || privilege AS x
       FROM public._1287_revoked WHERE column_name <> '') s;
-  ASSERT v_coladded IS NOT DISTINCT FROM v_colrecorded,
-    '1287 rollback: the column-level grants this rollback added are not exactly the recorded ones; added: '
-    || coalesce(array_to_string(v_coladded, ', '), '(none)')
-    || '; recorded: ' || coalesce(array_to_string(v_colrecorded, ', '), '(none)');
+  IF v_coladded IS DISTINCT FROM v_colrecorded THEN
+    RAISE EXCEPTION '1287 rollback: the column-level grants this rollback added are not exactly the '
+      'recorded ones; added: %; recorded: %', coalesce(array_to_string(v_coladded, ', '), '(none)'),
+      coalesce(array_to_string(v_colrecorded, ', '), '(none)');
+  END IF;
 
   SELECT array_agg(x ORDER BY x) INTO v_colremoved FROM (
     SELECT col || ':' || grantee || ':' || privilege AS x FROM pg_temp._1287_colacl_before
     EXCEPT
     SELECT col || ':' || grantee || ':' || privilege FROM pg_temp._1287_colacl_after) s;
-  ASSERT v_colremoved IS NULL,
-    '1287 rollback: the rollback removed column-level grants it did not record: '
-    || coalesce(array_to_string(v_colremoved, ', '), '');
+  IF v_colremoved IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: the rollback removed column-level grants it did not record: %',
+      array_to_string(v_colremoved, ', ');
+  END IF;
 
   SELECT array_agg(x ORDER BY x) INTO v_removed FROM (
     SELECT rel || ':' || grantee || ':' || privilege AS x FROM pg_temp._1287_acl_before
     EXCEPT
     SELECT rel || ':' || grantee || ':' || privilege FROM pg_temp._1287_acl_after) s;
-  ASSERT v_removed IS NULL,
-    '1287 rollback: the rollback removed privileges it did not record: '
-    || coalesce(array_to_string(v_removed, ', '), '');
+  IF v_removed IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: the rollback removed privileges it did not record: %',
+      array_to_string(v_removed, ', ');
+  END IF;
 
   -- the function returns SETOF text: alias it before aggregating
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
-  ASSERT v_drift IS NULL,
-    '1287 rollback: a pin still drifts after the restore: ' || coalesce(v_drift, '');
+  IF v_drift IS NOT NULL THEN
+    RAISE EXCEPTION '1287 rollback: a pin still drifts after the restore: %', v_drift;
+  END IF;
 
-  -- Reached only when every assertion above held. The cleanup below removes the
-  -- records, and a hand-run without ON_ERROR_STOP carries on past a failed assertion,
-  -- so the cleanup needs a fact of its own to check rather than the absence of an error.
+  -- Reached only when every refusal above stayed silent. The cleanup below removes the
+  -- records, and a hand-run without ON_ERROR_STOP carries on past a raised refusal to the
+  -- next statement, so the cleanup needs a fact of its own to check rather than the
+  -- absence of an error.
   EXECUTE 'CREATE TEMP TABLE IF NOT EXISTS _1287_rb_complete (done boolean)';
   INSERT INTO _1287_rb_complete VALUES (true);
 END

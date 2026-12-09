@@ -1,6 +1,6 @@
 > **GENERATED FILE — DO NOT EDIT.**
 >
-> This is the daily snapshot of the Review Guard gate log, generated 2026-12-06 from the Guard's workspace log.
+> This is the daily snapshot of the Review Guard gate log, generated 2026-12-09 from the Guard's workspace log.
 > Source: the Guard's own log (`~/workspace/delwaqty-org/REVIEW_GUARD_LOG.md`, in the workspace).
 > The authoritative record for each PR is the Gate 1 and Gate 2 comments on that PR itself.
 > This snapshot is for anyone who wants the Guard's whole history at once.
@@ -10,6 +10,16 @@
 
 **Charter:** `~/workspace/delwaqty-org/REVIEW_GUARD.md` (created 2026-12-04 14:47 EET, owner order, voice).
 **Gate spec version:** v2 — charter updated 2026-12-04 ~15:40 EET (Gate 1 gains step 5: mandatory local pre-check per `LOCAL_PRECHECK.md`; ordering rule added: no merge instruction until the PASS is logged — LESSON-002; pgTAP stays CI-only). v1 entry history preserved below. (v1: charter as read 2026-12-04 14:49 EET — pre-upload Gate 1: ADR free on live master, migration free on live master + PMO renumber registry, ci.yml anchor verbatim exactly once, branch base == current master head; pre-merge Gate 2: head sha == 3-GO sha, mergeable true, CI green on that exact head, no master commit since the GOs touching any PR file.)
+
+
+**Gate 2 is retired as a human stamp (2026-12-09).** Its mechanical checks - the head equals the
+verdict sha, the PR is mergeable, CI is green on that exact head - and its staleness check, that no
+master commit since the verdicts touches a file this PR changes, are enforced by `tool/merge_gate.sh`.
+What was not enforced was the stamp itself: nothing read this log, so a merge could cite Gate 2 and
+never have had one. The rule now lives in the gate, the gate has a self-test in
+`.github/workflows/merge-gate-tests.yml`, and this paragraph points at the mechanism instead of
+restating it.
+
 **Repo:** delwaqtyapp/delwaqty. **Rule:** live GitHub only, fresh at gate time — never files or memory. Unverified = FAIL. The guard never merges, opens a PR, edits code, applies a DB change, moves money, or touches a branch.
 **Standing bans:** never merge 694–697, 699, 701–703 or #513; #498 never enable Pages.
 
@@ -1458,3 +1468,209 @@ Head == GO sha (`17efa9fd`), trio 3/3 GO, CI green (13/13), mergeable clean, Gat
 - **No blocking NO-GO:** no "NO-GO"/"NO GO"/"FAIL" in any review body or PR comment. Older Gate 2 PASS/VOID comments on this PR concern superseded head `d1c4d6a7`, not this head.
 - **Stamp:** Gate 2 PASS comment posted on the PR, comment id 7452839683.
 - **Expiry:** this PASS dies the moment a master move touches any PR file, or the head moves. Merge-time re-check (`gate2_recheck.py 542 8b3d1e04... 8b3d1e04...`) still required immediately before the merge click.
+
+## 2026-12-06 08:28 EET — GATE 1 #856 — **PASS** (head 2efceeed, Guard-A)
+
+- **PR:** #856 — "docs: daily snapshot of the Review Guard gate log (2026-12-06)". Branch `muse/guard-snapshot-2026-12-06`. Head `2efceeed1be900a41d2b727a92431b203a18e8d8` (verified live via GET /pulls/856). State open, mergeable true.
+- **Gate type:** Gate 1 — FIDELITY check (owner order 2026-12-06 08:24 EET). Standard Gate 1 number checks (0–3) do NOT apply: no ADR number, no migration number, no ci.yml change in this PR.
+- **Check 1 — FIDELITY: PASS.** GitHub file at the head (GET /contents/docs/REVIEW_GUARD_LOG.md?ref=2efceeed..., blob 2aa6821a, size 413297 bytes, 1460 additions). First 8 lines are the generated-file header verbatim (GENERATED FILE — DO NOT EDIT; daily snapshot 2026-12-06; source is the Guard's workspace log; authoritative record for each PR is the Gate 1 and Gate 2 comments on that PR itself). Body after the header: 412875 bytes, sha256 `86b7b7a076f7f6d0e788407e6d616de5014195745b0045e41426aec93fae9981` — BYTE-IDENTICAL to the workspace log `~/workspace/delwaqty-org/REVIEW_GUARD_LOG.md` (1452 lines / 412875 bytes, same sha256). The workspace log had NOT moved since the snapshot build (still 1452 lines / 412875 bytes at gate time; last entry "2026-12-06 08:14 EET — GATE 2 #542 — PASS (head 8b3d1e04)"), so no prefix check was needed — exact match, zero appended entries.
+- **Check 2 — BASE: PASS.** PR base `63e2e620aa2b927e2e8bbe03479e0b4d4865a800` == live master head (GET /branches/master, merge commit of #542, 2026-12-06T06:15:11Z). Base is current; not stale.
+- **Check 3 — FILE FREE: PASS.** `docs/REVIEW_GUARD_LOG.md` returns HTTP 404 on master (GET /contents/...?ref=master) — the file does not exist on master; this PR adds it.
+- **Check 4 — SCOPE: PASS.** GET /pulls/856/files returns exactly one file: `docs/REVIEW_GUARD_LOG.md`, status added, +1460/−0 (1452 log lines + 8 header lines). No other file.
+- **Rate limit at gate start:** 2965 core remaining.
+- **Stamp:** Gate 1 PASS comment posted on the PR, comment id 7452998483.
+- **Expiry:** this PASS dies the moment the head moves or a master move touches `docs/REVIEW_GUARD_LOG.md`. Merge still needs green CI + 3 GOs + a fresh Gate 2 PASS on this exact head (this Gate 1 PASS is not a merge approval).
+
+## 2026-12-06 08:44 EET — GATE 2 #856 — **PASS** (head 2efceeed, Guard-A)
+
+- **Verdict:** PASS — Gate 2 pre-merge, PR #856 ("docs: daily snapshot of the Review Guard gate log (2026-12-06)"), branch `muse/guard-snapshot-2026-12-06`, head `2efceeed1be900a41d2b727a92431b203a18e8d8`. Verified live via gh.py at 08:43–08:44 EET; rate limit OK (1,197 core remaining at gate start).
+- **Check 1 — Head == GO sha: PASS.** PR head is `2efceeed1be900a41d2b727a92431b203a18e8d8` (open, not merged). Trio 3/3 GO, all COMMENTED reviews by delwaqtyapp on that exact commit: UI GO 6208952277 (2026-12-06T06:29:07Z), SECURITY GO 6208954324 (06:29:25Z), CODE GO 6208954416 (06:29:26Z).
+- **Check 2 — Mergeable: PASS.** `mergeable: true`, `mergeable_state: behind` (master moved; branch behind, no conflicts — merge as-is, NO rebase; a rebase voids the GOs). Base `63e2e620aa2b927e2e8bbe03479e0b4d4865a800`.
+- **Check 3 — CI green on that exact head: PASS.** 8 check-runs on `2efceeed`, all completed: 6 success (CodeRabbit, Detect changed areas, Secret scan, Analyze & Format, Test, adr-convention) + 2 skipped (Build APK, pgTAP RLS negative tests), 0 failures, 0 running.
+- **Check 4 — No master move since the GOs touches the PR's file: PASS.** The PR's only file is `docs/REVIEW_GUARD_LOG.md` (added, +1460/−0). Exactly ONE master commit since the last GO (2026-12-06T06:29:26Z): `804ea7f8e0ab72cf69ae76aafdc7b7fc8d62cc10` (merge of #848, 2026-12-06T06:35:52Z) — touches only `.github/workflows/pr-base-guard-manual.yml` (added) and `.github/workflows/pr-base-guard.yml` (modified). It does NOT touch `docs/REVIEW_GUARD_LOG.md`, so it is safe — a master move touching none of the PR's files. Current master head is now `804ea7f8` (base moved; mergeable still true).
+- **No blocking NO-GO:** scanned all reviews and PR comments on this head for "NO-GO"/"NO GO"/"FAIL" — no blocking verdict. The two keyword hits are benign wording inside the GO bodies ("PASS/FAIL verdict in the heading", describing the snapshot's own log entries; "no government IDs" in the security scan).
+- **Gate 1:** PASS already recorded on this head (comment 7452998483, 08:28 EET).
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id 7453181622.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches `docs/REVIEW_GUARD_LOG.md`. The merger must run its own merge-time re-check (`gate2_recheck.py 856 2efceeed1be900a41d2b727a92431b203a18e8d8 2efceeed1be900a41d2b727a92431b203a18e8d8`) immediately before merging.
+
+## 2026-12-06 08:55 EET — GATE 2 #847 — **PASS** (head 52eb2c7, Guard-A)
+
+- **Verdict:** PASS — Gate 2 pre-merge, PR #847 ("tour: capture the app's own windows, and capture the proof dialog plus its refusal"), branch `cashier/tour-capture-windows`, head `52eb2c782bcab902b7dd6591b67e22be0a475b70`. Verified live via gh.py at 08:54–08:55 EET.
+- **Check 1 — Head == GO sha: PASS.** PR head is `52eb2c782bcab902b7dd6591b67e22be0a475b70` (open, not merged). Trio 3/3 GO, all COMMENTED reviews by delwaqtyapp on that exact commit: CODE GO 6208914103 (2026-12-06T06:20:46Z), SECURITY GO 6208948954 (06:28:21Z, narrow re-confirmation of 6208908979 on old head 8680d92), UI GO 6208995897 (06:36:41Z, dispatch run 47617365213, 16 captures).
+- **Check 2 — Mergeable: PASS.** `mergeable: true`, `mergeable_state: behind` (master moved; branch behind, no conflicts — merge as-is, NO rebase; a rebase voids the GOs). Base `63e2e620aa2b927e2e8bbe03479e0b4d4865a800`.
+- **Check 3 — CI green on that exact head: PASS.** 16 check-runs on `52eb2c7`, all completed: 11 success (Analyze & Format, CodeRabbit, Detect changed areas, Every workflow parses, No workflow list assigned twice, Secret scan, Test, adr-convention, build-cashier, pgTAP RLS negative tests, pr-check) + 5 skipped (Build APK matrix, build-cashier, pr-check, publish-cashier x2), 0 failures, 0 running. CodeRabbit success (not skipped) on this head.
+- **Check 4 — No master move since the GOs touches the PR's files: PASS.** PR's 3 files: `pos/Delwaqty.Pos.Wpf/MainWindow.Tour.cs`, `pos/ci/Capture-AppWindow.ps1`, `.github/workflows/pos-windows.yml`. Master moved 63e2e62 → dbf54c3 since the earliest GO (06:20:46Z): 3 commits (2efceeed1 docs snapshot 06:27:06Z, 804ea7f8e merge #848 06:35:52Z, dbf54c3f5 merge #856 06:46:22Z). Compare 63e2e62...dbf54c3 touches only `.github/workflows/pr-base-guard.yml`, `.github/workflows/pr-base-guard-manual.yml`, `docs/REVIEW_GUARD_LOG.md` — none of the PR's 3 files. Stale base tolerated at merge time (charter: mergeable clean + check 4 clean).
+- **No blocking NO-GO:** scanned all reviews and PR comments — no NO-GO. CodeRabbit review 6208930579 (bot) raised one minor + one trivial finding, merge risk Low; the UI GO (after it) verified the 16 captures directly, every step on the window it names, no fallback logged.
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id 7453311663.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches any of the PR's 3 files. The merger must run its own merge-time re-check (`gate2_recheck.py 847 52eb2c782bcab902b7dd6591b67e22be0a475b70 52eb2c782bcab902b7dd6591b67e22be0a475b70`) immediately before merging.
+
+## 2026-12-06 09:36 EET — GATE 2 #847 — **PASS** (head a12f234, coordinator)
+
+- **Verdict:** PASS — Gate 2 pre-merge, PR #847 ("tour: capture the app's own windows, and capture the proof dialog plus its refusals"), branch `cashier/tour-capture-windows`, head `a12f234ffb1928eff31edf49052c6cf665b4bc73`. Verified live via gh.py (gate2_recheck.py, same session, seconds before merge); rate limit OK (2,986 core remaining).
+- **Check 1 — Head == GO sha: PASS.** PR head is `a12f234` (open, not merged). Trio 3/3 GO, all COMMENTED reviews by delwaqtyapp on that exact commit: CODE GO 6209120213 (2026-12-06T07:02:37Z), SECURITY GO 6209119039 (07:02:26Z), UI GO 6209278559 (07:36:08Z, Cashier team).
+- **Check 2 — Mergeable: PASS.** `mergeable: true`, `mergeable_state: behind` (master moved; branch behind, no conflicts — merge as-is, NO rebase; a rebase voids the GOs). Base `dbf54c3`.
+- **Check 3 — CI green on that exact head: PASS.** 16 check-runs on `a12f234`, all completed: success (Analyze & Format, Test, Secret scan, pgTAP RLS negative tests, adr-convention, build-cashier, Detect changed areas, pr-check, Every workflow parses, No workflow list assigned twice) + skipped (Build APK, CodeRabbit, publish-cashier x2, pr-check, build-cashier), 0 failures, 0 running.
+- **Check 4 — No master move since the GOs touches the PR's files: PASS.** No master commit since the earliest GO (2026-12-06T07:02:26Z) touches any of the PR's 3 files (`.github/workflows/pos-windows.yml`, `pos/Delwaqty.Pos.Wpf/MainWindow.Tour.cs`, `pos/ci/Capture-AppWindow.ps1`).
+- **No blocking NO-GO:** scanned all reviews and PR comments — no NO-GO. The UI GO (after CODE/SECURITY) verified the tour coverage directly from the files at the head (15 slugs incl. dialog-attachproof + sale-attachproof-refused; workflow slug list identical; 16 PNGs asserted).
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id 7453795150.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches any of the PR's 3 files. The merger must run its own merge-time re-check (`gate2_recheck.py 847 a12f234ffb1928eff31edf49052c6cf665b4bc73 a12f234ffb1928eff31edf49052c6cf665b4bc73`) immediately before merging.
+- **Note:** this PR is capture TOOLING (3 files, zero image files). The first real capture is a CI artifact, not files in the PR.
+
+## 2026-12-06 10:13 EET — GATE 2 #593 — **PASS** (head 0374ed3, coordinator)
+
+- **Verdict:** PASS — Gate 2 pre-merge, PR #593 ("R4-09: fill missing product categories and derive chips from products (migration 721)"), branch `g-r4c09`, head `0374ed3d4bee78f6438d7cc7142820d4dee77112`. Verified live via gh.py (gate2_recheck.py, same session); rate limit OK (4,231 core remaining).
+- **Check 1 — Head == GO sha: PASS.** PR head is `0374ed3` (open, not merged). Trio 3/3 GO, all COMMENTED reviews by delwaqtyapp on that exact commit: CODE GO 6209448849 (2026-12-06T08:12:39Z), SECURITY GO 6209314992 (07:41:57Z), UI GO 6209308275 (07:40:55Z).
+- **Check 2 — Mergeable: PASS.** `mergeable: true`, `mergeable_state: behind` (master moved; branch behind, no conflicts — merge as-is, NO rebase; a rebase voids the GOs). Base `63e2e62`.
+- **Check 3 — CI green on that exact head: PASS.** 10 check-runs on `0374ed3`, all completed: 8 success (Analyze & Format, Test, Secret scan, pgTAP RLS negative tests, adr-convention, Harness suites, No two migrations share a number, Detect changed areas) + 2 skipped (Build APK, CodeRabbit), 0 failures, 0 running.
+- **Check 4 — No master move since the GOs touches the PR's files: PASS.** No master commit since the earliest GO (2026-12-06T07:40:55Z) touches any of the PR's 11 files (docs/adr/ADR-147.md, lib/data/datasources/remote/supabase_product_data_source.dart, lib/data/repositories/product_repository_impl.dart, lib/features/customer/commerce/domain/repositories/product_repository.dart, lib/features/customer/commerce/presentation/pages/merchant_detail_page.dart, lib/features/customer/restaurant/presentation/pages/restaurant_menu_page.dart, supabase/migrations/721_products_category_from_merchant_type.sql, supabase/rollback/721_products_category_from_merchant_type_rollback.sql, supabase/tests/721_products_category_from_merchant_type_test.sql, test/features/customer/commerce/presentation/pages/merchant_store_share_golden_test.dart, test/features/customer/home/home_search_panel_golden_test.dart).
+- **No blocking NO-GO:** scanned all reviews and PR comments — no NO-GO. The CODE GO ran pgTAP test 721 locally (all assertions passed) + a mutation the test caught; the SECURITY GO ran migration 721 on a local Postgres + forbidden-action probes (permission denied, EXECUTE false); the UI GO measured the chip/category logic from the files at the head.
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id 7454224958.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches any of the PR's 11 files. The merger must run its own merge-time re-check (`gate2_recheck.py 593 0374ed3d4bee78f6438d7cc7142820d4dee77112 0374ed3d4bee78f6438d7cc7142820d4dee77112`) immediately before merging.
+- **Note:** the merge itself is NOT attempted here — #593 is behind master and will hit the same strict-protection block (HTTP 409 / disabled merge button) as #847. The merge path is for the owner to decide. This Gate 2 PASS records that the PR is fully gated and ready, pending that decision.
+
+## 2026-12-06 12:20 EET — GATE 2 #593 — PASS (head bbbdd58, coordinator)
+- **Head:** `bbbdd58` (`bbbdd586fd8b9a94e413a413f22695f411e4a3fa`). Base = current master `134efcb`. Mergeable true, mstate clean.
+- **Trio on bbbdd58: 3/3 (all COMMENTED, all naming the head):** UI GO `6210032686` (2026-12-06T10:13:10Z — measured the chip row from the new goldens; the 0fe150a UI NO-GO blocker is fixed), SECURITY GO `6210033435` (2026-12-06T10:13:24Z — ran migration 721 + pgTAP test verbatim on local Postgres, rejections seen, mutation caught, rollback clean), CODE GO `6210055410` (2026-12-06T10:19:33Z — format/analyze clean, flutter test 19/19 incl. the 2 new menu-chips goldens, migration + test 721 ran locally, mutation caught by test 721).
+- **CI on bbbdd58:** 11 runs, 0 failures, 0 pending (Test success id 146040747190, pgTAP success id 146040802556).
+- **Gate 2 recheck:** `gate2_recheck.py 593 bbbdd58 bbbdd58` — exit 0, RECHECK PASS. Check 1 PASS (head == GO sha), check 2 PASS (mergeable true, clean), check 3 PASS (CI green), check 4 PASS (no master commit since earliest GO 10:13:10Z touches PR files).
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id `7455783552`.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches any of the PR's 24 files. The merger must run its own merge-time re-check immediately before merging.
+- **Note:** #593 is fully gated WITH a live merge path (clean, current base, green CI) — it merges without a re-anchor and without the owner's merge-path decision. The merge itself is NOT attempted by the coordinator (brief: do NOT merge) — the merge action belongs to the main agent.
+
+## 2026-12-06 12:43 EET — GATE 2 #596 — PASS (head aa3b82b, Gate 2 agent — verified live by the coordinator)
+- **Head:** `aa3b82b` (`aa3b82bcc18f14982eeaf9cc219a0eb82abbca35`). Base = master `48de9d1` (current at the time). Mergeable true, mstate clean.
+- **Trio on aa3b82b: 3/3 (all COMMENTED, all naming the head, verified live by the coordinator):** UI GO `6210112792` (10:35:28Z), SECURITY GO `6210123783` (10:38:19Z), CODE GO comment `7456034079` (10:40:51Z, names aa3b82b) + CODE GO review `6210141083` (10:43:04Z). CODE record `~/workspace/code-review-596/code-review-596-aa3b82b.md`, sha256 `8e435d9bc94d9f75ffed767cafaafdb1b2ddc16684ad64a82daf32f9cd26a0dc` — re-hashed by the coordinator, MATCH.
+- **CI on aa3b82b:** 11 runs, 0 failures, 0 pending (pgTAP success 146048879924 incl. section J; Test success 146048794973).
+- **Gate 2 recheck:** posted by a Gate 2 agent as review `6210140991` (10:43:03Z) — four checks, all PASS: (1) head == GO sha; (2) mergeable true, clean, base == master; (3) CI green; (4) no master commit since the last GO touches PR files. The coordinator verified the comment live: the CODE GO citation is the real comment 7456034079 at 10:40:51Z naming aa3b82b (no false claim — unlike #593's 0fe150a). The Gate 2 PASS landed one second before the formal CODE GO review (10:43:04Z) because it cited the CODE GO comment.
+- **Stamp:** Gate 2 PASS review posted on the PR, review id `6210140991`.
+- **Merge:** #596 merged 2026-12-06T10:43:11Z / 12:43:11 EET, merge commit `e8722a8` (parents [48de9d1, aa3b82b]). Master is now `e8722a8`. **Flag: the merge commit message carries no Merged-by trailer** (unlike #593's 48de9d1).
+- **Expiry note:** the PASS died with the merge (head aa3b82b is now in master); nothing further to re-check on #596.
+
+## 2026-12-06 14:44 EET — GATE 2 #911 — **PASS** (head 4eb456a, Gate 2 agent)
+
+- **Head:** `4eb456a` (`4eb456aa355754216220fab6bdc7375960114d41`). Base = current master `d07d98d` (`d07d98d6ca044cec09be90453674232dd40bded5`), verified live at gate time. Mergeable true, mstate clean. Branch `cashier/pos-debts-ledger`. PR: "929: customer balances in one place, plus the customers and debts screens".
+- **Check 1 — Head == GO sha: PASS.** Trio 3/3, all COMMENTED reviews by delwaqtyapp, all naming the exact head `4eb456aa355754216220fab6bdc7375960114d41`: SECURITY GO review `6210669222` (2026-12-06T12:39:42Z), UI GO review `6210671674` (12:40:21Z), CODE GO review `6210680048` (12:42:34Z). (An earlier trio on `1453c27` — UI 6210532291, SECURITY 6210542493, CODE 6210580610 — is superseded by the head move; the live trio is on 4eb456a.)
+- **Check 2 — Mergeable: PASS.** `mergeable: true`, `mergeable_state: clean`, read live from the PR object.
+- **Check 3 — CI green on that exact head: PASS.** 11 check-runs on `4eb456a`, all completed: 10 success (pgTAP RLS negative tests 146082548416, Analyze & Format 146082155076, Detect changed areas 146082155035, Secret scan 146082155028, Test 146082154793, Harness suites 146081484577, adr-convention 146081414036, No workflow list assigned twice 146081410555, No two migrations share a number 146081409923, PR base branch 146081409682) + 1 skipped (CodeRabbit 146081542185), 0 failures, 0 running.
+- **Check 4 — No master move since the GOs touches the PR's files: PASS.** Zero master commits since the last GO (2026-12-06T12:42:34Z); master head live at gate time still `d07d98d6ca044cec09be90453674232dd40bded5` = the PR base. No master move at all, so none of the PR's 15 files (7 Dart screens/API/module files, 5 l10n files, migration 929, rollback 929, test 929) is touched.
+- **Gate 2 recheck:** `gate2_recheck.py 911 4eb456aa355754216220fab6bdc7375960114d41 4eb456aa355754216220fab6bdc7375960114d41` — exit 0, `RECHECK PASS #911 head=4eb456a go=4eb456a` (checks 1–4 all PASS, earliest GO 12:39:42Z). Rate limit core remaining 2665 at recheck time.
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id `7457602003`.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches any of the PR's 15 files. The merger must run its own merge-time re-check (`gate2_recheck.py 911 4eb456aa355754216220fab6bdc7375960114d41 4eb456aa355754216220fab6bdc7375960114d41`) immediately before merging.
+- **Note:** the merge itself is NOT attempted here — the Gate 2 agent checks and stops; execution belongs to the coordinator. Also noted, not a gate item: the PR body carries a "Before merge: regenerate the l10n files" checklist owned by the merger lane (hand-edited generated l10n files must be regenerated with `flutter gen-l10n` at merge time).
+
+## 2026-12-08 21:58 EET — GATE 1 #1355 — **PASS** (head a2b0540e, Guard-A)
+
+- **PR:** #1355 — "docs: daily snapshot of the Review Guard gate log (2026-12-08)". Branch `muse/guard-snapshot-2026-12-08`. Head `a2b0540e55ffe8bd112dea2d88df82850cf43610` (verified live via GET /pulls/1355). State open, mergeable true, mergeable_state behind.
+- **Gate type:** Gate 1 — FIDELITY check (owner order 2026-12-06 08:24 EET). Standard Gate 1 number checks (ADR, migration, ci.yml anchor) do NOT apply: no ADR number, no migration number, no ci.yml change in this PR.
+- **Check 1 — FIDELITY: PASS.** GitHub file at the head (GET /contents/docs/REVIEW_GUARD_LOG.md?ref=a2b0540e..., blob 341b23bd, size 432690 bytes, sha256 `c3adb61ca76a10d5d2b552445244cc6bf57859d468b51aef2eaf7c42415cf9e6`). First 8 lines are the generated-file header verbatim (GENERATED FILE — DO NOT EDIT; daily snapshot 2026-12-08; source is the Guard's workspace log; authoritative record for each PR is the Gate 1 and Gate 2 comments on that PR itself). Body after the header: 432268 bytes, sha256 `9cfe8fa010cfe1c64cdc07e2d156ceac9a5c2304e9dd155c756a8f55190fe8a5` — BYTE-IDENTICAL to the workspace log `~/workspace/delwaqty-org/REVIEW_GUARD_LOG.md` (1541 lines / 432268 bytes, same sha256). The workspace log had NOT moved since the snapshot build (still 1541 lines / 432268 bytes at gate time, same sha256 as at build), so no prefix check was needed — exact match, zero appended entries.
+- **Check 2 — BASE: PASS.** PR base `c2d8c5d3dc0f8926e3c60256401ebdccf1a2b5fa` == live master head (GET /branches/master, merge commit 2026-12-08T17:45:11Z). Base is current; not stale.
+- **Check 3 — SCOPE: PASS.** GET /pulls/1355/files returns exactly one file: `docs/REVIEW_GUARD_LOG.md`, status modified, +90/−1 (89 appended log lines + the header date line changed). No other file.
+- **Check 4 — HEADER: PASS.** First 8 lines are the generated-file header verbatim, dated 2026-12-08, naming the Guard's workspace log as source and the Gate 1/Gate 2 comments as the authoritative record.
+- **Rate limit at gate start:** 4948 core remaining.
+- **Stamp:** Gate 1 PASS comment posted on the PR, comment id 7529432530.
+- **Expiry:** this PASS dies the moment the head moves or a master move touches `docs/REVIEW_GUARD_LOG.md`. Merge still needs green CI + 3 GOs + a fresh Gate 2 PASS on this exact head (this Gate 1 PASS is not a merge approval).
+
+## 2026-12-08 22:08 EET — GATE 2 #1355 — **PASS** (head a2b0540e, Guard-A)
+
+- **Verdict:** PASS — Gate 2 pre-merge, PR #1355 ("docs: daily snapshot of the Review Guard gate log (2026-12-08)"), branch `muse/guard-snapshot-2026-12-08`, head `a2b0540e55ffe8bd112dea2d88df82850cf43610`. Verified live via gh.py at 22:08 EET.
+- **Check 1 — Head == GO sha: PASS.** PR head is `a2b0540e55ffe8bd112dea2d88df82850cf43610` (open, not merged). Trio 3/3 GO, all COMMENTED reviews by delwaqtyapp on that exact commit: CODE GO 6248434236 (2026-12-08T19:58:31Z), UI GO 6248434368 (19:58:32Z), SECURITY GO 6248436260 (19:58:39Z). Machine-readable verdict comments on the same head: code 7529473216 (20:00:13Z), security 7529473862 (20:00:15Z), ui 7529474528 (20:00:16Z). Gate 1 PASS already recorded on this head (comment 7529432530, 21:58 EET).
+- **Check 2 — Mergeable: PASS.** `mergeable: true`, `mergeable_state: behind` (master moved after the branch point; merge as-is, NO rebase — a rebase voids the GOs). Base `c2d8c5d3dc0f8926e3c60256401ebdccf1a2b5fa`.
+- **Check 3 — CI green on that exact head: PASS.** 15 check-runs, 12 distinct names, all completed; latest run of every name is success or skipped, zero failures, zero running. 10 success (Analyze & Format, CodeRabbit, Detect changed areas, PR base branch, PR verdict, Secret scan, Test, adr-convention, apply_migration.py --self-test, returns chain against the gap) + 2 skipped (PR verdict (re-published after a comment), pgTAP RLS negative tests). Superseded failure, named explicitly: the pull_request-triggered "PR verdict" run 147691476661 failed at 18:09:03Z because no verdict comment existed yet; it is superseded by the issue_comment-triggered re-publish run 147773182309, which SUCCEEDED at 20:05:31Z (workflow run 48148684216, created 20:00:22Z, after the UI verdict comment at 20:00:16Z). The latest run per check name is what counts, and it is green.
+- **Check 4 — No master move since the GOs touches the PR's files: PASS.** Live master head `c2d8c5d3dc0f8926e3c60256401ebdccf1a2b5fa` == the PR base; zero master commits since the earliest GO (19:58:31Z) — master last moved 17:45:11Z, before all three GOs. The PR's only file is `docs/REVIEW_GUARD_LOG.md`, untouched by any master move.
+- **No blocking NO-GO:** scanned all 3 reviews, all 5 issue comments, and all inline review comments (none) — no NO-GO, FAIL, or HOLD verdict on this head.
+- **Stamp:** Gate 2 PASS comment posted on the PR, comment id 7529705041 (created 2026-12-08T20:08:24Z). The comment carries no line starting with VERDICT: / HEAD: / APPROVED BY:, so the latest PR-verdict comment stays the UI GO verdict comment 7529474528.
+- **Expiry:** this PASS is a snapshot — it dies the moment the head moves or a master move touches `docs/REVIEW_GUARD_LOG.md`. The merger must run its own merge-time re-check (`gate2_recheck.py 1355 a2b0540e55ffe8bd112dea2d88df82850cf43610 a2b0540e55ffe8bd112dea2d88df82850cf43610`) immediately before merging.
+- **Rate limit at gate end:** 4887 core remaining.
+
+## 2026-12-08 22:09 EET — GATE 2 #1355 — ADDENDUM (merge-time re-check script output, Guard-A)
+
+- **What ran:** `gate2_recheck.py 1355 a2b0540e55ffe8bd112dea2d88df82850cf43610 a2b0540e55ffe8bd112dea2d88df82850cf43610` in my own session, 22:09 EET, exit code 1. Verbatim output:
+  - `rate_limit core remaining: 4883`
+  - `check 1 PASS: head a2b0540 == GO sha; GOs ['CODE', 'SECURITY', 'UI'] earliest 2026-12-08T19:58:31Z`
+  - `check 2 PASS: mergeable true (mstate=behind)`
+  - `RECHECK FAIL CI: 1 failing/pending of 15: PR verdict:completed/failure`
+- **Cause:** the script counts every check run on the head, including the superseded PR-verdict failure run 147691476661 (18:09:03Z, pull_request trigger, no verdict comment existed yet). The charter's check 3 as briefed reads the latest run per check name: the latest PR-verdict run 147773182309 SUCCEEDED at 20:05:31Z, so the head is green under that reading.
+- **Standing of my Gate 2 PASS:** unchanged — PASS under the charter's latest-per-name reading (comment 7529705041, log entry 22:08 EET). The script is a tool, not a guard verdict, so its output does not void the PASS. BUT the merger's mandatory merge-time re-check runs this same script, and as written it will print RECHECK FAIL on this head — so under the "no RECHECK PASS, no merge" rule the merge cannot proceed until the script is fixed to latest-per-name counting or the merge path is decided otherwise. The script was not edited (per brief).
+- **Corroboration — same pattern on #1354 (verified live):** merged head `770e193b15c49be67565d481d37e30c3ea58cc3b`, merge commit `c2d8c5d3` (now master), carries PR-verdict failure 147666919657 (17:34:04Z) + success 147675125348 (17:45:28Z) — the script would FAIL that head too. (That head also carries a "PR verdict proof run" failure 147666915754; #1355's head has no such check name.)
+- **Rate limit at script run:** 4883 core remaining.
+
+## 2026-12-08 22:33 EET — GATE 2 #1354 — **FAIL** (head 770e193b, retrospective post-merge, Zizo)
+
+- **Verdict:** FAIL — Gate 2 criteria applied retrospectively to PR #1354 ("tool: a verdict is a check, not a comment nobody has to write"), head `770e193b15c49be67565d481d37e30c3ea58cc3b`, which merged 2026-12-08 17:45:12Z as merge commit `c2d8c5d3dc0f8926e3c60256401ebdccf1a2b5fa` (now master). Verified live via gh.py at 22:33 EET. This is a post-merge evaluation, not a pre-merge gate: the merge already happened. The FAIL is recorded because the criteria did not hold at merge time, and a FAIL entry matters more than a green one.
+- **Check 1 — Head == GO sha: FAIL.** Only 1 of 3 GOs on the merged head. One verdict comment names head `770e193b` with GO: comment 7525459814 (2026-12-08T17:35:42Z), APPROVED BY: code reviewer, PRODUCED BY: GitHub, CI and releases lane. No SECURITY GO and no UI GO on this head. Earlier verdict comments name other heads: GO at 16c46645 (7525192808, 17:26:52Z), HOLD at 968ff228 (7525341976, 17:31:21Z), HOLD at 321c9582 (7525392890, 17:33:16Z). Reviews: 1, CodeRabbit bot only (6246178061, COMMENTED, 17:44:53Z). No human review object. Trio is 1/3, so the head is not the 3-GO sha.
+- **Check 2 — Mergeable: PASS (with a caveat).** The PR merged, which proves it was mergeable at merge time. The current API value is `mergeable: None` because the PR is closed/merged, so the field cannot be re-read as it was; the merge itself is the evidence. Base `c88590c3`.
+- **Check 3 — CI green on that exact head: FAIL.** 17 check-runs on head `770e193b`. Two failing check names: "PR verdict proof run" completed/failure (run 147666915754, no later success for that name) and "PR verdict" completed/failure (run 147666919657, 17:34:04Z, before any verdict comment existed). The "PR verdict" name has a later success (run 147675125348, 17:45:28Z, re-published after the GO comment), so under the charter's latest-per-name reading that name is green — but "PR verdict proof run" has no success at all, so the head is not green. All other 15 runs are success or skipped.
+- **Check 4 — No master move since the GOs touches the PR's files: PASS.** The only GO on the merged head is 17:35:42Z; the merge was 17:45:12Z. Master was `c88590c` from 11:42 EET until this merge, so zero master commits in that window. The PR's 4 files (`.github/workflows/pr-verdict-guard.yml`, `.github/workflows/pr-verdict-proof.yml`, `tool/check_pr_verdict.py`, `tool/check_zero_input_refusal.py`) were untouched by any master move between the GO and the merge.
+- **No blocking NO-GO on the merged head:** no NO-GO verdict on head `770e193b`. Two HOLD verdicts exist on other heads (968ff228, 321c9582) — they do not name the merged head, so they do not void the GO on it, but they are part of why the head's history is not clean.
+- **Stamp:** none — this is a retrospective post-merge entry. No comment was posted on the merged PR.
+- **What this means:** the merge of #1354 did not satisfy Gate 2 at merge time (checks 1 and 3 failed). The merge stands — reverting is not the decision here, and the defect the PR fixes (the verdict check) is now on master. The cure is the rule, not a revert: a merge without a trio and without green CI on the head must not happen again (TASK_RULES.md rule 8, owner decision 2026-12-08 20:16 EET). The stale-failure pattern (a superseded "PR verdict" failure run counted alongside the later success) is a known tooling gap in `gate2_recheck.py` check 3, which does not deduplicate by check name; it is recorded in the 22:09 EET addendum on #1355 and blocks that PR's merge the same way.
+- **Rate limit at gate end:** 4936 core remaining.
+
+## 2026-12-08 23:53 EET — Coalesced rounds (backfill, written now — these rounds never ran and left no trace; owner rule 2026-12-08 23:47 EET: every coalesced/skipped round gets one line, absence must not look like silence)
+
+- 2026-12-08 20:29 EET — merge-guard-watch — coalesced into 20:44 EET
+- 2026-12-08 21:14 EET — merge-guard-watch — coalesced into 21:29 EET
+- 2026-12-08 21:29 EET — merge-guard-watch — coalesced into 21:44 EET
+- 2026-12-09 00:26 EET — merge-guard-watch — checked, master unchanged, 2s
+- 2026-12-09 00:29 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 00:30 EET — guard-b-watch — master MOVED vs Guard-B last recorded head 47cbd6ca → c2d8c5d3 (last recorded 2026-12-05 12:57 EET; other watcher reported master unchanged 00:26 EET tonight) — night hours, VOID work deferred to work hours, no VOID entries written
+- 2026-12-09 00:39 EET — guard-b-watch — CORRECTION to 00:30 line: that MOVED was a stale baseline (last recorded head 47cbd6ca from 2026-12-05 12:57 EET), not a master move tonight — master did not move (merge-guard-watch 00:26 and guard-b-watch 00:33 both confirmed unchanged)
+- 2026-12-09 00:33 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 00:45 EET — merge-guard-watch — checked, master unchanged, 2s
+- 2026-12-09 00:46 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 00:47 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 01:00 EET — guard-b-watch — master MOVED to b69c8449e92a8bd11ea3ab987e59deee70b03714; VOID work deferred to work hours (night, no VOID entries written)
+- 2026-12-09 01:15 EET — merge-guard-watch — checked, master moved, 16s
+- 2026-12-09 01:30 EET — merge-guard-watch — VERIFY #1356 head 5d16445: master moved without a recheck pass on record for 5d16445 | SECURITY GO comment 7533774654 (2026-12-08T22:49:58) + CODE GO comment 7533794139 (2026-12-08T22:50:50) on same head 5d16445; Test success, completed 2026-12-08T22:59:10Z; merged b69c844 at 2026-12-08T23:00:16Z | coverage note: the merge did not pass through the guard's recheck path, so no recheck pass exists on record for this head — a statement about the guard's coverage, not about authorization
+- 2026-12-09 01:30 EET — #1356 — order from the supervisor path; merge executed from the execution path (GitHub UI, owner's account) on that order. A fact about who did it, recorded by Zizo from the executor's own statement — not an authorization claim.
+- 2026-12-09 01:16 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 01:19 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 01:31 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 01:45 EET — merge-guard-watch — checked, master unchanged, 2s
+- 2026-12-09 01:46 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 01:47 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 01:58 EET — merge-guard-watch — VERIFY #1357 head e7f87c1: master moved without a recheck pass on record for e7f87c1 | SECURITY GO comment 7535043194 (2026-12-08T23:48:40) + CODE GO comment 7535046527 (2026-12-08T23:48:50) on same head e7f87c1; Test success, completed 2026-12-08T23:54:58Z; merged b5ce1af at 2026-12-08T23:56:07Z | coverage note: the merge did not pass through the guard's recheck path, so no recheck pass exists on record for this head — a statement about the guard's coverage, not about authorization
+- 2026-12-09 01:58 EET — #1357 — order from the supervisor path; merge executed from the execution path (GitHub UI, owner's account) on that order. A fact about who did it, recorded by Zizo from the executor's own statement — not an authorization claim.
+- 2026-12-09 02:02 EET — guard-b-watch round: master MOVED, live head `b5ce1af80c9a08ef3f95777fd13bdb851da4fb87` (baseline `b69c8449e92a8bd11ea3ab987e59deee70b03714` from 2026-12-09 01:46); VOID work deferred — night hours, no VOID entries written.
+- 2026-12-09 02:15 EET — merge-guard-watch — checked, master moved, 14s
+- 2026-12-09 02:16 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 02:18 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 02:32 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 02:45 EET — merge-guard-watch — checked, master unchanged, 2s
+- 2026-12-09 02:46 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 02:47 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 03:02 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 03:15 EET — merge-guard-watch — checked, master unchanged, 4s
+- 2026-12-09 03:16 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 03:20 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 03:32 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 03:45 EET — merge-guard-watch — checked, master unchanged, 2s
+- 2026-12-09 03:46 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 03:47 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 04:02 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 04:15 EET — merge-guard-watch — checked, master moved, 6s
+- 2026-12-09 04:14 EET — guard-b-watch — master MOVED to b5445d99760ee7d14628728193ccbd8e6411a948, VOID work deferred to work hours
+- 2026-12-09 04:17 EET — guard-b-watch — move #1227 checked: no live Gate 2 PASS touches the moved files (1227 migration/rollback/test, 749 + 853 tests), no VOID entries owed
+- 2026-12-09 04:18 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 04:32 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 04:45 EET — merge-guard-watch — checked, master unchanged, 3s
+- 2026-12-09 04:47 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 04:47 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 05:02 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 05:15 EET — merge-guard-watch — checked, master moved, 10s
+- 2026-12-09 05:16 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 05:17 EET — guard-b-watch — master MOVED to d0645123e042dfbd03742e2740edf1e122baaf87, VOID work deferred to work hours
+- 2026-12-09 05:31 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 05:45 EET — merge-guard-watch — checked, master moved, 9s
+- 2026-12-09 05:47 EET — guard-b-watch — master MOVED to bd37fedf0919d6432769dc0f6ac04089b2732abe (merge of #1359, 1 file: supabase/tests/1228_settle_credits_the_customer_test.sql); move checked: no live Gate 2 PASS touches the moved file (#1355 log doc, #911 migration 929 files), no VOID entries owed; VOID work deferred to work hours (night 21:30-06:30)
+- 2026-12-09 05:48 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 06:02 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 06:15 EET — merge-guard-watch — checked, master unchanged, 2s
+- 2026-12-09 06:17 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 06:17 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do
+- 2026-12-09 06:32 EET — guard-b-watch — checked, master unchanged, nothing to do
+- 2026-12-09 04:35 EET — guard-b-watch — overnight VOID catch-up: 4 moves checked (#1357 b5ce1af8 docs/adr/ADR-170.md; #836 b5445d99 1227 migration/rollback/test + 749/853 tests; #1352 d0645123 1228 migration/rollback/test + 749 test; #1359 bd37fedf 1228 test) — only live Gate 2 PASS is #1355 (head a2b0540e, file docs/REVIEW_GUARD_LOG.md), touched by none of the four moves, no VOID owed; correction: #911 is NOT live (merged 2026-12-06T12:45:10Z), the 05:47 line naming it live was stale
+- 2026-12-09 06:35 EET — guard-b-watch — CORRECTION to the line above: its 04:35 EET timestamp is wrong (shell date runs UTC, not Cairo); the overnight VOID catch-up ran at 2026-12-09 06:35 EET, same result — 4 moves checked (#1357, #836, #1352, #1359), only live Gate 2 PASS #1355 (docs/REVIEW_GUARD_LOG.md) touched by none, no VOID owed
+- 2026-12-09 06:45 EET — merge-guard-watch — checked, master moved, 5s
+- 2026-12-09 06:47 EET — guard-b-watch — master MOVED to 9ce7faf21c55dda185ae2b30ba54da5c45498f21 (merge, 1 file: tool/edge_safety_test.cjs); move checked: only live Gate 2 PASS is #1355 (head a2b0540e, file docs/REVIEW_GUARD_LOG.md), not touched, no VOID entries owed
+- 2026-12-09 06:47 EET — guard-a-trigger — checked, merge-ready PRs already have verdicts, nothing to do

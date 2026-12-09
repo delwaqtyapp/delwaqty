@@ -8542,6 +8542,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get posErrStock => 'Not enough stock for one of the items';
 
   @override
+  String get posErrRecordsIncomplete =>
+      'The batch records for this product do not match its stock. Count the product and fix the quantity so you can sell it.';
+
+  @override
   String get posErrUnavailable => 'One of the items is no longer available';
 
   @override
@@ -13215,4 +13219,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String supplyReceiptsCaptainName(String name) {
     return 'Captain $name';
   }
+
+  @override
+  String get adminPayoutCapsUnknown =>
+      'The payout limit could not be read, so the limit on this approval is unknown.';
+
+  @override
+  String get reversalReasonRequired => 'Reversal reason (required)';
+
+  @override
+  String get reversalReasonHint =>
+      'What changed since the refusal? This is recorded in the audit.';
 }

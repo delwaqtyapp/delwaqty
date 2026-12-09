@@ -1,8 +1,21 @@
+harness self-test: the extractor takes the exact signature and skips a decoy placed before it
+harness self-test: the decoy is caught by a prefix match, so that case can fail
 case1-deadlock: OK (release held the reservation, A closed the cycle, 40P01 on exactly one session, state consistent)
 case2-block-then-complete: OK (release waited on the account first, then released, no deadlock)
 877 lock order: OK
 
 Notes:
+- the self-test runs before any database work. On 2026-12-09 a migration added a
+  helper called _driver_insurance_release_zero_holds, the extractor's prefix
+  match took the helper's body, and case2 failed on the helper's lock order -
+  which reads as a lock bug in the release. Harness suites was red on two heads
+  of that pull request for a reason that had nothing to do with the code under
+  test. All three places that look the release up by name now match the name
+  with its opening paren, and the self-test keeps the extraction honest: its
+  decoy extends the target's name and sits before the real definition, which is
+  the shape that fooled the prefix match. The self-test then runs the prefix
+  match itself against the same decoy and requires it to take the decoy, so the
+  case can only pass while it could still fail.
 - case1's 40P01 lands on whichever backend runs the deadlock check: local
   runs aborted the release, an earlier revision aborted the other session.
   The harness therefore asserts "exactly one session carries 40P01", not
@@ -12,7 +25,10 @@ Notes:
   by name, so a later migration that re-emits the release is the body under
   test. The run prints which file it picked. A later migration that replaces
   the body through pg_get_functiondef (an anchor patch) cannot be read this
-  way, so the harness refuses rather than testing a stale body.
+  way, so the harness refuses rather than testing a stale body. A migration
+  that only reads the body carries the same name and paren, so the anchor-patch
+  scan also requires EXECUTE: a rewrite needs it to install a body, a check
+  does not use it.
 - The order is asserted by a NOWAIT probe from a third connection while the
   release is blocked, not by elapsed time. In case1 the probe on the
   reservation row is REFUSED, which proves the blocked release holds the

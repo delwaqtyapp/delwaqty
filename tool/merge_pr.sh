@@ -55,22 +55,61 @@ export GITHUB_TOKEN="$token"
 api="https://api.github.com/repos/$REPO"
 get() { curl -sS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$1"; }
 
-HOLD_FILE="tool/MERGE_HOLD"
-if [ -e "$HOLD_FILE" ]; then
-  echo "REFUSED: a hold on merges is in force ($HOLD_FILE)." >&2
-  sed -n 's/^\(owner\|reason\|since\):[[:space:]]*/  \1: /p' "$HOLD_FILE" >&2
+# Everything below is read from origin/$BRANCH, not from this working tree. A hold committed on
+# the branch an hour ago is invisible to a clone that is behind, and a gate run from a stale
+# checkout decides the merge with rules that are not the branch's rules. That is the same failure
+# the hold file exists to prevent, one level down, so the fetch comes first and the copies have to
+# match the branch before anything is believed.
+git rev-parse --git-dir >/dev/null 2>&1 || { echo "REFUSED: not inside a git repository, so origin/$BRANCH cannot be read. Nothing merged." >&2; exit 2; }
+# Fetch into the tracking ref explicitly. `git fetch origin <branch>` updates FETCH_HEAD and only
+# updates refs/remotes/origin/<branch> when the remote's configured refspec covers it - in a clone
+# with a narrow refspec it does not, and origin/<branch> keeps whatever it had, or nothing. The
+# first version of this had that hole: the hold probe passed because the tracking ref did not
+# exist, so the hold was read as absent. Fail closed on the fetch instead.
+if ! git fetch -q origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" 2>/dev/null; then
+  echo "REFUSED: could not fetch origin/$BRANCH, so the hold and the rules cannot be read. Nothing merged." >&2
+  exit 2
+fi
+git rev-parse --verify -q "origin/$BRANCH" >/dev/null || {
+  echo "REFUSED: origin/$BRANCH does not resolve after the fetch, so the hold cannot be read and its absence proves nothing. Nothing merged." >&2
+  exit 2
+}
+
+if git cat-file -e "origin/$BRANCH:tool/MERGE_HOLD" 2>/dev/null; then
+  echo "REFUSED: a hold on merges is in force (tool/MERGE_HOLD on origin/$BRANCH)." >&2
+  git show "origin/$BRANCH:tool/MERGE_HOLD" | sed -n 's/^\(owner\|reason\|since\):[[:space:]]*/  \1: /p' >&2
   echo "Nothing merged. Lifting the hold is a commit that removes the file." >&2
   exit 1
 fi
 
-# Fail closed on a missing part. A merge path that skips a check because the check is not where
-# it expected is worse than no merge path, because it will be trusted.
+# Fail closed on a missing or stale part. A merge path that skips a check because the check is
+# not where it expected is worse than no merge path, because it will be trusted; so is one that
+# runs a copy that differs from the branch it is merging into.
 for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh; do
   [ -f "$part" ] || {
-    echo "REFUSED: $part is missing, so the merge cannot be checked. Nothing merged." >&2
+    echo "REFUSED: $part is missing from this working tree, so the merge cannot be checked. Nothing merged." >&2
     exit 1
   }
+  if ! git show "origin/$BRANCH:$part" 2>/dev/null | cmp -s - "$part"; then
+    echo "REFUSED: this working tree's $part differs from origin/$BRANCH's. The decision has to be made by the branch's rules, not by a copy. Nothing merged." >&2
+    exit 1
+  fi
 done
+
+# The cheapest refusal first: a PR aimed at another branch makes the protection read below
+# describe a branch the merge will not touch, and the readback at the end would then report
+# $BRANCH moving when nothing moved it. Read head and base, refuse a wrong base, and only then
+# spend the protection call.
+read -r head base < <(get "$api/pulls/$PR" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("head") or {}).get("sha") or "-", (d.get("base") or {}).get("ref") or "-")')
+[ "$head" != "-" ] || { echo "REFUSED: could not read the head of #$PR." >&2; exit 2; }
+echo "== #$PR head $head, base $base"
+# The protection read above is about $BRANCH. If the PR targets anything else, that read says
+# nothing about the branch the merge would land on, and the readback at the end would then report
+# $BRANCH moving when the merge touched some other ref - a green light about nothing.
+if [ "$base" != "$BRANCH" ]; then
+  echo "REFUSED: #$PR targets '$base', not '$BRANCH'. The protection read would be about $BRANCH, which is not where this merge would land. Nothing merged." >&2
+  exit 1
+fi
 
 echo "== 1. protection on $BRANCH, read now"
 python3 tool/check_required_contexts.py
@@ -86,9 +125,6 @@ if [ "$prc" != 0 ]; then
   exit 1
 fi
 
-head=$(get "$api/pulls/$PR" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("head",{}).get("sha") or "")')
-[ -n "$head" ] || { echo "REFUSED: could not read the head of #$PR." >&2; exit 2; }
-echo "== head of #$PR: $head"
 
 echo "== 2. the gate at that head"
 if ! bash tool/merge_gate.sh --pr "$PR" --repo "$REPO"; then

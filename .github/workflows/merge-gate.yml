@@ -34,10 +34,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
+  verdict-lanes:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
-    name: merge gate
+    # The job's name IS the required context. GitHub attributes a job's check run natively, with
+    # its own app id; the one context that has ever read "Expected" on this repository was the one
+    # this workflow created itself with POST /check-runs.
+    name: verdict-lanes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -46,7 +49,6 @@ jobs:
       # The verdicts are issue comments, and reading them needs issues: read. Without it the call
       # returns an error object, jq yields nothing, and the gate reads "no verdict" as "refused".
       issues: read
-      checks: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,132 +62,32 @@ jobs:
             echo "This check is red because the rule is not present, not because the PR failed it."
             exit 1
           fi
-      - name: Gate the head and set the required check
+      - name: Gate the head
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          # The head this run was created for, from the event rather than read live: a run that
-          # reads the head at the end of its work can post a conclusion about a commit it never
-          # looked at, which is the same defect in a new place.
-          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set +e
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          head="$EVENT_HEAD"
-          if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
-
-          # Is there a GO naming this head? That is the one question that separates "nobody has
-          # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
-          # from the gate's exit code, because the gate runs from the base branch and the base
-          # branch's copy may be older than this workflow.
-          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" \
-            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
-
-          if [ "$rc" = 0 ]; then
-            concl=success
-          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
-            # blocked; it is not a failure that sits on the head for good.
-            concl=neutral
-          else
-            concl=failure
-          fi
-
-          # One check run per head, updated in place. A second check run under the same name is the
-          # thing that could never be cleared.
-          # --- the check run: read it, write it, and confirm the write landed -----------------
-          # A write is not a result. This check run IS the required context, so the gate confirms
-          # GitHub's own answer before it reports anything: the name, the conclusion, the head and
-          # status completed. The version before this one threw the response away and echoed
-          # unconditionally, so a rejected PATCH read as a posted verdict.
-          #
-          # The read has three outcomes, not two: confirmed, definitely absent, and could-not-tell.
-          # Only definitely-absent may POST. A read that failed is not an absent run, and treating
-          # it as one posts a SECOND run under the same name - the state that sits at "Expected"
-          # forever with nothing red anywhere.
-          LAST_CODE=unknown
-          LAST_BODY=/tmp/check_resp.json
-          : > "$LAST_BODY"
-
-          read_existing() { # -> "confirmed <id>" | "absent -" | "could-not-tell -"
-            local code id
-            code=$(curl -sS --fail-with-body -o /tmp/check_list.json -w '%{http_code}' \
-              -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100") || code="transport-error"
-            if [ "$code" != "200" ]; then echo "could-not-tell -"; return; fi
-            if ! id=$(jq -er '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty' /tmp/check_list.json 2>/dev/null); then
-              echo "could-not-tell -"; return
-            fi
-            if [ -n "$id" ]; then echo "confirmed $id"; else echo "absent -"; fi
-          }
-
-          write_and_confirm() { # <id-or-empty>; sets LAST_CODE, fills LAST_BODY
-            local id=$1 code
-            LAST_CODE=unknown
-            if [ -n "$id" ]; then
-              jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-              code=$(curl -sS --fail-with-body -o "$LAST_BODY" -w '%{http_code}' -X PATCH \
-                -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-                "$api/check-runs/$id" -d @/tmp/check.json) || code="transport-error"
-            else
-              jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-                '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-              code=$(curl -sS --fail-with-body -o "$LAST_BODY" -w '%{http_code}' -X POST \
-                -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-                "$api/check-runs" -d @/tmp/check.json) || code="transport-error"
-            fi
-            LAST_CODE=$code
-            jq -e --arg c "$concl" --arg h "$head" \
-              '.name=="verdict-lanes" and .conclusion==$c and .head_sha==$h and .status=="completed"' \
-              "$LAST_BODY" >/dev/null 2>&1
-          }
-
-          attempt=0; confirmed=0; existing=""; run_id=""
-          while [ "$attempt" -lt 2 ] && [ "$confirmed" = 0 ]; do
-            attempt=$((attempt+1))
-            read -r outcome existing <<<"$(read_existing)"
-            if [ "$outcome" = "could-not-tell" ]; then
-              echo "attempt $attempt: the check-run read did not complete, so it is not read as 'no run'"
-              continue
-            fi
-            if write_and_confirm "$existing"; then
-              confirmed=1
-              run_id=$(jq -r '.id // empty' "$LAST_BODY" 2>/dev/null || true)
-            else
-              echo "attempt $attempt: the check-run write did not confirm (http $LAST_CODE)"
-            fi
-          done
-
-          if [ "$confirmed" != 1 ]; then
-            why=$(head -c 2000 "$LAST_BODY" 2>/dev/null | tr -d '\r')
-            echo "REFUSED: the verdict-lanes check run could not be confirmed at $head."
-            echo "  run id: ${run_id:-${existing:-unknown}}  head: $head  last http: $LAST_CODE  wanted: conclusion=$concl status=completed"
-            echo "  GitHub answered:"
-            printf '%s\n' "${why:-<empty body>}" | sed 's/^/    /'
-            # Best effort: leave a red carrying GitHub's own words, then fail whatever it did.
-            fail_summary=$(printf 'Run %s at head %s. GitHub answered http %s when the gate wrote this check run, and the read-back did not show name verdict-lanes, conclusion "%s", head_sha %s, status completed. The gate reports failure rather than a green nobody verified.\n\nGitHub answered:\n%s' "${run_id:-${existing:-unknown}}" "$head" "$LAST_CODE" "$concl" "$head" "${why:-<empty body>}")
-            jq -n --arg t "merge gate: the verdict-lanes check run could not be confirmed" \
-                  --arg h "$head" --arg s "$fail_summary" \
-                  '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:"failure", output:{title:$t, summary:$s}}' > /tmp/check_fail.json
-            if [ -n "$existing" ]; then
-              curl -sS -o /dev/null -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" \
-                -H "Accept: application/vnd.github+json" "$api/check-runs/$existing" -d @/tmp/check_fail.json || true
-            else
-              curl -sS -o /dev/null -X POST -H "Authorization: Bearer $GITHUB_TOKEN" \
-                -H "Accept: application/vnd.github+json" "$api/check-runs" -d @/tmp/check_fail.json || true
-            fi
-            exit 1
-          fi
-          echo "verdict-lanes ${run_id:-$existing} confirmed $concl at $head (http $LAST_CODE)"
-
-          # The job's own conclusion is not a required check, so it says only whether this script
-          # ran: the judgement is in the check run above.
-          exit 0
+          {
+            echo "## verdict-lanes"
+            echo '```'
+            printf '%s\n' "$out" | head -c 60000
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # The job's own conclusion is the required check now. There is no check run to write, so
+          # there is no write to verify, none to lie about, and no run to patch in place: every
+          # workflow run mints a fresh check run under this name, attributed by GitHub to this app.
+          case "$rc" in
+            0) echo "GATE PASS"; exit 0 ;;
+            4) echo "::error title=verdict-lanes::NO VERDICT YET - nothing has judged this head. This is not a refusal; it is a head nobody has reviewed yet, and the check stays red until a lane posts a GO that names this head."
+               exit 1 ;;
+            *) echo "::error title=verdict-lanes::the gate refused this head. The refusal text is in this job's summary."
+               exit 1 ;;
+          esac
 
   verdict-report-on-comment:
     # A report, and only a report. The name deliberately does not start with "verdict-lanes": the

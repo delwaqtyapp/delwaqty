@@ -172,6 +172,11 @@ what the check saw and what the merge did.
 
 ### Signing: read the run, not the badge
 
+A job colour is a summary of steps: quote the failing **step**, not the job. On 2026-12-09 four
+pull requests were reported "red on Analyze & Format" and the four were failing two different rules
+in four different files - the label had hidden every one of them behind a job name.
+
+
 Two workflow runs can exist at one commit - a `pull_request` run and an `issue_comment` run, or a
 re-run beside its original - and the badge shows whichever concluded, which need not be the one that
 decides. Before signing, open the run that carries the required contexts and read its job list: which

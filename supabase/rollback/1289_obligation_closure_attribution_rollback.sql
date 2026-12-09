@@ -24,18 +24,27 @@ BEGIN
       jsonb_build_object('kind', 'cash_declared', 'audit_id', v_audit));$q$;
   v_a := $q$    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance_cash', round(p_actual_amount, 2), ob.amount, v_short, v_short);$q$;
   v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
-  IF v_n = 1 THEN v_def := replace(v_def, v_b, v_a); END IF;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the cash-at-door declaration does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  v_def := replace(v_def, v_b, v_a);
 
   v_b := $q$    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0,
       CASE WHEN v_excess > 0 THEN '{"kind":"merchant_borne"}'::jsonb ELSE '{"kind":"insurance"}'::jsonb END);$q$;
   v_a := $q$    PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', round(p_actual_amount, 2), round(p_actual_amount, 2), v_short, 0);$q$;
   v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
-  IF v_n = 1 THEN v_def := replace(v_def, v_b, v_a); END IF;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the merchant_stop_remittance insurance settlement does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  v_def := replace(v_def, v_b, v_a);
 
   v_b := $q$  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric; v_audit uuid;$q$;
   v_a := $q$  ob public.driver_obligations%ROWTYPE; v_m uuid; v_short numeric;$q$;
   v_n := (length(v_def) - length(replace(v_def, v_b, ''))) / length(v_b);
-  IF v_n = 1 THEN v_def := replace(v_def, v_b, v_a); END IF;
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1289 rollback: the merchant_stop_remittance declaration line does not appear exactly once in its patched form; nothing has been changed';
+  END IF;
+  v_def := replace(v_def, v_b, v_a);
   EXECUTE v_def;
 
   -- (5) captain_confirm_remittance_qr
@@ -135,6 +144,12 @@ $rb_fns$;
 
 -- The primitive goes back to the 749 body, byte for byte. The pin is the same one the forward file
 -- refuses to run against, so a rollback that lands on a drifted body is a rollback that says so.
+-- The forward file creates a NINE-argument form: it takes the carry's id and the amount that row
+-- must hold. Dropping only the seven-argument one would leave that overload installed beside the
+-- restored six-argument 749 body, and every six-argument call would then be ambiguous - "function
+-- is not unique" - which is the failure the forward file's own header cites from 907. Both
+-- overloads are dropped, so a database rolled back from either head ends up with one primitive.
+DROP FUNCTION IF EXISTS public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb,uuid,numeric);
 DROP FUNCTION IF EXISTS public._749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb);
 
 CREATE OR REPLACE FUNCTION public._749_settle_obligation(p_obligation_id uuid, p_settled_via text,

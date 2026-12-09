@@ -83,14 +83,25 @@ verdict_of() {
 # A verdict names the head it was issued on. An older GO at an older head may name a different
 # producing lane, and reading it here made two correct verdicts on the same head look like a
 # disagreement: every lane that reposts after a rebase trips this, which is every lane.
+#
+# A HEAD line is a sha a person typed, so it is read the way tool/check_pr_verdict.py's names_head()
+# reads it: backticks and asterisks stripped, lower-cased, a prefix of at least seven characters.
+# The reviewer measured the strict equality this replaces rejecting `HEAD: 3bca70d3` for a head
+# whose full sha it prefixes, which made a signed pull request un-mergeable while live() reported
+# NO VERDICT YET. The two tools read the same verdict and must not disagree about the head.
+# PRODUCED BY is trimmed of trailing whitespace because a verdict pasted with Windows line endings
+# ends the line in \r, and two lanes writing the same lane name then compare as a disagreement.
 produced_of() {
   local filter=1
   [ "$MUTANT" = "no_head_scope" ] && filter=0
   if [ "$filter" = 1 ]; then
-    jq -r --arg head "$2" '
+    jq -r --arg head "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" '
       [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
-            | select((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
-            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
+            | (.body|try capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h catch null) as $raw
+            | select($raw != null)
+            | ($raw | gsub("[`*]";"") | ascii_downcase) as $h
+            | select(($h|length) >= 7 and ($head|startswith($h)))
+            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p | gsub("\\s+$";"") ]
       | unique | join(" | ")' "$1" 2>/dev/null || true
   else
     jq -r '
@@ -115,6 +126,18 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
+  # A HEAD line is read the way produced_of and check_pr_verdict.py's names_head() read it: backticks
+  # and asterisks stripped, lower-cased, a prefix of at least seven characters. The reviewer's z6
+  # case is a GO whose HEAD line is `3bca70d3` beside a full-head GO at the same head; with strict
+  # equality here that verdict counted for nothing and the money-path rule saw one lane instead of two.
+  names_tree() {
+    local s=$1
+    [ -n "$s" ] || return 1
+    s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
+    [ "${#s}" -ge 7 ] || return 1
+    case "$head" in "$s"*) return 0 ;; esac
+    return 1
+  }
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
@@ -159,7 +182,7 @@ gate() {
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO) [ -n "$ch" ] && names_tree "$ch" && [ -n "$lane" ] && go_lanes+=("$lane") ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
@@ -366,6 +389,14 @@ APPROVED BY: security reviewer
   if [ "$pv" = "cashier lane" ]; then pass=$((pass+1)); echo "PASS  z4 an older head's GO does not vote on PRODUCED BY (got: $pv)"
   else failn=$((failn+1)); echo "FAIL  z4 an older head's GO does not vote on PRODUCED BY (got: ${pv:-nothing})"; fi
   run_case "z5 a GO at an older head with another PRODUCED BY beside a GO at this head" 0 "$tmp/code.json" "cashier lane" "" "$tmp/heads.json" "" "GATE PASS"
+  # The reviewer's case: an abbreviated, backticked HEAD line names the same head as a full one.
+  # check_pr_verdict.py accepted it while this gate called it no verdict at all.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(body "\`${head:0:7}\`" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/abbrev.json"
+  run_case "z6 a GO naming the head abbreviated and backticked still counts" 0 "$tmp/money.json" "CI lane" "" "$tmp/abbrev.json" "" "GATE PASS"
+  local av; av=$(produced_of "$tmp/abbrev.json" "$head")
+  if [ "$av" = "CI lane" ]; then pass=$((pass+1)); echo "PASS  z7 an abbreviated HEAD line is read by produced_of (got: $av)"
+  else failn=$((failn+1)); echo "FAIL  z7 an abbreviated HEAD line is read by produced_of (got: ${av:-nothing})"; fi
 
   local rep=0 rc
   for i in $(seq 1 20); do

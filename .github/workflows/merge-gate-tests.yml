@@ -9,12 +9,15 @@ on:
   pull_request:
     paths:
       - 'tool/merge_gate.sh'
+      - 'tool/test_merge_gate_writer.py'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
     branches: [master]
     paths:
       - 'tool/merge_gate.sh'
+      - 'tool/test_merge_gate_writer.py'
+      - '.github/workflows/merge-gate.yml'
 
 permissions:
   contents: read
@@ -31,6 +34,8 @@ jobs:
         run: bash tool/merge_gate.sh --self-test
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
+      - name: The check write, run against a stub API in both jobs
+        run: python3 tool/test_merge_gate_writer.py
       - name: The cases, fifty times - a race shows as a red on some run and not others
         run: |
           red=0

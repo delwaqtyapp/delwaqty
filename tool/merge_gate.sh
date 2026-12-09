@@ -8,6 +8,14 @@
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #
+# WHAT THIS PROVES, AND WHAT IT DOES NOT. A verdict is comment text selected by the account that
+# posted it (VERDICT_LOGIN), and APPROVED BY: / PRODUCED BY: are free text inside that comment.
+# Every lane posts as the same account, so a green gate proves that a GO naming this head exists
+# and that its fields name two distinct lanes, one of them the security lane on a money diff. It
+# does not prove who wrote it: the producing lane can type any name it likes and this gate will
+# read it. Stated here so a green gate is never mistaken for a signature. Fixing that needs a
+# distinct identity per lane, which is a separate change.
+#
 # MUTANT is set only by --mutants, which removes one rule at a time so the suite can be shown to
 # go red without it. A rule whose test has never been red is untested.
 set -uo pipefail
@@ -225,10 +233,12 @@ gate() {
 
   if [ "$fails" -gt 0 ]; then
     echo "NOT MERGEABLE: $fails refusal(s)"
-    # A head nobody has verdicted yet is not a refusal - nothing has been judged, and the verdicts
-    # are a response to a run that has to happen first. Exit 4 so the caller can report neutral,
-    # which keeps the merge blocked without leaving a failure on the head that a later run cannot
-    # clear.
+    # A head nobody has verdicted yet is not a refusal by a reviewer - nothing has been judged, and
+    # the verdicts are a response to a run that has to happen first. Exit 4 so the caller can tell
+    # this apart from a refusal. The conclusion it posts is a FAILURE all the same: neutral
+    # satisfies a required check on GitHub, so neutral here means an unreviewed head merges. The
+    # comment job re-runs this gate when a verdict arrives and updates the same check run in place,
+    # so the failure clears on the GO without a push.
     if [ "$NOVERDICT" = 1 ] && [ "$fails" = 1 ]; then return 4; fi
     return 2
   fi
@@ -298,8 +308,9 @@ APPROVED BY: security reviewer
   run_case "c non-money PR with one code GO" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "d security HOLD answered by a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
-  # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
-  # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
+  # A head with no verdict naming it is not a refusal: nothing has been judged yet. 4 is the code
+  # for that, and the caller maps it to a FAILURE - not neutral, which would satisfy the required
+  # check - and the comment job clears it when the verdict arrives.
   run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
@@ -346,14 +357,14 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
-  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
-  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  # The mapping the required check depends on. Only a pass is a pass: neutral satisfies a required
+  # check, so a refusal, a could-not-judge and a nothing-to-judge all have to land as a failure.
   local m ok=1
-  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+  for pair in "0:success" "2:failure" "3:failure" "4:failure"; do
     m=$(conclusion_for "${pair%%:*}")
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
-  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, refusal failure, and both cannot-judge outcomes failure, because neutral satisfies a required check"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -390,23 +401,35 @@ mutations() {
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
 
 conclusion_for() {
-  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # The conclusion a required context may carry for this outcome. ONLY a pass is a pass. GitHub
+  # counts a neutral conclusion as satisfying a required check - "Required status checks must have
+  # a successful, skipped, or neutral status before collaborators can make changes to a protected
+  # branch" (docs.github.com, about protected branches) - so mapping "nothing to judge yet" (4) or
+  # "could not judge" (3) to neutral is a green light for a head nobody reviewed. That mapping was
+  # in the tree until 2026-12-09 and a one-lane money-path diff merged on it.
   case "$1" in
     0) echo success ;;
-    3|4) echo neutral ;;
     *) echo failure ;;
   esac
 }
 
 live() {
-  local n=$1 repo=$2 dir; dir=$(mktemp -d)
+  # $3 is an optional pinned head. When it is given the gate refuses to judge any other sha: the
+  # files, comments and checks it reads are the pull request's, so a run that named a different sha
+  # would attribute them to a commit it never read. The caller passes the sha it will write the
+  # conclusion about, so the gate cannot read a different head live and the caller's write cannot
+  # describe a different commit from the one judged.
+  local n=$1 repo=$2 pin=${3:-} dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
   local api="https://api.github.com/repos/$repo"
   local pr; pr=$(api "$api/pulls/$n")
   local head base_sha mergeable
   head=$(printf '%s' "$pr" | jq -r '.head.sha // empty')
+  if [ -n "$pin" ] && [ "$pin" != "$head" ]; then
+    echo "REFUSED: --head $pin is not the head of #$n (which is ${head:-unreadable}); the verdicts and files this gate reads belong to that pull request, so judging another sha would attribute them to it"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
+  if [ -n "$pin" ]; then head="$pin"; fi
   base_sha=$(printf '%s' "$pr" | jq -r '.base.sha // empty')
   mergeable=$(printf '%s' "$pr" | jq -r '.mergeable')
   if [ -z "$head" ] || [ -z "$base_sha" ]; then echo "REFUSED: could not read the head and base of #$n"; return 2; fi
@@ -486,9 +509,9 @@ case "${1:-}" in
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;
   --pr)
-    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
-    live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+    shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}; PIN=""
+    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; --head) PIN=$2; shift 2 ;; *) shift ;; esac; done
+    live "$PRN" "$REPO" "$PIN"; exit $? ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--head SHA] | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

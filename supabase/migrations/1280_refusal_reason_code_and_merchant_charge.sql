@@ -56,6 +56,12 @@ BEGIN
   IF to_regclass('public.platform_settings') IS NULL THEN
     RAISE EXCEPTION '1280 A0: platform_settings is missing, so the door check has no settings row';
   END IF;
+  IF to_regprocedure('public.has_financial_permission(uuid,text)') IS NULL THEN
+    RAISE EXCEPTION '1280 A0: has_financial_permission is missing (561), so the release has no gate';
+  END IF;
+  IF to_regprocedure('public.write_audit(text,text,text,jsonb)') IS NULL THEN
+    RAISE EXCEPTION '1280 A0: write_audit is missing (357), so a release would move money unlogged';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'merchants'
                     AND column_name = 'owner_user_id') THEN

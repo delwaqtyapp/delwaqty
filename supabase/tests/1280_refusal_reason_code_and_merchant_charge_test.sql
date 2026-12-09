@@ -10,6 +10,9 @@
 --   E  what this file must NOT bring in: no customer debt table, no waiver table.
 --   F  the door check: at the door the fee is paid at report time; away from it the
 --      fee is held on the incident with its reason, and the reviewed release pays it.
+--   F2 a second release pays nothing more, and does not re-set the hold.
+--   F3 a caller without the financial permission is refused before any row is
+--      written, and the same incident is releasable by a caller who has it.
 --
 -- The fixture and the report helper are 1159's, unchanged: they drive the real path
 -- (captain_report_customer_refused -> the finalizer -> the order row) rather than
@@ -20,7 +23,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(21);
+SELECT plan(30);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -242,6 +245,73 @@ SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e,
 SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t912 t
             WHERE i.order_id = t.o_damaged),
   'false', 'the hold is cleared once it is paid');
+
+
+-- ── F2: a second call pays nothing more ─────────────────────────────────
+-- One release paying one row is not the same fact as a second release paying
+-- nothing. The hold is the only thing that says "not paid yet", so assert the
+-- refusal and the row count together.
+DO $rel2$ DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(
+         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged));
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('t912.rel2', v::text, true);
+END $rel2$;
+SELECT is((current_setting('t912.rel2', true)::jsonb ->> 'code'),
+  'NOT_HELD', 'a second release refuses: the hold is already clear');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_damaged),
+  1::bigint, 'a second release does not pay the fee again');
+SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_damaged),
+  'false', 'a second release does not re-set the hold');
+
+-- ── F3: who may call it ─────────────────────────────────────────────────
+-- A release anyone authenticated can reach is a way to move money with no
+-- authority behind it, so the negative case is the assertion that matters.
+SELECT is((pg_temp.t912_report((SELECT o_wrong FROM _t912), 'غلط', 'wrong') ->> 'captain_fee_held'),
+  'true', 'a second held fee, for the permission check');
+
+DO $rel3$ DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.cu::text, true);  -- the customer: no financial permission
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(
+         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong));
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('t912.rel3', v::text, true);
+END $rel3$;
+SELECT is((current_setting('t912.rel3', true)::jsonb ->> 'code'),
+  'FORBIDDEN', 'a caller without the financial permission is refused');
+SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_wrong),
+  0::bigint, 'the refused caller writes no ledger row');
+SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t912 t
+            WHERE i.order_id = t.o_wrong),
+  'true', 'the refused caller leaves the hold for someone with authority');
+
+-- the same incident, the same call, by a caller who holds the permission: the
+-- refusal was about authority, not about the fee
+DO $rel4$ DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_release_held_refusal_fee(
+         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong));
+  PERFORM set_config('role', 'postgres', true);
+  PERFORM set_config('t912.rel4', v::text, true);
+END $rel4$;
+SELECT is((current_setting('t912.rel4', true)::jsonb ->> 'code'),
+  'OK', 'finance releases the fee the customer could not');
+SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t
+            WHERE e.order_id = t.o_wrong),
+  'cancellation_compensation/15.00', 'and it lands on the captain ledger once');
 
 -- ── E: the models this file deliberately does not bring ──────────────────
 SELECT ok(to_regclass('public.customer_delivery_debts') IS NULL,

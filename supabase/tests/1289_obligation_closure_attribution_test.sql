@@ -411,16 +411,25 @@ BEGIN
     'fixture: the three users handle_new_user should have written are not there';
   ASSERT public._is_owner_uid(v_owner), 'fixture: the toggle fixture owner is not an owner, so '
     'owner_set_insurance_enabled would refuse it and the case would measure the wrong thing';
-  ASSERT (SELECT owner_user_id FROM public.merchants WHERE id = v_shop) = v_shop_owner,
-    'fixture: the shop is not owned by the user that mints the remittance token';
-  ASSERT (SELECT user_id FROM public.drivers WHERE id = v_drv) = v_drv_user,
-    'fixture: the captain row is not the user that scans the QR';
 
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
   VALUES (v_shop, 'zz1289-toggle-shop', v_shop_owner, 'cafe', 'active');
 
   INSERT INTO public.drivers(id, user_id, full_name)
   VALUES (v_drv, v_drv_user, 'zz1289 toggle captain');
+
+  -- Read back what the two inserts above wrote. These read-backs used to run before the inserts,
+  -- so they compared null against the expected user and blamed the owner for a row that did not
+  -- exist yet. Each one now names which failure it is: no row at all, or a row pointing at the
+  -- wrong user. Those are different fixture defects and the next reader will hit the first.
+  ASSERT EXISTS (SELECT 1 FROM public.merchants WHERE id = v_shop),
+    'fixture: the toggle shop row was not created, so nothing can own it';
+  ASSERT (SELECT owner_user_id FROM public.merchants WHERE id = v_shop) = v_shop_owner,
+    'fixture: the toggle shop exists but is not owned by the user that mints the remittance token';
+  ASSERT EXISTS (SELECT 1 FROM public.drivers WHERE id = v_drv),
+    'fixture: the captain row was not created, so there is no captain to scan the QR';
+  ASSERT (SELECT user_id FROM public.drivers WHERE id = v_drv) = v_drv_user,
+    'fixture: the captain row exists but is not the user that scans the QR';
 
   -- Both orders and both obligations are written while the switch is off, so nothing here depends
   -- on the reservation trigger having cover to hold.

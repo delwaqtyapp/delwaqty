@@ -158,7 +158,7 @@ $c1$, 'a cancelled order with a prior partial credit pays its remainder through 
 -- name and a second approval of the same request pays nothing.
 SELECT lives_ok($c2$
 DO $b2$
-DECLARE v_w0 numeric; v jsonb; v_req uuid;
+DECLARE v_w0 numeric; v jsonb; v_req uuid; v_rows int;
 BEGIN
   PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000001');
   PERFORM pg_temp.mk_order('1a000000-0000-0000-0000-000000000202','preparing');
@@ -177,10 +177,19 @@ BEGIN
   END IF;
   v_w0 := pg_temp.wallet();
 
+  -- The remainder is paid by now, so the order is 'refunded' and the paid guard
+  -- answers before the pending/approved refusal: a second request is refused
+  -- NOT_REFUNDABLE rather than ALREADY_REQUESTED. The first execution of this
+  -- case asserted the other name and was wrong about the guard order, not about
+  -- the property; what matters is that it is refused and writes no row.
   PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000002');
   v := public.request_refund('1a000000-0000-0000-0000-000000000202','other','1258 case 2 twice');
-  IF coalesce((v ->> 'code'), '') <> 'ALREADY_REQUESTED' THEN
-    RAISE EXCEPTION '1258 case 2: a second request on the same order answered % not ALREADY_REQUESTED', v;
+  IF coalesce((v ->> 'code'), '') <> 'NOT_REFUNDABLE' THEN
+    RAISE EXCEPTION '1258 case 2: a second request on the same order answered % not NOT_REFUNDABLE', v;
+  END IF;
+  SELECT count(*) INTO v_rows FROM public.refund_requests WHERE order_id = '1a000000-0000-0000-0000-000000000202';
+  IF v_rows <> 1 THEN
+    RAISE EXCEPTION '1258 case 2: % request row(s) exist for one order after the second attempt', v_rows;
   END IF;
 
   PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000001');

@@ -645,9 +645,15 @@ BEGIN
   -- row said amount 100 / settled 60 / nothing. With the closure constraint in place that is not a
   -- wrong number, it is a dead door: a merchant scanning a remittance QR while the insurance switch
   -- is off could not complete at all. The carry is written first here, and the row then names it.
+  --
+  -- The anchor is the carry block as it stands AFTER 1286, not as 1256 wrote it: 1286 adds the
+  -- carried_at marker and its two comment lines, and an anchor taken from 1256 alone matches
+  -- nothing and stops the chain. That is what this block did on its first run.
   v_a := $q$        IF ob.order_id IS NOT NULL THEN
-          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
-          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours'
+          -- 1286: the marker. This row is a debt the delivery code must not settle:
+          -- it holds cash that did not arrive, and only a cash route can close it.
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at)
+          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now()
            WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
                               WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open')
           ON CONFLICT DO NOTHING;
@@ -662,8 +668,10 @@ BEGIN
 
   v_a := $q$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
   v_b := $q$        IF ob.order_id IS NOT NULL THEN
-          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
-          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours'
+          -- 1286: the marker. This row is a debt the delivery code must not settle:
+          -- it holds cash that did not arrive, and only a cash route can close it.
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at)
+          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now()
            WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
                               WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open')
           ON CONFLICT DO NOTHING;
@@ -682,9 +690,15 @@ BEGIN
   v_def := replace(v_def, v_a, v_b);
   EXECUTE v_def;
 
-  IF position('jsonb_build_object(''kind'', ''carried'', ''carry_id'',' in
-              pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure)) = 0 THEN
+  v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
+  IF position('jsonb_build_object(''kind'', ''carried'', ''carry_id'',' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch still settles for less without naming the carry that holds the difference';
+  END IF;
+  -- 1286's marker has to survive the move: the carry this branch writes is the row the delivery
+  -- code must refuse, and carried_at is what says so.
+  IF position('carried_at)' in v_def) = 0
+     OR position('interval ''24 hours'', now()' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 B5b postcheck: the moved carry insert dropped 1286''s carried_at marker, so the delivery code would settle a debt that holds cash nobody received';
   END IF;
 
   -- (6) merchant_stop_remittance, cash mode. The merchant is declaring that the difference was

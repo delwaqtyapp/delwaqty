@@ -12,7 +12,7 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(8);
+SELECT plan(10);
 
 CREATE TEMP TABLE _1228_fx AS
 SELECT
@@ -23,7 +23,9 @@ SELECT
   '55555555-5555-5555-5555-555555555555'::uuid AS order_a,
   '66666666-6666-6666-6666-666666666666'::uuid AS order_b,
   '77777777-7777-7777-7777-777777777777'::uuid AS order_c,
-  '88888888-8888-8888-8888-888888888888'::uuid AS order_d;
+  '88888888-8888-8888-8888-888888888888'::uuid AS order_d,
+  '99999999-9999-9999-9999-999999999999'::uuid AS order_e,
+  'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid AS order_f;
 
 INSERT INTO auth.users (id, email) VALUES
   ('11111111-1111-1111-1111-111111111111','1228-owner@example.test'),
@@ -51,7 +53,9 @@ INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, sub
   ('55555555-5555-5555-5555-555555555555','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100),
   ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100),
   ('77777777-7777-7777-7777-777777777777','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','refunded',100,100),
-  ('88888888-8888-8888-8888-888888888888','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100);
+  ('88888888-8888-8888-8888-888888888888','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100),
+  ('99999999-9999-9999-9999-999999999999','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100),
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100);
 
 INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details, status)
 VALUES ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222',100,'other','1228 live request','pending');
@@ -141,22 +145,30 @@ BEGIN
   END IF;
 END $c5$, 'cancel then settle refuses and leaves the merchant unchanged');
 
--- 6. a partial amount is refused by name and leaves merchant, customer and order unchanged
+-- 6. a PARTIAL is allowed: the customer is credited, the merchant debited, the
+--    request path untouched, and the order stays PAID because the money did not
+--    all come back. The flip is what must not lie, not the partial.
 SELECT lives_ok($c6$
 DECLARE v jsonb; w numeric; b numeric; ps text;
 BEGIN
   v := public.admin_settle_customer_refund_from_merchant_insurance(
-         '66666666-6666-6666-6666-666666666666', 40, '1228 case 6');
-  IF (v->>'code') IS DISTINCT FROM 'PARTIAL_REFUND_NOT_SUPPORTED' THEN
-    RAISE EXCEPTION '1228 case 6: a partial refund was not refused by name: %', v;
+         '99999999-9999-9999-9999-999999999999', 40, '1228 case 6 partial');
+  IF COALESCE((v->>'ok')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION '1228 case 6: a partial refund was refused: %', v;
+  END IF;
+  IF COALESCE((v->>'order_refunded')::boolean,true) IS NOT FALSE THEN
+    RAISE EXCEPTION '1228 case 6: a 40 of 100 refund reported the order as refunded: %', v;
   END IF;
   SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
   SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
-  SELECT payment_status INTO ps FROM public.orders WHERE id='66666666-6666-6666-6666-666666666666';
-  IF b <> 300 OR w <> 200 OR ps <> 'refunded' THEN
-    RAISE EXCEPTION '1228 case 6: the partial refusal moved state - insurance % wallet % order %', b, w, ps;
+  SELECT payment_status INTO ps FROM public.orders WHERE id='99999999-9999-9999-9999-999999999999';
+  IF w <> 240 OR b <> 260 THEN
+    RAISE EXCEPTION '1228 case 6: a partial moved the wrong money - wallet % insurance %', w, b;
   END IF;
-END $c6$, 'a partial amount is refused and leaves merchant, customer and order unchanged');
+  IF ps <> 'paid' THEN
+    RAISE EXCEPTION '1228 case 6: the order is % after a partial refund, and only a full one may flip it', ps;
+  END IF;
+END $c6$, 'a partial refund credits and debits but leaves the order paid');
 
 -- 7. a STANDING credit for the same (refund, order) reference refuses, and the
 --    merchant is not debited for a credit that will not be made
@@ -201,6 +213,45 @@ BEGIN
     RAISE EXCEPTION '1228 case 8: anon can execute the settle';
   END IF;
 END $c8$, 'authenticated can execute the settle and anon cannot');
+
+-- 9. LIMIT PINNED, NOT A RULE ASSERTED. A second settle on the same order is a
+--    no-op because the one-refund-per-order limit is structural today: the
+--    refund_payout row, the (order_id, kind) conflict key and the
+--    ('refund', order_id) credit all make a second refund unreachable. This case
+--    exists so that if that limit ever changes, the change has to come here and
+--    say so - it is not a statement that one refund per order is correct.
+SELECT lives_ok($c9$
+DECLARE v jsonb; w numeric; b numeric; ps text;
+BEGIN
+  v := public.admin_settle_customer_refund_from_merchant_insurance(
+         '99999999-9999-9999-9999-999999999999', 60, '1228 case 9 second partial');
+  IF COALESCE((v->>'already')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION '1228 case 9: a second settle on the same order was not reported as already done: %', v;
+  END IF;
+  SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
+  SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
+  SELECT payment_status INTO ps FROM public.orders WHERE id='99999999-9999-9999-9999-999999999999';
+  IF w <> 240 OR b <> 260 OR ps <> 'paid' THEN
+    RAISE EXCEPTION '1228 case 9: the second settle moved something - wallet % insurance % order %', w, b, ps;
+  END IF;
+END $c9$, 'a second settle on the same order is a no-op');
+
+-- 10. an amount over the order total is refused by name and changes nothing
+SELECT lives_ok($c10$
+DECLARE v jsonb; w numeric; b numeric; ps text;
+BEGIN
+  v := public.admin_settle_customer_refund_from_merchant_insurance(
+         'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 120, '1228 case 10 over total');
+  IF (v->>'code') IS DISTINCT FROM 'AMOUNT_EXCEEDS_ORDER_TOTAL' THEN
+    RAISE EXCEPTION '1228 case 10: an over-total refund was not refused by name: %', v;
+  END IF;
+  SELECT balance INTO w FROM public.wallets WHERE user_id='22222222-2222-2222-2222-222222222222';
+  SELECT balance INTO b FROM public.merchant_insurance_accounts WHERE merchant_id='44444444-4444-4444-4444-444444444444';
+  SELECT payment_status INTO ps FROM public.orders WHERE id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  IF w <> 240 OR b <> 260 OR ps <> 'paid' THEN
+    RAISE EXCEPTION '1228 case 10: the refusal moved something - wallet % insurance % order %', w, b, ps;
+  END IF;
+END $c10$, 'an amount over the order total is refused and changes nothing');
 
 SELECT * FROM finish();
 ROLLBACK;

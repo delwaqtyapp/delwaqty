@@ -10,9 +10,20 @@
 -- (wallet, reference_type, reference_id), so the ORDER is the idempotency key.
 -- A settle followed by a cancel credits once, and a second settle is a no-op.
 --
--- Full refunds only. A partial amount is refused by name
--- (PARTIAL_REFUND_NOT_SUPPORTED); the permanent block on partials is a
--- recorded limit, not something this migration fixes.
+-- Partials are allowed and the FLIP is what tells the truth. A merchant
+-- refunding 150 of 165 is a normal shop event, so refusing it was the wrong
+-- rule; what must never happen is an order marked refunded when only part of
+-- the money came back. The order flips only when the amount refunded reaches
+-- the order total; a partial leaves it paid.
+--
+-- One refund per order is the current limit, and it is structural rather than
+-- chosen here: this function returns 'already' when a refund_payout row exists
+-- for the order (the #611 idempotency guard), the ledger's ON CONFLICT keys on
+-- (order_id, kind), and _wallet_credit dedupes the customer credit on
+-- ('refund', order_id). So a second partial settle cannot reach this body, and
+-- a cumulative cap here would be a guard that can never fire. When multiple
+-- refunds per order become a requirement, the key has to change in all three
+-- places at once, and that is a design of its own.
 --
 -- PREREQUISITE: 1227_two_insurance_switches.sql (PR #836) installs the body
 -- this patches, the one that reads public._merchant_insurance_enabled().
@@ -50,7 +61,7 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer; v_closed_row integer; v_balance_after numeric; v_ledger_row integer;
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer; v_closed_row integer; v_balance_after numeric; v_ledger_row integer; v_flipped_row integer;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -83,12 +94,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
       'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
-  -- 1228: FULL refunds only. A partial amount is refused by name and leaves
-  -- merchant, customer and order untouched.
-  IF round(p_amount, 2) <> o.total_amount THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'PARTIAL_REFUND_NOT_SUPPORTED',
-      'amount', round(p_amount, 2), 'order_total', o.total_amount);
-  END IF;
+
   -- 749 review fix (second pass): only a PAID order can be refunded.
   IF o.payment_status IS DISTINCT FROM 'paid' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'ORDER_NOT_PAID', 'payment_status', o.payment_status);
@@ -169,15 +175,23 @@ BEGIN
    WHERE order_id = p_order_id AND status = 'pending'
    RETURNING 1 INTO v_closed_row;
   v_closed := CASE WHEN v_closed_row IS NULL THEN 0 ELSE 1 END;
-  -- The status flip stays conditional as belt and braces (749 review fix): only
-  -- an order that is PAID and not already refunded becomes 'refunded'.
-  UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';
+  -- 1228: the flip is the statement that the customer got their money back, so
+  -- it happens only when the refunds for this order reach the total. A partial
+  -- leaves the order paid. The WHERE clause stays as belt and braces (749
+  -- review fix): only an order that is PAID becomes 'refunded'.
+  IF round(p_amount, 2) >= o.total_amount THEN
+    UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid'
+     RETURNING 1 INTO v_flipped_row;
+  ELSE
+    v_flipped_row := NULL;
+  END IF;
   INSERT INTO public.notifications (user_id, title, body, type, data, priority, send_push)
   SELECT m.owner_user_id, 'تم خصم استرداد من فلوس التأمين',
          'اتخصم ' || round(p_amount, 2)::text || ' جنيه من فلوس تأمين المحل — استرداد عميل.',
          'insurance_refund', jsonb_build_object('order_id', p_order_id, 'amount', p_amount), 'normal', true
     FROM public.merchants m WHERE m.id = o.merchant_id;
-  RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2), 'credited', true, 'closed_requests', v_closed);
+  RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2), 'credited', true,
+    'closed_requests', v_closed, 'order_refunded', v_flipped_row IS NOT NULL);
 END;
 $function$;
 -- 1228 review fix (blocking): 749 grants this RPC to authenticated and revokes
@@ -201,7 +215,7 @@ BEGIN
   v_credit := position('_wallet_credit(' in v_body);
   v_flip   := position('payment_status = ''refunded''' in v_body);
   IF v_credit = 0 THEN RAISE EXCEPTION '1228 postcheck: the installed body does not credit the customer'; END IF;
-  IF position('PARTIAL_REFUND_NOT_SUPPORTED' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the partial refund refusal is missing'; END IF;
+  IF position('>= o.total_amount' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the flip is not gated on the amount reaching the order total, so a partial would mark the order refunded'; END IF;
   IF position('''refund'', p_order_id' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the credit reference is not (''refund'', order_id), so a cancel could credit twice'; END IF;
   IF position('REFUND_ALREADY_CREDITED' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the duplicate-credit refusal is missing, so a credit another path already made would still debit the merchant'; END IF;
   IF position('''duplicate''' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the body does not read the duplicate flag that _wallet_credit returns'; END IF;

@@ -121,7 +121,7 @@ GRANT EXECUTE ON FUNCTION public._rls_admin_gate_ok() TO service_role;
 
 DO $guard$
 BEGIN
-  IF NOT public._rls_admin_gate_ok() THEN
+  IF public._rls_admin_gate_ok() IS NOT TRUE THEN
     RAISE EXCEPTION '1273 aborted: the admin-branch pre-state has moved (a policy is missing, a predicate is gone, or this file is already half applied). No policy has been altered.';
   END IF;
 END
@@ -175,3 +175,37 @@ ALTER POLICY settlements_admin_region ON public.platform_settlements
          OR ((SELECT public._is_active_admin_uid((SELECT auth.uid())))
              AND region_id IS NOT NULL
              AND region_id IN (SELECT public._admin_scope_region_ids())));
+
+-- The guard accepts the pre-state and the post-state, so on its own it cannot prove that the
+-- four ALTER POLICY statements above landed. This does: it asserts the post-state by name, and
+-- it raises rather than leave a half-gated file behind. A migration that cannot fail when its
+-- own DDL did nothing is a migration that reports success for work it did not do.
+DO $post$
+DECLARE
+  v_bad text;
+BEGIN
+  SELECT string_agg(x.what, ' ') INTO v_bad FROM (
+    SELECT t.tbl || '.' || t.pol AS what
+      FROM (VALUES
+        ('orders',         'Admins can view all orders'),
+        ('orders',         'Admins can update any order'),
+        ('order_payments', 'order_payments_select')) AS t(tbl, pol)
+     WHERE NOT EXISTS (
+       SELECT 1 FROM pg_policies p
+        WHERE p.schemaname = 'public' AND p.tablename = t.tbl AND p.policyname = t.pol
+          AND position('_is_active_admin_uid'
+                       in coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) > 0)
+    UNION ALL
+    SELECT 'platform_settlements.settlements_admin_region'
+     WHERE NOT EXISTS (
+       SELECT 1 FROM pg_policies p
+        WHERE p.schemaname = 'public' AND p.tablename = 'platform_settlements'
+          AND p.policyname = 'settlements_admin_region'
+          AND position('_admin_scope_region_ids' in coalesce(p.qual, '')) > 0
+          AND position('is_admin_for_region' in coalesce(p.qual, '')) = 0)
+  ) x;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION '1273: the post-state is wrong after the ALTER POLICY statements: %', v_bad;
+  END IF;
+END
+$post$;

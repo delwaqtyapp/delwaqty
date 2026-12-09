@@ -346,6 +346,38 @@ wait_for_peers() {
   done
 }
 
+classify_red_context() {
+  # What the jobs API can prove about a red required context. Three outcomes and no fourth:
+  #   NO-JOB      the run posted no job under this name, so nothing ran under it at all
+  #   FAILED-STEP the job exists and the step that failed is named, with how many steps after it
+  #               never ran, so a reader can see whether a setup step stopped the job or a test
+  #               step is what failed
+  #   CANNOT-TELL the jobs could not be read, or the job has no steps, so the check run alone
+  #               cannot tell a job that never started from a test that failed
+  # It never guesses a cause. "Start local database failed" is a fact; "the runner had a port
+  # collision" is not, and this function does not say it.
+  local dir=$1 ctx=$2 jf="$1/jobs.json" job steps fname fnum after
+  local CT="  CANNOT-TELL: the jobs of the failing run could not be read, so this check run alone cannot tell a job that never started from a test that failed. Open the run's job page for the step log, or re-run the failed jobs and see whether it recurs."
+  if [ "${MUTANT:-}" = "blind_step_classification" ]; then echo "$CT"; return 1; fi
+  if [ ! -s "$jf" ]; then echo "$CT"; return 1; fi
+  job=$(jq -r --arg n "$ctx" '[.[] | select(.name == $n or (.name | startswith($n + " ")))] | last // empty' "$jf")
+  if [ -z "$job" ]; then
+    echo "  NO-JOB: the run that posted '$ctx' has no job of that name, so nothing ran under it and no test in it could have failed"
+    return 0
+  fi
+  steps=$(jq -r '(.steps // []) | length' <<<"$job")
+  if [ "$steps" = "0" ]; then echo "$CT"; return 1; fi
+  # Two calls, not one read: a step name contains spaces ("Run flutter test"), and a read that split
+  # on whitespace would name the step "Run".
+  fname=$(jq -r '[(.steps // [])[] | select(.conclusion == "failure")] | last // {} | .name // "-"' <<<"$job")
+  fnum=$(jq -r '[(.steps // [])[] | select(.conclusion == "failure")] | last // {} | .number // 0' <<<"$job")
+  if [ "$fname" = "-" ]; then echo "$CT"; return 1; fi
+  after=$(jq -r --argjson k "$fnum" '[(.steps // [])[] | select(.number > $k)] | length' <<<"$job")
+  echo "  FAILED-STEP: job '$(jq -r '.name' <<<"$job")' failed at step '$fname' (step $fnum of $steps); $after step(s) after it never ran"
+  echo "  That is what failed, not why. If the failing step is a setup step and the tests never ran, re-running the failed job is the first move; if it is a test step, the change is what failed."
+  return 0
+}
+
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
@@ -404,7 +436,8 @@ gate() {
       *)
         # A check that exists and is not a success refuses whatever the paths are. The exemption is
         # for a check that never reported, never for one that reported a failure.
-        echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
+        echo "PENDING: $ctx ($st|$cc)"; missing=1
+        if [ "$st" = "completed" ] && [ "$cc" = "failure" ]; then classify_red_context "$dir" "$ctx" || true; fi ;;
     esac
   done
   [ "$missing" = 0 ] || fails=$((fails+1))
@@ -550,6 +583,12 @@ self_test() {
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:(if .=="Harness suites" then "failure" else "success" end),app:"github-actions"})' > "$tmp/checks_harness_red.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\",\"supabase/harness/1262_old_name.sh\"]}" > "$tmp/rename.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"files_truncated\":true}" > "$tmp/trunc.json"
+  # The jobs API behind a red context. Three shapes and nothing else: a run with no job under the
+  # context's name, a job that stopped at a named step, and no jobs file at all because the call
+  # could not be read.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:(if .=="Test" then "failure" else "success" end),app:"github-actions",details_url:"https://github.com/o/r/actions/runs/1/job/2"})' > "$tmp/checks_test_red.json"
+  printf '%s' '[{"name":"Test","conclusion":"failure","steps":[{"name":"Set up job","number":1,"status":"completed","conclusion":"success"},{"name":"Run flutter test","number":2,"status":"completed","conclusion":"failure"},{"name":"Upload report","number":3,"status":"completed","conclusion":"skipped"}]}]' > "$tmp/jobs_teststep.json"
+  printf '%s' '[{"name":"Harness suites","conclusion":"failure","steps":[{"name":"Set up job","number":1,"status":"completed","conclusion":"success"}]}]' > "$tmp/jobs_nojob.json"
   # The producer's own construction, used here too. A fixture written by hand to match a guard proves
   # the guard agrees with the fixture, not with live(). files_truncated is passed as the string the
   # producer passes and --argjson stores a boolean, so the stored type and the comparison are the
@@ -566,14 +605,16 @@ self_test() {
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
 
-  run_case() { # name want dir produced approved commentsfile [checks] [text]
-    local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
+  run_case() { # name want dir produced approved commentsfile [checks] [text] [jobs] [not text]
+    local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-} jobsf=${9:-} nottext=${10:-}
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
+    if [ -n "$jobsf" ]; then cp "$jobsf" "$d2/jobs.json"; fi
     out=$(gate "$d2" "$produced" "$approved" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
+    if [ -n "$nottext" ] && grep -qF -- "$nottext" <<<"$out"; then ok=0; echo "      (found text that must not appear: $nottext)"; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
     printf '%s\n' "$out" | sed 's/^/      /'
     rm -rf "$d2"
@@ -675,6 +716,13 @@ PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
   # The exemption is for a check that never reported. A check that reported a failure refuses
   # whatever the paths are, so a red Harness suites on a client-only diff must not slip through.
   run_case "z14 a client-only diff with Harness suites red still refuses" 2 "$tmp/code_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_harness_red.json" "PENDING: Harness suites"
+  # The three shapes a red context can have when the gate goes to the API for the reason. The middle
+  # case is the one that matters: a test step that failed must read as a test step that failed, not
+  # as "cannot tell", because a real red dressed as an inconclusive is the failure mode this block
+  # exists to avoid.
+  run_case "z17 a red context whose run has no job of that name" 2 "$tmp/code_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_test_red.json" "NO-JOB" "$tmp/jobs_nojob.json"
+  run_case "z18 a red context that stopped at a test step is named, not called cannot-tell" 2 "$tmp/code_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_test_red.json" "FAILED-STEP: job 'Test' failed at step 'Run flutter test' (step 2 of 3); 1 step(s) after it never ran" "$tmp/jobs_teststep.json" "CANNOT-TELL"
+  run_case "z19 a red context whose jobs could not be read says cannot-tell" 2 "$tmp/code_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_test_red.json" "CANNOT-TELL"
   run_case "z15 a truncated changed-file list refuses, built by the producer" 2 "$tmp/trunc_live.json" "CI lane" "" "$tmp/a.json" "" "truncated"
   run_case "z16 a rename out of supabase/ still requires Harness suites, because previous_filename is in the list" 2 "$tmp/rename_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_none.json" "Harness suites is required for this diff"
   local rep=0 rc
@@ -836,6 +884,9 @@ mutations() {
   mutate python_group globdeep globroot globmid
   # The race itself: a context still running reported as a failure of the head.
   mutate pending_is_failure waitdeadline
+  # A red context reported as an unreadable one: without the classification a test step that failed
+  # reads as "cannot tell", which dresses a real red as an inconclusive.
+  mutate blind_step_classification z18
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -848,7 +899,27 @@ api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.g
 refresh_checks() {
   # Re-read the check runs at the head. CHECKS_URL is set by live(); the self-test replaces this
   # function, which is how the wait is driven without a network or a real clock.
-  api "$CHECKS_URL" | jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$1/checks.json"
+  api "$CHECKS_URL" | jq '[.check_runs[] | {id, name, status, conclusion, completed_at, details_url, app: (.app.slug // "none")}]' > "$1/checks.json"
+}
+
+refresh_jobs() {
+  # The jobs and their steps for every run that posted a red required context. A check run's own
+  # conclusion says a job failed; it does not say which step failed or whether the tests in it ran
+  # at all. This is the call that can say so, and it needs actions: read, which the workflow asks
+  # for and which reads nothing else.
+  local dir=$1 run jobs_all='[]' rid ctx row url jf
+  for ctx in "${REQUIRED_CONTEXTS[@]}"; do
+    row=$(ctx_row "$dir" "$ctx")
+    case "$row" in completed\|failure) ;; *) continue ;; esac
+    url=$(jq -r --arg n "$ctx" '[.[] | select(.name == $n or (.name | startswith($n + " ")))] | last | .details_url // empty' "$dir/checks.json")
+    rid=$(printf '%s' "$url" | sed -n 's#.*/actions/runs/\([0-9]\{1,\}\).*#\1#p')
+    [ -n "$rid" ] || continue
+    jf="$dir/jobs_$rid.json"
+    if [ ! -s "$jf" ]; then api "https://api.github.com/repos/$REPO/actions/runs/$rid/jobs?per_page=100" > "$jf" 2>/dev/null || : ; fi
+    [ -s "$jf" ] || continue
+    jobs_all=$(jq -c --slurpfile j "$jf" '. + [ ($j[0].jobs // [])[] | {name, conclusion, html_url, steps: [(.steps // [])[] | {name, number, status, conclusion}]} ]' <<<"$jobs_all")
+  done
+  printf '%s' "$jobs_all" > "$dir/jobs.json"
 }
 
 live() {
@@ -918,6 +989,7 @@ live() {
 
   CHECKS_URL="$api/commits/$head/check-runs?per_page=100"
   refresh_checks "$dir"
+  refresh_jobs "$dir"
 
   local produced
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)

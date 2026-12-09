@@ -3,6 +3,12 @@ on:
   push:
     branches: [master, 'release/**']
   pull_request:
+    # types includes labeled because the gate-rerun label is the only thing that re-judges a head
+    # without a push, and only a check run belonging to a pull_request run is counted (measured on
+    # #1380). A label that did not start one would leave the stale red contexts at the head exactly
+    # as they were, so the gate would have nothing new to read. The cost is that every label re-runs
+    # this matrix; on a public repository that is runner time and no money.
+    types: [opened, synchronize, reopened, labeled]
     # Any base branch, not just master. A pull request into a stacked branch
     # matched nothing here, so a stack could land with no CI on it at all and
     # master's push run was the only gate - after the merge, which is not a

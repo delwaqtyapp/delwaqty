@@ -50,6 +50,14 @@ name: Merge gate
 # what the last poster said. So the honest shape is a red whose first line says it could not judge,
 # naming what was still running. Do not "fix" it by posting a green.
 
+# What #1389 measured, in timestamps, because "a stale red" is easy to say and hard to believe. At
+# the head that merged: a red verdict-lanes from 11:02:59 sitting in the merge gate's own suite
+# (130532764691); the newest green verdict-lanes at 11:14:43 in suite 130531876835, and a red of the
+# same name in 130531877399; a label run green at 11:15:49 in suite 130538755774; the merge at
+# 11:16:07. Ten verdict-lanes checks across four suites at one head, and the merge API read the
+# oldest red of them. That is why the counted check has one producer and the comment job posts
+# nothing: the fix is fewer check runs under the name, not a newer green among them.
+#
 # The merge script itself is not in this tree yet. It lands as its own change, and the sequence it
 # implements is written out in #1385's body. Nothing in this workflow rests on it.
 
@@ -82,6 +90,11 @@ jobs:
       contents: read
       pull-requests: read
       checks: read
+      # Read-only, and only for one thing: when a required context is red, the gate asks for the
+      # jobs of that run to name the step that failed. A check run's conclusion says a job failed;
+      # it does not say which step, or whether the tests in it ran at all, and guessing that from a
+      # log is how a real red gets dressed as an inconclusive.
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:

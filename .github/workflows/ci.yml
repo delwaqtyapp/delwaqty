@@ -942,7 +942,8 @@ jobs:
           now_passing=()
           passed=0
           handed=0
-          reach_proven=0
+          reach_sentinel=0
+          reach_plan=0
           # Print what a failing file actually captured. The reason sits in the
           # middle as often as at the end: a raised exception carries its message
           # on the ERROR line and its payload on DETAIL/CONTEXT, and a pgTAP
@@ -1048,10 +1049,25 @@ jobs:
               # counts both so nobody has to guess which green they are looking at.
               lastline=$(grep -vE '^[[:space:]]*$' "$out" 2>/dev/null | tail -n1 | tr -d '\r' | cut -c1-200)
               if printf '%s' "$lastline" | grep -qiE 'all (assertions|checks|tests) passed|[[:space:]]tests? passed'; then
-                reach_proven=$((reach_proven + 1))
+                # The file wrote its own end marker as the last thing it printed.
+                reach_sentinel=$((reach_sentinel + 1))
                 echo "PASS  $f  reached its last line: $lastline"
+              elif printf '%s' "$lastline" | grep -qE '^ok [0-9]+'; then
+                # A TAP file prints its plan first and one ok line per assertion, so a last ok whose
+                # number equals the plan is the same file telling us it ran every assertion it
+                # planned. That is a different claim from a sentinel - it says the planned count was
+                # reached, not that a line followed the last assertion - so it is counted and
+                # printed separately, and the summary keeps the two apart.
+                n_ok=$(printf '%s' "$lastline" | sed -nE 's/^ok ([0-9]+).*/\1/p')
+                n_plan=$(grep -m1 -oE '^1\.\.[0-9]+' "$out" 2>/dev/null | sed -E 's/^1\.\.//')
+                if [ -n "$n_ok" ] && [ -n "$n_plan" ] && [ "$n_ok" = "$n_plan" ]; then
+                  reach_plan=$((reach_plan + 1))
+                  echo "PASS  $f  plan and last assertion agree: 1..$n_plan and ok $n_ok, so every planned assertion ran"
+                else
+                  echo "PASS  $f  last assertion ok ${n_ok:-none} against a plan of ${n_plan:-none}, so no reach claim: $lastline"
+                fi
               else
-                echo "PASS  $f  last line, no sentinel so not a reach claim: ${lastline:-<no output>}"
+                echo "PASS  $f  last line, no sentinel so no reach claim: ${lastline:-<no output>}"
               fi
             fi
             # Green is one bit over 304 invocations, and it hid the count: a file that
@@ -1095,7 +1111,8 @@ jobs:
             fi
             echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
-            echo "- reach proof: $reach_proven of $passed passing file(s) ended with a sentinel that proves they reached their last line. The other $((passed - reach_proven)) are green on 'no failing assertion', which is not a claim about how far they got."
+            echo "- reach proof, two different claims: $reach_sentinel passing file(s) ended with a sentinel that proves they reached their last line; $reach_plan more ended on a TAP assertion matching their plan, which proves every planned assertion ran but not that anything followed the last one."
+            echo "- reach coverage: $((reach_sentinel + reach_plan)) of ${#run[@]} SQL file(s) in the tree can prove how far they ran today; the other $(( ${#run[@]} - reach_sentinel - reach_plan )) make no reach claim, and $((passed - reach_sentinel - reach_plan)) of those are green on 'no failing assertion' alone, which says nothing about how far they got."
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
               echo ""

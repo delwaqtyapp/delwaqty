@@ -50,7 +50,7 @@ CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_ins
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer; v_debited integer; v_ledger integer;
+DECLARE o public.orders%ROWTYPE; a public.merchant_insurance_accounts%ROWTYPE; v_prev numeric; v_credit jsonb; v_closed integer; v_closed_row integer; v_balance_after numeric; v_ledger_row integer;
 BEGIN
   -- 557/601 rule: a money decision needs the financial-settlement approve
   -- permission, inside the admin's own region. The owner passes both checks:
@@ -125,18 +125,20 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'REFUND_ALREADY_CREDITED',
       'order_id', p_order_id, 'amount', round(p_amount, 2));
   END IF;
+  -- money_rowcount: the debit proves itself with RETURNING, not with a ROW_COUNT
+  -- counter. NULL here means no insurance row was touched, so no money moved.
   UPDATE public.merchant_insurance_accounts SET balance = balance - round(p_amount, 2), updated_at = now()
-   WHERE merchant_id = o.merchant_id;
-  GET DIAGNOSTICS v_debited = ROW_COUNT;
-  IF v_debited = 0 THEN
+   WHERE merchant_id = o.merchant_id
+   RETURNING balance INTO v_balance_after;
+  IF v_balance_after IS NULL THEN
     RAISE EXCEPTION 'MERCHANT_INSURANCE_NOT_DEBITED: no merchant_insurance_accounts row for merchant %; refusing to credit a customer from a debit that did not happen', o.merchant_id;
   END IF;
   INSERT INTO public.merchant_insurance_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
   VALUES (o.merchant_id, 'refund_payout', p_order_id, -round(p_amount, 2), a.balance - round(p_amount, 2),
           'customer refund - ' || public._749_clean_text(p_reason), auth.uid())
-  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING;
-  GET DIAGNOSTICS v_ledger = ROW_COUNT;
-  IF v_ledger = 0 THEN
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING 1 INTO v_ledger_row;
+  IF v_ledger_row IS NULL THEN
     RAISE EXCEPTION 'REFUND_LEDGER_ROW_MISSING: the refund_payout ledger insert for order % wrote nothing, so the debit has no row; refusing the whole refund', p_order_id;
   END IF;
   -- 1228: the customer is credited in the SAME transaction as the debit, under
@@ -164,8 +166,9 @@ BEGIN
      SET status = 'approved', approved_amount = round(p_amount, 2),
          reviewed_by = auth.uid(), reviewed_at = now(),
          review_note = COALESCE(review_note, 'closed by merchant-insurance settle')
-   WHERE order_id = p_order_id AND status = 'pending';
-  GET DIAGNOSTICS v_closed = ROW_COUNT;
+   WHERE order_id = p_order_id AND status = 'pending'
+   RETURNING 1 INTO v_closed_row;
+  v_closed := CASE WHEN v_closed_row IS NULL THEN 0 ELSE 1 END;
   -- The status flip stays conditional as belt and braces (749 review fix): only
   -- an order that is PAID and not already refunded becomes 'refunded'.
   UPDATE public.orders SET payment_status = 'refunded' WHERE id = p_order_id AND payment_status = 'paid';

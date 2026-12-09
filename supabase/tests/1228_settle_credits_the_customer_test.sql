@@ -53,8 +53,8 @@ INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, sub
   ('77777777-7777-7777-7777-777777777777','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','refunded',100,100),
   ('88888888-8888-8888-8888-888888888888','22222222-2222-2222-2222-222222222222','44444444-4444-4444-4444-444444444444','delivered','paid',100,100);
 
-INSERT INTO public.refund_requests (order_id, user_id, amount, reason, status)
-VALUES ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222',100,'1228 live request','pending');
+INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details, status)
+VALUES ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222',100,'other','1228 live request','pending');
 
 SELECT set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111', true);
 

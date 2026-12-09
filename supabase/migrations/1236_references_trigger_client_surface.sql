@@ -1,15 +1,24 @@
--- 1210: the client REFERENCES/TRIGGER surface, carried from 906.
+-- 1236: the client REFERENCES/TRIGGER surface, carried from 906.
 --
 -- WHY THIS FILE EXISTS, AND WHY IT IS NOT NEW WORK
---   906 is on master today and is dead where it sits: below production's registry
---   high-water, no row in supabase_migrations.schema_migrations, and one of the
---   eleven names on the dead list (875, 876, 878, 885, 900, 903, 906, 919, 929,
---   941, 942). So the revoke that one ruling described as "migration 1119" has in
---   fact existed since 906 and has never run on a production-shaped database where it
---   sits below the registry high-water (it does run, in numeric order, in every CI chain
---   build). No file numbered 1119 does this
+--   906 is on master today and, on the keeper's reading, has never run on production: it is
+--   one of eleven names on the dead-number list (875, 876, 878, 885, 900, 903, 906, 919, 929,
+--   941, 942) and it carries no row in supabase_migrations.schema_migrations. What this
+--   repository cannot settle is the registry figure itself, and it does not agree with itself:
+--   DEPENDENCIES.txt:27 and docs/migration-deployment.md both say production is at 877, while a
+--   note in docs/CODING_RULES_RESEARCH.md speaks of three files above 1023. The two readings
+--   lead to different sentences and to the same action here. At 877, 906 sits ABOVE the
+--   high-water and is not dead at all: it applies in its turn when the backlog is applied in
+--   order, and this file's guard then finds 906's completion marker and no-ops with a notice.
+--   At 1023, 906 is below the high-water, can never apply, and this file is the only delivery of
+--   the revoke. This file is correct under both, which is why it does not wait for the figure to
+--   be resolved. What it does NOT license is the sentence "the client REFERENCES/TRIGGER surface
+--   is open on production": that sentence needs the registry read, not this file, and it is not
+--   written here.
+--   So the revoke that one ruling described as "migration 1119" has in fact existed since 906
+--   and, on the dead-number reading, has never been in force. No file numbered 1119 does this
 --   work - 1119 in this tree is a goods-return migration on another lane. This
---   file carries 906's body under a number that can apply.
+--   file carries 906's body under a number that can apply under every reading.
 --
 --   The body below is 906's, with one edit: the replay guard. 906's guard stops where 906
 --   already completed, which is right for 906 and wrong here: this file delivers the
@@ -22,16 +31,16 @@
 --   than a carry of it, and a rewrite is what the dead-number rule exists to
 --   prevent.
 --
--- WHY 1210, AND NOT 1119 AND NOT 906
+-- WHY 1236, AND NOT 1119 AND NOT 906
 --   The applier's high-water is the REGISTRY's, not the tree's:
 --   tool/apply_migration.py takes it from the digits of `version` in
 --   supabase_migrations.schema_migrations. So a number below the tree's top is
 --   NOT automatically refused - it is refused only if the registry has already
---   reached it. The tree top is 1207 at 1d1186f31; production's registry figure is
---   unresolved between 877 and 1023. A number chosen to be safe therefore has to
---   clear EVERY reading of the registry, not merely be "high": 1210 clears all of
---   them, while 1119 clears only the 1023 reading and would be refused the moment
---   the registry catches up to it.
+--   reached it. The tree top was 1207 at 1d1186f31 and is 1234 at e42e0505;
+--   production's registry figure is unresolved between 877 and 1023. A number chosen
+--   to be safe therefore has to clear EVERY reading of the registry, not merely be
+--   "high": 1236 clears all of them, while 1119 clears only the 1023 reading and
+--   would be refused the moment the registry catches up to it.
 --
 -- WHAT IT DOES, in 906's own words: closes the client REFERENCES and TRIGGER
 --   surface in public, adds the ALTER DEFAULT PRIVILEGES that stops the next
@@ -112,7 +121,7 @@
 -- time would overwrite them with a snapshot of the already-hardened state, and
 -- the rollback would then have nothing to restore and would refuse - a recovery
 -- record destroyed by a harmless-looking re-run. So a replay stops here.
-SELECT set_config('delwaqty.m1210_noop', 'off', false);
+SELECT set_config('delwaqty.m1236_noop', 'off', false);
 
 DO $guard$
 DECLARE
@@ -141,8 +150,8 @@ BEGIN
   -- so. Every later statement checks the flag set here. (A half-finished record still
   -- refuses, below: an operator has to look at what a partial revoke left behind.)
   IF v_done > 0 THEN
-    PERFORM set_config('delwaqty.m1210_noop', 'on', false);
-    RAISE NOTICE '1210: 906 already completed here (applier and completion marker present); nothing to deliver, this migration is a no-op.';
+    PERFORM set_config('delwaqty.m1236_noop', 'on', false);
+    RAISE NOTICE '1236: 906 already completed here (applier and completion marker present); nothing to deliver, this migration is a no-op.';
     RETURN;
   END IF;
 
@@ -213,7 +222,7 @@ DO $pre$
 DECLARE
   v_drift text;
 BEGIN
-  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
+  IF current_setting('delwaqty.m1236_noop', true) = 'on' THEN RETURN; END IF;
   -- cashier_policy_pin_drift() returns SETOF text, so its output column is named
   -- after the function: it has to be aliased before it can be aggregated.
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
@@ -329,12 +338,12 @@ CREATE TABLE IF NOT EXISTS public._906_applier (
 );
 
 INSERT INTO public._906_applier (role_name)
-SELECT current_user WHERE coalesce(current_setting('delwaqty.m1210_noop', true), 'off') <> 'on'
+SELECT current_user WHERE coalesce(current_setting('delwaqty.m1236_noop', true), 'off') <> 'on'
 ON CONFLICT (role_name) DO NOTHING;
 
 INSERT INTO public._906_pin_before (table_name, pin, pinned_at)
 SELECT table_name, pin, pinned_at FROM public.cashier_policy_pins
- WHERE coalesce(current_setting('delwaqty.m1210_noop', true), 'off') <> 'on';
+ WHERE coalesce(current_setting('delwaqty.m1236_noop', true), 'off') <> 'on';
 
 -- _906_default_before is filled by the defaults block, immediately before the ALTER
 -- DEFAULT PRIVILEGES it describes, and trimmed afterwards to the rows that ALTER actually
@@ -360,7 +369,7 @@ REVOKE ALL ON public._906_applier FROM PUBLIC, anon, authenticated, service_role
 INSERT INTO public._906_surface_before (table_name, surface)
 SELECT p.table_name, pg_temp._906_surface(to_regclass(format('public.%I', p.table_name)), true)
   FROM public.cashier_policy_pins p
- WHERE coalesce(current_setting('delwaqty.m1210_noop', true), 'off') <> 'on';
+ WHERE coalesce(current_setting('delwaqty.m1236_noop', true), 'off') <> 'on';
 
 -- The drift assertion again, now that the expected surfaces are captured. Under
 -- READ COMMITTED a change that commits between the first assertion and this
@@ -371,7 +380,7 @@ DO $pre2$
 DECLARE
   v_drift text;
 BEGIN
-  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
+  IF current_setting('delwaqty.m1236_noop', true) = 'on' THEN RETURN; END IF;
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_drift
     FROM public.cashier_policy_pin_drift() AS d;
   ASSERT v_drift IS NULL,
@@ -395,7 +404,7 @@ DECLARE
   v_oid    oid;
   v_again  oid;
 BEGIN
-  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
+  IF current_setting('delwaqty.m1236_noop', true) = 'on' THEN RETURN; END IF;
   -- One relation at a time: read its client grants, revoke, read again, and record
   -- the difference between the two reads. The record is the delta of the statement
   -- it sits next to, not a snapshot of some earlier instant, so a grant that commits
@@ -470,7 +479,7 @@ DECLARE
   v_before int;
   v_after  int;
 BEGIN
-  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
+  IF current_setting('delwaqty.m1236_noop', true) = 'on' THEN RETURN; END IF;
   -- the snapshot, immediately before the statement it describes
   DELETE FROM public._906_default_before;
   INSERT INTO public._906_default_before (grantee, privileges, grantable)
@@ -561,7 +570,7 @@ DECLARE
   v_moved text[] := '{}';
   v_other text[] := '{}';
 BEGIN
-  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
+  IF current_setting('delwaqty.m1236_noop', true) = 'on' THEN RETURN; END IF;
   FOR r IN SELECT p.table_name, p.pin, b.surface AS expected
              FROM public.cashier_policy_pins p
              LEFT JOIN public._906_surface_before b ON b.table_name = p.table_name
@@ -624,7 +633,7 @@ DECLARE
   v_should text[];
   v_extra  text[];
 BEGIN
-  IF current_setting('delwaqty.m1210_noop', true) = 'on' THEN RETURN; END IF;
+  IF current_setting('delwaqty.m1236_noop', true) = 'on' THEN RETURN; END IF;
   -- nothing a migration can reach still carries the two privileges
   SELECT string_agg(n.nspname || '.' || c.relname, ', ' ORDER BY n.nspname, c.relname)
     INTO v_left

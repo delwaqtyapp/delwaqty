@@ -1,6 +1,6 @@
--- Rollback for 1210, carried from 906's rollback with its body unedited.
+-- Rollback for 1236, carried from 906's rollback with its body unedited.
 --
--- 1210 carries 906's body verbatim, so it leaves exactly the same traces 906 would
+-- 1236 carries 906's body verbatim, so it leaves exactly the same traces 906 would
 -- have: the _906_* bookkeeping tables and the rows they hold. This rollback is 906's
 -- rollback for that reason - it restores those rows and only those rows, and it
 -- grants only what 906 recorded revoking, not what looks like it should be granted.

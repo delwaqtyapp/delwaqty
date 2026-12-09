@@ -387,7 +387,7 @@ DECLARE
   v_oA uuid := gen_random_uuid();
   v_oB uuid := gen_random_uuid();
   v_obA uuid; v_obB uuid; v_tok text; v_res jsonb;
-  v_row public.driver_obligations; v_carry public.driver_obligations;
+  v_row public.driver_obligations; v_carry public.driver_obligations; v_carried_reported numeric;
 BEGIN
   INSERT INTO auth.users(id, email)
   SELECT v_owner, 'zz1289.toggle.owner@example.invalid'
@@ -492,6 +492,18 @@ BEGIN
     'the carry the settled row names is not the open 40 for this order: status=' || v_carry.status
       || ' kind=' || v_carry.kind || ' amount=' || COALESCE(v_carry.amount::text, 'NULL')
       || ' owed_to=' || v_carry.owed_to || ' order=' || COALESCE(v_carry.order_id::text, 'NULL');
+
+  -- The number the captain is told. v_carry_total is accumulated by the branch and read by the
+  -- notification it writes, so an accumulation applied twice reports the carried difference at
+  -- double while every row above stays exactly right - which is why this assertion reads the
+  -- notification rather than the carry. It is the only read of that number there is.
+  SELECT (n.data->>'carried')::numeric INTO v_carried_reported
+    FROM public.notifications n
+   WHERE n.type = 'cash_shortfall_captain_debt'
+   ORDER BY n.created_at DESC, n.id DESC LIMIT 1;
+  ASSERT v_carried_reported = 40,
+    'the switch-off scan told the captain it carried ' || COALESCE(v_carried_reported::text, 'NULL')
+      || ' when the carry it wrote holds 40: v_carry_total is counted more than once';
 
   -- ── the control: the switch on, no cover, so the merchant bears the excess ──
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);

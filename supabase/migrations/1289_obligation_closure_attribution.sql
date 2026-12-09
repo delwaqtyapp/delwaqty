@@ -734,10 +734,13 @@ BEGIN
   v_def := replace(v_def, v_a, v_b);
 
   v_a := $q$        PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0);$q$;
-  v_b := $q$        v_carry_total := v_carry_total + v_short;
-        -- The carry is not written here any more: this call mints its id and hands it over with
-        -- the amount, the primitive settles the row first and inserts the carry second, and then
-        -- proves the row it named is there, open, on this order and holding v_short.
+  -- The accumulation line is NOT part of this replacement. The replacement above already left
+  -- exactly one of them in place when it removed the 1286 insert block, so repeating it here
+  -- counted the carried difference twice in everything that reads v_carry_total - the captain's
+  -- notification text and its 'carried' payload - while every row written stayed correct.
+  v_b := $q$        -- The carry is not written here any more: this call mints its id and hands it over
+        -- with the amount, the primitive writes the carry, settles the row and then proves the row
+        -- it named is there, open, on this order and holding v_short.
         PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
           '{"kind":"carried"}'::jsonb, gen_random_uuid(), v_short);$q$;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
@@ -755,8 +758,11 @@ BEGIN
   -- code must refuse, and carried_at is what says so. Checked by column name rather than by the
   -- closing parenthesis that used to follow it, because the insert now also sets the carry's
   -- identity column and the list no longer ends there.
-  IF position('v_carry_total := v_carry_total + v_short' in v_def) = 0 THEN
-    RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch stopped accumulating what it carried';
+  IF (length(v_def) - length(replace(v_def, 'v_carry_total := v_carry_total + v_short', '')))
+       / length('v_carry_total := v_carry_total + v_short') <> 1 THEN
+    RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch accumulates the carried total % times, not once; the captain is told a number that is not what the branch carried',
+      (length(v_def) - length(replace(v_def, 'v_carry_total := v_carry_total + v_short', '')))
+        / length('v_carry_total := v_carry_total + v_short');
   END IF;
 
   -- (6) merchant_stop_remittance, cash mode. The merchant is declaring that the difference was

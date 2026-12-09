@@ -467,3 +467,31 @@ The row that matters for anyone writing a later revoke: **`postgres` is itself a
 REFERENCES and TRIGGER default ACLs in `public`, `graphql` and `graphql_public`.** A table
 created as `postgres` in any of those schemas carries those grants again, which is how a
 revoke gets undone weeks later with nothing in the diff to show for it.
+
+### Two files that are live without a row: 837 and 856, 2026-12-09
+
+A registry row is a claim that a file ran. These two files did not run, and the work they
+carry is nevertheless on production. Writing a row for either would say it ran in order
+when it did not, so neither has one. The carrier is named here instead.
+
+**837 `shift_float_correction` - carried by `881_carries_837_shift_float_correction`.**
+881 has its own registry row and its whole purpose is to carry 837. 1115 then built on
+top of 881's body and says so in its header ("the body installed by
+`881_carries_837_shift_float_correction.sql`"). The installed `cashier_sync_push` on
+production carries **one** `-- 837:` marker and **five** `-- 1115:` markers in the same
+body, which is the evidence that both changes are present at once and neither displaced
+the other. 837's own file refuses today because it pins the md5 of a body 881 had already
+replaced; it is not missing.
+
+**856 `cashier_returns` - carried by `984_cashier_returns_gap_restore`.**
+984's header states it plainly: production had no 856, the objects were absent rather than
+the row, and 984 restores 856's content without writing an 856 row because "an 856 row now
+would say it ran in order when it did not, and the next reader would trust it." All seven
+of 856's objects - `pos_returns`, `pos_return_lines`, `pos_return_flags`,
+`cashier_return_sale`, `cashier_return_undo`, `cashier_returns_list`,
+`cashier_sale_returnable` - are created by 984, and 984 has a registry row.
+
+**The rule these two establish:** when a file's work reached production inside another
+file, the carrier gets the row and the carried file gets an entry here with its evidence.
+A file that never executed is live or it is not, and the registry must not be made to
+answer a question it did not observe.

@@ -2929,6 +2929,10 @@
   "@posErrStock": {
     "description": "POS: posErrStock"
   },
+  "posErrRecordsIncomplete": "سجلات الدفعات مش متطابقة مع كمية الصنف. اعمل جرد للصنف وظبط الكمية عشان تقدر تبيعه.",
+  "@posErrRecordsIncomplete": {
+    "description": "POS: posErrRecordsIncomplete"
+  },
   "posErrUnavailable": "أحد الأصناف لم يعد متاحًا",
   "@posErrUnavailable": {
     "description": "POS: posErrUnavailable"
@@ -5271,6 +5275,14 @@
   "supplyReceiptsCaptainName": "كابتن {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
   "adminPayoutCapsUnknown": "تعذر قراءة حد السحب، لذا فإن حد هذه الموافقة غير معروف.",
+  "reversalReasonRequired": "سبب إلغاء الرفض (مطلوب)",
+  "@reversalReasonRequired": {
+    "description": "يظهر عندما يوافق المشرف على عضو مرفوض تحققه."
+  },
+  "reversalReasonHint": "ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.",
+  "@reversalReasonHint": {
+    "description": "تلميح تحت حقل سبب إلغاء الرفض."
+  },
   "adminHandoffFollowups": "متابعة التسليمات المعلّقة",
   "handoffFollowupsEmpty": "مفيش حاجة محتاجة متابعة",
   "handoffFollowupsEmptyBody": "أي شكوى، أو تسليم أكّده طرف ونسييه التاني أكتر من ٢٤ ساعة، بيظهر هنا.",

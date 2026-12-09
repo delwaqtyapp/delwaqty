@@ -1,0 +1,160 @@
+name: Merge gate
+
+# The gate that decides what a verdict has to be, run as a required status check so that a merge
+# through the web UI, the API or the merge script meets the same rule.
+#
+# It runs from a checkout of the BASE branch, never from the pull request's own head. A PR that can
+# edit the script that judges it is not gated, and that is the whole reason for the ref below.
+#
+# The required check is `verdict-lanes`, and exactly one thing writes it: the gate itself, through
+# the API, updating a single check run per head in place. No job in this workflow is named
+# verdict-lanes, because a job's conclusion is written by Actions and cannot be revised: a job that
+# fails on a head leaves a failure there that a later successful run on the same head does not
+# clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
+# yet, failed, and the head was poisoned before anyone could review it.
+#
+# So the gate posts neutral when there is nothing to judge yet, success when the verdicts pass, and
+# failure only for a real refusal. Neutral does not satisfy a required check, so a head with no
+# verdicts still cannot merge.
+#
+# The comment job below is a report: it prints what the verdicts were and posts nothing under the
+# required name.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
+    # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
+    name: merge gate
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      # The verdicts are issue comments, and reading them needs issues: read. Without it the call
+      # returns an error object, jq yields nothing, and the gate reads "no verdict" as "refused".
+      issues: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: The gate must exist on the base branch
+        run: |
+          if [ ! -f tool/merge_gate.sh ]; then
+            echo "tool/merge_gate.sh is not on the base branch, so there is no gate to run."
+            echo "This check is red because the rule is not present, not because the PR failed it."
+            exit 1
+          fi
+      - name: Gate the head and set the required check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # The head this run was created for, from the event rather than read live: a run that
+          # reads the head at the end of its work can post a conclusion about a commit it never
+          # looked at, which is the same defect in a new place.
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          head="$EVENT_HEAD"
+          if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
+
+          # Is there a GO naming this head? That is the one question that separates "nobody has
+          # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
+          # from the gate's exit code, because the gate runs from the base branch and the base
+          # branch's copy may be older than this workflow.
+          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100" \
+            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+
+          if [ "$rc" = 0 ]; then
+            concl=success
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
+            # blocked; it is not a failure that sits on the head for good.
+            concl=neutral
+          else
+            concl=failure
+          fi
+
+          # One check run per head, updated in place. A second check run under the same name is the
+          # thing that could never be cleared.
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
+            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          summary=$(printf '%s' "$out" | head -c 60000)
+          if [ -n "$existing" ]; then
+            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+            echo "verdict-lanes $existing updated to $concl at $head"
+          else
+            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
+              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/check.json > /dev/null
+            echo "verdict-lanes posted as $concl at $head"
+          fi
+          # The job's own conclusion is not a required check, so it says only whether this script
+          # ran: the judgement is in the check run above.
+          exit 0
+
+  verdict-report-on-comment:
+    # A report, and only a report. The name deliberately does not start with "verdict-lanes": the
+    # gate reads a context row by exact name or name plus a space (a matrix job is "<job> (1)"), so
+    # a report job called "verdict-lanes on comment" could be read as the required context.
+    name: verdict-report on comment
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Report the verdicts at this head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ ! -f tool/merge_gate.sh ]; then
+            echo "tool/merge_gate.sh is not on the default branch; nothing to report."
+            exit 1
+          fi
+          set +e
+          bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/gate.txt 2>&1
+          rc=$?
+          cat /tmp/gate.txt
+          {
+            echo "### Verdicts at this head"
+            echo
+            echo '```'
+            cat /tmp/gate.txt
+            echo '```'
+            echo
+            echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job on the pull_request event, which updates one check run per head in place.'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

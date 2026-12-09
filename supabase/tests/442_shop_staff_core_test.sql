@@ -1004,6 +1004,10 @@ BEGIN
   -- orders.merchant_id is RESTRICT (financial record), so the fixture's
   -- other-shop order goes first; the S6 target is merchant_staff_events.
   DELETE FROM public.orders WHERE id = (SELECT other_order FROM zz442);
+  -- 1131 refuses to delete a product that has stock movements, and the merchant cascade reaches
+  -- that guard. The movement record goes first: this is a fixture teardown, not a merchant
+  -- deleting his own catalogue, and the assertion below is about the staff audit rows surviving.
+  DELETE FROM public.pos_stock_moves WHERE merchant_id = (SELECT other_merchant FROM zz442);
   DELETE FROM public.merchants WHERE id = (SELECT other_merchant FROM zz442);
   ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_staff s WHERE s.username = 'zz442outsider'),
     'other-shop staff row not cascaded';

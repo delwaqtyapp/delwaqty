@@ -3009,6 +3009,10 @@
   "@posErrStock": {
     "description": "POS: posErrStock"
   },
+  "posErrRecordsIncomplete": "The batch records for this product do not match its stock. Count the product and fix the quantity so you can sell it.",
+  "@posErrRecordsIncomplete": {
+    "description": "POS: posErrRecordsIncomplete"
+  },
   "posErrUnavailable": "One of the items is no longer available",
   "@posErrUnavailable": {
     "description": "POS: posErrUnavailable"
@@ -5568,6 +5572,14 @@
   "supplyReceiptsCaptainName": "Captain {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
   "adminPayoutCapsUnknown": "The payout limit could not be read, so the limit on this approval is unknown.",
+  "reversalReasonRequired": "Reversal reason (required)",
+  "@reversalReasonRequired": {
+    "description": "Shown when an admin approves a member whose verification is currently refused."
+  },
+  "reversalReasonHint": "What changed since the refusal? This is recorded in the audit.",
+  "@reversalReasonHint": {
+    "description": "Hint under the reversal reason field."
+  },
   "adminHandoffFollowups": "Handoff follow-ups",
   "handoffFollowupsEmpty": "Nothing needs a follow-up",
   "handoffFollowupsEmptyBody": "A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.",

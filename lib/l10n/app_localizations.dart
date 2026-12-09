@@ -16118,6 +16118,12 @@ abstract class AppLocalizations {
   /// **'Not enough stock for one of the items'**
   String get posErrStock;
 
+  /// POS: posErrRecordsIncomplete
+  ///
+  /// In en, this message translates to:
+  /// **'The batch records for this product do not match its stock. Count the product and fix the quantity so you can sell it.'**
+  String get posErrRecordsIncomplete;
+
   /// POS: posErrUnavailable
   ///
   /// In en, this message translates to:
@@ -24323,6 +24329,19 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The payout limit could not be read, so the limit on this approval is unknown.'**
   String get adminPayoutCapsUnknown;
+
+  /// Shown when an admin approves a member whose verification is currently refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversal reason (required)'**
+  String get reversalReasonRequired;
+
+  /// Hint under the reversal reason field.
+  ///
+  /// In en, this message translates to:
+  /// **'What changed since the refusal? This is recorded in the audit.'**
+  String get reversalReasonHint;
+
   /// No description provided for @adminHandoffFollowups.
   ///
   /// In en, this message translates to:

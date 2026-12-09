@@ -17,9 +17,24 @@
 -- than most of the time. Written before the fix: it must fail against the function as it stands, and
 -- a green run against the unfixed body means this file is not testing what it claims to.
 --
--- It did fail, at acaaa547, on the line this file was written for:
---   'the merchant app opened the suspended shop (or the wrong row): expected the active shop ...'
--- The fix is supabase/migrations/1290_my_merchant_profile_active_shop.sql on this same branch.
+-- It did fail in CI, at acaaa547, in the `pgTAP RLS negative tests` job, at line 99 of that revision:
+--   ERROR:  the merchant app opened the suspended shop (or the wrong row): expected the active shop
+--   <active id>, got <suspended id> (the suspended one is <suspended id>)
+-- That head's chain was 476 migrations ending at 1286, so 449's body was still live and the
+-- assertion fired on the ordering. The fixture ids are elided here; the job log at that head has
+-- them. The fix is supabase/migrations/1290_my_merchant_profile_active_shop.sql on this same branch.
+--
+-- A second red at 1d30119, at line 172, was `permission denied for table merchants` - a fixture
+-- count read under `authenticated`, not the ordering. It proves nothing about which shop is
+-- returned and is fixed in c0cef30e. A red for the wrong reason is not evidence.
+--
+-- The same failure is reproducible by hand, without the migration applied: with 449's
+-- `ORDER BY created_at LIMIT 1` live the suspended shop is the older row and this file fails at
+-- line 127 of 15a50c6d, the assertion on the shop id. That was verified by hand in the security
+-- review of this branch, not by CI.
+--
+-- `Test` concluded `cancelled` at both of those heads, so it is evidence of neither a red nor a
+-- green. This file runs in the pgTAP job, and that job is where a red means something.
 --
 -- Section 3 covers the case the fix does NOT settle: an owner with two ACTIVE shops gets the older
 -- one and cannot reach the other. That is a known gap recorded in 1290's header and in
@@ -27,7 +42,8 @@
 -- to state what it replaced rather than quietly changing a behaviour nobody wrote down.
 --
 -- Fixtures are synthetic and the file rolls itself back.
--- Unexecuted in the author's environment (no database there); CI is its first run.
+-- Executed in CI at 15a50c6d, in the pgTAP job: the chain applied 477 migrations ending at 1290 and
+-- this file passed there. Unexecuted in the author's environment, which has no database.
 --
 -- NUMBERING RULE (main's ruling, 2026-12-09): a migration number is the highest of the tree top and
 -- production's applied high-water, plus one, skipping every number already claimed by a pushed file

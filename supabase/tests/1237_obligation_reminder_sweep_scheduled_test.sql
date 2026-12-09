@@ -1,4 +1,4 @@
--- Run after 1225. Two halves, and the second is the one that matters: the job is registered and
+-- Run after 1237. Two halves, and the second is the one that matters: the job is registered and
 -- active on the right schedule calling the right function, and the ladder actually tells a captain
 -- once - not twice - for each rung.
 --
@@ -97,16 +97,16 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = '_obligation_reminder_sweep';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '1225 test: _obligation_reminder_sweep() is missing';
+    RAISE EXCEPTION '1237 test: _obligation_reminder_sweep() is missing';
   END IF;
   IF position('FOR UPDATE OF o SKIP LOCKED' IN v_def) = 0 THEN
-    RAISE EXCEPTION '1225 test: the sweep locks the obligation it is about to remind about, so a settlement cannot commit underneath it - it does not';
+    RAISE EXCEPTION '1237 test: the sweep locks the obligation it is about to remind about, so a settlement cannot commit underneath it - it does not';
   END IF;
   IF (length(v_def) - length(replace(v_def, 'AND status = ''open'' AND reminded_due_soon_at IS NULL', ''))) / length('AND status = ''open'' AND reminded_due_soon_at IS NULL') <> 1 THEN
-    RAISE EXCEPTION '1225 test: the sweep rechecks status at the due-soon stamp, and does it exactly once';
+    RAISE EXCEPTION '1237 test: the sweep rechecks status at the due-soon stamp, and does it exactly once';
   END IF;
   IF (length(v_def) - length(replace(v_def, 'AND status = ''open'' AND reminded_overdue_at IS NULL', ''))) / length('AND status = ''open'' AND reminded_overdue_at IS NULL') <> 1 THEN
-    RAISE EXCEPTION '1225 test: the sweep rechecks status at the overdue stamp, and does it exactly once';
+    RAISE EXCEPTION '1237 test: the sweep rechecks status at the overdue stamp, and does it exactly once';
   END IF;
 END
 $t$;

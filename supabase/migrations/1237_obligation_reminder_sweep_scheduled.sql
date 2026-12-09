@@ -1,4 +1,4 @@
--- 1225: the captain obligation reminder ladder gets its timer.
+-- 1237: the captain obligation reminder ladder gets its timer.
 --
 -- THE DEFECT. 879_driver_obligations_code_hidden.sql:75 defines
 -- public._obligation_reminder_sweep(), the ladder that warns a captain four hours before a cash
@@ -50,7 +50,7 @@
 -- computes it, so there is nothing here to call. Scheduling a function that does not exist would be
 -- the same defect with a timer in front of it.
 --
--- Rollback: rollback/1225_obligation_reminder_sweep_scheduled_rollback.sql.
+-- Rollback: rollback/1237_obligation_reminder_sweep_scheduled_rollback.sql.
 
 DO $sweep$
 DECLARE
@@ -63,17 +63,17 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = '_obligation_reminder_sweep';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '1225: public._obligation_reminder_sweep() does not exist; nothing to fix';
+    RAISE EXCEPTION '1237: public._obligation_reminder_sweep() does not exist; nothing to fix';
   END IF;
 
   IF position('FOR UPDATE OF o SKIP LOCKED' IN v_def) > 0 THEN
-    RAISE NOTICE '1225: _obligation_reminder_sweep() already locks the row it reminds about, skipped';
+    RAISE NOTICE '1237: _obligation_reminder_sweep() already locks the row it reminds about, skipped';
   ELSE
     v_a := (length(v_def) - length(replace(v_def, 'o.reminded_due_soon_at IS NULL', ''))) / length('o.reminded_due_soon_at IS NULL');
     v_b := (length(v_def) - length(replace(v_def, 'o.reminded_overdue_at IS NULL', ''))) / length('o.reminded_overdue_at IS NULL');
     v_c := (length(v_def) - length(replace(v_def, 'v_count := v_count + 1;', ''))) / length('v_count := v_count + 1;');
     IF v_a <> 1 OR v_b <> 1 OR v_c <> 2 THEN
-      RAISE EXCEPTION '1225: the live _obligation_reminder_sweep() is neither 879''s body nor this file''s, so it is not overwritten. Anchors: due-soon=% (want 1), overdue=% (want 1), counter=% (want 2)', v_a, v_b, v_c;
+      RAISE EXCEPTION '1237: the live _obligation_reminder_sweep() is neither 879''s body nor this file''s, so it is not overwritten. Anchors: due-soon=% (want 1), overdue=% (want 1), counter=% (want 2)', v_a, v_b, v_c;
     END IF;
 
     EXECUTE $body$
@@ -135,9 +135,9 @@ $body$;
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.proname = '_obligation_reminder_sweep';
     IF position('FOR UPDATE OF o SKIP LOCKED' IN v_def) = 0 THEN
-      RAISE EXCEPTION '1225: the sweep still does not lock after the replacement';
+      RAISE EXCEPTION '1237: the sweep still does not lock after the replacement';
     END IF;
-    RAISE NOTICE '1225: the sweep now locks each obligation before writing its reminder and rechecks status at the stamp';
+    RAISE NOTICE '1237: the sweep now locks each obligation before writing its reminder and rechecks status at the stamp';
   END IF;
 END
 $sweep$;
@@ -153,21 +153,21 @@ BEGIN
 
   SELECT count(*) INTO v_cnt FROM cron.job WHERE jobname = 'obligation-reminder-sweep';
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION '1225: cron.job carries % rows named obligation-reminder-sweep after registration, expected exactly one', v_cnt;
+    RAISE EXCEPTION '1237: cron.job carries % rows named obligation-reminder-sweep after registration, expected exactly one', v_cnt;
   END IF;
 
   SELECT "schedule", command INTO v_sched, v_cmd
     FROM cron.job WHERE jobname = 'obligation-reminder-sweep';
   IF v_sched <> '*/15 * * * *' THEN
-    RAISE EXCEPTION '1225: obligation-reminder-sweep registered with schedule %, expected */15 * * * *', v_sched;
+    RAISE EXCEPTION '1237: obligation-reminder-sweep registered with schedule %, expected */15 * * * *', v_sched;
   END IF;
   IF v_cmd NOT LIKE '%public._obligation_reminder_sweep%' THEN
-    RAISE EXCEPTION '1225: obligation-reminder-sweep registered with command %, which does not call public._obligation_reminder_sweep', v_cmd;
+    RAISE EXCEPTION '1237: obligation-reminder-sweep registered with command %, which does not call public._obligation_reminder_sweep', v_cmd;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'obligation-reminder-sweep' AND active) THEN
-    RAISE EXCEPTION '1225: obligation-reminder-sweep is registered but not active, so the ladder still never fires';
+    RAISE EXCEPTION '1237: obligation-reminder-sweep is registered but not active, so the ladder still never fires';
   END IF;
 
-  RAISE NOTICE '1225: obligation-reminder-sweep scheduled every 15 minutes calling public._obligation_reminder_sweep()';
+  RAISE NOTICE '1237: obligation-reminder-sweep scheduled every 15 minutes calling public._obligation_reminder_sweep()';
 END
 $cron$;

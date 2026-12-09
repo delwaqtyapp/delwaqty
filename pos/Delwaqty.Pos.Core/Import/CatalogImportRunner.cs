@@ -95,6 +95,16 @@ namespace Delwaqty.Pos.Core.Import
                 List<int> alsoOn;
                 if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
                 Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts);
+                if (row.Warnings.Count > 0)
+                {
+                    preview.WarningCount++;
+                    if (row.State == ImportRowState.New) preview.NewWithoutPicture++;
+                }
+                if (!opts.PharmacyColumnsSupported)
+                {
+                    foreach (var kv in row.Extras)
+                        if (!preview.PharmacyColumns.Contains(kv.Key)) preview.PharmacyColumns.Add(kv.Key);
+                }
                 switch (row.State)
                 {
                     case ImportRowState.New:
@@ -357,7 +367,10 @@ namespace Delwaqty.Pos.Core.Import
                 if (!string.IsNullOrEmpty(id) && !_byId.ContainsKey(id)) _byId[id] = p;
                 Add(_byBarcode, CanonicalBarcode(p.Barcode), p);
                 Add(_bySku, p.Sku, p);
-                Add(_byName, ArabicNormalizer.Normalize(p.NameAr), p);
+                // Not by name. A product created moments ago in this same apply is not something a
+                // later row should adopt: a row that shares only the name is either the same
+                // product written twice (the preview refuses that pair) or a second product the
+                // unit tells apart, and adopting it would merge the two into one.
             }
         }
 
@@ -546,6 +559,9 @@ namespace Delwaqty.Pos.Core.Import
                 else Reject(row, "available must be 1 or 0");
             }
 
+            if (row.Extras.Count > 0 && !opts.PharmacyColumnsSupported)
+                Reject(row, PharmacyNotSupported(row.Extras));
+
             if (row.Barcode != null && barcodeCount.ContainsKey(row.Barcode) && barcodeCount[row.Barcode] > 1)
                 Reject(row, "barcode " + row.Barcode + " appears more than once in this file");
 
@@ -657,6 +673,16 @@ namespace Delwaqty.Pos.Core.Import
                     Reject(row, "image \"" + row.ImageCell + "\" is not a .jpg, .jpeg, .png or .webp file");
                     return;
                 }
+                if (opts.ImageFiles == null)
+                {
+                    // No folder was handed over, so there is nothing to check the name against. The
+                    // row lands without a picture and the preview says so: rejecting it would tell
+                    // the shop his file is wrong when what happened is that the folder was never
+                    // asked for, and a shipped template would refuse itself on first use.
+                    row.Warnings.Add("no images folder was supplied, so this row lands without its picture ("
+                        + row.ImageCell + ")");
+                    return;
+                }
                 var found = FindImage(row.ImageCell, opts.ImageFiles);
                 if (found != null) { row.ImageRef = found; row.ImageSource = "file"; return; }
                 Reject(row, "image \"" + row.ImageCell + "\" is not in the images folder");
@@ -745,6 +771,20 @@ namespace Delwaqty.Pos.Core.Import
                 OldValue = current == null ? null : MoneyText.Money(current.Value),
                 NewValue = MoneyText.Money(value.Value),
             });
+        }
+
+        /// <summary>
+        /// A file that fills a pharmacy column, imported into a catalogue that has nowhere to put it.
+        /// Refused, in the shop's words, naming the columns it would have lost: a row that lands with
+        /// five of its columns dropped is a row that teaches the shop his data is half-kept.
+        /// </summary>
+        private static string PharmacyNotSupported(Dictionary<string, string> filled)
+        {
+            var names = new List<string>();
+            for (int i = 0; i < PharmacyColumns.Length; i++)
+                if (filled.ContainsKey(PharmacyColumns[i])) names.Add(PharmacyColumns[i]);
+            return "الكاشير مش بياخد كتالوج صيدلية لسه، والأعمدة دي ملهاش مكان فيه: "
+                + string.Join(", ", names) + "، فمحصلش استيراد";
         }
 
         private static void Reject(ImportRow row, string reason)

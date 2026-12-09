@@ -52,6 +52,15 @@ namespace Delwaqty.Pos.Core.Tests
             public void Rollback() { RolledBack = true; }
         }
 
+        /// <summary>
+        /// A catalogue that can hold the pharmacy columns. The cashier's own catalogue cannot, so
+        /// the tests that are about those columns have to say so; every other test gets the refusal.
+        /// </summary>
+        private static ImportOptions PharmacyShop()
+        {
+            return new ImportOptions { PharmacyColumnsSupported = true };
+        }
+
         /// <summary>A sink whose second write throws, to prove the write is one transaction.</summary>
         private sealed class FailingSink : ICatalogImportSink
         {
@@ -473,7 +482,7 @@ namespace Delwaqty.Pos.Core.Tests
                     if (other[0] == v[0]) line += "," + v[1];
                     else { line += "," + other[1]; shop[0].Extras[other[0]] = other[1]; }
                 }
-                var preview = CatalogImportRunner.Preview(header + "\r\n" + line + "\r\n", shop, null);
+                var preview = CatalogImportRunner.Preview(header + "\r\n" + line + "\r\n", shop, PharmacyShop());
                 var row = preview.Rows[0];
                 Assert.True(row.State == ImportRowState.Update, "changing " + v[0] + " did not make the row an update: " + row.State + " / " + row.Reason);
                 Assert.True(row.Changes.Count == 1, "changing " + v[0] + " produced " + row.Changes.Count + " changes");
@@ -626,7 +635,7 @@ namespace Delwaqty.Pos.Core.Tests
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,15.00,,20,,,,,Paracetamol,tablet,500 mg,24 tablets,0\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.Preview(text, null, null);
+            var preview = CatalogImportRunner.Preview(text, null, PharmacyShop());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(2, preview.NewCount);
         }
@@ -725,7 +734,7 @@ namespace Delwaqty.Pos.Core.Tests
             var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
             var text = header + "\r\n"
                 + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
-            var preview = CatalogImportRunner.Preview(text, shop, null);
+            var preview = CatalogImportRunner.Preview(text, shop, PharmacyShop());
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(1, preview.UnchangedCount);
             Assert.Equal("p2", preview.Rows[0].ProductId);
@@ -872,6 +881,119 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(1, result.Created);
             Assert.Equal(1, result.Skipped);
             Assert.Equal(ImportOutcome.SkippedRejected, result.Outcomes[2].Outcome);
+        }
+
+        // ---- pictures, and the folder that was never asked for
+
+        [Fact]
+        public void A_Row_That_Names_A_Picture_Lands_Without_One_When_No_Folder_Was_Given()
+        {
+            // No folder was handed over, so there is nothing to check the name against. Rejecting
+            // the row would tell the shop his file is wrong when what happened is that we never
+            // asked for the folder - and the shipped grocery template would refuse itself on the
+            // first import a shop ever runs.
+            var preview = CatalogImportRunner.Preview(
+                File(",6220001,طماطم,,خضروات,kg,12.50,,40,tomato.jpg,,1"), null, null);
+
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Equal(1, preview.WarningCount);
+            Assert.Equal(1, preview.NewWithoutPicture);
+            Assert.Null(preview.Rows[0].ImageRef);
+            Assert.Contains("lands without its picture", preview.Rows[0].Warning);
+            Assert.Contains("tomato.jpg", preview.Rows[0].Warning);
+
+            // a warning is not a rejection: the file still applies
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(1, result.Created);
+        }
+
+        [Fact]
+        public void A_Picture_That_Is_Not_In_The_Folder_Is_Still_Rejected_When_The_Folder_Was_Given()
+        {
+            var opts = new ImportOptions { ImageFiles = new List<string> { "potato.jpg" } };
+            var preview = CatalogImportRunner.Preview(
+                File(",6220001,طماطم,,خضروات,kg,12.50,,40,tomato.jpg,,1"), null, opts);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("is not in the images folder", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void The_Shipped_Grocery_Template_Imports_With_No_Folder_And_Warns_About_Its_Pictures()
+        {
+            // The rows of pos/docs/templates/grocery.csv, as shipped: five plus the two that are
+            // one product sold loose and in a bag. A shop's first act is to import this file, and
+            // with no pictures folder it must import rather than refuse itself.
+            var text =
+                "barcode,name_ar,name_en,category,unit,price,compare_at_price,stock,image,sku,available\r\n" +
+                "6221031234567,طماطم,Tomato,خضروات,kg,12.50,,40,tomato.jpg,,1\r\n" +
+                "6221031234568,بطاطس,Potato,خضروات,kg,9.00,,60,potato.jpg,,1\r\n" +
+                "6221031234570,أرز مصري ١ كجم,Egyptian rice 1kg,بقالة,pack,28.00,32.00,120,rice.jpg,,1\r\n" +
+                "6221031234571,زيت عافية ١ لتر,Afia oil 1L,بقالة,litre,64.00,,80,,,1\r\n" +
+                "6221031234572,سكر ١ كجم,Sugar 1kg,بقالة,pack,26.00,,200,,,1\r\n" +
+                "6221031234573,أرز مصري,Egyptian rice (loose),بقالة,kg,28.00,,12.5,,,1\r\n" +
+                "6221031234574,أرز مصري,Egyptian rice (5 kg bag),بقالة,pack,120.00,,40,,,1\r\n";
+
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(7, preview.NewCount);
+            Assert.Equal(3, preview.WarningCount);
+            Assert.Equal(3, preview.NewWithoutPicture);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.True(result.Applied);
+            Assert.Equal(7, result.Created);
+        }
+
+        // ---- a pharmacy file, and the catalogue that cannot hold it
+
+        [Fact]
+        public void A_Pharmacy_File_Is_Refused_With_The_Columns_Named_And_Nothing_Is_Written()
+        {
+            // The cashier's catalogue has nowhere to put these five columns. Landing the rows
+            // anyway would keep a pharmacy's catalogue with five of its columns dropped, and the
+            // shop would never be told - so the file is refused in the same list as every other
+            // rejection, in the shop's words, and nothing is written.
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",6221031234600,بانادول أدفانس,,مسكنات,pack,45.00,,60,,,,,Paracetamol,tablet,500mg,24 tablets,0\r\n";
+
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("الكاشير مش بياخد كتالوج صيدلية لسه", preview.Rows[0].Reason);
+            Assert.Contains("pack_size", preview.Rows[0].Reason);
+            Assert.Contains("scientific_name", preview.PharmacyColumns);
+
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+        }
+
+        [Fact]
+        public void The_Same_Pharmacy_File_Imports_When_The_Catalogue_Can_Hold_The_Columns()
+        {
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",6221031234600,بانادول أدفانس,,مسكنات,pack,45.00,,60,,,,,Paracetamol,tablet,500mg,24 tablets,0\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, PharmacyShop());
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Empty(preview.PharmacyColumns);
+        }
+
+        [Fact]
+        public void A_Grocery_File_Is_Not_Touched_By_The_Pharmacy_Refusal()
+        {
+            var preview = CatalogImportRunner.Preview(
+                File(",6221031234567,طماطم,,خضروات,kg,12.50,,40,,,1"), null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.NewCount);
+            Assert.Empty(preview.PharmacyColumns);
         }
     }
 }

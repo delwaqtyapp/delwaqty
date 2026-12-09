@@ -62,6 +62,94 @@ ADMIN_URL="${1:?usage: 877_lock_order_harness.sh <admin-db-url>}"
 fail_safety() { echo "SAFETY REFUSAL: $1" >&2; exit 1; }
 fail_case()   { echo "CASE FAILURE: $1" >&2; exit 2; }
 
+# The function's name as every match here must see it: with its opening paren.
+# A prefix without it was fooled on 2026-12-09 by a migration that added a helper
+# called _driver_insurance_release_zero_holds: the extractor took the helper's
+# body, case2 then reported the helper's lock order as the release's, and
+# Harness suites went red on two heads of a money-path migration for a reason
+# that had nothing to do with the migration. The paren makes all three matches
+# below - the body extraction, the newest-definer scan and the anchor-patch scan
+# - exact for any helper name, and it costs nothing.
+RELEASE_NAME='public._driver_insurance_release('
+
+# Pull the shipped body of one revision: from the CREATE line to the closing
+# $function$; line. Nothing is re-typed, so the harness tests the file.
+extract_body() { # file out
+  awk -v sig="CREATE OR REPLACE FUNCTION $RELEASE_NAME" '
+    !f && index($0, sig) == 1 { f = 1 }
+    f { print }
+    f && $0 == "$function$;" { exit }
+  ' "$1" > "$2"
+  [ -s "$2" ] || fail_case "could not extract _driver_insurance_release from $1"
+  grep -q '^\$function\$;' "$2" || fail_case "extracted body from $1 has no terminator"
+}
+
+# The extractor's own case, run before any database work because the bug it
+# catches is a name, and a name is visible without a database. The decoy extends
+# the target's name AND sits before the real definition - the shape that fooled
+# the prefix match. A decoy placed after the real body would have passed even
+# then, so it would prove nothing. This case was run red against the prefix
+# match before the exact match replaced it, and it re-runs that prefix match
+# against the same decoy on every execution, so the case fails loudly if it ever
+# stops being able to fail.
+self_test_extractor() {
+  local dir first
+  dir="$(mktemp -d)"
+  cat > "$dir/both.sql" <<'SQL'
+CREATE OR REPLACE FUNCTION public._driver_insurance_release_zero_holds()
+ RETURNS integer LANGUAGE plpgsql
+AS $function$
+BEGIN
+  -- decoy body: an extractor that starts here is testing this, not the release
+  RETURN 0;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public._driver_insurance_release(p_driver uuid, p_order uuid)
+ RETURNS boolean LANGUAGE plpgsql
+AS $function$
+BEGIN
+  RETURN true;
+END;
+$function$;
+SQL
+  extract_body "$dir/both.sql" "$dir/out.sql"
+  first="$(head -1 "$dir/out.sql")"
+  case "$first" in
+    *"$RELEASE_NAME"*"zero_holds"*)
+      echo "harness self-test: the extractor started at '$first' instead of the release definition" >&2
+      rm -rf "$dir"; exit 2 ;;
+    *"$RELEASE_NAME"*) ;;
+    *)
+      echo "harness self-test: the extractor started at '$first' instead of the release definition" >&2
+      rm -rf "$dir"; exit 2 ;;
+  esac
+  if grep -q 'decoy body' "$dir/out.sql"; then
+    echo "harness self-test: the extractor followed a decoy whose name extends the target's" >&2
+    rm -rf "$dir"; exit 2
+  fi
+  # The case above is worth only what it would catch. Rebuild the extractor it
+  # replaced - the name with no paren - and require it to take the decoy. If this
+  # stops being true the decoy no longer has the shape that fooled the old code,
+  # and the case above has quietly become decorative. Run on every execution, so
+  # a change back to a prefix match is caught here rather than on a pull request
+  # that touches money.
+  RELEASE_NAME_BARE="${RELEASE_NAME%(}"
+  awk -v sig="CREATE OR REPLACE FUNCTION $RELEASE_NAME_BARE" '
+    !f && index($0, sig) == 1 { f = 1 }
+    f { print }
+    f && $0 == "$function$;" { exit }
+  ' "$dir/both.sql" > "$dir/prefix.sql"
+  if ! grep -q 'decoy body' "$dir/prefix.sql"; then
+    echo "harness self-test: the decoy no longer fools a prefix match, so the case above proves nothing" >&2
+    rm -rf "$dir"; exit 2
+  fi
+  rm -rf "$dir"
+  echo "harness self-test: the extractor takes the exact signature and skips a decoy placed before it"
+  echo "harness self-test: the decoy is caught by a prefix match, so that case can fail"
+}
+self_test_extractor
+
 [ "${HARNESS_CONFIRM_DISPOSABLE:-}" = "yes" ] \
   || fail_safety "set HARNESS_CONFIRM_DISPOSABLE=yes to confirm a disposable database"
 
@@ -98,7 +186,7 @@ newest_release_migration() {
     base="$(basename "$f")"
     num="${base%%_*}"
     case "$num" in ''|*[!0-9]*) continue;; esac
-    grep -q '^CREATE OR REPLACE FUNCTION public\._driver_insurance_release' "$f" || continue
+    grep -q '^CREATE OR REPLACE FUNCTION public\._driver_insurance_release(' "$f" || continue
     if [ "$num" -gt "$bestn" ]; then bestn="$num"; best="$f"; fi
   done
   [ -n "$best" ] || return 1
@@ -116,7 +204,13 @@ anchor_patch_after() { # migration number
     base="$(basename "$f")"; num="${base%%_*}"
     case "$num" in ''|*[!0-9]*) continue;; esac
     [ "$num" -gt "$1" ] || continue
-    grep -q "pg_get_functiondef('public\._driver_insurance_release" "$f" || continue
+    grep -q "pg_get_functiondef('public\._driver_insurance_release(" "$f" || continue
+    # A read is not a patch. 1262 itself reads this body in its postcheck, and so
+    # will the next migration that checks the guard is still installed; treating
+    # a read as a rewrite made the harness refuse on a migration that only
+    # looked. A rewrite cannot install a body without EXECUTE, and a check does
+    # not EXECUTE what it read, so that is the marker that separates them.
+    grep -q 'EXECUTE' "$f" || continue
     printf '%s\n' "$f"; return 0
   done
   return 1
@@ -155,17 +249,6 @@ DSN="$BASE_URL/$NEWDB"
 
 psql_db() { psql "$DSN" -X -q -At -v ON_ERROR_STOP=1 "$@"; }
 
-# Pull the shipped body of one revision: from the CREATE line to the closing
-# $function$; line. Nothing is re-typed, so the harness tests the file.
-extract_body() { # file out
-  awk '
-    !f && index($0, "CREATE OR REPLACE FUNCTION public._driver_insurance_release") == 1 { f = 1 }
-    f { print }
-    f && $0 == "$function$;" { exit }
-  ' "$1" > "$2"
-  [ -s "$2" ] || fail_case "could not extract _driver_insurance_release from $1"
-  grep -q '^\$function\$;' "$2" || fail_case "extracted body from $1 has no terminator"
-}
 
 # Stub schema: same column names and types the shipped body expects, no
 # triggers, no policies. A uuid key keeps the body's uuid parameters comparable.

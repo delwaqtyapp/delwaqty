@@ -418,7 +418,13 @@ class SupabaseDeliveryDataSource {
     );
   }
 
-  /// 849: the captain reports that the customer would not take the delivery.
+  /// 1274 (was 849): the captain reports that the customer would not take the
+  /// delivery, and says whether he collected the delivery fee in cash.
+  ///
+  /// The fee answer is required, not defaulted: it decides whether the platform
+  /// pays the captain or records a commission debt, and a guess on it pays a fee
+  /// he already has in his hand or leaves him unpaid for one the customer walked
+  /// away from. The server refuses the call without it.
   ///
   /// The answer is a state, not an exception: ALREADY_REPORTED and
   /// DELIVERY_PROVEN are outcomes the screen has to show, so this reads the
@@ -426,10 +432,15 @@ class SupabaseDeliveryDataSource {
   Future<CustomerRefusedResult> reportCustomerRefused(
     String orderId, {
     String? note,
+    required bool feeCollected,
   }) async {
     final data = await _client.rpc(
       'captain_report_customer_refused',
-      params: {'p_order_id': orderId, 'p_note': note},
+      params: {
+        'p_order_id': orderId,
+        'p_note': note,
+        'p_fee_collected': feeCollected,
+      },
     );
     final row = data is Map
         ? Map<String, dynamic>.from(data)

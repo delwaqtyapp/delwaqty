@@ -83,7 +83,12 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
   Future<CustomerRefusedResult> reportCustomerRefused(
     String orderId, {
     String? note,
-  }) => _dataSource.reportCustomerRefused(orderId, note: note);
+    required bool feeCollected,
+  }) => _dataSource.reportCustomerRefused(
+    orderId,
+    note: note,
+    feeCollected: feeCollected,
+  );
 
   @override
   Future<DeliveryPricingModel> getDeliveryPricing(String serviceType) =>

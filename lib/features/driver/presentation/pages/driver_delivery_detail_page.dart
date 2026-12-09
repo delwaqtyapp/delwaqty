@@ -708,10 +708,14 @@ class _DriverDeliveryDetailPageState
                   if (status == 'inTrip')
                     CustomerRefusedButton(
                       busy: _busy,
-                      onReport: (note) async {
+                      onReport: (note, feeCollected) async {
                         final result = await ref
                             .read(deliveryRepositoryProvider)
-                            .reportCustomerRefused(order.id, note: note);
+                            .reportCustomerRefused(
+                              order.id,
+                              note: note,
+                              feeCollected: feeCollected,
+                            );
                         if (result.recorded || result.alreadyReported) {
                           ref.invalidate(deliveryOrderByIdProvider(order.id));
                           ref.invalidate(activeDeliveryProvider(driverId));

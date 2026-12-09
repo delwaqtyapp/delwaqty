@@ -34,9 +34,13 @@ abstract interface class DeliveryRepository {
   Future<void> reportIncident(String rideId, String kind, {String? note});
 
   /// The captain reports at the door that the customer refused the delivery.
+  ///
+  /// [feeCollected] is his answer to whether the customer handed over the
+  /// delivery fee in cash. The server will not take the report without it.
   Future<CustomerRefusedResult> reportCustomerRefused(
     String orderId, {
     String? note,
+    required bool feeCollected,
   });
 
   Future<DeliveryPricingModel> getDeliveryPricing(String serviceType);

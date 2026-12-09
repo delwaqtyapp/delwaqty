@@ -8,11 +8,16 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The captain is at the door and the customer will not take the delivery.
 ///
-/// He is the only person there, so the report is his to make: one tap and an
-/// optional note. The three answers that mean something to him stay on the
-/// screen instead of passing by in a snackbar - recorded, already reported,
-/// and delivery proven, where the customer did scan and nothing can be
-/// reported at all. None of the three reads as his mistake.
+/// He is the only person there, so the report is his to make: one tap, the
+/// answer to whether he collected the delivery fee in cash, and an optional
+/// note. The three answers that mean something to him stay on the screen
+/// instead of passing by in a snackbar - recorded, already reported, and
+/// delivery proven, where the customer did scan and nothing can be reported at
+/// all. None of the three reads as his mistake.
+///
+/// The fee answer is asked rather than assumed. It decides whether the platform
+/// pays him the fee or records a commission debt against the cash he already
+/// holds, and only he knows which happened.
 class CustomerRefusedButton extends StatefulWidget {
   const CustomerRefusedButton({
     super.key,
@@ -22,7 +27,11 @@ class CustomerRefusedButton extends StatefulWidget {
 
   /// Sends the report and returns the server's answer. The screen decides what
   /// to refresh; this widget only shows the answer.
-  final Future<CustomerRefusedResult> Function(String? note) onReport;
+  final Future<CustomerRefusedResult> Function(
+    String? note,
+    bool feeCollected,
+  )
+  onReport;
 
   /// Another action on the screen is already in flight.
   final bool busy;
@@ -37,16 +46,16 @@ class _CustomerRefusedButtonState extends State<CustomerRefusedButton> {
 
   Future<void> _tap() async {
     final l10n = AppLocalizations.of(context);
-    final note = await showDialog<String>(
+    final answer = await showDialog<CustomerRefusedAnswer>(
       context: context,
       builder: (_) => const CustomerRefusedDialog(),
     );
-    if (note == null || !mounted) return; // dismissed: nothing was sent
+    if (answer == null || !mounted) return; // dismissed: nothing was sent
 
     setState(() => _sending = true);
     CustomerRefusedResult result;
     try {
-      result = await widget.onReport(note.isEmpty ? null : note);
+      result = await widget.onReport(answer.note, answer.feeCollected);
     } catch (_) {
       if (!mounted) return;
       setState(() => _sending = false);
@@ -85,7 +94,9 @@ class _CustomerRefusedButtonState extends State<CustomerRefusedButton> {
         icon: Icons.check_circle_outline,
         color: AppColors.successLight,
         text: answer.recorded
-            ? l10n.customerRefusedRecorded
+            ? (answer.feeCollected
+                  ? l10n.customerRefusedRecordedFeeInHand
+                  : l10n.customerRefusedRecorded)
             : l10n.customerRefusedAlready,
       );
     }
@@ -96,7 +107,16 @@ class _CustomerRefusedButtonState extends State<CustomerRefusedButton> {
   }
 }
 
-/// Asks for the optional note. Returns the trimmed note, or null when the
+/// What the captain answered in the dialog: the fee question, and the trimmed
+/// note (null when he left it empty).
+class CustomerRefusedAnswer {
+  const CustomerRefusedAnswer({required this.note, required this.feeCollected});
+
+  final String? note;
+  final bool feeCollected;
+}
+
+/// Asks the fee question and for the optional note. Returns null when the
 /// captain backs out.
 class CustomerRefusedDialog extends StatefulWidget {
   const CustomerRefusedDialog({super.key});
@@ -114,6 +134,18 @@ class _CustomerRefusedDialogState extends State<CustomerRefusedDialog> {
     super.dispose();
   }
 
+  /// Both buttons submit: the fee answer is not a checkbox he can forget, and
+  /// there is no default, because either default pays somebody the wrong money.
+  void _answer(bool feeCollected) {
+    final note = _note.text.trim();
+    Navigator.of(context).pop(
+      CustomerRefusedAnswer(
+        note: note.isEmpty ? null : note,
+        feeCollected: feeCollected,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -125,6 +157,11 @@ class _CustomerRefusedDialogState extends State<CustomerRefusedDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(l10n.customerRefusedBody),
+            const SizedBox(height: 16),
+            Text(
+              l10n.customerRefusedFeeQuestion,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _note,
@@ -143,9 +180,13 @@ class _CustomerRefusedDialogState extends State<CustomerRefusedDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(l10n.cancel),
         ),
+        OutlinedButton(
+          onPressed: () => _answer(false),
+          child: Text(l10n.customerRefusedFeeNotCollected),
+        ),
         FilledButton(
-          onPressed: () => Navigator.of(context).pop(_note.text.trim()),
-          child: Text(l10n.confirm),
+          onPressed: () => _answer(true),
+          child: Text(l10n.customerRefusedFeeCollected),
         ),
       ],
     );

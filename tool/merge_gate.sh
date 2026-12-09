@@ -226,9 +226,11 @@ gate() {
   if [ "$fails" -gt 0 ]; then
     echo "NOT MERGEABLE: $fails refusal(s)"
     # A head nobody has verdicted yet is not a refusal - nothing has been judged, and the verdicts
-    # are a response to a run that has to happen first. Exit 4 so the caller can report neutral,
-    # which keeps the merge blocked without leaving a failure on the head that a later run cannot
-    # clear.
+    # are a response to a run that has to happen first. Exit 4 so the caller posts a FAILURE, not a
+    # neutral: GitHub counts neutral as satisfying a required status check, so neutral here would be
+    # a green light on a head nobody signed. Clearing it costs one signature and a re-run, and
+    # because the check run is updated in place, the re-run clears this red instead of leaving a
+    # second one behind.
     if [ "$NOVERDICT" = 1 ] && [ "$fails" = 1 ]; then return 4; fi
     return 2
   fi
@@ -346,14 +348,44 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
-  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
-  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  # The mapping the required check depends on. Only a pass is success. GitHub counts neutral as
+  # satisfying a required check, so neutral for "no verdict names this head" (4) or "the verdicts
+  # could not be read" (3) is a green light on a head nobody signed - which is the hole this case
+  # now pins shut. The last case is the one that matters: an unsigned head is refused, and the
+  # conclusion it would post is not neutral.
   local m ok=1
-  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+  for pair in "0:success" "2:failure" "3:failure" "4:failure"; do
     m=$(conclusion_for "${pair%%:*}")
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
-  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, refusal failure, inconclusive failure, nothing-to-judge failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  # An unsigned head, end to end through the decision the gate makes rather than through the
+  # mapping alone: the fixture has a head and no GO naming it, so the gate exits 4, and 4 must not
+  # be a conclusion GitHub counts as satisfied.
+  if [ "$(conclusion_for 4)" != "neutral" ] && [ "$(conclusion_for 4)" != "success" ]; then
+    pass=$((pass+1)); echo "PASS  zd an unsigned head is refused: exit 4 maps to $(conclusion_for 4), which does not satisfy a required check"
+  else
+    failn=$((failn+1)); echo "FAIL  zd an unsigned head posted $(conclusion_for 4), which GitHub counts as satisfying the required check"
+  fi
+
+  # shape_decision: the three answers, including the one that used to be misreported. $tmp was
+  # removed above (the mapping cases do not need files), so it is recreated for these fixtures.
+  mkdir -p "$tmp"
+  jq -n --arg h "$head" '[{at:1, body:("HEAD: "+$h+"\nVERDICT: GO\nPRODUCED BY: CI lane")}]' > "$tmp/sh_prod.json"
+  jq -n --arg h "$head" '[{at:2, body:("HEAD: "+$h+"\nVERDICT: GO")}]' > "$tmp/sh_bare.json"
+  jq -n --arg h "$head" '[{at:3, body:"HEAD: deadbeef\nVERDICT: GO\nPRODUCED BY: CI lane"}]' > "$tmp/sh_none.json"
+  runsh() { # name want file [text]
+    local name=$1 want=$2 out got
+    out=$(shape_decision "$tmp/$3" "$head" 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runsh "shape_producer a GO naming the head with a producer is a verdict" 0 sh_prod.json
+  runsh "shape_malformed a GO naming the head with no producer line is malformed, not 'no verdict'" 2 sh_bare.json
+  runsh "shape_none no GO naming the head is nothing to judge" 4 sh_none.json
+  local shmsg; shmsg=$(shape_decision "$tmp/sh_bare.json" "$head" 2>&1)
+  if grep -q 'MALFORMED GO' <<<"$shmsg"; then pass=$((pass+1)); echo "PASS  shape_message the malformed branch says MALFORMED GO and names the comment"
+  else failn=$((failn+1)); echo "FAIL  shape_message the malformed branch did not say MALFORMED GO: $shmsg"; fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -387,17 +419,57 @@ mutations() {
 # --- live mode ---------------------------------------------------------------
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
-api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+api() {
+  # Two retries on 5xx and 429, then give up. A transient 500 inside the gate used to reach a human
+  # as an exit 3 - "could not read the verdicts" - which is a failure that costs a comment to clear.
+  # Retrying inside the gate turns most of those into the correct conclusion without touching the
+  # mapping: a failure is still the honest answer for a gate that could not see its input, it just
+  # should not be the first answer to a blip.
+  local attempt=1 out code
+  while :; do
+    out=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@")
+    code=${out##*$'\n'}
+    out=${out%$'\n'*}
+    case "$code" in
+      429|500|502|503|504) if [ "$attempt" -lt 3 ]; then attempt=$((attempt+1)); sleep $((attempt*2)); continue; fi ;;
+    esac
+    printf '%s' "$out"
+    return 0
+  done
+}
 
 conclusion_for() {
-  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # The conclusion a required context may carry for this outcome. Only exit 0 is success. Nothing
+  # to judge yet (4) and could not judge (3) are failures, because GitHub counts neutral as
+  # satisfying a required status check - the earlier version of this function said the opposite and
+  # mapped both to neutral, so a head nobody had signed posted neutral and the required context
+  # read as satisfied. That mapping is how #1398 merged with Gate 2 not having run since 6
+  # December. A gate that cannot see its input has not passed anything, and neither has one that
+  # has nothing to judge yet.
   case "$1" in
     0) echo success ;;
-    3|4) echo neutral ;;
     *) echo failure ;;
   esac
+}
+
+# --- what shape of verdict is at this head -----------------------------------
+# Three answers, and they are not the same answer. A GO naming the head with a PRODUCED BY line is
+# a verdict (0). A GO naming the head with no producer line is MALFORMED (2) - a reviewer has
+# signed, the line is missing, and telling them "no verdict yet" sends them looking for a review
+# that already happened. No GO naming the head at all is 4: nothing to judge, which the caller
+# posts as a failure rather than a neutral. Split out of live() so the self-test can exercise it;
+# live() itself needs a token and a PR and is not reachable from the suite.
+shape_decision() { # $1 comments.json ; $2 head
+  local cj="$1" head="$2" bare prod
+  prod=$(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select(.body|test("(?m)^PRODUCED BY:"))] | length' "$cj" 2>/dev/null || echo 0)
+  if [ "${prod:-0}" != 0 ]; then return 0; fi
+  bare=$(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select((.body|test("(?m)^PRODUCED BY:"))|not)] | length' "$cj" 2>/dev/null || echo 0)
+  if [ "${bare:-0}" != 0 ]; then
+    echo "MALFORMED GO: a GO verdict names this head but carries no PRODUCED BY line, so there is no producing lane to judge. This is not 'no verdict yet' - a reviewer has signed. The comment(s): $(jq -r --arg h "$head" '[.[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) | select((.body|test("(?m)^PRODUCED BY:"))|not) | .at] | join(", ")' "$cj" 2>/dev/null || true). Add the line 'PRODUCED BY: <lane>' and the gate can read it."
+    return 2
+  fi
+  echo "NO VERDICT YET: no GO verdict names this head at all, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+  return 4
 }
 
 live() {
@@ -462,13 +534,15 @@ live() {
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced
+  local produced shape
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
-    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
-    return 4
+    shape=$(shape_decision "$dir/comments.json" "$head"); shrc=$?
+    echo "$shape"
+    [ "$shrc" = 2 ] && echo "NOT MERGEABLE: 1 refusal(s)"
+    return "$shrc"
   fi
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi

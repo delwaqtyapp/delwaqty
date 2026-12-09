@@ -78,20 +78,24 @@ jobs:
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
 
-          # Is there a GO naming this head? That is the one question that separates "nobody has
-          # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
-          # from the gate's exit code, because the gate runs from the base branch and the base
-          # branch's copy may be older than this workflow.
-          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" \
-            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+          # Is there a GO naming this head? That was asked here to decide between neutral and
+          # failure. The gate answers it now, in its own output and its own exit code, so the extra
+          # API call went with the branch that used it.
 
+          # The gate's exit code decides the conclusion, and only 0 is success. GitHub counts
+          # neutral as satisfying a required status check, so a neutral for "no verdict names this
+          # head" is a green light on a head nobody signed - that is how #1398 merged with Gate 2
+          # not having run since 6 December.
+          #
+          # This is the SECOND copy of the mapping: conclusion_for in tool/merge_gate.sh is the
+          # first, and this step derives it again from the exit code because the gate runs from the
+          # base branch and cannot hand its own conclusion forward across that boundary. They agree
+          # today by construction - 0 is success, everything else is failure, in both - and they
+          # will drift the moment one changes without the other. If the gate's mapping changes,
+          # this block changes with it; that is the cost of the boundary, not a property to be
+          # claimed away.
           if [ "$rc" = 0 ]; then
             concl=success
-          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
-            # blocked; it is not a failure that sits on the head for good.
-            concl=neutral
           else
             concl=failure
           fi
@@ -102,17 +106,30 @@ jobs:
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           summary=$(printf '%s' "$out" | head -c 60000)
+          # Read what GitHub says it posted. Discarding the response is the defect this PR exists
+          # to fix, one layer down: a PATCH that 404s or 422s would leave the step printing success
+          # while the check run still said whatever it said before. The step now fails on a non-2xx
+          # or on a body whose conclusion is not the one that was asked for, and it prints which
+          # conclusion it posted for which sha either way.
           if [ -n "$existing" ]; then
             jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes $existing updated to $concl at $head"
+            resp=$(curl -sS -w '\n%{http_code}' -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/check.json)
+            code=${resp##*$'\n'}; body=${resp%$'\n'*}
+            if [ "$code" != 200 ]; then echo "::error::the check run update returned HTTP $code, so nothing was posted: $body"; exit 1; fi
+            got=$(printf '%s' "$body" | jq -r '.conclusion // "none"')
+            if [ "$got" != "$concl" ]; then echo "::error::asked to post $concl and GitHub reports $got for check run $existing at $head"; exit 1; fi
+            echo "verdict-lanes $existing updated to $got at $head (HTTP $code, read back from the response)"
           else
             jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
               '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $concl at $head"
+            resp=$(curl -sS -w '\n%{http_code}' -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/check.json)
+            code=${resp##*$'\n'}; body=${resp%$'\n'*}
+            if [ "$code" != 201 ]; then echo "::error::the check run create returned HTTP $code, so nothing was posted: $body"; exit 1; fi
+            got=$(printf '%s' "$body" | jq -r '.conclusion // "none"')
+            if [ "$got" != "$concl" ]; then echo "::error::asked to post $concl and GitHub reports $got for the new check run at $head"; exit 1; fi
+            echo "verdict-lanes created as $got at $head (HTTP $code, read back from the response)"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.

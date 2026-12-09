@@ -19,6 +19,11 @@
 --
 -- Fixtures are synthetic and the file rolls itself back.
 -- Unexecuted in the author's environment (no database there); CI is its first run.
+--
+-- NUMBERING RULE (main's ruling, 2026-12-09): a migration number is the highest of the tree top and
+-- production's applied high-water, plus one, skipping every number already claimed by a pushed file
+-- on an open PR. At authoring: tree top 1286, production high-water 1285, so 1287 (#1497), 1288
+-- (#1498) and 1289 (#1508) are claimed, 1290 is this branch, 1291 belongs to the DB keeper.
 
 BEGIN;
 
@@ -57,21 +62,33 @@ BEGIN
     INTO v_two, v_one, v_active, v_susp FROM zz1290;
   ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = v_two) = 2,
     'fixture: the two-shop owner does not have exactly two shops';
+  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = v_one) = 1,
+    'fixture: the one-shop owner does not have exactly one shop';
   ASSERT (SELECT created_at FROM public.merchants WHERE id = v_susp)
          < (SELECT created_at FROM public.merchants WHERE id = v_active),
     'fixture: the suspended shop is not the older one, so this file would not be testing the order';
   ASSERT (SELECT status FROM public.merchants WHERE id = v_active) = 'active', 'fixture: active shop is not active';
   ASSERT (SELECT status FROM public.merchants WHERE id = v_susp) = 'suspended', 'fixture: suspended shop is not suspended';
+  ASSERT (SELECT status FROM public.merchants WHERE id = (SELECT lone_suspended FROM zz1290)) = 'suspended',
+    'fixture: the lone shop is not suspended';
 END $$;
+
+-- The ids are stashed in session settings before the role switch: the DO blocks below run as
+-- authenticated, which holds no privileges on a temp table owned by the session user.
+SELECT set_config('zz1290.active', (SELECT shop_active FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.suspended', (SELECT shop_suspended FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.lone', (SELECT lone_suspended FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.owner_two', (SELECT owner_two FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.owner_one', (SELECT owner_one FROM zz1290)::text, true) \g /dev/null
 
 -- ─── 1. the owner with two shops opens into the active one ───
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims',
-  jsonb_build_object('sub', (SELECT owner_two FROM zz1290))::text, true) \g /dev/null
+  jsonb_build_object('sub', current_setting('zz1290.owner_two')::uuid)::text, true) \g /dev/null
 DO $$
-DECLARE v jsonb; v_active uuid; v_susp uuid;
+DECLARE v jsonb; v_active uuid := current_setting('zz1290.active')::uuid;
+        v_susp uuid := current_setting('zz1290.suspended')::uuid;
 BEGIN
-  SELECT shop_active, shop_suspended INTO v_active, v_susp FROM zz1290;
   v := public.get_my_merchant_profile();
   ASSERT v IS NOT NULL, 'the owner with two shops got no profile at all';
   ASSERT (v->>'id')::uuid = v_active,
@@ -87,11 +104,10 @@ RESET ROLE;
 -- merchant must still resolve his own row, or his app has nothing to show.
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims',
-  jsonb_build_object('sub', (SELECT owner_one FROM zz1290))::text, true) \g /dev/null
+  jsonb_build_object('sub', current_setting('zz1290.owner_one')::uuid)::text, true) \g /dev/null
 DO $$
-DECLARE v jsonb; v_lone uuid;
+DECLARE v jsonb; v_lone uuid := current_setting('zz1290.lone')::uuid;
 BEGIN
-  SELECT lone_suspended INTO v_lone FROM zz1290;
   v := public.get_my_merchant_profile();
   ASSERT v IS NOT NULL, 'an owner whose only shop is suspended got no profile';
   ASSERT (v->>'id')::uuid = v_lone, 'the only shop the owner has was not the one returned';

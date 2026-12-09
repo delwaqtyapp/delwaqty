@@ -153,7 +153,7 @@ CREATE POLICY pos_price_history_owner ON public.pos_price_history FOR ALL TO aut
 
 CREATE TABLE public._cashier_keys (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
-  license_hmac_key text NOT NULL DEFAULT encode(gen_random_bytes(32), 'hex'),
+  license_hmac_key text NOT NULL DEFAULT encode(extensions.gen_random_bytes(32), 'hex'),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO public._cashier_keys DEFAULT VALUES ON CONFLICT DO NOTHING;

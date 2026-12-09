@@ -17,6 +17,15 @@
 -- than most of the time. Written before the fix: it must fail against the function as it stands, and
 -- a green run against the unfixed body means this file is not testing what it claims to.
 --
+-- It did fail, at acaaa547, on the line this file was written for:
+--   'the merchant app opened the suspended shop (or the wrong row): expected the active shop ...'
+-- The fix is supabase/migrations/1290_my_merchant_profile_active_shop.sql on this same branch.
+--
+-- Section 3 covers the case the fix does NOT settle: an owner with two ACTIVE shops gets the older
+-- one and cannot reach the other. That is a known gap recorded in 1290's header and in
+-- docs/decision-register.md, not a rule, and the assertion says so - so a shop-switching change has
+-- to state what it replaced rather than quietly changing a behaviour nobody wrote down.
+--
 -- Fixtures are synthetic and the file rolls itself back.
 -- Unexecuted in the author's environment (no database there); CI is its first run.
 --
@@ -30,16 +39,21 @@ BEGIN;
 CREATE TEMP TABLE zz1290 ON COMMIT DROP AS
 SELECT gen_random_uuid() AS owner_two, gen_random_uuid() AS owner_one,
        gen_random_uuid() AS shop_active, gen_random_uuid() AS shop_suspended,
-       gen_random_uuid() AS lone_suspended;
+       gen_random_uuid() AS lone_suspended,
+       gen_random_uuid() AS owner_three, gen_random_uuid() AS shop_old_active,
+       gen_random_uuid() AS shop_new_active;
 
 INSERT INTO auth.users(id, email)
 SELECT owner_two, 'zz1290.two@example.invalid' FROM zz1290
-UNION ALL SELECT owner_one, 'zz1290.one@example.invalid' FROM zz1290;
+UNION ALL SELECT owner_one, 'zz1290.one@example.invalid' FROM zz1290
+UNION ALL SELECT owner_three, 'zz1290.three@example.invalid' FROM zz1290;
 
 INSERT INTO public.users(id, email, role, user_type, verification_status, username, account_status)
 SELECT owner_two, 'zz1290.two@example.invalid', 'customer', 'customer', 'approved', 'zz1290two', 'active' FROM zz1290
 UNION ALL
 SELECT owner_one, 'zz1290.one@example.invalid', 'customer', 'customer', 'approved', 'zz1290one', 'active' FROM zz1290
+UNION ALL
+SELECT owner_three, 'zz1290.three@example.invalid', 'customer', 'customer', 'approved', 'zz1290three', 'active' FROM zz1290
 ON CONFLICT (id) DO NOTHING;
 
 -- The suspended shop is the OLDER one, and the two created_at values are set explicitly so the
@@ -53,6 +67,14 @@ SELECT shop_active, 'zz1290-open', owner_two, 'cafe', 'active', now() FROM zz129
 -- app would then have no shop at all.
 INSERT INTO public.merchants(id, name, owner_user_id, type, status, created_at)
 SELECT lone_suspended, 'zz1290-only', owner_one, 'cafe', 'suspended', now() FROM zz1290;
+
+-- A third owner with two ACTIVE shops. The fix makes this deterministic and does not make it a
+-- choice: the older one is returned and the merchant cannot reach the other. This fixture exists so
+-- that whoever builds shop switching sees the behaviour they are replacing.
+INSERT INTO public.merchants(id, name, owner_user_id, type, status, created_at)
+SELECT shop_old_active, 'zz1290-open-old', owner_three, 'cafe', 'active', now() - interval '2 days' FROM zz1290
+UNION ALL
+SELECT shop_new_active, 'zz1290-open-new', owner_three, 'cafe', 'active', now() - interval '1 day' FROM zz1290;
 
 -- The fixture reads back the state it just set, before anything is asserted about it.
 DO $$
@@ -71,6 +93,14 @@ BEGIN
   ASSERT (SELECT status FROM public.merchants WHERE id = v_susp) = 'suspended', 'fixture: suspended shop is not suspended';
   ASSERT (SELECT status FROM public.merchants WHERE id = (SELECT lone_suspended FROM zz1290)) = 'suspended',
     'fixture: the lone shop is not suspended';
+  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = (SELECT owner_three FROM zz1290)) = 2,
+    'fixture: the two-active-shop owner does not have exactly two shops';
+  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = (SELECT owner_three FROM zz1290)
+           AND status = 'active') = 2,
+    'fixture: the two-active-shop owner does not have two ACTIVE shops, so section 3 would be testing the suspended case again';
+  ASSERT (SELECT created_at FROM public.merchants WHERE id = (SELECT shop_old_active FROM zz1290))
+         < (SELECT created_at FROM public.merchants WHERE id = (SELECT shop_new_active FROM zz1290)),
+    'fixture: the older active shop is not the older one, so section 3 would not be testing the tie-break';
 END $$;
 
 -- The ids are stashed in session settings before the role switch: the DO blocks below run as
@@ -80,6 +110,9 @@ SELECT set_config('zz1290.suspended', (SELECT shop_suspended FROM zz1290)::text,
 SELECT set_config('zz1290.lone', (SELECT lone_suspended FROM zz1290)::text, true) \g /dev/null
 SELECT set_config('zz1290.owner_two', (SELECT owner_two FROM zz1290)::text, true) \g /dev/null
 SELECT set_config('zz1290.owner_one', (SELECT owner_one FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.owner_three', (SELECT owner_three FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.old_active', (SELECT shop_old_active FROM zz1290)::text, true) \g /dev/null
+SELECT set_config('zz1290.new_active', (SELECT shop_new_active FROM zz1290)::text, true) \g /dev/null
 
 -- ─── 1. the owner with two shops opens into the active one ───
 SET LOCAL ROLE authenticated;
@@ -111,6 +144,31 @@ BEGIN
   v := public.get_my_merchant_profile();
   ASSERT v IS NOT NULL, 'an owner whose only shop is suspended got no profile';
   ASSERT (v->>'id')::uuid = v_lone, 'the only shop the owner has was not the one returned';
+END $$;
+RESET ROLE;
+
+-- ─── 3. two ACTIVE shops: deterministic, and that is not the same as right ───
+-- The tie-break returns the older active shop. The merchant cannot choose between them and the app
+-- has no surface to reach the other, which is a known gap written down in 1290's header, not a rule.
+-- This section asserts the behaviour as it stands so a shop-switching change has to say what it
+-- replaced instead of quietly changing it.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims',
+  jsonb_build_object('sub', current_setting('zz1290.owner_three')::uuid)::text, true) \g /dev/null
+DO $$
+DECLARE v jsonb; v_old uuid := current_setting('zz1290.old_active')::uuid;
+        v_new uuid := current_setting('zz1290.new_active')::uuid;
+BEGIN
+  v := public.get_my_merchant_profile();
+  ASSERT v IS NOT NULL, 'the owner with two active shops got no profile';
+  ASSERT (v->>'id')::uuid = v_old,
+    'with two active shops the tie-break must return the older one (the documented gap): expected '
+    || v_old::text || ', got ' || COALESCE(v->>'id', 'null')
+    || ' (the newer active shop is ' || v_new::text || ')';
+  ASSERT v->>'status' = 'active', 'the returned shop is not active: ' || COALESCE(v->>'status','null');
+  -- and the merchant cannot reach the other one: the zero-argument call is the app's only question
+  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = current_setting('zz1290.owner_three')::uuid) = 2,
+    'fixture: the two active shops are not both still there';
 END $$;
 RESET ROLE;
 

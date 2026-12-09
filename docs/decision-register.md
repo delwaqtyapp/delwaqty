@@ -13,6 +13,12 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 9 Dec 20:20. A merchant with two active shops sees the older one, and that is a gap, not a rule
+- **Decision:** `public.get_my_merchant_profile()` orders the caller's shops active first, then oldest, then id. That makes the row it returns deterministic. It does not make it a decision about what a merchant with more than one ACTIVE shop should see: the older one wins, the merchant cannot choose, and the app has no surface to reach the other. Recorded as a known gap. Whoever builds shop switching replaces this ordering, and `supabase/tests/1290_my_merchant_profile_active_shop_test.sql` section 3 asserts the current behaviour so the change has to say what it replaced.
+- **What it fixed:** the previous body ordered by `created_at` alone with no status filter, so an owner whose suspended shop was the older one opened the merchant app into a closed shop - every time, not sometimes. 449's suite passed only because its two shops share one `created_at`.
+- **Decided by:** Main, in the 1290 review, on the owner's ruling that a merchant sees his own active shop. The limitation was Main's to state and is quoted here as a limitation rather than softened.
+- **Rests on:** `supabase/migrations/1290_my_merchant_profile_active_shop.sql`, the witness red at head `acaaa547` in `supabase/tests/1290_my_merchant_profile_active_shop_test.sql`, and the 449 body it replaces (prosrc md5 `fe66200c4aaf34bbb88dc6bd1a8ccbb1`).
+
 ## 7 Dec 00:20. CI runs every test under supabase/tests by discovery. This supersedes the 5 Dec rule
 - **Decision:** `ci.yml` runs every `.sql` file under `supabase/tests` because the file exists. A new test needs no CI entry. The 5 Dec rule in the standing-rules entry ("a test not named in `ci.yml` does not run") is superseded: it was true on 5 Dec, when the workflow carried a hand-written `files=(` array, and it stopped being true when master moved to discovery. The 5 Dec entry is left as written, because that is what the rule was then.
 - **What discovery skips:** two directories, `supabase/tests/quarantine/*` and `supabase/tests/vendor/*`, so a test placed in either does not run. Then the step's own exclusion list, one entry per line as `<path>|<reason>`, with `EXCLUSION_CEILING` as a hard cap and a reason enforced for every line. Then the quarantine list, for files that run on purpose and still fail for a known reason, with `QUARANTINE_CEILING` pinned to its line count.

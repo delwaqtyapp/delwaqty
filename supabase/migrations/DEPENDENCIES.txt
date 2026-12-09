@@ -226,3 +226,8 @@
 1256 requires 749 896 595 908
 
 1286 requires 749 896 1256
+
+#
+# 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
+# id-taking overload 451 added is still present. It does not touch either of them otherwise.
+1290 requires 449 451

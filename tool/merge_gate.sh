@@ -39,8 +39,6 @@ VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
 NOVERDICT=0
-POST_CHECK=0
-LIVE_HEAD=
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
@@ -402,28 +400,6 @@ conclusion_for() {
   esac
 }
 
-post_verdict_check() {
-  # Post or update the single required check run for this head. One check run per head, updated in
-  # place, so a later run on the same head can clear an earlier neutral or failure - a second check
-  # run under the same name cannot.
-  local head=$1 rc=$2 text=$3 concl existing id
-  concl=$(conclusion_for "$rc")
-  existing=$(api "https://api.github.com/repos/$REPO/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-    | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
-  local body; body=$(jq -n --arg c "$concl" --arg head "$head" --arg t "$text" \
-    '{conclusion:$c, output:{title:("merge gate: " + $c), summary:($t[0:60000])}}')
-  if [ -n "$existing" ]; then
-    api -X PATCH -H "Content-Type: application/json" "https://api.github.com/repos/$REPO/check-runs/$existing" -d "$body" >/dev/null
-    echo "verdict-lanes check run $existing updated to $concl at $head"
-  else
-    local created; created=$(api -X POST -H "Content-Type: application/json" "https://api.github.com/repos/$REPO/check-runs" \
-      -d "$(jq -n --arg c "$concl" --arg head "$head" --arg t "$text" --arg n verdict-lanes \
-        '{name:$n, head_sha:$head, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:($t[0:60000])}}')" \
-      | jq -r '.id // empty')
-    echo "verdict-lanes check run ${created:-NOT CREATED} posted as $concl at $head"
-  fi
-}
-
 live() {
   local n=$1 repo=$2 dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
@@ -488,7 +464,6 @@ live() {
 
   local produced
   produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
-  LIVE_HEAD=$head
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
@@ -512,21 +487,8 @@ case "${1:-}" in
     self_test; exit $? ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in
-      --repo) REPO=$2; shift 2 ;;
-      --post-verdict-check) POST_CHECK=1; shift ;;
-      *) shift ;; esac; done
-    out=$(live "$PRN" "$REPO" 2>&1); rc=$?
-    printf '%s\n' "$out"
-    if [ "$POST_CHECK" = 1 ]; then
-      # The job that runs this is named "merge gate", not "verdict-lanes". The required check is
-      # posted or updated here, by the one thing that knows the answer, so a later run on the same
-      # head replaces this conclusion instead of adding a second check run that can never be
-      # cleared.
-      if [ -n "$LIVE_HEAD" ]; then post_verdict_check "$LIVE_HEAD" "$rc" "$out"; else echo "no head read, so no check posted"; fi
-      exit 0
-    fi
-    exit $rc ;;
+    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
+    live "$PRN" "$REPO"; exit $? ;;
   "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

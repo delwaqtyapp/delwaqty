@@ -57,14 +57,60 @@ jobs:
             echo "This check is red because the rule is not present, not because the PR failed it."
             exit 1
           fi
-      - name: Gate the head
+      - name: Gate the head and set the required check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set +e
-          bash tool/merge_gate.sh --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --post-verdict-check
-          exit $?
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
+          if [ -z "$head" ]; then echo "::error::could not read the head of #$PR_NUMBER"; exit 1; fi
+
+          # Is there a GO naming this head? That is the one question that separates "nobody has
+          # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
+          # from the gate's exit code, because the gate runs from the base branch and the base
+          # branch's copy may be older than this workflow.
+          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100" \
+            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+
+          if [ "$rc" = 0 ]; then
+            concl=success
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
+            # blocked; it is not a failure that sits on the head for good.
+            concl=neutral
+          else
+            concl=failure
+          fi
+
+          # One check run per head, updated in place. A second check run under the same name is the
+          # thing that could never be cleared.
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
+            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          summary=$(printf '%s' "$out" | head -c 60000)
+          if [ -n "$existing" ]; then
+            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+            echo "verdict-lanes $existing updated to $concl at $head"
+          else
+            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
+              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/check.json > /dev/null
+            echo "verdict-lanes posted as $concl at $head"
+          fi
+          # The job's own conclusion is not a required check, so it says only whether this script
+          # ran: the judgement is in the check run above.
+          exit 0
 
   verdict-report-on-comment:
     # A report, and only a report. The name deliberately does not start with "verdict-lanes": the

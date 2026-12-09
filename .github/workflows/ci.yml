@@ -942,6 +942,7 @@ jobs:
           now_passing=()
           passed=0
           handed=0
+          reach_proven=0
           # Print what a failing file actually captured. The reason sits in the
           # middle as often as at the end: a raised exception carries its message
           # on the ERROR line and its payload on DETAIL/CONTEXT, and a pgTAP
@@ -1037,6 +1038,21 @@ jobs:
               dump_output "$f" "$out"
             else
               passed=$((passed + 1))
+              # A green here establishes that no assert that RAN failed. It says nothing about how
+              # far the file got: a file that stops at assertion 3 after its fixtures reports the
+              # same green as one that ran all 61, and the COUNT line below is a count of statements
+              # in the source, not of anything executed. So the last line the file printed is
+              # recorded, and where it is a sentinel the file writes when it reaches its own end,
+              # that is a reach proof rather than a source claim. Where there is no sentinel the
+              # line says so; it is not a failure, it is the absence of a claim, and the summary
+              # counts both so nobody has to guess which green they are looking at.
+              lastline=$(grep -vE '^[[:space:]]*$' "$out" 2>/dev/null | tail -n1 | tr -d '\r' | cut -c1-200)
+              if printf '%s' "$lastline" | grep -qiE 'all (assertions|checks|tests) passed|[[:space:]]tests? passed'; then
+                reach_proven=$((reach_proven + 1))
+                echo "PASS  $f  reached its last line: $lastline"
+              else
+                echo "PASS  $f  last line, no sentinel so not a reach claim: ${lastline:-<no output>}"
+              fi
             fi
             # Green is one bit over 304 invocations, and it hid the count: a file that
             # ran forty assertions and a file that ran none printed the same thing,
@@ -1079,6 +1095,7 @@ jobs:
             fi
             echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
+            echo "- reach proof: $reach_proven of $passed passing file(s) ended with a sentinel that proves they reached their last line. The other $((passed - reach_proven)) are green on 'no failing assertion', which is not a claim about how far they got."
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
               echo ""

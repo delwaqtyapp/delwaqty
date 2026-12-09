@@ -209,6 +209,14 @@ git commit -m "sprint N: <description>"
 git push origin master
 ```
 
+### Push by sha, never by `HEAD`
+
+**`git push origin <sha>:refs/heads/<branch>`, with the sha printed by `git log` a moment earlier.** Never `git push origin HEAD:<branch>` from a helper checkout, and never a bare `git push` whose upstream you have not just read.
+
+`HEAD` is a pointer that is right most of the time, which is the shape of every failure on this repository: a check that looks like permission, a name that nearly matches. A helper checkout exists to hold a credential; the commit to push belongs to a worktree somewhere else, and the two are one `git checkout` apart from being different commits.
+
+The near miss, on 2026-12-09: a patch verified in a worktree at `a9e3bb13f` was pushed as `HEAD:refs/heads/ci/gate-verdict-by-diff` from the credential checkout, which was on `ci/lane-registry`. **Git rejected it as a non-fast-forward, and the rejection is the only reason a lane-registry commit did not land on a pull request about verdict counting.** Nothing in the process would have caught it after the push: the branch would have moved, the head would have changed, and every verdict on it would have been about a different change.
+
 ## 9. Source of Truth
 
 **Never ask for previous chat history.** The repository, documentation, and Git history are the only source of truth.

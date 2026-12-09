@@ -267,6 +267,19 @@ def ci_run_for(sha, run_id=None, wait_seconds=None, poll_seconds=20):
     release lock for up to half an hour and delay every dispatch queued behind it,
     so the default is no wait at all.
     """
+    # GitHub answers a head_sha filter shorter than 40 characters with
+    # total_count 0, which is exactly the shape of "no run exists for this
+    # commit". That empty answer is produced by the query, not by the world, and
+    # on the night this was added it produced two wrong reports: a head with
+    # fifteen runs was read as having none. Refuse the short sha here instead of
+    # asking a question whose empty answer cannot be told apart from a real one.
+    if len(sha or '') != 40:
+        raise SystemExit(
+            f'Refusing to look up {CI_WORKFLOW} runs for {sha!r}: the head_sha filter '
+            f'needs the full 40-character commit sha. GitHub answers a shorter one with '
+            f'total_count 0, which reads exactly like "no run exists for this commit", '
+            f'so a short sha here would turn a missing run and a short question into the '
+            f'same answer.')
     if run_id:
         return _ci_run(run_id)
     if wait_seconds is None:

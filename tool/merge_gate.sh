@@ -21,6 +21,16 @@ MONEY_PATHS=(
   "tool/" ".github/workflows/" "scripts/run_rollback.sh"
   "lib/features/customer/wallet/" "lib/features/_shared/order_payments/"
   "lib/features/admin/financial/"
+  # The .NET cashier. It decides what a sale costs and what it takes off the shelf, and until this
+  # line existed a change to it was classed non-money, so one GO from a lane other than the
+  # producer cleared it. The directories are the ones that carry the arithmetic, measured at
+  # d0c772036 with git grep -ciE 'price|stock|amount|total|refund': Sales 71, Sync 68, Returns 56,
+  # Catalog 14, Close 6, Text 4 (MoneyText), plus Import, where the catalogue runner reads a price
+  # and a stock figure out of a CSV and applies them. The rest of pos/ stays non-money unless a
+  # diff names one of MONEY_RPCS, which CLIENT_PREFIXES already covers for pos/ as it does for lib/.
+  "pos/Delwaqty.Pos.Core/Sales/" "pos/Delwaqty.Pos.Core/Sync/" "pos/Delwaqty.Pos.Core/Returns/"
+  "pos/Delwaqty.Pos.Core/Catalog/" "pos/Delwaqty.Pos.Core/Close/" "pos/Delwaqty.Pos.Core/Import/"
+  "pos/Delwaqty.Pos.Core/Text/"
 )
 # Money by content, for the client trees where a colour change and a money call live side by side.
 # Every name here was measured in the tree at 661cb987; a name that can never fire would make the
@@ -44,6 +54,10 @@ norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ */
 money_paths_hit() {
   local f p
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
+    # no_pos_money_paths drops only the cashier entries, so the driver can show that the cases
+    # below go red when that one line is removed rather than only when every path rule is. A rule
+    # whose case only goes red under a wider mutant is a rule nothing holds in place.
+    if [ "$MUTANT" = "no_pos_money_paths" ]; then case "$p" in pos/*) continue ;; esac; fi
     case "$f" in "$p"*) echo "  $f   (matched $p)"; break ;; esac
   done; done
 }
@@ -235,6 +249,8 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"pos/Delwaqty.Pos.Core/Sales/SaleBuilder.cs\"]}" > "$tmp/posmoney.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"pos/Delwaqty.Pos.Core/Staff/StaffPassword.cs\"]}" > "$tmp/posplain.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
@@ -318,6 +334,13 @@ APPROVED BY: security reviewer
   for i in $(seq 1 300); do big="$big\"supabase/migrations/$((2000 + i))_bulk.sql\","; done
   printf '%s' "{\"head\":\"$head\",\"files\":[${big%,}]}" > "$tmp/bigmoney.json"
   run_case "z 300 money paths, one lane GO is not enough" 2 "$tmp/bigmoney.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
+  # The cashier is money by path. #1390's catalogue runner decides price and stock and was classed
+  # non-money, so one lane cleared it. z4 fails if the pos/ line is dropped from MONEY_PATHS, z5
+  # shows the same diff passing with both lanes, and z6 keeps the rule honest: a cashier file
+  # outside those directories is still non-money, so the entry is not the whole pos/ tree.
+  run_case "z4 a cashier sale-builder change with one lane GO" 2 "$tmp/posmoney.json" "CI lane" "" "$tmp/a.json" "" "matched pos/Delwaqty.Pos.Core/Sales/"
+  run_case "z5 the same cashier change with both lanes" 0 "$tmp/posmoney.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  run_case "z6 a cashier file outside the money directories stays non-money" 0 "$tmp/posplain.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   # One lane posting GO twice is still one lane. If the dedupe stops deduping, distinct holds the lane
   # twice and the two-lane count is met by a single reviewer, silently.
   w "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup.json"
@@ -357,6 +380,7 @@ mutations() {
   mutate no_sticky_hold d
   mutate no_money_paths a
   mutate no_rpc_rule n
+  mutate no_pos_money_paths z4
   mutate no_staleness u
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

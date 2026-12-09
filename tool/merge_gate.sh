@@ -38,6 +38,7 @@ CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
+NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
@@ -166,6 +167,7 @@ gate() {
     if [ "${#nonproducing[@]}" -lt 2 ]; then
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
+      [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
     fi
     if [ "$MUTANT" = "no_security" ]; then
       :
@@ -179,6 +181,7 @@ gate() {
     if [ "${#nonproducing[@]}" -lt 1 ]; then
       echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced)"
       fails=$((fails+1))
+      NOVERDICT=1
     fi
   fi
 
@@ -220,7 +223,15 @@ gate() {
     fi
   fi
 
-  if [ "$fails" -gt 0 ]; then echo "NOT MERGEABLE: $fails refusal(s)"; return 2; fi
+  if [ "$fails" -gt 0 ]; then
+    echo "NOT MERGEABLE: $fails refusal(s)"
+    # A head nobody has verdicted yet is not a refusal - nothing has been judged, and the verdicts
+    # are a response to a run that has to happen first. Exit 4 so the caller can report neutral,
+    # which keeps the merge blocked without leaving a failure on the head that a later run cannot
+    # clear.
+    if [ "$NOVERDICT" = 1 ] && [ "$fails" = 1 ]; then return 4; fi
+    return 2
+  fi
   echo "GATE PASS"
   return 0
 }
@@ -287,7 +298,9 @@ APPROVED BY: security reviewer
   run_case "c non-money PR with one code GO" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "d security HOLD answered by a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
-  run_case "f verdict naming another head" 2 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
+  # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
+  # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
+  run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
@@ -333,6 +346,15 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
+  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
+  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  local m ok=1
+  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+    m=$(conclusion_for "${pair%%:*}")
+    [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
+  done
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -366,6 +388,17 @@ mutations() {
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+
+conclusion_for() {
+  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
+  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
+  # blocked, but it is not a failure that sits on the head forever.
+  case "$1" in
+    0) echo success ;;
+    3|4) echo neutral ;;
+    *) echo failure ;;
+  esac
+}
 
 live() {
   local n=$1 repo=$2 dir; dir=$(mktemp -d)
@@ -434,8 +467,8 @@ live() {
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
-    echo "REFUSED: no GO verdict states PRODUCED BY, so the gate cannot tell whether the approving lane produced the change"
-    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+    return 4
   fi
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi

@@ -44,6 +44,15 @@ class MerchantDetailPage extends ConsumerStatefulWidget {
 class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   Key _refreshKey = UniqueKey();
   String? _selectedCategoryId;
+
+  /// True once the shop's catalog has rendered products on this page.
+  ///
+  /// The page-level states (loading, empty, failed) belong to the first load.
+  /// After that a filter change is not a new page: swapping the populated
+  /// furniture out for the loading panel collapsed the scroll extent and threw
+  /// the customer back to the top of the shop on every chip tap, and the grid's
+  /// own inline states are what a filter change has always used.
+  bool _sawProducts = false;
   final _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -71,6 +80,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
   }
 
   void _initFutures() {
+    _sawProducts = false;
     final merchantRepo = ref.read(merchantRepositoryProvider);
     final productRepo = ref.read(productRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
@@ -196,7 +206,12 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
     return FutureBuilder<List<Product>>(
       future: _filteredProductsFuture,
       builder: (context, catalogSnap) {
-        final state = _catalogStateOf(catalogSnap);
+        if (catalogSnap.hasData && catalogSnap.data!.isNotEmpty) {
+          _sawProducts = true;
+        }
+        final state = _sawProducts
+            ? _CatalogState.populated
+            : _catalogStateOf(catalogSnap);
         final populated = state == _CatalogState.populated;
         return CustomScrollView(
           slivers: [

@@ -334,6 +334,40 @@ void main() {
     expect(find.byType(PremiumEmptyState), findsNothing);
   });
 
+  testWidgets('a filter change is not a new page: no shimmer, no jump to the '
+      'top', (tester) async {
+    await pumpShop(tester, products: _Populated());
+
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, -700),
+    );
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(scrollable.position.pixels, greaterThan(0));
+
+    await tester.tap(find.text('علب').first);
+    await tester.pump();
+    // The page-level loading panel belongs to the first load. Drawing it over
+    // a list the customer is already reading collapses the scroll extent and
+    // throws them back to the top of the shop.
+    expect(find.byType(ShimmerCard), findsNothing);
+
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    expect(
+      scrollable.position.pixels,
+      greaterThan(0),
+      reason: 'a category tap must not send the customer back to the top',
+    );
+  });
+
   testWidgets('populated: the header keeps its description and the chips', (
     tester,
   ) async {

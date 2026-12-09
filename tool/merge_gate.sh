@@ -47,7 +47,10 @@ money_paths_hit() {
     case "$f" in "$p"*) echo "  $f   (matched $p)"; break ;; esac
   done; done
 }
-is_money() { money_paths_hit "$@" | grep -q .; }
+# Not "money_paths_hit | grep -q .": grep -q exits at its first match, the writer can take SIGPIPE,
+# and under pipefail that reads as "no match" - a money diff classed non-money once it names more
+# than ~20 files. Capture first, then test; no pipe, so nothing can be cut off.
+is_money() { [ -n "$(money_paths_hit "$@")" ]; }
 
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
@@ -142,7 +145,7 @@ gate() {
   done
 
   local distinct=() d
-  for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! printf '%s\n' "${distinct[@]:-}" | grep -qx "$l" && distinct+=("$l"); done
+  for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
   local nonproducing=()
   for d in "${distinct[@]:-}"; do [ -n "$d" ] && [ "$d" != "$pnorm" ] && nonproducing+=("$d"); done
 
@@ -166,7 +169,7 @@ gate() {
     fi
     if [ "$MUTANT" = "no_security" ]; then
       :
-    elif printf '%s\n' "${nonproducing[@]:-}" | grep -qx "$(norm "$SECURITY_LANE")"; then
+    elif grep -qx "$(norm "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
     else
       echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
@@ -180,7 +183,7 @@ gate() {
   fi
 
   if [ -n "$approved" ]; then
-    if printf '%s\n' "${go_lanes[@]:-}" | grep -qx "$(norm "$approved")"; then :; else
+    if grep -qx "$(norm "$approved")" <<<"$(printf '%s\n' "${go_lanes[@]:-}")"; then :; else
       echo "APPROVER CONTRADICTION: no GO naming this head names '$approved'"; fails=$((fails+1))
     fi
   fi
@@ -247,7 +250,7 @@ self_test() {
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
     out=$(gate "$d2" "$produced" "$approved" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
-    if [ -n "$wanttext" ] && ! printf '%s' "$out" | grep -qF -- "$wanttext"; then ok=0; fi
+    if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
     printf '%s\n' "$out" | sed 's/^/      /'
     rm -rf "$d2"
@@ -309,6 +312,19 @@ APPROVED BY: security reviewer
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
   run_case "x a third lane NO-GO beside two GOs" 2 "$tmp/money.json" "CI lane" "" "$tmp/x.json" "" "NO-GO"
   run_case "y HOLD at an older head answered by a GO at this one" 0 "$tmp/money.json" "CI lane" "" "$tmp/y.json" "" "GATE PASS"
+  # The race the four-path fixtures cannot catch: is_money piped into grep -q lost it above ~20 matched
+  # files. 300 migration paths must be money every time; a non-money list must stay non-money.
+  local big="" i
+  for i in $(seq 1 300); do big="$big\"supabase/migrations/$((2000 + i))_bulk.sql\","; done
+  printf '%s' "{\"head\":\"$head\",\"files\":[${big%,}]}" > "$tmp/bigmoney.json"
+  run_case "z 300 money paths, one lane GO is not enough" 2 "$tmp/bigmoney.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
+  local rep=0 rc
+  for i in $(seq 1 20); do
+    is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
+    [ "$rc" = 0 ] || rep=$((rep+1))
+  done
+  if [ "$rep" = 0 ] && ! is_money lib/features/cart/presentation/cart_page.dart; then pass=$((pass+1)); echo "  OK:  is_money answers money for 300 paths 20 of 20 times, and non-money for a client path"
+  else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
@@ -326,7 +342,7 @@ mutations() {
     echo "=== MUTANT $m -> $reds case(s) red"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
     for want in "$@"; do
-      if printf '%s\n' "$out" | grep -q "^FAIL  $want"; then echo "    OK: case $want went red without the rule"
+      if grep -q "^FAIL  $want" <<<"$out"; then echo "    OK: case $want went red without the rule"
       else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; fi
     done
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
@@ -377,7 +393,7 @@ live() {
     printf '%s' "$b64" | base64 -d | while IFS= read -r line; do
       case "$line" in +++*|---*|@@*) continue ;; +*|-[!-]*) ;; *) continue ;; esac
       for r in "${MONEY_RPCS[@]}"; do
-        if printf '%s' "$line" | grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)"; then
+        if grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)" <<<"$line"; then
           printf '{"file":"%s","rpc":"%s"}\n' "$fname" "$r"
         fi
       done

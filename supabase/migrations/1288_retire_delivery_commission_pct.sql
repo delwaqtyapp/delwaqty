@@ -140,7 +140,7 @@ $function$;
 
 -- ---------- postcheck ----------
 DO $p1288$
-DECLARE v text;
+DECLARE v text; r record;
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = 'merchant_wallet_settings'
@@ -173,6 +173,46 @@ BEGIN
   v := pg_get_functiondef('public.owner_get_wallet_settings()'::regprocedure);
   IF position('retired_delivery_commission_pct' in v) = 0 THEN
     RAISE EXCEPTION '1288 postcheck: owner_get_wallet_settings still exposes the retired setting';
+  END IF;
+
+  -- The other half of "the column is gone": nothing may still READ it. plpgsql resolves a
+  -- column name when the body runs, so a stale reader applies cleanly and fails the first time
+  -- that path executes - on a live money path, with the rename already in production.
+  --
+  -- Two text traps decide whether this works. The retired name CONTAINS the live name, so
+  -- `retired_delivery_commission_pct` is removed first; and a comment mentioning the column is
+  -- not a reader, so line and block comments are stripped before the search. What the scan
+  -- cannot do: it is a tripwire, not a parser - a `--` inside a string literal strips the rest of
+  -- that line, so a read sharing that line would be missed.
+  --
+  -- owner_update_wallet_settings names the retired key once on purpose, to refuse it by name.
+  -- It is excluded from the sweep and pinned separately: exactly one occurrence, and that
+  -- occurrence must be the guard statement, so a second reference cannot hide behind the
+  -- exclusion.
+  FOR r IN
+    SELECT p.oid::regprocedure::text AS fn,
+           replace(regexp_replace(regexp_replace(p.prosrc, '--[^\n]*', '', 'g'),
+                                  '/\*([^*]|\*+[^*/])*\*+/', '', 'g'),
+                   'retired_delivery_commission_pct', '') AS src
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.oid <> 'public.owner_update_wallet_settings(jsonb)'::regprocedure
+  LOOP
+    IF position('delivery_commission_pct' in r.src) > 0 THEN
+      RAISE EXCEPTION '1288 postcheck: % still reads delivery_commission_pct', r.fn;
+    END IF;
+  END LOOP;
+
+  v := replace(regexp_replace(regexp_replace(
+         (SELECT prosrc FROM pg_proc
+           WHERE oid = 'public.owner_update_wallet_settings(jsonb)'::regprocedure),
+         '--[^\n]*', '', 'g'),
+         '/\*([^*]|\*+[^*/])*\*+/', '', 'g'),
+       'retired_delivery_commission_pct', '');
+  IF (length(v) - length(replace(v, 'delivery_commission_pct', ''))) / length('delivery_commission_pct') <> 1
+     OR position('IF p_settings ? ''delivery_commission_pct'' THEN' in v) = 0 THEN
+    RAISE EXCEPTION '1288 postcheck: owner_update_wallet_settings names delivery_commission_pct somewhere other than the retired-key guard';
   END IF;
 END $p1288$;
 

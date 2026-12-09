@@ -11,9 +11,43 @@
 -- column holds 5 or NULL everywhere.
 --
 -- No BEGIN/COMMIT: the apply runner owns the transaction.
+--
+-- The pin block runs FIRST, before any DDL. It used to run after the rename, so a mismatch
+-- raised having already renamed the column back: half the rollback done, and whether that
+-- stayed depended on the runner wrapping the file. As a precondition the file either matches
+-- and proceeds, or refuses having changed nothing.
+--
+-- The digests are derived from the bodies 1288 installs. They were first taken from the 1287
+-- text and never re-derived at the renumber: both bodies carry their own migration number in
+-- a comment ("-- 1287: the retired 5% delivery-quote setting"), so 1287 -> 1288 changed both
+-- digests at unchanged length. Same length, different digest is that edit, not a stale pin.
+-- Derive them from the file this rollback belongs to, and prove it by running this file: a pin
+-- re-derived by the same extractor that produced the wrong one is not proof.
+DO $rg1288$
+DECLARE v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.owner_get_wallet_settings()'::regprocedure;
+  IF md5(v_src) <> 'a9493db32e2a3697d3252c725b0f76e1' OR length(v_src) <> 678 THEN
+    RAISE EXCEPTION '1288 rollback: owner_get_wallet_settings is not the body 1288 installed (md5 % length %); refusing to overwrite',
+      md5(v_src), length(v_src);
+  END IF;
+  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.owner_update_wallet_settings(jsonb)'::regprocedure;
+  IF md5(v_src) <> 'a13f90bf14169352b7510446e20b9276' OR length(v_src) <> 1648 THEN
+    RAISE EXCEPTION '1288 rollback: owner_update_wallet_settings is not the body 1288 installed (md5 % length %); refusing to overwrite',
+      md5(v_src), length(v_src);
+  END IF;
+END $rg1288$;
 
 ALTER TABLE public.merchant_wallet_settings
   RENAME COLUMN retired_delivery_commission_pct TO delivery_commission_pct;
+
+-- 1288 dropped NOT NULL, so a row can hold NULL and the rename keeps it. SET NOT NULL below
+-- would then fail on that row and stop the rollback before it restored anything else. Fill it
+-- with the default the column is about to be given: the only value any writer ever wrote.
+UPDATE public.merchant_wallet_settings
+   SET delivery_commission_pct = 5
+ WHERE delivery_commission_pct IS NULL;
+
 ALTER TABLE public.merchant_wallet_settings
   ALTER COLUMN delivery_commission_pct SET DEFAULT 5,
   ALTER COLUMN delivery_commission_pct SET NOT NULL;
@@ -29,21 +63,6 @@ BEGIN
       TO merchant_wallet_settings_delivery_commission_pct_check;
   END IF;
 END $rc1288$;
-
-DO $rg1288$
-DECLARE v_src text;
-BEGIN
-  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.owner_get_wallet_settings()'::regprocedure;
-  IF md5(v_src) <> '4628694f12458ced7b0626c787106523' OR length(v_src) <> 678 THEN
-    RAISE EXCEPTION '1288 rollback: owner_get_wallet_settings is not the body 1288 installed (md5 % length %); refusing to overwrite',
-      md5(v_src), length(v_src);
-  END IF;
-  SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.owner_update_wallet_settings(jsonb)'::regprocedure;
-  IF md5(v_src) <> '1db159d76156d1a49c50c1b66020b560' OR length(v_src) <> 1648 THEN
-    RAISE EXCEPTION '1288 rollback: owner_update_wallet_settings is not the body 1288 installed (md5 % length %); refusing to overwrite',
-      md5(v_src), length(v_src);
-  END IF;
-END $rg1288$;
 
 CREATE OR REPLACE FUNCTION public.owner_update_wallet_settings(p_settings jsonb)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER

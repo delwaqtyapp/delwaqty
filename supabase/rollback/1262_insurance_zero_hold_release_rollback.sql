@@ -58,4 +58,4 @@ END;
 $function$;
 REVOKE ALL ON FUNCTION public._driver_insurance_release(uuid, uuid) FROM PUBLIC, anon, authenticated;
 
-DROP FUNCTION IF EXISTS public._driver_insurance_release_zero_holds();
+DROP FUNCTION IF EXISTS public._driver_insurance_repair_zero_holds();

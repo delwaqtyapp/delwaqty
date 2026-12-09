@@ -63,7 +63,7 @@ CREATE TEMP TABLE t_zero_before ON COMMIT DROP AS
   SELECT count(*)::integer AS n FROM public.driver_insurance_reservations
    WHERE status = 'held' AND amount = 0;
 
-SELECT is(public._driver_insurance_release_zero_holds(),
+SELECT is(public._driver_insurance_repair_zero_holds(),
           (SELECT n FROM t_zero_before),
           'the repair flips exactly the zero-amount holds that were held');
 
@@ -79,7 +79,7 @@ SELECT is((SELECT status FROM public.driver_insurance_reservations
             WHERE order_id = '2c000000-0000-4000-8000-0000000000b4'),
           'held', 'a non-zero hold is not touched by the repair');
 
-SELECT is(public._driver_insurance_release_zero_holds(), 0,
+SELECT is(public._driver_insurance_repair_zero_holds(), 0,
           'a second run flips nothing, so the repair is idempotent');
 
 SELECT is((SELECT count(*)::integer FROM public.driver_insurance_reservations

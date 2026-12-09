@@ -37,6 +37,15 @@
 --       r.amount <> 0. A hold left at zero by any path now settles instead of
 --       aborting.
 --
+-- NAME. The repair function is _driver_insurance_repair_zero_holds, not a name that
+-- begins with _driver_insurance_release. supabase/harness/877_lock_order_harness.sh picks
+-- the release body to test with `index($0, "CREATE OR REPLACE FUNCTION
+-- public._driver_insurance_release") == 1`, a prefix match on the first such line in the
+-- newest migration that defines the release. A helper named
+-- _driver_insurance_release_* would be extracted instead of the release, and the harness
+-- would fail on the helper's lock order rather than the release's - which is exactly what
+-- happened on this branch's first head. The name keeps the prefix out of the harness's way.
+--
 -- WHAT THIS DOES NOT DO. It does not touch accounts.reserved, because a zero
 -- hold never contributed to it. The rollback does not re-hold the repaired rows:
 -- that would put the abort back, and 'released' with nothing reserved is the
@@ -64,7 +73,7 @@ END $pin$;
 -- (a) The repair, as a function so it can be exercised and re-run. It returns the
 -- number of rows it flipped, so a run over a database that has none returns 0 and
 -- says so.
-CREATE OR REPLACE FUNCTION public._driver_insurance_release_zero_holds()
+CREATE OR REPLACE FUNCTION public._driver_insurance_repair_zero_holds()
  RETURNS integer LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -80,12 +89,12 @@ BEGIN
   RETURN v_n;
 END;
 $function$;
-REVOKE ALL ON FUNCTION public._driver_insurance_release_zero_holds() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public._driver_insurance_repair_zero_holds() FROM PUBLIC, anon, authenticated;
 
 DO $repair$
 DECLARE v_n integer;
 BEGIN
-  v_n := public._driver_insurance_release_zero_holds();
+  v_n := public._driver_insurance_repair_zero_holds();
   RAISE NOTICE '1262: released % zero-amount hold(s) that no settlement could release', v_n;
 END $repair$;
 

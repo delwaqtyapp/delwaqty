@@ -10,6 +10,9 @@
 --           -> the refund leaves the debt owing.
 --   case 3  no cause recorded, which is every row that predates this migration
 --           -> the refund touches nothing.
+--   case 4  the customer refused BEFORE the obligation existed, which is the order the
+--           row 1256 carries is born in
+--           -> the obligation is born refused, and the refund WAIVES it.
 --
 -- Plus two that keep the mechanism honest: a refund flag with no credit behind it
 -- resolves nothing (1234's cancel sets payment_status without always paying), and the
@@ -21,7 +24,7 @@
 -- job is this file's first run.
 
 BEGIN;
-SELECT plan(12);
+SELECT plan(14);
 
 -- ── fixture ───────────────────────────────────────────────────────────────
 -- The reference rows are seeded with triggers off so no unrelated trigger fires; the
@@ -43,7 +46,8 @@ VALUES
   ('00000000-0000-0000-0000-0000000000b2','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
   ('00000000-0000-0000-0000-0000000000b3','00000000-0000-0000-0000-0000000000c2','delivered','paid','cash',40,40,true, now() - interval '3 days'),
   ('00000000-0000-0000-0000-0000000000b4','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
-  ('00000000-0000-0000-0000-0000000000b5','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days');
+  ('00000000-0000-0000-0000-0000000000b5','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days'),
+  ('00000000-0000-0000-0000-0000000000b6','00000000-0000-0000-0000-0000000000c1','delivered','paid','cash',40,40,true, now() - interval '3 days');
 
 SET LOCAL session_replication_role = origin;
 
@@ -109,6 +113,37 @@ SELECT is((SELECT cause FROM public.driver_obligations WHERE order_id = '0000000
 SELECT is((SELECT status FROM public.driver_obligations WHERE order_id = '00000000-0000-0000-0000-0000000000b3'),
           'open',
           'case 3: a refund on an unknown cause leaves the obligation exactly as it was');
+
+-- ── case 4: the refusal is already on record when the row is born ─────────
+-- This is the order the row 1256 carries is actually born in. 1256's stop-remittance
+-- path settles the original obligation for the cash that arrived and inserts a NEW
+-- goods obligation for the shortfall (1256:173) with no cause in its column list. The
+-- captain's refusal report has usually landed before that insert, so nothing in an
+-- AFTER INSERT trigger on delivery_incidents can ever reach this row: the incident is
+-- already there and the row comes after it. If the cause were only carried by that
+-- trigger, this row would be born 'delivered', the waiver would never match it, and
+-- the reminder would tell the captain the goods left with him on the delivery the
+-- customer refused.
+INSERT INTO public.delivery_incidents(ride_id, order_id, reporter_user_id, reporter_role, kind)
+VALUES (gen_random_uuid(), '00000000-0000-0000-0000-0000000000b6',
+        '00000000-0000-0000-0000-0000000000d1', 'driver', 'customer_refused');
+
+-- 1256's insert, column for column: no cause.
+INSERT INTO public.driver_obligations(driver_id, order_id, kind, amount, owed_to, due_at)
+VALUES ('00000000-0000-0000-0000-0000000000e1','00000000-0000-0000-0000-0000000000b6','goods',40,'merchant', now() + interval '24 hours');
+
+SELECT is((SELECT cause FROM public.driver_obligations WHERE order_id = '00000000-0000-0000-0000-0000000000b6'),
+          'customer_refused',
+          'case 4: a goods obligation born after the refusal is born refused, without waiting for a trigger that has already fired');
+
+INSERT INTO public.wallet_transactions(type, amount, reference_type, reference_id, balance_after, user_id)
+VALUES ('credit', 40, 'refund', '00000000-0000-0000-0000-0000000000b6', 160,
+        '00000000-0000-0000-0000-0000000000c1');
+UPDATE public.orders SET payment_status = 'refunded' WHERE id = '00000000-0000-0000-0000-0000000000b6';
+
+SELECT is((SELECT status FROM public.driver_obligations WHERE order_id = '00000000-0000-0000-0000-0000000000b6'),
+          'waived',
+          'case 4: the carried shortfall on a refused delivery stops owing the captain when the order is refunded');
 
 -- ── the refund flag alone resolves nothing ────────────────────────────────
 INSERT INTO public.driver_obligations(driver_id, order_id, kind, amount, owed_to, due_at)

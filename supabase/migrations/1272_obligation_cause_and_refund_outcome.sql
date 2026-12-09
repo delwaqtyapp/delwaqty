@@ -77,16 +77,45 @@ COMMENT ON COLUMN public.driver_obligations.cause IS
 
 -- ── the cause at creation ─────────────────────────────────────────────────
 -- A goods obligation on an order is born from a settlement, and a settlement means
--- the goods left the shop. That is the whole of the fact this trigger records; it
--- decides nothing about the refund, and it writes nothing when the condition does not
--- hold, so commission and reversal obligations keep a NULL cause.
+-- the goods left the shop. That is the default, not the rule. The rule is that the
+-- cause is a fact about the ORDER, resolved when the row is born, because the row is
+-- not always born while the door is still open.
+--
+-- 1256 carries a stop-remittance shortfall as a NEW goods obligation on the same order
+-- (1256:173), inserted with no cause in its column list. That row is created later
+-- than the captain's refusal report in the path that matters, and an AFTER INSERT
+-- trigger on delivery_incidents only reaches obligations that existed at that
+-- instant. A blanket 'delivered' default would leave the carried row born delivered,
+-- the waiver would never match it, and the reminder would then tell the captain the
+-- goods left with him on the delivery the customer refused.
+--
+-- So the default reads delivery_incidents for the order: a refusal already on record
+-- stamps 'customer_refused' at birth, and no refusal means 'delivered'. The cause
+-- becomes a fact about the order instead of a race with whichever insert runs first,
+-- which is also what makes the order of the merchant's remittance scan and the
+-- captain's refusal report irrelevant - a fix that needs that race resolved in its
+-- favour is not a fix. 1256 is not touched: its carried row inherits the truth here.
+--
+-- The other half of the same fact is the AFTER INSERT trigger below, which reaches the
+-- obligations that already existed when the refusal is reported. Both orderings are
+-- covered, and the test exercises both.
+--
+-- SECURITY DEFINER so the lookup answers the same way for whoever inserts the row: a
+-- caller whose RLS hides delivery_incidents would otherwise stamp 'delivered' on a
+-- refusal it cannot see. The function only reads, and it is revoked from every role.
 CREATE OR REPLACE FUNCTION public._obligation_cause_default()
- RETURNS trigger LANGUAGE plpgsql
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
   IF NEW.cause IS NULL AND NEW.kind = 'goods' AND NEW.order_id IS NOT NULL THEN
-    NEW.cause := 'delivered';
+    IF EXISTS (SELECT 1 FROM public.delivery_incidents di
+                WHERE di.order_id = NEW.order_id
+                  AND di.kind = 'customer_refused') THEN
+      NEW.cause := 'customer_refused';
+    ELSE
+      NEW.cause := 'delivered';
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -102,6 +131,12 @@ CREATE TRIGGER driver_obligations_cause_default
 -- 'customer_refused'. That is the door that knows, so that is where the cause is
 -- taken from - this file does not patch 849's body, because the fact is already
 -- written down and a body patch is the drift risk.
+--
+-- The match is on order_id only, deliberately: after a reassignment this stamps every
+-- open goods obligation for that order, whichever captain holds it. 907's rule is that
+-- the order is the identity of the hold, so the refusal is a fact about the order and
+-- not about who happened to be holding it at the moment the report landed. That is a
+-- choice, not an accident of the WHERE clause.
 CREATE OR REPLACE FUNCTION public._obligation_cause_customer_refused()
  RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
@@ -278,6 +313,12 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgname = 'driver_obligations_cause_default' AND NOT tgisinternal) THEN
     RAISE EXCEPTION '1272 postcheck: driver_obligations_cause_default does not exist';
+  END IF;
+  -- The default resolves the cause from the order's incidents rather than defaulting
+  -- every goods row to 'delivered'. A body that lost that lookup would leave the row
+  -- 1256 carries born 'delivered' and never waived, so the apply stops here instead.
+  IF position('delivery_incidents' IN pg_get_functiondef('public._obligation_cause_default()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1272 postcheck: _obligation_cause_default does not read delivery_incidents, so a goods obligation born after a refusal would be stamped delivered';
   END IF;
 END
 $m1272_pc$;

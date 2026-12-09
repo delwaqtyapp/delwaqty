@@ -103,9 +103,8 @@ void main() {
     List<Cart>? carts,
   }) async {
     final merchantRepo = _MockMerchantRepository();
-    when(
-      () => merchantRepo.getMerchantById(any()),
-    ).thenAnswer((_) async => null);
+    when(() => merchantRepo.getMerchantById(any()))
+        .thenAnswer((_) async => null);
 
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -188,10 +187,7 @@ void main() {
     await pumpCart(tester, locale: 'ar', width: 320, textScale: 1);
     expect(tester.takeException(), isNull);
 
-    final (RenderParagraph render, double needs) = paragraph(
-      tester,
-      'السلة',
-    );
+    final (RenderParagraph render, double needs) = paragraph(tester, 'السلة');
     expect(render.size.width, greaterThanOrEqualTo(needs - 0.5));
     expect(render.didExceedMaxLines, isFalse);
     expectInsideScreen(tester.getRect(find.text('السلة')), 320);
@@ -236,10 +232,7 @@ void main() {
 
     expect(find.widgetWithText(TextButton, 'تفريغ السلة'), findsOneWidget);
     expect(find.byIcon(Icons.delete_outline), findsNothing);
-    final (RenderParagraph render, double needs) = paragraph(
-      tester,
-      'السلة',
-    );
+    final (RenderParagraph render, double needs) = paragraph(tester, 'السلة');
     expect(render.size.width, greaterThanOrEqualTo(needs - 0.5));
   });
 
@@ -263,9 +256,12 @@ void main() {
       final Finder value = find.text(amount);
       expect(value, findsWidgets, reason: '$amount is not drawn');
       for (final Element element in value.evaluate()) {
-        expectInsideScreen(tester.getRect(find.byElementPredicate(
-          (candidate) => candidate == element,
-        )), 320);
+        expectInsideScreen(
+          tester.getRect(
+            find.byElementPredicate((candidate) => candidate == element),
+          ),
+          320,
+        );
       }
     }
 
@@ -278,9 +274,12 @@ void main() {
 
     // Every subtotal label that is built sits on the screen, none clipped.
     for (final Element element in find.text('المجموع الفرعي').evaluate()) {
-      expectInsideScreen(tester.getRect(find.byElementPredicate(
-        (candidate) => candidate == element,
-      )), 320);
+      expectInsideScreen(
+        tester.getRect(
+          find.byElementPredicate((candidate) => candidate == element),
+        ),
+        320,
+      );
     }
   });
 }

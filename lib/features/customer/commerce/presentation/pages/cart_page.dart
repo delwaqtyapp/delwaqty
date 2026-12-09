@@ -524,18 +524,16 @@ bool _clearCartLabelFits(BuildContext context, AppLocalizations l10n) {
   // is the same on every phone and in every test, instead of moving with
   // whichever face the platform happens to pick.
   final TextStyle titleStyle =
-      (Theme.of(context).appBarTheme.titleTextStyle?.merge(
-                AppTextStyles.titleLarge,
-              ) ??
+      (Theme.of(context).appBarTheme.titleTextStyle
+                  ?.merge(AppTextStyles.titleLarge) ??
               AppTextStyles.titleLarge)
           .copyWith(fontFamily: AppFontFamily.cairo);
   final double title = _textWidth(context, l10n.cart, titleStyle);
   // The label renders in the app's own face (the button inherits the theme's
   // labelLarge), so measure it there, not in the platform default the title
   // falls back to.
-  final TextStyle labelStyle = Theme.of(
-    context,
-  ).textTheme.labelLarge!.merge(AppTextStyles.labelLarge);
+  final TextStyle labelStyle = Theme.of(context).textTheme.labelLarge!
+      .merge(AppTextStyles.labelLarge);
   final double label =
       _textWidth(context, l10n.clearCart, labelStyle) + _labelChrome;
   // The AppBar's own title spacing sits on both sides of the title.

@@ -31,6 +31,7 @@ if [ "${CHAIN_TEST_SELFTEST:-0}" = "1" ]; then
 else
 echo "target: host=$PGHOST port=$PGPORT user=$PGUSER db=$PGDATABASE"
 echo "chain:  $MIGRATIONS"
+echo "target kind: ${target_kind:-unknown}"
 
 # ---- 1. the target must be able to host the chain, or the test refuses -----------------------
 missing=()
@@ -48,6 +49,21 @@ done
 psql_q -tAc "select rolsuper from pg_roles where rolname=current_user" | grep -q t \
   || missing+=("superuser on the applying role (platform) - CREATE EXTENSION postgis and pg_cron need it")
 
+# A platform-shaped target is either a hosted Supabase project or a local Supabase stack (CLI
+# `supabase start`). Both have the schemas, the roles and the extension binaries; the difference that
+# matters is that a local stack's `postgres` is a superuser, which is why the local stack is the one
+# target that can prove the chain on a machine we control. A bare PostgreSQL is neither.
+target_kind="bare"
+if [ ${#missing[@]} -eq 0 ]; then
+  if [ "$(psql_q -tAc "select 1 from pg_namespace where nspname='auth'")" = "1" ] \
+     && [ "$(psql_q -tAc "select count(*) from pg_extension where extname in ('supabase_vault','pg_net','pg_cron')")" -ge 2 ]; then
+    target_kind="platform-shaped (hosted Supabase or local stack)"
+  fi
+  if [ "$(psql_q -tAc "select rolsuper from pg_roles where rolname=current_user")" = "t" ]; then
+    target_kind="$target_kind, superuser applying role (a local stack looks like this)"
+  fi
+fi
+
 if [ ${#missing[@]} -ne 0 ]; then
   echo "REFUSED (exit 2): this target cannot host the chain. Missing, with who provides each:" >&2
   printf '  - %s\n' "${missing[@]}" >&2
@@ -60,10 +76,27 @@ fi
 fi
 
 # ---- 2. apply in numeric order, with search_path deliberately WITHOUT extensions --------------
-export PGOPTIONS="-c search_path=public"
-# Print the path the server actually gave this session, so a reader can see the defect was exposed
-# rather than assume it. If this line ever reads more than "public", the run proves nothing.
-echo "search_path: PGOPTIONS=$PGOPTIONS, server reports '$(psql_q -tAc 'show search_path' 2>/dev/null | tr -d ' ')'"
+export PGOPTIONS="-c search_path=${CHAIN_TEST_PATH:-public}"   # CHAIN_TEST_PATH must carry no spaces: PGOPTIONS splits on them
+sp=$(psql_q -tAc "select current_setting('search_path')")
+echo "search_path in effect: $sp"
+case "$sp" in
+  *extensions*)
+    echo "REFUSED (exit 2): search_path includes 'extensions' ($sp)." >&2
+    echo "That is the platform's provisioning and it is what hides the 340 defect: the unqualified" >&2
+    echo "gen_random_bytes resolves there and the chain goes green on the line this test exists for." >&2
+    exit 2 ;;
+esac
+case "$sp" in
+  public*) ;;
+  *) echo "REFUSED (exit 2): search_path is '$sp', not 'public'. The assertion must see the path the chain runs under." >&2; exit 2 ;;
+esac
+nfiles=$(ls "$MIGRATIONS"/*.sql 2>/dev/null | wc -l)
+if [ "$nfiles" -lt "${CHAIN_TEST_MIN_FILES:-400}" ]; then
+  echo "REFUSED (exit 2): $MIGRATIONS holds $nfiles .sql files, fewer than the ${CHAIN_TEST_MIN_FILES:-400} expected." >&2
+  echo "A chain directory that is wrong or empty would otherwise report 'OK: 0 migrations applied'," >&2
+  echo "which is a clean answer from a check that read nothing." >&2
+  exit 2
+fi
 count=0
 for f in $(ls "$MIGRATIONS"/*.sql | sort -t/ -k1); do
   base=$(basename "$f")

@@ -938,7 +938,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get searchRestaurants => 'ابحث عن مطاعم...';
 
   @override
-  String get searchProducts => 'ابحث عن منتجات...';
+  String get searchProducts => 'ابحث عن منتج';
 
   @override
   String get filters => 'الفلاتر';
@@ -4617,11 +4617,6 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get reviewPlaceholder => 'شارك تجربتك...';
-
-  @override
-  String searchInMerchant(Object name) {
-    return 'ابحث في $name...';
-  }
 
   @override
   String showingNProducts(Object count) {

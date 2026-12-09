@@ -1895,7 +1895,7 @@ abstract class AppLocalizations {
   /// No description provided for @searchProducts.
   ///
   /// In en, this message translates to:
-  /// **'Search products...'**
+  /// **'Search items'**
   String get searchProducts;
 
   /// No description provided for @filters.
@@ -8917,12 +8917,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Share your experience...'**
   String get reviewPlaceholder;
-
-  /// No description provided for @searchInMerchant.
-  ///
-  /// In en, this message translates to:
-  /// **'Search in {name}...'**
-  String searchInMerchant(Object name);
 
   /// No description provided for @showingNProducts.
   ///

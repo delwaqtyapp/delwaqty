@@ -517,5 +517,197 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(20, again.RejectedCount);
             Assert.Equal(0, again.NewCount);
         }
+
+        // ---- the same product written twice
+
+        // A file that names one product twice, with nothing in the row to tell the two apart,
+        // used to import as two products of the same name: the shop's stock is then counted in
+        // two places and its shelf holds one thing. The file is refused on both rows and the
+        // preview names the other line, so the shop can fix the file and import it again.
+
+        [Fact]
+        public void Two_Rows_With_The_Same_Name_And_No_Barcode_Refuse_The_File_And_Name_Both_Lines()
+        {
+            var text = File(
+                ",,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+            Assert.Contains("الصنف ده متكرر مرتين", preview.Rows[0].Reason);
+            Assert.Contains("حدد الباركود أو غيّر الاسم", preview.Rows[0].Reason);
+            Assert.Contains("السطر 3", preview.Rows[0].Reason);
+            Assert.Contains("السطر 2", preview.Rows[1].Reason);
+
+            // and the file is refused as a file: nothing is written
+            var sink = new RecordingSink();
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+            Assert.False(result.Applied);
+            Assert.Empty(sink.Created);
+            Assert.Equal(2, result.Skipped);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_Different_Barcodes_Is_Two_Products()
+        {
+            var text = File(
+                ",6221001,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",6221002,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_One_Barcode_And_One_Blank_Is_Still_The_Same_Product_Twice()
+        {
+            // One row carrying a barcode does not tell the pair apart: the other row has nothing
+            // to be matched by, so it lands as a second product of the same name.
+            var text = File(
+                ",6221001,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_A_Different_Unit_Is_Two_Products_And_Says_So()
+        {
+            // A kilo of rice and a bag of rice share a name and are two products. Refusing this
+            // file would teach the shop to stop importing its real catalogue.
+            var text = File(
+                ",,أرز مصري,,بقالة,kg,28.00,,12.5,,,,",
+                ",,أرز مصري,,بقالة,pack,120.00,,4,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+            Assert.Equal("kg", preview.Rows[0].Unit);
+            Assert.Equal("pack", preview.Rows[1].Unit);
+        }
+
+        [Fact]
+        public void The_Same_Name_With_A_Different_Pack_Size_Is_Two_Products()
+        {
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",,باراسيتامول,,دواء,pack,15.00,,20,,,,,Paracetamol,tablet,500 mg,24 tablets,0\r\n"
+                + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+        }
+
+        [Fact]
+        public void Two_Update_Rows_For_The_Same_Product_Are_Refused_Rather_Than_Last_One_Wins()
+        {
+            // Both rows name the same product by item_id with two different prices. Importing
+            // both would let whichever row is later win without the shop being told.
+            var shop = new List<CatalogProductRecord> { Product("p1", "شاي العروسة", 20m, unit: "piece", stock: 10m) };
+            var text = File(
+                "p1,,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                "p1,,شاي العروسة,,بقالة,piece,25.00,,10,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.UpdateCount);
+            Assert.Contains("الصنف ده متكرر مرتين", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void Two_Rows_With_The_Same_Name_And_Different_Item_Ids_Are_Two_Products()
+        {
+            // The shop already holds two products under one name and the file names both by the
+            // id a rename cannot take away. That is not the same product twice.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "شاي العروسة", 20m, unit: "piece", stock: 10m, category: "بقالة"),
+                Product("p2", "شاي العروسة", 22m, unit: "piece", stock: 5m, category: "بقالة"),
+            };
+            var text = File(
+                "p1,,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                "p2,,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void The_Duplicate_Name_Is_Matched_After_Normalising_So_A_Double_Space_Is_The_Same_Name()
+        {
+            var text = File(
+                ",,شاي  العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,شاي العروسة,,بقالة,piece,22.00,,5,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(2, preview.RejectedCount);
+            Assert.Equal(0, preview.NewCount);
+        }
+
+        [Fact]
+        public void A_Re_Import_Of_The_Two_Unit_Rows_Matches_Each_One_By_Its_Unit()
+        {
+            // The unit exception has to survive a second import: the two products it created share
+            // a name, so the name alone names both. The row states its unit, and that is what picks
+            // its own product out - otherwise the file that imported cleanly refuses itself the
+            // next time the shop runs it.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(
+                ",,أرز مصري,,بقالة,kg,28.00,,12.5,,,,",
+                ",,أرز مصري,,بقالة,pack,120.00,,4,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void A_Row_That_States_No_Unit_Is_Still_Refused_When_The_Shop_Holds_The_Name_Twice()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(",,أرز مصري,,بقالة,,30.00,,,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("more than one product", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Row_That_States_Its_Pack_Size_Is_Matched_To_The_Product_Of_That_Size()
+        {
+            var small = Product("p1", "باراسيتامول", 15m, unit: "pack", stock: 20m, category: "دواء");
+            small.Extras = new Dictionary<string, string>
+                { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
+                  { "pack_size", "24 tablets" }, { "prescription", "0" } };
+            var large = Product("p2", "باراسيتامول", 25m, unit: "pack", stock: 20m, category: "دواء");
+            large.Extras = new Dictionary<string, string>
+                { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
+                  { "pack_size", "48 tablets" }, { "prescription", "0" } };
+            var shop = new List<CatalogProductRecord> { small, large };
+
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Equal("p2", preview.Rows[0].ProductId);
+        }
+
+        [Fact]
+        public void A_Name_Used_Once_Is_Not_Touched_By_The_Duplicate_Rule()
+        {
+            var text = File(
+                ",,شاي العروسة,,بقالة,piece,20.00,,10,,,,",
+                ",,سكر ناعم,,بقالة,kg,26.00,,30,,,,");
+            var preview = CatalogImportRunner.Preview(text, null, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.NewCount);
+        }
     }
 }

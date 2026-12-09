@@ -1453,6 +1453,17 @@ class _CheckoutActionBar extends StatelessWidget {
   final bool isPlacing;
   final VoidCallback onPlace;
 
+  /// Below 360dp, or above 1.3x text, the two blocks cannot share a line: the
+  /// total's label alone needs the full width at 2x, and side by side it
+  /// wrapped to three lines beside a fee column it was fighting for space
+  /// with ("الإجمالي شامل رسوم التوصيل" and "رسوم التوصيل" both ending in the
+  /// same word, one over the other). Stacked, each block gets the whole width
+  /// and the label reads as one sentence. On a normal phone the row is
+  /// unchanged.
+  bool _stacks(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < 360 ||
+      MediaQuery.textScalerOf(context).scale(1) > 1.3;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1487,76 +1498,32 @@ class _CheckoutActionBar extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            // The fee is already inside this figure; saying
-                            // so stops the fee line reading as additive.
-                            l10n.totalIncludesDelivery,
-                            style: tt.bodySmall?.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerStart,
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween<double>(begin: 0, end: total),
-                              duration: const Duration(milliseconds: 450),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, value, _) => Text(
-                                '${formatMoney(value)} ${l10n.egp}',
-                                style: tt.headlineSmall?.copyWith(
-                                  color: AppColors.textPrimary,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                if (_stacks(context)) ...[
+                  // Full width so both blocks read from the same edge, and a
+                  // fee that is context rather than a second charge.
+                  SizedBox(
+                    width: double.infinity,
+                    child: _totalBlock(tt, l10n),
+                  ),
+                  const SizedBox(height: AppSpacing.d4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: _feeBlock(tt, l10n, stacked: true),
+                  ),
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(flex: 3, child: _totalBlock(tt, l10n)),
+                      Container(
+                        width: 1,
+                        height: 34,
+                        color: AppColors.brandGold.withValues(alpha: 0.5),
                       ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 34,
-                      color: AppColors.brandGold.withValues(alpha: 0.5),
-                    ),
-                    const SizedBox(width: AppSpacing.d12),
-                    Flexible(
-                      flex: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            l10n.deliveryFee,
-                            style: tt.bodySmall?.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: Text(
-                              '${formatMoney(deliveryFee)} ${l10n.egp}',
-                              style: tt.bodyLarge?.copyWith(
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: AppSpacing.d12),
+                      Flexible(flex: 2, child: _feeBlock(tt, l10n)),
+                    ],
+                  ),
                 const SizedBox(height: AppSpacing.d8),
                 // Primary action: calm purple gradient (violet -> purple
                 // -> deep), never black and never a dark fill.
@@ -1608,6 +1575,84 @@ class _CheckoutActionBar extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// The amount the customer pays, under the words that say the fee is
+  /// already inside it.
+  Widget _totalBlock(TextTheme tt, AppLocalizations l10n) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          // The fee is already inside this figure; saying so stops the fee
+          // line reading as additive.
+          l10n.totalIncludesDelivery,
+          style: tt.bodySmall?.copyWith(color: AppColors.textPrimary),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: total),
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => Text(
+              '${formatMoney(value)} ${l10n.egp}',
+              style: tt.headlineSmall?.copyWith(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The delivery fee on its own, so the total above it never has to be
+  /// read as "plus this".
+  Widget _feeBlock(
+    TextTheme tt,
+    AppLocalizations l10n, {
+    bool stacked = false,
+  }) {
+    if (stacked) {
+      // One line at the label's size: under a stacked total a second amount
+      // at body size reads as another charge ("311, plus 20"), and the total
+      // above already says delivery is inside it. Side by side the two
+      // columns are a breakdown, and there the larger figure is right.
+      // One line, at the label's size, saying what the figure is part of
+      // rather than naming a charge: under a stacked total "delivery fee 20"
+      // reads as 311 plus 20, contradicting the total's own label above it.
+      // "منها" / "Includes" cannot be read as additive. Side by side the two
+      // columns are a breakdown and the bare label is right there.
+      return Text(
+        l10n.deliveryFeeIncluded('${formatMoney(deliveryFee)} ${l10n.egp}'),
+        style: tt.bodySmall?.copyWith(color: AppColors.textPrimary),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          l10n.deliveryFee,
+          style: tt.bodySmall?.copyWith(color: AppColors.textPrimary),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerEnd,
+          child: Text(
+            '${formatMoney(deliveryFee)} ${l10n.egp}',
+            style: tt.bodyLarge?.copyWith(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

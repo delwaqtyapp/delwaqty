@@ -546,7 +546,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get addToCart => 'أضف للسلة';
 
   @override
-  String get cart => 'سلة المشتريات';
+  String get cart => 'السلة';
 
   @override
   String get checkout => 'الدفع';

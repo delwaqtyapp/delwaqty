@@ -2,6 +2,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/providers/cart_
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,41 +53,41 @@ class CartPage extends ConsumerWidget {
           padding: EdgeInsetsDirectional.only(start: 12),
           child: Center(child: FloatingMenuCircleButton(size: 40)),
         ),
+        // One line, always: a title that wraps is clipped by the 56dp
+        // toolbar and the customer sees the top half of a word. Where the
+        // whole string cannot fit it ends in an ellipsis instead of
+        // disappearing. Arabic at 320dp with 2x text is that case: the string
+        // needs 273.7dp in Cairo and the bar has 256dp even with nothing but
+        // the menu beside it.
+        // The bar's own title spacing is 16dp on each side: 32dp the title
+        // cannot use once the clear-cart action has given way. Dropping it
+        // only widens the middle, and with `centerTitle` the title stays
+        // centred in whatever the bar leaves it, so nothing shifts on screen.
+        titleSpacing: hasItems && !_clearCartLabelFits(context, l10n)
+            ? AppSpacing.d0
+            : null,
         title: Text(
           l10n.cart,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: AppTextStyles.titleLarge.copyWith(
             color: colorScheme.onSurface,
           ),
         ),
         actions: [
           if (hasItems)
-            TextButton(
-              onPressed: () async {
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  barrierColor: kGlassBarrierColor,
-                  builder: (dialogContext) => GlassDialog(
-                    genieAsset: GenieKind.emptyCart.path,
-                    title: Text(l10n.clearCartTitle),
-                    content: Text(l10n.clearCartConfirm),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
-                        child: Text(l10n.cancel),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        child: Text(l10n.clearCart),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) {
-                  await ref.read(cartProvider.notifier).clear();
-                }
-              },
-              child: Text(l10n.clearCart, style: AppTextStyles.labelLarge),
-            ),
+            if (_clearCartLabelFits(context, l10n))
+              TextButton(
+                onPressed: () => _confirmClearAll(context, ref, l10n),
+                child: Text(l10n.clearCart, style: AppTextStyles.labelLarge),
+              )
+            else
+              IconButton(
+                tooltip: l10n.clearCart,
+                color: colorScheme.error,
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () => _confirmClearAll(context, ref, l10n),
+              ),
           const Padding(
             padding: EdgeInsetsDirectional.only(end: 12),
             child: Center(child: FloatingNotificationCircleButton(size: 40)),
@@ -472,6 +473,99 @@ class _StoreSectionHeader extends ConsumerWidget {
   }
 }
 
+/// Opens the clear-all confirmation and clears when it is confirmed.
+Future<void> _confirmClearAll(
+  BuildContext context,
+  WidgetRef ref,
+  AppLocalizations l10n,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    barrierColor: kGlassBarrierColor,
+    builder: (dialogContext) => GlassDialog(
+      genieAsset: GenieKind.emptyCart.path,
+      title: Text(l10n.clearCartTitle),
+      content: Text(l10n.clearCartConfirm),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: Text(l10n.clearCart),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) {
+    await ref.read(cartProvider.notifier).clear();
+  }
+}
+
+/// What the bar spends before the title gets anything: the 64dp menu slot,
+/// the 40dp notification button and its 12dp end padding.
+const double _barReserved = AppSpacing.d64 + AppSpacing.d40 + AppSpacing.md;
+
+/// The label's own horizontal padding at 1x (a text button pads 12dp each
+/// side), plus slack so the label is not kept on a rounding error and lost on
+/// the next font.
+const double _labelChrome = AppSpacing.d24 + AppSpacing.sm;
+
+/// Whether the bar can draw the title at its own width and still fit the
+/// clear-cart label beside it, measured in the faces the bar actually paints.
+///
+/// At 320dp the label is what pushes the title out, so this decides both the
+/// action's form and the bar's title spacing.
+bool _clearCartLabelFits(BuildContext context, AppLocalizations l10n) {
+  final double width = MediaQuery.sizeOf(context).width;
+  // The bar's title style carries no family, so the phone supplies the face.
+  // Measure in the app's own typeface: it ships with the app, so the decision
+  // is the same on every phone and in every test, instead of moving with
+  // whichever face the platform happens to pick.
+  final TextStyle titleStyle =
+      (Theme.of(context).appBarTheme.titleTextStyle?.merge(
+                AppTextStyles.titleLarge,
+              ) ??
+              AppTextStyles.titleLarge)
+          .copyWith(fontFamily: AppFontFamily.cairo);
+  final double title = _textWidth(context, l10n.cart, titleStyle);
+  // The label renders in the app's own face (the button inherits the theme's
+  // labelLarge), so measure it there, not in the platform default the title
+  // falls back to.
+  final TextStyle labelStyle = Theme.of(
+    context,
+  ).textTheme.labelLarge!.merge(AppTextStyles.labelLarge);
+  final double label =
+      _textWidth(context, l10n.clearCart, labelStyle) + _labelChrome;
+  // The AppBar's own title spacing sits on both sides of the title.
+  return width - _barReserved - label >= title + AppSpacing.lg * 2;
+}
+
+/// The width [text] needs on one line in [style], measured in the same face
+/// and at the same text scale the bar draws it.
+double _textWidth(BuildContext context, String text, TextStyle style) {
+  final TextPainter painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout();
+  final double measured = painter.width;
+  painter.dispose();
+  return measured;
+}
+
+/// The clear-all action, which gives way before the title does.
+///
+/// At 320dp with the 2x text scale the label "تفريغ السلة" / "Clear Cart" took
+/// the whole trailing slot and left the title zero width: the cart screen drew
+/// with no title at all, in both languages, so a customer could not tell where
+/// they were. The title is what names the screen; clearing is an action a
+/// customer finds by its shape. So while the bar can hold both, the label
+/// stays; when it cannot, the action drops to the delete glyph the per-store
+/// clear already uses, with the same tooltip so it keeps its name for a screen
+/// reader.
 class _StoreSubtotalRow extends StatelessWidget {
   const _StoreSubtotalRow({required this.cart});
 
@@ -483,23 +577,16 @@ class _StoreSubtotalRow extends StatelessWidget {
     final colorScheme = context.colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.md, top: AppSpacing.d0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            l10n.subtotal,
-            style: AppTextStyles.bodySmall.copyWith(
-              color: colorScheme.onSurfaceVariant,
-            ),
-          ),
-          Text(
-            '${formatMoney(cart.subtotal)} ${l10n.egp}',
-            style: AppTextStyles.bodySmall.copyWith(
-              color: colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+      child: SummaryRow(
+        label: l10n.subtotal,
+        value: '${formatMoney(cart.subtotal)} ${l10n.egp}',
+        labelStyle: AppTextStyles.bodySmall.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+        valueStyle: AppTextStyles.bodySmall.copyWith(
+          color: colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

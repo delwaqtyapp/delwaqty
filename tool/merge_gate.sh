@@ -79,12 +79,49 @@ verdict_of() {
   esac
 }
 
+# produced_of <comments.json> <head> -> PRODUCED BY of the GOs that name THIS head, joined.
+# A verdict names the head it was issued on. An older GO at an older head may name a different
+# producing lane, and reading it here made two correct verdicts on the same head look like a
+# disagreement: every lane that reposts after a rebase trips this, which is every lane.
+#
+# A HEAD line is a sha a person typed, so it is read the way tool/check_pr_verdict.py's names_head()
+# reads it: backticks and asterisks stripped, lower-cased, a prefix of at least seven characters.
+# The reviewer measured the strict equality this replaces rejecting `HEAD: 3bca70d3` for a head
+# whose full sha it prefixes, which made a signed pull request un-mergeable while live() reported
+# NO VERDICT YET. The two tools read the same verdict and must not disagree about the head.
+# PRODUCED BY is trimmed of trailing whitespace because a verdict pasted with Windows line endings
+# ends the line in \r, and two lanes writing the same lane name then compare as a disagreement.
+produced_of() {
+  local filter=1
+  [ "$MUTANT" = "no_head_scope" ] && filter=0
+  if [ "$filter" = 1 ]; then
+    jq -r --arg head "$(printf '%s' "$2" | tr 'A-Z' 'a-z')" '
+      [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+            | (.body|try capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h catch null) as $raw
+            | select($raw != null)
+            | ($raw | gsub("[`*]";"") | ascii_downcase) as $h
+            | select(($h|length) >= 7 and ($head|startswith($h)))
+            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p | gsub("\\s+$";"") ]
+      | unique | join(" | ")' "$1" 2>/dev/null || true
+  else
+    jq -r '
+      [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
+      | unique | join(" | ")' "$1" 2>/dev/null || true
+  fi
+}
+
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
+  # tr -d '\r' is the whole of it. A body written on Windows ends every line CRLF, and the trim that
+  # used to sit on PRODUCED BY alone left HEAD and APPROVED BY carrying the \r: a security GO sitting
+  # right there in the comments was read as a lane that had not signed at all, and the gate reported
+  # "Found: code reviewer" twice on a body that held two lanes. A trim on one field cannot fix a body
+  # whose every line ends the same way, so the strip belongs where every field is read.
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
-    { print }' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+    { print }' | tr -d '\r' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -94,6 +131,18 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
+  # A HEAD line is read the way produced_of and check_pr_verdict.py's names_head() read it: backticks
+  # and asterisks stripped, lower-cased, a prefix of at least seven characters. The reviewer's z6
+  # case is a GO whose HEAD line is `3bca70d3` beside a full-head GO at the same head; with strict
+  # equality here that verdict counted for nothing and the money-path rule saw one lane instead of two.
+  names_tree() {
+    local s=$1
+    [ -n "$s" ] || return 1
+    s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
+    [ "${#s}" -ge 7 ] || return 1
+    case "$head" in "$s"*) return 0 ;; esac
+    return 1
+  }
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
@@ -138,7 +187,7 @@ gate() {
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO) [ -n "$ch" ] && names_tree "$ch" && [ -n "$lane" ] && go_lanes+=("$lane") ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
@@ -253,6 +302,9 @@ self_test() {
 
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
+  # The same body as written on Windows: every line ends CRLF. Not a hypothetical - the security
+  # lane's comments arrive that way, and their GO stopped counting.
+  crlf() { printf '%s' "$1" | sed 's/$/\r/'; }
 
   run_case() { # name want dir produced approved commentsfile [checks] [text]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
@@ -337,6 +389,32 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  # A rebase moves the head. The GO at the old head named a different producing lane, and reading it
+  # alongside the new head's GO made the gate refuse two verdicts that agree about this head.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'cashier lane')" 2)" \
+    "$(cmt "$(body "$other" GO 'security reviewer' 'review lane')" 1)" > "$tmp/heads.json"
+  local pv; pv=$(produced_of "$tmp/heads.json" "$head")
+  if [ "$pv" = "cashier lane" ]; then pass=$((pass+1)); echo "PASS  z4 an older head's GO does not vote on PRODUCED BY (got: $pv)"
+  else failn=$((failn+1)); echo "FAIL  z4 an older head's GO does not vote on PRODUCED BY (got: ${pv:-nothing})"; fi
+  run_case "z5 a GO at an older head with another PRODUCED BY beside a GO at this head" 0 "$tmp/code.json" "cashier lane" "" "$tmp/heads.json" "" "GATE PASS"
+  # The reviewer's case: an abbreviated, backticked HEAD line names the same head as a full one.
+  # check_pr_verdict.py accepted it while this gate called it no verdict at all.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(body "\`${head:0:7}\`" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/abbrev.json"
+  run_case "z6 a GO naming the head abbreviated and backticked still counts" 0 "$tmp/money.json" "CI lane" "" "$tmp/abbrev.json" "" "GATE PASS"
+  local av; av=$(produced_of "$tmp/abbrev.json" "$head")
+  if [ "$av" = "CI lane" ]; then pass=$((pass+1)); echo "PASS  z7 an abbreviated HEAD line is read by produced_of (got: $av)"
+  else failn=$((failn+1)); echo "FAIL  z7 an abbreviated HEAD line is read by produced_of (got: ${av:-nothing})"; fi
+  # The code lane's case, driven: a money PR with an LF code GO and a CRLF security GO. Before the
+  # strip in field_of the security verdict was invisible and the refusal read "Found: code reviewer"
+  # twice - the gate naming a lane absent while its signature sat in the comments.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'CI lane')")" 3)" > "$tmp/crlf.json"
+  run_case "z8 a CRLF security GO beside an LF code GO is two lanes" 0 "$tmp/money.json" "CI lane" "" "$tmp/crlf.json" "" "GATE PASS"
+  local cl; cl=$(field_of "$(crlf "$(body "$head" GO 'security reviewer' 'CI lane')")" "APPROVED BY")
+  if [ "$cl" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS  z8b field_of reads APPROVED BY out of a CRLF body"
+  else failn=$((failn+1)); echo "FAIL  z8b field_of left something in APPROVED BY (got: $(printf '%s' "$cl" | od -c | head -1))"; fi
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -380,6 +458,7 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate no_head_scope z4
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -463,7 +542,7 @@ live() {
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   local produced
-  produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
+  produced=$(produced_of "$dir/comments.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then

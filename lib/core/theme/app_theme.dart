@@ -81,9 +81,15 @@ abstract final class AppTheme {
         scrolledUnderElevation: AppElevationValues.none,
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
+        // The family has to be set here: `titleTextStyle` is used as the
+        // AppBar's own default text style, so it never passes through the
+        // textTheme where `fontFamily` above applies. Without this line every
+        // app bar title draws in the phone's system face while the rest of the
+        // screen draws in Cairo.
         titleTextStyle: AppTextStyles.titleLarge.copyWith(
           color: colorScheme.onSurface,
           fontWeight: FontWeight.w800,
+          fontFamily: resolvedFamily,
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,

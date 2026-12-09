@@ -755,8 +755,9 @@ DECLARE v_after text;
 BEGIN
   SELECT string_agg(d, ', ' ORDER BY d) INTO v_after
     FROM public.cashier_policy_pin_drift() d;
-  ASSERT v_after IS NULL,
-    '910: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+  IF NOT (v_after IS NULL) THEN
+    RAISE EXCEPTION '%', '910: 471 policy pin drift after the re-pin: ' || coalesce(v_after, '(none)');
+  END IF;
 END $$;
 
 -- ─── I. Repo comments (704 §A/§B, byte-for-byte) ───

@@ -25,14 +25,22 @@
 
 DO $guard$
 BEGIN
-  ASSERT to_regclass('public.pos_customers') IS NOT NULL,
-    '929 precondition failed: pos_customers is missing';
-  ASSERT to_regclass('public.pos_debt_ledger') IS NOT NULL,
-    '929 precondition failed: pos_debt_ledger is missing';
-  ASSERT to_regprocedure('public._is_merchant_owner_only(uuid)') IS NOT NULL,
-    '929 precondition failed: _is_merchant_owner_only is missing';
-  ASSERT to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL,
-    '929 precondition failed: the four-argument cashier_sync_pull is missing (903)';
+  -- RAISE, never ASSERT: plpgsql.check_asserts is a session setting, and an applier that
+  -- switches it off would skip an ASSERT and run the rest of this file against a database
+  -- that is missing what the guard is about. 1001:52, 881:51, 985:68 and 999:155 state the
+  -- same rule for the same reason.
+  IF NOT (to_regclass('public.pos_customers') IS NOT NULL) THEN
+    RAISE EXCEPTION '929 precondition failed: pos_customers is missing';
+  END IF;
+  IF NOT (to_regclass('public.pos_debt_ledger') IS NOT NULL) THEN
+    RAISE EXCEPTION '929 precondition failed: pos_debt_ledger is missing';
+  END IF;
+  IF NOT (to_regprocedure('public._is_merchant_owner_only(uuid)') IS NOT NULL) THEN
+    RAISE EXCEPTION '929 precondition failed: _is_merchant_owner_only is missing';
+  END IF;
+  IF NOT (to_regprocedure('public.cashier_sync_pull(uuid,timestamptz,timestamptz,bigint)') IS NOT NULL) THEN
+    RAISE EXCEPTION '929 precondition failed: the four-argument cashier_sync_pull is missing (903)';
+  END IF;
 END
 $guard$;
 

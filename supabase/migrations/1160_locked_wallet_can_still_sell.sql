@@ -51,8 +51,9 @@ DECLARE
     RETURN NEW;
   END IF;$wide$;
 BEGIN
-  ASSERT v_oid IS NOT NULL,
-    'locked wallet: _trg_wallet_lock_merchant_write is missing (533 not applied)';
+  IF NOT (v_oid IS NOT NULL) THEN
+    RAISE EXCEPTION 'locked wallet: _trg_wallet_lock_merchant_write is missing (533 not applied)';
+  END IF;
 
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
 
@@ -75,28 +76,35 @@ BEGIN
     END IF;
 
     v_def := pg_get_functiondef(v_oid);
-    ASSERT position(v_old IN v_def) > 0,
-      'locked wallet: the stock-only exemption anchor was not found, so this patch would have matched nothing';
+    IF NOT (position(v_old IN v_def) > 0) THEN
+      RAISE EXCEPTION 'locked wallet: the stock-only exemption anchor was not found, so this patch would have matched nothing';
+    END IF;
     v_new := replace(v_def, v_old, v_wide);
-    ASSERT v_new IS DISTINCT FROM v_def, 'locked wallet: the rewrite changed nothing';
+    IF NOT (v_new IS DISTINCT FROM v_def) THEN
+      RAISE EXCEPTION 'locked wallet: the rewrite changed nothing';
+    END IF;
     EXECUTE v_new;
 
     -- What is installed, read back, not what was sent.
     SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-    ASSERT position($p$- 'withdrawn_at')$p$ IN v_src) > 0,
-      'locked wallet: the installed body does not name withdrawn_at, so a locked merchant still cannot sell';
+    IF NOT (position($p$- 'withdrawn_at')$p$ IN v_src) > 0) THEN
+      RAISE EXCEPTION 'locked wallet: the installed body does not name withdrawn_at, so a locked merchant still cannot sell';
+    END IF;
     -- The narrow exemption is the one that closes the parenthesis straight after
     -- updated_at. Naming the column alone would match the wide body too, and an
     -- assertion that the fix's own text is absent is an assertion that fails on
     -- success.
-    ASSERT position($p$- 'updated_at') IS NOT DISTINCT FROM$p$ IN v_src) = 0,
-      'locked wallet: the installed body still carries the narrow exemption';
+    IF NOT (position($p$- 'updated_at') IS NOT DISTINCT FROM$p$ IN v_src) = 0) THEN
+      RAISE EXCEPTION 'locked wallet: the installed body still carries the narrow exemption';
+    END IF;
     -- The exact body, not a fragment count: this is what the rollback pins too.
-    ASSERT md5(v_src) = 'c85715d5872f9043841e9da022f01ae3' AND length(v_src) = 2624,
-      format('locked wallet: the installed body is md5 %s / %s characters, expected c85715d5872f9043841e9da022f01ae3 / 2624',
+    IF NOT (md5(v_src) = 'c85715d5872f9043841e9da022f01ae3' AND length(v_src) = 2624) THEN
+      RAISE EXCEPTION '%', format('locked wallet: the installed body is md5 %s / %s characters, expected c85715d5872f9043841e9da022f01ae3 / 2624',
         md5(v_src), length(v_src));
-    ASSERT v_src LIKE '%does not stop the shop trading%',
-      'locked wallet: the installed body lost the comment that says why the set is what it is';
+    END IF;
+    IF NOT (v_src LIKE '%does not stop the shop trading%') THEN
+      RAISE EXCEPTION 'locked wallet: the installed body lost the comment that says why the set is what it is';
+    END IF;
   END IF;
 END
 $wallet_exemption$;

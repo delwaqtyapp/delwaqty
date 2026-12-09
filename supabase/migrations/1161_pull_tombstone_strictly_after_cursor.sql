@@ -45,8 +45,9 @@ DECLARE
        --     seen yet.
        AND (v_boundary IS NULL OR t.deleted_at > v_boundary)$wide$;
 BEGIN
-  ASSERT v_oid IS NOT NULL,
-    'pull tombstone: cashier_sync_pull(uuid,timestamptz,timestamptz,bigint) is missing - the fourth parameter is the ledger cursor and it is a bigint';
+  IF NOT (v_oid IS NOT NULL) THEN
+    RAISE EXCEPTION 'pull tombstone: cashier_sync_pull(uuid,timestamptz,timestamptz,bigint) is missing - the fourth parameter is the ledger cursor and it is a bigint';
+  END IF;
 
   SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
 
@@ -67,23 +68,30 @@ BEGIN
     END IF;
 
     v_def := pg_get_functiondef(v_oid);
-    ASSERT position(v_old IN v_def) > 0,
-      'pull tombstone: the removal boundary anchor was not found, so this patch would have matched nothing';
+    IF NOT (position(v_old IN v_def) > 0) THEN
+      RAISE EXCEPTION 'pull tombstone: the removal boundary anchor was not found, so this patch would have matched nothing';
+    END IF;
     v_new := replace(v_def, v_old, v_new_removal);
-    ASSERT v_new IS DISTINCT FROM v_def, 'pull tombstone: the rewrite changed nothing';
+    IF NOT (v_new IS DISTINCT FROM v_def) THEN
+      RAISE EXCEPTION 'pull tombstone: the rewrite changed nothing';
+    END IF;
     EXECUTE v_new;
 
     SELECT p.prosrc INTO v_src FROM pg_proc p WHERE p.oid = v_oid;
-    ASSERT position($p$t.deleted_at > v_boundary$p$ IN v_src) > 0,
-      'pull tombstone: the installed body still re-delivers a removal at the boundary';
-    ASSERT position($p$t.deleted_at >= v_boundary$p$ IN v_src) = 0,
-      'pull tombstone: the installed body still carries the non-strict removal comparison';
-    ASSERT position($p$p.updated_at >= v_boundary$p$ IN v_src) > 0,
-      'pull tombstone: the product comparison is no longer non-strict, so a row written at the cursor can be skipped';
+    IF NOT (position($p$t.deleted_at > v_boundary$p$ IN v_src) > 0) THEN
+      RAISE EXCEPTION 'pull tombstone: the installed body still re-delivers a removal at the boundary';
+    END IF;
+    IF NOT (position($p$t.deleted_at >= v_boundary$p$ IN v_src) = 0) THEN
+      RAISE EXCEPTION 'pull tombstone: the installed body still carries the non-strict removal comparison';
+    END IF;
+    IF NOT (position($p$p.updated_at >= v_boundary$p$ IN v_src) > 0) THEN
+      RAISE EXCEPTION 'pull tombstone: the product comparison is no longer non-strict, so a row written at the cursor can be skipped';
+    END IF;
     -- The exact body, not a fragment count: this is what the rollback pins too.
-    ASSERT md5(v_src) = 'b995e2c3405a48809e856e16f7d40b94' AND length(v_src) = 9754,
-      format('pull tombstone: the installed body is md5 %s / %s characters, expected b995e2c3405a48809e856e16f7d40b94 / 9754',
+    IF NOT (md5(v_src) = 'b995e2c3405a48809e856e16f7d40b94' AND length(v_src) = 9754) THEN
+      RAISE EXCEPTION '%', format('pull tombstone: the installed body is md5 %s / %s characters, expected b995e2c3405a48809e856e16f7d40b94 / 9754',
         md5(v_src), length(v_src));
+    END IF;
   END IF;
 END
 $pull_tombstone$;

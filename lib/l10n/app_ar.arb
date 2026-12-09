@@ -2325,6 +2325,7 @@
   "selectedCount": "{count} مختارة",
   "adminManagementMode": "وضع الإدارة",
   "inventory": "المخزون",
+  "inventoryNoSearchResults": "لا يوجد منتج مطابق للبحث",
   "noInventoryItems": "لا يوجد مخزون بعد",
   "noInventoryItemsDescription": "أضف منتجات وحدد كمياتها لبدء تتبع المخزون.",
   "products": "المنتجات",

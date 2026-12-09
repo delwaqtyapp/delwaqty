@@ -7168,6 +7168,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get inventory => 'Inventory';
 
   @override
+  String get inventoryNoSearchResults => 'No product matches your search';
+
+  @override
   String get noInventoryItems => 'No inventory yet';
 
   @override

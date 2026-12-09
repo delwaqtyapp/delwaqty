@@ -2346,6 +2346,7 @@
   "selectedCount": "{count} selected",
   "adminManagementMode": "Management Mode",
   "inventory": "Inventory",
+  "inventoryNoSearchResults": "No product matches your search",
   "noInventoryItems": "No inventory yet",
   "noInventoryItemsDescription": "Add products and set their stock to start tracking inventory.",
   "products": "Products",

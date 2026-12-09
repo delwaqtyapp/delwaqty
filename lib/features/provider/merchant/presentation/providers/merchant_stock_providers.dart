@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 /// Inventory for one merchant.
@@ -19,6 +20,8 @@ class MerchantStockItem {
     required this.lowStockThreshold,
     required this.isInStock,
     this.imageUrl,
+    this.barcode,
+    this.nameAr,
   });
 
   final String productId;
@@ -30,6 +33,10 @@ class MerchantStockItem {
   final int lowStockThreshold;
   final bool isInStock;
   final String? imageUrl;
+
+  /// Carried by the board's items; the search reads them.
+  final String? barcode;
+  final String? nameAr;
 
   /// Available to sell right now.
   int get availableQuantity =>
@@ -81,28 +88,38 @@ final merchantStockProvider =
       ) as Map<String, dynamic>;
 
       final items = (res['items'] as List?) ?? const [];
-      return items.map((raw) {
-        final item = Map<String, dynamic>.from(raw as Map);
-        final total = (item['total'] as num?)?.toInt() ?? 0;
-        final available = (item['is_available'] as bool?) ?? true;
-        return MerchantStockItem(
-          productId: item['id'] as String,
-          productName: (item['name'] as String?) ?? '',
-          price: (item['price'] as num?)?.toDouble() ?? 0,
-          isAvailable: available,
-          imageUrl: item['image_url'] as String?,
-          stockQuantity: total,
-          // Nothing ever wrote reserved_quantity; the board has no such concept, and the
-          // page only subtracts it, so it stays zero until reservations are real.
-          reservedQuantity: 0,
-          // The reorder level the alerts actually fire on. 984 backfilled it from the
-          // old copy's threshold, so a merchant who has not touched it sees the number
-          // he already saw.
-          lowStockThreshold: (item['reorder_level'] as num?)?.toInt() ?? 3,
-          isInStock: available && total > 0,
-        );
-      }).toList();
+      return items
+          .map(
+            (raw) =>
+                stockItemFromBoardRow(Map<String, dynamic>.from(raw as Map)),
+          )
+          .toList();
     });
+
+/// One item of cashier_inventory_board as a stock row. Pure, so the fields the
+/// search needs (barcode, name_ar) are tested without a client.
+MerchantStockItem stockItemFromBoardRow(Map<String, dynamic> item) {
+  final total = (item['total'] as num?)?.toInt() ?? 0;
+  final available = (item['is_available'] as bool?) ?? true;
+  return MerchantStockItem(
+    productId: item['id'] as String,
+    productName: (item['name'] as String?) ?? '',
+    price: (item['price'] as num?)?.toDouble() ?? 0,
+    isAvailable: available,
+    imageUrl: item['image_url'] as String?,
+    barcode: item['barcode'] as String?,
+    nameAr: item['name_ar'] as String?,
+    stockQuantity: total,
+    // Nothing ever wrote reserved_quantity; the board has no such concept, and the
+    // page only subtracts it, so it stays zero until reservations are real.
+    reservedQuantity: 0,
+    // The reorder level the alerts actually fire on. 984 backfilled it from the
+    // old copy's threshold, so a merchant who has not touched it sees the number
+    // he already saw.
+    lowStockThreshold: (item['reorder_level'] as num?)?.toInt() ?? 3,
+    isInStock: available && total > 0,
+  );
+}
 
 /// Writes the stock level for one product.
 ///
@@ -159,6 +176,23 @@ class StockNotifier {
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }
+
+  /// A product was created or deleted: the board has one more or one fewer
+  /// row, and the family is dropped so every merchant's list re-reads.
+  void catalogChanged() => _ref.invalidate(merchantStockProvider);
 }
 
 final stockNotifierProvider = Provider<StockNotifier>(StockNotifier.new);
+
+/// Client-side search over the board's rows, which are the whole catalog
+/// (cashier_inventory_board has no LIMIT): product name at any position,
+/// Arabic name, or a barcode under the shared normalization. The board does
+/// not carry category, so category is not searched here.
+bool stockItemMatchesQuery(MerchantStockItem item, String query) =>
+    productFieldsMatchQuery(
+      name: item.productName,
+      nameAr: item.nameAr,
+      category: null,
+      barcode: item.barcode,
+      query: query,
+    );

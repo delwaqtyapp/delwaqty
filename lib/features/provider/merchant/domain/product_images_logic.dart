@@ -59,6 +59,25 @@ bool shouldWriteGallery({
   return loaded && images.isNotEmpty;
 }
 
+/// The order of a product save: the write, then [onCreated] if the write
+/// created the product, then the gallery.
+///
+/// [onCreated] sits between the two on purpose. A product count is right the
+/// moment the row exists, not the moment its images do. If the gallery throws
+/// after a successful create, a retry is an edit (the id is already saved), so
+/// anything that waited until after the gallery would never run for this
+/// product and the cached count would stay wrong with no way back.
+Future<void> saveProductThenGallery({
+  required bool wasEditing,
+  required Future<void> Function() write,
+  required void Function() onCreated,
+  required Future<void> Function() writeGallery,
+}) async {
+  await write();
+  if (!wasEditing) onCreated();
+  await writeGallery();
+}
+
 /// A random version-4 UUID, so a new product's id is known before it is saved
 /// and its gallery can be written right after the insert.
 String newProductId() {

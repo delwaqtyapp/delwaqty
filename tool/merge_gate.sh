@@ -130,15 +130,17 @@ gate() {
 
   # 2. verdicts naming this head
   local idx n total go_lanes=() hold_lanes=() l
+  local -A author_lanes=()
   total=$(jq 'length' "$dir/comments.json")
   for ((idx=0; idx<total; idx++)); do
-    local body v lane ch
+    local body v lane ch au
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
+    au=$(jq -r --argjson i "$idx" '.[$i].author // ""' "$dir/comments.json")
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") && author_lanes["$au"]+=$'\n'"$lane" ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
@@ -149,6 +151,30 @@ gate() {
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
   local nonproducing=()
   for d in "${distinct[@]:-}"; do [ -n "$d" ] && [ "$d" != "$pnorm" ] && nonproducing+=("$d"); done
+
+  # APPROVED BY is a claim written in a comment body; the author is the only identity the API gives.
+  # Two lanes cannot be one account. If a single login posted the GO naming the security lane and the
+  # GO naming another lane, the "second lane" is the first lane's account signing its own work, and
+  # the two-signature rule was satisfied by text rather than by two people.
+  #
+  # This is the strongest binding available while every verdict comes from one login. When the lanes
+  # have distinct logins, the map below becomes the check: a verdict naming a lane counts only from
+  # the login registered for that lane. Until then the live path can read only one author (see live():
+  # it accepts comments from $VERDICT_LOGIN only), so a two-lane PASS is unreachable in production
+  # even though the self-test can model it with two authors - that unreachability is the finding, not
+  # a gap in the test.
+  local a llist lnames nlanes
+  for a in "${!author_lanes[@]}"; do
+    # Lane names contain spaces, so they are kept one per line and never word-split: splitting
+    # "security reviewer" on whitespace is how a two-lane refusal was first written as four lanes.
+    llist=$(printf '%s' "${author_lanes[$a]:-}" | sed '/^$/d' | sort -u)
+    nlanes=$(printf '%s' "$llist" | grep -c . || true)
+    if [ "${nlanes:-0}" -gt 1 ]; then
+      lnames=$(printf '%s' "$llist" | paste -sd, - | sed 's/,/, /g')
+      echo "REFUSED: one account ($a) posted GOs naming two lanes ($lnames). APPROVED BY is text in a comment body; the author is the identity, and one account cannot be two lanes."
+      fails=$((fails+1))
+    fi
+  done
 
   local rpc_rows=(); mapfile -t rpc_rows < <(jq -r '(.rpc_hits // [])[] | "\(.file)|\(.rpc)"' "$dir/pr.json" | sed '/^$/d')
   local money=0
@@ -251,7 +277,20 @@ self_test() {
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
-  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
+  # A fixture that names two lanes must model two identities, or it tests a world that does not
+  # exist: the author is the only identity the API gives, and the self-test has to be able to
+  # produce both the honest shape (two logins) and the dishonest one (one login, two lanes).
+  lane_login() {
+    local l; l=$(sed -n 's/^APPROVED BY:[[:space:]]*//p' <<<"$1" | head -1)
+    case "$l" in
+      'security reviewer') echo 'delwaqty-security' ;;
+      'code reviewer') echo 'delwaqty-code' ;;
+      'migration keeper') echo 'delwaqty-keeper' ;;
+      *) echo 'delwaqtyapp' ;;
+    esac
+  }
+  cmt() { local a=${3:-}; [ -n "$a" ] || a=$(lane_login "$1")
+    jq -nc --arg b "$1" --argjson at "${2:-1}" --arg a "$a" '{author:$a, body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
 
   run_case() { # name want dir produced approved commentsfile [checks] [text]
@@ -337,6 +376,9 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2 'delwaqtyapp')" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3 'delwaqtyapp')" > "$tmp/oneidentity.json"
+  run_case "z6 one account posts both lanes' approvals on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/oneidentity.json" "" "one account"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?

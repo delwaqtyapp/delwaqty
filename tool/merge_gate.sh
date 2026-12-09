@@ -169,6 +169,11 @@ gate() {
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
     fi
+    # An unverdicted money head is a refusal, not "nothing to judge yet". A money diff with no
+    # verdicts at all is the case this gate exists to stop, and neutral reads as pending on the PR
+    # page. This changes NO merge outcome: neutral and failure both fail a required check, so it
+    # closes no hole - it stops a money head with no verdicts reading as pending rather than refused.
+    NOVERDICT=0
     if [ "$MUTANT" = "no_security" ]; then
       :
     elif grep -qx "$(norm "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
@@ -337,6 +342,8 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  printf '%s' '[]' > "$tmp/noverdicts.json"
+  run_case "z4 a money head with no verdicts at all is a refusal, not nothing-to-judge" 2 "$tmp/money.json" "CI lane" "" "$tmp/noverdicts.json" "" "needs two distinct APPROVED BY values"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?

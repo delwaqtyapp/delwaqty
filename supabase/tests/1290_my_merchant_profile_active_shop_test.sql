@@ -152,6 +152,13 @@ RESET ROLE;
 -- has no surface to reach the other, which is a known gap written down in 1290's header, not a rule.
 -- This section asserts the behaviour as it stands so a shop-switching change has to say what it
 -- replaced instead of quietly changing it.
+-- The fixture count below is read here, as postgres, and carried in: `authenticated` holds no SELECT
+-- on public.merchants, so reading it inside the block under that role is a permission error, not an
+-- assertion (CI at 1d30119: "permission denied for table merchants", line 172). The count is data
+-- about the fixture, not authority the app has, and it is read before the call the section is about.
+SELECT set_config('zz1290.active_count',
+  (SELECT count(*)::text FROM public.merchants
+    WHERE owner_user_id = current_setting('zz1290.owner_three')::uuid), true) \g /dev/null
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims',
   jsonb_build_object('sub', current_setting('zz1290.owner_three')::uuid)::text, true) \g /dev/null
@@ -167,8 +174,8 @@ BEGIN
     || ' (the newer active shop is ' || v_new::text || ')';
   ASSERT v->>'status' = 'active', 'the returned shop is not active: ' || COALESCE(v->>'status','null');
   -- and the merchant cannot reach the other one: the zero-argument call is the app's only question
-  ASSERT (SELECT count(*) FROM public.merchants WHERE owner_user_id = current_setting('zz1290.owner_three')::uuid) = 2,
-    'fixture: the two active shops are not both still there';
+  ASSERT current_setting('zz1290.active_count')::bigint = 2,
+    'fixture: the two active shops are not both still there (counted as postgres before the switch)';
 END $$;
 RESET ROLE;
 

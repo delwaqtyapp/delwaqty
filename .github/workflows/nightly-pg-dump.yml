@@ -4,7 +4,7 @@ name: Nightly prod dump (encrypted)
 # PUBLIC, and workflow artifacts of a public repo are downloadable by any signed-in
 # GitHub user, so the dump is NEVER uploaded in plaintext: it is encrypted with `age`
 # to a public recipient key, the plaintext is deleted, and only the .age files are
-# uploaded (7-day retention). The private key stays offline with the owner.
+# uploaded (30-day retention). The private key stays offline with the owner.
 #
 # WHY THE ROLE MUST CARRY BYPASSRLS - read this before "tightening" it.
 # Production has 7 tables with FORCE ROW LEVEL SECURITY and 357 policies. A pg_dump run
@@ -40,12 +40,13 @@ name: Nightly prod dump (encrypted)
 #      Host, port and database are constants below; the username carries the pooler
 #      tenant suffix. No connection string is stored anywhere, and none belongs in this
 #      repository.
-#   3. Repository VARIABLE AGE_RECIPIENT: the age PUBLIC key (age1...), made with
-#      `age-keygen` on the owner's own device; the private key stays offline. It is a
-#      variable, not a secret, because a public key is not one - and it was read as
-#      secrets.AGE_RECIPIENT until 2026-12-06, which is why the "Require secrets" step
-#      reported only the missing connection string: an empty secret and an unset secret
-#      look identical from inside the job.
+#   3. AGE_RECIPIENT is pinned below as a literal: the age PUBLIC key (age1...), made
+#      with `age-keygen` on the owner's own device; the private key stays offline. A public
+#      key is not a secret, so it belongs in the file where review can see which recipient
+#      a dump is encrypted to, rather than in a variable that can drift between scopes. It
+#      was read as secrets.AGE_RECIPIENT until 2026-12-06, which is why the "Require
+#      secrets" step once reported only the missing connection string: an empty secret and
+#      an unset secret look identical from inside the job.
 #   4. Repo variable BACKUP_ENABLED = true
 #
 # Restore: age -d -i key.txt prod_X.dump.age > prod.dump, age -d -i key.txt prod_X.counts.age
@@ -88,14 +89,14 @@ jobs:
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+          AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
         run: |
           missing=()
           [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only BYPASSRLS role (see the header)")
           [ -n "$PGPASSWORD" ] || missing+=("environment secret PGPASSWORD: that role's password (see the header)")
           case "$AGE_RECIPIENT" in
             age1*) ;;
-            "") missing+=("repository variable AGE_RECIPIENT: the age PUBLIC key, age1... (see the header)") ;;
+            "") missing+=("AGE_RECIPIENT: the age PUBLIC key pinned in this file is empty") ;;
             *) echo "AGE_RECIPIENT is set but is not an age public key (it does not start with age1); refusing to dump without encryption" >&2; exit 1 ;;
           esac
           if [ "${#missing[@]}" -gt 0 ]; then
@@ -137,7 +138,7 @@ jobs:
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          AGE_RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+          AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
         run: |
           set -euo pipefail
           umask 077
@@ -188,5 +189,5 @@ jobs:
             prod_*.dump.age
             prod_*.counts.age
             prod_*.sha256
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error

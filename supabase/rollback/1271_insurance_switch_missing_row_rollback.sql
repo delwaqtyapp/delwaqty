@@ -10,8 +10,8 @@ DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._insurance_enabled()'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '9049b8e08ae601902c9fc10a646895bb' OR v_len IS DISTINCT FROM 377 THEN
-    RAISE EXCEPTION 'rollback 1271 pins the _insurance_enabled body at md5 9049b8e08ae601902c9fc10a646895bb length 377; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM '6afdfb5420aa8e3db80fe43f08178c08' OR v_len IS DISTINCT FROM 371 THEN
+    RAISE EXCEPTION 'rollback 1271 pins the _insurance_enabled body at md5 6afdfb5420aa8e3db80fe43f08178c08 length 377; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
   END IF;
 END
 $r1271_a$;
@@ -31,8 +31,8 @@ DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._merchant_insurance_enabled()'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '055d66e6d0a2824c19efcdae4de8ff76' OR v_len IS DISTINCT FROM 332 THEN
-    RAISE EXCEPTION 'rollback 1271 pins the _merchant_insurance_enabled body at md5 055d66e6d0a2824c19efcdae4de8ff76 length 332; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM '8e514a78880e5b8b0f64d64215a86495' OR v_len IS DISTINCT FROM 326 THEN
+    RAISE EXCEPTION 'rollback 1271 pins the _merchant_insurance_enabled body at md5 8e514a78880e5b8b0f64d64215a86495 length 332; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
   END IF;
 END
 $r1271_b$;

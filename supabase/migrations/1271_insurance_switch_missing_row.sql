@@ -51,7 +51,7 @@ CREATE OR REPLACE FUNCTION public._insurance_enabled()
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  -- false when the row is missing. 1271: the COALESCE wraps the SUBQUERY, not the
+  -- false when the row is missing: the COALESCE wraps the SUBQUERY, not the
   -- column. Wrapping the column left this returning NULL over zero rows, and every
   -- guard here reads it as IF NOT <this> THEN refuse, where NOT NULL is NULL and the
   -- refuse never fires.
@@ -74,7 +74,7 @@ CREATE OR REPLACE FUNCTION public._merchant_insurance_enabled()
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-  -- false when the row is missing. 1271: the subquery inside the COALESCE, for the
+  -- false when the row is missing: the subquery inside the COALESCE, for the
   -- same reason as _insurance_enabled - the column form returned NULL over zero rows
   -- and NOT NULL is NULL, so the guard did not fire.
   SELECT COALESCE((SELECT merchant_insurance_enabled FROM public.insurance_settings WHERE id = 1), false);
@@ -83,8 +83,21 @@ REVOKE ALL ON FUNCTION public._merchant_insurance_enabled() FROM PUBLIC, anon, a
 
 -- Postchecks: read the catalogue back and prove the shape, not the intent.
 DO $m1271_pc$
-DECLARE v_def text;
+DECLARE v_def text; v_md5 text; v_len integer;
 BEGIN
+  -- The rollback pins these two bodies by md5 and length. If this block and the
+  -- rollback disagree about what is installed, the apply goes green and the rollback
+  -- is already broken - which is exactly what a number change did to this file once.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._insurance_enabled()'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '6afdfb5420aa8e3db80fe43f08178c08' OR v_len IS DISTINCT FROM 371 THEN
+    RAISE EXCEPTION '1271 postcheck: the installed _insurance_enabled body is md5 % length %, and the rollback pins md5 6afdfb5420aa8e3db80fe43f08178c08 length 371', v_md5, v_len;
+  END IF;
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._merchant_insurance_enabled()'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '8e514a78880e5b8b0f64d64215a86495' OR v_len IS DISTINCT FROM 326 THEN
+    RAISE EXCEPTION '1271 postcheck: the installed _merchant_insurance_enabled body is md5 % length %, and the rollback pins md5 8e514a78880e5b8b0f64d64215a86495 length 326', v_md5, v_len;
+  END IF;
   v_def := pg_get_functiondef('public._insurance_enabled()'::regprocedure);
   IF position('COALESCE((SELECT insurance_enabled FROM public.insurance_settings WHERE id = 1), false)' IN v_def) = 0 THEN
     RAISE EXCEPTION '1271 postcheck: _insurance_enabled does not carry the subquery form';

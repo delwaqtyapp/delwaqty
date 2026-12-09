@@ -593,6 +593,7 @@
   "productDescription": "Description",
   "productCategory": "Category",
   "productStock": "Stock quantity",
+  "productStockLeaveEmptyHint": "Leave it empty to keep the current stock",
   "productAvailable": "Available to customers",
   "productImageUrl": "Image URL (optional)",
   "saveProduct": "Save Product",

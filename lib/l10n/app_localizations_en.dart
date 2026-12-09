@@ -1736,6 +1736,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get productStock => 'Stock quantity';
 
   @override
+  String get productStockLeaveEmptyHint =>
+      'Leave it empty to keep the current stock';
+
+  @override
   String get productAvailable => 'Available to customers';
 
   @override

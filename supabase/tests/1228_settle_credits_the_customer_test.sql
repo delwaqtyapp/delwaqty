@@ -33,11 +33,17 @@ INSERT INTO auth.users (id, email) VALUES
   ('33333333-3333-3333-3333-333333333333','1228-merchant@example.test')
 ON CONFLICT DO NOTHING;
 
+-- auth.users has a handle_new_user trigger that creates the public.users row
+-- with a default role, so an INSERT ... ON CONFLICT DO NOTHING leaves the owner
+-- as 'customer' and every settle call dies on FORBIDDEN at the country-admin
+-- gate. The roles have to be set on the row that exists, not on a row the
+-- trigger has already made.
 INSERT INTO public.users (id, email, full_name, role, user_type) VALUES
   ('11111111-1111-1111-1111-111111111111','1228-owner@example.test','1228 owner','owner','admin'),
   ('22222222-2222-2222-2222-222222222222','1228-customer@example.test','1228 customer','customer','customer'),
   ('33333333-3333-3333-3333-333333333333','1228-merchant@example.test','1228 merchant owner','customer','customer')
-ON CONFLICT DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, user_type = EXCLUDED.user_type, email = EXCLUDED.email;
+UPDATE public.users SET role = 'owner' WHERE id = '11111111-1111-1111-1111-111111111111';
 
 INSERT INTO public.merchants (id, owner_user_id, name, delivery_fee, min_order, status, is_open)
 VALUES ('44444444-4444-4444-4444-444444444444','33333333-3333-3333-3333-333333333333','1228 merchant',0,0,'active',true)
@@ -61,6 +67,10 @@ INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, deta
 VALUES ('66666666-6666-6666-6666-666666666666','22222222-2222-2222-2222-222222222222',100,'other','1228 live request','pending');
 
 SELECT set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111', true);
+-- auth.uid() reads the single claim in older Supabase and the claims JSON in
+-- newer, so both are set rather than assuming which this deployment has.
+SELECT set_config('request.jwt.claims',
+  json_build_object('sub','11111111-1111-1111-1111-111111111111','role','authenticated')::text, true);
 
 -- 1. the settle credits the customer, debits the insurance, and flips the order
 SELECT lives_ok($c1$

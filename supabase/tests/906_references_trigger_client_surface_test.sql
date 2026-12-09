@@ -33,6 +33,12 @@ DECLARE
   v_should text[];
   v_def    text;
   v_defapp int;
+  v_schemas text[];
+  v_schema  text;
+  v_defn    int;
+  v_counts  text;
+  v_badacl  text;
+  v_public  text[];
   v_new    text;
   v_extra  text[];
 BEGIN
@@ -110,24 +116,62 @@ BEGIN
    WHERE pg_get_userbyid(d.defaclrole) = 'supabase_admin'
      AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
      AND g.rolname IN ('anon', 'authenticated');
-  ASSERT (SELECT count(*)
-            FROM pg_default_acl d
-            LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
-            CROSS JOIN LATERAL aclexplode(d.defaclacl) p
-            LEFT JOIN pg_roles g ON g.oid = p.grantee
-           WHERE pg_get_userbyid(d.defaclrole) = 'supabase_admin'
-             AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
-             AND g.rolname IN ('anon', 'authenticated')) = 16,
-    '906: supabase_admin default ACL rows changed, expected 16, found: ' || coalesce(v_def, '(none)');
-  ASSERT v_def IS NOT NULL
-     AND position('public:anon:REFERENCES' in v_def) > 0
-     AND position('public:anon:TRIGGER' in v_def) > 0
-     AND position('public:authenticated:REFERENCES' in v_def) > 0
-     AND position('public:authenticated:TRIGGER' in v_def) > 0
-     AND position('graphql:' in v_def) > 0
-     AND position('graphql_public:' in v_def) > 0
-     AND position('supabase_functions:' in v_def) > 0,
-    '906: the supabase_admin default ACL residue is not the measured set: ' || coalesce(v_def, '(none)');
+  -- The shape, not the count. This assertion used to require 16 rows and the presence of
+  -- supabase_functions, which is four schemas at four rows. Production has three schemas and no
+  -- supabase_functions at all, so the count there is 12 and this file refused on the one database
+  -- it is most needed on - the same defect that stopped 906 and 1236 applying there, reproduced
+  -- in the test that was meant to catch it. A restore of production has no rows at all, because
+  -- the restoring role cannot execute ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin. Measuring
+  -- the set and asserting four inside every member of it is true on all three, and an empty set
+  -- has no member to fail.
+  --
+  -- What this proves and what it does not: it proves every schema that holds a client REFERENCES
+  -- or TRIGGER default ACL holds all four rows. It does not prove that no schema lost its four
+  -- before this test ran - a schema that lost them has left the set, and the set is what is read.
+  -- That is a census with a date, not a test.
+  SELECT coalesce(array_agg(DISTINCT n.nspname ORDER BY n.nspname), ARRAY[]::text[]) INTO v_schemas
+    FROM pg_default_acl d
+    JOIN pg_namespace n ON n.oid = d.defaclnamespace
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) p
+    LEFT JOIN pg_roles g ON g.oid = p.grantee
+   WHERE pg_get_userbyid(d.defaclrole) = 'supabase_admin'
+     AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+     AND g.rolname IN ('anon', 'authenticated');
+  FOREACH v_schema IN ARRAY v_schemas LOOP
+    SELECT count(*) INTO v_defn
+      FROM pg_default_acl d
+      JOIN pg_namespace n ON n.oid = d.defaclnamespace
+      CROSS JOIN LATERAL aclexplode(d.defaclacl) p
+      LEFT JOIN pg_roles g ON g.oid = p.grantee
+     WHERE pg_get_userbyid(d.defaclrole) = 'supabase_admin'
+       AND n.nspname = v_schema
+       AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+       AND g.rolname IN ('anon', 'authenticated');
+    v_counts := coalesce(v_counts || ', ', '') || v_schema || '=' || v_defn;
+    IF v_defn <> 4 THEN v_badacl := coalesce(v_badacl || ', ', '') || v_schema; END IF;
+  END LOOP;
+  IF v_counts IS NULL THEN
+    v_counts := '(no schema carries one, so there is no member to fail)';
+  END IF;
+  ASSERT v_badacl IS NULL,
+    '906: supabase_admin does not hold the four REFERENCES/TRIGGER rows for anon and authenticated '
+    || 'in every schema where it holds any: ' || v_badacl || '. Measured set '
+    || coalesce(v_schemas::text, '{}') || ', counts ' || v_counts;
+
+  -- PUBLIC is grantee 0 and no role has oid 0, so the join above cannot see it, and a default ACL
+  -- granting either privilege to PUBLIC is inherited by both client roles without appearing as a
+  -- grant to either. Nothing revokes from PUBLIC, so it is refused rather than left unnamed.
+  SELECT array_agg(DISTINCT n.nspname ORDER BY n.nspname) INTO v_public
+    FROM pg_default_acl d
+    JOIN pg_namespace n ON n.oid = d.defaclnamespace
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) p
+   WHERE pg_get_userbyid(d.defaclrole) = 'supabase_admin'
+     AND p.privilege_type IN ('REFERENCES', 'TRIGGER')
+     AND p.grantee = 0;
+  ASSERT v_public IS NULL,
+    '906: supabase_admin default ACLs grant REFERENCES/TRIGGER to PUBLIC in '
+    || coalesce(v_public::text, '{}') || '; measured set ' || coalesce(v_schemas::text, '{}')
+    || ', counts ' || v_counts;
 
   SELECT count(*) INTO v_defapp
     FROM pg_default_acl d

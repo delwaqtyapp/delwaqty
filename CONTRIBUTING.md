@@ -170,6 +170,59 @@ class of credential the 2026-12-09 secret scan found in the history, and the mer
 the better check anyway: the token that merges is the token that reads, so there is no gap between
 what the check saw and what the merge did.
 
+### Signing: read the run, not the badge
+
+A job colour is a summary of steps: quote the failing **step**, not the job. On 2026-12-09 four
+pull requests were reported "red on Analyze & Format" and the four were failing two different rules
+in four different files - the label had hidden every one of them behind a job name.
+
+
+Two workflow runs can exist at one commit - a `pull_request` run and an `issue_comment` run, or a
+re-run beside its original - and the badge shows whichever concluded, which need not be the one that
+decides. Before signing, open the run that carries the required contexts and read its job list: which
+jobs ran, which were skipped, and which were cancelled. A cancelled job posts no conclusion at all,
+and that looks like a missing check rather than a failed one. On 2026-12-09 an `issue_comment` run
+cancelled the `pull_request` run at the head of #1504, so `PR verdict` was never published there while
+every other badge on the commit was green.
+
+### The gate must say what it examined
+
+A green that does not name what it read is indistinguishable from a green that read nothing. The gate
+is required to record the check-run ids and job names it read for the required contexts, and to print
+them with its verdict, so the reader can tell a pass that found everything correct from a pass that
+found nothing to look at. **It does not do that yet**: `tool/merge_gate.sh` reads the check runs and
+prints their status and conclusion, not the run and job it took them from. Until it does, the run ids
+in the rule above are the record, and a green from the gate is a claim about the contexts it lists
+and nothing more.
+
+### The exact strings a verdict has to carry
+
+The gate compares whole values, exactly. `APPROVED BY: Delwaqty security reviewer` matches nothing,
+because the value it compares against is `security reviewer` - and a signature that does not count
+looks exactly like a lane that never signed. Copy one of these:
+
+    APPROVED BY: security reviewer
+    APPROVED BY: code reviewer
+
+On a money path, one lane goes in `PRODUCED BY:` and the other two in `APPROVED BY:`, and the
+security one has to be the security lane by name. The gate now says so in the refusal: when a value
+contains `security` but is not the string it compares, it prints that value and the exact one to
+use, and when a GO names the head but states no `PRODUCED BY` at all, it refuses and names the
+comment. Read that line before asking a lane to sign again - the failure mode it replaces was
+silence, and silence is the one thing a signature check must never produce.
+
+### Diff against the merge-base, and name the sha you compared against
+
+    git fetch origin
+    git diff --stat origin/master...HEAD     # three dots: the merge-base
+
+Three dots, not two. On 2026-12-09 a security GO was signed with a scope of seven files on a
+one-file pull request, because the reviewer's local `origin/master` was several commits behind the
+branch's merge-base, so everything merged since appeared in its diff as if this PR had added it.
+Two dots against a moving master answers a different question, and it answers it differently an
+hour later. Put the sha you compared against in the verdict, so the next reader can tell which
+question was answered.
+
 ## Reading a CI job log or golden-failures artifact
 
 CI-log access is per-agent: the credential lives with the agent / CI team

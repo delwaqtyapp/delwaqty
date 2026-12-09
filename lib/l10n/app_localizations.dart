@@ -16118,6 +16118,12 @@ abstract class AppLocalizations {
   /// **'Not enough stock for one of the items'**
   String get posErrStock;
 
+  /// POS: posErrRecordsIncomplete
+  ///
+  /// In en, this message translates to:
+  /// **'The batch records for this product do not match its stock. Count the product and fix the quantity so you can sell it.'**
+  String get posErrRecordsIncomplete;
+
   /// POS: posErrUnavailable
   ///
   /// In en, this message translates to:

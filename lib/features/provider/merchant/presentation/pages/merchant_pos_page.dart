@@ -1319,6 +1319,10 @@ String posSaleErrorText(BuildContext context, Object error) {
   if (msg.contains('INVALID_MODIFIER') || msg.contains('TOO_MANY_MODIFIERS')) {
     return l10n.posErrModifierInvalid;
   }
+  // Before the stock check, not after it: a substring match on one code is how a second
+  // code silently inherits the first one's message, and this one has its own.
+  if (msg.contains('STOCK_RECORDS_INCOMPLETE'))
+    return l10n.posErrRecordsIncomplete;
   if (msg.contains('INSUFFICIENT_STOCK')) return l10n.posErrStock;
   if (msg.contains('PRODUCT_UNAVAILABLE')) return l10n.posErrUnavailable;
   if (msg.contains('INVALID_QTY') || msg.contains('INVALID_QUANTITY')) {

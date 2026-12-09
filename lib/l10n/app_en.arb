@@ -3009,6 +3009,10 @@
   "@posErrStock": {
     "description": "POS: posErrStock"
   },
+  "posErrRecordsIncomplete": "The batch records for this product do not match its stock. Count the product and fix the quantity so you can sell it.",
+  "@posErrRecordsIncomplete": {
+    "description": "POS: posErrRecordsIncomplete"
+  },
   "posErrUnavailable": "One of the items is no longer available",
   "@posErrUnavailable": {
     "description": "POS: posErrUnavailable"

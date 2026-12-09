@@ -746,12 +746,19 @@ jobs:
             echo "::error::the named test exited $rc under the mutant, but the log carries no failing assertion and no error, so the cause cannot be named"
             exit 1
           fi
+          # Every value is written shell-quoted, because the next step sources this file and a red
+          # line is a SQL error message. On 2026-12-09 the red line began "ERROR: 864: the audit table
+          # has RLS off", was written unquoted, was sourced, and the shell tried to execute the
+          # command ERROR: - the step died at 127 after the mutant had already been proved. The proof
+          # existed and the reporting layer lost it, which reads to anyone scanning runs as a broken
+          # test rather than a working one.
+          red=$(printf '%s' "$red" | tr '\n' ' ')
           {
-            echo "MUTANT_FILE=${MUTANT_FILE}"
-            echo "TEST_FILE=${ONLY_TEST_FILE}"
-            echo "RED_LINE=${red//$'\n'/ }"
-            echo "EXIT=${rc}"
-            echo "RUN_URL=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            printf 'MUTANT_FILE=%q\n' "${MUTANT_FILE}"
+            printf 'TEST_FILE=%q\n' "${ONLY_TEST_FILE}"
+            printf 'RED_LINE=%q\n' "$red"
+            printf 'EXIT=%q\n' "$rc"
+            printf 'RUN_URL=%q\n' "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           } > /tmp/mutant_verdict.env
           echo "   the named test went red under the mutant, exit $rc"
 

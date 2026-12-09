@@ -34,8 +34,40 @@ namespace Delwaqty.Pos.Core.Tests
         {
             public readonly List<ImportRow> Created = new List<ImportRow>();
             public readonly List<string> Updated = new List<string>();
+            public bool Began, Committed, RolledBack;
+            private readonly List<CatalogProductRecord> _shop;
+
+            /// <summary>The shop as apply finds it. Hand it the list the preview was built from to
+            /// stand still, or a different list to stand for a catalogue that moved in between.</summary>
+            public RecordingSink(List<CatalogProductRecord> shop = null)
+            {
+                _shop = shop ?? new List<CatalogProductRecord>();
+            }
+
+            public IList<CatalogProductRecord> ReadAll() { return _shop; }
+            public void Begin() { Began = true; }
             public string Create(ImportRow row) { Created.Add(row); return "new-" + Created.Count; }
             public void Update(string productId, ImportRow row) { Updated.Add(productId); }
+            public void Commit() { Committed = true; }
+            public void Rollback() { RolledBack = true; }
+        }
+
+        /// <summary>A sink whose second write throws, to prove the write is one transaction.</summary>
+        private sealed class FailingSink : ICatalogImportSink
+        {
+            public readonly List<string> Written = new List<string>();
+            public bool Committed, RolledBack;
+            public IList<CatalogProductRecord> ReadAll() { return new List<CatalogProductRecord>(); }
+            public void Begin() { }
+            public string Create(ImportRow row)
+            {
+                if (Written.Count >= 1) throw new System.IO.IOException("disk full");
+                Written.Add("line " + row.Line);
+                return "new-" + Written.Count;
+            }
+            public void Update(string productId, ImportRow row) { Written.Add(productId); }
+            public void Commit() { Committed = true; }
+            public void Rollback() { RolledBack = true; }
         }
 
         // ---- reading the file
@@ -313,7 +345,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal("12.50", row.Changes[0].OldValue);
             Assert.Equal("14", row.Changes[0].NewValue);
 
-            var sink = new RecordingSink();
+            var sink = new RecordingSink(shop);
             var result = CatalogImportRunner.Apply(preview, sink, false);
             Assert.Equal(1, result.Updated);
             Assert.Equal("p1", sink.Updated[0]);
@@ -328,7 +360,7 @@ namespace Delwaqty.Pos.Core.Tests
             };
             var preview = CatalogImportRunner.Preview(
                 File("p1,6220001,طماطم,,خضروات,kg,12.50,,40,,,,"), shop, null);
-            var sink = new RecordingSink();
+            var sink = new RecordingSink(shop);
             var result = CatalogImportRunner.Apply(preview, sink, false);
             Assert.Equal(1, result.Unchanged);
             Assert.Equal(0, result.Updated);
@@ -708,6 +740,138 @@ namespace Delwaqty.Pos.Core.Tests
             var preview = CatalogImportRunner.Preview(text, null, null);
             Assert.Equal(0, preview.RejectedCount);
             Assert.Equal(2, preview.NewCount);
+        }
+
+        // ---- the apply contract: what apply does when the catalogue moved
+
+        [Fact]
+        public void A_Product_That_Appeared_Between_Preview_And_Apply_Is_Adopted_Not_Created()
+        {
+            // The preview said new. Another till created the product in between, so creating it
+            // again would put the same barcode in the shop twice.
+            var preview = CatalogImportRunner.Preview(File(",6220777,شاي العروسة,,بقالة,piece,20.00,,10,,,,"), null, null);
+            Assert.Equal(1, preview.NewCount);
+
+            var sink = new RecordingSink(new List<CatalogProductRecord>
+            {
+                Product("p9", "شاي العروسة", 20m, barcode: "6220777", unit: "piece", stock: 10m, category: "بقالة"),
+            });
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.Equal(0, result.Created);
+            Assert.Equal(1, result.Adopted);
+            Assert.Empty(sink.Created);
+            Assert.Equal(ImportOutcome.Adopted, result.Outcomes[0].Outcome);
+            Assert.Equal("p9", result.Outcomes[0].ProductId);
+        }
+
+        [Fact]
+        public void A_Product_Deleted_Between_Preview_And_Apply_Is_Skipped_And_Not_Recreated()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,6220001,طماطم,,خضروات,kg,14.00,,40,,,,"), shop, null);
+            Assert.Equal(1, preview.UpdateCount);
+
+            var sink = new RecordingSink(new List<CatalogProductRecord>());
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.Equal(0, result.Created);
+            Assert.Equal(0, result.Updated);
+            Assert.Equal(1, result.SkippedDeleted);
+            Assert.Empty(sink.Created);
+            Assert.Equal(ImportOutcome.SkippedDeleted, result.Outcomes[0].Outcome);
+        }
+
+        [Fact]
+        public void A_Change_Made_Between_Preview_And_Apply_Is_Reported_With_Both_Values()
+        {
+            var before = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,6220001,طماطم,,خضروات,kg,14.00,,40,,,,"), before, null);
+
+            // between the preview and the write, someone put the price up to 15
+            var after = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 15m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var sink = new RecordingSink(after);
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.Equal(1, result.UpdatedOverChange);
+            Assert.Equal("p1", sink.Updated[0]);
+            var outcome = result.Outcomes[0];
+            Assert.Equal(ImportOutcome.UpdatedOverChange, outcome.Outcome);
+            Assert.Single(outcome.Moved);
+            Assert.Equal("price", outcome.Moved[0].Field);
+            Assert.Equal("12.50", outcome.Moved[0].OldValue);   // what the preview showed
+            Assert.Equal("15", outcome.Moved[0].NewValue);      // what the catalogue held at the write
+        }
+
+        [Fact]
+        public void A_Failed_Write_Rolls_The_Whole_Thing_Back_And_Is_Not_Retried()
+        {
+            var preview = CatalogImportRunner.Preview(File(
+                ",6220001,طماطم,,خضروات,kg,12.50,,40,,,,",
+                ",6220002,بطاطس,,خضروات,kg,9.00,,60,,,,"), null, null);
+            var sink = new FailingSink();
+            Assert.Throws<System.IO.IOException>(() => CatalogImportRunner.Apply(preview, sink, false));
+            Assert.True(sink.RolledBack);
+            Assert.False(sink.Committed);
+        }
+
+        [Fact]
+        public void A_Row_Matched_By_Item_Id_Is_Not_Re_Matched_By_Its_Name()
+        {
+            // The preview matched the row by item_id. At the write the product is gone, and a
+            // different product happens to wear the same name. Falling back to the name would
+            // land the row on a product the merchant never saw.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(
+                File("p1,6220001,طماطم,,خضروات,kg,14.00,,40,,,,"), shop, null);
+
+            var sink = new RecordingSink(new List<CatalogProductRecord>
+            {
+                Product("p2", "طماطم", 99m, unit: "kg", stock: 1m, category: "خضروات"),
+            });
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.Equal(0, result.Updated);
+            Assert.Equal(1, result.SkippedDeleted);
+            Assert.Empty(sink.Updated);
+        }
+
+        [Fact]
+        public void Every_Row_Of_The_File_Ends_In_Exactly_One_Outcome()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "طماطم", 12.5m, barcode: "6220001", unit: "kg", stock: 40m, category: "خضروات"),
+            };
+            var preview = CatalogImportRunner.Preview(File(
+                "p1,6220001,طماطم,,خضروات,kg,14.00,,40,,,,",
+                ",6220002,بطاطس,,خضروات,kg,9.00,,60,,,,",
+                ",6220003,بصل,,خضروات,kg,سعر,,60,,,,"), shop, null);
+            var sink = new RecordingSink(shop);
+            var result = CatalogImportRunner.Apply(preview, sink, true);
+
+            Assert.Equal(3, result.Outcomes.Count);
+            var lines = new List<int>();
+            foreach (var o in result.Outcomes) lines.Add(o.Line);
+            Assert.Equal(new[] { 2, 3, 4 }, lines.ToArray());
+            Assert.Equal(1, result.Updated);
+            Assert.Equal(1, result.Created);
+            Assert.Equal(1, result.Skipped);
+            Assert.Equal(ImportOutcome.SkippedRejected, result.Outcomes[2].Outcome);
         }
     }
 }

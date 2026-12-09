@@ -126,28 +126,239 @@ namespace Delwaqty.Pos.Core.Import
             {
                 result.Applied = false;
                 result.Unchanged = preview.UnchangedCount;
-                foreach (var r in preview.RejectedRows)
+                foreach (var row in preview.Rows)
                 {
-                    result.Skipped++;
-                    result.SkippedReasons.Add("line " + r.Line + ": " + r.Reason);
+                    if (row.State == ImportRowState.Rejected)
+                    {
+                        result.Skipped++;
+                        result.SkippedReasons.Add("line " + row.Line + ": " + row.Reason);
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, row.Reason));
+                    }
+                    else if (row.State == ImportRowState.New || row.State == ImportRowState.Update)
+                    {
+                        result.SkippedNotAccepted++;
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedNotAccepted,
+                            "the file has a rejected row and a partial import was not accepted"));
+                    }
+                    else result.Outcomes.Add(Outcome(row, ImportOutcome.Unchanged, null));
                 }
                 return result;
             }
 
-            foreach (var row in preview.Rows)
+            // The preview is a snapshot; the catalogue is the truth. Read it now, by the key each
+            // row matched on, and never a weaker one.
+            var shop = new ShopIndex(sink.ReadAll());
+            sink.Begin();
+            try
             {
-                if (row.State == ImportRowState.Rejected)
-                {
-                    result.Skipped++;
-                    result.SkippedReasons.Add("line " + row.Line + ": " + row.Reason);
-                    continue;
-                }
-                if (row.State == ImportRowState.Unchanged) { result.Unchanged++; continue; }
-                if (row.State == ImportRowState.New) { sink.Create(row); result.Created++; }
-                else { sink.Update(row.ProductId, row); result.Updated++; }
+                foreach (var row in preview.Rows) ApplyRow(row, shop, sink, result);
+                sink.Commit();
+                result.Applied = true;
             }
-            result.Applied = true;
+            catch
+            {
+                sink.Rollback();
+                throw;
+            }
             return result;
+        }
+
+        private static void ApplyRow(ImportRow row, ShopIndex shop, ICatalogImportSink sink, ImportResult result)
+        {
+            if (row.State == ImportRowState.Rejected)
+            {
+                result.Skipped++;
+                result.SkippedReasons.Add("line " + row.Line + ": " + row.Reason);
+                result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, row.Reason));
+                return;
+            }
+
+            var now = row.State == ImportRowState.New ? shop.FindByKeys(row) : shop.FindByKey(row.MatchedBy, row);
+
+            if (row.State == ImportRowState.New)
+            {
+                if (now == null)
+                {
+                    var id = sink.Create(row);
+                    shop.Add(row, id);
+                    result.Created++;
+                    result.Outcomes.Add(Outcome(row, ImportOutcome.Created, null, id));
+                    return;
+                }
+                // A product matches the row now, though the preview said it was new: nothing is
+                // created, the row's filled fields go onto that product, and the result says
+                // adopted rather than created so the shop is not told the product exists twice.
+                var fresh = row.Fresh();
+                Compare(fresh, now);
+                if (fresh.Changes.Count > 0) sink.Update(now.Id, row);
+                result.Adopted++;
+                result.Outcomes.Add(Outcome(row, ImportOutcome.Adopted, null, now.Id));
+                return;
+            }
+
+            if (now == null)
+            {
+                // The merchant asked to change a product, not to recreate one, and a recreated
+                // product loses the id the export depends on.
+                var why = row.State == ImportRowState.Unchanged
+                    ? "the product this row is about is no longer in the catalogue"
+                    : "the product this row changes is no longer in the catalogue";
+                result.Skipped++;
+                result.SkippedDeleted++;
+                result.SkippedReasons.Add("line " + row.Line + ": " + why);
+                result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedDeleted, why));
+                return;
+            }
+
+            var again = row.Fresh();
+            Compare(again, now);
+            if (again.Changes.Count == 0)
+            {
+                result.Unchanged++;
+                result.Outcomes.Add(Outcome(row, ImportOutcome.Unchanged, null, now.Id));
+                return;
+            }
+
+            if (row.State == ImportRowState.Unchanged)
+            {
+                // The preview told the shop this row would change nothing, and the catalogue has
+                // moved since. Writing would undo an edit the shop never saw, so nothing is
+                // written and the row says so.
+                result.Unchanged++;
+                result.Outcomes.Add(Outcome(row, ImportOutcome.Unchanged,
+                    "the catalogue changed since the preview, when this row changed nothing; nothing was written", now.Id));
+                return;
+            }
+
+            sink.Update(now.Id, row);
+            var moved = MovedFields(row, again);
+            if (moved.Count > 0)
+            {
+                result.UpdatedOverChange++;
+                result.Outcomes.Add(Outcome(row, ImportOutcome.UpdatedOverChange, null, now.Id, moved));
+            }
+            else
+            {
+                result.Updated++;
+                result.Outcomes.Add(Outcome(row, ImportOutcome.Updated, null, now.Id));
+            }
+        }
+
+        /// <summary>
+        /// The fields whose value in the catalogue is not what the preview showed. The row still
+        /// wins - it is the merchant's instruction - and this is what makes the change in between
+        /// visible instead of silently overwritten.
+        /// </summary>
+        private static List<ImportFieldChange> MovedFields(ImportRow row, ImportRow fresh)
+        {
+            var moved = new List<ImportFieldChange>();
+            foreach (var change in fresh.Changes)
+            {
+                string previewOld = null;
+                foreach (var was in row.Changes) if (was.Field == change.Field) { previewOld = was.OldValue; break; }
+                if (string.Equals(previewOld, change.OldValue, StringComparison.Ordinal)) continue;
+                moved.Add(new ImportFieldChange { Field = change.Field, OldValue = previewOld, NewValue = change.OldValue });
+            }
+            return moved;
+        }
+
+        private static ImportRowOutcome Outcome(ImportRow row, ImportOutcome outcome, string reason,
+            string productId = null, List<ImportFieldChange> moved = null)
+        {
+            var o = new ImportRowOutcome { Line = row.Line, Outcome = outcome, ProductId = productId, Reason = reason };
+            if (moved != null) o.Moved.AddRange(moved);
+            return o;
+        }
+
+        /// <summary>The shop's catalogue, indexed by every key a row can match on.</summary>
+        private sealed class ShopIndex
+        {
+            private readonly Dictionary<string, CatalogProductRecord> _byId =
+                new Dictionary<string, CatalogProductRecord>(StringComparer.Ordinal);
+            private readonly Dictionary<string, List<CatalogProductRecord>> _byBarcode =
+                new Dictionary<string, List<CatalogProductRecord>>(StringComparer.Ordinal);
+            private readonly Dictionary<string, List<CatalogProductRecord>> _bySku =
+                new Dictionary<string, List<CatalogProductRecord>>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, List<CatalogProductRecord>> _byName =
+                new Dictionary<string, List<CatalogProductRecord>>(StringComparer.Ordinal);
+
+            public ShopIndex(IList<CatalogProductRecord> products)
+            {
+                if (products == null) return;
+                foreach (var p in products)
+                {
+                    if (p == null) continue;
+                    if (!string.IsNullOrEmpty(p.Id) && !_byId.ContainsKey(p.Id)) _byId[p.Id] = p;
+                    Add(_byBarcode, CanonicalBarcode(p.Barcode), p);
+                    Add(_bySku, p.Sku, p);
+                    Add(_byName, ArabicNormalizer.Normalize(p.NameAr), p);
+                }
+            }
+
+            private static void Add(Dictionary<string, List<CatalogProductRecord>> map, string key, CatalogProductRecord p)
+            {
+                if (string.IsNullOrEmpty(key)) return;
+                List<CatalogProductRecord> list;
+                if (!map.TryGetValue(key, out list)) { list = new List<CatalogProductRecord>(); map[key] = list; }
+                list.Add(p);
+            }
+
+            /// <summary>The product a row names, by the key the preview matched it on and no other.</summary>
+            public CatalogProductRecord FindByKey(string key, ImportRow row)
+            {
+                if (key == "item_id")
+                {
+                    CatalogProductRecord p;
+                    return row.ItemId != null && _byId.TryGetValue(row.ItemId, out p) ? p : null;
+                }
+                if (key == "barcode") return One(_byBarcode, row.Barcode);
+                if (key == "sku") return One(_bySku, row.Sku);
+                if (key == "name_ar")
+                {
+                    List<CatalogProductRecord> list;
+                    if (row.NameAr == null || !_byName.TryGetValue(ArabicNormalizer.Normalize(row.NameAr), out list)) return null;
+                    if (list.Count == 1) return list[0];
+                    return NarrowByName(list, row);
+                }
+                return null;
+            }
+
+            /// <summary>What a row the preview called new names now, strongest key first.</summary>
+            public CatalogProductRecord FindByKeys(ImportRow row)
+            {
+                if (row.ItemId != null) return FindByKey("item_id", row);
+                if (row.Barcode != null) { var p = FindByKey("barcode", row); if (p != null) return p; }
+                if (row.Sku != null) { var p = FindByKey("sku", row); if (p != null) return p; }
+                return FindByKey("name_ar", row);
+            }
+
+            private static CatalogProductRecord One(Dictionary<string, List<CatalogProductRecord>> map, string key)
+            {
+                if (string.IsNullOrEmpty(key)) return null;
+                List<CatalogProductRecord> list;
+                return map.TryGetValue(key, out list) && list.Count == 1 ? list[0] : null;
+            }
+
+            /// <summary>A product apply just created, so a later row in the same file sees it.</summary>
+            public void Add(ImportRow row, string id)
+            {
+                var p = new CatalogProductRecord
+                {
+                    Id = id, Name = row.NameEn, NameAr = row.NameAr, Category = row.Category,
+                    Unit = row.Unit ?? DefaultUnit, Barcode = row.Barcode, Sku = row.Sku,
+                    ImageUrl = row.ImageRef, Price = row.Price ?? 0m, CompareAtPrice = row.CompareAtPrice,
+                    Stock = row.StockUntracked ? (decimal?)null : row.Stock, Available = row.Available ?? true,
+                };
+                if (row.Extras.Count > 0)
+                {
+                    p.Extras = new Dictionary<string, string>();
+                    foreach (var kv in row.Extras) p.Extras[kv.Key] = kv.Value;
+                }
+                if (!string.IsNullOrEmpty(id) && !_byId.ContainsKey(id)) _byId[id] = p;
+                Add(_byBarcode, CanonicalBarcode(p.Barcode), p);
+                Add(_bySku, p.Sku, p);
+                Add(_byName, ArabicNormalizer.Normalize(p.NameAr), p);
+            }
         }
 
         /// <summary>

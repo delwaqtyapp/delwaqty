@@ -316,6 +316,7 @@ DECLARE
   v_door jsonb;
   v_at_door boolean := false;
   v_merchant_owner uuid;
+  v_charge numeric;
   v_reason_ar text;
 BEGIN
   IF v_uid IS NULL THEN
@@ -481,7 +482,11 @@ BEGIN
   -- used to say a capture trigger posted this; there is no trigger in this file and
   -- none on master, so the charge is posted here, where the fault is decided.
   IF v_merchant_fault AND v_fee > 0 AND v_order.merchant_id IS NOT NULL THEN
-    PERFORM public._mwallet_post(
+    -- The balance the writer returns, not PERFORM: _mwallet_post answers NULL when
+    -- the (order, kind) row already existed, which means this call posted nothing.
+    -- The flag and the notification below both read v_charge, so neither can report
+    -- a charge that did not happen.
+    v_charge := public._mwallet_post(
       v_order.merchant_id, 'refusal_delivery_fee', -v_fee, p_order_id,
       'delivery fee for a refused delivery (' || v_reason_code || ')', NULL);
     v_reason_ar := CASE v_reason_code WHEN 'short' THEN 'ناقص'
@@ -489,7 +494,7 @@ BEGIN
                                       ELSE 'تالف' END;
     SELECT m.owner_user_id INTO v_merchant_owner
       FROM public.merchants m WHERE m.id = v_order.merchant_id;
-    IF v_merchant_owner IS NOT NULL THEN
+    IF v_charge IS NOT NULL AND v_merchant_owner IS NOT NULL THEN
       -- Named, with the order, the reason and the amount: never a dip he has to
       -- guess at, and it says where the appeal lives.
       INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
@@ -514,7 +519,7 @@ BEGIN
     'captain_compensation', v_fee,
     'captain_fee_paid', (v_fee > 0 AND v_at_door),
     'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
-    'merchant_charged', (v_merchant_fault AND v_fee > 0),
+    'merchant_charged', (v_charge IS NOT NULL),
     'driver_id', v_driver);
 END;
 $function$;

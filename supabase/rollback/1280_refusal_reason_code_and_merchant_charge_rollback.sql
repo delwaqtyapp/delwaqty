@@ -111,7 +111,7 @@ $function$
 
 -- ─────────── the ledger kind goes back to six ────────────────────────────
 DO $k$
-DECLARE v_con text;
+DECLARE v_con text; v_dropped integer := 0; v_present boolean;
 BEGIN
   FOR v_con IN
     SELECT conname FROM pg_constraint
@@ -120,7 +120,20 @@ BEGIN
        AND pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%'
   LOOP
     EXECUTE format('ALTER TABLE public.merchant_commission_ledger DROP CONSTRAINT %I', v_con);
+    v_dropped := v_dropped + 1;
   END LOOP;
+  -- The next statement re-adds merchant_commission_ledger_kind_check by name. If the
+  -- loop dropped nothing while that name is already there, the ADD would fail with a
+  -- bare duplicate-object error that says nothing about the cause. The cause is that
+  -- this rollback is being run against a database that never took 1280: 1280 is what
+  -- creates that named constraint, so a database without 1280's kind check should not
+  -- have the name either. Report that, and do not guess further.
+  SELECT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.merchant_commission_ledger'::regclass
+                    AND conname = 'merchant_commission_ledger_kind_check') INTO v_present;
+  IF v_dropped = 0 AND v_present THEN
+    RAISE EXCEPTION '1280 rollback: merchant_commission_ledger_kind_check is present but no refusal-fee kind check was found to drop. That is the signature of a rollback run against a database that never took 1280. Check the migration ledger before changing this constraint by hand.';
+  END IF;
 END
 $k$;
 

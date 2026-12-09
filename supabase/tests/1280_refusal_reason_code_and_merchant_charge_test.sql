@@ -24,7 +24,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(35);
+SELECT plan(38);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -217,6 +217,16 @@ SELECT is((SELECT n.type || '/' || (n.data ->> 'amount') || '/' || (n.data ->> '
              FROM public.notifications n, _t912 t
             WHERE n.user_id = t.mow AND n.data ->> 'order_id' = t.o_short::text),
   'merchant/15/short', 'the shop owner is told the order, the reason and the amount');
+
+-- The returned flag must describe the ledger, not the attempt: it reads what
+-- _mwallet_post returned, so a charge that did not happen cannot be reported as one.
+SELECT is((pg_temp.t912_report((SELECT o_reject FROM _t912), 'ناقص', 'short') ->> 'merchant_charged'),
+  'true', 'the report says the merchant was charged, and he was');
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, _t912 t
+            WHERE l.order_id = t.o_reject AND l.kind = 'refusal_delivery_fee'),
+  1::bigint, 'the row the flag promised is on the ledger');
+SELECT is((pg_temp.t912_report((SELECT o_mreject FROM _t912), 'مش عايزه', 'not_wanted') ->> 'merchant_charged'),
+  'false', 'the report claims no charge when nothing was charged');
 
 -- ── C: the captain's pay is 849's, untouched by this file ────────────────
 SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t

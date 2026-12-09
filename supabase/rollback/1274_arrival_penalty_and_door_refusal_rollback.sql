@@ -8,8 +8,12 @@
 -- threading and 655's admin_has_row_permission. Restoring 217's or 503's own body
 -- would delete all four - a security downgrade delivered by the undo path, which
 -- is what this file did before it was corrected. driver_arrive comes back as 614
--- wrote it and the 2-arg captain_report_customer_refused as 849 wrote it, because
--- nothing patched either after.
+-- wrote it and the 2-arg captain_report_customer_refused as 1234 leaves it (1260eca8 /
+-- 7928) - NOT as 849 first wrote it (39ef09af / 6068). 1234 rewrote that function's
+-- refund path: it subtracts what the order was already credited and keeps an order
+-- paid when the goods-only refund was already made. Restoring 849's body would
+-- refund the same money twice and flip a paid order to refunded - a money bug
+-- delivered by the undo path, the same shape as restoring 217's or 503's body.
 --
 -- Then it drops what 1274 added: the fee-aware 3-arg refusal report, the merchant
 -- penalty table and its two functions, the five ride evidence columns, and the
@@ -191,6 +195,8 @@ DECLARE
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
   v_fee numeric := 0;
   v_refund numeric := 0;
+  v_already numeric := 0;
+  v_credited numeric := 0;
   v_paid boolean := false;
   v_incident uuid;
   v_credit jsonb;
@@ -292,7 +298,30 @@ BEGIN
     coalesce(v_note, 'Customer did not take the delivery'),
     false, false, true, 'customer');
 
-  IF v_paid AND v_refund > 0 THEN
+  -- 1229: what is still owed after every door's refunds, under this path's
+  -- own ceiling - it keeps the delivery fee, so it can refund at most
+  -- total - fee. The cap is summed over the order; the duplicate guard is per
+  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
+  -- one row per customer per order and a row another customer holds cannot
+  -- collide with this one. When this customer's row exists this path credits
+  -- nothing and says so instead of reporting a refund.
+  v_already := public._order_refund_credited(p_order_id);
+  v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
+  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
+    -- The same state the cancel documents: no path produces it, a legacy row
+    -- can still be one, and the money stays visibly owed rather than the
+    -- captain's report failing on an order he cannot close. Nothing is
+    -- credited, and 'refunded' below reports 0.
+    PERFORM public.write_audit(
+      'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
+      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
+  ELSIF v_paid AND v_refund > 0
+     AND NOT EXISTS (SELECT 1
+                       FROM public.wallet_transactions wt
+                       JOIN public.wallets w ON w.id = wt.wallet_id
+                      WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
+                        AND wt.type = 'credit'
+                        AND w.user_id = v_order.user_id) THEN
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
     v_credit := public._wallet_credit(
       p_user_id := v_order.user_id,
@@ -302,12 +331,18 @@ BEGIN
       p_reference_type := 'refund',
       p_reference_id := p_order_id
     );
-    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
+       OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
       RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
     END IF;
-    UPDATE public.orders
-       SET payment_status = 'refunded', updated_at = now()
-     WHERE id = p_order_id;
+    v_credited := v_refund;
+    v_already := round(v_already + v_refund, 2);
+    -- 1229: refunded only when the customer has everything except the fee.
+    IF v_already >= round(coalesce(v_order.total_amount, 0) - v_fee, 2) THEN
+      UPDATE public.orders
+         SET payment_status = 'refunded', updated_at = now()
+       WHERE id = p_order_id;
+    END IF;
   END IF;
 
   -- The captain is paid the fee by the platform, and it is a ledger row so the
@@ -324,7 +359,7 @@ BEGIN
     'ok', true, 'code', 'OK', 'status', 'cancelled',
     'incident_id', v_incident,
     'fee_collected', v_paid,
-    'refunded', case when v_paid then v_refund else 0 end,
+    'refunded', v_credited,
     'delivery_fee_kept', case when v_paid then v_fee else 0 end,
     'captain_compensation', v_fee,
     'driver_id', v_driver);
@@ -356,7 +391,7 @@ ALTER TABLE public.rides
 
 -- ─────────── postcheck: the pre-state came back ───────────
 DO $post$
-DECLARE v_n integer;
+DECLARE v_n integer; v_md5 text; v_len integer;
 BEGIN
   SELECT count(*) INTO v_n FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name = 'rides'
@@ -370,6 +405,12 @@ BEGIN
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)') IS NOT NULL THEN
     RAISE EXCEPTION '1274 rollback postcheck: the 3-arg refusal report is still present';
+  END IF;
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' OR v_len IS DISTINCT FROM 7928 THEN
+    RAISE EXCEPTION '1274 rollback postcheck: the 2-arg captain_report_customer_refused came back as md5 % length %, not the body 1234 leaves (1260eca8 / 7928)',
+      v_md5, v_len;
   END IF;
   IF position('1274' in pg_get_functiondef(to_regprocedure('public.accept_ride_request(uuid,uuid)'))) > 0 THEN
     RAISE EXCEPTION '1274 rollback postcheck: accept_ride_request still carries a 1274 marker';

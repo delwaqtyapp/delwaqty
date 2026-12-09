@@ -129,14 +129,14 @@ BEGIN
   -- what each side is told: the merchant hears 20, the captain hears 15, and
   -- neither notification carries the other's number
   SELECT count(*) INTO n FROM public.notifications
-   WHERE user_id = mo AND data->>'order_id' = o1::text AND data->>'penalty_amount' = '20';
+   WHERE user_id = mo AND data->>'order_id' = o1::text AND (data->>'penalty_amount')::numeric = 20;
   ASSERT n = 1, '1274: the merchant must be told the 20 he was charged, found '||n;
   SELECT count(*) INTO n FROM public.notifications
-   WHERE user_id = du AND data->>'order_id' = o1::text AND data->>'amount' = '15';
+   WHERE user_id = du AND data->>'order_id' = o1::text AND (data->>'amount')::numeric = 15;
   ASSERT n = 1, '1274: the captain must be told his 15, found '||n;
   SELECT count(*) INTO n FROM public.notifications
    WHERE user_id = mo AND data->>'order_id' = o1::text
-     AND (data ? 'captain_share' OR data ? 'platform_share' OR data->>'amount' = '15');
+     AND (data ? 'captain_share' OR data ? 'platform_share' OR (data->>'amount')::numeric = 15);
   ASSERT n = 0, '1274: the merchant must not see the captain share, found '||n;
   -- and the merchant's own read surface does not select the split at all
   SELECT count(*) INTO n FROM public.merchant_my_penalties() p WHERE p.order_id = o1;

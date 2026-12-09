@@ -465,6 +465,21 @@ GRANT EXECUTE ON FUNCTION public.merchant_cancel_order_after_arrival(uuid, text)
 -- does not ask gets APP_UPDATE_REQUIRED and no money moves. The cost of that
 -- refusal is one app build, and the apps are a closed family trial with no
 -- live captain base, so no working captain is stranded by it.
+-- Refuse to replace a body this file was not written against: 1234 rewrote this
+-- function's refund path after 849, and 1260eca8 / 7928 is what the chain leaves
+-- here. If a later file has moved it again, the right answer is to read that
+-- file, not to overwrite it.
+DO $refusal_pre$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' OR v_len IS DISTINCT FROM 7928 THEN
+    RAISE EXCEPTION '1274: the installed 2-arg captain_report_customer_refused is md5 % length %, not the body 1234 leaves (1260eca8 / 7928); refusing to replace a body this file was not written against',
+      v_md5, v_len;
+  END IF;
+END $refusal_pre$;
+
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text DEFAULT NULL::text)
  RETURNS jsonb
  LANGUAGE plpgsql

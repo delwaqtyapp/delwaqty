@@ -601,14 +601,30 @@ jobs:
     # every .sql test under supabase/tests, 247 files as of this commit. Rename
     # it deliberately, in a change that updates the required-check list in the
     # same PR, on a quiet master.
-    # The base name is a required check on master and stays byte-identical whenever the
-    # input is empty, which is every push and every pull request. A manual one-file run
-    # appends its own marker, so a narrowed green cannot be mistaken for a suite green.
-    name: pgTAP RLS negative tests${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.only_test_file != '') && ' - ONE FILE, NOT THE FULL SUITE' || '' }}
+    # The name is a required check on master, so it is a constant: a required context is
+    # matched by exact string, and it has to be byte-identical on every trigger. An
+    # expression in this field was measured on #1559 coming back unrendered - the check run
+    # was named "pgTAP RLS negative tests${{ ... }}" - so GitHub reported the required
+    # context as "expected", a check nobody had reported, while a differently-named one ran.
+    # A narrowed one-file run now says so in a warning annotation and the job summary, where
+    # the marker is information rather than identity.
+    name: pgTAP RLS negative tests
     needs: changes
     if: ${{ always() && needs.changes.outputs.db != 'false' }}
     runs-on: ubuntu-latest
     steps:
+      - name: A narrowed run says so
+        # The job name cannot carry this marker: a required context is matched by exact
+        # name, so the name is a constant. The marker goes where a human and the run's own
+        # annotations read it, and a narrowed green still cannot be mistaken for a suite green.
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only_test_file != '' }}
+        run: |
+          echo "::warning title=pgTAP RLS negative tests::ONE FILE, NOT THE FULL SUITE - this run executed ${{ github.event.inputs.only_test_file }}, not the full suite."
+          {
+            echo "## pgTAP RLS negative tests - ONE FILE, NOT THE FULL SUITE"
+            echo
+            echo "This run executed one file, not the full suite. A green here is not a suite green."
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:

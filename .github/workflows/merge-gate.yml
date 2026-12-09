@@ -98,22 +98,91 @@ jobs:
 
           # One check run per head, updated in place. A second check run under the same name is the
           # thing that could never be cleared.
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
-          summary=$(printf '%s' "$out" | head -c 60000)
-          if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes $existing updated to $concl at $head"
-          else
-            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $concl at $head"
+          # --- the check run: read it, write it, and confirm the write landed -----------------
+          # A write is not a result. This check run IS the required context, so the gate confirms
+          # GitHub's own answer before it reports anything: the name, the conclusion, the head and
+          # status completed. The version before this one threw the response away and echoed
+          # unconditionally, so a rejected PATCH read as a posted verdict.
+          #
+          # The read has three outcomes, not two: confirmed, definitely absent, and could-not-tell.
+          # Only definitely-absent may POST. A read that failed is not an absent run, and treating
+          # it as one posts a SECOND run under the same name - the state that sits at "Expected"
+          # forever with nothing red anywhere.
+          LAST_CODE=unknown
+          LAST_BODY=/tmp/check_resp.json
+          : > "$LAST_BODY"
+
+          read_existing() { # -> "confirmed <id>" | "absent -" | "could-not-tell -"
+            local code id
+            code=$(curl -sS --fail-with-body -o /tmp/check_list.json -w '%{http_code}' \
+              -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100") || code="transport-error"
+            if [ "$code" != "200" ]; then echo "could-not-tell -"; return; fi
+            if ! id=$(jq -er '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty' /tmp/check_list.json 2>/dev/null); then
+              echo "could-not-tell -"; return
+            fi
+            if [ -n "$id" ]; then echo "confirmed $id"; else echo "absent -"; fi
+          }
+
+          write_and_confirm() { # <id-or-empty>; sets LAST_CODE, fills LAST_BODY
+            local id=$1 code
+            LAST_CODE=unknown
+            if [ -n "$id" ]; then
+              jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+              code=$(curl -sS --fail-with-body -o "$LAST_BODY" -w '%{http_code}' -X PATCH \
+                -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/check-runs/$id" -d @/tmp/check.json) || code="transport-error"
+            else
+              jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
+                '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+              code=$(curl -sS --fail-with-body -o "$LAST_BODY" -w '%{http_code}' -X POST \
+                -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/check-runs" -d @/tmp/check.json) || code="transport-error"
+            fi
+            LAST_CODE=$code
+            jq -e --arg c "$concl" --arg h "$head" \
+              '.name=="verdict-lanes" and .conclusion==$c and .head_sha==$h and .status=="completed"' \
+              "$LAST_BODY" >/dev/null 2>&1
+          }
+
+          attempt=0; confirmed=0; existing=""; run_id=""
+          while [ "$attempt" -lt 2 ] && [ "$confirmed" = 0 ]; do
+            attempt=$((attempt+1))
+            read -r outcome existing <<<"$(read_existing)"
+            if [ "$outcome" = "could-not-tell" ]; then
+              echo "attempt $attempt: the check-run read did not complete, so it is not read as 'no run'"
+              continue
+            fi
+            if write_and_confirm "$existing"; then
+              confirmed=1
+              run_id=$(jq -r '.id // empty' "$LAST_BODY" 2>/dev/null || true)
+            else
+              echo "attempt $attempt: the check-run write did not confirm (http $LAST_CODE)"
+            fi
+          done
+
+          if [ "$confirmed" != 1 ]; then
+            why=$(head -c 2000 "$LAST_BODY" 2>/dev/null | tr -d '\r')
+            echo "REFUSED: the verdict-lanes check run could not be confirmed at $head."
+            echo "  run id: ${run_id:-${existing:-unknown}}  head: $head  last http: $LAST_CODE  wanted: conclusion=$concl status=completed"
+            echo "  GitHub answered:"
+            printf '%s\n' "${why:-<empty body>}" | sed 's/^/    /'
+            # Best effort: leave a red carrying GitHub's own words, then fail whatever it did.
+            fail_summary=$(printf 'Run %s at head %s. GitHub answered http %s when the gate wrote this check run, and the read-back did not show name verdict-lanes, conclusion "%s", head_sha %s, status completed. The gate reports failure rather than a green nobody verified.\n\nGitHub answered:\n%s' "${run_id:-${existing:-unknown}}" "$head" "$LAST_CODE" "$concl" "$head" "${why:-<empty body>}")
+            jq -n --arg t "merge gate: the verdict-lanes check run could not be confirmed" \
+                  --arg h "$head" --arg s "$fail_summary" \
+                  '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:"failure", output:{title:$t, summary:$s}}' > /tmp/check_fail.json
+            if [ -n "$existing" ]; then
+              curl -sS -o /dev/null -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" "$api/check-runs/$existing" -d @/tmp/check_fail.json || true
+            else
+              curl -sS -o /dev/null -X POST -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" "$api/check-runs" -d @/tmp/check_fail.json || true
+            fi
+            exit 1
           fi
+          echo "verdict-lanes ${run_id:-$existing} confirmed $concl at $head (http $LAST_CODE)"
+
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
           exit 0

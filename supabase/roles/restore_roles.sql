@@ -1,0 +1,64 @@
+-- The roles a restore needs, created before anything else runs.
+--
+-- Nothing else in this repository creates a role: `CREATE ROLE` and `CREATE USER`
+-- appear in none of the 474 migration files. These two exist in production because
+-- someone made them there. `1260_backup_roles_sequence_select.sql` depends on them
+-- but names them inside a string array (`ARRAY['backup', 'backup_ro']`), so no
+-- GRANT in the tree mentions either name: a search for the dependency finds nothing
+-- and a reader concludes the tree does not have one.
+--
+-- WHY THE ATTRIBUTES ARE IN THIS FILE AND NOT ONLY THE NAMES. Production's two
+-- roles hold LOGIN and BYPASSRLS. A role created without BYPASSRLS does not fail
+-- when it reads a table; it reads the rows RLS lets it see. A dump taken as such a
+-- role passes every object count and is missing rows - a backup that reports
+-- success while being incomplete. Measured 2026-12-09: production backup and
+-- backup_ro are login=t bypassrls=t; staging's are login=f bypassrls=f.
+--
+-- WHAT THESE ROLES CAN DO, SAID PLAINLY. BYPASSRLS means either of them can read
+-- every row of every table in this database, so their credentials are as sensitive
+-- as the database itself. The backup job does NOT connect as either of them: it
+-- connects as the project's postgres role, which is a superuser. These roles exist
+-- so the grants the dump carries (backup=r, backup_ro=r on relations) mean the same
+-- thing in the restore target as they do in production. Do not tidy this up by
+-- running the dump as backup_ro; supabase/roles/assert_dump_role.sql exists to stop
+-- that from producing a partial file.
+--
+-- Idempotent: safe on a target that already has the roles, and it corrects the
+-- attributes if they were created wrongly. Only the four attributes measured in
+-- production are set; nothing else about the roles is changed.
+DO $roles$
+DECLARE
+  v_role text;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY['backup', 'backup_ro'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN
+      EXECUTE format('CREATE ROLE %I', v_role);
+    END IF;
+    EXECUTE format('ALTER ROLE %I WITH LOGIN BYPASSRLS NOSUPERUSER NOCREATEDB', v_role);
+  END LOOP;
+END
+$roles$;
+
+-- The assertion. It stops the restore here rather than letting it continue against
+-- roles that mean something different from production's.
+DO $assert$
+DECLARE
+  r record;
+  v_n int;
+BEGIN
+  SELECT count(*) INTO v_n FROM pg_roles WHERE rolname IN ('backup', 'backup_ro');
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'restore_roles: expected backup and backup_ro to exist, found % of 2', v_n;
+  END IF;
+  FOR r IN SELECT rolname, rolcanlogin, rolbypassrls FROM pg_roles
+            WHERE rolname IN ('backup', 'backup_ro') ORDER BY rolname LOOP
+    IF NOT r.rolcanlogin THEN
+      RAISE EXCEPTION 'restore_roles: % cannot log in; production''s can', r.rolname;
+    END IF;
+    IF NOT r.rolbypassrls THEN
+      RAISE EXCEPTION 'restore_roles: % does not hold BYPASSRLS; production''s does, and a dump taken as it would silently miss rows', r.rolname;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'restore_roles: backup and backup_ro exist with production''s attributes';
+END
+$assert$;

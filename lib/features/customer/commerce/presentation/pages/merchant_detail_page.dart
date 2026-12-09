@@ -74,17 +74,37 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
     final productRepo = ref.read(productRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
 
-    _merchantFuture = merchantRepo.getMerchantById(widget.merchantId);
-    _allProductsFuture = productRepo.getProducts(merchantId: widget.merchantId);
-    _categoriesFuture = _loadCategories();
-    _filteredProductsFuture = productRepo.getProducts(
-      merchantId: widget.merchantId,
-      categoryId: _selectedCategoryId,
+    _merchantFuture = _observed(
+      merchantRepo.getMerchantById(widget.merchantId),
     );
-    _reviewsFuture = reviewRepo.getMerchantReviews(
-      widget.merchantId,
-      limit: 10,
+    _allProductsFuture = _observed(
+      productRepo.getProducts(merchantId: widget.merchantId),
     );
+    _categoriesFuture = _observed(_loadCategories());
+    _filteredProductsFuture = _observed(
+      productRepo.getProducts(
+        merchantId: widget.merchantId,
+        categoryId: _selectedCategoryId,
+      ),
+    );
+    _reviewsFuture = _observed(
+      reviewRepo.getMerchantReviews(widget.merchantId, limit: 10),
+    );
+  }
+
+  /// Marks a future's failure as observed without changing what it delivers.
+  ///
+  /// The four futures below the merchant are only attached to a FutureBuilder
+  /// inside the loaded-shop branch, so when the merchant fetch fails they are
+  /// never attached at all: they reject with nobody listening, and the rejection
+  /// reaches the zone as an unhandled exception on top of a page that did render
+  /// its error state. A customer saw that as a crash on the shop page. Attaching
+  /// a listener here is what makes the failure observed; the future itself is
+  /// returned unchanged, so a FutureBuilder still receives the error and still
+  /// shows it, and the retry still re-runs the same calls.
+  Future<T> _observed<T>(Future<T> future) {
+    future.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return future;
   }
 
   /// 721 (R4-09): the chips come from the merchant's full distinct category

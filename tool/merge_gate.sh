@@ -79,6 +79,27 @@ verdict_of() {
   esac
 }
 
+# produced_of <comments.json> <head> -> PRODUCED BY of the GOs that name THIS head, joined.
+# A verdict names the head it was issued on. An older GO at an older head may name a different
+# producing lane, and reading it here made two correct verdicts on the same head look like a
+# disagreement: every lane that reposts after a rebase trips this, which is every lane.
+produced_of() {
+  local filter=1
+  [ "$MUTANT" = "no_head_scope" ] && filter=0
+  if [ "$filter" = 1 ]; then
+    jq -r --arg head "$2" '
+      [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+            | select((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
+            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
+      | unique | join(" | ")' "$1" 2>/dev/null || true
+  else
+    jq -r '
+      [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
+            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
+      | unique | join(" | ")' "$1" 2>/dev/null || true
+  fi
+}
+
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
@@ -337,6 +358,15 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  # A rebase moves the head. The GO at the old head named a different producing lane, and reading it
+  # alongside the new head's GO made the gate refuse two verdicts that agree about this head.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'cashier lane')" 2)" \
+    "$(cmt "$(body "$other" GO 'security reviewer' 'review lane')" 1)" > "$tmp/heads.json"
+  local pv; pv=$(produced_of "$tmp/heads.json" "$head")
+  if [ "$pv" = "cashier lane" ]; then pass=$((pass+1)); echo "PASS  z4 an older head's GO does not vote on PRODUCED BY (got: $pv)"
+  else failn=$((failn+1)); echo "FAIL  z4 an older head's GO does not vote on PRODUCED BY (got: ${pv:-nothing})"; fi
+  run_case "z5 a GO at an older head with another PRODUCED BY beside a GO at this head" 0 "$tmp/code.json" "cashier lane" "" "$tmp/heads.json" "" "GATE PASS"
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -380,6 +410,7 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate no_head_scope z4
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -463,7 +494,7 @@ live() {
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   local produced
-  produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
+  produced=$(produced_of "$dir/comments.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then

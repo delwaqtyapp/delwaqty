@@ -26,9 +26,37 @@ extension ContextExtensions on BuildContext {
     String? actionLabel,
     VoidCallback? onAction,
   }) {
+    showAppSnackBarSpan(
+      TextSpan(text: message),
+      semanticsLabel: message,
+      isError: isError,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
+  }
+
+  /// The same snackbar, with the message as a span so one part of it can carry
+  /// its own direction, font or break hints.
+  ///
+  /// Keep the policy in one place: duration, action, error colour, floating
+  /// behaviour and the route-guard tracking all live in [showTrackedSnackBar],
+  /// so a caller that needs a decorated message passes its span here rather than
+  /// building a SnackBar of its own.
+  ///
+  /// The seam is a span and not a widget on purpose. A span cannot be shown
+  /// selectable, so an address laid out for reading - which holds zero-width
+  /// spaces - cannot end up in something a customer copies and pastes into a
+  /// form that then validates it.
+  void showAppSnackBarSpan(
+    InlineSpan span, {
+    required String semanticsLabel,
+    bool isError = false,
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
     ScaffoldMessenger.of(this).showTrackedSnackBar(
       SnackBar(
-        content: Text(message),
+        content: Text.rich(span, semanticsLabel: semanticsLabel),
         duration: (actionLabel != null && onAction != null)
             ? const Duration(seconds: 8)
             : const Duration(seconds: 4),

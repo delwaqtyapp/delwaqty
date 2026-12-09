@@ -14,6 +14,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/signup_error_text.dart';
 import 'package:delwaqty/features/customer/commerce/data/referral_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/widgets/confirmation_address_text.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 
 /// Sign-up on the approved design. Every new account is a customer. The
@@ -96,12 +97,16 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             context.go(postAuthRoute(ref.read(appFlavorProvider))),
         pendingVerification: () => context.go('/pending-verification'),
         emailConfirmationRequired: (email) {
+          final sent = l10n.emailConfirmationSent(email);
           showDialog<void>(
             context: context,
             builder: (_) => AlertDialog(
               scrollable: true,
               title: Text(l10n.emailConfirmationTitle),
-              content: Text(l10n.emailConfirmationSent(email)),
+              content: Text.rich(
+                confirmationAddressSpan(sentence: sent, address: email),
+                semanticsLabel: sent,
+              ),
               actions: [
                 TextButton(
                   onPressed: () {

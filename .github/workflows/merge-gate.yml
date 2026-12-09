@@ -1,0 +1,82 @@
+name: Merge gate
+
+# The gate that decides what a verdict has to be. It runs here so that it binds every
+# merge, not only the ones that go through the merge script: a required status check
+# named verdict-lanes on the pull request head is the same gate for the web UI, the
+# API and the script.
+#
+# Two triggers, because a verdict arrives as a comment and a comment does not move the
+# head. The pull_request job's own conclusion is the check on the head. The
+# issue_comment job re-evaluates the same head and posts the same check name through
+# the API, which is the only reason it needs any write scope at all.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  verdict-lanes:
+    name: verdict-lanes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Gate the head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set +e
+          bash tool/merge_gate.sh --pr "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" 2>&1 | tee /tmp/gate.txt
+          rc=${PIPESTATUS[0]}
+          exit $rc
+
+  verdict-lanes-on-comment:
+    name: verdict-lanes on comment
+    if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Gate the head and post the check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set +e
+          bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" > /tmp/gate.txt 2>&1
+          rc=$?
+          cat /tmp/gate.txt
+          head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -r .head.sha)
+          if [ "$rc" = 0 ]; then conclusion=success; else conclusion=failure; fi
+          jq -n --arg name verdict-lanes --arg sha "$head" --arg c "$conclusion" \
+                --arg title "merge gate: $conclusion" --rawfile text /tmp/gate.txt \
+            '{name:$name, head_sha:$sha, status:"completed", conclusion:$c,
+              output:{title:$title, summary:($text|.[0:60000])}}' > /tmp/check.json
+          curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" -d @/tmp/check.json | jq -r '"check run \(.id) \(.conclusion // .message)"'
+          exit $rc

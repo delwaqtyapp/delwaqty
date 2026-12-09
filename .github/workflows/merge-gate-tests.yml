@@ -1,14 +1,16 @@
 name: Merge gate tests
 
-# The merge gate decides what a verdict has to be, so it gets a test that fails
-# when the rule is removed. The self-test drives the gate over fixture JSON: no
-# token, no network, no pull request.
+# The merge gate decides what a verdict has to be, so it gets a test that fails when the
+# rule is removed. The self-test drives the gate over fixture JSON: no token, no network,
+# no pull request. The second step removes one rule at a time and requires the cases that
+# depend on it to go red, because a test that has never been red is a test of nothing.
 
 on:
   pull_request:
     paths:
       - 'tool/merge_gate.sh'
       - '.github/workflows/merge-gate-tests.yml'
+      - '.github/workflows/merge-gate.yml'
   push:
     branches: [master]
     paths:
@@ -25,5 +27,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Run the gate cases
+      - name: The cases
         run: bash tool/merge_gate.sh --self-test
+      - name: Every rule has a case that goes red without it
+        run: bash tool/merge_gate.sh --self-test --mutants

@@ -230,4 +230,4 @@
 # the body resolves only when a refusal is reported, and it charges the merchant
 # through 533's _mwallet_post, which it calls by name. A target missing either would
 # install the function happily and fail at the first refusal.
-1280 requires 533 849
+1280 requires 533 849 457

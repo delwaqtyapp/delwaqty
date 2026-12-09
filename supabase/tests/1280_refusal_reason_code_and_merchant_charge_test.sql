@@ -333,7 +333,7 @@ BEGIN
   -- caller, which is what the assertion is about.
   PERFORM set_config('role', 'postgres', true);
   SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong;
-  PERFORM set_config('request.jwt.claim.sub', t.cu::text, true);  -- the customer: no financial permission
+  PERFORM set_config('request.jwt.claim.sub', t.cust::text, true);  -- the customer: no financial permission
   PERFORM set_config('role', 'authenticated', true);
   v := public.admin_release_held_refusal_fee(v_inc);
   PERFORM set_config('role', 'postgres', true);

@@ -622,6 +622,57 @@ BEGIN
   END IF;
 END $chk$;
 
+-- The whitelist is only half the gate. `financial_permissions_permission_check` is
+-- 457:18's seven-value list and does not contain 'reverse_captain_compensation', so
+-- the patched grant inserts a row the table refuses (23514) and no finance admin can
+-- ever hold the permission this file's release gates on: the exit exists and the only
+-- person who can walk through it is the owner. Both gates have to open together, and
+-- CI found the second one - the fixture died at financial_permissions with 23514 and
+-- every assertion downstream of the grant fell over.
+--
+-- The guard below refuses if the installed definition is not 457's list, so a later
+-- migration that widened or narrowed it is a loud failure here rather than a silent
+-- overwrite.
+DO $permck$
+DECLARE v_def text;
+BEGIN
+  SELECT pg_get_constraintdef(oid) INTO v_def
+    FROM pg_constraint
+   WHERE conrelid = 'public.financial_permissions'::regclass
+     AND conname = 'financial_permissions_permission_check';
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1280: financial_permissions_permission_check is missing; this file assumes 457 installed it';
+  END IF;
+  IF position('review_refund' in v_def) = 0 THEN
+    RAISE EXCEPTION '1280: financial_permissions_permission_check no longer allows review_refund, so it is not 457''s list: %', v_def;
+  END IF;
+  IF position('reverse_captain_compensation' in v_def) > 0 THEN
+    RAISE NOTICE '1280: financial_permissions_permission_check already allows reverse_captain_compensation';
+    RETURN;
+  END IF;
+  ALTER TABLE public.financial_permissions DROP CONSTRAINT financial_permissions_permission_check;
+  ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_permission_check
+    CHECK (permission = ANY (ARRAY['approve_wallet_funding','reject_wallet_funding','view_funding_requests',
+      'manage_receiving_accounts','view_financial_transactions','adjust_wallet_balance','review_refund',
+      'reverse_captain_compensation']));
+END $permck$;
+
+DO $permck2$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.financial_permissions'::regclass
+                    AND conname = 'financial_permissions_permission_check'
+                    AND pg_get_constraintdef(oid) LIKE '%reverse_captain_compensation%') THEN
+    RAISE EXCEPTION '1280 postcheck: financial_permissions_permission_check does not allow reverse_captain_compensation, so granting it raises 23514 and the release is owner-only';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.financial_permissions'::regclass
+                    AND conname = 'financial_permissions_permission_check'
+                    AND pg_get_constraintdef(oid) LIKE '%review_refund%') THEN
+    RAISE EXCEPTION '1280 postcheck: the permission check lost review_refund, which 457 added; widening must not narrow';
+  END IF;
+END $permck2$;
+
 -- ─────────── the exit from a hold ─────────────────────────────────────────
 -- The report path holds the fee when the captain is not at the door. A hold with
 -- no way out is worse than no hold: the money is owed, the customer is told

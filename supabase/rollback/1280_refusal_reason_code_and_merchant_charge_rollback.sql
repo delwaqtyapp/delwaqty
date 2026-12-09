@@ -6,8 +6,11 @@
 -- followed from it; unwinding that data is a deliberate act, not a side effect of a
 -- rollback. Nothing is deleted here while a row would lose its reason.
 --
--- It restores grant_financial_permission's six-value whitelist, because 1280 replaced
--- that body. It does NOT touch the two-argument captain_report_customer_refused: 1280
+-- It restores grant_financial_permission's whitelist, because 1280 replaced that body,
+-- and it restores financial_permissions_permission_check to 457's exact seven-value
+-- list, because 1280 widened it to admit 'reverse_captain_compensation'. Both gates
+-- opened together, so both close together: leaving the constraint widened would keep
+-- a permission value grantable that no code in the tree reads. It does NOT touch the two-argument captain_report_customer_refused: 1280
 -- never replaces it, and 849's body is two migrations stale, so recreating it here
 -- would silently drop the invariant 1234 added.
 --
@@ -108,6 +111,31 @@ BEGIN
 END;
 $function$
 ;
+
+-- ─────────── the permission check goes back to 457's seven ───────────────
+-- 457:18 installed this exact list. 1280 added 'reverse_captain_compensation' to it.
+-- Restoring it here means a rolled-back database cannot hold a permission value that
+-- nothing in the tree grants or reads.
+ALTER TABLE public.financial_permissions DROP CONSTRAINT IF EXISTS financial_permissions_permission_check;
+ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_permission_check
+  CHECK (permission = ANY (ARRAY['approve_wallet_funding','reject_wallet_funding','view_funding_requests',
+    'manage_receiving_accounts','view_financial_transactions','adjust_wallet_balance','review_refund']));
+
+DO $pc_rb$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint
+              WHERE conrelid = 'public.financial_permissions'::regclass
+                AND conname = 'financial_permissions_permission_check'
+                AND pg_get_constraintdef(oid) LIKE '%reverse_captain_compensation%') THEN
+    RAISE EXCEPTION '1280 rollback postcheck: the permission check still allows reverse_captain_compensation';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conrelid = 'public.financial_permissions'::regclass
+                    AND conname = 'financial_permissions_permission_check'
+                    AND pg_get_constraintdef(oid) LIKE '%review_refund%') THEN
+    RAISE EXCEPTION '1280 rollback postcheck: the restored check is not 457''s list';
+  END IF;
+END $pc_rb$;
 
 -- ─────────── the ledger kind goes back to six ────────────────────────────
 DO $k$

@@ -1,18 +1,33 @@
 # Migration numbers: who holds what, from 1002 up
 
-*This file is the current ledger and its name does not change. The version is in the header below; superseded versions are in `migration-numbers-history/` and are not authoritative. A new version replaces this file in place and names what it supersedes in its first line, so there is only ever one ledger to read.*
+*This file is the current ledger and its name does not change. The version is in the header below; superseded versions are kept **outside this repository** by the keeper, in `migration-numbers-history/` in the keeper's own workspace, and are not authoritative. **v109 was the first version of this file to enter the repository, so there is no earlier version in the tree to consult** - the archive reference in earlier drafts pointed at a path a reader here cannot open, and this sentence replaces it. A new version replaces this file in place and names what it supersedes in its first line, so there is only ever one ledger to read.*
 
-*v109, 2026-12-09 09:27 EET. Supersedes v108. **#1251's thirteen landed, and 1252 landed with them.** Master is `3ac1be473` ("Merged by Delwaqty CI lane", 09:18:35 EET = 07:18:35Z) and the numeric top measured off the tree is **1252**. The thirteen came in one commit, `be8fafd6d` ("Renumber the pos_stock block 1211-1223 to 1239-1251, and re-pin 1242 against 1234's body", 07:22:33 EET), carried onto master by that merge; 1252 came in `559f9658c` ("1252: the payment-sum guard, renumbered from 1226", 07:18:44 EET). **The block, blobs and lines:** 1239 `56b8715f0` 1006 + test `4689c378f` 204; 1240 `f81358f04` 265; 1241 `ed910e1a5` 116; 1242 `42aa2897b` 894; 1243 `c1a44b81b` 1067 + rollback `86ad90ebf` 730 + tests `e6610958f` 36 and `6a0290e26` 153; 1244 `28b52841c` 433 + rollback `3d0a5d656` 66; 1245 `555320956` 133 + rollback `a4b1ddf1d` 142; 1246 `40db9dda4` 127; 1247 `c5a85f946` 641; 1248 `48e3db708` 242 + rollback `3168d405a` 151 + test `8a8e6bb9f` 89; 1249 `eb97b301b` 257 + rollback `9dc672ae3` 170; 1250 `05f0de7cb` 92 + rollback `ed51ff52c` 61; 1251 `499cc6c4c` 98 + rollback `bc2d035c6` 71. **1252:** `09d88cba0` 246, rollback `1e240855a` 323, test `568481e68` 274. **Noted, not judged:** six of the thirteen carry no rollback file (1239, 1240, 1241, 1242, 1246, 1247) and ten carry no test (all but 1239, 1243 and 1248). **Still alive above 1252:** 1253 and 1254 (mine) and 1255 (the admin lane's). 1238 stays unused; next free is 1256. **Both of mine are now held and neither lands:** 1254 contradicts `1239:30` - "stock_quantity NULL keeps its existing meaning: the product is not stock-tracked" - because its backfill and trigger would make the merchant's untracked switch unreachable; 1253 is superseded by 1241, which drops `trg_auto_sync_product_inventory` and `auto_sync_product_inventory()` at `1241:96-97`, so cutting it would put back what the file before it removed. The numbers stay allocated and unused, on main's word. **Landing is not running:** production's registry top is 1023 (R1) and nothing in 1239-1252 has executed there. **Amended 2026-12-09 10:26 EET, before landing, on main's instruction:** every production figure in this file now cites a read in the block immediately below (R1-R7), and every row with no rollback file states its reason - one deliberate (1247), five gaps (1239, 1240, 1241, 1242, 1246).
+*v110, 2026-12-09 10:29 EET. Supersedes v109, which was cut at 09:27 and never landed. **v110 differs from v109 in exactly three places, all of them defects review caught:** the archive sentence pointed at a directory this repository does not contain; three production figures carried no read id; and R6 and R7 carried figures without the statement that produced them. Everything else is v109 as written, and v109's own first line follows this one. **#1251's thirteen landed, and 1252 landed with them.** Master is `3ac1be473` ("Merged by Delwaqty CI lane", 09:18:35 EET = 07:18:35Z) and the numeric top measured off the tree is **1252**. The thirteen came in one commit, `be8fafd6d` ("Renumber the pos_stock block 1211-1223 to 1239-1251, and re-pin 1242 against 1234's body", 07:22:33 EET), carried onto master by that merge; 1252 came in `559f9658c` ("1252: the payment-sum guard, renumbered from 1226", 07:18:44 EET). **The block, blobs and lines:** 1239 `56b8715f0` 1006 + test `4689c378f` 204; 1240 `f81358f04` 265; 1241 `ed910e1a5` 116; 1242 `42aa2897b` 894; 1243 `c1a44b81b` 1067 + rollback `86ad90ebf` 730 + tests `e6610958f` 36 and `6a0290e26` 153; 1244 `28b52841c` 433 + rollback `3d0a5d656` 66; 1245 `555320956` 133 + rollback `a4b1ddf1d` 142; 1246 `40db9dda4` 127; 1247 `c5a85f946` 641; 1248 `48e3db708` 242 + rollback `3168d405a` 151 + test `8a8e6bb9f` 89; 1249 `eb97b301b` 257 + rollback `9dc672ae3` 170; 1250 `05f0de7cb` 92 + rollback `ed51ff52c` 61; 1251 `499cc6c4c` 98 + rollback `bc2d035c6` 71. **1252:** `09d88cba0` 246, rollback `1e240855a` 323, test `568481e68` 274. **Noted, not judged:** six of the thirteen carry no rollback file (1239, 1240, 1241, 1242, 1246, 1247) and ten carry no test (all but 1239, 1243 and 1248). **Still alive above 1252:** 1253 and 1254 (mine) and 1255 (the admin lane's). 1238 stays unused; next free is 1256. **Both of mine are now held and neither lands:** 1254 contradicts `1239:30` - "stock_quantity NULL keeps its existing meaning: the product is not stock-tracked" - because its backfill and trigger would make the merchant's untracked switch unreachable; 1253 is superseded by 1241, which drops `trg_auto_sync_product_inventory` and `auto_sync_product_inventory()` at `1241:96-97`, so cutting it would put back what the file before it removed. The numbers stay allocated and unused, on main's word. **Landing is not running:** production's registry top is 1023 (R1) and nothing in 1239-1252 has executed there. **Amended 2026-12-09 10:26 EET, before landing, on main's instruction:** every production figure in this file now cites a read in the block immediately below (R1-R7), and every row with no rollback file states its reason - one deliberate (1247), five gaps (1239, 1240, 1241, 1242, 1246).
 
 **Production reads: every production figure in this file cites one of these and nothing else.** The ledger describes the tree; the tree is not the database. A figure with no read behind it is a guess with a date on it, and the 56-versus-65 confusion is what happens when the two get written in the same voice.
 
 - **R1** - 2026-12-09 09:03-09:09 EET, production `bttnlkmwhorjamzemwda`, SQL editor: `select jsonb_build_object('n',(select count(*) from supabase_migrations.schema_migrations),'versions',(select jsonb_agg(version::text order by version::text) from supabase_migrations.schema_migrations)) as r;` -> **585 rows, 581 distinct numbers, high-water 1023**; versions at or above 1000 present: 1000, 1001, 1014, 1022, 1023; `906` has no row at all.
 - **R2** - 2026-12-09 09:10:48 EET, same project: `select jsonb_build_object('pos_sales_total',(select count(*) from public.pos_sales),'pos_sales_by_status',(...),'platform_commissions_total',(select count(*) from public.platform_commissions),'pc_by_reference_type',(...)) as r;` -> `platform_commissions` **54** (ride 1, order 17, order_driver 15, pos_sale 21); `pos_sales` **20**, every one `voided`.
 - **R3** - 2026-12-09 09:17:58 EET: `select jsonb_build_object('total',(select count(*) from public.products),'null_stock',(...),'zero',(...),'above',(...),'col_nullable',(...),'col_default',(...)) as r;` -> **15 products: NULL 0, zero 3, above 12**; `stock_quantity` nullable YES, default `0`.
-- **R4** - 2026-12-09 09:20:12 and 09:20:58 EET: the generated 38-hole presence check, statement text md5 `55199bc7a90bf9af67aa3987f437585e` (byte-identical to `holes_objects_check.sql` lines 9-203) -> **38 holes, 22 all objects present, 11 nothing present, 5 partial, 174 objects checked**; per-hole `721:0/2 788:0/3 790:1/33 791:3/17 794:1/1 796:0/1 797:2/2 798:2/3 803:15/17 830:2/2 835:1/1 837:2/2 851:0/4 854:0/3 855:0/10 856:13/13 858:1/1 861:0/2 864:0/1 865:1/4 872:1/1 873:1/1 874:1/1 875:0/2 876:0/12 879:2/2 880:1/1 885:0/3 887:2/2 892:4/4 894:2/2 896:2/2 898:2/2 900:1/1 903:1/1 907:9/9 910:5/5 917:1/1`. Part 2, 09:22:27 and 09:22:57 EET: 19 checks, 18 present, the one absent being 860's `admin_region_assignments.scope` default.
+- **R4** - 2026-12-09 09:20:12 and 09:20:58 EET: the generated 38-hole presence check. **The statement is reproduced in full in Appendix A at the end of this file** (md5 `55199bc7a90bf9af67aa3987f437585e`, 195 lines) so it can be re-run without the keeper's workspace -> **38 holes, 22 all objects present, 11 nothing present, 5 partial, 174 objects checked**; per-hole `721:0/2 788:0/3 790:1/33 791:3/17 794:1/1 796:0/1 797:2/2 798:2/3 803:15/17 830:2/2 835:1/1 837:2/2 851:0/4 854:0/3 855:0/10 856:13/13 858:1/1 861:0/2 864:0/1 865:1/4 872:1/1 873:1/1 874:1/1 875:0/2 876:0/12 879:2/2 880:1/1 885:0/3 887:2/2 892:4/4 894:2/2 896:2/2 898:2/2 900:1/1 903:1/1 907:9/9 910:5/5 917:1/1`. Part 2, 09:22:27 and 09:22:57 EET: 19 checks, 18 present, the one absent being 860's `admin_region_assignments.scope` default.
 - **R5** - 2026-12-09 10:23:27 EET: `select jsonb_build_object('exists', to_regprocedure('public.wallet_refund(uuid,numeric,text,text,uuid)') is not null, 'any_function_named_wallet_refund',(...),'owner',(...),'proacl_is_null',(...),'acl',(...aclexplode...),'wallet_credit_acl',(...aclexplode...)) as r;` -> **`wallet_refund` does not exist** - no function of that name at any signature; `_wallet_credit` ACL = `postgres` EXECUTE, `service_role` EXECUTE, nothing else.
-- **R6** - staging `adcgqoccrgauqdoplsgg`: 2026-12-07 14:46 EET and re-read 2026-12-09 09:13 EET, identical -> **263 rows, 262 distinct, top 877**, 803 present, 757/789/849/851/1000/1023 absent.
-- **R7** - 2026-12-09 09:09 EET: 11 active cron jobs, all `succeeded`; `driver_commission_accounts` 0, `driver_wallet_notices` 0.
+- **R6** - staging `adcgqoccrgauqdoplsgg`, 2026-12-07 14:46 EET and re-read 2026-12-09 09:13 EET, identical. Statement, verbatim:
+  ```sql
+  select jsonb_build_object(
+   'n',(select count(*) from supabase_migrations.schema_migrations),
+   'versions',(select jsonb_agg(version::text order by version::text) from supabase_migrations.schema_migrations),
+   'probe_757',(select count(*) from supabase_migrations.schema_migrations where version::text like '757%'),
+   'probe_789',(select count(*) from supabase_migrations.schema_migrations where version::text like '789%'),
+   'probe_803',(select count(*) from supabase_migrations.schema_migrations where version::text like '803%'),
+   'probe_849',(select count(*) from supabase_migrations.schema_migrations where version::text like '849%'),
+   'probe_851',(select count(*) from supabase_migrations.schema_migrations where version::text like '851%'),
+   'probe_1000',(select count(*) from supabase_migrations.schema_migrations where version::text like '1000%'),
+   'probe_1023',(select count(*) from supabase_migrations.schema_migrations where version::text like '1023%')
+  ) as r;
+  ```
+  -> **263 rows, 262 distinct, top 877**; 803 present; 757, 789, 849, 851, 1000 and 1023 absent.
+- **R7** - 2026-12-09 09:09 EET: 11 active cron jobs, all `succeeded`; `driver_commission_accounts` 0, `driver_wallet_notices` 0. **The statement text was not retained**, so R7 is a recorded figure and not a re-runnable read - flagged rather than dressed as one. It will be replaced by a fresh read carrying its own statement on the next production lease, and until then a row citing R7 is citing a number nobody can re-derive.
+- **R8** - 2026-12-07/08 EET, the 749 marker sweep: **figures only** - 19 function bodies on production and 15 on staging carry the `749:` marker. **The statement text was not retained**, so R8 is a recorded figure and not a re-runnable read, and it is listed here rather than stretched over R1-R7, none of which produced it.
 
 A row that needs a production fact cites the id. A row that states one without an id is a defect in this file, not a fact about production.
 
@@ -169,7 +184,7 @@ list and against two, and it is why this file now says what it is rather than wh
 
 **Two files outside the migration tree moved with the rename and had to**, both number- or filename-keyed: `tool/check_rollback_coverage.py:111` keys its BASELINE exemption by filename (`1136_pos_stock_drop_product_inventory`), and without the re-key the gate went red with `GAP 1198: function admin_purge_demo_merchant is created and never removed` - the check refusing rather than dropping a known-deliberate gap; and `tool/test_chain_holdout_assertions.py` named five of the files by filename. Proof of the substitution: reverse substitution reproduces every original byte in 27 of 28 files, the 28th being a pre-existing fictional fixture (`1199_unregistered_derived.sql`) that the forward pass never touched.
 
-**Staging is not a rehearsal of production any more, and that belongs here rather than in a deploy note.** Staging's registry top is 877 and production's is 1023 (measured 2026-12-08 09:00 EET: production 585 rows, digit high-water 1023; staging 263 rows, high-water 877, and staging has never carried 1023, 1022, 1014, 1001 or 1000). Master's next deploy takes production to 1190, which widens the gap to more than three hundred numbers. **The consequence is not that staging is behind - it is that staging is now a second, older database whose data has diverged too** (orders 51 on production against 15 on staging, products 15 against 54, notifications 455 against 135, pos_sales 20 against 11, all measured the same morning). A migration that behaves differently on the two will be discovered on the first one that does, and nothing currently checks for that.
+**Staging is not a rehearsal of production any more, and that belongs here rather than in a deploy note.** Staging's registry top is 877 and production's is 1023 (measured 2026-12-08 09:00 EET: production 585 rows, digit high-water 1023; staging 263 rows, high-water 877, and staging has never carried 1023, 1022, 1014, 1001 or 1000. **Both figures were re-measured today as R1 and R6 and came back identical; the 12-08 read that first produced them is not retained as a statement and is not re-runnable.**). Master's next deploy takes production to 1190, which widens the gap to more than three hundred numbers. **The consequence is not that staging is behind - it is that staging is now a second, older database whose data has diverged too** (orders 51 on production against 15 on staging, products 15 against 54, notifications 455 against 135, pos_sales 20 against 11, all measured the same morning). A migration that behaves differently on the two will be discovered on the first one that does, and nothing currently checks for that.
 
 *Previously: v82, 2026-12-08 09:33 EET. Supersedes v81. **The coupon pair landed and the stale reservation is released.** `1168_coupon_remittance_bases.sql` and `1169_coupon_funder_frozen.sql`, each with its rollback and its test, are on master at `ac74b9d99`, brought in by `58a8a2393`; both numbers are spent and both rows are closed. **1148 is RELEASED and free.** It was reserved at 02:56 EET for the coupon funder freeze, the work was renumbered to 1169 before 1148 was ever cut, so 1148 never held a file and never will. Checked at release, not assumed: master carries no file numbered 1148 in `supabase/migrations`, `supabase/rollback` or `supabase/tests`, and `git ls-tree -r origin/master | grep -cE '/(1148|1096)_'` returns 0. **1096 stays claimed** by the superseded `fix/1096-coupon-remittance-bases` branch (PR #1169), which has to be closed rather than merged beside 1168, and 1096 can never run forward in any case because it sits below master's high-water. The renumber-at-merge convention is what made this cheap: the number moved and the work did not have to. Supersedes v81.*
 
@@ -252,7 +267,7 @@ a red light people learn to drive through. Patch re-cut as a result: `125b72f5`,
 *Previously: v71, 2026-12-08 06:02 EET. **The fixture now proves all three classes separately, because the merger found the hole**: the bad fixture migration asserted a token that was already true of a body the file rewrote, which is own output, not satisfied before - so the class that would have refused 925 had never been seen to fire. `1005_satisfied_before.sql` is that class now (it does real work on `f_demo` and guards `k_demo`, a body it never touches), `1006_out_of_reach.sql` proves exit 2, and the CI step requires each file to be named rather than just a non-zero exit. **And the tool had a real defect the fixture exposed**: a file whose only assertion was out of reach was reported as CANNOT FAIL and exited 1, when a file the check cannot read must exit 2. Fixed, and the fixture is why it was found. **#1320 is up at `6180cb92`** with the first version; the delta is `postcheck-fixture-delta.patch`. Supersedes v70.*
 *Previously: v70, 2026-12-08 06:00 EET. **The 1165 and 1167 holds stand, and the fill-holes rule does not conflict with them**: PR #743 takes 1165 and PR #699 takes 1167, which is filling the holes, so a hold and a hole-fill are the same claim when the hole is the held number. The next new allocation is **1164**, and the space then runs **1172 upward**. **1171 changed under it**: #1319 is now `39953f8c`, five surgeries, five function bodies, and it no longer depends on 1170 - 1170 owns the merchant-refund surgery and carries a drift guard that refuses when the installed body already reads `_merchant_insurance_enabled`. **The 925 correction is recorded in the form the parent asked for**, because the wrong version would have had a lane rewriting seven sound assertions. **The check grew the class the parent added**: a file whose only postcheck asserts a property the file itself produces cannot fail, so it is refused - proved with a fixture in the tree, not with an absence, and master has none of them. **And it is a patch now**: `tool/check_postcheck_tokens.py`, a CI job that blocks on exit 1 and warns on exit 2, the fixture, and one sentence in `docs/migration-deployment.md` above the two mechanical rules. Supersedes v69.*
 *Previously: v69, 2026-12-08 05:58 EET. **1171 is ALLOCATED**: PR #1319, `fix/925-money-refusals-rewrite`, commit `649d1fc8`, blocked on 1170 reaching master. **And my own 1170 cut is void, because the merger made it first**: `3008d1147` on `fix/921-two-insurance-switches` (PR #836) renames 921 to 1170 across six files and the rename is complete - 0 lines in the migration and rollback still say 921, and the one remaining `921` in the test is the phone prefix `'+2010921'`, not a number. **A new allocation rule from the parent: fill the holes first** - 1164, 1165, 1167, then 1172 upward - which supersedes the two holds on 1165 and 1167, and the number space is measured below over 2,596 refs. **The postcheck-token check is built and has now run in both directions**: it refuses 925 (exit 1, naming lines 520 and 523) and is silent on master (exit 0 over 158 assertions), and it corrects the earlier reading of 925 in one detail. Supersedes v68.*
-*Previously: v68, 2026-12-08 05:54 EET. **The 1168/1169 hold is released**: the deploy lane queried staging and production for both files' markers and found neither, with a positive control that proves the query can see a marker when one is there, so the pair is released to the merger. **And two facts from that report that bear on every "did it land" question**: staging is not simply behind production - its `merchant_cash_ledger_kind_check` carries `gift_cover` and production's does not, so the two registries are not one linear history and the safe claim is per-migration, never "staging is N behind"; and by registry staging stops at 877 against production's 1,023, so it cannot validate anything near 1168. Also recorded: the branch count behind the merger's merge-time body-duplicate refusal, and where the postcheck rule belongs outside this ledger. Supersedes v67.*
+*Previously: v68, 2026-12-08 05:54 EET. **The 1168/1169 hold is released**: the deploy lane queried staging and production for both files' markers and found neither, with a positive control that proves the query can see a marker when one is there, so the pair is released to the merger. **And two facts from that report that bear on every "did it land" question**: staging is not simply behind production - its `merchant_cash_ledger_kind_check` carries `gift_cover` and production's does not, so the two registries are not one linear history and the safe claim is per-migration, never "staging is N behind"; and by registry staging stops at 877 against production's 1,023 (R1 for production, R6 for staging), so it cannot validate anything near 1168. Also recorded: the branch count behind the merger's merge-time body-duplicate refusal, and where the postcheck rule belongs outside this ledger. Supersedes v67.*
 *Previously: v67, 2026-12-08 05:52 EET. **Two allocations from one decision**: `921_two_insurance_switches` becomes **1170**, its own PR, and **1171 is RESERVED** for the rewritten `925_money_refusals_stop_reporting_success` and allocated only when the rewrite exists - the number is for the rewritten file, not for the 925 copy that reverts two landed fixes. Free on all three sources at 05:51:49 over 2,592 refs. **A hazard recorded with them**: 921 and 925 sit on at least six refs including #865's branch, so the numbers are half the job - the files have to come off the other branches or the same body lands under two numbers. And a third entry for the generalisable section: **a postcheck that asserts flags can pass while the body it wrote has reverted something else** - 925 looked for `insurance_disabled` and two flag shapes that master already carries, so a file that put back a pre-908 authorization hole reported success. Supersedes v66.*
 *Previously: v66, 2026-12-08 05:51 EET. **The precondition is answered with one hole.** Neither file is on master; the money-chain lane applied both in 28 throwaway local scratch databases and says so by artifact rather than registry, and it has no route to staging at all, so staging is being asked of the deploy lane and the patch stays held until that answers. **1096 stays claimed** by `origin/fix/1096-coupon-remittance-bases` (PR #1169), whose migration and test are byte-identical to the files renamed here: if that branch ever lands it is superseded by 1168, not merged beside it. And a rule from the same answer: a renamed migration invalidates any database built by direct file application, because the file's own markers are then the only record and they carry the old number. Supersedes v65.*
 *Previously: v65, 2026-12-08 05:50 EET. **The #1282 pair is cut**: 1168 and 1169 as one commit `7ef260771` on `78a69b2d`, six renames, 349 insertions and 349 deletions, patch `1282-renumber-1168-1169.patch` sha256 `dc9496f7...`, `git apply --check` exit 0 on a clean head and the number guard exit 0. Numbers only, proved by round trip: reverse-substituting the two tokens reproduces all six originals byte for byte. 428 occurrences in four categories, listed per line. Ready, not approved - held on whether either file was ever applied anywhere. Supersedes v64.*
@@ -596,11 +611,11 @@ From the deploy lane's answer on 2026-12-08 05:54, recorded because it changes h
 ledger has to be phrased: staging's `merchant_cash_ledger_kind_check` includes `gift_cover` and production's does
 not. Staging is therefore not simply an older copy of production, and "staging is N behind" is a sentence nobody
 can support. **The safe claim is per-migration: this file is, or is not, in this environment.** By registry
-staging stops at 877 against production's 1,023, which means it cannot validate anything near the numbers this
+staging stops at 877 against production's 1,023 (R1 for production, R6 for staging), which means it cannot validate anything near the numbers this
 ledger allocates, and a rename that passes there says nothing about behaviour at 1168.
 
 **And the positive control is the part to copy.** The query that found neither marker also showed that the same
-query finds a marker when one is there: 19 function bodies on production and 15 on staging carry the `749:`
+query finds a marker when one is there: 19 function bodies on production and 15 on staging carry the `749:` (R8 - a figure from an earlier sweep whose statement was not retained)
 marker. A zero from a query with no positive control is indistinguishable from a query that cannot see.
 
 ## Where the postcheck rule belongs, since every lane has to have read it
@@ -1176,7 +1191,7 @@ that moved twice in one night is history someone will need later.
 | 1165 | `1165_cash_settlement_admin_and_dispute.sql`, to be renamed from `926_cash_settlement_admin_and_dispute.sql` | PR #743, `w833-cash-settlement-admin`, head `5357ef4b7` | **HELD 2026-12-08 05:30 EET**, first claimant of 926 (it moved there itself on 2026-12-06 08:15:16, "a draft must not hold a number a live PR needs"). 926 is below master's high-water 1161, so the file cannot land as numbered. Held for the lane; released if it declines or lands something else. |
 | 1166 | `1166_wallet_credit_requires_reference.sql` with `1166_wallet_credit_requires_reference_rollback.sql` and `1166_wallet_credit_requires_reference_test.sql`, renamed from the 926 files | `fix/926-wallet-credit-reference`, head `c5950324b`, open as **PR #865** | **ALLOCATED and cut 2026-12-08 05:28 EET**, commit `0246e6f7` on top of `c5950324b` (local, not pushed), patch `/downloads/1166-wallet-credit-renumber.patch`, sha256 `132a9498...ea0e162`, applies clean to the branch head (`git apply --check`, exit 0, 3 renames plus 4 changed files, 108 insertions and 108 deletions, symmetric). Second claimant of 926, twenty-eight minutes behind the settlement lane. Three of the moved comments sit inside the `$function$` body of `_wallet_credit`, so prosrc moves with them and the installed body is not byte-identical to 926's; nothing pins that hash, the migration, rollback and test carry zero md5 literals, and the postcheck tests properties rather than text. `tool/check_migration_numbers.py` on the patched tree: ok, no two migrations share a number, exit 0. **No lane owns it.** Routed by main at 05:30 EET to the merger to apply and push on the branch, because #865's author expired and main confirmed that neither the wallet lane, the money chain nor the refusal lane owns it. This patch stays the artefact of record either way. **Branch head is now `9d86c8fb`, and the pgTAP job is red at "Start local database" - not because the pin is stale**: the branch's build applies migrations in filename order and 1166 is the branch's only four-digit file, so it runs before 601 and 610. See the section above. The fix is master merged into the branch, not a re-pin. [re-derived v61, 9d86c8fb] |
 | 1167 | `1167_captain_accept_gate.sql`, to be renamed from `833_captain_accept_gate.sql` | PR #699, `w833-captain-accept-gate`, head `634066f7c` | **HELD 2026-12-08 05:30 EET**, sole holder of 833 since the settlement lane moved off it. 833 is below the high-water 1161, so it cannot land as numbered. |
-| 1168 | `1168_coupon_remittance_bases.sql`, with `supabase/rollback/1168_coupon_remittance_bases_rollback.sql` and `supabase/tests/1168_coupon_remittance_bases_test.sql`, renamed from the 1096 files | PR #1282, `fix/1148-coupon-funder-frozen`, head `78a69b2d` (authored as **1096**) | **ALLOCATED 2026-12-08 05:48 EET.** The coupon money-base change, renumbered because master's high-water is 1161 and 1096 is below it. Free on all three sources at 05:48:17 over 2,592 refs: no file now, never in history, no row. **Must sort below 1169**: `1148_coupon_funder_frozen.sql:49` says that file reads the bodies this one writes. Not cut yet - held on the money-chain lane's answer whether 1096 was ever applied to staging or any other environment, because the already-applied marker is a string, `'1096: a coupon is money'`, read out of the live body; renaming it makes the branch miss a body that already carries the patch. The rename touches 359 token occurrences across the six files, including the marker strings and a `v_1148` identifier in this file's rollback. **CUT 2026-12-08 05:49 EET**, commit `7ef260771` on `78a69b2d` (local, not pushed), patch `1282-renumber-1168-1169.patch`, sha256 `dc9496f7007b3926a7c9f59b7201b96e5ecae4265c1e27389cca63a699e94edc`. `git apply --check` exit 0 on a clean `78a69b2d` worktree, `tool/check_migration_numbers.py` exit 0, 349 insertions and 349 deletions, all six paths renames. Numbers only, proved by reverse substitution: 1168 to 1096 and 1169 to 1148 reproduces each original byte for byte. **RELEASED TO THE MERGER 2026-12-08 05:54 EET**: the deploy lane queried both shared environments for both files' markers and found neither, registry and artifacts independently, with a positive control (19 function bodies on production and 15 on staging carry the `749:` marker, so the same query can see a marker when one is there). No `_order_platform_coupon`, no `coupon_funder_merchant_id` column, no `platform_coupon` in the kind check, no registry rows, on staging or production; the eight scratch restore databases on the staging project are clean too. The only databases carrying either marker are the money-chain lane's 28 throwaway ones. **1096 stays claimed.** `origin/fix/1096-coupon-remittance-bases` (PR #1169, head `aa862e573`, 2026-12-07 14:35:44) still carries `1096_coupon_remittance_bases.sql` and its test, and both are byte-identical to the files renamed to 1168 here (blobs `c3a626061` and `ce9c9ecf1`); that branch has no rollback at 1096, so the rollback exists only in the 1168 rename. If it ever lands it must be closed as superseded, not merged beside 1168: two files with one body under two live numbers is the thing this ledger exists to prevent. **PR #1169 is that superseded branch and 1169 is also the migration number for `1169_coupon_funder_frozen.sql`** - they are different things, so a message that says only "1169" is ambiguous and should name the PR or the file. **LANDED 2026-12-08 09:33 EET**: `1168_coupon_remittance_bases.sql`, its rollback and its test are on master at `ac74b9d99`, brought in by `58a8a2393`. The number is spent; this row is closed. |
+| 1168 | `1168_coupon_remittance_bases.sql`, with `supabase/rollback/1168_coupon_remittance_bases_rollback.sql` and `supabase/tests/1168_coupon_remittance_bases_test.sql`, renamed from the 1096 files | PR #1282, `fix/1148-coupon-funder-frozen`, head `78a69b2d` (authored as **1096**) | **ALLOCATED 2026-12-08 05:48 EET.** The coupon money-base change, renumbered because master's high-water is 1161 and 1096 is below it. Free on all three sources at 05:48:17 over 2,592 refs: no file now, never in history, no row. **Must sort below 1169**: `1148_coupon_funder_frozen.sql:49` says that file reads the bodies this one writes. Not cut yet - held on the money-chain lane's answer whether 1096 was ever applied to staging or any other environment, because the already-applied marker is a string, `'1096: a coupon is money'`, read out of the live body; renaming it makes the branch miss a body that already carries the patch. The rename touches 359 token occurrences across the six files, including the marker strings and a `v_1148` identifier in this file's rollback. **CUT 2026-12-08 05:49 EET**, commit `7ef260771` on `78a69b2d` (local, not pushed), patch `1282-renumber-1168-1169.patch`, sha256 `dc9496f7007b3926a7c9f59b7201b96e5ecae4265c1e27389cca63a699e94edc`. `git apply --check` exit 0 on a clean `78a69b2d` worktree, `tool/check_migration_numbers.py` exit 0, 349 insertions and 349 deletions, all six paths renames. Numbers only, proved by reverse substitution: 1168 to 1096 and 1169 to 1148 reproduces each original byte for byte. **RELEASED TO THE MERGER 2026-12-08 05:54 EET**: the deploy lane queried both shared environments for both files' markers and found neither, registry and artifacts independently, with a positive control (19 function bodies on production and 15 on staging carry the `749:` (R8 - a figure from an earlier sweep whose statement was not retained) marker, so the same query can see a marker when one is there). No `_order_platform_coupon`, no `coupon_funder_merchant_id` column, no `platform_coupon` in the kind check, no registry rows, on staging or production; the eight scratch restore databases on the staging project are clean too. The only databases carrying either marker are the money-chain lane's 28 throwaway ones. **1096 stays claimed.** `origin/fix/1096-coupon-remittance-bases` (PR #1169, head `aa862e573`, 2026-12-07 14:35:44) still carries `1096_coupon_remittance_bases.sql` and its test, and both are byte-identical to the files renamed to 1168 here (blobs `c3a626061` and `ce9c9ecf1`); that branch has no rollback at 1096, so the rollback exists only in the 1168 rename. If it ever lands it must be closed as superseded, not merged beside 1168: two files with one body under two live numbers is the thing this ledger exists to prevent. **PR #1169 is that superseded branch and 1169 is also the migration number for `1169_coupon_funder_frozen.sql`** - they are different things, so a message that says only "1169" is ambiguous and should name the PR or the file. **LANDED 2026-12-08 09:33 EET**: `1168_coupon_remittance_bases.sql`, its rollback and its test are on master at `ac74b9d99`, brought in by `58a8a2393`. The number is spent; this row is closed. |
 | 1169 | `1169_coupon_funder_frozen.sql`, with `supabase/rollback/1169_coupon_funder_frozen_rollback.sql` and `supabase/tests/1169_coupon_funder_frozen_test.sql`, renamed from the 1148 files | PR #1282, `fix/1148-coupon-funder-frozen`, head `78a69b2d` (authored as **1148**) | **ALLOCATED 2026-12-08 05:48 EET.** Who funded a coupon is frozen on the order at creation, so an admin edit to `coupons.merchant_id` cannot move a merchant's commission after the fact. Renumbered for the same reason as 1168. **Must sort above 1168**, per that file's own order-of-application note. Same hold on prior application. Its rollback runs before 1168's, which 1168's rollback states at line 6. **CUT 2026-12-08 05:49 EET**, commit `7ef260771` on `78a69b2d` (local, not pushed), patch `1282-renumber-1168-1169.patch`, sha256 `dc9496f7007b3926a7c9f59b7201b96e5ecae4265c1e27389cca63a699e94edc`. `git apply --check` exit 0 on a clean `78a69b2d` worktree, `tool/check_migration_numbers.py` exit 0, 349 insertions and 349 deletions, all six paths renames. Numbers only, proved by reverse substitution: 1168 to 1096 and 1169 to 1148 reproduces each original byte for byte. **RELEASED TO THE MERGER 2026-12-08 05:54 EET** with 1168, on the same query and the same positive control. **LANDED 2026-12-08 09:33 EET**: `1169_coupon_funder_frozen.sql`, its rollback and its test are on master at `ac74b9d99`, brought in by `58a8a2393`. The number is spent; this row is closed. |
 | 1170 | `1170_two_insurance_switches.sql`, with its rollback and test renamed beside it | PR #836, `fix/921-two-insurance-switches`, head `3008d1147` | **ALLOCATED 2026-12-08 05:56 EET, and the file exists**: the merger cut this renumber itself in `3008d1147` ("1170: two insurance switches, one for captains and one for merchants"), six files, and pushed it, so this lane's own patch is **void** - a second cut would be a second rename of the same files. [re-derived v69, 3008d1147] The rename is complete: 0 lines in the migration and rollback still say 921, and the single remaining `921` in the test is the phone prefix `'+2010921'`. 921 is below master's high-water 1161, so it could never run as numbered. **Must sort below 1171.** The eight-ref hazard stands: the same body still sits as `921_two_insurance_switches.sql` on `fix/925-money-refusals`, `fix/926-wallet-credit-reference`, `fix/927-wallet-credit-reference-type-index`, `pr/864`, `pr/865` and `pr/890`, and the merger's merge-time body-duplicate refusal is what makes whichever copy lands first win. Not swept, on instruction. |
 | 1171 | `1171_money_refusals_stop_reporting_success.sql`, the rewritten file | PR #1319, `fix/925-money-refusals-rewrite`, commit `39953f8c` | **ALLOCATED 2026-12-08 05:56 EET, re-derived 06:00 at `39953f8c`.** Five surgeries on five function bodies, no full-body re-emission: it writes one line in each body so the two patches that landed on master since 925 (907 on `driver_accept_batch`, 908 on `admin_settle_from_insurance`) cannot be touched. **It no longer depends on 1170**: the merchant-refund surgery is 1170's, and 1170 carries the drift guard that refuses when the installed body already reads `_merchant_insurance_enabled` ("921 has already been applied, or 749 changed; re-read both before re-running"). The file's own header states the ordering consequence: applied first it trips 1170's guard, applied after 1170 its anchor is gone. That sentence is the file's claim, re-derive it before relying on it. Free on all three sources at 05:51:49 over 2,592 refs. Its postcheck is the one the new token check refuses: two of sixteen assertions are already true of the pre-image. |
@@ -2693,3 +2708,205 @@ land before 1080, and a lane that asks to jump the queue is told the consequence
   splices into the block 894 inserted, which is the failure the 18,878 file's header exists to prevent.
   approximation of the tool's own pglast parse, which is not installed here, so the figure stands as written and the 60 is recorded as the unverified one.
   Both patches were checked with `git apply --check` against the other applied, in both orders, and neither conflicts.
+
+## Appendix A - the statement behind R4, verbatim
+
+Re-runnable as one statement against production's SQL editor. It returns one row: holes, all objects present, nothing present, partial, objects checked. MD5 of the text between the fences is `7b6eb9706c0bf4f825adcf9fe936a4ff`; the file as the keeper ran it carried a trailing newline and hashes `55199bc7a90bf9af67aa3987f437585e`, and the two differ by that newline and nothing else.
+
+```sql
+with expected(hole, kind, name) as (values
+  ('721','function','products_fill_category_from_merchant'),
+  ('721','trigger','trg_products_fill_category'),
+  ('788','function','_order_recipient_phone_visible'),
+  ('788','function','delivery_contact_reason'),
+  ('788','table','order_recipient_phones'),
+  ('790','function','_driver_admin_gate_790'),
+  ('790','function','_driver_adopt_work_request_id'),
+  ('790','function','_driver_doc_object_locked_790'),
+  ('790','function','_driver_id_photo_review_790'),
+  ('790','function','_driver_identity_on_file'),
+  ('790','function','_driver_identity_verified_790'),
+  ('790','function','_driver_missing_docs_ar_790'),
+  ('790','function','_driver_phone_key'),
+  ('790','function','_driver_wr_id_rejected_790'),
+  ('790','function','admin_driver_application_view'),
+  ('790','function','admin_driver_document_gaps_790'),
+  ('790','function','admin_driver_duplicates_report'),
+  ('790','function','admin_record_driver_background_check'),
+  ('790','function','admin_review_driver_identity'),
+  ('790','function','driver_approval_documents_ready'),
+  ('790','function','driver_documents_bucket_790'),
+  ('790','function','driver_documents_rejected_ref_790'),
+  ('790','function','driver_documents_rereview_790'),
+  ('790','function','driver_missing_documents_790'),
+  ('790','function','drivers_duplicate_guard_790'),
+  ('790','function','drivers_identity_guard_790'),
+  ('790','function','enforce_driver_identity_grace'),
+  ('790','function','review_driver_application'),
+  ('790','function','vehicles_rereview_790'),
+  ('790','table','driver_background_checks_790'),
+  ('790','table','driver_identity_rejections_790'),
+  ('790','trigger','driver_documents_bucket_790'),
+  ('790','trigger','driver_documents_rejected_ref_790'),
+  ('790','trigger','driver_documents_rereview_790'),
+  ('790','trigger','drivers_duplicate_guard_790'),
+  ('790','trigger','drivers_identity_guard_790'),
+  ('790','trigger','vehicles_rereview_790'),
+  ('790','cron','driver-identity-grace-790'),
+  ('791','function','_driver_hold_offers_791'),
+  ('791','function','_driver_release_offers_791'),
+  ('791','function','_plate_key_791'),
+  ('791','function','admin_driver_application_view'),
+  ('791','function','admin_set_driver_document_expiry'),
+  ('791','function','admin_shared_plates_report'),
+  ('791','function','driver_complete_registration'),
+  ('791','function','drivers_offers_choice_791'),
+  ('791','function','drivers_offers_hold_guard_791'),
+  ('791','function','drivers_phone_release_791'),
+  ('791','function','enforce_driver_holds_791'),
+  ('791','function','review_driver_application'),
+  ('791','function','upsert_driver_document'),
+  ('791','trigger','drivers_offers_hold_guard_791'),
+  ('791','trigger','drivers_phone_release_791'),
+  ('791','trigger','drivers_zoffers_choice_791'),
+  ('791','cron','driver-holds-791'),
+  ('794','function','resolve_receiver_for_account'),
+  ('796','function','cashier_create_shop'),
+  ('797','function','users_guard_account_fields'),
+  ('797','trigger','users_guard_account_fields'),
+  ('798','function','drivers_guard_sensitive_fields'),
+  ('798','function','get_user_role'),
+  ('798','function','service_provider_public_pricing'),
+  ('803','function','_account_region_id'),
+  ('803','function','_exec_requires_grant'),
+  ('803','function','_has_explicit_grant'),
+  ('803','function','_member_exec_delete'),
+  ('803','function','_member_exec_revoke_sanction'),
+  ('803','function','_member_exec_sanction'),
+  ('803','function','_offer_exec_approve'),
+  ('803','function','_offer_exec_publish'),
+  ('803','function','add_admin_note'),
+  ('803','function','admin_update_member_profile'),
+  ('803','function','decide_user_verification'),
+  ('803','function','get_or_create_grace'),
+  ('803','function','restore_user'),
+  ('803','function','start_live_share'),
+  ('803','function','stop_live_share'),
+  ('803','function','update_member_dob'),
+  ('803','function','update_service_booking_status'),
+  ('830','function','_cash_warning_sweep'),
+  ('830','function','_settlement_escalation_sweep'),
+  ('835','function','resolve_my_merchant'),
+  ('837','function','cashier_daily_close'),
+  ('837','function','cashier_sync_push'),
+  ('851','function','_pay_shop_cancel_compensation'),
+  ('851','function','_wallet_resolve_account'),
+  ('851','function','my_day_movement'),
+  ('851','function','my_wallet_summary'),
+  ('854','function','_open_obligation_state'),
+  ('854','function','captain_open_obligations'),
+  ('854','function','merchant_list_open_obligations'),
+  ('855','function','_trg_insurance_adjustments_append_only'),
+  ('855','function','_trg_insurance_adjustments_no_truncate'),
+  ('855','function','_trg_insurance_ceiling_owner_only'),
+  ('855','function','insurance_adjust_preview'),
+  ('855','function','owner_adjust_insurance_balance'),
+  ('855','function','set_insurance_adjust_ceiling'),
+  ('855','table','insurance_adjustments'),
+  ('855','trigger','ia_append_only'),
+  ('855','trigger','ia_no_truncate'),
+  ('855','trigger','ps_insurance_ceiling_owner_only'),
+  ('856','function','_pos_block_void_returned'),
+  ('856','function','_pos_line_net'),
+  ('856','function','_pos_line_value'),
+  ('856','function','_pos_return_commission'),
+  ('856','function','cashier_daily_close'),
+  ('856','function','cashier_return_sale'),
+  ('856','function','cashier_return_undo'),
+  ('856','function','cashier_returns_list'),
+  ('856','function','cashier_sale_returnable'),
+  ('856','table','pos_return_flags'),
+  ('856','table','pos_return_lines'),
+  ('856','table','pos_returns'),
+  ('856','trigger','pos_sales_block_void_returned'),
+  ('858','function','cashier_sync_pull'),
+  ('861','function','driver_block_reason'),
+  ('861','function','my_block_reason'),
+  ('864','table','_864_grants_audit'),
+  ('865','function','_products_record_tombstone'),
+  ('865','function','cashier_sync_pull'),
+  ('865','table','pos_product_tombstones'),
+  ('865','trigger','products_record_tombstone'),
+  ('872','function','decide_id_verification'),
+  ('873','function','submit_customer_id_verification'),
+  ('874','function','_can_review_applications'),
+  ('875','function','_admin_level_uid'),
+  ('875','function','_default_admin_permissions_for'),
+  ('876','function','_admin_denied'),
+  ('876','function','_admin_record_readable'),
+  ('876','function','_admin_role_level'),
+  ('876','function','_admin_role_permissions_for'),
+  ('876','function','_default_admin_permissions_for'),
+  ('876','function','_level_default_permissions'),
+  ('876','function','owner_assign_admin_role'),
+  ('876','function','owner_deny_admin_permission'),
+  ('876','function','owner_lift_admin_permission_denial'),
+  ('876','function','owner_revoke_admin_role'),
+  ('876','table','admin_permission_denials'),
+  ('876','table','admin_role_assignments'),
+  ('879','function','_obligation_reminder_sweep'),
+  ('879','function','get_my_obligations'),
+  ('880','table','_acl_tightening_880_prestate'),
+  ('885','function','_admin_level_rank'),
+  ('885','function','_assert_may_appoint'),
+  ('885','function','_region_level'),
+  ('887','function','_withdrawal_request_region'),
+  ('887','function','admin_review_withdrawal'),
+  ('892','function','_892_replay_guard'),
+  ('892','table','_892_baseline'),
+  ('892','table','_892_pin_before'),
+  ('892','table','_892_revoked'),
+  ('894','function','_cash_handoff_from_goods_obligation'),
+  ('894','trigger','cash_handoff_after_goods_obligation'),
+  ('896','function','_896_lock_message_ar'),
+  ('896','function','captain_confirm_delivery_code'),
+  ('898','function','_products_stamp_updated_at'),
+  ('898','trigger','products_stamp_updated_at'),
+  ('900','function','cashier_sync_pull'),
+  ('903','function','cashier_sync_pull'),
+  ('907','function','_direct_handoff_captain_change'),
+  ('907','function','_driver_insurance_consume'),
+  ('907','function','_driver_insurance_release'),
+  ('907','function','_driver_insurance_reserve'),
+  ('907','function','_driver_insurance_reserve_capped'),
+  ('907','function','driver_file_handoff_complaint'),
+  ('907','function','driver_release_insurance_for_order'),
+  ('907','function','merchant_stop_remittance'),
+  ('907','trigger','trg_direct_handoff_captain_change'),
+  ('910','function','_910_rollback_guard'),
+  ('910','function','get_my_product_units'),
+  ('910','table','migration_910_marker'),
+  ('910','table','product_selling_units_910_backup'),
+  ('910','table','products_910_unit_columns_backup'),
+  ('917','function','revoke_appointment_right')
+), present as (
+  select e.hole, e.kind, e.name,
+         case e.kind
+           when 'function' then exists (select 1 from pg_proc p where p.proname = e.name and p.pronamespace = 'public'::regnamespace)
+           when 'table'    then to_regclass('public.' || e.name) is not null
+           when 'trigger'  then exists (select 1 from pg_trigger where tgname = e.name)
+           when 'cron'     then exists (select 1 from cron.job where jobname = e.name)
+         end as here
+  from expected e
+), per_hole as (
+  select hole, count(*) as objects, count(*) filter (where here) as present,
+         count(*) filter (where not here) as absent
+  from present group by hole
+)
+select count(*) as holes,
+       count(*) filter (where absent = 0) as all_objects_present,
+       count(*) filter (where present = 0) as nothing_present,
+       count(*) filter (where present > 0 and absent > 0) as partial,
+       sum(objects) as objects_checked
+from per_hole;
+```

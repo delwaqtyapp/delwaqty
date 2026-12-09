@@ -1,4 +1,4 @@
--- Rollback for migration 1170: the two insurance switches, back to one.
+-- Rollback for migration 1227: the two insurance switches, back to one.
 --
 -- What this restores: 853's seven function bodies and their triggers, byte for
 -- byte, so the platform is exactly where 853 left it: one 'insurance' key, one
@@ -228,7 +228,7 @@ CREATE TRIGGER mit_needs_feature BEFORE INSERT ON public.merchant_insurance_topu
   FOR EACH ROW EXECUTE FUNCTION public._trg_insurance_topup_needs_feature();
 
 -- ─── 853's reader, restored ───────────────────────────────────────────────
--- 1170 excluded the derived 'insurance' row from this function. The rollback puts
+-- 1227 excluded the derived 'insurance' row from this function. The rollback puts
 -- the row back, because with the split removed it is the only insurance row there
 -- is and the owner page has to see it.
 CREATE OR REPLACE FUNCTION public.get_platform_features()
@@ -258,10 +258,10 @@ REVOKE ALL ON FUNCTION public.get_platform_features() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_platform_features() TO authenticated;
 
 -- ─── 749's merchant refund, restored ──────────────────────────────────────
--- 1170 re-emitted this function to read the merchant switch. The rollback puts
+-- 1227 re-emitted this function to read the merchant switch. The rollback puts
 -- 749's body back exactly as 749 wrote it, one switch read and all: with the
 -- second switch gone there is nothing for the merchant predicate to read, and a
--- rollback that left 1170's version behind would reference a function it drops.
+-- rollback that left 1227's version behind would reference a function it drops.
 CREATE OR REPLACE FUNCTION public.admin_settle_customer_refund_from_merchant_insurance(p_order_id uuid, p_amount numeric, p_reason text)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'

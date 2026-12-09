@@ -1,7 +1,7 @@
--- 1170: two insurance switches, captain and merchant, moving independently.
+-- 1227: two insurance switches, captain and merchant, moving independently.
 --
 -- Proves: the merchant column and the two keys agree with the value the single
--- switch held at apply time (the copy is 1170's `SET merchant_insurance_enabled =
+-- switch held at apply time (the copy is 1227's `SET merchant_insurance_enabled =
 -- insurance_enabled`; this test can only assert agreement with whatever the
 -- source holds on the database it runs against, which on a fresh CI database is
 -- false - the copy-from-true case is proved by measurement, not here, and the
@@ -267,7 +267,7 @@ BEGIN
   ASSERT NOT public._merchant_insurance_enabled(), 'the merchant switch stays off for the next reader';
 
   PERFORM set_config('role','none',true);
-  RAISE NOTICE '1170 test: all assertions passed';
+  RAISE NOTICE '1227 test: all assertions passed';
 END $$;
 
 ROLLBACK;

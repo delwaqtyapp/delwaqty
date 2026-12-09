@@ -478,6 +478,11 @@ ALTER TABLE public.insurance_settings ALTER COLUMN insurance_enabled SET DEFAULT
 REVOKE ALL ON TABLE public.insurance_settings FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.insurance_settings ENABLE ROW LEVEL SECURITY;
 
+-- 1267: the comment inside this function's body promises "false when the row is missing", and the
+-- body does not keep that promise - COALESCE wraps the column, not the subquery, so a missing row
+-- returns no value at all and NOT NULL is NULL. 1267 replaces the body with the subquery form that
+-- keeps it. The body below is left byte for byte on purpose: it is what environments that already
+-- ran 749 have stored, and 1267's rollback pins it by md5 and length.
 CREATE OR REPLACE FUNCTION public._insurance_enabled()
  RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'

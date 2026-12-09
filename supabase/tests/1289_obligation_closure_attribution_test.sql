@@ -17,6 +17,11 @@
 --      constraints refuse, so it drops those two constraints inside the test transaction to write
 --      them, and the ROLLBACK at the end of the file restores the table. A pass there is a proof of
 --      the counting query, not of the constraints; cases 1 and 2 are the proof of the constraints.
+--   7. the repair runs on a non-empty A, B and C, and touches only the rows it is meant to touch:
+--      it backfills B for the two writers whose declaration it is, leaves B for every other writer
+--      alone, attributes C to the ledger row that bore the difference, and invents nothing for C
+--      where no ledger row exists. It calls public._1289_closure_backfill(), the same function the
+--      migration's census block calls, for the same reason case 6 calls the census function.
 
 BEGIN;
 
@@ -241,6 +246,118 @@ BEGIN
     'C did not grow by one for a settled row with an unresolved difference; before ' || v0::text || ', after ' || v1::text;
   ASSERT (v1->>'c_linked')::int - (v0->>'c_linked')::int = 0,
     'C counted a row as ledger-backed when no merchant_borne_excess row names it; before ' || v0::text || ', after ' || v1::text;
+END $$;
+
+-- ─── 7. the repair runs on a non-empty population ───
+-- Case 6 proves the counting query. A green there on an empty database is still not evidence that
+-- the repair works: A = B = C = 0 is a statement about an empty table. So this case seeds a
+-- non-empty A, B and C and runs public._1289_closure_backfill(), which is the function the
+-- migration's census block calls. The rules under test are the migration's own, not a copy of them.
+--
+-- The restriction in the B rule is the part worth proving. Only ('admin_code','merchant_confirm')
+-- rows are backfilled, because those two writers close by declaring the debt paid in full. Any
+-- other writer that left the amount NULL left it NULL while settling for less, and writing the full
+-- amount into it would erase the difference instead of recording it.
+DO $$
+DECLARE
+  v_shop_c uuid := gen_random_uuid();
+  v_shop_plain uuid := gen_random_uuid();
+  v_a uuid; v_b_ok uuid; v_b_other uuid; v_c_linked uuid; v_c_plain uuid; v_ledger bigint;
+  v_row public.driver_obligations;
+BEGIN
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+  SELECT v_shop_c, 'zz1289-shop-c', owner_uid, 'cafe', 'active' FROM zz1289
+  UNION ALL
+  SELECT v_shop_plain, 'zz1289-shop-plain', owner_uid, 'cafe', 'active' FROM zz1289;
+
+  ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_closure_attribution_check;
+  ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_shortfall_vocabulary_check;
+
+  -- A: settled, no settled_via, and a difference. The C rule requires a via, so the repair must not
+  -- reach it; the difference is there so that a repair which ignored that condition would show.
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_amount)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 60
+  RETURNING id INTO v_a;
+
+  -- B inside the rule: the writer declared the debt paid in full and recorded no amount.
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_via)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 'admin_code'
+  RETURNING id INTO v_b_ok;
+
+  -- B outside the rule: same shape, a writer that is not one of the two.
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_via)
+  SELECT (SELECT driver FROM zz1289), (SELECT shop FROM zz1289), 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 'zz1289_other_writer'
+  RETURNING id INTO v_b_other;
+
+  -- C with the ledger row that bore the difference, on its own merchant so no earlier case's ledger
+  -- row can satisfy the EXISTS and make this pass for the wrong reason.
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_via, settled_amount)
+  SELECT (SELECT driver FROM zz1289), v_shop_c, 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 'zz1289_backfill', 60
+  RETURNING id INTO v_c_linked;
+  INSERT INTO public.merchant_cash_ledger(merchant_id, kind, order_id, amount, balance_after)
+  VALUES (v_shop_c, 'merchant_borne_excess', NULL, 40, 40)
+  RETURNING id INTO v_ledger;
+
+  -- C with no ledger row anywhere for its merchant: grandfathered, not invented.
+  INSERT INTO public.driver_obligations(driver_id, merchant_id, kind, amount, owed_to, due_at, currency,
+                                        status, settled_via, settled_amount)
+  SELECT (SELECT driver FROM zz1289), v_shop_plain, 'goods', 100, 'merchant',
+         now() + interval '1 day', 'EGP', 'settled', 'zz1289_backfill', 60
+  RETURNING id INTO v_c_plain;
+
+  -- The premise, read back before the repair runs: a fixture that drifted fails as a fixture.
+  ASSERT (SELECT settled_via IS NULL AND shortfall_resolution IS NULL FROM public.driver_obligations WHERE id = v_a),
+    'A did not seed as a settled row with no settled_via';
+  ASSERT (SELECT settled_amount IS NULL AND settled_via = 'admin_code' FROM public.driver_obligations WHERE id = v_b_ok),
+    'B inside the rule did not seed with a NULL settled_amount';
+  ASSERT (SELECT settled_amount IS NULL AND settled_via = 'zz1289_other_writer' FROM public.driver_obligations WHERE id = v_b_other),
+    'B outside the rule did not seed with a NULL settled_amount';
+  ASSERT (SELECT shortfall_resolution IS NULL AND amount - settled_amount = 40 FROM public.driver_obligations WHERE id = v_c_linked),
+    'C with a ledger row did not seed as an unresolved difference of 40';
+  ASSERT (SELECT count(*) FROM public.merchant_cash_ledger WHERE id = v_ledger AND kind = 'merchant_borne_excess' AND merchant_id = v_shop_c) = 1,
+    'the ledger row the repair is meant to point at was not written';
+  ASSERT (SELECT shortfall_resolution IS NULL FROM public.driver_obligations WHERE id = v_c_plain),
+    'C without a ledger row did not seed unresolved';
+
+  PERFORM public._1289_closure_backfill();
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_a;
+  ASSERT v_row.settled_via IS NULL AND v_row.settled_amount = 60 AND v_row.shortfall_resolution IS NULL,
+    'the repair touched a row with no settled_via: via=' || COALESCE(v_row.settled_via, 'NULL')
+      || ' settled_amount=' || COALESCE(v_row.settled_amount::text, 'NULL')
+      || ' resolution=' || COALESCE(v_row.shortfall_resolution, 'NULL');
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_b_ok;
+  ASSERT v_row.settled_amount = 100 AND v_row.actual_amount = 100 AND v_row.shortfall = 0,
+    'the repair did not record the declaration for admin_code: settled_amount='
+      || COALESCE(v_row.settled_amount::text, 'NULL') || ' actual_amount='
+      || COALESCE(v_row.actual_amount::text, 'NULL') || ' shortfall='
+      || COALESCE(v_row.shortfall::text, 'NULL');
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_b_other;
+  ASSERT v_row.settled_amount IS NULL,
+    'the repair backfilled a writer outside its rule, which erases the difference that writer settled for: settled_amount='
+      || COALESCE(v_row.settled_amount::text, 'NULL');
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_c_linked;
+  ASSERT v_row.shortfall_resolution = 'merchant_borne' AND v_row.shortfall_ledger_id = v_ledger,
+    'the repair did not attribute C to the ledger row that bore the difference: resolution='
+      || COALESCE(v_row.shortfall_resolution, 'NULL') || ' ledger_id='
+      || COALESCE(v_row.shortfall_ledger_id::text, 'NULL') || ' expected ledger_id=' || v_ledger::text;
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_c_plain;
+  ASSERT v_row.shortfall_resolution IS NULL AND v_row.shortfall_ledger_id IS NULL,
+    'the repair invented an attribution for a row with no ledger row to point at: resolution='
+      || COALESCE(v_row.shortfall_resolution, 'NULL') || ' ledger_id='
+      || COALESCE(v_row.shortfall_ledger_id::text, 'NULL');
 END $$;
 
 

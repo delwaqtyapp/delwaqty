@@ -186,19 +186,18 @@ AS $function$
 $function$;
 REVOKE ALL ON FUNCTION public._1289_closure_census() FROM PUBLIC, anon, authenticated;
 
-DO $census1289$
-DECLARE
-  v jsonb; v_a int; v_b int; v_c int; v_c_linked int; v_backfilled_b int := 0; v_backfilled_c int := 0;
+-- THE TWO REPAIRS, IN ONE FUNCTION, FOR THE SAME REASON THE CENSUS IS ONE FUNCTION.
+-- The census block below runs these statements, and supabase/tests/1289_obligation_closure_attribution_test.sql
+-- runs them too, on rows it seeds with a non-empty A, B and C. A copy of those two UPDATEs in the test
+-- would be a test that can agree with itself while disagreeing with the file it claims to cover, and a
+-- backfill that only ever runs on an empty database is a backfill nobody has seen work. The counts it
+-- returns are the two numbers the NOTICE below prints.
+CREATE OR REPLACE FUNCTION public._1289_closure_backfill()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'public', 'pg_temp'
+AS $fn1289$
+DECLARE v_b int := 0; v_c int := 0;
 BEGIN
-  v := public._1289_closure_census();
-  v_a := (v->>'a')::int;
-  v_b := (v->>'b')::int;
-  v_c := (v->>'c')::int;
-  v_c_linked := (v->>'c_linked')::int;
-
-  RAISE NOTICE '1289 census: A (settled, no settled_via) = % -> grandfathered; B (settled, no settled_amount) = % -> backfilled from the declaring writer; C (settled with a difference, no resolution) = %, of which % have a merchant_borne_excess ledger row to point at and the rest are grandfathered',
-    v_a, v_b, v_c, v_c_linked;
-
   -- B: the two writers that close without an amount are declarations that the debt was paid in
   -- full. Writing the amount they declared is a record of the declaration, not a measurement.
   -- Restricted to those two settled_via values on purpose: any other writer that left the amount
@@ -211,7 +210,7 @@ BEGIN
          updated_at = now()
    WHERE status = 'settled' AND settled_amount IS NULL
      AND settled_via IN ('admin_code', 'merchant_confirm');
-  GET DIAGNOSTICS v_backfilled_b = ROW_COUNT;
+  GET DIAGNOSTICS v_b = ROW_COUNT;
 
   -- C, only where the ledger row that bore the difference already exists.
   UPDATE public.driver_obligations d
@@ -228,10 +227,31 @@ BEGIN
                   WHERE l.merchant_id = d.merchant_id
                     AND l.kind = 'merchant_borne_excess'
                     AND l.order_id IS NOT DISTINCT FROM d.order_id);
-  GET DIAGNOSTICS v_backfilled_c = ROW_COUNT;
+  GET DIAGNOSTICS v_c = ROW_COUNT;
+
+  RETURN jsonb_build_object('b', v_b, 'c', v_c);
+END
+$fn1289$;
+REVOKE ALL ON FUNCTION public._1289_closure_backfill() FROM PUBLIC, anon, authenticated;
+
+DO $census1289$
+DECLARE
+  v jsonb; v_a int; v_b int; v_c int; v_c_linked int; v_bf jsonb;
+BEGIN
+  v := public._1289_closure_census();
+  v_a := (v->>'a')::int;
+  v_b := (v->>'b')::int;
+  v_c := (v->>'c')::int;
+  v_c_linked := (v->>'c_linked')::int;
+
+  RAISE NOTICE '1289 census: A (settled, no settled_via) = % -> grandfathered; B (settled, no settled_amount) = % -> backfilled from the declaring writer; C (settled with a difference, no resolution) = %, of which % have a merchant_borne_excess ledger row to point at and the rest are grandfathered',
+    v_a, v_b, v_c, v_c_linked;
+
+  -- The two repairs and their counts. One call, so the test runs these statements.
+  v_bf := public._1289_closure_backfill();
 
   RAISE NOTICE '1289 census: backfilled % row(s) in B and % row(s) in C; % row(s) remain grandfathered and are named in the PR body as the follow-up',
-    v_backfilled_b, v_backfilled_c, v_a + (v_c - v_c_linked);
+    (v_bf->>'b')::int, (v_bf->>'c')::int, v_a + (v_c - v_c_linked);
 END
 $census1289$;
 

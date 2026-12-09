@@ -76,8 +76,32 @@ reclaim() {
     echo "reclaim: no supabase container to remove"
   fi
   supabase stop --no-backup >/dev/null 2>&1 || true
+  # The reservation that outlives the container is the network endpoint. `docker network
+  # prune` removes only networks it considers unused, and a network that still has an
+  # endpoint attached is not unused - so prune skips exactly the network holding the port,
+  # the probe sees no container and no host listener, and every attempt repeats the first.
+  # Remove the project's networks by name, then prune what is left.
+  local nets
+  nets="$(docker network ls --filter 'name=supabase_network_' --format '{{.Name}}' 2>/dev/null || true)"
+  if [ -n "$nets" ]; then
+    echo "reclaim: removing project network(s): $(printf '%s' "$nets" | tr '\n' ' ')"
+    printf '%s\n' "$nets" | xargs -r docker network rm >/dev/null 2>&1 \
+      || echo "reclaim: docker would not remove a project network; the start will decide"
+  else
+    echo "reclaim: no project network to remove"
+  fi
   docker network prune -f >/dev/null 2>&1 || true
   echo "reclaim: networks pruned"
+}
+
+# What a retry is worth is decided by whether anything changed. This is the state the
+# probe cannot see: docker's own inventory of networks and containers. Two attempts with
+# the same inventory are the same attempt.
+docker_state() {
+  {
+    docker network ls --format '{{.Name}}' 2>/dev/null || echo "networks-unreadable"
+    docker ps -a --format '{{.Names}} {{.Status}}' 2>/dev/null || echo "containers-unreadable"
+  } | sort
 }
 
 MIGRATIONS_DIR="supabase/migrations"
@@ -120,7 +144,7 @@ main() {
     return 1
   fi
 
-  local attempt started=0
+  local attempt started=0 prev_state="" state
   # The trap is what makes a failed start leave the tree whole: the files are the
   # repository's, not a scratch copy, and a job that ends with them in /tmp is a job
   # whose next step reads a tree that is missing a migration.
@@ -128,6 +152,12 @@ main() {
   trap restore_migrations EXIT
   for attempt in 1 2 3; do
     reclaim
+    state="$(docker_state)"
+    if [ "$attempt" -gt 1 ] && [ "$state" = "$prev_state" ]; then
+      echo "::error::docker's inventory after reclaim is identical to the one attempt $((attempt - 1)) started from, so attempt $attempt would repeat attempt $((attempt - 1)) exactly. Stopping here instead of spending the same ninety seconds a third time."
+      break
+    fi
+    prev_state="$state"
     if supabase db start "$@"; then
       started=1
       break

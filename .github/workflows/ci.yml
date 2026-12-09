@@ -634,6 +634,19 @@ jobs:
         # The no-op half of a required check. It creates the check run by the required name and
         # concludes success, so a PR that touches no SQL still satisfies branch protection and the
         # summary says plainly that no database work was done.
+        #
+        # The price, recorded here because the merge box cannot record it: on the db == 'false'
+        # path this job does no database work and reports success anyway, deliberately. A required
+        # context is matched by an exact name and can only be satisfied by a run that exists -
+        # 'neutral' does not satisfy it. So a green here no longer distinguishes a suite that ran
+        # from a diff with nothing to test. That distinction lives in the annotation and the step
+        # summary below, and nowhere else: do not read this green as proof that the suite ran.
+        #
+        # Every other condition in this job is the negative form, needs.changes.outputs.db
+        # != 'false', and that is deliberate. An empty or absent output means the detector did not
+        # answer, and an unanswered detector must run the suite, not skip it. Rewriting them to
+        # == 'true' would turn a failed or missing detector into a no-op green - the same defect
+        # this job was fixed to remove, arriving from the other side.
         if: ${{ needs.changes.outputs.db == 'false' }}
         run: |
           echo "::notice title=pgTAP RLS negative tests::No SQL changed in this diff, so no database work was done. This check still ran and still reports, because a required context that a path filter can skip is one a PR can make vanish."

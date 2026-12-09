@@ -42,6 +42,44 @@ NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
+# The lane a producer string names, as one comparable key. The registry lists the strings verdicts
+# have actually used, and one lane can appear under more than one of them: `ci lane` and
+# `delwaqty CI lane` are the same lane, and `tool/lanes.txt` carries both. Comparing the raw strings
+# made two verdicts that agree about who produced a change read as a disagreement - a head that was
+# signed by both lanes in front of the owner was refused on a capital letter and a prefix. So the
+# comparison is on this key, while what the verdicts actually said is still printed verbatim.
+lane_canon() { norm "$1" | sed 's/^delwaqty //'; }
+
+# canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
+canon_set() {
+  if [ "$MUTANT" = "raw_producer_compare" ]; then printf '%s' "$1"; return 0; fi
+  printf '%s' "$1" | awk -F'[|]' '{
+    n=0
+    for (i=1;i<=NF;i++) {
+      v=$i; gsub(/^[ \t]+|[ \t]+$/,"",v); if (v=="") continue
+      v=tolower(v); gsub(/[ \t]+/," ",v); sub(/^delwaqty /,"",v)
+      if (!(v in seen)) { seen[v]=1; out[n++]=v }
+    }
+    s=""; for (i=0;i<n;i++) s = s (i ? " | " : "") out[i]
+    print s
+  }'
+}
+
+# producers_at_head <comments.json> <head> -> the PRODUCED BY values of the GO verdicts that name
+# that head, joined by " | ". A GO that names an older head is not evidence about this one: reading
+# the producer from every GO on the pull request meant a head that had moved after a GO existed was
+# judged against a producer that had never seen it, and read REFUSED instead of the neutral "nothing
+# to judge yet" the gate is supposed to post for a head nobody has reviewed.
+producers_at_head() {
+  jq -r --arg head "$2" --arg mut "$MUTANT" '
+    [ .[]
+      | select(.body|test("(?m)^VERDICT:\\s*GO"))
+      | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
+          h: ([.body | scan("(?m)^HEAD:[ ]*([0-9a-fA-F]+)")] | (.[0][0] // "")) }
+      | select($mut == "producer_from_any_head" or .h == $head)
+      | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+}
+
 # The lane registry: the only producer and approver names the gate will accept. Read from the same
 # checkout as this script, so a lane list a pull request adds cannot vouch for that pull request.
 # The registry is always the one beside this script. It is deliberately not configurable: a gate
@@ -359,6 +397,25 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
   run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane"
+  # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
+  # that name the head being judged contribute one. Both were measured on a real pull request at a
+  # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
+  # refused a head both had approved, printing "the GO verdicts disagree about PRODUCED BY".
+  local pc
+  pc=$(canon_set "ci lane | delwaqty CI lane | delwaqty ci lane")
+  if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zd three spellings of one lane canon to one lane"
+  else failn=$((failn+1)); echo "FAIL  zd canon_set said '$pc', wanted 'ci lane'"; fi
+  pc=$(canon_set "ci lane | security reviewer")
+  if [ "$pc" = "ci lane | security reviewer" ]; then pass=$((pass+1)); echo "PASS  ze two different lanes still disagree after canonicalisation"
+  else failn=$((failn+1)); echo "FAIL  ze canon_set said '$pc', wanted 'ci lane | security reviewer'"; fi
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'delwaqty CI lane')" 3)" > "$tmp/zspell.json"
+  pc=$(canon_set "$(producers_at_head "$tmp/zspell.json" "$head")")
+  if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zf two lanes naming one producer two ways agree at the head"
+  else failn=$((failn+1)); echo "FAIL  zf producers at the head said '$pc', wanted 'ci lane'"; fi
+  w "$(cmt "$(body "$other" GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zold.json"
+  pc=$(producers_at_head "$tmp/zold.json" "$head")
+  if [ -z "$pc" ]; then pass=$((pass+1)); echo "PASS  zg a GO naming an older head contributes no producer at this one"
+  else failn=$((failn+1)); echo "FAIL  zg an older GO supplied producer '$pc' at a head it does not name"; fi
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -403,6 +460,8 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate raw_producer_compare zd zf
+  mutate producer_from_any_head zg
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -485,15 +544,17 @@ live() {
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced
-  produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
+  local produced_raw produced
+  produced_raw=$(producers_at_head "$dir/comments.json" "$head")
+  produced=$(canon_set "$produced_raw")
   echo "head: $head"
-  echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
+  echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   if [ -z "$produced" ]; then
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
+  # The disagreement test is on the lane each verdict names, not on the string it used to name it.
+  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced_raw"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
   local rc; gate "$dir" "$produced"; rc=$?

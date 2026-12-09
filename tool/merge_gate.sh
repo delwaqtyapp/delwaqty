@@ -392,6 +392,19 @@ APPROVED BY: security reviewer
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
   run_case "q a fenced block inside a comment is not a verdict" 2 "$tmp/money.json" "CI lane" "" "$tmp/q.json" "" "needs two distinct APPROVED BY values"
+  # The non-money twin. q alone cannot test the verdict-shape rule: its diff is money, so the
+  # money rule refuses it whatever the fenced block is read as, and the mutants run proved it -
+  # loosening the verdict rule left q green. This case has the same shape and no second rule that
+  # can refuse it, so the verdict-shape rule is the only thing between it and a pass.
+  w "$(cmt "Reviewed. For reference the other lane wrote:
+
+\`\`\`
+HEAD: $head
+VERDICT: GO
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane
+\`\`\`" 2)" > "$tmp/q_twin.json"
+  run_case "q2 a fenced verdict on a non-money diff is not a verdict" 4 "$tmp/code.json" "CI lane" "" "$tmp/q_twin.json" "" "no GO naming the head"
   run_case "r VERDICT: NO-GO refuses" 2 "$tmp/money.json" "CI lane" "" "$tmp/r.json" "" "NO-GO"
   run_case "s empty file list refuses" 2 "$tmp/empty.json" "CI lane" "" "$tmp/a.json" "" "changed-file list is empty"
   run_case "t same-lane GO at an older head clears nothing" 2 "$tmp/money.json" "CI lane" "" "$tmp/t.json" "" "posted a HOLD"
@@ -550,7 +563,13 @@ mutations() {
   mutate no_digest ze
   mutate stale_every_go zh
   mutate template_counts zl
-  mutate loose_verdict zk q
+  # zk, not q and not q2. q's diff is money, so the money rule refuses it and the claim that the
+  # verdict-shape rule protects it was false. q2 is the non-money twin built to carry that claim,
+  # and it does not carry it either: measured 2026-12-09, under this mutant q2 still exits 4 with
+  # "no GO naming the head", because the mutant widens which line is read as the VERDICT and the
+  # HEAD line inside the fence is still not read - so the twin stays green and proves nothing about
+  # this rule. It stays as a case (a fenced verdict is not a verdict) but not as the red case.
+  mutate loose_verdict zk
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

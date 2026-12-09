@@ -1,17 +1,24 @@
 -- 1274_arrival_penalty_and_door_refusal_rollback.sql
 --
--- Puts back the four bodies exactly as 1274 found them - accept_ride_request as
--- 217 wrote it, driver_arrive as 614 wrote it, cancel_order as 503 wrote it and
--- the 2-arg captain_report_customer_refused as 849 wrote it - then drops what
--- 1274 added: the fee-aware 3-arg refusal report, the merchant penalty table and
--- its two functions, the five ride evidence columns, and the merchant value on
--- rides.cancelled_by.
+-- Puts back the four bodies exactly as 1274 found them - which is NOT the body of
+-- the migration that first wrote each function. accept_ride_request comes back as
+-- 217 + 706 + 1175 (a6b3b59f / 4580) and cancel_order as 503 + 652 + 655
+-- (b4e561ad / 4490), because those later anchor patches are the live bodies: 706's
+-- same-merchant multi-order gate, 1175's _driver_accept_state gate, 652's region
+-- threading and 655's admin_has_row_permission. Restoring 217's or 503's own body
+-- would delete all four - a security downgrade delivered by the undo path, which
+-- is what this file did before it was corrected. driver_arrive comes back as 614
+-- wrote it and the 2-arg captain_report_customer_refused as 849 wrote it, because
+-- nothing patched either after.
 --
--- It refuses when an installed body is not the one 1274 wrote, so it cannot
--- overwrite a body this file did not install. The two bodies 1274 re-emits in
--- full are pinned by md5 and length; the two it patches by anchor are pinned by
--- the marker 1274 inserts, because the installed text is the old body with that
--- marker in it and a hash of it would name the patch rather than the function.
+-- Then it drops what 1274 added: the fee-aware 3-arg refusal report, the merchant
+-- penalty table and its two functions, the five ride evidence columns, and the
+-- merchant value on rides.cancelled_by.
+--
+-- It refuses when an installed body is not the one 1274 wrote, and it proves what
+-- it restored rather than assuming it: the two anchor-patched bodies are reversed
+-- and then checked against the chain-left hash, and the two bodies 1274 re-emits
+-- in full are pinned by md5 and length on the way in.
 --
 -- Restore first, drop last: a rollback that drops and then fails leaves less than
 -- it started with.
@@ -30,110 +37,65 @@ BEGIN
   IF v_md5 IS DISTINCT FROM 'c7435759a1f1db6e941cb60fdd42d69a' OR v_len IS DISTINCT FROM 317 THEN
     RAISE EXCEPTION '1274 rollback: the installed 2-arg captain_report_customer_refused body is md5 % length %, not the one 1274 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
-  v_def := pg_get_functiondef(to_regprocedure('public.accept_ride_request(uuid,uuid)'));
-  IF position('/* 1274 A:' in v_def) = 0 THEN
-    RAISE EXCEPTION '1274 rollback: accept_ride_request carries no 1274 A marker; it is not the body this file patched';
-  END IF;
-  v_def := pg_get_functiondef(to_regprocedure('public.cancel_order(uuid,text)'));
-  IF position('/* 1274 C */' in v_def) = 0 THEN
-    RAISE EXCEPTION '1274 rollback: cancel_order carries no 1274 C marker; it is not the body this file patched';
-  END IF;
+  -- No marker check for the two anchor-patched bodies here. A marker proves the
+  -- insert is present; it says nothing about the body behind it, and a rollback
+  -- that trusted it is how this file came to restore 217's and 503's bodies over
+  -- 706/1175 and 652/655. Each restore block below checks the full installed hash
+  -- before it touches anything and the full restored hash after.
 END $drift$;
 
 -- ─────────── restore the four bodies ───────────
-CREATE OR REPLACE FUNCTION public.accept_ride_request(p_ride_id uuid, p_driver_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+--
+-- accept_ride_request: the body the chain leaves, not 217's
+-- NOT 217's body. 706 gave accept_ride_request the same-merchant multi-order gate
+-- and 1175 gave it _driver_accept_state; a rollback that wrote 217's body back
+-- would delete both - a security downgrade delivered by the undo path. So this
+-- removes the block 1274 inserted and proves, by hash, that what is left is the
+-- body the chain leaves: a6b3b59f / 4580, the same hash the forward file pins on
+-- the way in. e16e97c0 / 5513 is what 1274 installs, which is the guard below.
+DO $rba$
 DECLARE
-  v_owner UUID;
-  v_status TEXT;
-  v_req_status TEXT;
-  v_expires timestamptz;
-  v_otp TEXT;
-  drv drivers%ROWTYPE;
-  veh vehicles%ROWTYPE;
+  v_sig constant text := 'public.accept_ride_request(uuid,uuid)';
+  v_installed_md5 constant text := 'e16e97c02fde7ec7d2de3fe219554bc6';
+  v_installed_len constant int := 5513;
+  v_restored_md5 constant text := 'a6b3b59feda18c684d1e26b8b80d1e23';
+  v_restored_len constant int := 4580;
+  v_anchor constant text := $q$  UPDATE ride_requests SET status = 'accepted', responded_at = NOW()$q$;
+  v_add constant text := $w$  /* 1274 A: where he was when he accepted, and how far the shop was from it. */
+  UPDATE public.rides
+     SET accepted_lat = COALESCE(drv.current_latitude, dl.latitude),
+         accepted_lon = COALESCE(drv.current_longitude, dl.longitude),
+         accepted_distance_km = CASE
+           WHEN COALESCE(drv.current_latitude, dl.latitude) IS NOT NULL
+            AND COALESCE(drv.current_longitude, dl.longitude) IS NOT NULL
+           THEN ROUND((1.4 * public.haversine_km(
+                  COALESCE(drv.current_latitude, dl.latitude)::float8,
+                  COALESCE(drv.current_longitude, dl.longitude)::float8,
+                  r0.pickup_latitude::float8, r0.pickup_longitude::float8))::numeric, 3)
+         END
+    FROM (SELECT r.pickup_latitude, r.pickup_longitude FROM public.rides r WHERE r.id = p_ride_id) r0
+    LEFT JOIN public.driver_locations dl ON dl.driver_id = p_driver_id
+   WHERE public.rides.id = p_ride_id;
+$w$;
+  v_def text;
+  v_md5 text;
+  v_len int;
 BEGIN
-  SELECT * INTO drv FROM public.drivers WHERE id=p_driver_id FOR UPDATE;
-  IF auth.uid() IS NULL OR drv.user_id IS DISTINCT FROM auth.uid() THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'forbidden');
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = v_sig::regprocedure;
+  IF v_md5 IS DISTINCT FROM v_installed_md5 OR v_len IS DISTINCT FROM v_installed_len THEN
+    RAISE EXCEPTION '1274 rollback: accept_ride_request is md5 % length %, not the body 1274 installed (% / %); refusing to touch a body this file did not write',
+      v_md5, v_len, v_installed_md5, v_installed_len;
   END IF;
-  IF drv.location_updated_at IS NULL OR drv.location_updated_at <= now()-interval '2 minutes' THEN
-    RETURN jsonb_build_object('success',false,'reason','stale_location');
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  EXECUTE replace(v_def, v_add || v_anchor, v_anchor);
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = v_sig::regprocedure;
+  IF v_md5 IS DISTINCT FROM v_restored_md5 OR v_len IS DISTINCT FROM v_restored_len THEN
+    RAISE EXCEPTION '1274 rollback: accept_ride_request came back as md5 % length %, not the chain-left body % / %; restoring an older body would delete 706 and 1175',
+      v_md5, v_len, v_restored_md5, v_restored_len;
   END IF;
-  IF drv.is_verified IS DISTINCT FROM true OR drv.is_active IS DISTINCT FROM true
-     OR drv.status IS DISTINCT FROM 'online' THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'driver_ineligible');
-  END IF;
-  -- Serialize by ride before offer rows, so competing acceptances do not
-  -- deadlock while expiring one another's offers.
-  SELECT status INTO v_status FROM public.rides WHERE id=p_ride_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'ride_unavailable');
-  END IF;
-  IF EXISTS (SELECT 1 FROM rides WHERE driver_id = p_driver_id
-             AND status IN ('matched','arrived','inTrip')) THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'driver_busy');
-  END IF;
-
-  SELECT status, expires_at INTO v_req_status, v_expires FROM ride_requests
-    WHERE ride_id = p_ride_id AND driver_id = p_driver_id FOR UPDATE;
-  IF v_req_status IS NULL THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'no_offer');
-  END IF;
-  IF v_req_status = 'offered' AND (v_expires IS NULL OR v_expires <= now()) THEN
-    UPDATE public.ride_requests SET status='expired', responded_at=now()
-      WHERE ride_id=p_ride_id AND driver_id=p_driver_id;
-    RETURN jsonb_build_object('success', false, 'reason', 'offer_expired');
-  END IF;
-  IF v_req_status <> 'offered' THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'offer_' || v_req_status);
-  END IF;
-
-  IF v_status IS DISTINCT FROM 'searching' THEN
-    UPDATE ride_requests SET status = 'expired', responded_at = NOW()
-      WHERE ride_id = p_ride_id AND driver_id = p_driver_id;
-    RETURN jsonb_build_object('success', false, 'reason', 'ride_unavailable');
-  END IF;
-
-  SELECT * INTO drv FROM drivers WHERE id = p_driver_id;
-  SELECT * INTO veh FROM vehicles
-    WHERE id=drv.active_vehicle_id AND driver_id=p_driver_id AND is_active=true;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', false, 'reason', 'no_active_vehicle');
-  END IF;
-  v_otp := lpad((floor(random() * 10000))::INT::TEXT, 4, '0');
-
-  UPDATE rides SET
-    driver_id = p_driver_id,
-    driver_name = drv.full_name,
-    driver_phone = drv.phone,
-    vehicle_type = COALESCE(veh.category, drv.vehicle_type),
-    vehicle_plate = COALESCE(veh.plate_number, drv.vehicle_plate),
-    vehicle_color = COALESCE(veh.color, drv.vehicle_color),
-    driver_latitude = drv.current_latitude,
-    driver_longitude = drv.current_longitude,
-    status = 'matched',
-    matched_at = NOW(),
-    accepted_at = NOW(),
-    pickup_otp = v_otp
-  WHERE id = p_ride_id;
-
-  UPDATE ride_requests SET status = 'accepted', responded_at = NOW()
-    WHERE ride_id = p_ride_id AND driver_id = p_driver_id;
-  UPDATE ride_requests SET status = 'expired', responded_at = NOW()
-    WHERE ride_id = p_ride_id AND driver_id <> p_driver_id AND status = 'offered';
-
-  INSERT INTO trip_events (ride_id, event_type, actor) VALUES (p_ride_id, 'accepted', 'driver');
-  -- NOTE: OTP intentionally NOT included in the driver-facing return payload.
-  RETURN jsonb_build_object('success', true);
-END;
-$function$;
-
-REVOKE ALL ON FUNCTION public.accept_ride_request(p_ride_id uuid, p_driver_id uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.accept_ride_request(p_ride_id uuid, p_driver_id uuid) TO authenticated, postgres, service_role;
+END $rba$;
 
 CREATE OR REPLACE FUNCTION public.driver_arrive(p_ride_id uuid, p_driver_id uuid)
  RETURNS jsonb
@@ -170,102 +132,49 @@ $function$;
 REVOKE ALL ON FUNCTION public.driver_arrive(p_ride_id uuid, p_driver_id uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_arrive(p_ride_id uuid, p_driver_id uuid) TO authenticated, postgres, service_role;
 
-CREATE OR REPLACE FUNCTION public.cancel_order(p_order_id uuid, p_reason text DEFAULT NULL::text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-declare
-  v_order public.orders%rowtype;
-  v_uid uuid := auth.uid();
-  v_suspend_after boolean := false;
-  v_refunded boolean := false;
-  v_actor uuid;
-  v_suspension_days integer;
-begin
-  if v_uid is null then
-    return jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
-  end if;
-
-  select * into v_order from public.orders where id = p_order_id for update;
-  if v_order.id is null then
-    return jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
-  end if;
-
-  if v_order.user_id is distinct from v_uid and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_permission('ORDER_CANCEL')) then
-    return jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  end if;
-
-  if v_order.status in ('delivered', 'cancelled') then
-    return jsonb_build_object('ok', false, 'code', 'NOT_CANCELLABLE', 'status', v_order.status);
-  end if;
-
-  -- Customer self-cancel policy (owner-confirmed 2026-11-21, mig 185):
-  -- no solo-cancel once the order is out for delivery, and a MONTHLY
-  -- allowance of 2 customer cancels (Cairo calendar month; further cancels
-  -- go through merchant/support).
-  if v_uid = v_order.user_id and not (public._admin_write_scope(public._ops_scope_region(public._merchant_region_id(v_order.merchant_id))) AND public.admin_has_permission('ORDER_CANCEL')) then
-    if v_order.status = 'delivering' then
+-- ─────────── restore cancel_order to the body the chain left ────────────────
+-- NOT 503's body. 652 threaded the row's region into both ORDER_CANCEL calls and
+-- 655 replaced them with admin_has_row_permission, which is the NULL-region
+-- unscoped-grant ruling; a rollback that wrote 503's body back would revert that
+-- ruling inside the cancel path. Same shape as the block above: remove 1274's
+-- insert, then prove the result is the chain-left body (d27b06ea / 4818).
+DO $rbc$
+DECLARE
+  v_sig constant text := 'public.cancel_order(uuid,text)';
+  v_installed_md5 constant text := 'd27b06ea3cc143580385d4b2719958e5';
+  v_installed_len constant int := 4818;
+  v_restored_md5 constant text := 'b4e561ad9eb7b66bd6f9fabbaa81b6e0';
+  v_restored_len constant int := 4490;
+  v_anchor constant text := $q$    if v_order.status = 'delivering' then
       return jsonb_build_object('ok', false, 'code', 'OUT_FOR_DELIVERY', 'status', v_order.status);
+    end if;$q$;
+  v_add constant text := $w$    /* 1274 C */
+    if exists (select 1 from public.rides r
+                where r.order_id = v_order.id
+                  and r.arrived_at is not null
+                  and r.status in ('arrived', 'inTrip')) then
+      return jsonb_build_object('ok', false, 'code', 'CAPTAIN_ARRIVED', 'status', v_order.status);
     end if;
-    -- 188: the 3rd monthly cancel EXECUTES and triggers a suspension
-    -- (length configurable by the owner since 393); it is not blocked.
-    if (select count(*) from public.orders
-         where user_id = v_uid and cancelled_by = 'customer'
-           and cancelled_at >= date_trunc('month', now() at time zone 'Africa/Cairo') at time zone 'Africa/Cairo') >= 2 then
-      v_suspend_after := true;
-    end if;
-  end if;
-
-  -- 194: shared finalizer owns stock/coupon/refund/order+ride cancellation.
-  v_refunded := v_order.payment_status = 'paid';
-  perform public._finalize_order_cancel(
-    p_order_id,
-    case when v_uid = v_order.user_id then 'customer' else 'admin' end,
-    coalesce(p_reason, v_order.cancelled_reason, 'Order cancelled'),
-    true, true, true,
-    case when v_uid is distinct from v_order.user_id then 'system' else 'rider' end);
-
-  -- Driver and merchant cancel notices come from the notify_order_events trigger (status -> cancelled), not from here:
-  -- sending them here as well produced two pushes per cancel.
-
-  -- 188/393: suspension after the 3rd monthly cancel. The duration comes
-  -- from platform_settings.cancel_suspension_days (owner-only, default 5);
-  -- the moderation engine owns account_status. The message routes the
-  -- customer to in-app support to understand the repeated cancellations.
-  if v_suspend_after then
-    v_actor := coalesce(
-      (select id from public.users where role = 'owner' order by created_at limit 1),
-      v_order.user_id);
-    v_suspension_days := coalesce(
-      (select ps.cancel_suspension_days
-         from public.platform_settings ps
-        where ps.id = 'default'),
-      5);
-    perform public._member_exec_sanction(
-      v_actor, v_order.user_id, 'suspension',
-      'تجاوز سماحية الإلغاء الشهرية (إلغاء ثالث خلال شهر واحد)', v_suspension_days);
-    insert into public.notifications (user_id, title, body, type, data, deep_link, send_push)
-    values (v_order.user_id,
-            'تم إيقاف حسابك ' || v_suspension_days || ' يوم',
-            'تم تنفيذ إلغاء الطلب، لكن ده ثالث إلغاء ليك هذا الشهر (السماحية: 2). اتوقف حسابك ' || v_suspension_days || ' يوم. تواصل مع الدعم من التطبيق عشان تفهم سبب تكرار الإلغاء وإزاي تتجنب الإيقاف مرة تانية.',
-            'account',
-            jsonb_build_object('event', 'cancel_suspension', 'order_id', v_order.id,
-                               'duration_days', v_suspension_days),
-            '/support',
-            true);
-    return jsonb_build_object('ok', true, 'code', 'OK', 'status', 'cancelled',
-                              'refunded', v_refunded, 'suspended', true,
-                              'suspension_days', v_suspension_days);
-  end if;
-
-  return jsonb_build_object('ok', true, 'code', 'OK', 'status', 'cancelled', 'refunded', v_refunded);
-end;
-$function$;
-
-REVOKE ALL ON FUNCTION public.cancel_order(p_order_id uuid, p_reason text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.cancel_order(p_order_id uuid, p_reason text) TO authenticated, postgres, service_role;
+$w$;
+  v_def text;
+  v_md5 text;
+  v_len int;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = v_sig::regprocedure;
+  IF v_md5 IS DISTINCT FROM v_installed_md5 OR v_len IS DISTINCT FROM v_installed_len THEN
+    RAISE EXCEPTION '1274 rollback: cancel_order is md5 % length %, not the body 1274 installed (% / %); refusing to touch a body this file did not write',
+      v_md5, v_len, v_installed_md5, v_installed_len;
+  END IF;
+  v_def := pg_get_functiondef(v_sig::regprocedure);
+  EXECUTE replace(v_def, v_anchor || E'\n' || v_add, v_anchor);
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = v_sig::regprocedure;
+  IF v_md5 IS DISTINCT FROM v_restored_md5 OR v_len IS DISTINCT FROM v_restored_len THEN
+    RAISE EXCEPTION '1274 rollback: cancel_order came back as md5 % length %, not the chain-left body % / %; restoring an older body would revert 652 and 655',
+      v_md5, v_len, v_restored_md5, v_restored_len;
+  END IF;
+END $rbc$;
 
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid,
   p_note text DEFAULT NULL)

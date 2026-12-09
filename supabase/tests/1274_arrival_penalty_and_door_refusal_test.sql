@@ -39,7 +39,7 @@ DECLARE
   r5 uuid := gen_random_uuid();
   r6 uuid := gen_random_uuid();
   r7 uuid := gen_random_uuid();
-  v jsonb; n integer; amt numeric; st text; cby text;
+  v jsonb; n integer; amt numeric; st text; cby text; v_def text; ins text; vmd5 text; vlen integer;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
@@ -254,6 +254,45 @@ BEGIN
   SELECT arrival_distance_m INTO amt FROM public.rides
    WHERE driver_id = dr AND status = 'arrived' ORDER BY created_at DESC LIMIT 1;
   ASSERT amt IS NULL, '1274: a stale fix must record no distance, got '||coalesce(amt::text,'null');
+
+  -- ── 11. the rollback's target is the body the chain leaves, not the first writer ──
+  -- The rollback removes 1274's insert and must land on 217 + 706 + 1175 for
+  -- accept_ride_request and 503 + 652 + 655 for cancel_order. Restoring 217's or
+  -- 503's own body instead would delete 706's same-merchant multi-order gate,
+  -- 1175's _driver_accept_state gate, 652's region threading and 655's
+  -- admin_has_row_permission - a security downgrade delivered by the undo path,
+  -- which is exactly what the rollback did before it was corrected. Each block
+  -- below performs the reversal the rollback performs and asserts where it lands.
+  v_def := pg_get_functiondef('public.accept_ride_request(uuid,uuid)'::regprocedure);
+  ins := substring(v_def from position('/* 1274 A:' in v_def)
+                       for position('  UPDATE ride_requests SET status = ''accepted'', responded_at = NOW()' in v_def)
+                         - position('/* 1274 A:' in v_def));
+  ASSERT length(ins) > 0, '1274: the accept_ride_request insert was not found, so this proof cannot run';
+  EXECUTE replace(v_def, ins || '  UPDATE ride_requests SET status = ''accepted'', responded_at = NOW()',
+                        '  UPDATE ride_requests SET status = ''accepted'', responded_at = NOW()');
+  SELECT md5(prosrc), length(prosrc) INTO vmd5, vlen
+    FROM pg_proc WHERE oid = 'public.accept_ride_request(uuid,uuid)'::regprocedure;
+  ASSERT vmd5 = 'a6b3b59feda18c684d1e26b8b80d1e23' AND vlen = 4580,
+    '1274: removing the insert left accept_ride_request as '||vmd5||'/'||vlen||
+    ', not the chain-left body a6b3b59f/4580 - a rollback on this body would delete 706 and 1175';
+
+  v_def := pg_get_functiondef('public.cancel_order(uuid,text)'::regprocedure);
+  ins := $t$
+    /* 1274 C */
+    if exists (select 1 from public.rides r
+                where r.order_id = v_order.id
+                  and r.arrived_at is not null
+                  and r.status in ('arrived', 'inTrip')) then
+      return jsonb_build_object('ok', false, 'code', 'CAPTAIN_ARRIVED', 'status', v_order.status);
+    end if;
+$t$;
+  ASSERT position(ins in v_def) > 0, '1274: the cancel_order insert was not found, so this proof cannot run';
+  EXECUTE replace(v_def, ins, '');
+  SELECT md5(prosrc), length(prosrc) INTO vmd5, vlen
+    FROM pg_proc WHERE oid = 'public.cancel_order(uuid,text)'::regprocedure;
+  ASSERT vmd5 = 'b4e561ad9eb7b66bd6f9fabbaa81b6e0' AND vlen = 4490,
+    '1274: removing the insert left cancel_order as '||vmd5||'/'||vlen||
+    ', not the chain-left body b4e561ad/4490 - a rollback on this body would revert 652 and 655';
 
   PERFORM set_config('role', 'none', true);
   RAISE NOTICE '1274 test: all assertions passed';

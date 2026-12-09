@@ -129,16 +129,16 @@ BEGIN
       ADD CONSTRAINT driver_obligations_shortfall_ledger_fkey
       FOREIGN KEY (shortfall_ledger_id) REFERENCES public.merchant_cash_ledger(id);
   END IF;
-  -- 1289: the carry is written AFTER the settle, because the one-open-goods-per-order index
-  -- forbids a second open goods row while the settling row is still open. That order means the
-  -- settle names a carry that does not exist yet, so this reference is deferred to commit. The
-  -- primitive asserts the row immediately after inserting it, which is stricter than the FK: the
-  -- FK only ever said "some obligation has this id".
+  -- 1289: this reference stays IMMEDIATE. Deferring it was tried and is not usable: a deferred
+  -- reference queues a trigger event for every write to this table, and PostgreSQL then refuses
+  -- any ALTER TABLE on it in the same transaction - "cannot ALTER TABLE because it has pending
+  -- trigger events" - which is what VALIDATE CONSTRAINT does, and what the census repair in this
+  -- very file does. The carry is therefore written before the settle names it, under a status the
+  -- one-open-goods index does not cover, and opened once the settling row has closed.
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_shortfall_carry_fkey') THEN
     ALTER TABLE public.driver_obligations
       ADD CONSTRAINT driver_obligations_shortfall_carry_fkey
-      FOREIGN KEY (shortfall_carry_id) REFERENCES public.driver_obligations(id)
-      DEFERRABLE INITIALLY DEFERRED;
+      FOREIGN KEY (shortfall_carry_id) REFERENCES public.driver_obligations(id);
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_carried_from_fkey') THEN
     ALTER TABLE public.driver_obligations
@@ -449,22 +449,28 @@ BEGIN
     updated_at = now()
    WHERE id = p_obligation_id AND status = 'open'
   RETURNING * INTO ob;
-  -- The row is settled now, so the one-open-goods-per-order index has nothing to say about this
-  -- order any more: the carry is written second, which is the only order in which the index lets
-  -- it exist at all. A conflict here is not swallowed - it means a second open goods obligation
-  -- already holds this order, and swallowing that is exactly how the difference went missing.
+  -- The carry is written BEFORE the row it belongs to names it, because the reference is immediate
+  -- and the settling row may not point at a row that does not exist yet. It goes in under
+  -- status 'disputed', which the one-open-goods-per-order index does not cover, and is opened as
+  -- soon as the settling row has closed and the order is free. The transient status never leaves
+  -- this transaction: if anything below raises, the whole call rolls back.
   IF v_kind = 'carried' AND v_carry IS NOT NULL THEN
     INSERT INTO public.driver_obligations
       (id, driver_id, ride_id, order_id, merchant_id, kind, amount, currency, owed_to, due_at,
-       carried_at, carried_from_obligation_id)
+       status, carried_at, carried_from_obligation_id)
     VALUES
       (v_carry, ob.driver_id, ob.ride_id, ob.order_id, ob.merchant_id, 'goods', v_carry_amount,
-       ob.currency, 'merchant', now() + interval '24 hours', now(), p_obligation_id);
+       ob.currency, 'merchant', now() + interval '24 hours', 'disputed', now(), p_obligation_id);
 
-    -- The supplied id is the point of the whole shape: the settle just named a row, so this call
-    -- proves that row is there, is the shape the resolution claims, and holds the amount the
-    -- caller said it would. IS NOT DISTINCT FROM on the order, because the order-less arm has no
-    -- order to compare and an equality test there would pass on NULL and check nothing.
+    -- The settling row has closed, so this order holds no open goods obligation any more and the
+    -- carry can be opened. Then the assertion reads it back.
+    UPDATE public.driver_obligations SET status = 'open', updated_at = now()
+     WHERE id = v_carry AND status = 'disputed';
+
+    -- The supplied id is the point of the whole shape: the settle named a row, so this call proves
+    -- that row is there, is the shape the resolution claims, and holds the amount the caller said
+    -- it would. IS NOT DISTINCT FROM on the order, because the order-less arm has no order to
+    -- compare and an equality test there would pass on NULL and check nothing.
     SELECT * INTO v_carry_row FROM public.driver_obligations WHERE id = v_carry;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'SETTLE_CARRY_MISSING: obligation % settled with the difference carried into %, and no obligation with that id exists', p_obligation_id, v_carry;
@@ -803,8 +809,8 @@ BEGIN
     RAISE EXCEPTION '1289 PC: the carry assertion compares the order with an equality test, which checks nothing on the order-less arm';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='driver_obligations_shortfall_carry_fkey'
-                  AND condeferrable AND condeferred) THEN
-    RAISE EXCEPTION '1289 PC: the carry reference is not deferred, so the settle cannot name a carry the same transaction writes';
+                  AND NOT condeferrable) THEN
+    RAISE EXCEPTION '1289 PC: the carry reference is deferred; a deferred reference queues a trigger event for every write and blocks ALTER TABLE in the same transaction, which this file''s own census repair needs';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'driver_obligations_closure_attribution_check') THEN
     RAISE EXCEPTION '1289 PC: the closure attribution constraint is not on the table';

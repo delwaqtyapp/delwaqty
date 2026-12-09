@@ -103,11 +103,9 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
-  -- the reference without the record. The reference is deferred, because 1289 settles the row
-  -- first and writes the carry second, so the refusal is asked for explicitly here: a deferred
-  -- reference nobody ever checks immediately would let this block pass by never firing.
+  -- the reference without the record. The reference is immediate, so a name no row answers to is
+  -- refused on the statement that writes it.
   BEGIN
-    SET CONSTRAINTS driver_obligations_shortfall_carry_fkey IMMEDIATE;
     UPDATE public.driver_obligations
        SET status = 'settled', settled_via = 'zz1289_test', settled_amount = 60,
            shortfall_resolution = 'carried', shortfall_carry_id = gen_random_uuid()
@@ -115,7 +113,6 @@ BEGIN
     RAISE EXCEPTION 'the closure constraint accepted a carry id that names no row';
   EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
-  SET CONSTRAINTS driver_obligations_shortfall_carry_fkey DEFERRED;
 
   -- an unknown resolution is not in the vocabulary
   BEGIN

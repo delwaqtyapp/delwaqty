@@ -66,6 +66,19 @@
 -- 1115 installs. If that pin does not hold this file REFUSES to apply rather than
 -- overwrite whatever is there.
 --
+-- Two edits made while reviving 1120 as 1252, recorded so the pins are not a mystery:
+--   * the bulk_price_pct duplicate-marker insert counted its own row with
+--     GET DIAGNOSTICS ... ROW_COUNT, which tool/check_money_rowcount.py bans on a money
+--     path. It now counts the inserted marker through a data-modifying CTE
+--     (RETURNING 1, then count(*)): the same row, under the same partial unique index,
+--     with 0 still meaning "the marker was already there". The installed body moved from
+--     1a907afd211346b29b2584f7e84f90d7 / 44315 to e005ae34db530234e6b46c6a065dffd5 / 44790,
+--     so this file's own postcheck and the rollback's post-image pin are re-measured.
+--   * the rollback as written for 1120 pinned a post-image of
+--     688206252019cb1b16b0236d61ea1390 / 43138 - the body from before c54cb6f75 rounded
+--     each line - so it would have refused to undo this migration on any database where
+--     it had applied. That pin is now the body above.
+--
 -- No top-level BEGIN/COMMIT: the Management API splits statements, and DDL is top-level.
 
 DO $guard$
@@ -97,7 +110,7 @@ BEGIN
   -- Already this file's body: a rerun is a no-op, not a drift. Without this the second
   -- apply of 1115 would see its own body and report that some other migration had
   -- re-emitted the function, which is true of the pin and false of the world.
-  IF v_md5 = '1a907afd211346b29b2584f7e84f90d7' THEN
+  IF v_md5 = 'e005ae34db530234e6b46c6a065dffd5' THEN
     RETURN;
   END IF;
   IF v_md5 <> '96bd192dcf027a7e07e33eb1ffd9032c' OR v_len <> 39744 THEN
@@ -795,10 +808,18 @@ BEGIN
         -- history row is lost. A NULL op id never dedupes, matching the
         -- other op types.
         IF v_op_id IS NOT NULL THEN
-          INSERT INTO public.pos_price_history (merchant_id, product_id, old_price, new_price, source, changed_by, client_op_id, perm_violation)
-          VALUES (p_merchant_id, NULL, NULL, 0, 'bulk_pct', v_uid, v_op_id, NULLIF(v_perm, '[]'::jsonb))
-          ON CONFLICT (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL AND product_id IS NULL DO NOTHING;
-          GET DIAGNOSTICS v_inserted = ROW_COUNT;
+          -- R11: no GET DIAGNOSTICS on a money path. The count is the point here, so the
+          -- insert reports its own row through a data-modifying CTE instead of ROW_COUNT:
+          -- a conflicting marker returns no row, count(*) is 0, and the duplicate branch
+          -- below is reached exactly as before. The marker row is the same row, under the
+          -- same partial unique index.
+          WITH marker AS (
+            INSERT INTO public.pos_price_history (merchant_id, product_id, old_price, new_price, source, changed_by, client_op_id, perm_violation)
+            VALUES (p_merchant_id, NULL, NULL, 0, 'bulk_pct', v_uid, v_op_id, NULLIF(v_perm, '[]'::jsonb))
+            ON CONFLICT (merchant_id, client_op_id) WHERE client_op_id IS NOT NULL AND product_id IS NULL DO NOTHING
+            RETURNING 1
+          )
+          SELECT count(*) INTO v_inserted FROM marker;
           IF v_inserted = 0 THEN
             v_results := v_results || jsonb_build_object('op_id', v_op_id, 'ok', true, 'duplicate', true);
             CONTINUE;
@@ -899,7 +920,7 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'cashier_sync_push'
      AND pg_get_function_identity_arguments(p.oid) =
          'p_merchant_id uuid, p_ops jsonb, p_device_id uuid, p_device_secret text';
-  IF v_md5 IS NULL OR v_md5 <> '1a907afd211346b29b2584f7e84f90d7' OR v_len <> 44315 THEN
+  IF v_md5 IS NULL OR v_md5 <> 'e005ae34db530234e6b46c6a065dffd5' OR v_len <> 44790 THEN
     RAISE EXCEPTION '1226 post: the installed body is not the one this migration carries (md5 %, length %)', v_md5, v_len;
   END IF;
   -- The guard must sit BEFORE the sale row is written. A body that carries the names but

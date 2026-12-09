@@ -1,7 +1,7 @@
 -- Rollback for 1252: put back the body 1115 installs, which is the body 1252 replaced.
 --
--- Pinned both ways: it installs over the body 1252 installed (688206252019cb1b16b0236d61ea1390
--- / 43138) and restores the body 1252 replaced (96bd192dcf027a7e07e33eb1ffd9032c / 39744).
+-- Pinned both ways: it installs over the body 1252 installed (e005ae34db530234e6b46c6a065dffd5
+-- / 44790) and restores the body 1252 replaced (96bd192dcf027a7e07e33eb1ffd9032c / 39744).
 -- If either pin fails it refuses: a rollback that overwrites a body it did not install is
 -- not a rollback, and one that "restores" a body that was never there writes a third thing
 -- into the function.
@@ -32,8 +32,8 @@ BEGIN
   IF v_md5 = '96bd192dcf027a7e07e33eb1ffd9032c' THEN
     RETURN;   -- already the body this rollback restores; nothing to do
   END IF;
-  IF v_md5 <> '688206252019cb1b16b0236d61ea1390' OR v_len <> 43138 THEN
-    RAISE EXCEPTION '1252 rollback: the installed body is % / %, not the one 1252 installed (688206252019cb1b16b0236d61ea1390 / 43138); this is not the body this rollback knows how to undo', v_md5, v_len;
+  IF v_md5 <> 'e005ae34db530234e6b46c6a065dffd5' OR v_len <> 44790 THEN
+    RAISE EXCEPTION '1252 rollback: the installed body is % / %, not the one 1252 installed (e005ae34db530234e6b46c6a065dffd5 / 44790); this is not the body this rollback knows how to undo', v_md5, v_len;
   END IF;
 END
 $guard$;

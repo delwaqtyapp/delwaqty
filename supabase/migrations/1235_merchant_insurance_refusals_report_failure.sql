@@ -1,4 +1,4 @@
--- 1209: the two merchant-side insurance refusals answer ok = false with a code.
+-- 1235: the two merchant-side insurance refusals answer ok = false with a code.
 --
 -- WHY. Two settlement paths answer "insurance is off" with
 -- jsonb_build_object('ok', true, 'insurance_disabled', true): the caller is told the call
@@ -21,20 +21,26 @@
 --   and PR #1322, and it covers one of these two. It is superseded by this file, and the reason
 --   is mechanical rather than a preference: 1172 proves what it replaces by pinning md5(prosrc)
 --   and its length against the body that 1170 installs, 1170 is the file that moves this guard
---   from _insurance_enabled() to _merchant_insurance_enabled(), and that switch would be created
---   by 921. Neither 921 nor 1170 is in the tree - _merchant_insurance_enabled appears nowhere on
---   master except inside 1171's own comment - so 1172's fingerprint can never match a body no
---   file installs, and its guard would refuse forever. Its number is left dead rather than
---   reused, so a reader who finds 1172 finds the explanation instead of a gap.
+--   from _insurance_enabled() to _merchant_insurance_enabled(). Neither 921 nor 1170 is in the
+--   tree, so 1172's fingerprint can never match a body no file installs, and its guard would
+--   refuse forever. Its number is left dead rather than reused, so a reader who finds 1172 finds
+--   the explanation instead of a gap. 1227 has since created the merchant switch, and that
+--   changes nothing here: the body 1172 pins is still installed by no file in the tree.
 --
 --   What 1172 got right is kept: the same shape, ok = false with
 --   'code', 'MERCHANT_INSURANCE_OFF', and the same discipline of proving what was replaced
 --   rather than assuming it.
 --
--- THE SWITCH IS THE ONE THAT EXISTS. Both bodies below test public._insurance_enabled(), so
--- this file keys its rewrite on that same line. Introducing a merchant-specific switch would
--- mean a refusal keyed on a switch the money path does not read, which can be true while the
--- money still moves - the defect this file exists to remove, arriving through the fix.
+-- THE SWITCH MOVED UNDER THIS FILE, AND THE REWRITE DOES NOT DEPEND ON WHICH ONE IT IS.
+-- When this file was written both bodies tested public._insurance_enabled(): there was one
+-- switch and the money path read it. 1227_two_insurance_switches landed on master afterwards
+-- and re-emitted BOTH of these functions, so each one now opens its insurance-off branch on
+-- public._merchant_insurance_enabled(), the merchant switch the owner flips on its own. The
+-- anchor this file rewrites is the return statement, not the condition above it; that line is
+-- unchanged and still appears exactly once in each post-1227 body, so the rewrite lands where it
+-- always did, and it now keys on the merchant switch - the one the merchant paths should read.
+-- This paragraph said the opposite until the renumber to 1235, and a file whose own words
+-- describe a master that no longer exists is the defect this correction removes.
 --
 -- Method: one line, in place, per function - the anchor is counted exactly once before the
 -- write, the write is a replace() of that line only, and the body is re-read afterwards. The
@@ -42,7 +48,7 @@
 -- be undone here. The same reason 1171 gives for not re-emitting 925's bodies.
 --
 -- No top-level BEGIN/COMMIT: the applier wraps the batch.
--- Rollback: rollback/1209_merchant_insurance_refusals_report_failure_rollback.sql.
+-- Rollback: rollback/1235_merchant_insurance_refusals_report_failure_rollback.sql.
 
 DO $rewrite$
 DECLARE
@@ -62,7 +68,7 @@ BEGIN
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.proname = v_fn;
     IF v_cnt <> 1 THEN
-      RAISE EXCEPTION '1209: public.% matches % functions, expected exactly one. Nothing changed.', v_fn, v_cnt;
+      RAISE EXCEPTION '1235: public.% matches % functions, expected exactly one. Nothing changed.', v_fn, v_cnt;
     END IF;
 
     SELECT pg_get_functiondef(p.oid) INTO v_def
@@ -70,13 +76,13 @@ BEGIN
      WHERE n.nspname = 'public' AND p.proname = v_fn;
 
     IF position(v_new IN v_def) > 0 THEN
-      RAISE NOTICE '1209: % already refuses with a code, skipped', v_fn;
+      RAISE NOTICE '1235: % already refuses with a code, skipped', v_fn;
       CONTINUE;
     END IF;
 
     v_n := (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old);
     IF v_n <> 1 THEN
-      RAISE EXCEPTION '1209: the insurance-off refusal appears % times in public.%, expected exactly once. A rewrite that replaces nothing and a rewrite that replaces twice both look like success from a presence check, so nothing was changed.', v_n, v_fn;
+      RAISE EXCEPTION '1235: the insurance-off refusal appears % times in public.%, expected exactly once. A rewrite that replaces nothing and a rewrite that replaces twice both look like success from a presence check, so nothing was changed.', v_n, v_fn;
     END IF;
 
     EXECUTE replace(v_def, v_old, v_new);
@@ -85,7 +91,7 @@ BEGIN
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.proname = v_fn;
     IF position(v_old IN v_after) > 0 OR position(v_new IN v_after) = 0 THEN
-      RAISE EXCEPTION '1209: public.% still carries the success refusal after the rewrite. Nothing changed.', v_fn;
+      RAISE EXCEPTION '1235: public.% still carries the success refusal after the rewrite. Nothing changed.', v_fn;
     END IF;
   END LOOP;
 END
@@ -115,13 +121,13 @@ BEGIN
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.proname = v_fn;
     IF v_def IS NULL THEN
-      RAISE EXCEPTION '1209 postcheck: public.% is missing', v_fn;
+      RAISE EXCEPTION '1235 postcheck: public.% is missing', v_fn;
     END IF;
     IF position(v_code IN v_def) = 0 THEN
-      RAISE EXCEPTION '1209 postcheck: public.% does not answer with MERCHANT_INSURANCE_OFF', v_fn;
+      RAISE EXCEPTION '1235 postcheck: public.% does not answer with MERCHANT_INSURANCE_OFF', v_fn;
     END IF;
     IF position(v_ok IN v_def) > 0 THEN
-      RAISE EXCEPTION '1209 postcheck: public.% still reports ok = true when insurance is off', v_fn;
+      RAISE EXCEPTION '1235 postcheck: public.% still reports ok = true when insurance is off', v_fn;
     END IF;
   END LOOP;
 
@@ -130,13 +136,13 @@ BEGIN
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
      WHERE n.nspname = 'public' AND p.proname = v_fn;
     IF v_def IS NULL THEN
-      RAISE EXCEPTION '1209 postcheck: public.% is missing - 1171 owns it and it should be there', v_fn;
+      RAISE EXCEPTION '1235 postcheck: public.% is missing - 1171 owns it and it should be there', v_fn;
     END IF;
     IF position('MERCHANT_INSURANCE_OFF' IN v_def) > 0 THEN
-      RAISE EXCEPTION '1209 postcheck: public.% carries MERCHANT_INSURANCE_OFF - this file touched a function 1171 owns', v_fn;
+      RAISE EXCEPTION '1235 postcheck: public.% carries MERCHANT_INSURANCE_OFF - this file touched a function 1171 owns', v_fn;
     END IF;
   END LOOP;
 
-  RAISE NOTICE '1209: two merchant refusals now answer ok = false with MERCHANT_INSURANCE_OFF; the five 1171 owns are untouched';
+  RAISE NOTICE '1235: two merchant refusals now answer ok = false with MERCHANT_INSURANCE_OFF; the five 1171 owns are untouched';
 END
 $post$;

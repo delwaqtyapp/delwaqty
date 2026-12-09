@@ -197,7 +197,11 @@ gate() {
     [ -n "$dg2" ] && [ "$dg2" != "$digest" ] && stale=$((stale+1))
   done
   if [ "$stale" -gt 0 ]; then
-    echo "REFUSED: a verdict names a change that is not this one - the diff digest moved since it was written, so the reviewer read something else"
+    # A digest is only comparable if both sides computed it from the same base. A verdict made
+    # against a stale base names a different change, and saying which base this gate used is the
+    # difference between a refusal a lane can act on and one it has to guess at.
+    local mbs; mbs=$(jq -r '.merge_base // ""' "$dir/pr.json")
+    echo "REFUSED: a verdict names a change that is not this one - the diff digest moved since it was written, so the reviewer read something else. This gate computed the digest from merge base ${mbs:-unknown} to head $head; a verdict made against an older base names a different change."
     fails=$((fails+1))
   fi
 
@@ -430,6 +434,12 @@ DIFF: d1" 2)" > "$tmp/diffgo.json"
   run_case "ze a verdict by diff digest holds across a merge that did not touch this diff" 0 "$tmp/digest.json" "CI lane" "" "$tmp/diffgo.json" "" "GATE PASS"
   run_case "zf a verdict naming a diff that is no longer this one is refused" 2 "$tmp/digest2.json" "CI lane" "" "$tmp/diffgo.json" "" "names a change that is not this one"
 
+  # The dangerous direction is not a hash collision, it is a digest computed from a different base:
+  # a stale origin/master, a fork point. Then two verdicts about the same change disagree, or a valid
+  # one is refused, and the lane cannot tell why unless the gate says which base it used.
+  printf '{"head":"%s","files":["lib/features/cart/presentation/cart_page.dart"],"diff_digest":"d2","merge_base":"abcdef123456"}' "$head" > "$tmp/stalebase.json"
+  run_case "zg a verdict whose digest was computed against a stale base is refused, and the gate names the base it used" 2 "$tmp/stalebase.json" "CI lane" "" "$tmp/diffgo.json" "" "merge base abcdef123456"
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -620,8 +630,8 @@ live() {
     | sha256sum | cut -d' ' -f1)
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --arg d "$digest" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, diff_digest:$d}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --arg d "$digest" --arg mb "${mb:-}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, diff_digest:$d, merge_base:$mb}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
@@ -672,7 +682,10 @@ print_diff() {
   done
   files=$(printf '%s' "$all" | jq -s 'add // []')
   digest=$(printf '%s' "$files" | jq -r '[ .[] | {f:.filename, s:.status, p:(.patch // "")} ] | sort_by(.f) | @json' | sha256sum | cut -d' ' -f1)
+  local mb
+  mb=$(api "$api/compare/$(api "$api/pulls/$n" | jq -r '.base.sha')...$head" | jq -r '.merge_base_commit.sha // empty')
   echo "HEAD: $head"
+  echo "BASE: ${mb:-unknown}"
   echo "DIFF: $digest"
 }
 

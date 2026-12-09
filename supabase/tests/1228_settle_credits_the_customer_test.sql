@@ -1,6 +1,6 @@
 -- 1228_settle_credits_the_customer_test.sql
 --
--- Eleven cases for the settle that now credits the customer in the same
+-- Twelve cases for the settle that now credits the customer in the same
 -- transaction as the merchant-insurance debit. Each case is its own lives_ok
 -- block, so one failure does not hide the rest, and every assertion is made
 -- from the tables rather than from the RPC's return payload.
@@ -19,7 +19,7 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(11);
+SELECT plan(12);
 
 CREATE TEMP TABLE _1228_fx AS
 SELECT
@@ -357,6 +357,97 @@ BEGIN
   END IF;
 END $b10$;
 $c10$, 'an amount over the order total is refused and changes nothing');
+
+-- 11. a NON-OWNER caller is refused at the gate and nothing is written. Cases 1
+--     to 10 prove the settle moves money correctly when an owner calls it; this
+--     is the other half - that nobody else can. It brings its own cast (a
+--     customer, a merchant owner, a merchant, its insurance account, a paid
+--     order and a live request), so every assertion here is ABSOLUTE: wallet 0,
+--     insurance 500, order paid, request pending, no ledger row, no credit row.
+--     None of it is a delta from an earlier case.
+SELECT lives_ok($c11$
+DO $b11$
+DECLARE
+  v_state text; v_msg text; v_refused boolean; v_ps text; v_req text;
+  v_w numeric; v_b numeric; i int;
+  c_customer constant uuid := 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+  c_m_owner  constant uuid := 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+  c_merchant constant uuid := 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+  c_order    constant uuid := 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+  v_callers  constant text[] := ARRAY['the customer','the merchant owner','an anonymous caller'];
+  v_uids     constant uuid[] := ARRAY['cccccccc-cccc-cccc-cccc-cccccccccccc'::uuid,
+                                       'dddddddd-dddd-dddd-dddd-dddddddddddd'::uuid, NULL];
+BEGIN
+  INSERT INTO auth.users (id, email) VALUES
+    (c_customer,'1228-c12-customer@example.test'),
+    (c_m_owner ,'1228-c12-merchant@example.test')
+  ON CONFLICT DO NOTHING;
+  -- handle_new_user makes the public.users row with the default role, which is
+  -- 'customer': that is exactly what this case needs, so the rows are left as
+  -- the trigger made them. That they are really not owners is asserted below
+  -- rather than assumed, because a case that fails to be a non-owner case would
+  -- otherwise pass for the wrong reason.
+  IF public._is_country_admin_uid(c_customer) THEN RAISE EXCEPTION '1228 case 11 precondition: the customer passes _is_country_admin_uid, so this case is not testing a non-owner'; END IF;
+  IF public._is_country_admin_uid(c_m_owner) THEN RAISE EXCEPTION '1228 case 11 precondition: the merchant owner passes _is_country_admin_uid, so this case is not testing a non-owner'; END IF;
+  INSERT INTO public.merchants (id, owner_user_id, name, delivery_fee, min_order, status, is_open)
+  VALUES (c_merchant, c_m_owner, '1228 case 12 merchant', 0, 0, 'active', true)
+  ON CONFLICT DO NOTHING;
+  INSERT INTO public.merchant_insurance_accounts (merchant_id, balance)
+  VALUES (c_merchant, 500)
+  ON CONFLICT (merchant_id) DO UPDATE SET balance = 500;
+  INSERT INTO public.wallets (user_id, balance) VALUES (c_customer, 0);
+  INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status, subtotal, total_amount)
+  VALUES (c_order, c_customer, c_merchant, 'delivered', 'paid', 100, 100);
+  INSERT INTO public.refund_requests (order_id, user_id, amount, reason_code, details, status)
+  VALUES (c_order, c_customer, 100, 'other', '1228 case 11 live request', 'pending');
+
+  SELECT balance INTO v_w FROM public.wallets WHERE user_id=c_customer;
+  SELECT balance INTO v_b FROM public.merchant_insurance_accounts WHERE merchant_id=c_merchant;
+  SELECT payment_status INTO v_ps FROM public.orders WHERE id=c_order;
+  IF v_w <> 0 THEN RAISE EXCEPTION '1228 case 11 precondition: the wallet starts at % not 0', v_w; END IF;
+  IF v_b <> 500 THEN RAISE EXCEPTION '1228 case 11 precondition: the insurance starts at % not 500', v_b; END IF;
+  IF v_ps <> 'paid' THEN RAISE EXCEPTION '1228 case 11 precondition: the order is % not paid', v_ps; END IF;
+
+  FOR i IN 1..3 LOOP
+    IF v_uids[i] IS NULL THEN
+      PERFORM set_config('request.jwt.claim.sub','',true);
+      PERFORM set_config('request.jwt.claims','',true);
+    ELSE
+      PERFORM set_config('request.jwt.claim.sub', v_uids[i]::text, true);
+      PERFORM set_config('request.jwt.claims', json_build_object('sub', v_uids[i]::text, 'role','authenticated')::text, true);
+    END IF;
+    v_refused := false; v_state := NULL; v_msg := NULL;
+    BEGIN
+      PERFORM public.admin_settle_customer_refund_from_merchant_insurance(c_order, 100, '1228 case 11 ' || v_callers[i]);
+    EXCEPTION WHEN raise_exception THEN
+      GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+      v_refused := true;
+    END;
+    IF NOT v_refused THEN RAISE EXCEPTION '1228 case 11: % was allowed to settle the refund', v_callers[i]; END IF;
+    IF v_state <> 'P0001' OR v_msg <> 'FORBIDDEN' THEN
+      RAISE EXCEPTION '1228 case 11: % was refused with % % instead of P0001 FORBIDDEN', v_callers[i], v_state, v_msg;
+    END IF;
+    SELECT balance INTO v_w FROM public.wallets WHERE user_id=c_customer;
+    SELECT balance INTO v_b FROM public.merchant_insurance_accounts WHERE merchant_id=c_merchant;
+    SELECT payment_status INTO v_ps FROM public.orders WHERE id=c_order;
+    SELECT status INTO v_req FROM public.refund_requests WHERE order_id=c_order;
+    IF v_w <> 0 THEN RAISE EXCEPTION '1228 case 11: % moved the customer wallet to %', v_callers[i], v_w; END IF;
+    IF v_b <> 500 THEN RAISE EXCEPTION '1228 case 11: % moved the merchant insurance to %', v_callers[i], v_b; END IF;
+    IF v_ps <> 'paid' THEN RAISE EXCEPTION '1228 case 11: % changed the order to %', v_callers[i], v_ps; END IF;
+    IF v_req <> 'pending' THEN RAISE EXCEPTION '1228 case 11: % closed the request as %', v_callers[i], v_req; END IF;
+    IF EXISTS (SELECT 1 FROM public.merchant_insurance_ledger WHERE order_id=c_order AND kind='refund_payout') THEN
+      RAISE EXCEPTION '1228 case 11: % wrote a refund_payout ledger row', v_callers[i];
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.wallet_transactions WHERE reference_type='refund' AND reference_id=c_order AND type='credit') THEN
+      RAISE EXCEPTION '1228 case 11: % wrote a (refund, order) wallet credit', v_callers[i];
+    END IF;
+  END LOOP;
+
+  -- put the owner back, so nothing after this case inherits the last caller
+  PERFORM set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub','11111111-1111-1111-1111-111111111111','role','authenticated')::text, true);
+END $b11$;
+$c11$, 'a non-owner caller is refused at the gate and nothing is written');
 
 SELECT * FROM finish();
 ROLLBACK;

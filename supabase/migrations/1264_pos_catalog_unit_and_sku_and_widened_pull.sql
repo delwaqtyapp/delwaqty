@@ -327,3 +327,12 @@ BEGIN
     '1264: products_merchant_sku_uq was not created, so the database does not hold the rule the importer enforces';
 END
 $post$;
+
+-- The pin. _cashier_policy_set_md5 hashes the policy string, the RLS flags, table privileges for
+-- anon and authenticated, and per-column privileges for every live column. Adding products.unit
+-- therefore moves the products pin even though this file creates no policy and grants nothing on
+-- the table, and 471/757/670/671/906/989 all assert that no pinned table drifts. A migration that
+-- adds a column to a pinned table owes the re-pin in the same file.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', public._cashier_policy_set_md5('products'))
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

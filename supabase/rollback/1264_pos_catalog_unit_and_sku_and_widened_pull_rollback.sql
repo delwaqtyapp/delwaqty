@@ -264,3 +264,8 @@ BEGIN
     '1264 rollback: the function comment was not restored to the 903 text, so the schema is not the state 1264 found';
 END
 $post$;
+
+-- The pin this file moved, moved back: a chain without 1264 pins products at this value.
+INSERT INTO public.cashier_policy_pins(table_name, pin)
+VALUES ('products', '18ac55bc34f77f84f29898b7c290a9f3')
+ON CONFLICT (table_name) DO UPDATE SET pin = EXCLUDED.pin, pinned_at = now();

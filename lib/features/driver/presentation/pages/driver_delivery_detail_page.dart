@@ -43,6 +43,38 @@ import 'package:delwaqty/core/utils/money_format.dart';
 bool driverCanCancelDelivery(String status) =>
     status != 'delivered' && status != 'completed' && status != 'cancelled';
 
+@visibleForTesting
+String driverDeliveryStatusLabel(AppLocalizations l10n, String status) {
+  switch (status) {
+    case 'searching':
+      return l10n.searching;
+    case 'matched':
+      return l10n.matched;
+    case 'accepted':
+      return l10n.accepted;
+    case 'arrived':
+      return l10n.arrived;
+    case 'inTrip':
+      return l10n.inTransit;
+    case 'picked_up':
+      return l10n.pickedUp;
+    case 'out_for_delivery':
+      return l10n.outForDelivery;
+    case 'delivered':
+      return l10n.delivered;
+    case 'completed':
+      return l10n.completed;
+    case 'cancelled':
+      return l10n.cancelled;
+    default:
+      // rides.status is unconstrained text, so a status the app does not
+      // know can arrive. Show a readable label rather than the raw value,
+      // and name the value in the log so the gap can be closed.
+      debugPrint('driver_delivery_detail: unmapped delivery status "$status"');
+      return l10n.unknown;
+  }
+}
+
 class DriverDeliveryDetailPage extends ConsumerStatefulWidget {
   const DriverDeliveryDetailPage({super.key, required this.id});
 
@@ -217,31 +249,6 @@ class _DriverDeliveryDetailPageState
       }
     }
     return null;
-  }
-
-  String _statusLabel(AppLocalizations l10n, String status) {
-    switch (status) {
-      case 'searching':
-        return l10n.searching;
-      case 'matched':
-        return l10n.matched;
-      case 'accepted':
-        return l10n.accepted;
-      case 'arrived':
-        return l10n.arrived;
-      case 'picked_up':
-        return l10n.pickedUp;
-      case 'out_for_delivery':
-        return l10n.outForDelivery;
-      case 'delivered':
-        return l10n.delivered;
-      case 'completed':
-        return l10n.completed;
-      case 'cancelled':
-        return l10n.cancelled;
-      default:
-        return status;
-    }
   }
 
   String _serviceTypeLabel(AppLocalizations l10n, String type) {
@@ -560,7 +567,10 @@ class _DriverDeliveryDetailPageState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _row(l10n.status, _statusLabel(l10n, status)),
+                          _row(
+                            l10n.status,
+                            driverDeliveryStatusLabel(l10n, status),
+                          ),
                           _row(
                             l10n.type,
                             _serviceTypeLabel(l10n, order.serviceType),

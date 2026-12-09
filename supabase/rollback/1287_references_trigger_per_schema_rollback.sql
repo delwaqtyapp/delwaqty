@@ -180,7 +180,7 @@ BEGIN
   -- An apply that changed only the applier's default ACL leaves the relation record
   -- empty and is still reversible: the defaults block below restores it. Nothing
   -- recorded at all is a NOTICE, not a refusal - there is nothing to undo. Recorded
-  -- rows that none of which came back is the failure.
+  -- rows of which none came back is the failure, and only that is.
   IF NOT EXISTS (SELECT 1 FROM public._1287_revoked)
      AND NOT EXISTS (SELECT 1 FROM public._1287_default_before) THEN
     -- Nothing of 1287's own to undo. That is the expected state on every database where 906 ran
@@ -188,7 +188,7 @@ BEGIN
     RAISE NOTICE '1287 rollback: nothing of 1287''s own to restore - _1287_revoked is empty and no '
       'default ACL rows were recorded. On a database where 906 ran first that is the expected state: '
       '906 removed the surface, and 906''s rollback is what puts it back.';
-  ELSIF v_count = 0 THEN
+  ELSIF EXISTS (SELECT 1 FROM public._1287_revoked) AND v_count = 0 THEN
     -- Rows were recorded and not one of them came back: the restore did not do its work.
     RAISE EXCEPTION '1287 rollback: _1287_revoked holds % recorded row(s) and none was granted back, '
       'so the restore did not do its work', (SELECT count(*) FROM public._1287_revoked);

@@ -11,6 +11,7 @@
 BEGIN;
 
 CREATE ROLE t1260_backup NOLOGIN;
+GRANT t1260_backup TO CURRENT_USER;
 CREATE SEQUENCE public.t1260_before_seq;
 
 -- before: no grant, so reading last_value is refused. This is the production failure.

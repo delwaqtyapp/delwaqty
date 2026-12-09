@@ -290,7 +290,7 @@ BEGIN
     ALTER TABLE public.driver_obligations VALIDATE CONSTRAINT driver_obligations_reopen_record_check;
     RAISE NOTICE '1289: no row violates the closure attribution rule, so the constraints are VALID on this database';
   ELSE
-    RAISE NOTICE '1289: % settled row(s) predate the rule and cannot be made to satisfy it without inventing an authority for them. The constraints are NOT VALID: they bind every row written from now on. What blocks VALIDATE is exactly the population the census query in the comment above this block returns, and what clears it is one decision per row, then VALIDATE CONSTRAINT. The count above is that number on this database.', v_left, v_left;
+    RAISE NOTICE '1289: % settled row(s) predate the rule and cannot be made to satisfy it without inventing an authority for them. The constraints are NOT VALID: they bind every row written from now on. What blocks VALIDATE is exactly the population the census query in the comment above this block returns, and what clears it is one decision per row, then VALIDATE CONSTRAINT. The count above is that number on this database.', v_left;
   END IF;
 END
 $val1289$;

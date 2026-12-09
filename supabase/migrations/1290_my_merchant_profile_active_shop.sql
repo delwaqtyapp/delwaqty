@@ -110,5 +110,24 @@ BEGIN
     RAISE EXCEPTION '1290 PC: the function is no longer SECURITY DEFINER';
   END IF;
   SELECT pg_get_functiondef('public.get_my_merchant_profile()'::regprocedure) INTO v_def;
-  RAISE NOTICE '1290: public.get_my_merchant_profile() reinstalled. pg_get_functiondef md5 = %, prosrc md5 = %, prosrc length = %. The prosrc value is computable from this file; the pg_get_functiondef value is not, which is why it is printed here rather than written into a guard by hand.', md5(v_def), md5(v_src), length(v_src);
+
+  -- A body pin belongs in the migration that installs the body. 451:37 and 556:55 pin this
+  -- function at their own point in the chain, where the body is still 449's, so writing these
+  -- values there would make both false on the next clean build. The pin goes here, next to the
+  -- install that produced it.
+  --
+  -- prosrc is a literal because it is computable from this file: change the body and this fails.
+  IF md5(v_src) IS DISTINCT FROM 'a531936e982d5803908e011fab6464be'
+     OR length(v_src) IS DISTINCT FROM 576 THEN
+    RAISE EXCEPTION '1290 PC: the installed body is prosrc md5 % length %, not the md5 a531936e982d5803908e011fab6464be length 576 this file was written against. If the body changed on purpose, re-pin it; if not, something else rewrote the function.',
+      md5(v_src), length(v_src);
+  END IF;
+
+  -- The pg_get_functiondef md5 is NOT guarded, and this is why rather than an omission: it is the
+  -- server's own deparse of the definition, so there is no literal that stays true across server
+  -- versions, and the only comparison available inside this file would compare the value to itself
+  -- in the same statement - a check that cannot fail, which is worse than none. The NOTICE below
+  -- records what this apply produced; a reader who needs the number for a guard elsewhere takes it
+  -- from there.
+  RAISE NOTICE '1290: public.get_my_merchant_profile() reinstalled. pg_get_functiondef md5 = %, prosrc md5 = %, prosrc length = %. The prosrc value is pinned above; the pg_get_functiondef value is not, and the comment above says why.', md5(v_def), md5(v_src), length(v_src);
 END $pc1290$;

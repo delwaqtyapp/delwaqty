@@ -110,29 +110,36 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
-  # A verdict is read against the head AND its parents (see the rule at the top of this file). On a
-  # squash or fast-forward there are no parents and on_tree() is the old equality test; on a
-  # merge-commit merge the parents are the trees a reviewer could actually have named.
+  # A verdict is read against the head, and against a parent ONLY when the head is a merge commit
+  # whose second parent is the base. The first version accepted any parent, and that was a hole the
+  # security lane found: on an ordinary branch that received a push, the single parent is the commit
+  # that was the head before the push - exactly the head an earlier GO named - so a GO at head N-1
+  # survived a push to head N on every ordinary pull request. The parent rule was written for a
+  # merge-commit merge and never reaches one; instead it weakened the head-scoping everything else
+  # depends on. parents[0] is the branch head the reviewer read and parents[1] is the base, so only
+  # parents[0] can sign: a GO naming the base is a GO about somebody else's tree.
   local parents=(); mapfile -t parents < <(jq -r '.parents[]?' "$dir/pr.json")
+  local base; base=$(jq -r '.base // empty' "$dir/pr.json")
+  local merge_parent=""
+  if [ "${#parents[@]}" -eq 2 ] && [ -n "$base" ] && [ "${parents[1]}" = "$base" ]; then
+    merge_parent=${parents[0]}
+  fi
   on_tree() {
-    # A HEAD line is a sha a person typed. tool/check_pr_verdict.py's names_head() already accepts a
-    # 7-to-40 character prefix with backticks and asterisks stripped, and the reviewer measured this
-    # gate rejecting exactly that: `HEAD: 3bca70d3` for a head whose full sha it is a prefix of gave
-    # "no verdict", so a signed pull request sat un-mergeable while the gate said nobody had judged
-    # it. Two tools reading the same verdict must not disagree about whether it names this head.
-    local s=$1 p
+    # A HEAD line is a sha a person typed. tool/check_pr_verdict.py's names_head() accepts a 7-to-40
+    # character prefix with backticks and asterisks stripped, and the reviewer measured this gate
+    # rejecting exactly that: `HEAD: 3bca70d3` for a head whose full sha it prefixes gave "no
+    # verdict", so a signed pull request sat un-mergeable while the gate said nobody had judged it.
+    # Two tools reading the same verdict must not disagree about whether it names this head.
+    local s=$1
     [ -n "$s" ] || return 1
     s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
     [ "${#s}" -ge 7 ] || return 1
     case "$head" in "$s"*) return 0 ;; esac
-    for p in "${parents[@]:-}"; do
-      [ -n "$p" ] || continue
-      case "$p" in "$s"*) return 0 ;; esac
-    done
+    if [ -n "$merge_parent" ]; then case "$merge_parent" in "$s"*) return 0 ;; esac; fi
     return 1
   }
-  local tree_re="$head" p2
-  for p2 in "${parents[@]:-}"; do [ -n "$p2" ] && tree_re="$tree_re|$p2"; done
+  local tree_re="$head"
+  [ -n "$merge_parent" ] && tree_re="$tree_re|$merge_parent"
   # Two states, kept apart on purpose: saw_verdict says a verdict exists somewhere on this pull
   # request, other_tree names the heads it names when none of them is on this tree.
   local saw_verdict=0 other_tree=()
@@ -361,12 +368,20 @@ APPROVED BY: security reviewer
 
   # A merge-commit head: the merge created the head, so no reviewer could have named it. The trees
   # a reviewer could have named are the parents, and the fixtures below are that case both ways.
-  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2]}' "$tmp/money.json" > "$tmp/mergemoney.json"
-  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2]}' "$tmp/code.json" > "$tmp/mergecode.json"
+  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2], base:$p2}' "$tmp/money.json" > "$tmp/mergemoney.json"
+  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2], base:$p2}' "$tmp/code.json" > "$tmp/mergecode.json"
   w "$(cmt "$(body "$p1" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$p1" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/f2.json"
   w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/f3.json"
   w > "$tmp/f4.json"
   w "$(cmt "$(body "$p1" HOLD 'security reviewer' 'CI lane')" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/f5.json"
+  # An ordinary branch that received a push: ONE parent, which is the commit that was the head
+  # before the push - exactly the head an earlier GO named. The first version of the parent rule
+  # accepted it, so a GO at N-1 signed N on every ordinary pull request.
+  jq -c --arg p1 "$p1" '. + {parents:[$p1], base:"5555555555555555555555555555555555555555"}' "$tmp/money.json" > "$tmp/ordinary.json"
+  # A merge commit whose second parent is NOT the base: the shape the rule exists for, but not the
+  # tree it is supposed to be signed against.
+  jq -c --arg p1 "$p1" --arg p2 "$p2" '. + {parents:[$p1,$p2], base:"5555555555555555555555555555555555555555"}' "$tmp/money.json" > "$tmp/wrongbase.json"
+  w "$(cmt "$(body "$p1" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$p1" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/f6.json"
 
   run_case "a money PR with only a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
   run_case "b money PR with security and code GOs" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -380,6 +395,8 @@ APPROVED BY: security reviewer
   run_case "f3 a merge-commit head whose only verdict names an unrelated tree" 2 "$tmp/mergemoney.json" "CI lane" "" "$tmp/f3.json" "" "A VERDICT EXISTS BUT NAMES A DIFFERENT TREE"
   run_case "f4 no verdict anywhere is nothing-to-judge, and exits 4" 4 "$tmp/mergecode.json" "CI lane" "" "$tmp/f4.json" "" "NO VERDICT EXISTS ANYWHERE"
   run_case "f5 a HOLD at a parent answered by a GO at the head" 0 "$tmp/mergemoney.json" "CI lane" "" "$tmp/f5.json" "" "GATE PASS"
+  run_case "f6 a GO at the previous head does not survive a push on an ordinary branch" 2 "$tmp/ordinary.json" "CI lane" "" "$tmp/f6.json" "" "A VERDICT EXISTS BUT NAMES A DIFFERENT TREE"
+  run_case "f7 a merge commit whose second parent is not the base signs nothing" 2 "$tmp/wrongbase.json" "CI lane" "" "$tmp/f6.json" "" "A VERDICT EXISTS BUT NAMES A DIFFERENT TREE"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
@@ -474,8 +491,14 @@ api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.g
 
 conclusion_for() {
   # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # could not judge (3) are neutral here.
+  #
+  # CORRECTION, measured: this comment used to say neutral "does not satisfy a required check, so the
+  # merge stays blocked". That is false. A required status check accepts neutral as a pass - #1490
+  # merged money-path code at 6fab14d1 on a neutral verdict-lanes - and #1522 at 3bca70d3 was sitting
+  # on a neutral posted before any verdict existed, with the repository willing to merge it while
+  # this gate would have refused. The mapping is #1511's to change (neutral -> failure); this pull
+  # request does not carry it, and says so here rather than leaving a claim the gate cannot support.
   case "$1" in
     0) echo success ;;
     3|4) echo neutral ;;
@@ -538,9 +561,9 @@ live() {
   # equality test it always was; on a merge-commit merge these are the trees a reviewer could name.
   local pars; pars=$(api "$api/commits/$head" | jq -c '[.parents[]?.sha]' 2>/dev/null || echo '[]')
 
-  jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
+  jq -n --arg h "$head" --arg b "$base_sha" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson par "${pars:-[]}" \
-     '{head:$h, parents:$par, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+     '{head:$h, base:$b, parents:$par, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \

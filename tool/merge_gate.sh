@@ -346,14 +346,14 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
-  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
-  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  # The mapping the required check depends on. Only a pass may be success: neutral is accepted by a
+  # required context, so an unjudged head carrying neutral is a head that can merge unreviewed.
   local m ok=1
-  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+  for pair in "0:success" "3:failure" "4:failure" "2:failure"; do
     m=$(conclusion_for "${pair%%:*}")
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
-  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: only a pass is success; unjudged, could-not-judge and refused are all failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -390,12 +390,21 @@ mutations() {
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
 
 conclusion_for() {
-  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # The conclusion a required context may carry for this outcome. Only a pass is success.
+  #
+  # Nothing to judge yet (4) and could not judge (3) used to be neutral, on the belief - written in
+  # this comment until 2026-12-09 - that "neutral does not satisfy a required check, so the merge
+  # stays blocked". That belief was wrong, and master carries the proof: #1490 merged at
+  # 6fab14d1 as a money-path change with one approving lane and no security verdict, because at
+  # that moment verdict-lanes was neutral and a required context accepts neutral as a pass. Only
+  # failure, cancelled, timed_out and action_required block.
+  #
+  # So the gate saying "I cannot judge this yet" now means "you cannot merge this yet", which is
+  # the rule it was always described as enforcing. A head with no verdict is red until someone
+  # signs it, and that is the design rather than a cost of it.
   case "$1" in
     0) echo success ;;
-    3|4) echo neutral ;;
+    3|4) echo failure ;;
     *) echo failure ;;
   esac
 }

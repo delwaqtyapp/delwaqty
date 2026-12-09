@@ -409,3 +409,61 @@ builds, with the newer migration's objects missing behind it.
 Restoring the CLI walk would require either renumbering every four-digit migration or
 replacing the walk, and neither is worth doing while the chain applier is the only path
 that writes a database.
+
+## Verification notes: a body check is not a migration record
+
+The registry (`supabase_migrations.schema_migrations`) records that a file ran. It does
+not record what anyone checked afterwards, and it has no column that could: `version`,
+`statements`, `name`. Nothing in this section is a record of an apply. Every entry here
+is a **verification note** - something measured on the live database after the file was
+already recorded - and it is dated and attributed so a reader can tell the two apart.
+
+### 218 `rpc_grant_lockdown` - the wallet_pay target question, 2026-12-09
+
+Question: now that the customer-facing wallet top-up path is closed, can an authenticated
+caller name a merchant or captain wallet as the target of `public.wallet_pay`?
+
+Measured by reading both function bodies on production, `prosrc` from `pg_proc`, plus the
+`proacl` of the merchant and captain ledgers. Verdict: **no, through two independent
+mechanisms.**
+
+- `public.wallet_pay(p_amount numeric, p_description text, p_reference_type text,
+  p_reference_id text)` takes `v_uid := auth.uid()` and selects the wallet
+  `WHERE user_id = v_uid FOR UPDATE`. There is no target parameter, so a caller cannot
+  express another wallet at all.
+- `public.wallet_pay(p_user_id uuid, p_amount numeric, p_description text,
+  p_reference_type text, p_reference_id uuid)` does take a user id, and its second
+  statement is `IF auth.uid() IS NULL OR p_user_id IS DISTINCT FROM auth.uid() THEN
+  RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN')`. Naming anyone else
+  returns FORBIDDEN before a wallet row is touched.
+- Merchant money moves through `public._mwallet_post` and captain money through
+  `public._dwallet_post`. Both carry `proacl = postgres=X/postgres, service_role=X/postgres`
+  - no `authenticated`, no PUBLIC. `wallet_pay` operates on `public.wallets` only, the
+  user/customer wallet table.
+
+So the customer wallet's removal closed the caller-facing door, and the merchant and
+captain ledgers were never caller-reachable in the first place.
+
+## Default ACL census on production, 2026-12-09
+
+`supabase_admin` default ACL rows granting REFERENCES or TRIGGER, measured from
+`pg_default_acl` joined through `aclexplode`, per schema. Counts only:
+
+| schema | rows | grantees |
+|---|---|---|
+| `public` | 8 | anon, authenticated, postgres, service_role |
+| `graphql` | 8 | anon, authenticated, postgres, service_role |
+| `graphql_public` | 8 | anon, authenticated, postgres, service_role |
+| `realtime` | 4 | postgres, dashboard_user |
+| `cron` | 2 | postgres |
+| `extensions` | 2 | postgres |
+
+**32 rows across six schemas.** `supabase_functions` does not exist on this project, which
+is why a file that pins "4 rows in each of four schemas = 16" refuses here with
+`expected 16, found 12`: 12 is three schemas times four, and the fourth schema is absent,
+not unprivileged.
+
+The row that matters for anyone writing a later revoke: **`postgres` is itself a grantee of
+REFERENCES and TRIGGER default ACLs in `public`, `graphql` and `graphql_public`.** A table
+created as `postgres` in any of those schemas carries those grants again, which is how a
+revoke gets undone weeks later with nothing in the diff to show for it.

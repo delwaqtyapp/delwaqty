@@ -1,0 +1,274 @@
+-- 1272_obligation_cause_and_refund_outcome.sql
+--
+-- A refunded order resolves its captain's carried shortfall by why it was refunded,
+-- and the reminder stops reading like an ordinary unpaid debt.
+--
+-- THE FINDING. 1256 carries the merchant's shortfall as an open goods obligation on
+-- the captain (driver_obligations, kind = 'goods'). The row has no expiry and no
+-- reversal: the refund path never touches driver_obligations at all. So a refunded
+-- order leaves the captain owing cash on a sale the customer already got back, and
+-- 1237's sweep keeps reminding him for it - its both arms filter `WHERE o.status =
+-- 'open'` - while the dispatch gate keeps counting it in the open-obligation sums at
+-- 000_baseline.sql:1585 and :3245. 1256's own header states this limitation rather
+-- than hiding it; this file is the follow-up it asks for.
+--
+-- WHY THE OUTCOME CANNOT BE DERIVED FROM THE REFUND. The only reason the refund path
+-- carries is refund_requests.reason_code, a six-value customer-complaint vocabulary
+-- (missing_item, wrong_item, quality, late, damaged, other) that says what the
+-- customer found wrong with the goods, not who is at fault. It cannot express "the
+-- customer refused at the door" or "the captain never delivered": both would land in
+-- 'other'. A rule written on it would be reading 'other' and deciding whether a
+-- captain owes money. So the cause is recorded where it is known, by the party that
+-- knows it, and the refund only looks it up.
+--
+-- THE THREE OUTCOMES, and they are not one question:
+--   1. The customer refused at the door, or was not there, after the captain
+--      collected. The captain did the job. 849 records exactly this and nothing else:
+--      it inserts a delivery_incidents row with kind = 'customer_refused'. Cause
+--      becomes 'customer_refused', and a refund WAIVES the obligation.
+--   2. The captain never delivered, or lost or damaged the goods. The debt is real.
+--      Every goods obligation born from a settlement is for goods that left the shop,
+--      which is what cause = 'delivered' records, and a refund LEAVES IT OWING.
+--   3. The shop could not fulfil. There is no settlement, so no cash was collected and
+--      no goods obligation exists to resolve. This file has nothing to do for that
+--      case, and says so rather than carrying a value that can never be written.
+--
+-- UNKNOWN IS NOT A GUESS. Rows that exist today have no cause and cannot get one
+-- honestly, so they are left NULL, and NULL means "leave the obligation exactly as it
+-- is": no waiver, no settlement change, no new reminder wording. An admin can still
+-- waive an individual row by hand with admin_waive_obligation (000_baseline.sql:4826),
+-- which is why the conservative default is safe. Nothing here backfills.
+--
+-- THE REMINDER IS PART OF THIS FILE. 1237 sends two fixed texts with only the amount
+-- and currency interpolated, so a refunded order's reminder reads word for word like
+-- an ordinary unpaid one and reads as the platform billing the captain twice. The
+-- overdue arm now says, for an obligation whose order was refunded and whose cause is
+-- 'delivered', that the customer was refunded, that the goods left with the captain,
+-- and that nobody paid the merchant for them. The ordinary text is unchanged for
+-- ordinary obligations, and unchanged for unknown causes.
+--
+-- WHAT THIS DOES NOT DO. It does not touch accounts, wallets, ledgers or the settle
+-- itself. It writes one column, one status transition on one row, and one sentence in
+-- one notification.
+--
+-- Rollback: supabase/rollback/1272_obligation_cause_and_refund_outcome_rollback.sql
+-- DEPENDENCIES.txt: 1272 requires 1256 1237 (it adds a column the first creates rows
+-- for, and replaces the sweep body the second installs).
+
+-- ── the column ────────────────────────────────────────────────────────────
+ALTER TABLE public.driver_obligations ADD COLUMN IF NOT EXISTS cause text;
+
+ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_cause_check;
+ALTER TABLE public.driver_obligations
+  ADD CONSTRAINT driver_obligations_cause_check
+  CHECK (cause IS NULL OR cause IN ('delivered', 'customer_refused'));
+
+COMMENT ON COLUMN public.driver_obligations.cause IS
+  'Why this obligation exists, recorded by the party that knows. delivered = the goods left the shop with the captain. customer_refused = the captain reported the customer refused the delivery (849). NULL = unknown, and nothing resolves on unknown.';
+
+-- ── the cause at creation ─────────────────────────────────────────────────
+-- A goods obligation on an order is born from a settlement, and a settlement means
+-- the goods left the shop. That is the whole of the fact this trigger records; it
+-- decides nothing about the refund, and it writes nothing when the condition does not
+-- hold, so commission and reversal obligations keep a NULL cause.
+CREATE OR REPLACE FUNCTION public._obligation_cause_default()
+ RETURNS trigger LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.cause IS NULL AND NEW.kind = 'goods' AND NEW.order_id IS NOT NULL THEN
+    NEW.cause := 'delivered';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._obligation_cause_default() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS driver_obligations_cause_default ON public.driver_obligations;
+CREATE TRIGGER driver_obligations_cause_default
+  BEFORE INSERT ON public.driver_obligations
+  FOR EACH ROW EXECUTE FUNCTION public._obligation_cause_default();
+
+-- 849 records the customer's refusal as a delivery_incidents row with kind =
+-- 'customer_refused'. That is the door that knows, so that is where the cause is
+-- taken from - this file does not patch 849's body, because the fact is already
+-- written down and a body patch is the drift risk.
+CREATE OR REPLACE FUNCTION public._obligation_cause_customer_refused()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  UPDATE public.driver_obligations
+     SET cause = 'customer_refused', updated_at = now()
+   WHERE order_id = NEW.order_id
+     AND kind = 'goods'
+     AND status IN ('open', 'disputed');
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._obligation_cause_customer_refused() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS delivery_incidents_cause_customer_refused ON public.delivery_incidents;
+CREATE TRIGGER delivery_incidents_cause_customer_refused
+  AFTER INSERT ON public.delivery_incidents
+  FOR EACH ROW
+  WHEN (NEW.kind = 'customer_refused' AND NEW.order_id IS NOT NULL)
+  EXECUTE FUNCTION public._obligation_cause_customer_refused();
+
+-- ── the outcome on refund ─────────────────────────────────────────────────
+-- payment_status = 'refunded' alone is not evidence that money moved: 1234's cancel
+-- sets it even when the credit was skipped (its own todo carries that defect). So the
+-- trigger resolves nothing unless the platform actually wrote a refund credit for
+-- this order and this customer.
+CREATE OR REPLACE FUNCTION public._obligations_on_order_refunded()
+ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.wallet_transactions wt
+     WHERE wt.reference_type = 'refund'
+       AND wt.reference_id = NEW.id
+       AND wt.type = 'credit'
+       AND wt.user_id = NEW.user_id
+  ) THEN
+    RETURN NEW;
+  END IF;
+
+  -- Case 1 only. Case 2 ('delivered') keeps owing and is left alone; unknown (NULL)
+  -- is left alone; nothing here can see case 3, because those orders never had a
+  -- settlement and so never had a goods obligation.
+  UPDATE public.driver_obligations
+     SET status = 'waived',
+         settled_via = 'refund: customer refused the delivery',
+         updated_at = now()
+   WHERE order_id = NEW.id
+     AND kind = 'goods'
+     AND status IN ('open', 'disputed')
+     AND cause = 'customer_refused';
+
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public._obligations_on_order_refunded() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS obligations_on_order_refunded ON public.orders;
+CREATE TRIGGER obligations_on_order_refunded
+  AFTER UPDATE OF payment_status ON public.orders
+  FOR EACH ROW
+  WHEN (NEW.payment_status = 'refunded' AND OLD.payment_status IS DISTINCT FROM 'refunded')
+  EXECUTE FUNCTION public._obligations_on_order_refunded();
+
+-- ── the reminder ──────────────────────────────────────────────────────────
+-- 1237's sweep, with the overdue arm made cause-aware. Two anchors, each asserted to
+-- appear exactly once, so a body that moved stops this file instead of being silently
+-- replaced.
+DO $m1272_reminder$
+DECLARE
+  v_def text; v_md5 text; v_len integer;
+  v_a1 constant text := $q$    SELECT o.*, d.user_id AS driver_uid
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status = 'open'
+       AND o.due_at < now() AND o.reminded_overdue_at IS NULL AND d.user_id IS NOT NULL
+     FOR UPDATE OF o SKIP LOCKED$q$;
+  v_b1 constant text := $q$    SELECT o.*, d.user_id AS driver_uid,
+           -- 1272: an obligation that survives a refund is not an ordinary unpaid
+           -- debt, and the reminder has to say why he still owes.
+           EXISTS (SELECT 1 FROM public.orders od
+                    WHERE od.id = o.order_id AND od.payment_status = 'refunded') AS v_order_refunded
+      FROM public.driver_obligations o
+      JOIN public.drivers d ON d.id = o.driver_id
+     WHERE o.status = 'open'
+       AND o.due_at < now() AND o.reminded_overdue_at IS NULL AND d.user_id IS NOT NULL
+     FOR UPDATE OF o SKIP LOCKED$q$;
+  v_a2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
+              '. سددها عشان تفضل قادر تاخد طلبات كاش.',$q$;
+  v_b2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
+              '. سددها عشان تفضل قادر تاخد طلبات كاش.' ||
+              -- 1272: only for a cause we recorded and a refund that happened. An
+              -- unknown cause keeps the ordinary text, because the platform does not
+              -- know why this order was refunded and will not pretend it does.
+              CASE WHEN ob.v_order_refunded AND ob.cause = 'delivered' THEN
+                ' الطلب ده اترجع فلوسه للعميل، بس البضاعة خرجت معاك ومحدش دفعها للتاجر — عشان كده المبلغ لسه عليك.'
+              ELSE '' END,$q$;
+BEGIN
+  -- The body this file replaces, pinned. 1237 installed it; nothing has rewritten it
+  -- since. A mismatch means it moved, and this file will not patch a body it does not
+  -- recognise.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._obligation_reminder_sweep()'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '429c234ef450ec6394ca6ffd7b6b68e3' OR v_len IS DISTINCT FROM 1820 THEN
+    RAISE EXCEPTION '1272 pins the _obligation_reminder_sweep body at md5 429c234ef450ec6394ca6ffd7b6b68e3 length 1820 (1237); the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  END IF;
+
+  v_def := pg_get_functiondef('public._obligation_reminder_sweep()'::regprocedure);
+  IF (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 THEN
+    RAISE EXCEPTION '1272: anchor 1 (the overdue arm of the reminder sweep) does not appear exactly once in the live public._obligation_reminder_sweep(), so this file will not guess at a body it does not recognise';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 THEN
+    RAISE EXCEPTION '1272: anchor 2 (the overdue reminder text) does not appear exactly once in the live public._obligation_reminder_sweep(), so this file will not guess at a body it does not recognise';
+  END IF;
+  v_def := replace(v_def, v_a1, v_b1);
+  v_def := replace(v_def, v_a2, v_b2);
+  EXECUTE v_def;
+END
+$m1272_reminder$;
+
+REVOKE ALL ON FUNCTION public._obligation_reminder_sweep() FROM PUBLIC, anon, authenticated;
+
+-- ── postchecks: each one can fail ─────────────────────────────────────────
+DO $m1272_pc$
+DECLARE v_src text; v_left integer; v_left_src text; v_left_len integer;
+BEGIN
+  -- The column and its check exist.
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                  WHERE table_schema = 'public' AND table_name = 'driver_obligations' AND column_name = 'cause') THEN
+    RAISE EXCEPTION '1272 postcheck: driver_obligations.cause does not exist';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'driver_obligations_cause_check' AND conrelid = 'public.driver_obligations'::regclass) THEN
+    RAISE EXCEPTION '1272 postcheck: driver_obligations_cause_check does not exist';
+  END IF;
+
+  -- Nothing was backfilled: a row with no cause stays without one.
+  SELECT count(*)::integer INTO v_left FROM public.driver_obligations WHERE cause IS NOT NULL;
+  RAISE NOTICE '1272: % obligation(s) carry a cause after this file (0 expected on a database that has not settled since)', v_left;
+
+  -- The reminder body carries both the refund flag and the sentence, and the
+  -- ordinary text is still there for every other row.
+  v_src := pg_get_functiondef('public._obligation_reminder_sweep()'::regprocedure);
+  IF position('v_order_refunded' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep has no refunded-order flag';
+  END IF;
+  IF position('محدش دفعها للتاجر' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep has no refunded-order sentence';
+  END IF;
+  IF position('سددها عشان تفضل قادر تاخد طلبات كاش' IN v_src) = 0 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep lost the ordinary overdue text';
+  END IF;
+
+  -- The reminder body this file installs is the body the rollback pins. If the two
+  -- disagree about what is installed, the apply goes green and the rollback is
+  -- already broken.
+  SELECT md5(prosrc), length(prosrc) INTO v_left_src, v_left_len
+    FROM pg_proc WHERE oid = 'public._obligation_reminder_sweep()'::regprocedure;
+  IF v_left_src IS DISTINCT FROM '4ac57f3ce47b7c9e6611290742ed1a69' OR v_left_len IS DISTINCT FROM 2592 THEN
+    RAISE EXCEPTION '1272 postcheck: the installed _obligation_reminder_sweep body is md5 % length %, and the rollback pins md5 4ac57f3ce47b7c9e6611290742ed1a69 length 2592', v_left_src, v_left_len;
+  END IF;
+
+  -- The refund trigger exists and fires only on the transition.
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'obligations_on_order_refunded' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1272 postcheck: obligations_on_order_refunded does not exist';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'delivery_incidents_cause_customer_refused' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1272 postcheck: delivery_incidents_cause_customer_refused does not exist';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger
+                  WHERE tgname = 'driver_obligations_cause_default' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION '1272 postcheck: driver_obligations_cause_default does not exist';
+  END IF;
+END
+$m1272_pc$;

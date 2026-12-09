@@ -17924,6 +17924,18 @@ abstract class AppLocalizations {
   /// **'These orders were already placed. You\'ll find them in My Orders.'**
   String get checkoutOrdersAlreadyPlaced;
 
+  /// No description provided for @checkoutTotalChangedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'The total has changed'**
+  String get checkoutTotalChangedTitle;
+
+  /// No description provided for @checkoutTotalChangedBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This order now totals {total} EGP. Place it at this price?'**
+  String checkoutTotalChangedBody(String total);
+
   /// No description provided for @fulfillmentTypeLabel.
   ///
   /// In en, this message translates to:

@@ -54,6 +54,7 @@ class OrderRepositoryImpl implements OrderRepository {
     String? checkoutGroupId,
     String? recipientName,
     String? recipientPhone,
+    double? expectedTotal,
   }) async {
     try {
       return await _dataSource.createOrder(
@@ -74,6 +75,7 @@ class OrderRepositoryImpl implements OrderRepository {
         checkoutGroupId: checkoutGroupId,
         recipientName: recipientName,
         recipientPhone: recipientPhone,
+        expectedTotal: expectedTotal,
       );
     } catch (e) {
       throw ServerException(message: e.toString());

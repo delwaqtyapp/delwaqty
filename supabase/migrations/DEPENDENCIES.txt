@@ -224,3 +224,9 @@
 1252 requires 1242
 
 1256 requires 749 896 595 908
+
+# 1268 requires 788: it rebuilds create_order from the 11-argument body 788 installed by surgery
+# and refuses when that body is not there. 673 and 623 are older definitions of the same function,
+# carried forward inside that body. The contract that drops the default is not written and not
+# numbered yet; when it is, it must sit above this file.
+1268 requires 788

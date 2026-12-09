@@ -56,6 +56,10 @@ BEGIN
   IF to_regclass('public.platform_settings') IS NULL THEN
     RAISE EXCEPTION '1280 A0: platform_settings is missing, so the door check has no settings row';
   END IF;
+  IF to_regprocedure('public._resolve_grace_hours(text,uuid,uuid)') IS NULL
+     OR to_regprocedure('public._merchant_region(uuid)') IS NULL THEN
+    RAISE EXCEPTION '1280 A0: _resolve_grace_hours or _merchant_region is missing (749), so the grace snapshot has nothing to read';
+  END IF;
   IF to_regprocedure('public.has_financial_permission(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '1280 A0: has_financial_permission is missing (561), so the release has no gate';
   END IF;
@@ -198,6 +202,92 @@ BEGIN
   END IF;
 END
 $k2$;
+
+
+-- ─────────── the lock clock does not count a refusal fee ──────────────────
+-- The charge above makes the wallet balance negative, and 533's clock starts the
+-- merchant's grace the moment the balance goes negative. A 15 pound fee would then
+-- start a lock countdown against a shop that earns thousands: the merchant is lost
+-- over a fee, which is the outcome the rule forbids.
+--
+-- The body below is the installed one, unchanged except that the clock reads the
+-- commission-only balance. It started from 533's _mwallet_post with 749's
+-- P-MWALLET2 patch already in it (the grace snapshot), pinned by md5 and length
+-- first, so a later body is refused rather than overwritten. 1159 wrote the same
+-- change; that file is not in the ordered queue, so the change has to live here.
+DO $pin$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '10b0362e3b21f2fbb7da423532599b4f' OR v_len IS DISTINCT FROM 1791 THEN
+    RAISE EXCEPTION '1280 pins the _mwallet_post body at md5 10b0362e3b21f2fbb7da423532599b4f length 1791 (533 + 749 P-MWALLET2); the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+  END IF;
+END $pin$;
+
+CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE a public.merchant_commission_accounts%ROWTYPE; v_new numeric; v_buf numeric; v_id bigint;
+        v_refusal numeric; v_cbal numeric;
+BEGIN
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
+  SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant FOR UPDATE;
+  v_new := a.balance + p_amount;
+  INSERT INTO public.merchant_commission_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_merchant, p_kind, p_order, p_amount, v_new, p_reason, p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
+  -- 1280: what the clock is allowed to see. A refusal fee is a penalty for a wasted
+  -- trip, not commission the platform is owed, so the clock reads the commission-only
+  -- balance: the raw balance plus the unreversed refusal fees. A shop at -15 raw after
+  -- one fee and nothing else has no clock; a shop at -15 from real commission does.
+  -- Without this, a 15 pound fee locks a shop that earns thousands.
+  SELECT GREATEST(COALESCE(-SUM(l.amount), 0), 0) INTO v_refusal
+    FROM public.merchant_commission_ledger l
+   WHERE l.merchant_id = p_merchant
+     AND l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
+  v_cbal := v_new + COALESCE(v_refusal, 0);
+  UPDATE public.merchant_commission_accounts SET
+    balance = v_new,
+    grace_started_at = CASE WHEN v_cbal < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
+    -- resolver value NOW); clear it when the episode clears; keep it
+    -- while it runs.
+    grace_hours_at_start = CASE WHEN v_cbal < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+                                WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
+    locked_at = CASE WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_cbal >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+    updated_at = now()
+  WHERE merchant_id = p_merchant;
+  RETURN v_new;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
+
+-- The postcheck fails on zero (the clock still reads the raw balance) and on a body
+-- that lost the raw balance write (the wallet would stop moving).
+DO $chk$
+DECLARE v_src text;
+BEGIN
+  SELECT prosrc INTO v_src FROM pg_proc
+   WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
+  IF position('v_cbal' in v_src) = 0 OR position('refusal_delivery_fee_reversal' in v_src) = 0 THEN
+    RAISE EXCEPTION '1280 postcheck: the lock clock still reads the raw balance';
+  END IF;
+  IF position('balance = v_new' in v_src) = 0 THEN
+    RAISE EXCEPTION '1280 postcheck: _mwallet_post no longer writes the wallet balance';
+  END IF;
+  IF position('749: snapshot the grace at episode start' in v_src) = 0 THEN
+    RAISE EXCEPTION '1280 postcheck: the 749 grace snapshot was dropped from _mwallet_post';
+  END IF;
+END $chk$;
 
 -- ─────────── the report path ──────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(

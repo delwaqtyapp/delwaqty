@@ -129,3 +129,50 @@ ALTER TABLE public.merchant_commission_ledger
   CHECK (kind = ANY (ARRAY['topup'::text, 'commission'::text, 'delivery_commission'::text,
                            'commission_reversal'::text, 'delivery_commission_reversal'::text,
                            'adjust'::text]));
+
+-- ─────────── the lock clock counts every fee again ────────────────────────
+-- Pinned to the body 1280 installed, so a rollback refuses if that body moved.
+DO $pin$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM 'fe71111f00e1850203d5a3dbed7cca08' OR v_len IS DISTINCT FROM 2522 THEN
+    RAISE EXCEPTION '1280 rollback pins the _mwallet_post body at md5 fe71111f00e1850203d5a3dbed7cca08 length 2522; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+  END IF;
+END $pin$;
+
+CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
+ RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE a public.merchant_commission_accounts%ROWTYPE; v_new numeric; v_buf numeric; v_id bigint;
+BEGIN
+  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
+  SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant FOR UPDATE;
+  v_new := a.balance + p_amount;
+  INSERT INTO public.merchant_commission_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
+  VALUES (p_merchant, p_kind, p_order, p_amount, v_new, p_reason, p_actor)
+  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
+  RETURNING id INTO v_id;
+  IF v_id IS NULL THEN RETURN NULL; END IF;
+  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
+  UPDATE public.merchant_commission_accounts SET
+    balance = v_new,
+    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
+                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
+    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
+    -- resolver value NOW); clear it when the episode clears; keep it
+    -- while it runs.
+    grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
+                                WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
+    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
+    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
+    updated_at = now()
+  WHERE merchant_id = p_merchant;
+  RETURN v_new;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;

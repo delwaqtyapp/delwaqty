@@ -13,6 +13,7 @@
 --   F2 a second release pays nothing more, and does not re-set the hold.
 --   F3 a caller without the financial permission is refused before any row is
 --      written, and the same incident is releasable by a caller who has it.
+--   G  the charge does not start the merchant lock clock, and real commission does.
 --
 -- The fixture and the report helper are 1159's, unchanged: they drive the real path
 -- (captain_report_customer_refused -> the finalizer -> the order row) rather than
@@ -23,7 +24,7 @@
 -- bundled one has no postgis, so the chain cannot build). CI is the first execution.
 
 BEGIN;
-SELECT plan(33);
+SELECT plan(35);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -339,6 +340,24 @@ SELECT is((current_setting('t912.rel4', true)::jsonb ->> 'code'),
 SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t
             WHERE e.order_id = t.o_wrong),
   'cancellation_compensation/15.00', 'and it lands on the captain ledger once');
+
+
+-- ── G: the fee must not start the shop's lock clock ──────────────────────
+-- Three refusal fees are on m1's ledger by now and nothing else, so the raw balance
+-- is negative and the commission-only balance is not.
+SELECT is((SELECT a.grace_started_at IS NULL FROM public.merchant_commission_accounts a, _t912 t
+            WHERE a.merchant_id = t.m1),
+  true, 'a refusal fee does not start the merchant lock clock');
+
+-- The same writer, with real commission debt, still starts it: the exclusion is
+-- about the kind of money, not a disabled clock.
+DO $clk$ BEGIN
+  PERFORM public._mwallet_post((SELECT m1 FROM _t912), 'commission', -10,
+                               (SELECT o_none FROM _t912), 'clock control', NULL);
+END $clk$;
+SELECT is((SELECT a.grace_started_at IS NOT NULL FROM public.merchant_commission_accounts a, _t912 t
+            WHERE a.merchant_id = t.m1),
+  true, 'real commission debt still starts it');
 
 -- ── E: the models this file deliberately does not bring ──────────────────
 SELECT ok(to_regclass('public.customer_delivery_debts') IS NULL,

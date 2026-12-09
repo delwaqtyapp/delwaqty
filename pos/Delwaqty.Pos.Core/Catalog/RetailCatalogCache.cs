@@ -31,10 +31,13 @@ namespace Delwaqty.Pos.Core.Catalog
                 cmd.CommandText =
                     "CREATE TABLE IF NOT EXISTS products (" +
                     " id TEXT PRIMARY KEY, name TEXT, name_ar TEXT, price REAL NOT NULL DEFAULT 0," +
-                    " stock REAL, barcode TEXT, search_norm TEXT, updated_at TEXT);" +
+                    " stock REAL, barcode TEXT, search_norm TEXT, updated_at TEXT," +
+                    " category TEXT, unit TEXT, compare_at_price REAL, image_url TEXT, sku TEXT," +
+                    " available INTEGER NOT NULL DEFAULT 1);" +
                     "CREATE INDEX IF NOT EXISTS products_norm ON products(search_norm);";
                 cmd.ExecuteNonQuery();
             }
+            AddWidenedColumns();
             }
             catch
             {
@@ -45,14 +48,55 @@ namespace Delwaqty.Pos.Core.Catalog
             }
         }
 
+        /// <summary>The product columns the widened pull (1264) adds, and their SQLite types.</summary>
+        private static readonly string[,] WidenedColumns =
+        {
+            { "category", "TEXT" }, { "unit", "TEXT" }, { "compare_at_price", "REAL" },
+            { "image_url", "TEXT" }, { "sku", "TEXT" }, { "available", "INTEGER NOT NULL DEFAULT 1" },
+        };
+
+        /// <summary>The column list every product SELECT returns, in the order Read() expects.</summary>
+        private const string Columns =
+            "id, name, name_ar, price, stock, barcode, search_norm, updated_at," +
+            " category, unit, compare_at_price, image_url, sku, available";
+
+        /// <summary>
+        /// A till that was already installed has a products table without these columns, and
+        /// CREATE TABLE IF NOT EXISTS does nothing to it. Adding them on open is the whole
+        /// local migration: there is no server to run one, and a till that cannot open its
+        /// catalogue is a till that cannot sell.
+        /// </summary>
+        private void AddWidenedColumns()
+        {
+            var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var cmd = _db.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(products);";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read()) existing.Add(r.GetString(1));
+            }
+            for (int i = 0; i < WidenedColumns.GetLength(0); i++)
+            {
+                var name = WidenedColumns[i, 0];
+                if (existing.Contains(name)) continue;
+                using (var cmd = _db.CreateCommand())
+                {
+                    cmd.CommandText = "ALTER TABLE products ADD COLUMN " + name + " " + WidenedColumns[i, 1] + ";";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+        }
+
         public void Upsert(RetailProduct p)
         {
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
                     "INSERT OR REPLACE INTO products" +
-                    " (id, name, name_ar, price, stock, barcode, search_norm, updated_at)" +
-                    " VALUES ($id, $name, $ar, $price, $stock, $bc, $norm, $upd);";
+                    " (id, name, name_ar, price, stock, barcode, search_norm, updated_at," +
+                    "  category, unit, compare_at_price, image_url, sku, available)" +
+                    " VALUES ($id, $name, $ar, $price, $stock, $bc, $norm, $upd," +
+                    "  $cat, $unit, $cmp, $img, $sku, $avail);";
                 cmd.Parameters.AddWithValue("$id", p.Id ?? "");
                 cmd.Parameters.AddWithValue("$name", (object)p.Name ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("$ar", (object)p.NameAr ?? DBNull.Value);
@@ -62,6 +106,12 @@ namespace Delwaqty.Pos.Core.Catalog
                 cmd.Parameters.AddWithValue("$norm", p.SearchNorm ?? ArabicNormalizer.Normalize(
                     (p.NameAr ?? "") + " " + (p.Name ?? "")) ?? "");
                 cmd.Parameters.AddWithValue("$upd", (object)p.UpdatedAt ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$cat", (object)p.Category ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$unit", (object)p.Unit ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$cmp", p.CompareAtPrice.HasValue ? (object)p.CompareAtPrice.Value : DBNull.Value);
+                cmd.Parameters.AddWithValue("$img", (object)p.ImageUrl ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$sku", (object)p.Sku ?? DBNull.Value);
+                cmd.Parameters.AddWithValue("$avail", p.Available ? 1 : 0);
                 cmd.ExecuteNonQuery();
             }
         }
@@ -81,7 +131,7 @@ namespace Delwaqty.Pos.Core.Catalog
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                    "SELECT " + Columns +
                     " FROM products" +
                     " WHERE barcode = $raw OR search_norm LIKE '%' || $q || '%'" +
                     " LIMIT 500;";
@@ -110,7 +160,7 @@ namespace Delwaqty.Pos.Core.Catalog
                 using (var cmd = _db.CreateCommand())
                 {
                     cmd.CommandText =
-                        "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                        "SELECT " + Columns +
                         " FROM products;";
                     using (var r = cmd.ExecuteReader())
                     {
@@ -124,6 +174,11 @@ namespace Delwaqty.Pos.Core.Catalog
                     }
                 }
             }
+            // 1264: a product whose unit this build does not understand is not offered for
+            // sale at all. The price is per unit, so pricing an unknown unit as a piece is a
+            // wrong bill, and a bill is worse than a product the cashier cannot find.
+            hits.RemoveAll(h => !h.Product.SellableAtThisTill);
+
             hits.Sort((a, b) => b.Score.CompareTo(a.Score));
             if (hits.Count > limit) hits.RemoveRange(limit, hits.Count - limit);
             return hits;
@@ -136,7 +191,7 @@ namespace Delwaqty.Pos.Core.Catalog
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at FROM products;";
+                    "SELECT " + Columns + " FROM products;";
                 using (var r = cmd.ExecuteReader())
                 {
                     while (r.Read()) list.Add(Read(r));
@@ -162,7 +217,7 @@ namespace Delwaqty.Pos.Core.Catalog
             using (var cmd = _db.CreateCommand())
             {
                 cmd.CommandText =
-                    "SELECT id, name, name_ar, price, stock, barcode, search_norm, updated_at" +
+                    "SELECT " + Columns +
                     " FROM products WHERE id = $id;";
                 cmd.Parameters.AddWithValue("$id", id ?? "");
                 using (var r = cmd.ExecuteReader())
@@ -193,6 +248,12 @@ namespace Delwaqty.Pos.Core.Catalog
                 Barcode = r.IsDBNull(5) ? null : r.GetString(5),
                 SearchNorm = r.IsDBNull(6) ? null : r.GetString(6),
                 UpdatedAt = r.IsDBNull(7) ? null : r.GetString(7),
+                Category = r.IsDBNull(8) ? null : r.GetString(8),
+                Unit = r.IsDBNull(9) ? null : r.GetString(9),
+                CompareAtPrice = r.IsDBNull(10) ? (decimal?)null : Convert.ToDecimal(r.GetDouble(10)),
+                ImageUrl = r.IsDBNull(11) ? null : r.GetString(11),
+                Sku = r.IsDBNull(12) ? null : r.GetString(12),
+                Available = r.IsDBNull(13) ? true : r.GetInt64(13) != 0,
             };
         }
 

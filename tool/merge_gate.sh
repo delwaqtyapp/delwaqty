@@ -54,6 +54,13 @@ CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
+# What a reader can do about a red. The counted context has one producer - the verdict-lanes job in
+# merge-gate.yml, on a pull_request event - because a check posted from an issue_comment run lands in
+# that run's suite and the merge API does not read it (#1380, and #1389 where a posted green sat
+# beside the merge gate suite's red and the merge said the context was failing). A verdict comment
+# therefore cannot re-judge a head, and a lane reading only "REFUSED" would go looking for a way to
+# post a green, which is the thing that was removed. Say what does work.
+REJUDGE="RE-JUDGE: this check is produced only by the merge gate job on a pull_request event. A verdict comment cannot produce it and a check posted from an issue_comment run is not counted. To judge this head again, add the gate-rerun label (any label event re-runs this job); a push also re-judges, but it moves the head and the verdicts on the old head do not carry."
 # The highest changed-files page live() will fetch. The list is truncated when the producer had to
 # stop here instead of stopping because a page came back short.
 PAGE_LIMIT=30
@@ -332,6 +339,7 @@ wait_for_peers() {
     if [ "$(clock)" -ge "$deadline" ]; then
       echo "INCONCLUSIVE: the gate could not judge this head. After ${WAIT_DEADLINE}s these contexts had not completed: $running"
       echo "INCONCLUSIVE: this is not a refusal - the gate did not judge the change. Re-run it once those contexts have concluded."
+      echo "$REJUDGE"
       return 3
     fi
     nap "$WAIT_INTERVAL"
@@ -516,7 +524,11 @@ gate() {
     fi
   fi
 
-  if [ "$fails" -gt 0 ]; then echo "NOT MERGEABLE: $fails refusal(s)"; return 2; fi
+  if [ "$fails" -gt 0 ]; then
+    echo "NOT MERGEABLE: $fails refusal(s)"
+    echo "$REJUDGE"
+    return 2
+  fi
   echo "GATE PASS"
   return 0
 }
@@ -629,6 +641,8 @@ APPROVED BY: security reviewer
   for i in $(seq 1 300); do big="$big\"supabase/migrations/$((2000 + i))_bulk.sql\","; done
   printf '%s' "{\"head\":\"$head\",\"files\":[${big%,}]}" > "$tmp/bigmoney.json"
   run_case "z 300 money paths, one lane GO is not enough" 2 "$tmp/bigmoney.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
+  # A red that does not say how to clear it invites the one fix that was removed: posting a green.
+  run_case "z0 a refusal says how to re-judge this head" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "RE-JUDGE: this check is produced only by the merge gate job on a pull_request event"
   # One lane posting GO twice is still one lane. If the dedupe stops deduping, distinct holds the lane
   # twice and the two-lane count is met by a single reviewer, silently.
   w "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup.json"

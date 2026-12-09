@@ -21,6 +21,16 @@ name: Merge gate
 # own credential, immediately before merging, and merge.sh waits for that run's check at the head it
 # is about to merge. Nothing here pretends to cause it.
 #
+# One producer, and only one. A check run named verdict-lanes posted from an issue_comment run lands
+# in that run's suite, and the merge API does not read it: on #1380 a posted green in the comment
+# run's suite was refused while a fresh pull_request run's green was accepted. #1389 showed the same
+# defect from the other side - a posted green sat in a comment suite at the head while the merge
+# gate's own suite still held a red from 11:02:59, and the merge refused with "Required status check
+# verdict-lanes is failing" at a head whose newest verdict-lanes check was green. So the comment job
+# below is a report and posts nothing, and no other workflow may post a check under this name. What
+# re-judges a head is a pull_request event: the gate-rerun label, or a push. The gate says so in its
+# own refusal, because a red that does not say how to clear it invites the one fix that was removed.
+#
 # This check judges the verdicts and the base staleness. It used to judge the required contexts as
 # well, which made it red while Test, pgTAP or Harness were still running - and the only thing that
 # re-ran it was another comment, so a PR could sit red for a reason the check name did not explain.

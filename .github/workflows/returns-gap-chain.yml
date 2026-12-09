@@ -318,6 +318,13 @@ jobs:
               # cannot answer for it.
               1252_pos_sync_payment_sum.sql)
                 echo "case when position('PAYMENT_SUM_SHORT' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a short payment sum' end" ;;
+              # 1275's claim is that an admin edit which omits the quantity keeps the stock it was
+              # not told about, and the whole file is a patch of this one body. So it is certified by
+              # that body: if the keep-stock line is not in admin_upsert_product, the file ran and
+              # changed nothing that matters. Named by its full signature, so an overload cannot
+              # answer for it. 1275 is held because it declares `requires 1243` and 1243 is held.
+              1275_admin_upsert_product_nullable_stock.sql)
+                echo "case when position('COALESCE(p_stock_quantity, stock_quantity)' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.admin_upsert_product(uuid,uuid,text,text,numeric,numeric,text,text,boolean,integer)')), '')) > 0 then 'admin_upsert_product keeps the stock it was not told about' end" ;;
               *)
                 echo "" ;;
             esac

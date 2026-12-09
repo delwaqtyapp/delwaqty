@@ -7,7 +7,7 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(16);
+SELECT plan(14);
 
 -- ── fixture: four captains, four orders. ──────────────────────────────────
 -- No orders row is needed: driver_insurance_reservations.order_id carries no
@@ -86,18 +86,13 @@ SELECT is((SELECT count(*)::integer FROM public.driver_insurance_reservations
             WHERE status = 'held' AND amount = 0),
           0, 'no zero-amount hold is left in status held');
 
--- ── case 4: the composed body is pinned, so a later splice cannot drop the
--- guard. The md5 and the length are the body 1262 installs; a migration that
--- re-emits this function has to come here and re-pin, which is the moment
--- somebody reads whether the guard survived.
-SELECT is(md5(p.prosrc), 'e8c39fdf53bdba1bd4b6f226f1cdd1ad',
-          'the installed _driver_insurance_release body is the one 1262 wrote')
-  FROM pg_proc p WHERE p.oid = 'public._driver_insurance_release(uuid,uuid)'::regprocedure;
-
-SELECT is(length(p.prosrc), 3020,
-          'and its length is the pinned one')
-  FROM pg_proc p WHERE p.oid = 'public._driver_insurance_release(uuid,uuid)'::regprocedure;
-
+-- ── case 4: the guard is in the installed body. This is the one assertion here
+-- that reads source text, and it is kept on purpose: the checker reports the
+-- substring shape and does not fail it, and this line is what names the guard
+-- when a later migration re-emits the body. The md5 and length pins that sat
+-- beside it are gone - they fail on any comment change, which is the harm R13
+-- names - and case 1 above is what catches a re-emit that drops the guard: the
+-- release writes -0.00, the CHECK raises 23514, and this file errors.
 SELECT ok(position('IF r.amount <> 0 THEN' in p.prosrc) > 0,
           'the zero-amount guard is present in the installed body')
   FROM pg_proc p WHERE p.oid = 'public._driver_insurance_release(uuid,uuid)'::regprocedure;

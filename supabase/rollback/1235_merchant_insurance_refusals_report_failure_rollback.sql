@@ -24,7 +24,7 @@ DECLARE
   v_after text;
   v_n int;
   v_cnt int;
-  v_code constant text := $q$RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_INSURANCE_OFF');$q$;
+  v_code constant text := $q$RETURN jsonb_build_object('ok', false, 'insurance_disabled', true, 'code', 'MERCHANT_INSURANCE_OFF');$q$;
   v_ok constant text := $q$RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);$q$;
   v_fns constant text[] := ARRAY[
     'admin_settle_customer_refund_from_merchant_insurance',

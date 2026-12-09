@@ -1,4 +1,4 @@
--- 1235: the two merchant-side insurance refusals answer ok = false with a code.
+-- 1235: the two merchant-side insurance refusals stop reporting success, and keep the flag.
 --
 -- WHY. Two settlement paths answer "insurance is off" with
 -- jsonb_build_object('ok', true, 'insurance_disabled', true): the caller is told the call
@@ -7,6 +7,17 @@
 -- 'code', 'MERCHANT_INSURANCE_OFF', so the app throws instead of reporting a settlement that
 -- did not happen. It is not an exception on the server side: _ok() on the client tests
 -- ok <> true, so a raised error would be a different contract, not the same fix.
+--
+-- IT ADDS THE CODE, IT DOES NOT DROP THE FLAG. 1227 landed the merchant switch, and its test
+-- (supabase/tests/1227_two_insurance_switches_test.sql, the "captain on / merchant off" case)
+-- asserts that a merchant refund refused by the switch answers insurance_disabled = true, read
+-- with COALESCE((v->>'insurance_disabled')::boolean, false) - so a refusal carrying only a code
+-- reads there as false and the test fails. This file runs after 1227, so replacing the flag
+-- would overwrite a contract master already holds, which is the same defect as a rewrite that
+-- silently reverts another migration's patch. The refusal therefore carries all three:
+-- ok = false, insurance_disabled = true, and 'code', 'MERCHANT_INSURANCE_OFF'. A caller that
+-- reads ok stops being told a settlement happened, a caller that reads the flag still finds it,
+-- and the code is the thing the app can act on.
 --
 -- WHAT THIS FILE IS NOT, AND WHY IT IS ONLY TWO FUNCTIONS.
 --   1171_money_refusals_stop_reporting_success already rewrites the refusal line in five
@@ -58,7 +69,7 @@ DECLARE
   v_n int;
   v_cnt int;
   v_old constant text := $q$RETURN jsonb_build_object('ok', true, 'insurance_disabled', true);$q$;
-  v_new constant text := $q$RETURN jsonb_build_object('ok', false, 'code', 'MERCHANT_INSURANCE_OFF');$q$;
+  v_new constant text := $q$RETURN jsonb_build_object('ok', false, 'insurance_disabled', true, 'code', 'MERCHANT_INSURANCE_OFF');$q$;
   v_fns constant text[] := ARRAY[
     'admin_settle_customer_refund_from_merchant_insurance',
     'merchant_accept_order_shortfall'];

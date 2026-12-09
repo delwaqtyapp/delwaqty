@@ -45,25 +45,18 @@ SELECT ok(EXISTS (SELECT 1 FROM public.merchant_wallet_settings WHERE id = 1),
   'pre-rollback: the singleton settings row exists, so the NULL case below is a real row');
 
 -- What 1288 installed, observed instead of hashed: the retired key is refused by name.
-WITH s AS MATERIALIZED (
-  SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true) AS sub,
-         set_config('role', 'authenticated', true) AS r
-)
+-- The claim is enough: both bodies gate on auth.uid(), which reads the JWT claim, and both are
+-- SECURITY DEFINER, so the call needs no role switch. Switching to `authenticated` here is what
+-- broke the first version of this file - the CTE that set the role could be evaluated before the
+-- one that read the temp table, and the read then failed with permission denied.
+SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true);
 SELECT is(public.owner_update_wallet_settings(jsonb_build_object('delivery_commission_pct', 7))->>'code',
   'RETIRED_DELIVERY_COMMISSION',
-  'pre-rollback: the update RPC refuses the retired key by name')
-FROM s;
+  'pre-rollback: the update RPC refuses the retired key by name');
 
 -- And the getter does not hand it to the owner UI.
-WITH s AS MATERIALIZED (
-  SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true) AS sub,
-         set_config('role', 'authenticated', true) AS r
-)
 SELECT ok(NOT (public.owner_get_wallet_settings()->'settings' ? 'delivery_commission_pct'),
-  'pre-rollback: the getter withholds the retired setting')
-FROM s;
-
-SELECT set_config('role', 'postgres', true);
+  'pre-rollback: the getter withholds the retired setting');
 
 -- ── the row shape that would stop the rollback ───────────────────────────
 UPDATE public.merchant_wallet_settings
@@ -94,31 +87,19 @@ SELECT is((SELECT delivery_commission_pct FROM public.merchant_wallet_settings W
 
 -- What 533's bodies do, observed instead of hashed. This runs after the assertions above because
 -- the update writes the column, which would change the value the NULL-fill assertion reads.
-WITH s AS MATERIALIZED (
-  SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true) AS sub,
-         set_config('role', 'authenticated', true) AS r
-)
+SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true);
 SELECT is(public.owner_update_wallet_settings(jsonb_build_object('delivery_commission_pct', 7))->>'ok',
   'true',
-  'rollback restored 533''s update RPC: the retired key is accepted again instead of refused')
-FROM s;
-
-SELECT set_config('role', 'postgres', true);
+  'rollback restored 533''s update RPC: the retired key is accepted again instead of refused');
 
 SELECT is((SELECT delivery_commission_pct FROM public.merchant_wallet_settings WHERE id = 1),
   7::numeric,
   'rollback restored 533''s update RPC: the key it accepts writes the column');
 
-WITH s AS MATERIALIZED (
-  SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true) AS sub,
-         set_config('role', 'authenticated', true) AS r
-)
+SELECT set_config('request.jwt.claim.sub', (SELECT ow::text FROM zz1288rb), true);
 SELECT is((public.owner_get_wallet_settings()->'settings'->>'delivery_commission_pct')::numeric,
   7::numeric,
-  'rollback restored 533''s getter: the setting is handed back to the owner UI')
-FROM s;
-
-SELECT set_config('role', 'postgres', true);
+  'rollback restored 533''s getter: the setting is handed back to the owner UI');
 
 SELECT * FROM finish();
 ROLLBACK;

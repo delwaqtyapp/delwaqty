@@ -290,10 +290,19 @@ BEGIN
 END $chk$;
 
 -- ─────────── the report path ──────────────────────────────────────────────
+-- No DEFAULT on either added parameter, and that is a contract, not a style
+-- choice. With a default on p_note or p_reason_code this three-argument function
+-- also matches a one-argument and a two-argument call, so Postgres refuses to
+-- choose between it and the two-argument form the app calls:
+--   42725: function public.captain_report_customer_refused(uuid) is not unique
+--   42725: function public.captain_report_customer_refused(unknown, unknown) is not unique
+-- Both fired on the first run of this branch, in 849's suite and in 1234's. A
+-- signature that takes the app's call away is not a compatible signature, so the
+-- two-argument form stays the only thing a two-argument call can reach.
 CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
   p_order_id uuid,
-  p_note text DEFAULT NULL,
-  p_reason_code text DEFAULT NULL)
+  p_note text,
+  p_reason_code text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -712,6 +721,20 @@ BEGIN
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
     RAISE EXCEPTION '1280 postcheck: the three-argument report function was not created';
+  END IF;
+  -- The surface. A default on either added parameter makes the one-argument call in
+  -- 849's suite and the two-argument call in 1234's ambiguous, and Postgres refuses
+  -- to choose (42725), so the app's own call stops parsing. That is not a test
+  -- problem and it is not visible in the body, so it is asserted here on the
+  -- catalogue: the three-argument form has no defaults, the two-argument form keeps
+  -- the one default the app's single-argument call relies on.
+  IF (SELECT pronargdefaults FROM pg_proc
+       WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure) <> 0 THEN
+    RAISE EXCEPTION '1280 postcheck: the three-argument report has a default parameter, so a one- or two-argument call is ambiguous (42725) and the app''s call stops resolving';
+  END IF;
+  IF (SELECT pronargdefaults FROM pg_proc
+       WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure) <> 1 THEN
+    RAISE EXCEPTION '1280 postcheck: the two-argument report lost its note default, so the app''s one-argument call no longer resolves';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure;

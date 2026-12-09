@@ -265,13 +265,18 @@ SELECT is((SELECT count(*) FROM public.driver_earnings e, _t912 t
   0::bigint, 'a held fee is not on the captain ledger yet');
 
 -- and the hold has an exit: finance releases it, and the ledger moves
-DO $rel$ DECLARE t _t912%ROWTYPE; v jsonb;
+DO $rel$ DECLARE t _t912%ROWTYPE; v jsonb; v_inc uuid;
 BEGIN
   SELECT * INTO t FROM _t912;
+  -- the incident id is read before the role switch: authenticated holds no SELECT
+  -- on delivery_incidents, so a subquery here kills the block before it reaches the
+  -- function under test. The read is data, not authority: the call still runs as the
+  -- caller, which is what the assertion is about.
+  PERFORM set_config('role', 'postgres', true);
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged;
   PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_release_held_refusal_fee(
-         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged));
+  v := public.admin_release_held_refusal_fee(v_inc);
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('t912.release', v::text, true);
 END $rel$;
@@ -289,13 +294,18 @@ SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t9
 -- One release paying one row is not the same fact as a second release paying
 -- nothing. The hold is the only thing that says "not paid yet", so assert the
 -- refusal and the row count together.
-DO $rel2$ DECLARE t _t912%ROWTYPE; v jsonb;
+DO $rel2$ DECLARE t _t912%ROWTYPE; v jsonb; v_inc uuid;
 BEGIN
   SELECT * INTO t FROM _t912;
+  -- the incident id is read before the role switch: authenticated holds no SELECT
+  -- on delivery_incidents, so a subquery here kills the block before it reaches the
+  -- function under test. The read is data, not authority: the call still runs as the
+  -- caller, which is what the assertion is about.
+  PERFORM set_config('role', 'postgres', true);
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged;
   PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_release_held_refusal_fee(
-         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_damaged));
+  v := public.admin_release_held_refusal_fee(v_inc);
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('t912.rel2', v::text, true);
 END $rel2$;
@@ -314,13 +324,18 @@ SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t9
 SELECT is((pg_temp.t912_report((SELECT o_wrong FROM _t912), 'غلط', 'wrong') ->> 'captain_fee_held'),
   'true', 'a second held fee, for the permission check');
 
-DO $rel3$ DECLARE t _t912%ROWTYPE; v jsonb;
+DO $rel3$ DECLARE t _t912%ROWTYPE; v jsonb; v_inc uuid;
 BEGIN
   SELECT * INTO t FROM _t912;
+  -- the incident id is read before the role switch: authenticated holds no SELECT
+  -- on delivery_incidents, so a subquery here kills the block before it reaches the
+  -- function under test. The read is data, not authority: the call still runs as the
+  -- caller, which is what the assertion is about.
+  PERFORM set_config('role', 'postgres', true);
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong;
   PERFORM set_config('request.jwt.claim.sub', t.cu::text, true);  -- the customer: no financial permission
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_release_held_refusal_fee(
-         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong));
+  v := public.admin_release_held_refusal_fee(v_inc);
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('t912.rel3', v::text, true);
 END $rel3$;
@@ -335,13 +350,18 @@ SELECT is((SELECT i.refusal_fee_held::text FROM public.delivery_incidents i, _t9
 
 -- the same incident, the same call, by a caller who holds the permission: the
 -- refusal was about authority, not about the fee
-DO $rel4$ DECLARE t _t912%ROWTYPE; v jsonb;
+DO $rel4$ DECLARE t _t912%ROWTYPE; v jsonb; v_inc uuid;
 BEGIN
   SELECT * INTO t FROM _t912;
+  -- the incident id is read before the role switch: authenticated holds no SELECT
+  -- on delivery_incidents, so a subquery here kills the block before it reaches the
+  -- function under test. The read is data, not authority: the call still runs as the
+  -- caller, which is what the assertion is about.
+  PERFORM set_config('role', 'postgres', true);
+  SELECT i.id INTO v_inc FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong;
   PERFORM set_config('request.jwt.claim.sub', t.fin::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.admin_release_held_refusal_fee(
-         (SELECT i.id FROM public.delivery_incidents i WHERE i.order_id = t.o_wrong));
+  v := public.admin_release_held_refusal_fee(v_inc);
   PERFORM set_config('role', 'postgres', true);
   PERFORM set_config('t912.rel4', v::text, true);
 END $rel4$;

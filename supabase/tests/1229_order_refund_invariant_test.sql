@@ -9,7 +9,7 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(13);
+SELECT plan(14);
 
 -- ── fixture: the actors and the wallet, once. Orders are per case. ─────────
 INSERT INTO auth.users (id, email) VALUES
@@ -514,6 +514,40 @@ BEGIN
   END IF;
 END $b13$;
 $c13$, 'the duplicate guard is per wallet: a refund row for another customer does not stop the customer''s cancel credit');
+
+-- ── 14 ────────────────────────────────────────────────────────────────────
+-- A paid order with no customer has no wallet to credit. No path in the tree
+-- produces that state, but orders.user_id has never carried NOT NULL, so the
+-- cancel has to do something with such a row: it closes the order, credits
+-- nothing, leaves it 'paid', and writes the audit row that says the refund is
+-- owed. Raising instead would leave an order nobody can cancel.
+SELECT lives_ok($c14$
+DO $b14$
+DECLARE v_order uuid := '1a000000-0000-0000-0000-000000000115';
+        v_st text; v_ps text; v_rows int; v_audit int;
+BEGIN
+  PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000001');
+  INSERT INTO public.orders (id, user_id, merchant_id, status, payment_status,
+                             subtotal, total_amount, delivery_fee)
+  VALUES (v_order, NULL, '1a000000-0000-0000-0000-000000000004', 'preparing', 'paid', 100, 100, 0);
+  PERFORM public._finalize_order_cancel(v_order, 'customer', '1229 case 14', false, true, false, 'customer');
+  SELECT status, payment_status INTO v_st, v_ps FROM public.orders WHERE id = v_order;
+  IF v_st <> 'cancelled' THEN
+    RAISE EXCEPTION '1229 case 14: an order with no customer was not cancelled, it is %', v_st;
+  END IF;
+  IF v_ps <> 'paid' THEN
+    RAISE EXCEPTION '1229 case 14: the cancel flipped a no-customer order to % with no refund made', v_ps;
+  END IF;
+  SELECT count(*) INTO v_rows FROM public.wallet_transactions
+   WHERE reference_type = 'refund' AND reference_id = v_order AND type = 'credit';
+  IF v_rows <> 0 THEN RAISE EXCEPTION '1229 case 14: % refund rows exist for an order with no customer', v_rows; END IF;
+  SELECT count(*) INTO v_audit FROM public.activity_logs
+   WHERE action = 'REFUND_OWED_NO_CUSTOMER' AND resource_id = v_order::text;
+  IF v_audit <> 1 THEN
+    RAISE EXCEPTION '1229 case 14: % REFUND_OWED_NO_CUSTOMER audit rows exist, expected exactly one', v_audit;
+  END IF;
+END $b14$;
+$c14$, 'a paid order with no customer is closed without a refund, stays paid, and records the refund as owed');
 
 SELECT * FROM finish();
 ROLLBACK;

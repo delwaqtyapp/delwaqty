@@ -83,17 +83,19 @@ verdict_of() {
 # A verdict names the head it was issued on. An older GO at an older head may name a different
 # producing lane, and reading it here made two correct verdicts on the same head look like a
 # disagreement: every lane that reposts after a rebase trips this, which is every lane.
-produced_of() {
-  local filter=1 supersede=1
+produced_of() {  # produced_of <comments.json> <head> [diff-digest]
+  local filter=1 supersede=1 digest=${3:-}
   [ "$MUTANT" = "no_head_scope" ] && filter=0
   [ "$MUTANT" = "no_supersede" ] && supersede=0
+  [ "$MUTANT" = "no_digest" ] && digest=""
   if [ "$filter" = 1 ]; then
     # A lane that reposts at the same head has corrected itself: its latest GO at that head wins over
     # its earlier ones, the same way its latest HOLD answers an earlier GO. Two DIFFERENT lanes naming
     # different producers is a real disagreement and still refuses - the group is by lane, not by head.
-    jq -r --arg head "$2" --argjson supersede "$supersede" '
+    jq -r --arg head "$2" --arg digest "$digest" --argjson supersede "$supersede" '
       [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
-            | select((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
+            | select(((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
+                     or ($digest != "" and (try (.body|capture("(?m)^DIFF:[ ]*(?<d>\\S+)").d) catch null) == $digest))
             | { lane: ((try (.body|capture("(?m)^APPROVED BY:[ ]*(?<a>.+)$").a) catch "") | ascii_downcase | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")),
                 at: (.at // 0),
                 p: (.body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p) } ]
@@ -122,6 +124,19 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
+  local digest; digest=$(jq -r '.diff_digest // ""' "$dir/pr.json")
+  [ "$MUTANT" = "no_digest" ] && digest=""
+  # A verdict names the change the reviewer read. That is the head, or - when the head has moved
+  # only because the base branch was merged in - the digest of the PR's own diff, which a merge
+  # from the base that touches none of its files leaves identical.
+  names_change() {
+    local b=$1 ch dg
+    ch=$(field_of "$b" "HEAD" | tr -d ' ')
+    dg=$(field_of "$b" "DIFF" | tr -d ' ')
+    [ -n "$ch" ] && [ "$ch" = "$head" ] && return 0
+    [ -n "$dg" ] && [ -n "$digest" ] && [ "$dg" = "$digest" ] && return 0
+    return 1
+  }
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
@@ -166,12 +181,25 @@ gate() {
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO) names_change "$body" && [ -n "$lane" ] && go_lanes+=("$lane") ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
     esac
   done
+
+  local stale=0
+  for ((idx=0; idx<total; idx++)); do
+    local b2 dg2
+    b2=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
+    [ "$(verdict_of "$b2")" = GO ] || continue
+    dg2=$(field_of "$b2" "DIFF" | tr -d ' ')
+    [ -n "$dg2" ] && [ "$dg2" != "$digest" ] && stale=$((stale+1))
+  done
+  if [ "$stale" -gt 0 ]; then
+    echo "REFUSED: a verdict names a change that is not this one - the diff digest moved since it was written, so the reviewer read something else"
+    fails=$((fails+1))
+  fi
 
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
@@ -389,6 +417,19 @@ APPROVED BY: security reviewer
   if [ "$tpv" = "cashier lane | review lane" ]; then pass=$((pass+1)); echo "PASS  z7 two lanes at the same head still disagree (got: $tpv)"
   else failn=$((failn+1)); echo "FAIL  z7 two lanes at the same head still disagree (got: ${tpv:-nothing})"; fi
 
+  # A verdict that names the PR's own diff survives a merge from the base branch that touches none
+  # of its files; a verdict that names a diff which is no longer this one does not. The second is the
+  # dangerous direction, so it gets its own case and its own sentence.
+  printf '{"head":"%s","files":["lib/features/cart/presentation/cart_page.dart"],"diff_digest":"d1"}' "$head" > "$tmp/digest.json"
+  printf '{"head":"%s","files":["lib/features/cart/presentation/cart_page.dart"],"diff_digest":"d2"}' "$head" > "$tmp/digest2.json"
+  w "$(cmt "HEAD: $other
+VERDICT: GO
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane
+DIFF: d1" 2)" > "$tmp/diffgo.json"
+  run_case "ze a verdict by diff digest holds across a merge that did not touch this diff" 0 "$tmp/digest.json" "CI lane" "" "$tmp/diffgo.json" "" "GATE PASS"
+  run_case "zf a verdict naming a diff that is no longer this one is refused" 2 "$tmp/digest2.json" "CI lane" "" "$tmp/diffgo.json" "" "names a change that is not this one"
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -444,6 +485,7 @@ mutations() {
   mutate no_staleness u
   mutate no_head_scope z4
   mutate no_supersede z6
+  mutate no_digest ze
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -570,9 +612,16 @@ live() {
     touched='[]'
   fi
 
+  # The digest of the PR's OWN change: every file it touches, its status, and its patch, from the
+  # merge base to the head. A merge from the base branch that touches none of those leaves this
+  # identical, which is the whole point - a reviewer read this diff, and this is still this diff.
+  local digest
+  digest=$(jq -r '[ .[] | {f:.filename, s:.status, p:(.patch // "")} ] | sort_by(.f) | @json' "$dir/files.json" \
+    | sha256sum | cut -d' ' -f1)
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --arg d "$digest" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, diff_digest:$d}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
@@ -582,7 +631,7 @@ live() {
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
   local produced
-  produced=$(produced_of "$dir/comments.json" "$head")
+  produced=$(produced_of "$dir/comments.json" "$head" "$(jq -r '.diff_digest // ""' "$dir/pr.json")")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
   if [ -z "$produced" ]; then
@@ -607,6 +656,26 @@ live() {
   return $rc
 }
 
+# print_diff <pr> <repo>: the head and the digest of the PR's own change, so a verdict can name the
+# change it read rather than the sha of a commit that a base-branch merge will replace.
+print_diff() {
+  local n=$1 repo=$2 api="https://api.github.com/repos/$2" head files digest page=1 pg all=""
+  : "${TOKEN:?reading a diff needs GITHUB_TOKEN (or TOKEN)}"
+  head=$(api "$api/pulls/$n" | jq -r '.head.sha // empty')
+  [ -n "$head" ] || { echo "could not read the head of #$n"; return 2; }
+  while :; do
+    pg=$(api "$api/pulls/$n/files?per_page=100&page=$page")
+    [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
+    all="$all$pg"
+    [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
+    page=$((page+1)); [ "$page" -gt 30 ] && break
+  done
+  files=$(printf '%s' "$all" | jq -s 'add // []')
+  digest=$(printf '%s' "$files" | jq -r '[ .[] | {f:.filename, s:.status, p:(.patch // "")} ] | sort_by(.f) | @json' | sha256sum | cut -d' ' -f1)
+  echo "HEAD: $head"
+  echo "DIFF: $digest"
+}
+
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
@@ -618,6 +687,10 @@ case "${1:-}" in
       --post-check) [ -n "${POST_CHECK:-}" ] || POST_CHECK=1; shift ;;
       *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--post-check] | --self-test [--mutants]" >&2; exit 2 ;;
+  --diff)
+    shift; DPRN=$1; shift; DREPO=${GITHUB_REPOSITORY:-}
+    while [ $# -gt 0 ]; do case "$1" in --repo) DREPO=$2; shift 2 ;; *) shift ;; esac; done
+    print_diff "$DPRN" "$DREPO"; exit $? ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--post-check] | --diff N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

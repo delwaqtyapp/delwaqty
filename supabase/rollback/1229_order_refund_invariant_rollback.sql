@@ -329,8 +329,8 @@ BEGIN
   -- migration that re-emitted this body and kept the helper call would otherwise
   -- be overwritten with the pre-1229 text, and this file would report a restore
   -- it did not restore.
-  IF v_md5 IS DISTINCT FROM 'effd5e520b85f038453fc4478fb0382f' OR v_len IS DISTINCT FROM 4752 THEN
-    RAISE EXCEPTION '1229 rollback: the installed _finalize_order_cancel body is md5 % length %, not the md5 effd5e520b85f038453fc4478fb0382f length 4752 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM '80cbba0ee9732e87cda9a8fdeb17bd37' OR v_len IS DISTINCT FROM 5236 THEN
+    RAISE EXCEPTION '1229 rollback: the installed _finalize_order_cancel body is md5 % length %, not the md5 80cbba0ee9732e87cda9a8fdeb17bd37 length 5236 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 
@@ -437,8 +437,8 @@ BEGIN
   -- migration that re-emitted this body and kept the helper call would otherwise
   -- be overwritten with the pre-1229 text, and this file would report a restore
   -- it did not restore.
-  IF v_md5 IS DISTINCT FROM '90cc1164047e2f321ac60b215d8ccacc' OR v_len IS DISTINCT FROM 7134 THEN
-    RAISE EXCEPTION '1229 rollback: the installed captain_report_customer_refused body is md5 % length %, not the md5 90cc1164047e2f321ac60b215d8ccacc length 7134 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM '8263298c08d4b47a0baceea230869e08' OR v_len IS DISTINCT FROM 7415 THEN
+    RAISE EXCEPTION '1229 rollback: the installed captain_report_customer_refused body is md5 % length %, not the md5 8263298c08d4b47a0baceea230869e08 length 7415 that 1229 wrote; refusing to overwrite a body this file did not install', v_md5, v_len;
   END IF;
 END $drift$;
 

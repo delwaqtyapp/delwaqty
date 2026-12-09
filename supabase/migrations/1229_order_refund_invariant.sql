@@ -511,18 +511,26 @@ begin
   if p_refund and v_order.payment_status = 'paid' then
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
     -- 1229: the refunds against this order, through every door, cannot pass the
-    -- total, and the credit is written only when it can be. The ledger's
-    -- uniqueness key is per order and not per refund
-    -- (wallet_transactions_user_type_ref_uniq, 558:57, on (user_id, type,
-    -- reference_id)), so a ('refund', order_id) row another door already wrote
-    -- cannot be followed by a second one under the same key. When that row
-    -- exists this path credits nothing and does not claim a refund; the
-    -- customer collects the rest through the refund-request door, which 1229
-    -- caps at what is left rather than at the total.
+    -- total, and the credit is written only when it can be. Two quantities,
+    -- deliberately different scopes:
+    --   v_already is the cap, summed over the ORDER, because the invariant is
+    --     about the order and not about who holds the rows.
+    --   the duplicate guard is per WALLET, because the ledger's uniqueness key
+    --     is (user_id, type, reference_id)
+    --     (wallet_transactions_user_type_ref_uniq, 558:57), which is one row
+    --     per customer per order: this customer's ('refund', order_id) row
+    --     cannot be followed by a second one, and a row held by a different
+    --     customer cannot collide with it, so it must not stop this one.
+    -- When this customer's row exists this path credits nothing and does not
+    -- claim a refund; the customer collects the rest through the
+    -- refund-request door, which 1229 caps at what is left, not at the total.
     v_already := public._order_refund_credited(p_order_id);
-    if not exists (select 1 from public.wallet_transactions wt
+    if not exists (select 1
+                     from public.wallet_transactions wt
+                     join public.wallets w on w.id = wt.wallet_id
                     where wt.reference_type = 'refund' and wt.reference_id = p_order_id
-                      and wt.type = 'credit') then
+                      and wt.type = 'credit'
+                      and w.user_id = v_order.user_id) then
       v_remaining := round(v_order.total_amount - v_already, 2);
       if v_remaining > 0 then
         v_credit := public._wallet_credit(
@@ -713,15 +721,20 @@ BEGIN
 
   -- 1229: what is still owed after every door's refunds, under this path's
   -- own ceiling - it keeps the delivery fee, so it can refund at most
-  -- total - fee. A ('refund', order_id) row another door already wrote cannot
-  -- be followed by a second one under the same key (558:57), so when it exists
-  -- this path credits nothing and says so instead of reporting a refund.
+  -- total - fee. The cap is summed over the order; the duplicate guard is per
+  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
+  -- one row per customer per order and a row another customer holds cannot
+  -- collide with this one. When this customer's row exists this path credits
+  -- nothing and says so instead of reporting a refund.
   v_already := public._order_refund_credited(p_order_id);
   v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
   IF v_paid AND v_refund > 0
-     AND NOT EXISTS (SELECT 1 FROM public.wallet_transactions wt
+     AND NOT EXISTS (SELECT 1
+                       FROM public.wallet_transactions wt
+                       JOIN public.wallets w ON w.id = wt.wallet_id
                       WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
-                        AND wt.type = 'credit') THEN
+                        AND wt.type = 'credit'
+                        AND w.user_id = v_order.user_id) THEN
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
     v_credit := public._wallet_credit(
       p_user_id := v_order.user_id,

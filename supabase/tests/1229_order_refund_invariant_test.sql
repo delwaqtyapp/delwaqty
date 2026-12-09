@@ -9,7 +9,7 @@
 -- Agent: money-chain
 
 BEGIN;
-SELECT plan(12);
+SELECT plan(13);
 
 -- ── fixture: the actors and the wallet, once. Orders are per case. ─────────
 INSERT INTO auth.users (id, email) VALUES
@@ -373,7 +373,7 @@ BEGIN
                             dropoff_latitude, dropoff_longitude, status)
   VALUES ('1a000000-0000-0000-0000-000000000007','1a000000-0000-0000-0000-000000000112',
           '1a000000-0000-0000-0000-000000000006','1a000000-0000-0000-0000-000000000002',
-          30.0, 31.0, 30.1, 31.1, 'in_transit');
+          30.0, 31.0, 30.1, 31.1, 'inTrip');
   v := public.admin_settle_customer_refund_from_merchant_insurance('1a000000-0000-0000-0000-000000000112', 40, '1229 case 10 setup');
   IF coalesce((v ->> 'ok')::boolean, false) IS NOT TRUE THEN RAISE EXCEPTION '1229 case 10 setup: the partial settle was refused: %', v; END IF;
   v_w0 := pg_temp.wallet();
@@ -410,6 +410,10 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 't1229_probe') THEN
     EXECUTE 'CREATE ROLE t1229_probe NOLOGIN';
   END IF;
+  -- A session user that may create a role is not automatically a member of it,
+  -- and SET ROLE needs the membership. Grant it to the session user first, so
+  -- the switch below is permitted whatever role the harness connects as.
+  EXECUTE 'GRANT t1229_probe TO CURRENT_USER';
   EXECUTE 'GRANT USAGE ON SCHEMA public TO t1229_probe';
   EXECUTE 'GRANT SELECT ON public.wallet_transactions, public.refund_requests TO t1229_probe';
   EXECUTE 'GRANT EXECUTE ON FUNCTION public._order_refund_credited(uuid) TO t1229_probe';
@@ -464,6 +468,52 @@ BEGIN
   END IF;
 END $b12$;
 $c12$, 'the helper is definer, pinned, and executable by no client role');
+
+-- ── 13 ────────────────────────────────────────────────────────────────────
+-- The duplicate guard is per wallet and the cap is per order, and this is the
+-- case that tells the two apart. The order belongs to the customer, and a
+-- refund row for a DIFFERENT customer already references it - the state 1166's
+-- fixture used to create to prove the ledger's uniqueness key is per user. A
+-- case where the existing row belongs to the same customer would pass under
+-- both scopes and pin nothing.
+--
+-- It discriminates both dimensions of the fix, which is why it is here:
+--   wallet-scoped guard + order-wide helper -> the customer is credited 60 (asserted below)
+--   order-wide guard                        -> credited 0, and the case fails
+--   customer-scoped helper                  -> credited 100, and the case fails
+-- The helper's own answer is asserted at 40 as well, so a later simplification
+-- of the helper to per-customer cannot pass by making the credit larger.
+SELECT lives_ok($c13$
+DO $b13$
+DECLARE v_order uuid := '1a000000-0000-0000-0000-000000000114';
+        v jsonb; v_w0 numeric; v_sum numeric; v_st text; v_ps text; v_rows int;
+BEGIN
+  PERFORM pg_temp.as_user('1a000000-0000-0000-0000-000000000001');
+  PERFORM pg_temp.mk_order(v_order, 'preparing');
+  PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+  v := public._wallet_credit('1a000000-0000-0000-0000-000000000003', 40,
+        '1229 case 13 foreign refund', 'refund', v_order);
+  IF coalesce((v ->> 'ok')::boolean, false) IS NOT TRUE THEN RAISE EXCEPTION '1229 case 13 setup: the foreign credit was refused: %', v; END IF;
+  v_sum := public._order_refund_credited(v_order);
+  IF v_sum <> 40 THEN
+    RAISE EXCEPTION '1229 case 13: the cap sees % not 40 - it is a sum over the order, whichever customer holds the row', v_sum;
+  END IF;
+  v_w0 := pg_temp.wallet();
+
+  PERFORM public._finalize_order_cancel(v_order, 'customer', '1229 case 13', true, true, true, 'customer');
+  IF pg_temp.wallet() - v_w0 <> 60 THEN
+    RAISE EXCEPTION '1229 case 13: the cancel credited % not the 60 left of a 100 order that carries a 40 refund for another customer', pg_temp.wallet() - v_w0;
+  END IF;
+  SELECT status, payment_status INTO v_st, v_ps FROM public.orders WHERE id = v_order;
+  IF v_st <> 'cancelled' THEN RAISE EXCEPTION '1229 case 13: the order is % not cancelled', v_st; END IF;
+  IF v_ps <> 'refunded' THEN RAISE EXCEPTION '1229 case 13: 40 + 60 did not flip the order, it is %', v_ps; END IF;
+  SELECT count(*) INTO v_rows FROM public.wallet_transactions
+   WHERE reference_type = 'refund' AND reference_id = v_order AND type = 'credit';
+  IF v_rows <> 2 THEN
+    RAISE EXCEPTION '1229 case 13: % refund rows exist for the order, expected the other customer''s and this customer''s', v_rows;
+  END IF;
+END $b13$;
+$c13$, 'the duplicate guard is per wallet: a refund row for another customer does not stop the customer''s cancel credit');
 
 SELECT * FROM finish();
 ROLLBACK;

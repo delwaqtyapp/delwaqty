@@ -35,7 +35,7 @@ SELECT lives_ok($f$
 DO $d$
 DECLARE c1 uuid := gen_random_uuid(); c2 uuid := gen_random_uuid();
         m1 uuid := gen_random_uuid(); o1 uuid := gen_random_uuid();
-        o2 uuid := gen_random_uuid();
+        o2 uuid := gen_random_uuid(); r1 uuid := gen_random_uuid();
 BEGIN
   INSERT INTO public.users(id, email, full_name, role) VALUES
     (c1, c1::text||'@example.invalid', '1166 customer',   'customer'),
@@ -47,7 +47,8 @@ BEGIN
                             payment_method, subtotal, delivery_fee, total_amount)
     VALUES (o1, c2, m1, 'confirmed', 'paid', 'card', 10, 15, 25),
            (o2, c2, m1, 'confirmed', 'paid', 'card', 10, 15, 25);
-  INSERT INTO _t1166(k, val) VALUES ('c1', c1), ('c2', c2), ('m1', m1), ('o1', o1), ('o2', o2);
+  INSERT INTO _t1166(k, val) VALUES ('c1', c1), ('c2', c2), ('m1', m1), ('o1', o1), ('o2', o2),
+                                   ('r1', r1);
 END $d$;
 $f$, '1166 fixture: two customers, one shop, two paid orders');
 
@@ -101,8 +102,14 @@ DECLARE v jsonb; v_first uuid; v_second uuid; v_conflict jsonb; v_other jsonb;
         v_wallet uuid;
 BEGIN
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
+  -- The reference this block dedupes on is its own uuid, not o1. o1 belongs to
+  -- c2, and a ('refund', o1) row for c1 is a state no door produces; it used to
+  -- sit here, and 1229's cancel then correctly refused to credit c2 the total
+  -- on top of it, which is not what this case is about. Nothing below asserts
+  -- on the reference's identity: it is the same key used three times, which is
+  -- the whole point.
   v := public._wallet_credit((SELECT val FROM _t1166 WHERE k='c1'), 100,
-                             '1166 credit', 'refund', (SELECT val FROM _t1166 WHERE k='o1'));
+                             '1166 credit', 'refund', (SELECT val FROM _t1166 WHERE k='r1'));
   IF COALESCE((v->>'ok')::boolean, false) IS NOT TRUE OR (v->>'code') IS DISTINCT FROM 'OK' THEN
     RAISE EXCEPTION '1166f: a named credit must succeed, got %', v::text;
   END IF;
@@ -114,7 +121,7 @@ BEGIN
 
   -- the retry: same wallet, same type, same id, same amount
   v := public._wallet_credit((SELECT val FROM _t1166 WHERE k='c1'), 100,
-                             '1166 credit retried', 'refund', (SELECT val FROM _t1166 WHERE k='o1'));
+                             '1166 credit retried', 'refund', (SELECT val FROM _t1166 WHERE k='r1'));
   IF COALESCE((v->>'duplicate')::boolean, false) IS NOT TRUE THEN
     RAISE EXCEPTION '1166g: the retry must be answered as a duplicate, got %', v::text;
   END IF;
@@ -131,7 +138,7 @@ BEGIN
 
   -- same key, different amount: a conflict, not a second credit
   v_conflict := public._wallet_credit((SELECT val FROM _t1166 WHERE k='c1'), 50,
-                                      '1166 credit changed', 'refund', (SELECT val FROM _t1166 WHERE k='o1'));
+                                      '1166 credit changed', 'refund', (SELECT val FROM _t1166 WHERE k='r1'));
   IF (v_conflict->>'code') IS DISTINCT FROM 'IDEMPOTENCY_CONFLICT' THEN
     RAISE EXCEPTION '1166h: the same key with a different amount must be a conflict, got %', v_conflict::text;
   END IF;

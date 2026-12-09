@@ -390,13 +390,31 @@ BEGIN
   UNION ALL SELECT v_shop_owner, 'zz1289.toggle.shop@example.invalid'
   UNION ALL SELECT v_drv_user, 'zz1289.toggle.driver@example.invalid';
 
-  INSERT INTO public.users(id, email, role, full_name, phone)
-  VALUES (v_owner, 'zz1289.toggle.owner@example.invalid', 'owner', 'Fixture Owner', '+20100030189');
+  -- The three public.users rows already exist: handle_new_user fires on the insert above and writes
+  -- one per auth.users row. A second insert of the same email is a duplicate on users_email_key,
+  -- which is what this fixture did on its first run. Set the fields that matter instead, then read
+  -- them back, so the fixture states the precondition it needs rather than assuming it.
+  UPDATE public.users
+     SET role = 'owner', full_name = 'Fixture Owner', phone = '+20100030189',
+         account_status = 'active'
+   WHERE id = v_owner;
+  UPDATE public.users
+     SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289togshop', account_status = 'active'
+   WHERE id = v_shop_owner;
+  UPDATE public.users
+     SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289togdrv', account_status = 'active'
+   WHERE id = v_drv_user;
 
-  INSERT INTO public.users(id, email, role, user_type, verification_status, username, account_status)
-  SELECT v_shop_owner, 'zz1289.toggle.shop@example.invalid', 'customer', 'customer', 'approved', 'zz1289togshop', 'active'
-  UNION ALL
-  SELECT v_drv_user, 'zz1289.toggle.driver@example.invalid', 'customer', 'customer', 'approved', 'zz1289togdrv', 'active';
+  ASSERT (SELECT count(*) FROM public.users WHERE id IN (v_owner, v_shop_owner, v_drv_user)) = 3,
+    'fixture: the three users handle_new_user should have written are not there';
+  ASSERT public._is_owner_uid(v_owner), 'fixture: the toggle fixture owner is not an owner, so '
+    'owner_set_insurance_enabled would refuse it and the case would measure the wrong thing';
+  ASSERT (SELECT owner_user_id FROM public.merchants WHERE id = v_shop) = v_shop_owner,
+    'fixture: the shop is not owned by the user that mints the remittance token';
+  ASSERT (SELECT user_id FROM public.drivers WHERE id = v_drv) = v_drv_user,
+    'fixture: the captain row is not the user that scans the QR';
 
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
   VALUES (v_shop, 'zz1289-toggle-shop', v_shop_owner, 'cafe', 'active');

@@ -296,6 +296,42 @@ exists so that a failure tells you where you are:
 
 Counts and object lists do not prove a restore; the function answering does.
 
+## Credential limits that look like migration defects
+
+Two of these have already sent a lane looking for a bug in a migration
+that was not there. Check the role before you check the file.
+
+- **`replay_runner` cannot alter objects that `postgres` owns.** Applying
+  797 to staging as that role failed with `must be owner of relation
+  users`. It can replay DDL on objects it created, not on the tables
+  `postgres` made. Use the management API (which runs as `postgres`) for
+  anything touching those.
+- **Staging's anon key is not production's.** The key committed in
+  `lib/config/app_config.dart` carries `ref: bttnlkmwhorjamzemwda`, which
+  is production. Staging's own key comes from the management API
+  (`/v1/projects/<ref>/api-keys`). Using the tree's key against staging
+  produces an auth failure that reads like a broken policy.
+- **The management API's `database/query` does commit writes**, verified
+  by reading the change back from a separate call after 797/798/803 were
+  applied to a restore of prod. An empty `[]` response is still not a
+  result: read back the object you changed.
+
+## When a write does not appear, look for a trigger before doubting the endpoint
+
+An `UPDATE platform_settings SET feature_flags = ...` through the
+management API returned the row with `RETURNING` and the value was
+unchanged in that same output. That is not a no-op endpoint and not a
+replication lag: a BEFORE UPDATE trigger rewrote the column.
+`platform_settings` carries six, and
+`trg_guard_platform_settings_owner_fields` (ROW|BEFORE|INSERT|UPDATE)
+treats `feature_flags` as an owner-only field, so a write from a plain
+database connection is accepted and then restored. The guard is doing its
+job; the write path is the thing that is wrong for that field. Anything
+that flips a platform setting belongs on the owner RPC, not in SQL.
+
+A `RETURNING` that shows the pre-update value after a matching `UPDATE` is
+the signature to look for.
+
 ## A postcheck must be able to fail
 
 **Assert about the input, not the output: the output is the thing the file itself

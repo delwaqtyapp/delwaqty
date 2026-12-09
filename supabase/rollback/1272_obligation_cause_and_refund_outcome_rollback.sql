@@ -1,25 +1,31 @@
 -- 1272_obligation_cause_and_refund_outcome_rollback.sql
 --
--- Puts _obligation_reminder_sweep back to 1237's body, removes the three triggers,
--- their functions, and the cause column with its check.
+-- Puts _obligation_reminder_sweep back to 1237's body, drops the cause default trigger
+-- and its function, and drops the cause column with its check.
 --
 -- The body is pinned at the md5 and length 1272 installs, and restored by reversing the
--- two replacements 1272 made, each asserted to appear exactly once. Nothing here
--- rewrites a body it does not recognise.
+-- two replacements 1272 made, each asserted to appear exactly once. Nothing here rewrites
+-- a body it does not recognise.
 --
--- The data is not reversed: a waived obligation stays waived and a recorded cause stays
--- recorded. Re-holding a waived row would put back the debt this file's forward
--- migration resolved, and dropping the column discards the causes with it, which is
--- what a rollback of this change means - there is nothing to restore them from.
+-- The data is not reversed: a recorded cause goes with the column, and there is nothing to
+-- restore it from. No obligation is re-held and no notification is withdrawn.
 
 DO $r1272_body$
 DECLARE
   v_def text; v_md5 text; v_len integer;
   v_a1 constant text := $q$    SELECT o.*, d.user_id AS driver_uid,
-           -- 1272: an obligation that survives a refund is not an ordinary unpaid
-           -- debt, and the reminder has to say why he still owes.
+           -- 1272: the flag is a credit, not payment_status. 1234's cancel sets
+           -- 'refunded' even when the credit was skipped, and an approved refund request
+           -- writes the other reference shape (457:167, 1234:85-95).
            EXISTS (SELECT 1 FROM public.orders od
-                    WHERE od.id = o.order_id AND od.payment_status = 'refunded') AS v_order_refunded
+                     JOIN public.wallet_transactions wt
+                       ON wt.user_id = od.user_id
+                      AND wt.type = 'credit'
+                      AND ((wt.reference_type = 'refund' AND wt.reference_id = od.id)
+                        OR (wt.reference_type = 'refund_request'
+                            AND wt.reference_id IN (SELECT r.id FROM public.refund_requests r
+                                                     WHERE r.order_id = od.id)))
+                    WHERE od.id = o.order_id) AS v_order_refunded
       FROM public.driver_obligations o
       JOIN public.drivers d ON d.id = o.driver_id
      WHERE o.status = 'open'
@@ -33,16 +39,10 @@ DECLARE
      FOR UPDATE OF o SKIP LOCKED$q$;
   v_a2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
               '. سددها عشان تفضل قادر تاخد طلبات كاش.' ||
-              -- 1272: keyed on the refund and on the recorded cause, in two branches.
-              -- A refund recorded before the captain's refusal leaves the row open
-              -- carrying customer_refused, so a sentence keyed on the refund alone has to
-              -- cover that row too - and on a refusal the goods went back to the merchant,
-              -- not out with the captain, so it cannot be the delivered wording. The
-              -- ordinary pay-it text is for rows with no recorded cause: the platform does
-              -- not know why that order was refunded and will not pretend it does.
-              CASE WHEN ob.v_order_refunded AND ob.cause = 'customer_refused' THEN
-                ' الطلب ده اترجع فلوسه للعميل، والبضاعة رجعت للتاجر، فالمبلغ لسه عليك.'
-              WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
+              -- 1272: only for a refund that actually paid the customer and a cause this
+              -- file recorded. A NULL cause keeps the ordinary text: the platform does not
+              -- know why that order was refunded and will not pretend it does.
+              CASE WHEN ob.v_order_refunded AND ob.cause IS NOT NULL THEN
                 ' الطلب ده اترجع فلوسه للعميل، بس البضاعة خرجت معاك ومحدش دفعها للتاجر — عشان كده المبلغ لسه عليك.'
               ELSE '' END,$q$;
   v_b2 constant text := $q$            'عدّى ميعاد توريد ' || ob.amount::text || ' ' || ob.currency ||
@@ -50,8 +50,8 @@ DECLARE
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._obligation_reminder_sweep()'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'b086f5751546e81883cac371a34cbde6' OR v_len IS DISTINCT FROM 3123 THEN
-    RAISE EXCEPTION 'rollback 1272 pins the installed _obligation_reminder_sweep body at md5 b086f5751546e81883cac371a34cbde6 length 3123; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM '47cadf64f8206f932d57bd65c5d5e617' OR v_len IS DISTINCT FROM 3136 THEN
+    RAISE EXCEPTION 'rollback 1272 pins the installed _obligation_reminder_sweep body at md5 47cadf64f8206f932d57bd65c5d5e617 length 3136; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
   END IF;
 
   v_def := pg_get_functiondef('public._obligation_reminder_sweep()'::regprocedure);
@@ -67,12 +67,7 @@ BEGIN
 END
 $r1272_body$;
 
-DROP TRIGGER IF EXISTS obligations_on_order_refunded ON public.orders;
-DROP TRIGGER IF EXISTS delivery_incidents_cause_customer_refused ON public.delivery_incidents;
 DROP TRIGGER IF EXISTS driver_obligations_cause_default ON public.driver_obligations;
-
-DROP FUNCTION IF EXISTS public._obligations_on_order_refunded();
-DROP FUNCTION IF EXISTS public._obligation_cause_customer_refused();
 DROP FUNCTION IF EXISTS public._obligation_cause_default();
 
 ALTER TABLE public.driver_obligations DROP CONSTRAINT IF EXISTS driver_obligations_cause_check;
@@ -88,10 +83,13 @@ BEGIN
   END IF;
 
   SELECT count(*)::integer INTO v_left FROM pg_trigger
-   WHERE NOT tgisinternal
-     AND tgname IN ('obligations_on_order_refunded','delivery_incidents_cause_customer_refused','driver_obligations_cause_default');
+   WHERE NOT tgisinternal AND tgname = 'driver_obligations_cause_default';
   IF v_left <> 0 THEN
-    RAISE EXCEPTION 'rollback 1272 postcheck: % trigger(s) of this file are still installed', v_left;
+    RAISE EXCEPTION 'rollback 1272 postcheck: the cause default trigger is still installed';
+  END IF;
+
+  IF to_regprocedure('public._obligation_cause_default()') IS NOT NULL THEN
+    RAISE EXCEPTION 'rollback 1272 postcheck: _obligation_cause_default still exists';
   END IF;
 
   IF EXISTS (SELECT 1 FROM information_schema.columns

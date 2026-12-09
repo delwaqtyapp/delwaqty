@@ -601,19 +601,69 @@ jobs:
     # every .sql test under supabase/tests, 247 files as of this commit. Rename
     # it deliberately, in a change that updates the required-check list in the
     # same PR, on a quiet master.
-    # The base name is a required check on master and stays byte-identical whenever the
-    # input is empty, which is every push and every pull request. A manual one-file run
-    # appends its own marker, so a narrowed green cannot be mistaken for a suite green.
-    name: pgTAP RLS negative tests${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.only_test_file != '') && ' - ONE FILE, NOT THE FULL SUITE' || '' }}
+    # The name is a required check on master, so it is a constant: a required context is
+    # matched by exact string, and it has to be byte-identical on every trigger. An
+    # expression in this field was measured on #1559 coming back unrendered - the check run
+    # was named "pgTAP RLS negative tests${{ ... }}" - so GitHub reported the required
+    # context as "expected", a check nobody had reported, while a differently-named one ran.
+    # A narrowed one-file run now says so in a warning annotation and the job summary, where
+    # the marker is information rather than identity.
+    name: pgTAP RLS negative tests
     needs: changes
-    if: ${{ always() && needs.changes.outputs.db != 'false' }}
+    # This job is a required context, so it runs on every head and always reports. Skipping it
+    # when the diff touches no SQL is what let a PR make a required check vanish: #1527's diff is
+    # one theme file, one test and thirteen PNGs, so the detector set db=false and no check by
+    # this name was ever created - branch protection then waits on it forever. The steps that
+    # need a database are the ones that are conditional, not the job.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
+      - name: A narrowed run says so
+        # The job name cannot carry this marker: a required context is matched by exact
+        # name, so the name is a constant. The marker goes where a human and the run's own
+        # annotations read it, and a narrowed green still cannot be mistaken for a suite green.
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only_test_file != '' }}
+        run: |
+          echo "::warning title=pgTAP RLS negative tests::ONE FILE, NOT THE FULL SUITE - this run executed ${{ github.event.inputs.only_test_file }}, not the full suite."
+          {
+            echo "## pgTAP RLS negative tests - ONE FILE, NOT THE FULL SUITE"
+            echo
+            echo "This run executed one file, not the full suite. A green here is not a suite green."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Nothing to test, and this still reports
+        # The no-op half of a required check. It creates the check run by the required name and
+        # concludes success, so a PR that touches no SQL still satisfies branch protection and the
+        # summary says plainly that no database work was done.
+        #
+        # The price, recorded here because the merge box cannot record it: on the db == 'false'
+        # path this job does no database work and reports success anyway, deliberately. A required
+        # context is matched by an exact name and can only be satisfied by a run that exists -
+        # 'neutral' does not satisfy it. So a green here no longer distinguishes a suite that ran
+        # from a diff with nothing to test. That distinction lives in the annotation and the step
+        # summary below, and nowhere else: do not read this green as proof that the suite ran.
+        #
+        # Every other condition in this job is the negative form, needs.changes.outputs.db
+        # != 'false', and that is deliberate. An empty or absent output means the detector did not
+        # answer, and an unanswered detector must run the suite, not skip it. Rewriting them to
+        # == 'true' would turn a failed or missing detector into a no-op green - the same defect
+        # this job was fixed to remove, arriving from the other side.
+        if: ${{ needs.changes.outputs.db == 'false' }}
+        run: |
+          echo "::notice title=pgTAP RLS negative tests::No SQL changed in this diff, so no database work was done. This check still ran and still reports, because a required context that a path filter can skip is one a PR can make vanish."
+          {
+            echo "## pgTAP RLS negative tests - nothing to test"
+            echo
+            echo "This diff changes no SQL, so no database work was done. The check still ran and still reports: a required context that a path filter can skip is one a pull request can make vanish."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/checkout@v4
+        if: ${{ needs.changes.outputs.db != 'false' }}
       - uses: supabase/setup-cli@v1
+        if: ${{ needs.changes.outputs.db != 'false' }}
         with:
           version: 3.2.0
       - name: Migration filenames the CLI will apply
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # Before this job builds a database. `supabase db start` skips a migration
         # whose filename does not match <digits>_<name>.sql, prints one line about
         # it and exits 0, so the database this job tests could be missing a
@@ -623,6 +673,7 @@ jobs:
         run: python3 tool/check_migration_filenames.py
 
       - name: Install the SQL parser
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # tool/apply_migration_chain.py refuses to run without pglast: the
         # transaction-control check is a parse of each file, not a scan of its text,
         # so a missing parser is no check at all. Same pin as the applier self-test.
@@ -630,6 +681,7 @@ jobs:
           python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
 
       - name: Start local database
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
         #
@@ -639,6 +691,7 @@ jobs:
         # listening on 54322, and each attempt was colliding with the one before it.
         run: tool/start_local_db.sh --debug
       - name: The already-applied refusal fires on a second apply
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # The proof, not a nicety. The chain applies each migration once, so a second
         # apply of this file never happens in this job - which left 1208's "already
         # applied" assertion as a check whose firing nobody had seen. It was an
@@ -663,12 +716,14 @@ jobs:
             exit 1
           fi
       - name: Install pgTAP and test helpers
+        if: ${{ needs.changes.outputs.db != 'false' }}
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "create extension if not exists pgtap;"
           -f supabase/tests/vendor/supabase_test_helpers_0_0_6.sql
       - name: Report whether dblink is available
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # A probe, not a gate. It prints whether this database offers the dblink
         # extension, which is what a two-session test would be built on: a pgTAP
         # file is one session and a deadlock needs two. It fails the job only if
@@ -678,12 +733,14 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres" -v ON_ERROR_STOP=1 -At \
             -c "select 'dblink available: ' || coalesce((select default_version from pg_available_extensions where name = 'dblink'), 'NO');"
       - name: Seed default commission rules
+        if: ${{ needs.changes.outputs.db != 'false' }}
         # Production has one open-ended rule each (merchant 3, driver 7, provider 7); settlement now refuses to run without them.
         run: >-
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
       - name: Run every SQL test under supabase/tests
+        if: ${{ needs.changes.outputs.db != 'false' }}
         env:
           ONLY_TEST_FILE: ${{ github.event.inputs.only_test_file }}
         # Every .sql file under supabase/tests runs because it exists. There is no

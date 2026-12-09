@@ -189,6 +189,89 @@ print("no other open pull request adds a migration number this one adds under a 
 PYF
 }
 
+# --- which copy of a gate part decides this merge --------------------------------------------
+# A part is normally on the base branch, and then the branch's copy decides: a merge path that runs
+a copy differing from the branch it merges into is a merge path deciding by rules nobody
+committed. The bootstrap case is the pull request that introduces a part. Measured 2026-12-09:
+origin/master has no tool/check_required_contexts.py, so the branch comparison refused #1443 -
+the one PR that adds the checker - with "differs from origin/master's", and that merge had to be
+proven by hand. A gate that can only be introduced by a hand-run merge is introduced by the thing
+it exists to prevent.
+#
+# The allowance is narrow on purpose: it applies only when the part is absent from origin/$BRANCH.
+# Then the copy at the PR head is the version being introduced and the working tree has to match
+# that copy. It never applies to a part the branch already has, so it cannot become a way to skip
+the origin/$BRANCH comparison for a file that exists there.
+part_decision() { # $1 part ; $2 in tree ; $3 on branch ; $4 at head ; $5 tree==branch ; $6 tree==head
+  local part="$1" intree="$2" onbranch="$3" athead="$4" eqbranch="$5" eqhead="$6"
+  if [ "$intree" != 1 ]; then
+    echo "REFUSED: $part is missing from this working tree, so the merge cannot be checked. Nothing merged."
+    return 1
+  fi
+  if [ "$onbranch" = 1 ]; then
+    [ "$eqbranch" = 1 ] && return 0
+    echo "REFUSED: this working tree's $part differs from origin/$BRANCH's. The decision has to be made by the branch's rules, not by a copy. Nothing merged."
+    return 1
+  fi
+  if [ "$athead" != 1 ]; then
+    echo "REFUSED: $part is on neither origin/$BRANCH nor the head of #$PR, so there is no version of it to decide by. Nothing merged."
+    return 1
+  fi
+  if [ "$eqhead" = 1 ]; then
+    echo "   bootstrap: $part is absent from origin/$BRANCH; #$PR introduces it, so the copy at the head decides."
+    return 0
+  fi
+  echo "REFUSED: $part is absent from origin/$BRANCH, so #$PR introduces it, but this working tree's copy differs from the copy at the head. The decision has to be made by the version being introduced, not by a copy. Nothing merged."
+  return 1
+}
+
+# --- absent is not red ------------------------------------------------------------------------
+# A required context that nothing posted is absent, and the merge endpoint answers it with
+# "Required status check X is expected". Twice on 2026-12-09 an absent verdict-lanes was read as
+# pending when the cause was a cancelled Merge gate run, and a cancelled run never posts its
+# check. Naming which context is absent, and which runs at that head were cancelled, is the
+# difference between a five-second answer and twenty minutes looking for a red test that is not
+# there. A context that did report and failed is named as failing instead, because that one's
+# answer is its log.
+classify_required() { # $1 dir holding prot.json, checks.json, runs.json
+  python3 - "$1" <<'PYF'
+import json, sys
+d = sys.argv[1]
+def load(name, default):
+    try:
+        return json.load(open(d + "/" + name))
+    except Exception:
+        return default
+prot = load("prot.json", {}) or {}
+rsc = prot.get("required_status_checks") or {}
+req = [c.get("context") for c in (rsc.get("checks") or []) if isinstance(c, dict) and c.get("context")]
+if not req:
+    req = [c for c in (rsc.get("contexts") or []) if c]
+checks = (load("checks.json", {}) or {}).get("check_runs") or []
+latest = {}
+for c in checks:
+    n = c.get("name") or ""
+    if n and n not in latest:
+        latest[n] = c
+runs = (load("runs.json", {}) or {}).get("workflow_runs") or []
+cancelled = [(r.get("name") or "?", r.get("id")) for r in runs if (r.get("conclusion") or "") == "cancelled"]
+absent = [n for n in req if n not in latest]
+failing = [n for n in req if n in latest and (latest[n].get("conclusion") or "") not in ("success", "neutral", "skipped")]
+if not absent and not failing:
+    print("   every required context has a check at this head and none of them failed, so this refusal came from something else: a hold, a review requirement, or the head having moved under the pin.")
+    sys.exit(0)
+if absent:
+    print("   ABSENT, not failing: %s has no check at all at this head. Nothing posted it, which is not the same as a red test." % ", ".join("'%s'" % n for n in absent))
+    if cancelled:
+        print("   cancelled workflow runs at this head never post their check: %s. Re-run one of them, wait for the check to appear, then merge." % ", ".join("%s run %s" % (n, i) for n, i in cancelled[:5]))
+    else:
+        print("   no cancelled run at this head: find which workflow owns the context and whether it ran at all.")
+if failing:
+    print("   FAILING, not absent: %s. That one reported, so its log is the answer." % ", ".join("'%s'" % n for n in failing))
+sys.exit(1)
+PYF
+}
+
 # --- the confirmation proves the merge, rather than printing a claim -------------------------
 # A merge commit's pinned head is one of its parents, not its first parent: the merge that lands
 # #1440 has parents 7a00b057 then 42a009b3, and 42a009b3 is #1440's head. Both failures here exit
@@ -303,6 +386,41 @@ self_test() {
   runx "the same filename in another open PR is a stack, not a clash" 0 oth_same.json
   runx "a number no other open PR adds is clear" 0 oth_clear.json
 
+  runp() { # name want part intree onbranch athead eqbranch eqhead
+    local name=$1 want=$2 out got
+    shift 2
+    out=$(part_decision "$@" 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runp "a part on the branch, matched by the working tree, decides the merge" 0 tool/merge_gate.sh 1 1 1 1 0
+  runp "a part on the branch, differing in the working tree, is refused" 1 tool/merge_gate.sh 1 1 1 0 1
+  runp "a part absent from the branch but introduced at the head, matched there, proceeds" 0 tool/check_required_contexts.py 1 0 1 0 1
+  runp "a part absent from the branch and differing from the head's copy is refused" 1 tool/check_required_contexts.py 1 0 1 0 0
+  runp "a part absent from both the branch and the head is refused" 1 tool/check_required_contexts.py 1 0 0 0 0
+  runp "a part missing from the working tree is refused" 1 tool/merge_gate.sh 0 1 1 0 0
+
+  mkq() { # name checks-json runs-json
+    mkdir -p "$tmp/$1"
+    jq -n '{required_status_checks:{contexts:["Test","verdict-lanes"]}}' > "$tmp/$1/prot.json"
+    jq -n "$2" > "$tmp/$1/checks.json"
+    jq -n "$3" > "$tmp/$1/runs.json"
+  }
+  mkq q_ok '{check_runs:[{name:"Test",conclusion:"success"},{name:"verdict-lanes",conclusion:"success"}]}' '{workflow_runs:[]}'
+  mkq q_absent '{check_runs:[{name:"Test",conclusion:"success"}]}' '{workflow_runs:[{name:"Merge gate",id:48324443492,conclusion:"cancelled"}]}'
+  mkq q_absent_norun '{check_runs:[{name:"Test",conclusion:"success"}]}' '{workflow_runs:[]}'
+  mkq q_failing '{check_runs:[{name:"Test",conclusion:"success"},{name:"verdict-lanes",conclusion:"failure"}]}' '{workflow_runs:[]}'
+  runq() { # name want dir
+    local name=$1 want=$2 out got
+    out=$(classify_required "$tmp/$3" 2>&1); got=$?
+    if [ "$got" = "$want" ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)";
+    else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want): $out"; fi
+  }
+  runq "every required context green at the head is not explained as absent" 0 q_ok
+  runq "an absent required context with a cancelled run is named absent, not red" 1 q_absent
+  runq "an absent required context with no cancelled run is still named absent" 1 q_absent_norun
+  runq "a failing required context is named failing, not absent" 1 q_failing
+
   echo "self-test: $pass passed, $failn failed"
   rm -rf "$tmp"
   [ "$failn" = 0 ]
@@ -340,15 +458,24 @@ fi
 # Fail closed on a missing or stale part. A merge path that skips a check because the check is
 # not where it expected is worse than no merge path, because it will be trusted; so is one that
 # runs a copy that differs from the branch it is merging into.
+prhead="refs/remotes/origin/pr-$PR"
+head_ok=0
 for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh tool/scope_gate.py; do
-  [ -f "$part" ] || {
-    echo "REFUSED: $part is missing from this working tree, so the merge cannot be checked. Nothing merged." >&2
-    exit 1
-  }
-  if ! git show "origin/$BRANCH:$part" 2>/dev/null | cmp -s - "$part"; then
-    echo "REFUSED: this working tree's $part differs from origin/$BRANCH's. The decision has to be made by the branch's rules, not by a copy. Nothing merged." >&2
-    exit 1
-  fi
+  git cat-file -e "origin/$BRANCH:$part" 2>/dev/null || { head_ok=-1; break; }
+done
+# Only fetch the head when a part is missing from the branch: the ordinary merge never pays for it.
+if [ "$head_ok" = -1 ]; then
+  head_ok=0
+  git fetch -q origin "+refs/pull/$PR/head:$prhead" 2>/dev/null && head_ok=1
+fi
+for part in tool/check_required_contexts.py tool/required_contexts_baseline.txt tool/merge_gate.sh tool/scope_gate.py; do
+  intree=0; onbranch=0; athead=0; eqbranch=0; eqhead=0
+  [ -f "$part" ] && intree=1
+  git cat-file -e "origin/$BRANCH:$part" 2>/dev/null && onbranch=1
+  [ "$head_ok" = 1 ] && git cat-file -e "$prhead:$part" 2>/dev/null && athead=1
+  [ "$intree" = 1 ] && [ "$onbranch" = 1 ] && git show "origin/$BRANCH:$part" 2>/dev/null | cmp -s - "$part" && eqbranch=1
+  [ "$intree" = 1 ] && [ "$athead" = 1 ] && git show "$prhead:$part" 2>/dev/null | cmp -s - "$part" && eqhead=1
+  part_decision "$part" "$intree" "$onbranch" "$athead" "$eqbranch" "$eqhead" || exit 1
 done
 
 # The cheapest refusal first: a PR aimed at another branch makes the protection read below
@@ -465,7 +592,16 @@ out=$(curl -sS -w '\n%{http_code}' -X PUT -H "Authorization: Bearer $token" -H "
   -d "$(merge_payload "$head" "$METHOD" "$mb" "$behind")")
 body="${out%$'\n'*}"; code="${out##*$'\n'}"
 echo "   HTTP $code $body"
-[ "$code" = 200 ] || { echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2; exit 3; }
+if [ "$code" != 200 ]; then
+  echo "REFUSED: the merge endpoint did not accept the merge. Nothing to verify." >&2
+  if [ "$code" = 405 ]; then
+    get "$api/branches/$BRANCH/protection" > "$tmpd/prot.json" 2>/dev/null || echo '{}' > "$tmpd/prot.json"
+    get "$api/commits/$head/check-runs?filter=all&per_page=100" > "$tmpd/checks.json" 2>/dev/null || echo '{}' > "$tmpd/checks.json"
+    get "$api/actions/runs?head_sha=$head&per_page=100" > "$tmpd/runs.json" 2>/dev/null || echo '{}' > "$tmpd/runs.json"
+    classify_required "$tmpd" || true
+  fi
+  exit 3
+fi
 
 echo "== 4. read it back and prove it"
 get "$api/pulls/$PR" > "$tmpd/pr.json"

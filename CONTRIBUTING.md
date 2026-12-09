@@ -187,6 +187,14 @@ every other badge on the commit was green.
 
 ### The gate must say what it examined
 
+**And the gate's own "not reviewed yet" state was green until 2026-12-09.** `verdict-lanes` posted
+`neutral` when there was nothing to judge, on the belief that neutral does not satisfy a required
+check - it does, and a money-path pull request merged on exactly that. So when you read a run, ask
+what its green actually covered: a green from a check that could not judge yet is the one case where
+"read the run" is not enough, and you have to read what the check concluded **and** whether that
+conclusion was a judgement.
+
+
 A green that does not name what it read is indistinguishable from a green that read nothing. The gate
 is required to record the check-run ids and job names it read for the required contexts, and to print
 them with its verdict, so the reader can tell a pass that found everything correct from a pass that

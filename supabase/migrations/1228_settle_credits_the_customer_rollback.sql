@@ -1,9 +1,9 @@
--- 1224_settle_credits_the_customer_rollback.sql
+-- 1228_settle_credits_the_customer_rollback.sql
 --
 -- Puts back the #836 body of admin_settle_customer_refund_from_merchant_insurance
--- exactly as 1170_two_insurance_switches.sql wrote it: debit, ledger, flip, notify,
+-- exactly as 1227_two_insurance_switches.sql wrote it: debit, ledger, flip, notify,
 -- with NO wallet credit and NO request close. Refuses if the installed body is not
--- the one 1224 wrote.
+-- the one 1228 wrote.
 -- Agent: money-chain
 
 DO $drift$
@@ -11,9 +11,9 @@ DECLARE v_body text;
 BEGIN
   SELECT prosrc INTO v_body FROM pg_proc
    WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
-  IF v_body IS NULL THEN RAISE EXCEPTION '1224 rollback: the function is absent'; END IF;
+  IF v_body IS NULL THEN RAISE EXCEPTION '1228 rollback: the function is absent'; END IF;
   IF position('PARTIAL_REFUND_NOT_SUPPORTED' in v_body) = 0 OR position('_wallet_credit(' in v_body) = 0 THEN
-    RAISE EXCEPTION '1224 rollback: the installed body is not the one 1224 wrote; refusing to overwrite a body this file did not install';
+    RAISE EXCEPTION '1228 rollback: the installed body is not the one 1228 wrote; refusing to overwrite a body this file did not install';
   END IF;
 END $drift$;
 

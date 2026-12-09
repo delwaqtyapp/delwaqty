@@ -1,4 +1,4 @@
--- 1224_settle_credits_the_customer.sql
+-- 1228_settle_credits_the_customer.sql
 --
 -- The merchant-insurance settle now does the whole refund in one transaction:
 -- debit the merchant's insurance, write the refund_payout ledger row, credit
@@ -14,11 +14,11 @@
 -- (PARTIAL_REFUND_NOT_SUPPORTED); the permanent block on partials is a
 -- recorded limit, not something this migration fixes.
 --
--- PREREQUISITE, and it is not on master: this patches the #836 version of the
--- body (fix/921-two-insurance-switches, 1170_two_insurance_switches.sql), the
--- one that reads public._merchant_insurance_enabled(). Against the pre-#836
--- body the drift guard below refuses and names #836. This migration cannot be
--- green until #836 merges.
+-- PREREQUISITE: 1227_two_insurance_switches.sql (PR #836) installs the body
+-- this patches, the one that reads public._merchant_insurance_enabled().
+-- Against the 749 body the drift guard below refuses and names 1227. The number
+-- is load-bearing: 1227 sorts above 1224, so a copy of this file numbered below
+-- it would run first, find the 749 body, and refuse.
 --
 -- Nothing is applied by writing this file; it applies on the normal chain.
 -- Agent: money-chain
@@ -27,22 +27,22 @@ DO $drift$
 DECLARE v_body text; v_len int; v_md5 text;
 BEGIN
   IF to_regprocedure('public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)') IS NULL THEN
-    RAISE EXCEPTION '1224 requires public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text); 749_settlement_fix.sql creates it';
+    RAISE EXCEPTION '1228 requires public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text); 749_settlement_fix.sql creates it';
   END IF;
   SELECT p.prosrc, length(p.prosrc), md5(p.prosrc) INTO v_body, v_len, v_md5
     FROM pg_proc p
    WHERE p.oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
   IF v_body IS NULL OR position('_merchant_insurance_enabled' in v_body) = 0 THEN
-    RAISE EXCEPTION '1224 requires the body that reads public._merchant_insurance_enabled(), which is PR #836 (fix/921-two-insurance-switches, 1170_two_insurance_switches.sql). That PR is not merged. Install #836 first; this migration does not apply to the pre-#836 body.';
+    RAISE EXCEPTION '1228 requires the body that reads public._merchant_insurance_enabled(), which 1227_two_insurance_switches.sql (PR #836) installs. Apply 1227 first; this migration does not apply to the pre-1227 body.';
   END IF;
   IF position('_wallet_credit' in v_body) > 0 THEN
-    RAISE EXCEPTION '1224 is already applied: the installed body already credits the customer through _wallet_credit';
+    RAISE EXCEPTION '1228 is already applied: the installed body already credits the customer through _wallet_credit';
   END IF;
   IF position('refund_payout' in v_body) = 0 OR position('payment_status = ''refunded''' in v_body) = 0 THEN
-    RAISE EXCEPTION '1224 patches a body that debits the insurance (refund_payout) and flips the order (payment_status = ''refunded''); the installed body does not, so it is not the body this migration was written against';
+    RAISE EXCEPTION '1228 patches a body that debits the insurance (refund_payout) and flips the order (payment_status = ''refunded''); the installed body does not, so it is not the body this migration was written against';
   END IF;
   IF v_md5 <> '77a3b3647163c57cd97e430655ecb7b3' OR v_len <> 4842 THEN
-    RAISE EXCEPTION '1224 pins the #836 body at md5 77a3b3647163c57cd97e430655ecb7b3 length 4842; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+    RAISE EXCEPTION '1228 pins the #836 body at md5 77a3b3647163c57cd97e430655ecb7b3 length 4842; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
   END IF;
 END $drift$;
 
@@ -67,7 +67,7 @@ BEGIN
   IF char_length(btrim(COALESCE(p_reason, ''))) < 3 THEN RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
   IF NOT FOUND OR o.merchant_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-  -- 1224: there is nobody to credit without a customer, and a debit with no
+  -- 1228: there is nobody to credit without a customer, and a debit with no
   -- credit is the quiet loss this migration exists to stop.
   IF o.user_id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'ORDER_HAS_NO_CUSTOMER'); END IF;
   -- F2 FIX (trio security review, #611): idempotency guard - a second call for
@@ -83,7 +83,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'AMOUNT_EXCEEDS_ORDER_TOTAL',
       'amount', round(p_amount, 2), 'order_total', o.total_amount);
   END IF;
-  -- 1224: FULL refunds only. A partial amount is refused by name and leaves
+  -- 1228: FULL refunds only. A partial amount is refused by name and leaves
   -- merchant, customer and order untouched.
   IF round(p_amount, 2) <> o.total_amount THEN
     RETURN jsonb_build_object('ok', false, 'code', 'PARTIAL_REFUND_NOT_SUPPORTED',
@@ -98,7 +98,7 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'code', 'INSUFFICIENT_INSURANCE',
       'balance', COALESCE(a.balance, 0), 'shortfall', round(p_amount, 2) - COALESCE(a.balance, 0));
   END IF;
-  -- 1224 review fix (blocking): a credit for ('refund', order_id) may already
+  -- 1228 review fix (blocking): a credit for ('refund', order_id) may already
   -- exist, written by the cancellation path, which uses the same reference key.
   -- _wallet_credit answers that with ok:true AND duplicate:true and credits
   -- nothing, so a guard that reads only ok passes and this function would then
@@ -107,6 +107,18 @@ BEGIN
   -- looks for a ledger row this path writes, not for a wallet credit another
   -- path already wrote. Checked BEFORE the debit, and the call below is fatal
   -- if it still reports a duplicate.
+  -- The type='credit' filter is deliberate and it is _wallet_credit's own
+  -- predicate (wallet, type='credit', reference_type, reference_id), so this
+  -- refuses exactly the cases where the credit below would be skipped. A wider
+  -- filter would refuse a settle whose credit would actually be made, which
+  -- blocks a real refund to prevent nothing. Nothing in the tree writes a
+  -- refund credit under another label: every refund reference is
+  -- ('refund', order_id) written as type 'credit' (000:1997, 395:592, 403:414,
+  -- 601:632, 849:215), and 601:164's wallet_transactions_credit_ref_uniq is a
+  -- unique index over that key, so a second credit row cannot be written at all.
+  -- A row under some other label would not be caught by the backstop either,
+  -- because _wallet_credit would not report it as a duplicate; that would be a
+  -- _wallet_credit question for every caller, not a settle question.
   IF EXISTS (SELECT 1 FROM public.wallet_transactions wt
               WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
                 AND wt.type = 'credit') THEN
@@ -127,7 +139,7 @@ BEGIN
   IF v_ledger = 0 THEN
     RAISE EXCEPTION 'REFUND_LEDGER_ROW_MISSING: the refund_payout ledger insert for order % wrote nothing, so the debit has no row; refusing the whole refund', p_order_id;
   END IF;
-  -- 1224: the customer is credited in the SAME transaction as the debit, under
+  -- 1228: the customer is credited in the SAME transaction as the debit, under
   -- the reference ('refund', order_id) - the same key the cancellation path
   -- uses, so the order is the single idempotency key for the money and a later
   -- cancel cannot credit twice. _wallet_credit refuses unless the internal flag
@@ -145,7 +157,7 @@ BEGIN
   IF COALESCE((v_credit ->> 'duplicate')::boolean, false) THEN
     RAISE EXCEPTION 'REFUND_ALREADY_CREDITED: a wallet credit for (refund, %) already exists and this call credited nothing; refusing to debit the merchant for it. %', p_order_id, v_credit;
   END IF;
-  -- 1224: a live request for this order is closed here, in the same transaction
+  -- 1228: a live request for this order is closed here, in the same transaction
   -- and after the credit, so the settle never leaves a request pending behind it
   -- and never needs the review door to finish its own work.
   UPDATE public.refund_requests
@@ -165,7 +177,7 @@ BEGIN
   RETURN jsonb_build_object('ok', true, 'refunded', round(p_amount, 2), 'credited', true, 'closed_requests', v_closed);
 END;
 $function$;
--- 1224 review fix (blocking): 749 grants this RPC to authenticated and revokes
+-- 1228 review fix (blocking): 749 grants this RPC to authenticated and revokes
 -- PUBLIC and anon. The first gate in the body needs a non-null auth.uid(), which
 -- only an authenticated caller has, so revoking authenticated made the function
 -- callable by nobody: authenticated got permission denied and service role got
@@ -181,16 +193,16 @@ BEGIN
   SELECT prosrc INTO v_body FROM pg_proc
    WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
   IF v_body IS NULL THEN
-    RAISE EXCEPTION '1224 postcheck: the function is absent after CREATE OR REPLACE';
+    RAISE EXCEPTION '1228 postcheck: the function is absent after CREATE OR REPLACE';
   END IF;
   v_credit := position('_wallet_credit(' in v_body);
   v_flip   := position('payment_status = ''refunded''' in v_body);
-  IF v_credit = 0 THEN RAISE EXCEPTION '1224 postcheck: the installed body does not credit the customer'; END IF;
-  IF position('PARTIAL_REFUND_NOT_SUPPORTED' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the partial refund refusal is missing'; END IF;
-  IF position('''refund'', p_order_id' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the credit reference is not (''refund'', order_id), so a cancel could credit twice'; END IF;
-  IF position('REFUND_ALREADY_CREDITED' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the duplicate-credit refusal is missing, so a credit another path already made would still debit the merchant'; END IF;
-  IF position('''duplicate''' in v_body) = 0 THEN RAISE EXCEPTION '1224 postcheck: the body does not read the duplicate flag that _wallet_credit returns'; END IF;
+  IF v_credit = 0 THEN RAISE EXCEPTION '1228 postcheck: the installed body does not credit the customer'; END IF;
+  IF position('PARTIAL_REFUND_NOT_SUPPORTED' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the partial refund refusal is missing'; END IF;
+  IF position('''refund'', p_order_id' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the credit reference is not (''refund'', order_id), so a cancel could credit twice'; END IF;
+  IF position('REFUND_ALREADY_CREDITED' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the duplicate-credit refusal is missing, so a credit another path already made would still debit the merchant'; END IF;
+  IF position('''duplicate''' in v_body) = 0 THEN RAISE EXCEPTION '1228 postcheck: the body does not read the duplicate flag that _wallet_credit returns'; END IF;
   IF v_flip = 0 OR v_credit > v_flip THEN
-    RAISE EXCEPTION '1224 postcheck: the credit (at %) does not precede the status flip (at %); the flip must never happen without the credit', v_credit, v_flip;
+    RAISE EXCEPTION '1228 postcheck: the credit (at %) does not precede the status flip (at %); the flip must never happen without the credit', v_credit, v_flip;
   END IF;
 END $post$;

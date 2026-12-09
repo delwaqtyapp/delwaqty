@@ -163,9 +163,19 @@ jobs:
               from pg_class c join pg_namespace n on n.oid = c.relnamespace
              where n.nspname = 'public' and c.relkind = 'r' order by 1" \
             | /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 > "$COUNTS"
-          DUMPED=$(/usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN" | grep -c 'TABLE DATA' || true)
-          COUNTED=$(wc -l < "$COUNTS")
+          # No "|| true" here: if pg_restore cannot read its own dump, this step must fail.
+          # The list is read first so that failure stops the job (set -e, pipefail), and
+          # awk counts without a nonzero exit on zero matches, so a zero is a real zero.
+          LIST=$(/usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN")
+          DUMPED=$(printf '%s\n' "$LIST" | awk '/TABLE DATA/ {n++} END {print n+0}')
+          COUNTED=$(wc -l < "$COUNTS" | tr -d ' ')
           echo "tables with data in the dump: $DUMPED; counts captured: $COUNTED"
+          # Both numbers must be at least 1. Equal zeros are an empty dump, and an empty
+          # dump of the wrong target would otherwise encrypt and upload as a green run.
+          if [ "$DUMPED" -lt 1 ] || [ "$COUNTED" -lt 1 ]; then
+            echo "refusing to publish: the dump holds $DUMPED tables with data and $COUNTED counts were captured; both must be at least 1." >&2
+            exit 1
+          fi
           if [ "$DUMPED" != "$COUNTED" ]; then
             echo "refusing to publish: the dump holds $DUMPED tables with data but only $COUNTED counts were captured." >&2
             echo "A manifest that is short is a restore proof that checks less than the dump contains." >&2

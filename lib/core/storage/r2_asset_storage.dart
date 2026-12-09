@@ -112,7 +112,12 @@ class R2AssetStorage {
       throw const ServerException(message: 'upload url missing');
     }
 
-    await _put(uploadUrl, bytes, contentType, signed['cache_control'] as String?);
+    await _put(
+      uploadUrl,
+      bytes,
+      contentType,
+      signed['cache_control'] as String?,
+    );
 
     // Reached only after R2 stored the object: the URL is safe to save.
     return publicUrl;
@@ -140,9 +145,8 @@ class R2AssetStorage {
   /// Removes an object from Supabase Storage. Same best-effort rule as the R2
   /// delete: an unreferenced object costs a fraction of a piastre.
   Future<void> _legacyDelete(String url) async {
-    final match = RegExp(
-      r'/storage/v1/object/public/([^/]+)/(.+)$',
-    ).firstMatch(url);
+    final match = RegExp(r'/storage/v1/object/public/([^/]+)/(.+)$')
+        .firstMatch(url);
     if (match == null) return;
     try {
       await _legacyRemove(match.group(1)!, match.group(2)!);
@@ -200,25 +204,22 @@ class R2NotConfiguredException implements Exception {
 
 /// Uploads to Supabase Storage, the path the app used before R2. Injected so
 /// the fallback can be tested without a network.
-typedef R2LegacyUpload =
-    Future<String> Function({
-      required String folder,
-      required Uint8List bytes,
-      required String contentType,
-      String? categoryId,
-    });
+typedef R2LegacyUpload = Future<String> Function({
+  required String folder,
+  required Uint8List bytes,
+  required String contentType,
+  String? categoryId,
+});
 
 /// Removes one object from a Supabase Storage bucket.
-typedef R2LegacyRemove =
-    Future<void> Function(String bucket, String path);
+typedef R2LegacyRemove = Future<void> Function(String bucket, String path);
 
 /// Calls one edge function and returns its JSON object body. Injectable so a
 /// test can stand in for Supabase without a network.
-typedef R2FunctionInvoker =
-    Future<Map<String, dynamic>> Function(
-      String functionName,
-      Map<String, dynamic> body,
-    );
+typedef R2FunctionInvoker = Future<Map<String, dynamic>> Function(
+  String functionName,
+  Map<String, dynamic> body,
+);
 
 final r2AssetStorageProvider = Provider<R2AssetStorage>((ref) {
   final client = ref.watch(supabaseClientProvider);

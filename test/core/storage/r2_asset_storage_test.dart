@@ -11,8 +11,7 @@ import 'package:delwaqty/services/logger/app_logger.dart';
 
 class _Logger extends Mock implements AppLogger {}
 
-const String _publicUrl =
-    'https://pub-test.r2.dev/uid/products/1_abcd1234.jpg';
+const String _publicUrl = 'https://pub-test.r2.dev/uid/products/1_abcd1234.jpg';
 const String _uploadUrl =
     'https://acct.r2.cloudflarestorage.com/delwaqty-assets/uid/products/1_abcd1234.jpg?X-Amz-Signature=abc';
 

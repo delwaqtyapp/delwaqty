@@ -1,0 +1,81 @@
+name: Merge gate cancellation marker
+
+# A cancelled run is a result, and until this workflow existed it was recorded as nothing. The gate's
+# concurrency group used to be keyed by pull request alone with cancel-in-progress: true, so an
+# issue_comment run cancelled the in-flight pull_request run before it reached the step that writes
+# `verdict-lanes`. The checks tab then showed "Checks 0 (0) / Waiting", which reads as a gate still
+# thinking when the run had already been killed. #1476 and #1397 both sat in that state tonight.
+#
+# merge-gate.yml now keys its group by event and head sha, so a comment can no longer cancel a gate
+# run. This workflow closes the remaining hole: whenever a Merge gate run ends cancelled, the head it
+# ran for gets a visible check named `merge-gate-cancelled` with conclusion `cancelled`.
+#
+# It never writes `verdict-lanes`. A cancelled run is not a verdict, it must never be green, and it
+# must not shadow the required check: a marker under the required name would be a verdict nobody
+# made, and a marker that overwrote a real one would be worse than no marker at all.
+#
+# The test this exists to pass: after it, no Merge gate run for a head can end with no check on the
+# pull request. A cancelled run is visible as cancelled, not as absent.
+
+on:
+  workflow_run:
+    workflows: ["Merge gate"]
+    types: [completed]
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: merge-gate-cancelled-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  mark:
+    name: cancelled run leaves a check
+    if: github.event.workflow_run.conclusion == 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post the cancelled marker at the head the run was for
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          GATE_EVENT: ${{ github.event.workflow_run.event }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          if [ -z "${HEAD:-}" ]; then
+            echo "::error::the completed run has no head_sha, so there is no head to mark"
+            exit 1
+          fi
+          if [ "${#HEAD}" -ne 40 ]; then
+            echo "::error::head_sha is not 40 characters: '$HEAD' - a short sha is answered as no runs by the API"
+            exit 1
+          fi
+          summary=$(printf '%s\n\n%s\n\n%s\n' \
+            "Merge gate run $RUN_ID ($GATE_EVENT, attempt $ATTEMPT) ended cancelled, so it never posted verdict-lanes for $HEAD." \
+            "A cancelled run is not a verdict. This check exists so that the cancellation is a result on the pull request instead of an absence: an absent required check renders as waiting and reads as a gate that is still thinking." \
+            "Run: $RUN_URL")
+          jq -n --arg h "$HEAD" --arg s "$summary" \
+            '{name:"merge-gate-cancelled", head_sha:$h, status:"completed", conclusion:"cancelled", output:{title:"the merge gate run was cancelled", summary:$s}}' \
+            > /tmp/cancelled.json
+          resp=$(curl -sS -w '\n%{http_code}' -X POST \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$api/check-runs" -d @/tmp/cancelled.json)
+          code=${resp##*$'\n'}; body=${resp%$'\n'*}
+          if [ "$code" != 201 ]; then
+            echo "::error::posting the cancelled marker returned HTTP $code, so nothing was posted: $body"
+            exit 1
+          fi
+          got_name=$(printf '%s' "$body" | jq -r '.name // "none"')
+          got=$(printf '%s' "$body" | jq -r '.conclusion // "none"')
+          if [ "$got_name" != merge-gate-cancelled ] || [ "$got" != cancelled ]; then
+            echo "::error::asked to post merge-gate-cancelled/cancelled and GitHub reports $got_name/$got at $HEAD"
+            exit 1
+          fi
+          echo "merge-gate-cancelled posted as cancelled at $HEAD for run $RUN_ID (HTTP $code, read back from the response)"

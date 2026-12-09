@@ -19,6 +19,9 @@ name: Merge gate
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
+#
+# A run of this workflow that ends cancelled leaves `merge-gate-cancelled` at its head, posted by
+# merge-gate-cancelled.yml. A cancelled run is a result and must not be recorded as nothing.
 
 on:
   pull_request:
@@ -30,7 +33,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  # Keyed by event AND head, not by pull request alone. The group used to be
+  # merge-gate-<number>, so every event on a pull request shared one group with
+  # cancel-in-progress: true - and an issue_comment run, which this workflow also
+  # handles, cancelled the in-flight pull_request run before it could post
+  # verdict-lanes. A busy pull request killed its own gate twenty times in one
+  # evening while the checks tab showed "Checks 0 (0) / Waiting": an absence
+  # rendered as a gate still thinking. #1476 and #1397 both sat in that state.
+  #
+  # With the event and the head sha in the key, a comment cannot cancel a gate
+  # run and one head's run cannot cancel another's. Cancellation still applies
+  # inside one group, which is what stops a duplicate event on the same head (a
+  # title edit fires `edited`) from queueing a second full run behind the first.
+  #
+  # The cost, stated rather than discovered: a push to a new head no longer
+  # cancels the run for the previous head, so that run finishes and posts a
+  # verdict for a head that has moved. The gate refuses a stale verdict by its
+  # own rule. That is the better trade, because the alternative lets a
+  # cancellation destroy a run that has already posted a check, and a posted
+  # verdict that vanishes is worse than one never posted - someone may already
+  # have merged on it.
+  #
+  # Whatever is cancelled still leaves a record: merge-gate-cancelled.yml watches
+  # this workflow and posts `merge-gate-cancelled` at the head when a run ends
+  # cancelled.
+  group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:

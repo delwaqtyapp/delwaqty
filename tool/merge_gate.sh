@@ -32,12 +32,33 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
+# Harness suites is in this list because it is the only suite that covers the disposable-database
+# harness, and it is the one context a workflow can fail to report on at all: harness-suites.yml
+# filters on paths, so on a diff outside those paths no run exists and no check is posted. It is
+# therefore judged in BOTH modes, and its exemption is decided by the diff read against the filter
+# in the workflow file - never by the check's silence. A present check that is not a success refuses
+# whatever the paths are; the exemption is for a check that never reported.
 REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
+
+# The gate runs from a checkout of the BASE branch (merge-gate.yml checks the base out and runs this
+# script from there), so the harness workflow read below is the base copy. Reading the head's copy
+# would let a pull request narrow its own filter and exempt itself.
+GATE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || printf '.')
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
+# The highest changed-files page live() will fetch. The list is truncated when the producer had to
+# stop here instead of stopping because a page came back short.
+PAGE_LIMIT=30
+# VERDICTS_ONLY=1 is the mode the required context `verdict-lanes` runs in. That check answers one
+# question - do the lanes' verdicts cover this head - and skips exactly one block: the required
+# contexts. Those are required contexts in their own right, and a context still running must not
+# make the verdict check red. Staleness stays in this mode on purpose: a branch that went behind
+# master after its GOs is a real refusal and it belongs in a check somebody can read. Unset (the
+# default) keeps the full gate exactly as it was.
+VERDICTS_ONLY=${VERDICTS_ONLY:-0}
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
@@ -90,9 +111,182 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # pr.json      { "head": "<sha>", "files": ["path", ...], "rpc_hits": [{file,rpc}], "base_touched": [path] }
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
+write_pr_json() {
+  # The single place pr.json is built. live() calls it with API output and the self-test calls it
+  # with fixtures, so a fixture cannot describe a shape the producer never writes - which is how
+  # files_truncated came to be stored as 1 while the refusal compared it to the string "true".
+  # truncated is the string true or false and --argjson stores a real boolean.
+  local out=$1 head=$2 mergeable=$3 pathsfile=$4 hitsfile=$5 touched=$6 pages=$7
+  # truncated is computed here, from the page count the producer reached, so the self-test drives
+  # the same arithmetic live() drives instead of handing the builder a literal true. PAGE_LIMIT is
+  # the highest page live() fetches; a producer that stopped because a page came back short is not
+  # truncated, and one that stopped because it hit the limit is.
+  local truncated=false
+  case "${pages:-1}" in
+    ''|*[!0-9]*)
+      # A page count that is not a number cannot be compared, and a comparison that errors reads as
+      # false - which would store "not truncated" for a list nobody counted. Fail closed instead.
+      truncated=true ;;
+    *) if [ "${pages:-1}" -gt "$PAGE_LIMIT" ]; then truncated=true; fi ;;
+  esac
+  # MUTANT=number_truncated puts back the shape this defect had: a number where the refusal reads
+  # for the string true. It exists so the cases can be shown to go red if that ever comes back.
+  if [ "${MUTANT:-}" = "number_truncated" ]; then
+    if [ "$truncated" = "true" ]; then truncated=1; else truncated=0; fi
+  fi
+  jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$hitsfile" \
+     --slurpfile pl "$pathsfile" --argjson bt "${touched:-[]}" --argjson tr "$truncated" \
+     '{head:$h, mergeable:$m, files:($pl[0] // []), files_truncated:$tr, rpc_hits:($hits[0] // []), base_touched:$bt}' > "$out"
+}
+
+harness_paths() {
+  # One path filter per line, read from the pull_request trigger of the harness workflow. Exits
+  # non-zero on anything this reader cannot reproduce exactly, and the caller then REQUIRES the
+  # check: a matcher looser than GitHub over-requires and is merely annoying, a matcher tighter
+  # than GitHub under-requires, and that is the fail-open direction.
+  local wf=$1
+  [ -f "$wf" ] || { echo "the workflow file is not in this checkout"; return 3; }
+  python3 - "$wf" <<'PYEOF'
+import os, re, sys
+path = sys.argv[1]
+try:
+    text = open(path, encoding='utf-8').read()
+except OSError as exc:
+    print("unreadable: %s" % exc); sys.exit(3)
+lines = text.split('\n')
+start = None
+for i, line in enumerate(lines):
+    if re.match(r'^on:\s*$', line):
+        start = i; break
+if start is None:
+    print("no top-level on: block"); sys.exit(4)
+i = start + 1
+pr = None
+while i < len(lines):
+    line = lines[i]
+    if not line.strip() or line.lstrip().startswith('#'):
+        i += 1; continue
+    indent = len(line) - len(line.lstrip())
+    if indent == 0:
+        break
+    if indent == 2 and re.match(r'^  pull_request:\s*$', line):
+        pr = i; break
+    if indent == 2 and re.match(r'^  pull_request:\s*\[', line):
+        print("pull_request is a flow list, which this reader does not implement"); sys.exit(5)
+    i += 1
+if pr is None:
+    print("no pull_request trigger"); sys.exit(6)
+i = pr + 1
+paths = None
+while i < len(lines):
+    line = lines[i]
+    if not line.strip() or line.lstrip().startswith('#'):
+        i += 1; continue
+    indent = len(line) - len(line.lstrip())
+    if indent <= 2:
+        break
+    if re.match(r'^\s*paths-ignore:\s*$', line):
+        print("paths-ignore is present, which this reader does not implement"); sys.exit(7)
+    if re.match(r'^\s*paths:\s*$', line):
+        j = i + 1
+        out = []
+        while j < len(lines):
+            m = re.match(r'^\s*-\s*(.+?)\s*$', lines[j])
+            if not m:
+                break
+            v = m.group(1).split(' #')[0].strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1]
+            out.append(v); j += 1
+        paths = out
+        break
+    i += 1
+if not paths:
+    print("no paths: list under the pull_request trigger"); sys.exit(8)
+def glob_to_re(g):
+    # GitHub's path filters: * does not cross /, ** does, ? is one non-/ character, and a leading
+    # **/ also matches zero directories. Translated here so the gate matches what GitHub matches.
+    out = []
+    i = 0
+    if g.startswith('**/'):
+        # POSIX ERE, because bash =~ cannot compile a non-capturing group: it returns 2 and a
+        # non-match is read as an exemption. MUTANT=python_group puts that syntax back.
+        if os.environ.get('MUTANT') == 'python_group':
+            out.append('(?:.*/)?')
+        else:
+            out.append('(.*/)?')
+        i = 3
+    while i < len(g):
+        if g.startswith('**/', i):
+            # A mid-pattern **/ also matches zero directories: supabase/**/*.sql matches
+            # supabase/a.sql, which a plain .*/ would not. Not reachable with today's filter, and
+            # a trap for whoever edits it next. MUTANT=python_group puts the uncompilable syntax
+            # back here too, so globmid has a red case of its own.
+            if os.environ.get('MUTANT') == 'python_group':
+                out.append('(?:.*/)?')
+            else:
+                out.append('(.*/)?')
+            i += 3
+        elif g.startswith('**', i):
+            out.append('.*'); i += 2
+        elif g[i] == '*':
+            out.append('[^/]*'); i += 1
+        elif g[i] == '?':
+            out.append('[^/]'); i += 1
+        else:
+            out.append(re.escape(g[i])); i += 1
+    return ''.join(out)
+
+for v in paths:
+    if v.startswith('!'):
+        print("a negated pattern is present: %s" % v); sys.exit(9)
+    if '{' in v or '[' in v:
+        print("an unsupported glob construct is present: %s" % v); sys.exit(9)
+    print("%s\t%s" % (v, glob_to_re(v)))
+PYEOF
+}
+
+harness_required_reason() {
+  # 0 = the check is required for this diff, 1 = exempt. The reason is printed either way, so a
+  # green is never silent about a suite it skipped.
+  local files=("$@") wf out rc pat f
+  wf="$GATE_ROOT/.github/workflows/harness-suites.yml"
+  if [ "${MUTANT:-}" = "no_harness_paths" ]; then
+    echo "the path-aware requirement is off in this mutant build"
+    return 1
+  fi
+  out=$(harness_paths "$wf" 2>&1); rc=$?
+  if [ "$rc" != 0 ]; then
+    echo "the paths filter in .github/workflows/harness-suites.yml cannot be read exactly ($out), so the check is required rather than exempt"
+    return 0
+  fi
+  if [ "${MUTANT:-}" = "no_harness_exempt" ]; then
+    echo "the exemption is off in this mutant build"
+    return 0
+  fi
+  while IFS=$'\t' read -r pat re; do
+    [ -n "$pat" ] || continue
+    for f in "${files[@]}"; do
+      if [[ "$f" =~ ^${re}$ ]]; then
+        echo "the diff touches $f, which matches '$pat' in .github/workflows/harness-suites.yml"
+        return 0
+      fi
+    done
+  done <<< "$out"
+  echo "the diff touches none of the paths .github/workflows/harness-suites.yml filters on ($(printf '%s' "$out" | cut -f1 | paste -sd ',' - | sed 's/,/, /g'))"
+  return 1
+}
+
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
   local head; head=$(jq -r .head "$dir/pr.json")
+  # A run is created for one head and posts a conclusion against it. If the head moved while this
+  # run was working, the conclusion would describe a commit nothing here looked at. The caller that
+  # knows which head it asked about passes it in EXPECT_HEAD; a mismatch refuses rather than judging.
+  if [ -n "${EXPECT_HEAD:-}" ] && [ "$head" != "$EXPECT_HEAD" ]; then
+    echo "REFUSED: this run was created for $EXPECT_HEAD and the head is now $head, so a conclusion here would describe a commit this run never judged"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
@@ -102,10 +296,21 @@ gate() {
     echo "REFUSED: the changed-file list is empty or unreadable, so the gate cannot tell what this PR touches"
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
+  # 0b. a truncated list can hide the path that would have required a context
+  if [ "$(jq -r '.files_truncated // false' "$dir/pr.json")" = "true" ]; then
+    echo "REFUSED: the changed-file list hit the page limit and was truncated, so a path that would require a context may be missing from it"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
 
-  # 1. contexts, exact or matrix-suffixed, from Actions only
+  if [ "$VERDICTS_ONLY" = "1" ]; then
+    echo "MODE: verdicts only - the required contexts are not judged here, except Harness suites, which is judged in both modes because a paths-filtered workflow can fail to report at all; the verdicts and the base staleness are"
+  fi
+  # 1. contexts, exact or matrix-suffixed, from Actions only. Harness suites is conditional on the
+  # diff in both modes; every other context is judged only when this run is not in verdicts-only
+  # mode, because the required context `verdict-lanes` runs there and cannot see the diff.
   local ctx missing=0
   for ctx in "${REQUIRED_CONTEXTS[@]}"; do
+    if [ "$VERDICTS_ONLY" = "1" ] && [ "$ctx" != "Harness suites" ]; then continue; fi
     local row st cc app
     row=$(jq -r --arg n "$ctx" '[.[]|select(.name==$n or (.name|startswith($n+" ")))]|sort_by(.completed_at//"")|last|"\(.status // "MISSING")|\(.conclusion // "-")|\(.app // "-")"' "$dir/checks.json")
     st=${row%%|*}; cc=${row#*|}; cc=${cc%%|*}; app=${row##*|}
@@ -117,32 +322,59 @@ gate() {
       completed\|success) ;;
       MISSING\|-)
         if [ "$ctx" = "Harness suites" ]; then
-          local harness=0 f
-          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
+          local why
+          if why=$(harness_required_reason "${files[@]}"); then
+            echo "REFUSED: Harness suites is required for this diff and has not reported: $why"
+            missing=1
+          else
+            echo "NOT APPLICABLE: Harness suites (exempt: $why)"
+          fi
+          continue
         fi
         echo "PENDING: $ctx (MISSING)"; missing=1 ;;
-      *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
+      *)
+        # A check that exists and is not a success refuses whatever the paths are. The exemption is
+        # for a check that never reported, never for one that reported a failure.
+        echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
     esac
   done
   [ "$missing" = 0 ] || fails=$((fails+1))
 
   # 2. verdicts naming this head
-  local idx n total go_lanes=() hold_lanes=() l
+  local idx n total go_lanes=() hold_lanes=() l diag=() other_sha=()
   total=$(jq 'length' "$dir/comments.json")
   for ((idx=0; idx<total; idx++)); do
-    local body v lane ch
+    local body v lane ch tag
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
+    tag=$(jq -r --argjson i "$idx" '.[$i].url // empty' "$dir/comments.json")
+    [ -n "$tag" ] || tag="comment at $(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")"
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO)
+        # A refusal has to say which field is missing. "no GO naming the head" told a lane that had
+        # written a real review that it had reviewed nothing, and it had to come back and ask.
+        if [ -z "$ch" ]; then diag+=("$tag: VERDICT: GO with no HEAD line, so nothing says which head it approves")
+        elif [ "$ch" != "$head" ]; then diag+=("$tag: HEAD $ch, which is not this head $head")
+        elif [ -z "$lane" ]; then diag+=("$tag: HEAD $head but no APPROVED BY line, so no lane is named")
+        else go_lanes+=("$lane"); fi ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
-      *) ;;
+      *) if printf '%s' "$body" | grep -qE '[0-9a-f]{40}'; then other_sha+=("$tag"); fi ;;
     esac
   done
+
+  why_verdicts() {
+    [ "${#diag[@]}" -gt 0 ] || [ "${#other_sha[@]}" -gt 0 ] || return 0
+    echo "WHY: a verdict is three lines at the start of the comment - HEAD: <full 40-char sha>, VERDICT: GO, APPROVED BY: <lane>. Here is what the comments on this pull request were missing:"
+    local d
+    for d in "${diag[@]:-}"; do [ -n "$d" ] && echo "  $d"; done
+    if [ "${#other_sha[@]}" -gt 0 ]; then
+      echo "  ${#other_sha[@]} comment(s) name a head but are not in verdict form at all (no line starting VERDICT: GO), e.g. ${other_sha[0]}"
+    fi
+    return 0
+  }
 
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
@@ -164,7 +396,8 @@ gate() {
       local row; for row in "${rpc_rows[@]}"; do echo "  ${row%%|*}   (names ${row##*|})"; done
     fi
     if [ "${#nonproducing[@]}" -lt 2 ]; then
-      echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
+      echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. A verdict is HEAD: <full sha>, VERDICT: GO, APPROVED BY: <lane>. Found: ${nonproducing[*]:-none}"
+      why_verdicts
       fails=$((fails+1))
     fi
     if [ "$MUTANT" = "no_security" ]; then
@@ -172,12 +405,14 @@ gate() {
     elif grep -qx "$(norm "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
     else
-      echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
+      echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. A verdict is HEAD: <full sha>, VERDICT: GO, APPROVED BY: <lane>. Found: ${nonproducing[*]:-none}"
+      why_verdicts
       fails=$((fails+1))
     fi
   else
     if [ "${#nonproducing[@]}" -lt 1 ]; then
-      echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced)"
+      echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced). A verdict is HEAD: <full sha>, VERDICT: GO, APPROVED BY: <lane>."
+      why_verdicts
       fails=$((fails+1))
     fi
   fi
@@ -239,6 +474,21 @@ self_test() {
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:(if .=="Harness suites" then "failure" else "success" end),app:"github-actions"})' > "$tmp/checks_harness_red.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\",\"supabase/harness/1262_old_name.sh\"]}" > "$tmp/rename.json"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"files_truncated\":true}" > "$tmp/trunc.json"
+  # The producer's own construction, used here too. A fixture written by hand to match a guard proves
+  # the guard agrees with the fixture, not with live(). files_truncated is passed as the string the
+  # producer passes and --argjson stores a boolean, so the stored type and the comparison are the
+  # same thing by construction rather than by agreement.
+  printf '[]' > "$tmp/nohits.json"
+  printf '%s' '["lib/features/cart/presentation/cart_page.dart"]' > "$tmp/p_code.json"
+  printf '%s' '["supabase/migrations/1256_qr_shortfall_insurance_closed.sql"]' > "$tmp/p_supa.json"
+  printf '%s' '["lib/features/cart/presentation/cart_page.dart","supabase/harness/1262_old_name.sh"]' > "$tmp/p_rename.json"
+  write_pr_json "$tmp/code_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' 1
+  write_pr_json "$tmp/supa_live.json" "$head" null "$tmp/p_supa.json" "$tmp/nohits.json" '[]' 1
+  write_pr_json "$tmp/rename_live.json" "$head" null "$tmp/p_rename.json" "$tmp/nohits.json" '[]' 1
+  write_pr_json "$tmp/trunc_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' "$((PAGE_LIMIT+1))"
 
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
@@ -324,6 +574,34 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  # The verdicts-only mode the required context runs in: contexts and staleness must not make it
+  # red, and it must still refuse on the two things that are its own - no verdict naming this head,
+  # and an unanswered HOLD.
+  VERDICTS_ONLY=1
+  run_case "z4 verdicts-only, contexts still running, verdicts at the head, diff outside the harness paths" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "GATE PASS"
+  # Harness suites is judged in both modes, and the diff decides whether a MISSING check is exempt.
+  run_case "z11 verdicts-only, a supabase diff with Harness suites missing refuses" 2 "$tmp/supa_live.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "Harness suites is required for this diff"
+  run_case "z12 verdicts-only, a supabase diff with Harness suites red refuses" 2 "$tmp/supa_live.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_harness_red.json" "PENDING: Harness suites"
+  run_case "z13 verdicts-only, a client-only diff passes without Harness suites and names the paths it looked at" 0 "$tmp/code_live.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "NOT APPLICABLE: Harness suites"
+  run_case "z5 verdicts-only, no verdict naming this head" 2 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
+  run_case "z6 verdicts-only, unanswered security HOLD" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
+  run_case "z7 verdicts-only, base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
+  VERDICTS_ONLY=0
+  EXPECT_HEAD=$other
+  run_case "z8 a run created for another head refuses rather than judging this one" 2 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "this run was created for"
+  unset EXPECT_HEAD
+  # A refusal must name the field, not just say the verdict is not there.
+  w "$(cmt "VERDICT: GO
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane" 2)" > "$tmp/nohead.json"
+  w "$(cmt "code reviewer GO - reviewed $head, all paths read" 2)" > "$tmp/house.json"
+  run_case "z9 a GO with no HEAD line names the missing field" 2 "$tmp/code.json" "CI lane" "" "$tmp/nohead.json" "" "no HEAD line"
+  run_case "z10 the old house style is named as not in verdict form" 2 "$tmp/code.json" "CI lane" "" "$tmp/house.json" "" "not in verdict form"
+  # The exemption is for a check that never reported. A check that reported a failure refuses
+  # whatever the paths are, so a red Harness suites on a client-only diff must not slip through.
+  run_case "z14 a client-only diff with Harness suites red still refuses" 2 "$tmp/code_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_harness_red.json" "PENDING: Harness suites"
+  run_case "z15 a truncated changed-file list refuses, built by the producer" 2 "$tmp/trunc_live.json" "CI lane" "" "$tmp/a.json" "" "truncated"
+  run_case "z16 a rename out of supabase/ still requires Harness suites, because previous_filename is in the list" 2 "$tmp/rename_live.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_none.json" "Harness suites is required for this diff"
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -331,6 +609,88 @@ APPROVED BY: security reviewer
   done
   if [ "$rep" = 0 ] && ! is_money lib/features/cart/presentation/cart_page.dart; then pass=$((pass+1)); echo "  OK:  is_money answers money for 300 paths 20 of 20 times, and non-money for a client path"
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
+
+  # live()'s own pagination, with api() stubbed: the producer stops at the page limit on a full
+  # page and writes a boolean that says so, and stops on a short page and writes one that says it
+  # did not. This is the seam the last two rounds missed - the fixture never touched live().
+  stub_live() {
+    local out=$1 last=$2
+    (
+      TOKEN=stub PR_JSON_OUT="$out" STUB_LAST="$last"
+      api() {
+        case "$1" in
+          */pulls/999) printf '{"head":{"sha":"%s"},"base":{"sha":"%s"},"mergeable":true}' "$head" "$head" ;;
+          */files*)
+            local pg=${1##*page=}
+            if [ "$pg" -lt "$STUB_LAST" ]; then
+              jq -nc --arg p "$pg" '[range(100)|{filename:("lib/f\($p)/\(.).dart"),patch:""}]'
+            else
+              jq -nc --arg p "$pg" '[range(3)|{filename:("lib/f\($p)/\(.).dart"),patch:""}]'
+            fi ;;
+          *) printf '[]' ;;
+        esac
+      }
+      live 999 stub/repo >/dev/null 2>&1
+    )
+  }
+  stub_live "$tmp/live31.json" "$((PAGE_LIMIT+1))"
+  if [ -f "$tmp/live31.json" ]; then
+    lt31=$(jq -r '.files_truncated|type' "$tmp/live31.json"); lv31=$(jq -r '.files_truncated' "$tmp/live31.json")
+    if [ "$lt31" = "boolean" ] && [ "$lv31" = "true" ]; then pass=$((pass+1)); echo "  OK:  livetrunc: live() stopped at the page limit and wrote files_truncated as a boolean true"
+    else failn=$((failn+1)); echo "FAIL  livetrunc: live() stopped at the page limit and wrote $lt31 ($lv31), wanted boolean true"; fi
+  else failn=$((failn+1)); echo "FAIL  livetrunc: live() wrote no pr.json"; fi
+  stub_live "$tmp/live3.json" 2
+  if [ -f "$tmp/live3.json" ]; then
+    st=$(jq -r '.files_truncated|type' "$tmp/live3.json"); sv=$(jq -r '.files_truncated' "$tmp/live3.json")
+    if [ "$st" = "boolean" ] && [ "$sv" = "false" ]; then pass=$((pass+1)); echo "  OK:  liveshort: live() stopped on a short page and wrote files_truncated as a boolean false"
+    else failn=$((failn+1)); echo "FAIL  liveshort: live() stopped on a short page and wrote $st ($sv), wanted boolean false"; fi
+  else failn=$((failn+1)); echo "FAIL  liveshort: live() wrote no pr.json"; fi
+
+  # The stored type is the comparison's type. If this ever goes back to a number the refusal is dead,
+  # and z15 is the only thing that would notice. The producer's own arithmetic is exercised here: a
+  # producer that stopped at the page limit is truncated, one that stopped on a short page is not.
+  write_pr_json "$tmp/limit_live.json" "$head" null "$tmp/p_code.json" "$tmp/nohits.json" '[]' "$PAGE_LIMIT"
+  lt=$(jq -r '.files_truncated|type' "$tmp/limit_live.json"); lv=$(jq -r '.files_truncated' "$tmp/limit_live.json")
+  if [ "$lt" = "boolean" ] && [ "$lv" = "false" ]; then pass=$((pass+1)); echo "  OK:  a producer that stopped at page $PAGE_LIMIT on a short page is not truncated"
+  else failn=$((failn+1)); echo "FAIL  a producer that stopped at page $PAGE_LIMIT on a short page stored $lt ($lv), wanted boolean false"; fi
+  tt=$(jq -r '.files_truncated|type' "$tmp/trunc_live.json"); tv=$(jq -r '.files_truncated' "$tmp/trunc_live.json")
+  if [ "$tt" = "boolean" ] && [ "$tv" = "true" ]; then pass=$((pass+1)); echo "  OK:  the producer stores files_truncated as a boolean ($tv), which is what the refusal compares"
+  else failn=$((failn+1)); echo "FAIL  the producer stored files_truncated as $tt ($tv), and the refusal compares it to the string true"; fi
+
+  # GitHub's glob semantics through the reader: * does not cross /, ** does. A filter of supabase/*
+  # must not match a path two directories deeper, or the gate refuses for a run that never existed.
+  local save_root=$GATE_ROOT
+  mkdir -p "$tmp/root/.github/workflows"
+  printf 'on:\n  pull_request:\n    paths:\n      - "supabase/*"\n' > "$tmp/root/.github/workflows/harness-suites.yml"
+  GATE_ROOT="$tmp/root"
+  if harness_required_reason "supabase/harness/deep/x.sh" >/dev/null; then failn=$((failn+1)); echo "FAIL  supabase/* matched supabase/harness/deep/x.sh, which GitHub would not match"
+  else pass=$((pass+1)); echo "  OK:  supabase/* does not match supabase/harness/deep/x.sh, as GitHub does not"; fi
+  if harness_required_reason "supabase/x.sh" >/dev/null; then pass=$((pass+1)); echo "  OK:  supabase/* matches supabase/x.sh, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  supabase/* did not match supabase/x.sh"; fi
+  # A leading **/ must match a path at the root as well as one under a directory. The translation
+  # for it is a group, and a group in the wrong syntax fails to compile - bash returns 2 from =~ and
+  # the non-match is read as an exemption, which is the dangerous direction.
+  printf 'on:\n  pull_request:\n    paths:\n      - "**/*.sql"\n' > "$tmp/root/.github/workflows/harness-suites.yml"
+  if harness_required_reason "supabase/tests/1262_x.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globdeep: **/*.sql matches supabase/tests/1262_x.sql, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  globdeep: **/*.sql did not match supabase/tests/1262_x.sql - the group did not compile, and a non-match is an exemption"; fi
+  if harness_required_reason "x.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globroot: **/*.sql matches a path at the root, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  globroot: **/*.sql did not match x.sql at the root"; fi
+  if harness_required_reason "docs/readme.md" >/dev/null; then failn=$((failn+1)); echo "FAIL  globdoc: **/*.sql matched docs/readme.md"
+  else pass=$((pass+1)); echo "  OK:  globdoc: **/*.sql does not match docs/readme.md"; fi
+  # A mid-pattern **/ matches zero directories too, which neither * case reaches.
+  printf 'on:\n  pull_request:\n    paths:\n      - "supabase/**/*.sql"\n' > "$tmp/root/.github/workflows/harness-suites.yml"
+  if harness_required_reason "supabase/a.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globmid: supabase/**/*.sql matches supabase/a.sql, as GitHub does"
+  else failn=$((failn+1)); echo "FAIL  globmid: supabase/**/*.sql did not match supabase/a.sql - a mid-pattern **/ must match zero directories"; fi
+  if harness_required_reason "supabase/x/y.sql" >/dev/null; then pass=$((pass+1)); echo "  OK:  globmid: supabase/**/*.sql matches supabase/x/y.sql"
+  else failn=$((failn+1)); echo "FAIL  globmid: supabase/**/*.sql did not match supabase/x/y.sql"; fi
+  GATE_ROOT=$save_root
+
+  # The list the gate reasons about must carry both sides of a rename: a rename out of supabase/
+  # would otherwise read as a client-only diff and exempt the harness suite it used to need.
+  printf '%s' '[{"filename":"lib/a.dart"},{"filename":"pos/b.dart","previous_filename":"supabase/tests/c.sql"}]' > "$tmp/ren.json"
+  ren=$(jq -r '[.[] | .filename, (.previous_filename // empty)] | unique | length' "$tmp/ren.json")
+  if [ "$ren" = 3 ]; then pass=$((pass+1)); echo "  OK:  the path list carries both sides of a rename (3 paths from 2 files)"
+  else failn=$((failn+1)); echo "FAIL  the path list dropped a rename side: got $ren paths, wanted 3"; fi
 
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
@@ -358,6 +718,16 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  # Both directions of the path-aware harness rule: without the requirement a supabase diff passes
+  # with the suite silent, and without the exemption every client-only diff is refused.
+  mutate no_harness_paths z11
+  mutate no_harness_exempt z13
+  # The defect that started this: the producer stored a number and the refusal compared it to the
+  # string true. Without the boolean, the type assertion and z15 both have to go red.
+  mutate number_truncated z15
+  # The translation group in Python syntax: bash =~ cannot compile it, returns 2, and the non-match
+  # is read as an exemption, so a **/ filter stops requiring the suite it exists to require.
+  mutate python_group globdeep globroot globmid
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -384,13 +754,18 @@ live() {
     [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
     printf '%s' "$pg" > "$dir/page_$page.json"
     [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
-    page=$((page+1)); [ "$page" -gt 30 ] && break
+    page=$((page+1))
+    if [ "$page" -gt "$PAGE_LIMIT" ]; then break; fi
   done
   if [ ! -f "$dir/page_1.json" ]; then
     echo "REFUSED: the changed-file list could not be read for #$n, so the gate cannot tell what it touches"
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
   jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
+  # A rename moves a path. previous_filename is where the file was, and GitHub's path filters see
+  # the old path too, so both go into the list the gate reasons about - the money rule as well as
+  # the harness requirement.
+  jq '[.[] | .filename, (.previous_filename // empty)] | unique' "$dir/files.json" > "$dir/paths.json"
 
   local hits="$dir/hits.jsonl"; : > "$hits"
   jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$dir/files.json" |
@@ -412,18 +787,19 @@ live() {
   cmp=$(api "$api/compare/$base_sha...$head")
   mb=$(printf '%s' "$cmp" | jq -r '.merge_base_commit.sha // empty')
   if [ -n "$mb" ] && [ "$mb" != "$base_sha" ]; then
-    touched=$(api "$api/compare/$mb...$base_sha" | jq -r --slurpfile prf "$dir/files.json" \
-      '[.files[]?.filename] as $b | [$prf[0][].filename] as $p | $b[] | select(. as $x | $p | index($x))' | jq -R . | jq -s .)
+    touched=$(api "$api/compare/$mb...$base_sha" | jq -r --slurpfile prf "$dir/paths.json" \
+      '[.files[]?.filename] as $b | [$prf[0][]] as $p | $b[] | select(. as $x | $p | index($x))' | jq -R . | jq -s .)
   else
     touched='[]'
   fi
 
-  jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+  write_pr_json "$dir/pr.json" "$head" "$mergeable" "$dir/paths.json" "$dir/rpc_hits.json" "${touched:-[]}" "$page"
+  # The self-test drives live() with a stubbed api() and reads the pr.json the producer wrote, so
+  # the producer path is exercised and not only the builder.
+  if [ -n "${PR_JSON_OUT:-}" ]; then cp "$dir/pr.json" "$PR_JSON_OUT"; fi
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), url:(.html_url // "")} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
@@ -454,8 +830,8 @@ case "${1:-}" in
     self_test; exit $? ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; --verdicts-only) VERDICTS_ONLY=1; shift ;; *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--verdicts-only] | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

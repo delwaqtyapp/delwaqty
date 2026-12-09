@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>المخزون — رقمين مختلفين لنفس المنتج (مصلح: ليبل قيد التصحيح)</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { background:#F3EEFA; }
+  body { font-family:'Cairo', sans-serif; }
+  .phone { width:390px; margin:0 auto; background:#ECE6F8; position:relative; overflow:hidden; display:flex; flex-direction:column; }
+  /* header */
+  .header { height:58px; flex:none; display:flex; align-items:center; gap:10px; padding:0 14px;
+    background:linear-gradient(180deg,#F1E8FE,#EADFFD); border-bottom:1px solid #E3D9F7; }
+  .brand { flex:1; display:flex; align-items:center; gap:8px; }
+  .brand img { width:34px; height:34px; object-fit:contain; flex:none; }
+  .brand .t { font-size:21px; font-weight:700; color:#1A1035; line-height:1.25; }
+  .brand .s { font-size:13px; font-weight:400; color:#6B7280; line-height:1.3; }
+  .sync { flex:none; background:#fff; border:1px solid #EDE9F5; border-radius:999px; padding:5px 10px;
+    font-size:12px; font-weight:600; color:#1A1035; display:flex; align-items:center; gap:6px; }
+  .sync .dot { width:8px; height:8px; border-radius:50%; background:#16A34A; }
+  .avatar { width:38px; height:38px; flex:none; background:#5433B8; border-radius:12px; display:flex;
+    align-items:center; justify-content:center; color:#fff; font-size:20px; font-weight:700; }
+  /* tabs */
+  .tabs { flex:none; display:flex; background:#F6F2FD; border-bottom:1px solid #E3D9F7; padding:0 8px; }
+  .tab { flex:1; text-align:center; padding:11px 0 9px; font-size:14px; font-weight:600; color:#6B7280;
+    border-bottom:3px solid transparent; white-space:nowrap; }
+  .tab.active { color:#5433B8; font-weight:700; border-bottom-color:#5433B8; }
+  .badge { display:inline-block; min-width:18px; height:18px; line-height:18px; padding:0 4px; border-radius:999px;
+    background:#DC2626; color:#fff; font-size:11px; font-weight:700; vertical-align:1px; }
+  /* content */
+  .content { padding:12px 12px 12px; }
+  .head-row { display:flex; align-items:center; gap:10px; }
+  .head-row h1 { flex:1; text-align:right; font-size:26px; font-weight:800; color:#1A1035; line-height:1.2; }
+  .btn { height:36px; padding:0 14px; border-radius:12px; font-family:'Cairo', sans-serif; font-size:14px;
+    font-weight:700; display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+  .btn.solid { background:#5433B8; color:#fff; border:1.5px solid #5433B8; }
+  .btn.ghost { background:#EDE9FE; color:#5433B8; border:1.5px solid #EDE9FE; }
+  .last { text-align:right; font-size:12.5px; font-weight:400; color:#6B7280; margin-top:4px; }
+  /* banner */
+  .banner { margin-top:10px; background:#FDEDE7; border:1px solid #F3D9C9; border-radius:16px; padding:10px 12px;
+    display:flex; align-items:center; gap:10px; }
+  .warn { width:32px; height:32px; flex:none; border-radius:50%; background:#8D5A2B; color:#fff;
+    display:flex; align-items:center; justify-content:center; font-size:19px; font-weight:800; }
+  .banner .txt { flex:1; text-align:right; }
+  .banner .txt .t { font-size:14px; font-weight:700; color:#7C2D12; line-height:1.5; white-space:nowrap; }
+  .banner .txt .s { font-size:11.5px; font-weight:400; color:#9A3412; line-height:1.5; margin-top:1px; white-space:nowrap; }
+  .banner .rev { flex:none; background:#EDE9FE; color:#5433B8; border:none; border-radius:10px;
+    font-family:'Cairo', sans-serif; font-size:13px; font-weight:700; padding:6px 12px; }
+  /* stat cards */
+  .stats { display:flex; gap:8px; margin-top:10px; }
+  .stats .col { flex:1; display:flex; flex-direction:column; gap:8px; }
+  .stat { background:#FFFBFE; border:1px solid #EDE9F5; border-radius:16px; padding:10px 14px; text-align:right; }
+  .stat .lbl { font-size:12.5px; font-weight:600; color:#6B7280; line-height:1.4; }
+  .stat .num { font-size:25px; font-weight:800; line-height:1.25; margin-top:1px; }
+  .stat .num.teal { color:#0E7490; }
+  .stat .num.brown { color:#92400E; }
+  .stat .num.red { color:#C2185B; }
+  .stat .sub { font-size:11.5px; font-weight:400; color:#6B7280; line-height:1.5; margin-top:1px; }
+  /* bottom sheet */
+  .sheet { background:#fff; border-radius:24px 24px 0 0; box-shadow:0 -4px 24px rgba(26,16,53,.12);
+    padding:16px 14px 18px; margin-top:10px; }
+  .sheet h2 { font-size:19px; font-weight:800; color:#1A1035; text-align:right; line-height:1.4; }
+  .sheet .expl { font-size:12.5px; font-weight:400; color:#4B5563; line-height:1.7; text-align:right; margin-top:6px; }
+  /* product row */
+  .row { background:#FFFBFE; border:1px solid #EDE9F5; border-radius:16px; padding:11px 14px; margin-top:10px; }
+  .row .name { font-size:15px; font-weight:700; color:#1A1035; text-align:right; line-height:1.4; }
+  .chips { display:flex; gap:8px; margin-top:8px; }
+  .chip { padding:4px 10px; border-radius:8px; font-size:12.5px; font-weight:600; }
+  .chip.cash { background:#EDE9FE; color:#5433B8; }
+  .chip.old { background:#FEF3C7; color:#92400E; }
+  .rowbtns { display:flex; gap:8px; margin-top:10px; align-items:stretch; }
+  .rbtn { flex:1; border-radius:12px; font-family:'Cairo', sans-serif; display:flex; align-items:center;
+    justify-content:center; }
+  .rbtn.outline { background:#fff; border:1.5px solid #C7B8F5; color:#5433B8; font-size:14px; font-weight:700; }
+  /* FIX (item 3): the filled button no longer states only a judgment ("الرقم
+     الصح ٠"). It now declares its effect: it writes a correction entry carrying
+     BOTH numbers (the rejected one and the chosen one), with who and when, and
+     it does NOT write over the ledger. The main line keeps the choice; the
+     sub-line states the effect. */
+  .rbtn.filled { background:linear-gradient(180deg,#6B42D0,#5433B8); border:1.5px solid #5433B8;
+    color:#fff; flex-direction:column; gap:1px; padding:6px 10px; }
+  .rbtn.filled .main { font-size:14px; font-weight:700; line-height:1.35; }
+  .rbtn.filled .sub { font-size:9.5px; font-weight:400; line-height:1.4; color:rgba(255,255,255,.93);
+    text-align:center; }
+</style>
+</head>
+<body>
+<div class="phone">
+  <div class="header">
+    <div class="brand">
+      <img src="asset-genie.png" alt="">
+      <div>
+        <div class="t">دلوقتي</div>
+        <div class="s">كاشير &middot; مخزن النور &middot; فرع ١</div>
+      </div>
+    </div>
+    <div class="sync"><span class="dot"></span>متزامن ٣:٤٠ م</div>
+    <div class="avatar">ن</div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active">المخزون <span class="badge">٤</span></div>
+    <div class="tab">المبيعات</div>
+    <div class="tab">العملاء والديون</div>
+    <div class="tab">المنتجات</div>
+  </div>
+
+  <div class="content">
+    <div class="head-row">
+      <h1>المخزون</h1>
+      <div class="btn ghost">جرد سريع</div>
+      <div class="btn solid">+ استلام بضاعة</div>
+    </div>
+    <div class="last">آخر جرد النهاردة ١١:٣٢ ص</div>
+
+    <div class="banner">
+      <div class="warn">!</div>
+      <div class="txt">
+        <div class="t">٣ منتجات رقمها مش متطابق</div>
+        <div class="s">رقم المخزن القديم مختلف عن رقم الكاشير</div>
+      </div>
+      <button class="rev">راجعهم</button>
+    </div>
+
+    <div class="stats">
+      <div class="col">
+        <div class="stat">
+          <div class="lbl">على الرف</div>
+          <div class="num teal">٥٤</div>
+          <div class="sub">منهم ٢ منتهية مش بتتباع</div>
+        </div>
+        <div class="stat">
+          <div class="lbl">منتجات قاربت تخلص</div>
+          <div class="num brown">٢</div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="stat">
+          <div class="lbl">في المخزن</div>
+          <div class="num brown">٣٨</div>
+          <div class="sub">ورا الرف، بيتنقل لما يخلص</div>
+        </div>
+        <div class="stat">
+          <div class="lbl">منتجات منتهية على الرف</div>
+          <div class="num red">١</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet">
+    <h2>رقمين مختلفين لنفس المنتج</h2>
+    <p class="expl">إجمالي الكاشير = الرف + المخزن، وهو الرقم اللي بيتحدّث مع كل بيعة وتنقيل. المخزن القديم ده رقم في نسخة قديمة ماحدش كان بيحدّثها، أو رقم اتحط لوحده وقت الإنشاء.</p>
+
+    <div class="row">
+      <div class="name">أرز مصري ١ كجم</div>
+      <div class="chips">
+        <span class="chip cash">إجمالي الكاشير ٣٠</span>
+        <span class="chip old">المخزن القديم ٠</span>
+      </div>
+      <div class="rowbtns">
+        <div class="rbtn outline">إجمالي الكاشير صح</div>
+        <div class="rbtn filled">
+          <span class="main">الرقم الصح ٠</span>
+          <span class="sub">قيد تصحيح بالرقمين &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="name">شاي العروسة ٢٥٠ جم</div>
+      <div class="chips">
+        <span class="chip cash">إجمالي الكاشير ١٢</span>
+        <span class="chip old">المخزن القديم ٣٠</span>
+      </div>
+      <div class="rowbtns">
+        <div class="rbtn outline">إجمالي الكاشير صح</div>
+        <div class="rbtn filled">
+          <span class="main">الرقم الصح ٣٠</span>
+          <span class="sub">قيد تصحيح بالرقمين &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="name">جبنة رومي ٥٠٠ جم</div>
+      <div class="chips">
+        <span class="chip cash">إجمالي الكاشير ٢</span>
+        <span class="chip old">المخزن القديم ١٢</span>
+      </div>
+      <div class="rowbtns">
+        <div class="rbtn outline">إجمالي الكاشير صح</div>
+        <div class="rbtn filled">
+          <span class="main">الرقم الصح ١٢</span>
+          <span class="sub">قيد تصحيح بالرقمين &middot; باسمك ووقته &middot; مش فوق الليدجر</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

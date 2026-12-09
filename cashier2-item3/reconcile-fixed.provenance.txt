@@ -1,0 +1,28 @@
+reconcile-fixed.png — provenance
+==============================
+Source: reconcile.html — faithful HTML rebuild from the reference PNG
+  ~/workspace/user/media_library/image/5-cashier2_reconcile_sheet-f9801eaa.png
+  sha256 ecfce71bfdc974ade07cd0e6743bcff8b1ecb6e6b6cb32c70a95fb380742881b
+  (780x1688 px). No cashier2 HTML source exists in the workspace
+  (searched delwaqty-design-team and cashier workspaces; grep for
+  "reconcile" over *.html returned nothing).
+Viewport: 390x1085 dp @2x = 780x2170 px. Reference is 390x844 dp.
+  The render is +241 dp taller: ~75 dp is the fix itself (the three
+  filled buttons are ~61 dp tall vs ~36 dp in the reference, because
+  the label now carries the effect in two sub-lines); the rest is
+  rebuild spacing (sheet top 456 dp vs 378 dp; rows ~166 dp apart vs
+  ~118 dp; explanation 3 lines vs 2). The sheet is scrollable in the
+  real app, so a taller sheet is legitimate.
+Rendered: 2026-12-09 21:43 EET — Chrome headless (/usr/bin/google-chrome),
+  Cairo system font, --force-device-scale-factor=2.
+Change (item 3): the filled button label now declares its effect.
+  Before: "الرقم الصح ٠" (judgment only).
+  After: "الرقم الصح ٠" + "قيد تصحيح بالرقمين · باسمك ووقته · مش فوق الليدجر"
+  (correction entry carrying both numbers, with who and when, not
+  written over the ledger). Applied to all three rows (٠ / ٣٠ / ١٢).
+  Row numbers unchanged: 30/0, 12/30, 2/12. Nothing else changed.
+Status: HTML mockup, not Flutter proof. The word "mockup" stays
+  attached to the word PASS.
+SHA256 of this PNG: 4dd85aa9eead07facf4db314a39c5398b65d7ab802226918b61b584771234425
+  (provenance also embedded as PNG text chunks: Source, Viewport,
+  Rendered, Change).

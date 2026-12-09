@@ -79,6 +79,13 @@ publishers() {
 
 reclaim() {
   local names
+  # Removing containers is safe on a fresh runner and destructive on a laptop. The
+  # script is for the runner, so it says so and stops rather than guessing which
+  # machine it is on.
+  if [ "${CI:-}" != "true" ]; then
+    echo "reclaim: CI is not true, so this is not a runner; nothing is removed"
+    return 0
+  fi
   names="$(docker ps -aq --filter 'name=^supabase_' 2>/dev/null || true)"
   if [ -n "$names" ]; then
     echo "reclaim: removing $(printf '%s\n' "$names" | wc -l) container(s) this project left behind"
@@ -128,10 +135,25 @@ restore_migrations() {
   echo "stage: put the migration files back"
 }
 
+require_local_target() {
+  # CHAIN_TARGET exists so the chain can be pointed at another local stack. It is
+  # also the one way this script could reach a real database: apply_migration_chain.py
+  # takes any postgres URI and also project:<ref>, the management-API transport, and
+  # prove_target only refuses a database-name mismatch. So the value is checked here
+  # and refused by name, never replaced with the default - a quiet fallback is the
+  # same defect as no check at all.
+  case "$DB_URL" in
+    postgresql://*@127.0.0.1:54322/*|postgresql://*@localhost:54322/*) return 0 ;;
+  esac
+  echo "::error::refusing target '$DB_URL': the chain runs only against a local stack on 127.0.0.1:54322 or localhost:54322, and this value is neither. Nothing was applied."
+  return 1
+}
+
 apply_chain() {
   # Numeric order, one transaction per file, the same batch the production applier
   # writes. It refuses to run without pglast, because the transaction-control check
   # is a parse of each file rather than a scan of its text.
+  require_local_target || return 1
   python3 tool/apply_migration_chain.py --target "$DB_URL"
 }
 

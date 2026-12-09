@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_stock_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -229,6 +230,7 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
                 final id = product['id'] as String;
                 await repo.deleteProduct(id);
                 ref.invalidate(merchantProductsProvider);
+                ref.read(stockNotifierProvider).catalogChanged();
                 if (context.mounted) {
                   context.showAppSnackBar(l10n.productDeleted);
                 }

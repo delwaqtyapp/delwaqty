@@ -1,3 +1,4 @@
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_stock_providers.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart'
     show TrackedSnackBar;
 
@@ -446,6 +447,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
       });
       if (!mounted) return;
       ref.invalidate(merchantProductsProvider);
+      ref.read(stockNotifierProvider).catalogChanged();
       await _addFreshProductByBarcode(merchantId, barcode);
       if (mounted) {
         _showSnack('${l10n.productCreated}: $name', isError: false);

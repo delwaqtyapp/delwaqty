@@ -13676,6 +13676,12 @@ abstract class AppLocalizations {
   /// **'Inventory'**
   String get inventory;
 
+  /// No description provided for @inventoryNoSearchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No product matches your search'**
+  String get inventoryNoSearchResults;
+
   /// No description provided for @noInventoryItems.
   ///
   /// In en, this message translates to:

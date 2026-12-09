@@ -69,15 +69,29 @@ class MerchantInventoryPage extends ConsumerWidget {
   }
 }
 
-class _InventoryBody extends ConsumerWidget {
+class _InventoryBody extends ConsumerStatefulWidget {
   const _InventoryBody({required this.merchantId});
 
   final String merchantId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_InventoryBody> createState() => _InventoryBodyState();
+}
+
+class _InventoryBodyState extends ConsumerState<_InventoryBody> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final stockAsync = ref.watch(merchantStockProvider(merchantId));
+    final stockAsync = ref.watch(merchantStockProvider(widget.merchantId));
 
     return stockAsync.when(
       loading: () => const Center(child: AppLoaderCircular()),
@@ -87,7 +101,8 @@ class _InventoryBody extends ConsumerWidget {
         title: l10n.error,
         message: l10n.failedToLoad,
         actionLabel: l10n.retry,
-        onAction: () => ref.invalidate(merchantStockProvider(merchantId)),
+        onAction: () =>
+            ref.invalidate(merchantStockProvider(widget.merchantId)),
       ),
       data: (items) {
         if (items.isEmpty) {
@@ -101,56 +116,103 @@ class _InventoryBody extends ConsumerWidget {
 
         final outOfStock = items.where((i) => i.isOutOfStock).length;
         final lowStock = items.where((i) => i.isLowStock).length;
-
+        final visible = items
+            .where((i) => stockItemMatchesQuery(i, _query))
+            .toList();
+        // The board returns every product that tracks stock, so the chips
+        // count the whole list.
+        final catalogTotal = items.length;
+        final searching = _query.trim().isNotEmpty;
         return RefreshIndicator(
-          onRefresh: () async =>
-              ref.invalidate(merchantStockProvider(merchantId)),
+          onRefresh: () async {
+            ref.invalidate(merchantStockProvider(widget.merchantId));
+          },
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.products,
-                          value: '${items.length}',
-                          color: AppColors.brandPurple,
-                          icon: Icons.inventory_2_outlined,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.lowStock,
-                          value: '$lowStock',
-                          color: AppColors.warningLight,
-                          icon: Icons.trending_down_rounded,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _SummaryChip(
-                          label: l10n.outOfStock,
-                          value: '$outOfStock',
-                          color: AppColors.errorLight,
-                          icon: Icons.remove_shopping_cart_outlined,
-                        ),
-                      ),
-                    ],
+                  child: TextField(
+                    controller: _search,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: InputDecoration(
+                      hintText: l10n.searchProducts,
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: l10n.clear,
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                            ),
+                    ),
                   ),
                 ),
               ),
-              SliverList.separated(
-                itemCount: items.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
-                itemBuilder: (context, index) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _StockTile(item: items[index], merchantId: merchantId),
+              if (!searching)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _SummaryChip(
+                            label: l10n.products,
+                            value: '$catalogTotal',
+                            color: AppColors.brandPurple,
+                            icon: Icons.inventory_2_outlined,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _SummaryChip(
+                            label: l10n.lowStock,
+                            value: '$lowStock',
+                            color: AppColors.warningLight,
+                            icon: Icons.trending_down_rounded,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _SummaryChip(
+                            label: l10n.outOfStock,
+                            value: '$outOfStock',
+                            color: AppColors.errorLight,
+                            icon: Icons.remove_shopping_cart_outlined,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
+              if (visible.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 32, 16, 32),
+                    child: Text(
+                      l10n.inventoryNoSearchResults,
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.bodyMedium,
+                    ),
+                  ),
+                )
+              else
+                SliverList.separated(
+                  itemCount: visible.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) => Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _StockTile(
+                      item: visible[index],
+                      merchantId: widget.merchantId,
+                    ),
+                  ),
+                ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ),

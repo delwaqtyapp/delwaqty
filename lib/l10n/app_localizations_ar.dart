@@ -7120,6 +7120,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get inventory => 'المخزون';
 
   @override
+  String get inventoryNoSearchResults => 'لا يوجد منتج مطابق للبحث';
+
+  @override
   String get noInventoryItems => 'لا يوجد مخزون بعد';
 
   @override

@@ -31,3 +31,61 @@ delwaqty fix lane
 code reviewer
 security reviewer
 delwaqtyapp
+
+# --- Audit 2026-12-09: producers that were missing ---------------------------------
+#
+# Every name below is the author of a real pull request head that this list did not know,
+# found by reading the repository rather than by waiting for a refusal to name it.
+#
+#   A. a `PRODUCED BY` value in a verdict comment on an open pull request, or the author of
+#      an open pull request's head commit. These are live: a verdict already carries the name,
+#      so a refusal would be a formatting complaint about a real review.
+#   B. the author of the head commit of a merged pull request on master - the second parent of
+#      each merge commit, plus the `(#N)` squash commits. These are here so an old verdict, or a
+#      pull request reopened after its head moved, is not refused as a change nobody can attribute.
+#
+# Not added, deliberately: `root`, and any name that authors only commits that were never the
+# head of a pull request. A name this list does not know is refused, which is the safe direction;
+# adding one later is a line here.
+
+# A. live names
+Delwaqty UI acceptance keeper
+Delwaqty CI
+Instinct Agent
+task agent
+keeper
+Delwaqty keeper lane
+Delwaqty DB keeper
+arrival-penalty lane
+money chain
+Elsayed Mohamed
+
+# B. authors of merged pull request heads
+Delwaqty DB lane
+captain-onboarding-agent
+cashier-team
+Delwaqty PR triage squad
+delwaqty-agent
+delwaqty-ci
+ui
+Instinct (for Elsayed)
+Delwaqty agent
+agent
+Delwaqty merge lane
+cashier-agent
+Delwaqty applier lane
+elsayed
+Instinct CI team
+Instinct P2
+merge lane
+Delwaqty renumber lane
+Delwaqty insurance lane
+Delwaqty inventory lane
+Delwaqty wallet lane
+Delwaqty Bot
+review-agent
+decision-team
+749 attribution fix
+delwaqty-bot
+Instinct Builder
+Delwaqty Platform

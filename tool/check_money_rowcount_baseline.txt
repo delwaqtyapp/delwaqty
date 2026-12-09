@@ -19,7 +19,7 @@
 630_cashier_device_registration.sql	statement	1	predates R11; adjacent read over a single-row UPDATE, so RETURNING INTO is the conversion
 631_cashier_sync_per_op_flags.sql	statement	1	predates R11; adjacent read over an INSERT ON CONFLICT, so RETURNING INTO is the conversion
 749_settlement_fix.sql	statement	2	predates R11; both reads are adjacent, one over an INSERT ON CONFLICT and one over a single-row UPDATE
-851_wallet_accounting.sql	statement	1	predates R11; adjacent read over an INSERT ON CONFLICT, so RETURNING INTO is the conversion
+1066_wallet_accounting.sql	statement	1	predates R11; adjacent read over an INSERT ON CONFLICT, so RETURNING INTO is the conversion
 985_pos_credit_sale.sql	statement	1	predates R11; adjacent read that asserts exactly one row, so the conversion is INTO STRICT
 609_platform_review_residuals.sql	literal	8	two function bodies spliced into place, each carrying a ROW_COUNT read directly after its INSERT, plus the anchor checks that locate them in the live definition
 1001_return_stock_rowcount.sql	literal	2	anchor text this migration searches for in a function body, not a body it installs

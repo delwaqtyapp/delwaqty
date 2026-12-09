@@ -52,7 +52,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "supabase" / "migrations"
 
 FILES = {
-    "803": "803_exec_grant_and_write_gates.sql",
+    "1058": "1058_exec_grant_and_write_gates.sql",
     "985": "985_pos_credit_sale.sql",
     "1115": "1115_cashier_sync_push_shift_resolution.sql",
     "1234": "1234_order_refund_invariant.sql",
@@ -285,9 +285,9 @@ class GroupF(unittest.TestCase):
     """A literal that contains -- and /* */ text: not comments, and not stripped."""
 
     def test_a_real_body_with_a_block_comment_inside_it(self):
-        body = body_of("803", "_member_exec_delete")
+        body = body_of("1058", "_member_exec_delete")
         self.assertIn("/*", body.text)
-        overlapping = [r for r in sb.lex(source("803"))
+        overlapping = [r for r in sb.lex(source("1058"))
                        if r.kind in (sb.LINE_COMMENT, sb.BLOCK_COMMENT)
                        and r.start < body.span[1] and r.end > body.span[0]]
         self.assertEqual([], overlapping)

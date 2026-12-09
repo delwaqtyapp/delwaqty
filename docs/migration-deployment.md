@@ -229,6 +229,53 @@ the prod apply path. Rebuild when a faithful staging mirror is needed;
 there is no supported incremental repair for a 434-applied
 environment.
 
+Re-measured read-only on 2026-12-09, and it has drifted further:
+263 registry rows against prod's 585, 237 public tables against prod's
+245, and it has neither `pos_stock_ledger` nor `pos_stock_batches`. The
+current drift set is not the 22-version history above; it is every prod
+version staging lacks, which the management API returns directly. Do not
+read the two numbers as a count of missing files without mapping each
+repo migration's leading number to a registry row: prod's registry mixes
+full stems (`218_rpc_grant_lockdown`) with bare numbers (`357`), so a
+naive set difference over reports 324 missing versions when the file-level
+answer is smaller. Staging also carries two versions prod does not
+(`434`, `803`).
+
+## A restore of the nightly dump is a public-schema restore, not a full recovery
+
+Measured 2026-12-09 by restoring the pre-apply dump
+(11,337,448 bytes, sha256
+`a610d89019c871a96478296dfba764105a2ca8ef993e979d79e94c22a267a47f`) into a
+scratch database: 245 of 245 public tables, every row count equal, ten
+money guards present with 20 triggers, and 14 errors — every one
+classified, none of them data loss. That is the artefact working as
+designed. What it is **not** is a full recovery, and the gap is written
+here so nobody discovers it during an outage:
+
+- **auth users are not in it.** The dump covers `public` (and the
+  registry); the backup role cannot read `auth`. A restore gives the
+  application schema with rows pointing at `auth.users` ids that do not
+  exist on the target.
+- **Five foreign keys are therefore never created**, because their parent
+  is `auth.users`: `audit_log_actor_fkey`, `orders_cash_collected_by_fkey`,
+  `rides_cash_collected_by_fkey`, `service_bookings_user_id_fkey`,
+  `service_providers_user_id_fkey`. The restored database ends with 310
+  FKs against prod's 315. They must be re-added after the users exist.
+- **The migration registry** is a separate schema. It is in the artefact
+  only when the dumping role can read it; a restore that skips it leaves
+  an environment whose applied history has to be reconstructed.
+- **Storage objects, cron jobs and realtime publications** are not in a
+  logical dump at all.
+- **Seven `permission denied to change default privileges`** and one
+  `permission denied for table spatial_ref_sys` are expected under
+  `--no-owner` on a hosted target. The restored database's default ACLs
+  belong to the role that ran the restore, not to the original owners.
+
+The recovery order is: management-API path for `auth` first, then the
+dump, then the five constraints, then call a money function and check it
+answers. Counts and object lists do not prove a restore; the function
+answering does.
+
 ## A postcheck must be able to fail
 
 **Assert about the input, not the output: the output is the thing the file itself

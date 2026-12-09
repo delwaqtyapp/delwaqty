@@ -1,4 +1,5 @@
 harness self-test: the extractor takes the exact signature and skips a decoy placed before it
+harness self-test: the decoy is caught by a prefix match, so that case can fail
 case1-deadlock: OK (release held the reservation, A closed the cycle, 40P01 on exactly one session, state consistent)
 case2-block-then-complete: OK (release waited on the account first, then released, no deadlock)
 877 lock order: OK
@@ -12,7 +13,9 @@ Notes:
   test. All three places that look the release up by name now match the name
   with its opening paren, and the self-test keeps the extraction honest: its
   decoy extends the target's name and sits before the real definition, which is
-  the shape that fooled the prefix match.
+  the shape that fooled the prefix match. The self-test then runs the prefix
+  match itself against the same decoy and requires it to take the decoy, so the
+  case can only pass while it could still fail.
 - case1's 40P01 lands on whichever backend runs the deadlock check: local
   runs aborted the release, an earlier revision aborted the other session.
   The harness therefore asserts "exactly one session carries 40P01", not

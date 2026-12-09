@@ -89,7 +89,9 @@ extract_body() { # file out
 # the target's name AND sits before the real definition - the shape that fooled
 # the prefix match. A decoy placed after the real body would have passed even
 # then, so it would prove nothing. This case was run red against the prefix
-# match before the exact match replaced it.
+# match before the exact match replaced it, and it re-runs that prefix match
+# against the same decoy on every execution, so the case fails loudly if it ever
+# stops being able to fail.
 self_test_extractor() {
   local dir first
   dir="$(mktemp -d)"
@@ -126,8 +128,25 @@ SQL
     echo "harness self-test: the extractor followed a decoy whose name extends the target's" >&2
     rm -rf "$dir"; exit 2
   fi
+  # The case above is worth only what it would catch. Rebuild the extractor it
+  # replaced - the name with no paren - and require it to take the decoy. If this
+  # stops being true the decoy no longer has the shape that fooled the old code,
+  # and the case above has quietly become decorative. Run on every execution, so
+  # a change back to a prefix match is caught here rather than on a pull request
+  # that touches money.
+  RELEASE_NAME_BARE="${RELEASE_NAME%(}"
+  awk -v sig="CREATE OR REPLACE FUNCTION $RELEASE_NAME_BARE" '
+    !f && index($0, sig) == 1 { f = 1 }
+    f { print }
+    f && $0 == "$function$;" { exit }
+  ' "$dir/both.sql" > "$dir/prefix.sql"
+  if ! grep -q 'decoy body' "$dir/prefix.sql"; then
+    echo "harness self-test: the decoy no longer fools a prefix match, so the case above proves nothing" >&2
+    rm -rf "$dir"; exit 2
+  fi
   rm -rf "$dir"
   echo "harness self-test: the extractor takes the exact signature and skips a decoy placed before it"
+  echo "harness self-test: the decoy is caught by a prefix match, so that case can fail"
 }
 self_test_extractor
 

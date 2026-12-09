@@ -112,11 +112,16 @@ produced_of() {
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
+  # tr -d '\r' is the whole of it. A body written on Windows ends every line CRLF, and the trim that
+  # used to sit on PRODUCED BY alone left HEAD and APPROVED BY carrying the \r: a security GO sitting
+  # right there in the comments was read as a lane that had not signed at all, and the gate reported
+  # "Found: code reviewer" twice on a body that held two lanes. A trim on one field cannot fix a body
+  # whose every line ends the same way, so the strip belongs where every field is read.
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
-    { print }' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+    { print }' | tr -d '\r' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -297,6 +302,9 @@ self_test() {
 
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
+  # The same body as written on Windows: every line ends CRLF. Not a hypothetical - the security
+  # lane's comments arrive that way, and their GO stopped counting.
+  crlf() { printf '%s' "$1" | sed 's/$/\r/'; }
 
   run_case() { # name want dir produced approved commentsfile [checks] [text]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
@@ -397,6 +405,15 @@ APPROVED BY: security reviewer
   local av; av=$(produced_of "$tmp/abbrev.json" "$head")
   if [ "$av" = "CI lane" ]; then pass=$((pass+1)); echo "PASS  z7 an abbreviated HEAD line is read by produced_of (got: $av)"
   else failn=$((failn+1)); echo "FAIL  z7 an abbreviated HEAD line is read by produced_of (got: ${av:-nothing})"; fi
+  # The code lane's case, driven: a money PR with an LF code GO and a CRLF security GO. Before the
+  # strip in field_of the security verdict was invisible and the refusal read "Found: code reviewer"
+  # twice - the gate naming a lane absent while its signature sat in the comments.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'CI lane')")" 3)" > "$tmp/crlf.json"
+  run_case "z8 a CRLF security GO beside an LF code GO is two lanes" 0 "$tmp/money.json" "CI lane" "" "$tmp/crlf.json" "" "GATE PASS"
+  local cl; cl=$(field_of "$(crlf "$(body "$head" GO 'security reviewer' 'CI lane')")" "APPROVED BY")
+  if [ "$cl" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS  z8b field_of reads APPROVED BY out of a CRLF body"
+  else failn=$((failn+1)); echo "FAIL  z8b field_of left something in APPROVED BY (got: $(printf '%s' "$cl" | od -c | head -1))"; fi
 
   local rep=0 rc
   for i in $(seq 1 20); do

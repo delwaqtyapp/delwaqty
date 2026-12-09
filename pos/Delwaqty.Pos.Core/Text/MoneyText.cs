@@ -42,5 +42,28 @@ namespace Delwaqty.Pos.Core.Text
         {
             return Money(v) + " ج.م";
         }
+
+        /// <summary>
+        /// Read a figure the way <see cref="Money"/> writes one.
+        ///
+        /// The defect this closes: the two editable boxes this app prefills are filled with
+        /// Money - invariant, "12.50" - and were read back with decimal.TryParse(text, out v),
+        /// which uses the current culture. On a Windows whose decimal separator is a comma
+        /// (de, fr, ru, tr) "." is that culture's GROUP separator, so "12.50" reads as 1250.00:
+        /// a 12.50 discount became a 1250.00 discount, and a 12.50 price change was queued to
+        /// the outbox as 1250. Before the display rule those prefills were ToString("0.##") in
+        /// the current culture, so print and parse agreed; making the print invariant is what
+        /// opened it.
+        ///
+        /// Invariant, and the group separator is NOT allowed: "12.50" is 12.50 on every
+        /// machine, and "12,5" is refused rather than read as 125. A refusal the cashier sees
+        /// is a correction; a silent factor of ten is a wrong bill.
+        /// </summary>
+        public static bool TryParse(string text, out decimal value)
+        {
+            return decimal.TryParse((text ?? "").Trim(),
+                NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out value);
+        }
     }
 }

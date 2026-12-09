@@ -1,4 +1,4 @@
--- 1280: a refused delivery records WHY it was refused, and the merchant pays the
+-- 1292: a refused delivery records WHY it was refused, and the merchant pays the
 -- delivery fee when the fault is his.
 --
 -- WHAT THIS IS. The reason code on the refusal incident, and nothing else:
@@ -33,6 +33,15 @@
 -- opened PR #1462 with 1279 minutes later and 1279 lands first. The first PR opened
 -- with a number owns it; the later one renumbers. Nothing else changed with the number.
 --
+-- NUMBER, second move: cut as 1292. It was 1280 until this commit, and 1280 sits below the
+-- applier's high-water on both sides - master's migration top is 1286 and production's registry
+-- high-water is 1285 - so a file numbered 1280 would be refused forever after a green CI. 1287,
+-- the first replacement considered, was already claimed by a pushed file on an open PR, which is
+-- why the number comes from the allocation rather than from the tree's highest. Confirmed
+-- unapplied before the move: production's registry holds no row for 1280, and no 1280 file has
+-- ever been on master. The other direction matters too: production carries 1285, whose file
+-- exists only on an open PR, so the tree is not a reliable picture of what production has run.
+--
 -- NAMED GAP, not carried here: 1159's refusal-fee exclusion from the merchant
 -- wallet-lock clock. 1159 replaces _mwallet_post to keep a refusal fee out of that
 -- clock, and its replacement is written from 533's body, so it drops 749's
@@ -45,31 +54,31 @@
 DO $a0$
 BEGIN
   IF to_regclass('public.delivery_incidents') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: delivery_incidents is missing';
+    RAISE EXCEPTION '1292 A0: delivery_incidents is missing';
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: 849''s captain_report_customer_refused(uuid,text) is missing; 849 must land first';
+    RAISE EXCEPTION '1292 A0: 849''s captain_report_customer_refused(uuid,text) is missing; 849 must land first';
   END IF;
   IF to_regprocedure('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: _mwallet_post is missing; 533 must land first';
+    RAISE EXCEPTION '1292 A0: _mwallet_post is missing; 533 must land first';
   END IF;
   IF to_regclass('public.platform_settings') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: platform_settings is missing, so the door check has no settings row';
+    RAISE EXCEPTION '1292 A0: platform_settings is missing, so the door check has no settings row';
   END IF;
   IF to_regprocedure('public._resolve_grace_hours(text,uuid,uuid)') IS NULL
      OR to_regprocedure('public._merchant_region(uuid)') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: _resolve_grace_hours or _merchant_region is missing (749), so the grace snapshot has nothing to read';
+    RAISE EXCEPTION '1292 A0: _resolve_grace_hours or _merchant_region is missing (749), so the grace snapshot has nothing to read';
   END IF;
   IF to_regprocedure('public.has_financial_permission(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: has_financial_permission is missing (561), so the release has no gate';
+    RAISE EXCEPTION '1292 A0: has_financial_permission is missing (561), so the release has no gate';
   END IF;
   IF to_regprocedure('public.write_audit(text,text,text,jsonb)') IS NULL THEN
-    RAISE EXCEPTION '1280 A0: write_audit is missing (357), so a release would move money unlogged';
+    RAISE EXCEPTION '1292 A0: write_audit is missing (357), so a release would move money unlogged';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'merchants'
                     AND column_name = 'owner_user_id') THEN
-    RAISE EXCEPTION '1280 A0: merchants.owner_user_id is missing';
+    RAISE EXCEPTION '1292 A0: merchants.owner_user_id is missing';
   END IF;
 END
 $a0$;
@@ -221,7 +230,7 @@ BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
   IF v_md5 IS DISTINCT FROM '10b0362e3b21f2fbb7da423532599b4f' OR v_len IS DISTINCT FROM 1791 THEN
-    RAISE EXCEPTION '1280 pins the _mwallet_post body at md5 10b0362e3b21f2fbb7da423532599b4f length 1791 (533 + 749 P-MWALLET2); the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+    RAISE EXCEPTION '1292 pins the _mwallet_post body at md5 10b0362e3b21f2fbb7da423532599b4f length 1791 (533 + 749 P-MWALLET2); the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
   END IF;
 END $pin$;
 
@@ -242,7 +251,7 @@ BEGIN
   RETURNING id INTO v_id;
   IF v_id IS NULL THEN RETURN NULL; END IF;
   SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
-  -- 1280: what the clock is allowed to see. A refusal fee is a penalty for a wasted
+  -- 1292: what the clock is allowed to see. A refusal fee is a penalty for a wasted
   -- trip, not commission the platform is owed, so the clock reads the commission-only
   -- balance: the raw balance plus the unreversed refusal fees. A shop at -15 raw after
   -- one fee and nothing else has no clock; a shop at -15 from real commission does.
@@ -279,13 +288,13 @@ BEGIN
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
   IF position('v_cbal' in v_src) = 0 OR position('refusal_delivery_fee_reversal' in v_src) = 0 THEN
-    RAISE EXCEPTION '1280 postcheck: the lock clock still reads the raw balance';
+    RAISE EXCEPTION '1292 postcheck: the lock clock still reads the raw balance';
   END IF;
   IF position('balance = v_new' in v_src) = 0 THEN
-    RAISE EXCEPTION '1280 postcheck: _mwallet_post no longer writes the wallet balance';
+    RAISE EXCEPTION '1292 postcheck: _mwallet_post no longer writes the wallet balance';
   END IF;
   IF position('749: snapshot the grace at episode start' in v_src) = 0 THEN
-    RAISE EXCEPTION '1280 postcheck: the 749 grace snapshot was dropped from _mwallet_post';
+    RAISE EXCEPTION '1292 postcheck: the 749 grace snapshot was dropped from _mwallet_post';
   END IF;
 END $chk$;
 
@@ -554,7 +563,7 @@ BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.grant_financial_permission(uuid,text)'::regprocedure;
   IF v_md5 IS DISTINCT FROM '11eee61e663d9e4d230ae430c797d123' OR v_len IS DISTINCT FROM 1236 THEN
-    RAISE EXCEPTION '1280 pins the grant_financial_permission body at md5 11eee61e663d9e4d230ae430c797d123 length 1236; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
+    RAISE EXCEPTION '1292 pins the grant_financial_permission body at md5 11eee61e663d9e4d230ae430c797d123 length 1236; the installed body is md5 % length %. Read the difference and re-pin before applying.', v_md5, v_len;
   END IF;
 END $pin$;
 
@@ -580,7 +589,7 @@ BEGIN
     'manage_receiving_accounts',
     'view_financial_transactions',
     'adjust_wallet_balance',
-    -- 1280: releasing a held captain fee is not reviewing a customer refund. One
+    -- 1292: releasing a held captain fee is not reviewing a customer refund. One
     -- authority must not stand in for the other, so this is its own value.
     'reverse_captain_compensation'
   ) THEN
@@ -618,7 +627,7 @@ BEGIN
     INTO v_n
     FROM pg_proc WHERE oid = 'public.grant_financial_permission(uuid,text)'::regprocedure;
   IF v_n IS DISTINCT FROM 1 THEN
-    RAISE EXCEPTION '1280 postcheck: grant_financial_permission mentions reverse_captain_compensation % times, expected 1', v_n;
+    RAISE EXCEPTION '1292 postcheck: grant_financial_permission mentions reverse_captain_compensation % times, expected 1', v_n;
   END IF;
 END $chk$;
 
@@ -655,7 +664,7 @@ BEGIN
    WHERE conrelid = 'public.financial_permissions'::regclass
      AND conname = 'financial_permissions_permission_check';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '1280: financial_permissions_permission_check is missing; this file assumes 457 installed it';
+    RAISE EXCEPTION '1292: financial_permissions_permission_check is missing; this file assumes 457 installed it';
   END IF;
   SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals
     FROM regexp_matches(v_def, '''([a-z_]+)''', 'g') AS m;
@@ -668,11 +677,11 @@ BEGIN
   SELECT array_agg(x ORDER BY x) INTO v_457_sorted FROM unnest(v_457) x;
   SELECT array_agg(x ORDER BY x) INTO v_widened_sorted FROM unnest(v_widened) x;
   IF v_vals = v_widened_sorted THEN
-    RAISE NOTICE '1280: financial_permissions_permission_check already allows reverse_captain_compensation';
+    RAISE NOTICE '1292: financial_permissions_permission_check already allows reverse_captain_compensation';
     RETURN;
   END IF;
   IF v_vals IS DISTINCT FROM v_457_sorted THEN
-    RAISE EXCEPTION '1280: financial_permissions_permission_check holds %, which is neither 457''s seven values nor those seven plus reverse_captain_compensation. This file will not replace a list it did not read: nothing has been changed.', v_vals;
+    RAISE EXCEPTION '1292: financial_permissions_permission_check holds %, which is neither 457''s seven values nor those seven plus reverse_captain_compensation. This file will not replace a list it did not read: nothing has been changed.', v_vals;
   END IF;
   ALTER TABLE public.financial_permissions DROP CONSTRAINT financial_permissions_permission_check;
   ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_permission_check
@@ -695,7 +704,7 @@ BEGIN
    WHERE conrelid = 'public.financial_permissions'::regclass
      AND conname = 'financial_permissions_permission_check';
   IF v_def IS NULL THEN
-    RAISE EXCEPTION '1280 postcheck: financial_permissions_permission_check is missing after this file ran';
+    RAISE EXCEPTION '1292 postcheck: financial_permissions_permission_check is missing after this file ran';
   END IF;
   SELECT array_agg(m[1] ORDER BY m[1]) INTO v_vals
     FROM regexp_matches(v_def, '''([a-z_]+)''', 'g') AS m;
@@ -704,7 +713,7 @@ BEGIN
   -- constraint that holds exactly the right values.
   SELECT array_agg(x ORDER BY x) INTO v_widened_sorted FROM unnest(v_widened) x;
   IF v_vals IS DISTINCT FROM v_widened_sorted THEN
-    RAISE EXCEPTION '1280 postcheck: the permission check holds %, not 457''s seven plus reverse_captain_compensation. Either the new value did not land (the grant still raises 23514 and the release is owner-only) or a value 457 had was lost.', v_vals;
+    RAISE EXCEPTION '1292 postcheck: the permission check holds %, not 457''s seven plus reverse_captain_compensation. Either the new value did not land (the grant still raises 23514 and the release is owner-only) or a value 457 had was lost.', v_vals;
   END IF;
 END $permck2$;
 
@@ -799,14 +808,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                     AND column_name = 'refusal_reason_code') THEN
-    RAISE EXCEPTION '1280 postcheck: delivery_incidents.refusal_reason_code was not added';
+    RAISE EXCEPTION '1292 postcheck: delivery_incidents.refusal_reason_code was not added';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conname = 'delivery_incidents_refusal_reason_code_check') THEN
-    RAISE EXCEPTION '1280 postcheck: the four-value check on refusal_reason_code is missing';
+    RAISE EXCEPTION '1292 postcheck: the four-value check on refusal_reason_code is missing';
   END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
-    RAISE EXCEPTION '1280 postcheck: the three-argument report function was not created';
+    RAISE EXCEPTION '1292 postcheck: the three-argument report function was not created';
   END IF;
   -- The surface. A default on either added parameter makes the one-argument call in
   -- 849's suite and the two-argument call in 1234's ambiguous, and Postgres refuses
@@ -816,11 +825,11 @@ BEGIN
   -- the one default the app's single-argument call relies on.
   IF (SELECT pronargdefaults FROM pg_proc
        WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure) <> 0 THEN
-    RAISE EXCEPTION '1280 postcheck: the three-argument report has a default parameter, so a one- or two-argument call is ambiguous (42725) and the app''s call stops resolving';
+    RAISE EXCEPTION '1292 postcheck: the three-argument report has a default parameter, so a one- or two-argument call is ambiguous (42725) and the app''s call stops resolving';
   END IF;
   IF (SELECT pronargdefaults FROM pg_proc
        WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure) <> 1 THEN
-    RAISE EXCEPTION '1280 postcheck: the two-argument report lost its note default, so the app''s one-argument call no longer resolves';
+    RAISE EXCEPTION '1292 postcheck: the two-argument report lost its note default, so the app''s one-argument call no longer resolves';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure;
@@ -829,24 +838,24 @@ BEGIN
   -- six commits asked for a string the body never contained and could never pass.
   IF position('_mwallet_post' in v_src) = 0
      OR position('refusal_delivery_fee' in v_src) = 0 THEN
-    RAISE EXCEPTION '1280 postcheck: the merchant charge is not on the report path';
+    RAISE EXCEPTION '1292 postcheck: the merchant charge is not on the report path';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.merchant_commission_ledger'::regclass
                     AND contype = 'c'
                     AND pg_get_constraintdef(oid) LIKE '%refusal_delivery_fee%') THEN
-    RAISE EXCEPTION '1280 postcheck: the ledger kind check does not allow refusal_delivery_fee, so the charge would raise 23514';
+    RAISE EXCEPTION '1292 postcheck: the ledger kind check does not allow refusal_delivery_fee, so the charge would raise 23514';
   END IF;
   IF position('INVALID_REASON' in v_src) = 0 THEN
-    RAISE EXCEPTION '1280 postcheck: the reason is not validated on the report path';
+    RAISE EXCEPTION '1292 postcheck: the reason is not validated on the report path';
   END IF;
   -- What this file must NOT have brought in. A debt table or a waiver table here
   -- would mean the model question was decided by a migration nobody argued.
   IF to_regclass('public.customer_delivery_debts') IS NOT NULL THEN
-    RAISE EXCEPTION '1280 postcheck: customer_delivery_debts exists; this file must not create a customer debt model';
+    RAISE EXCEPTION '1292 postcheck: customer_delivery_debts exists; this file must not create a customer debt model';
   END IF;
   IF to_regclass('public.refusal_waivers') IS NOT NULL THEN
-    RAISE EXCEPTION '1280 postcheck: refusal_waivers exists; the waiver model is not this file';
+    RAISE EXCEPTION '1292 postcheck: refusal_waivers exists; the waiver model is not this file';
   END IF;
 END
 $pc$;

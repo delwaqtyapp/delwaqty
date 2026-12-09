@@ -1,4 +1,4 @@
--- 1280 rollback: the refusal carries no reason again, and the merchant is charged
+-- 1292 rollback: the refusal carries no reason again, and the merchant is charged
 -- nothing for one.
 --
 -- It refuses to run while any incident carries a reason. Dropping the column drops
@@ -6,11 +6,11 @@
 -- followed from it; unwinding that data is a deliberate act, not a side effect of a
 -- rollback. Nothing is deleted here while a row would lose its reason.
 --
--- It restores grant_financial_permission's whitelist, because 1280 replaced that body,
+-- It restores grant_financial_permission's whitelist, because 1292 replaced that body,
 -- and it restores financial_permissions_permission_check to 457's exact seven-value
--- list, because 1280 widened it to admit 'reverse_captain_compensation'. Both gates
+-- list, because 1292 widened it to admit 'reverse_captain_compensation'. Both gates
 -- opened together, so both close together: leaving the constraint widened would keep
--- a permission value grantable that no code in the tree reads. It does NOT touch the two-argument captain_report_customer_refused: 1280
+-- a permission value grantable that no code in the tree reads. It does NOT touch the two-argument captain_report_customer_refused: 1292
 -- never replaces it, and 849's body is two migrations stale, so recreating it here
 -- would silently drop the invariant 1234 added.
 --
@@ -18,7 +18,7 @@
 DO $g$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger WHERE kind = 'refusal_delivery_fee') THEN
-    RAISE EXCEPTION '1280 rollback refused: a merchant wallet carries a refusal_delivery_fee charge, and the six-value kind check would not hold it';
+    RAISE EXCEPTION '1292 rollback refused: a merchant wallet carries a refusal_delivery_fee charge, and the six-value kind check would not hold it';
   END IF;
 END
 $g$;
@@ -29,7 +29,7 @@ BEGIN
               WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
                 AND column_name = 'refusal_reason_code')
      AND EXISTS (SELECT 1 FROM public.delivery_incidents WHERE refusal_reason_code IS NOT NULL) THEN
-    RAISE EXCEPTION '1280 rollback refused: an incident carries a refusal_reason_code, and dropping the column would lose it';
+    RAISE EXCEPTION '1292 rollback refused: an incident carries a refusal_reason_code, and dropping the column would lose it';
   END IF;
 END
 $g2$;
@@ -53,7 +53,7 @@ ALTER TABLE public.platform_settings
   DROP COLUMN IF EXISTS refusal_location_max_age_s;
 
 -- ─────────── the whitelist goes back to six ──────────────────────────────
--- Pinned to the body 1280 installed, so a rollback refuses if that body moved after
+-- Pinned to the body 1292 installed, so a rollback refuses if that body moved after
 -- this file was written instead of restoring over someone else's change.
 DO $pin$
 DECLARE v_md5 text; v_len integer;
@@ -61,7 +61,7 @@ BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.grant_financial_permission(uuid,text)'::regprocedure;
   IF v_md5 IS DISTINCT FROM 'bd287c905b1799e9a781180f0a4fe2de' OR v_len IS DISTINCT FROM 1430 THEN
-    RAISE EXCEPTION '1280 rollback pins the grant_financial_permission body at md5 bd287c905b1799e9a781180f0a4fe2de length 1430; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+    RAISE EXCEPTION '1292 rollback pins the grant_financial_permission body at md5 bd287c905b1799e9a781180f0a4fe2de length 1430; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
   END IF;
 END $pin$;
 
@@ -113,7 +113,7 @@ $function$
 ;
 
 -- ─────────── the permission check goes back to 457's seven ───────────────
--- 457:18 installed this exact list. 1280 added 'reverse_captain_compensation' to it.
+-- 457:18 installed this exact list. 1292 added 'reverse_captain_compensation' to it.
 -- Restoring it here means a rolled-back database cannot hold a permission value that
 -- nothing in the tree grants or reads.
 ALTER TABLE public.financial_permissions DROP CONSTRAINT IF EXISTS financial_permissions_permission_check;
@@ -127,13 +127,13 @@ BEGIN
               WHERE conrelid = 'public.financial_permissions'::regclass
                 AND conname = 'financial_permissions_permission_check'
                 AND pg_get_constraintdef(oid) LIKE '%reverse_captain_compensation%') THEN
-    RAISE EXCEPTION '1280 rollback postcheck: the permission check still allows reverse_captain_compensation';
+    RAISE EXCEPTION '1292 rollback postcheck: the permission check still allows reverse_captain_compensation';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.financial_permissions'::regclass
                     AND conname = 'financial_permissions_permission_check'
                     AND pg_get_constraintdef(oid) LIKE '%review_refund%') THEN
-    RAISE EXCEPTION '1280 rollback postcheck: the restored check is not 457''s list';
+    RAISE EXCEPTION '1292 rollback postcheck: the restored check is not 457''s list';
   END IF;
 END $pc_rb$;
 
@@ -153,14 +153,14 @@ BEGIN
   -- The next statement re-adds merchant_commission_ledger_kind_check by name. If the
   -- loop dropped nothing while that name is already there, the ADD would fail with a
   -- bare duplicate-object error that says nothing about the cause. The cause is that
-  -- this rollback is being run against a database that never took 1280: 1280 is what
-  -- creates that named constraint, so a database without 1280's kind check should not
+  -- this rollback is being run against a database that never took 1292: 1292 is what
+  -- creates that named constraint, so a database without 1292's kind check should not
   -- have the name either. Report that, and do not guess further.
   SELECT EXISTS (SELECT 1 FROM pg_constraint
                   WHERE conrelid = 'public.merchant_commission_ledger'::regclass
                     AND conname = 'merchant_commission_ledger_kind_check') INTO v_present;
   IF v_dropped = 0 AND v_present THEN
-    RAISE EXCEPTION '1280 rollback: merchant_commission_ledger_kind_check is present but no refusal-fee kind check was found to drop. That is the signature of a rollback run against a database that never took 1280. Check the migration ledger before changing this constraint by hand.';
+    RAISE EXCEPTION '1292 rollback: merchant_commission_ledger_kind_check is present but no refusal-fee kind check was found to drop. That is the signature of a rollback run against a database that never took 1292. Check the migration ledger before changing this constraint by hand.';
   END IF;
 END
 $k$;
@@ -172,14 +172,14 @@ ALTER TABLE public.merchant_commission_ledger
                            'adjust'::text]));
 
 -- ─────────── the lock clock counts every fee again ────────────────────────
--- Pinned to the body 1280 installed, so a rollback refuses if that body moved.
+-- Pinned to the body 1292 installed, so a rollback refuses if that body moved.
 DO $pin$
 DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
   IF v_md5 IS DISTINCT FROM 'fe71111f00e1850203d5a3dbed7cca08' OR v_len IS DISTINCT FROM 2522 THEN
-    RAISE EXCEPTION '1280 rollback pins the _mwallet_post body at md5 fe71111f00e1850203d5a3dbed7cca08 length 2522; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
+    RAISE EXCEPTION '1292 rollback pins the _mwallet_post body at md5 fe71111f00e1850203d5a3dbed7cca08 length 2522; the installed body is md5 % length %. Read the difference before rolling back.', v_md5, v_len;
   END IF;
 END $pin$;
 

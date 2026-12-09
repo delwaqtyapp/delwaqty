@@ -228,8 +228,8 @@
 1286 requires 749 896 1256
 
 #
-# 1280 requires 533 and 849: it replaces 849's captain_report_customer_refused, which
+# 1292 requires 533 and 849: it replaces 849's captain_report_customer_refused, which
 # the body resolves only when a refusal is reported, and it charges the merchant
 # through 533's _mwallet_post, which it calls by name. A target missing either would
 # install the function happily and fail at the first refusal.
-1280 requires 533 849 457
+1292 requires 533 849 457

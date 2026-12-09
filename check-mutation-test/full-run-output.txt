@@ -1,0 +1,53 @@
+mutation test for check-mockups.py
+checker: /home/hatch/workspace/delwaqty-design-team/check-mockups.py
+
+======================================================================
+CASE a-fallback-font: fallback font — Cairo removed, body is 'sans-serif'
+input: /home/hatch/workspace/delwaqty-check-mutation-test/cases/a-fallback-font
+----------------------------------------------------------------------
+starting headless chrome (CDP, 320dp viewport) ...
+rendering 03-home-failed.html ...
+work dir kept at /home/hatch/workspace/delwaqty-check-mutation-test/tmp/mockup-check-w6i94l9x
+
+== RESULT: 0 PASS (render) / 1 FAIL (render) / 1 total ==
+03-home-failed.html              FAIL  D: body font-family does not contain Cairo: 'sans-serif'
+runner exit code: 1
+verbatim output saved to: /home/hatch/workspace/delwaqty-check-mutation-test/outputs/a-fallback-font-run-output.txt
+VERDICT: CAUGHT — the checker went red on the deliberately broken render, as required.
+
+======================================================================
+CASE b-overflow-320dp: overflow at 320dp — 400px-wide div inside .phone
+input: /home/hatch/workspace/delwaqty-check-mutation-test/cases/b-overflow-320dp
+----------------------------------------------------------------------
+starting headless chrome (CDP, 320dp viewport) ...
+rendering 03-home-failed.html ...
+work dir kept at /home/hatch/workspace/delwaqty-check-mutation-test/tmp/mockup-check-630h__n9
+
+== RESULT: 0 PASS (render) / 1 FAIL (render) / 1 total ==
+03-home-failed.html              FAIL  F: content clipped by the phone's overflow (div.catstrip '🍔مطاعم\n    🛒بقالة\n    🥦خض' sw=271 cw=264; div.cat '🍔مطاعم' sw=52 cw=45; div.cat '🛒بقالة' sw=52 cw=45)
+runner exit code: 1
+verbatim output saved to: /home/hatch/workspace/delwaqty-check-mutation-test/outputs/b-overflow-320dp-run-output.txt
+VERDICT: CAUGHT — the checker went red on the deliberately broken render, as required.
+
+======================================================================
+CASE c-order-id-leak: order-id leak — 'order #1025 - ID: 526 - busy_until: ...' in frame
+input: /home/hatch/workspace/delwaqty-check-mutation-test/cases/c-order-id-leak
+----------------------------------------------------------------------
+starting headless chrome (CDP, 320dp viewport) ...
+rendering 03-home-failed.html ...
+work dir kept at /home/hatch/workspace/delwaqty-check-mutation-test/tmp/mockup-check-6_oyd7hx
+
+== RESULT: 1 PASS (render) / 0 FAIL (render) / 1 total ==
+03-home-failed.html              PASS  
+runner exit code: 0
+verbatim output saved to: /home/hatch/workspace/delwaqty-check-mutation-test/outputs/c-order-id-leak-run-output.txt
+VERDICT: KNOWN GAP — the checker stayed green on a render that leaks an order number. It has no order-id condition. This is the documented hole, not a pass.
+
+======================================================================
+SUMMARY
+  a-fallback-font: caught
+  b-overflow-320dp: caught
+  c-order-id-leak: known-gap
+  mutations caught by the checker: 2 / 2 (a, b)
+  order-id leak: known-gap
+MUTATION TEST: PASS — the checker goes red on the two defects it is supposed to catch; the order-id gap is documented, not hidden.

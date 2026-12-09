@@ -1,0 +1,6 @@
+starting headless chrome (CDP, 320dp viewport) ...
+rendering 03-home-failed.html ...
+work dir kept at /home/hatch/workspace/delwaqty-check-mutation-test/tmp/mockup-check-z4yxq_k0
+
+== RESULT: 0 PASS (render) / 1 FAIL (render) / 1 total ==
+03-home-failed.html              FAIL  F: content clipped by the phone's overflow (div.catstrip '🍔مطاعم\n    🛒بقالة\n    🥦خض' sw=271 cw=264; div.cat '🍔مطاعم' sw=52 cw=45; div.cat '🛒بقالة' sw=52 cw=45)

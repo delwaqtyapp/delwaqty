@@ -1,0 +1,6 @@
+starting headless chrome (CDP, 320dp viewport) ...
+rendering 03-home-failed.html ...
+work dir kept at /home/hatch/workspace/delwaqty-check-mutation-test/tmp/mockup-check-mcfzznq3
+
+== RESULT: 1 PASS (render) / 0 FAIL (render) / 1 total ==
+03-home-failed.html              PASS  

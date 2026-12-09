@@ -84,14 +84,21 @@ verdict_of() {
 # producing lane, and reading it here made two correct verdicts on the same head look like a
 # disagreement: every lane that reposts after a rebase trips this, which is every lane.
 produced_of() {
-  local filter=1
+  local filter=1 supersede=1
   [ "$MUTANT" = "no_head_scope" ] && filter=0
+  [ "$MUTANT" = "no_supersede" ] && supersede=0
   if [ "$filter" = 1 ]; then
-    jq -r --arg head "$2" '
+    # A lane that reposts at the same head has corrected itself: its latest GO at that head wins over
+    # its earlier ones, the same way its latest HOLD answers an earlier GO. Two DIFFERENT lanes naming
+    # different producers is a real disagreement and still refuses - the group is by lane, not by head.
+    jq -r --arg head "$2" --argjson supersede "$supersede" '
       [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
             | select((try (.body|capture("(?m)^HEAD:[ ]*(?<h>\\S+)").h) catch null) == $head)
-            | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p ]
-      | unique | join(" | ")' "$1" 2>/dev/null || true
+            | { lane: ((try (.body|capture("(?m)^APPROVED BY:[ ]*(?<a>.+)$").a) catch "") | ascii_downcase | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ")),
+                at: (.at // 0),
+                p: (.body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p) } ]
+      | if $supersede == 1 then group_by(.lane) | map(max_by(.at)) else . end
+      | map(.p) | unique | join(" | ")' "$1" 2>/dev/null || true
   else
     jq -r '
       [ .[] | select(.body|test("(?m)^VERDICT:\\s*GO"))
@@ -367,6 +374,21 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  z4 an older head's GO does not vote on PRODUCED BY (got: ${pv:-nothing})"; fi
   run_case "z5 a GO at an older head with another PRODUCED BY beside a GO at this head" 0 "$tmp/code.json" "cashier lane" "" "$tmp/heads.json" "" "GATE PASS"
 
+  # A lane correcting its own GO at the same head: the later one is the lane's verdict, not a second
+  # opinion, and a lane that reposts with the right PRODUCED BY must not be refused by its own earlier
+  # comment. Two lanes disagreeing is a different case and still refuses (z7).
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'review lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'cashier lane')" 3)" > "$tmp/super.json"
+  local spv; spv=$(produced_of "$tmp/super.json" "$head")
+  if [ "$spv" = "cashier lane" ]; then pass=$((pass+1)); echo "PASS  z6 a lane's later GO at the same head replaces its earlier one (got: $spv)"
+  else failn=$((failn+1)); echo "FAIL  z6 a lane's later GO at the same head replaces its earlier one (got: ${spv:-nothing})"; fi
+  run_case "z6b that pair, run through the whole gate, passes" 0 "$tmp/code.json" "cashier lane" "" "$tmp/super.json" "" "GATE PASS"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'review lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'cashier lane')" 3)" > "$tmp/twolane.json"
+  local tpv; tpv=$(produced_of "$tmp/twolane.json" "$head")
+  if [ "$tpv" = "cashier lane | review lane" ]; then pass=$((pass+1)); echo "PASS  z7 two lanes at the same head still disagree (got: $tpv)"
+  else failn=$((failn+1)); echo "FAIL  z7 two lanes at the same head still disagree (got: ${tpv:-nothing})"; fi
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -411,6 +433,7 @@ mutations() {
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_head_scope z4
+  mutate no_supersede z6
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

@@ -65,6 +65,18 @@ probe() {
   return 0
 }
 
+# Containers publishing any of our four ports, asked of docker rather than of the
+# host. This is the half the listener probe cannot see: on job 147356835548 docker
+# refused to bind 0.0.0.0:54322 three times while `ss` showed nothing listening,
+# because the reservation lived in the daemon, behind an endpoint left by the
+# attempt before it. `docker ps --format {{.Ports}}` only reports published
+# mappings, so the filter used here is docker's own publish filter, not a text match.
+publishers() {
+  docker ps -a --format '{{.Names}}' \
+    --filter 'publish=54320' --filter 'publish=54321' \
+    --filter 'publish=54322' --filter 'publish=54323' 2>/dev/null || true
+}
+
 reclaim() {
   local names
   names="$(docker ps -aq --filter 'name=^supabase_' 2>/dev/null || true)"
@@ -74,6 +86,15 @@ reclaim() {
       || echo "reclaim: could not remove every container; carrying on so the start decides"
   else
     echo "reclaim: no supabase container to remove"
+  fi
+  # A container that publishes one of these ports but is not named supabase_* is the
+  # case the old reclaim walked past: it survived, and the retry collided with it.
+  local foreign
+  foreign="$(publishers)"
+  if [ -n "$foreign" ]; then
+    echo "reclaim: removing container(s) publishing 54320-54323 that are not this project's: $(printf '%s ' $foreign)"
+    printf '%s\n' "$foreign" | xargs -r docker rm -f >/dev/null 2>&1 \
+      || echo "reclaim: could not remove every foreign publisher; the start loop will refuse to retry into it"
   fi
   supabase stop --no-backup >/dev/null 2>&1 || true
   docker network prune -f >/dev/null 2>&1 || true
@@ -128,6 +149,17 @@ main() {
   trap restore_migrations EXIT
   for attempt in 1 2 3; do
     reclaim
+    # The retry is only worth making if the state changed. If docker still has a
+    # container publishing one of these ports, the next start collides with the same
+    # holder and attempts two and three are attempt one again - which is what three
+    # identical "failed to bind 0.0.0.0:54322" lines were. Stop and name the holder
+    # instead of spending two more attempts to learn the same thing.
+    local still
+    still="$(publishers)"
+    if [ -n "$still" ]; then
+      echo "::error::54320-54323 are still published by $(printf '%s ' $still) after reclaim, so another start would collide with the same holder. Stopping instead of retrying."
+      return 1
+    fi
     if supabase db start "$@"; then
       started=1
       break

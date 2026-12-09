@@ -33,6 +33,8 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
   bool _savedMaintenanceMode = false;
   bool _requireProviderDocuments = false;
   bool _isTogglingProviderDocs = false;
+  bool _requireDriverDocuments = false;
+  bool _isTogglingDriverDocs = false;
   bool _isLoading = false;
   bool _hydrated = false;
   String? _appNameError;
@@ -65,6 +67,8 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     _savedMaintenanceMode = _maintenanceMode;
     _requireProviderDocuments =
         data['require_provider_documents'] as bool? ?? false;
+    _requireDriverDocuments =
+        data['require_driver_documents'] as bool? ?? false;
   }
 
   Future<void> _loadSettings() async {
@@ -111,6 +115,44 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
     } finally {
       if (mounted) {
         setState(() => _isTogglingProviderDocs = false);
+      }
+    }
+  }
+
+  Future<void> _onToggleRequireDriverDocuments(bool value) async {
+    final l10n = AppLocalizations.of(context);
+    final previous = _requireDriverDocuments;
+    setState(() {
+      _requireDriverDocuments = value;
+      _isTogglingDriverDocs = true;
+    });
+    try {
+      await Supabase.instance.client.rpc(
+        'set_require_driver_documents',
+        params: {'p_required': value},
+      );
+      ref.invalidate(platformSettingsProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(l10n.settingsSaved),
+            backgroundColor: AppColors.successLight,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _requireDriverDocuments = previous);
+        ScaffoldMessenger.of(context).showTrackedSnackBar(
+          SnackBar(
+            content: Text(appErrorText(context, e)),
+            backgroundColor: AppColors.errorLight,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isTogglingDriverDocs = false);
       }
     }
   }
@@ -314,6 +356,26 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
                               onChanged: _isTogglingProviderDocs
                                   ? null
                                   : _onToggleRequireProviderDocuments,
+                            ),
+                            const SizedBox(height: 8),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                l10n.requireDriverDocumentsTitle,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  l10n.requireDriverDocumentsSubtitle,
+                                ),
+                              ),
+                              value: _requireDriverDocuments,
+                              onChanged: _isTogglingDriverDocs
+                                  ? null
+                                  : _onToggleRequireDriverDocuments,
                             ),
                           ],
                         ),
@@ -537,6 +599,7 @@ class _AdminSettingsPageState extends ConsumerState<AdminSettingsPage> {
       ),
       'maintenance_mode': _maintenanceMode,
       if (isOwner) 'require_provider_documents': _requireProviderDocuments,
+      if (isOwner) 'require_driver_documents': _requireDriverDocuments,
     };
     var success = await adminService.updateSettings(payload);
     // 672: the radius is its own permission-gated RPC (SETTINGS_EDIT plus

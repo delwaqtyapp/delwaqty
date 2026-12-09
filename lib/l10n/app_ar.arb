@@ -2514,6 +2514,8 @@
   "useSmartGpsLocation": "تحديد موقعي الذكي بدقة عالية",
   "requireProviderDocumentsTitle": "إلزامية رفع أوراق ومستندات التجار والمتاجر",
   "requireProviderDocumentsSubtitle": "عند الإيقاف، يمكن للمطاعم والتجار التسجيل والعمل فورًا بدون رفع أوراق المحل تسهيلًا للتشغيل.",
+  "requireDriverDocumentsTitle": "إلزامية رفع رخص الكابتن",
+  "requireDriverDocumentsSubtitle": "عند الإيقاف، يمكن قبول الكابتن بالهوية القومية بس، من غير رخصة قيادة ولا رخصة عربية ولا تاريخ انتهاء.",
   "ownerExclusiveControlBadge": "صلاحية حصرية للمالك (Owner)",
   "providerDocumentsDisabledNotice": "وضع التشغيل السريع مفعّل: تم إعفاء المتاجر والتجار من رفع الأوراق حاليًا بقرار المالك.",
   "providerDocumentsOptionalBadge": "اختياري في المرحلة الحالية للتسهيل",

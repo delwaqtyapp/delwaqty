@@ -2549,6 +2549,8 @@
   "useSmartGpsLocation": "Detect My Location Precisely",
   "requireProviderDocumentsTitle": "Require Merchant Store Documents",
   "requireProviderDocumentsSubtitle": "When disabled, restaurants and merchants can register and operate immediately without uploading store papers.",
+  "requireDriverDocumentsTitle": "Require Captain Licences",
+  "requireDriverDocumentsSubtitle": "When disabled, a captain can be approved with the national ID alone, without a driving licence, vehicle registration, or expiry date.",
   "ownerExclusiveControlBadge": "Owner Exclusive Authority",
   "providerDocumentsDisabledNotice": "Fast Launch Mode Active: Document upload is currently waived by the platform owner.",
   "providerDocumentsOptionalBadge": "Optional during initial launch phase",

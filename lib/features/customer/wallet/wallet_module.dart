@@ -10,6 +10,7 @@ import 'package:delwaqty/features/customer/wallet/domain/entities/wallet_transac
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_page.dart';
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_topup_page.dart';
 import 'package:delwaqty/features/customer/wallet/presentation/pages/wallet_transactions_page.dart';
+import 'package:delwaqty/features/platform_features/presentation/platform_feature_gate.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 final supabaseWalletRepositoryImplProvider = Provider<WalletRepositoryImpl>((
@@ -42,6 +43,14 @@ final walletTransactionsProvider =
     });
 
 class WalletModule extends FeatureModule {
+  /// The platform switch the customer wallet sits behind. Off, or absent from
+  /// platform_features, and the wallet is not offered: the drawer entry is not
+  /// drawn and the three routes render nothing. The product removed the
+  /// customer wallet on 2026-12-06 (cash on delivery only) and the removal
+  /// never reached the tree; this key is what makes it reachable again with a
+  /// row and a switch rather than a rebuild.
+  static const featureKeyName = 'customer_wallet';
+
   @override
   String get id => 'wallet';
 
@@ -72,6 +81,7 @@ class WalletModule extends FeatureModule {
       onTap: (ctx, ref) {
         ctx.push('/wallet');
       },
+      featureKey: featureKeyName,
     ),
   ];
 
@@ -79,15 +89,24 @@ class WalletModule extends FeatureModule {
   List<RouteBase> get standaloneRoutes => [
     GoRoute(
       path: '/wallet',
-      builder: (context, state) => const WalletPage(),
+      builder: (context, state) => const PlatformFeatureGate(
+        featureKey: featureKeyName,
+        child: WalletPage(),
+      ),
       routes: [
         GoRoute(
           path: 'topup',
-          builder: (context, state) => const WalletTopUpPage(),
+          builder: (context, state) => const PlatformFeatureGate(
+            featureKey: featureKeyName,
+            child: WalletTopUpPage(),
+          ),
         ),
         GoRoute(
           path: 'transactions',
-          builder: (context, state) => const WalletTransactionsPage(),
+          builder: (context, state) => const PlatformFeatureGate(
+            featureKey: featureKeyName,
+            child: WalletTransactionsPage(),
+          ),
         ),
       ],
     ),

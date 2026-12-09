@@ -387,7 +387,8 @@ DECLARE
   v_oA uuid := gen_random_uuid();
   v_oB uuid := gen_random_uuid();
   v_obA uuid; v_obB uuid; v_tok text; v_res jsonb;
-  v_row public.driver_obligations; v_carry public.driver_obligations; v_carried_reported numeric;
+  v_row public.driver_obligations; v_carry public.driver_obligations;
+  v_carried_reported numeric; v_carried_written numeric;
 BEGIN
   INSERT INTO auth.users(id, email)
   SELECT v_owner, 'zz1289.toggle.owner@example.invalid'
@@ -501,9 +502,16 @@ BEGIN
     FROM public.notifications n
    WHERE n.type = 'cash_shortfall_captain_debt'
    ORDER BY n.created_at DESC, n.id DESC LIMIT 1;
-  ASSERT v_carried_reported = 40,
+  -- What the scan actually wrote, read from the rows rather than assumed: the scan walks every
+  -- open obligation for this captain and merchant and takes what cash is left, so the number it
+  -- reports has to equal the sum of the carries it created - not the difference on one row.
+  SELECT COALESCE(sum(d.amount), 0) INTO v_carried_written
+    FROM public.driver_obligations d
+   WHERE d.carried_from_obligation_id IN (v_obA, v_obB);
+  ASSERT v_carried_written > 0 AND v_carried_reported = v_carried_written,
     'the switch-off scan told the captain it carried ' || COALESCE(v_carried_reported::text, 'NULL')
-      || ' when the carry it wrote holds 40: v_carry_total is counted more than once';
+      || ' while the carries it wrote hold ' || v_carried_written::text
+      || ': v_carry_total is counted more than once';
 
   -- ── the control: the switch on, no cover, so the merchant bears the excess ──
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);

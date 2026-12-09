@@ -38,6 +38,10 @@
 --      would be refusing the ordinary case.
 --  11. the primitive refuses an artefact kind on a row that settles in full, by its own name,
 --      rather than asking for a ledger row backing a difference of nothing.
+--  12. the guarantee payout's zero-excess arm - insurance covered the row in full - settles it and
+--      names no resolution. It is the arm this migration edited, and until now nothing asserted the
+--      value it writes: 749's §4o drives the same path and checks status and settled_via, not the
+--      resolution. A branch that is edited and unasserted is a branch nothing can catch going wrong.
 
 BEGIN;
 
@@ -822,6 +826,104 @@ BEGIN
   END;
   ASSERT (SELECT status FROM public.driver_obligations WHERE id = v_ob) = 'open',
     'the refused settlement left the row settled';
+END $$;
+
+-- ─── 12. the guarantee payout's zero-excess arm settles in full and names nothing ───
+-- B4's ELSE arm: the captain's insurance covers the row in full, so v_excess is zero and the settle
+-- hands the primitive no resolution. The vocabulary says NULL on a settled row means there was no
+-- difference, and the guard refuses an artefact kind on a zero difference - so this arm must write
+-- NULL, and if it ever stops doing that this case is what says so.
+DO $$
+DECLARE
+  v_owner      uuid := gen_random_uuid();
+  v_shop_owner uuid := gen_random_uuid();
+  v_drv_user   uuid := gen_random_uuid();
+  v_shop       uuid := gen_random_uuid();
+  v_drv        uuid := gen_random_uuid();
+  v_ord        uuid := gen_random_uuid();
+  v_ob         uuid;
+  v_res        jsonb;
+  v_row        public.driver_obligations;
+BEGIN
+  INSERT INTO auth.users(id, email)
+  SELECT v_owner, 'zz1289.guar.owner@example.invalid'
+  UNION ALL SELECT v_shop_owner, 'zz1289.guar.shop@example.invalid'
+  UNION ALL SELECT v_drv_user, 'zz1289.guar.driver@example.invalid';
+
+  UPDATE public.users SET role = 'owner', full_name = 'Fixture Owner', phone = '+20100030194',
+         account_status = 'active' WHERE id = v_owner;
+  UPDATE public.users SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289guarshop', account_status = 'active' WHERE id = v_shop_owner;
+  UPDATE public.users SET user_type = 'customer', verification_status = 'approved',
+         username = 'zz1289guardrv', account_status = 'active' WHERE id = v_drv_user;
+
+  ASSERT public._is_owner_uid(v_owner),
+    'fixture: the payout fixture owner is not an owner, so admin_settle_from_insurance would refuse it with FORBIDDEN and the case would measure the refusal instead of the arm';
+
+  INSERT INTO public.merchants(id, name, owner_user_id, type, status)
+  VALUES (v_shop, 'zz1289-guar-shop', v_shop_owner, 'cafe', 'active');
+  INSERT INTO public.drivers(id, user_id, full_name)
+  VALUES (v_drv, v_drv_user, 'zz1289 guarantee captain');
+
+  -- The cover is seeded before the order exists, so a reserve on insert has balance to hold.
+  INSERT INTO public.driver_insurance_accounts(driver_id, balance, reserved)
+  VALUES (v_drv, 200, 0)
+  ON CONFLICT (driver_id) DO UPDATE SET balance = 200, reserved = 0;
+  ASSERT (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id = v_drv) = 200,
+    'fixture: the captain''s insurance balance was not seeded, so the payout would consume nothing and measure the merchant-borne arm instead';
+
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status, payment_method,
+                            subtotal, delivery_fee, total_amount)
+  VALUES (v_ord, (SELECT owner_uid FROM zz1289), v_shop, v_drv, 'delivered', 'pending', 'cash', 200, 15, 215);
+  INSERT INTO public.driver_obligations(driver_id, order_id, merchant_id, kind, amount, owed_to, due_at)
+  VALUES (v_drv, v_ord, v_shop, 'goods', 200, 'merchant', now() - interval '3 hours')
+  RETURNING id INTO v_ob;
+
+  ASSERT (SELECT status FROM public.driver_obligations WHERE id = v_ob) = 'open',
+    'fixture: the guarantee obligation did not land open';
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.owner_set_insurance_enabled(true, '1289 case 12: switch on so the guarantee payout runs');
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT coalesce((v_res->>'ok')::boolean, false),
+    'fixture: the owner could not open the insurance switch, got ' || v_res::text;
+  ASSERT public._insurance_enabled(),
+    'fixture: the switch still reads closed, so the payout would return insurance_disabled and measure nothing';
+
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v_res := public.admin_settle_from_insurance(v_ob, '1289 case 12: insurance covered the row in full');
+  PERFORM set_config('role', 'postgres', true);
+  ASSERT coalesce((v_res->>'ok')::boolean, false)
+     AND coalesce((v_res->>'insurance_disabled')::boolean, false) = false
+     AND v_res->>'code' IS NULL,
+    'the guarantee payout did not complete, got ' || v_res::text;
+  ASSERT coalesce((v_res->>'merchant_borne_excess')::numeric, -1) = 0,
+    'the payout reported an excess on a row the insurance covered in full: ' || v_res::text;
+
+  SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_ob;
+  ASSERT v_row.status = 'settled' AND v_row.settled_via = 'insurance_guarantee'
+     AND v_row.settled_amount = 200 AND v_row.shortfall = 0,
+    'the fully covered payout did not settle the row in full: status=' || v_row.status
+      || ' via=' || COALESCE(v_row.settled_via, 'NULL')
+      || ' settled=' || COALESCE(v_row.settled_amount::text, 'NULL')
+      || ' shortfall=' || COALESCE(v_row.shortfall::text, 'NULL');
+
+  ASSERT v_row.shortfall_resolution IS NULL AND v_row.shortfall_carry_id IS NULL
+     AND v_row.shortfall_ledger_id IS NULL AND v_row.shortfall_audit_id IS NULL,
+    'a payout whose insurance covered the row in full must name no resolution: resolution='
+      || COALESCE(v_row.shortfall_resolution, 'NULL') || ' carry='
+      || COALESCE(v_row.shortfall_carry_id::text, 'NULL') || ' ledger='
+      || COALESCE(v_row.shortfall_ledger_id::text, 'NULL') || ' audit='
+      || COALESCE(v_row.shortfall_audit_id::text, 'NULL');
+
+  ASSERT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                  WHERE order_id = v_ord AND kind = 'guarantee_payout' AND amount = 200),
+    'the payout did not credit the merchant the full covered amount';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+                      WHERE order_id = v_ord AND kind = 'merchant_borne_excess'),
+    'the zero-excess payout wrote a merchant_borne_excess row, which says the merchant bore a difference that did not exist';
 END $$;
 
 

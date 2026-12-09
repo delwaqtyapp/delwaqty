@@ -1,0 +1,262 @@
+-- 1274: the arrival evidence, the merchant's cancel-after-arrival penalty, and
+-- the door-refusal money rules.
+--
+-- Proves, in order: the arrival stamp records the distance and verifies only a
+-- fresh, near fix; the merchant's cancel charges 20 (15 captain, 5 platform) only
+-- when the arrival is verified AND the acceptance distance is 1 km or more, and
+-- charges nothing when either half is missing; a caller who is not the shop's
+-- owner is refused; a ride that is not 'arrived' is refused; the customer's own
+-- cancel is refused once the captain arrived; a door refusal with the fee
+-- collected gives the captain the fee less commission and posts the commission as
+-- a wallet debt, with no merchant share; a refusal where the fee was not
+-- collected credits the whole fee to the captain as platform-borne compensation
+-- and posts no commission; an order with no delivery fee is refused rather than
+-- charged a substitute number; the unique index that makes a second credit for
+-- one order impossible is present; and the 2-arg report an old build calls refuses
+-- with APP_UPDATE_REQUIRED instead of moving money on a guess.
+--
+-- Fixtures roll back.
+BEGIN;
+
+DO $$
+DECLARE
+  mo uuid := gen_random_uuid();  -- merchant owner
+  du uuid := gen_random_uuid();  -- captain's user
+  cu uuid := gen_random_uuid();  -- customer
+  dr uuid := gen_random_uuid();  -- captain
+  m1 uuid := gen_random_uuid();
+  o1 uuid := gen_random_uuid();  -- penalty case
+  o2 uuid := gen_random_uuid();  -- too close, no penalty
+  o3 uuid := gen_random_uuid();  -- arrival unverified, no penalty
+  o4 uuid := gen_random_uuid();  -- fee collected at the door
+  o5 uuid := gen_random_uuid();  -- fee not collected
+  o6 uuid := gen_random_uuid();  -- no fee on the order
+  o7 uuid := gen_random_uuid();  -- customer tries to cancel after arrival
+  r1 uuid := gen_random_uuid();
+  r2 uuid := gen_random_uuid();
+  r3 uuid := gen_random_uuid();
+  r4 uuid := gen_random_uuid();
+  r5 uuid := gen_random_uuid();
+  r6 uuid := gen_random_uuid();
+  r7 uuid := gen_random_uuid();
+  v jsonb; n integer; amt numeric; st text; cby text;
+BEGIN
+  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu]) x;
+  INSERT INTO public.users(id,email,role,full_name,phone)
+    SELECT x, x::text||'@example.invalid', 'customer', '1274 fixture',
+           '+2010927'||lpad((row_number() over ())::text,5,'0')
+      FROM unnest(ARRAY[mo,du,cu]) x ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
+                               latitude, longitude)
+    VALUES (m1, mo, '1274 shop', 'active', true, 20, 20, 30.00000000, 31.00000000);
+  INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active,
+                             accepts_deliveries, service_types, max_delivery_distance_km,
+                             max_weight_kg, current_latitude, current_longitude, location_updated_at)
+    VALUES (dr, du, '1274 captain', 'approved', true, true, true, ARRAY['parcel']::text[],
+            15, 20, 30.01000000, 31.01000000, now());
+
+  -- own commission rules, whatever the database already holds (rolled back with the rest)
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key IN ('merchant','driver');
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account_type','merchant',3,'EGP',CURRENT_DATE - 30,true),
+           ('account_type','driver',7,'EGP',CURRENT_DATE - 30,true);
+
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status,
+                            payment_status, payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (o1, cu, m1, '1274 shop', dr, 'ready',      'pending', 'cash', 100, 20, 120),
+           (o2, cu, m1, '1274 shop', dr, 'ready',      'pending', 'cash', 100, 20, 120),
+           (o3, cu, m1, '1274 shop', dr, 'ready',      'pending', 'cash', 100, 20, 120),
+           (o4, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 22.50, 122.50),
+           (o5, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 18, 118),
+           (o6, cu, m1, '1274 shop', dr, 'delivering', 'pending', 'cash', 100, 0, 100),
+           (o7, cu, m1, '1274 shop', dr, 'preparing',  'pending', 'cash', 100, 20, 120);
+
+  INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
+                           pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
+                           driver_id, arrived_at, arrival_location_verified, arrival_distance_m,
+                           accepted_distance_km)
+    VALUES (r1, cu, m1, o1, 'food_delivery', 'motorcycle', 'arrived',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 42.0, 1.400),
+           (r2, cu, m1, o2, 'food_delivery', 'motorcycle', 'arrived',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 0.600),
+           (r3, cu, m1, o3, 'food_delivery', 'motorcycle', 'arrived',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), false, 900.0, 2.500),
+           (r4, cu, m1, o4, 'food_delivery', 'motorcycle', 'inTrip',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
+           (r5, cu, m1, o5, 'food_delivery', 'motorcycle', 'inTrip',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
+           (r6, cu, m1, o6, 'food_delivery', 'motorcycle', 'inTrip',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
+           (r7, cu, m1, o7, 'food_delivery', 'motorcycle', 'arrived',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200);
+
+  -- ── 1. a caller who is not the shop's owner is refused, and nothing moves ──
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_cancel_order_after_arrival(o1, 'captain tries it');
+  PERFORM set_config('role', 'none', true);
+  ASSERT (v->>'code') = 'FORBIDDEN', '1274: the captain must not reach the merchant cancel, got '||v::text;
+  ASSERT (SELECT status FROM public.orders WHERE id = o1) = 'ready', '1274: a refused cancel moved the order';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_penalties WHERE order_id = o1), '1274: a refused cancel wrote a penalty';
+
+  -- ── 2. verified arrival + 1.4 km accepted: 20 charged, 15 to the captain ──
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_cancel_order_after_arrival(o1, 'shop closed early');
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1274: the owner must be able to cancel, got '||v::text;
+  ASSERT COALESCE((v->>'penalised')::boolean, false), '1274: 1.4 km and a verified arrival must carry the penalty';
+  ASSERT (SELECT status FROM public.orders WHERE id = o1) = 'cancelled', '1274: the order did not close';
+  SELECT cancelled_by INTO cby FROM public.rides WHERE id = r1;
+  ASSERT cby = 'merchant', '1274: the ride must record the merchant as the canceller, got '||coalesce(cby,'null');
+  SELECT amount INTO amt FROM public.merchant_penalties WHERE order_id = o1;
+  ASSERT amt = 20, '1274: the penalty must be 20, got '||coalesce(amt::text,'null');
+  SELECT captain_share INTO amt FROM public.merchant_penalties WHERE order_id = o1;
+  ASSERT amt = 15, '1274: the captain share must be 15, got '||coalesce(amt::text,'null');
+  SELECT platform_share INTO amt FROM public.merchant_penalties WHERE order_id = o1;
+  ASSERT amt = 5, '1274: the platform share must be 5, got '||coalesce(amt::text,'null');
+  ASSERT (SELECT state FROM public.merchant_penalties WHERE order_id = o1) = 'outstanding',
+    '1274: the penalty must start outstanding, not collected';
+  SELECT amount INTO amt FROM public.driver_earnings
+   WHERE order_id = o1 AND type = 'cancellation_compensation';
+  ASSERT amt = 15, '1274: the captain must be credited 15, got '||coalesce(amt::text,'null');
+  -- The one-row-per-order rule is the index's, not a guard in the function: if
+  -- this index ever goes, a second credit for one order stops being impossible
+  -- and nothing else in the file would notice.
+  ASSERT (SELECT count(*) FROM pg_class c WHERE c.relname = 'driver_earnings_order_uidx') = 1,
+    '1274: driver_earnings_order_uidx is gone, so nothing stops a second credit for one order';
+  -- what each side is told: the merchant hears 20, the captain hears 15, and
+  -- neither notification carries the other's number
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE user_id = mo AND data->>'order_id' = o1::text AND data->>'penalty_amount' = '20';
+  ASSERT n = 1, '1274: the merchant must be told the 20 he was charged, found '||n;
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE user_id = du AND data->>'order_id' = o1::text AND data->>'amount' = '15';
+  ASSERT n = 1, '1274: the captain must be told his 15, found '||n;
+  SELECT count(*) INTO n FROM public.notifications
+   WHERE user_id = mo AND data->>'order_id' = o1::text
+     AND (data ? 'captain_share' OR data ? 'platform_share' OR data->>'amount' = '15');
+  ASSERT n = 0, '1274: the merchant must not see the captain share, found '||n;
+  -- and the merchant's own read surface does not select the split at all
+  SELECT count(*) INTO n FROM public.merchant_my_penalties() p WHERE p.order_id = o1;
+  ASSERT n = 1, '1274: the merchant must see his own penalty, found '||n;
+
+  -- ── 3. the same cancel at 0.6 km: no penalty, and it still goes through ────
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_cancel_order_after_arrival(o2, 'changed my mind');
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1274: a short-distance cancel must still be allowed, got '||v::text;
+  ASSERT NOT COALESCE((v->>'penalised')::boolean, false), '1274: 0.6 km must not carry the penalty';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_penalties WHERE order_id = o2), '1274: a short-distance cancel wrote a penalty';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o2), '1274: a short-distance cancel paid the captain';
+
+  -- ── 4. an unverified arrival carries no penalty even at 2.5 km ─────────────
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.merchant_cancel_order_after_arrival(o3, 'no arrival proof');
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1274: the cancel must still work without arrival proof, got '||v::text;
+  ASSERT NOT COALESCE((v->>'penalised')::boolean, false), '1274: an unverified arrival must not carry the penalty';
+
+  -- ── 5. the customer's own cancel is closed once the captain arrived ────────
+  PERFORM set_config('request.jwt.claim.sub', cu::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.cancel_order(o7, 'customer changes his mind');
+  PERFORM set_config('role', 'none', true);
+  ASSERT (v->>'code') = 'CAPTAIN_ARRIVED', '1274: the customer cancel must be refused after arrival, got '||v::text;
+  ASSERT (SELECT status FROM public.orders WHERE id = o7) <> 'cancelled', '1274: the refused cancel closed the order';
+
+  -- ── 6. door refusal, fee collected: the captain keeps it, the 7% is a debt ─
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(o4, 'customer refused', true);
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1274: the refusal must be accepted, got '||v::text;
+  ASSERT (SELECT status FROM public.orders WHERE id = o4) = 'cancelled', '1274: the refused order did not close';
+  -- 22.50 fee at 7% = 1.58 commission, so the captain's earning is 20.92
+  SELECT amount INTO amt FROM public.driver_earnings
+   WHERE order_id = o4 AND type = 'trip';
+  ASSERT amt = 20.92, '1274: the captain earning must be the fee less commission, got '||coalesce(amt::text,'null');
+  SELECT amount INTO amt FROM public.driver_commission_ledger
+   WHERE order_id = o4 AND kind = 'commission';
+  ASSERT amt = -1.58, '1274: the commission must be a wallet debt, got '||coalesce(amt::text,'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o4 AND type = 'cancellation_compensation'),
+    '1274: a fee the captain collected must not also be paid by the platform';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchant_ledger WHERE order_id = o4),
+    '1274: the merchant must take no share of a refusal fee';
+  SELECT commission_amount INTO amt FROM public.platform_commissions
+   WHERE reference_id = o4 AND reference_type = 'order_driver';
+  ASSERT amt = 1.58, '1274: the platform commission row must record the 1.58, got '||coalesce(amt::text,'null');
+
+  -- ── 7. door refusal, fee not collected: the platform guarantees the fee ────
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(o5, 'customer walked away', false);
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1274: the unpaid refusal must be accepted, got '||v::text;
+  SELECT amount INTO amt FROM public.driver_earnings
+   WHERE order_id = o5 AND type = 'cancellation_compensation';
+  ASSERT amt = 18, '1274: the guaranteed fee must be the order''s 18, got '||coalesce(amt::text,'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_commission_ledger WHERE order_id = o5),
+    '1274: no commission may be charged on a fee the platform pays';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.platform_commissions WHERE reference_id = o5),
+    '1274: no commission row may be written for a guaranteed fee';
+
+  -- ── 8. no fee on the order: refused, never a substituted number ────────────
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(o6, 'customer refused', true);
+  PERFORM set_config('role', 'none', true);
+  ASSERT (v->>'code') = 'DELIVERY_FEE_MISSING', '1274: a fee-less order must be refused, got '||v::text;
+  ASSERT (SELECT status FROM public.orders WHERE id = o6) = 'delivering', '1274: the fee-less refusal closed the order anyway';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o6), '1274: the fee-less refusal paid something';
+
+  -- ── 9. the old 2-arg call refuses instead of guessing ─────────────────────
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(o6, 'old build');
+  PERFORM set_config('role', 'none', true);
+  ASSERT (v->>'code') = 'APP_UPDATE_REQUIRED', '1274: the 2-arg report must refuse, got '||v::text;
+
+  -- ── 10. the arrival stamp itself ──────────────────────────────────────────
+  -- a fresh fix 1.4 km away is recorded and not verified
+  INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
+                           pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
+                           driver_id, accepted_at)
+    VALUES (gen_random_uuid(), cu, m1, NULL, 'courier', 'motorcycle', 'matched',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now());
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.driver_arrive((SELECT r.id FROM public.rides r
+                              WHERE r.driver_id = dr AND r.status = 'matched'
+                              ORDER BY r.created_at DESC LIMIT 1), dr);
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'success')::boolean, false), '1274: arrival must not be refused for a distance, got '||v::text;
+  ASSERT NOT COALESCE((v->>'arrival_verified')::boolean, false), '1274: 1.4 km from the shop must not verify';
+  SELECT arrival_distance_m INTO amt FROM public.rides
+   WHERE driver_id = dr AND status = 'arrived' ORDER BY created_at DESC LIMIT 1;
+  ASSERT amt IS NOT NULL AND amt > 1000, '1274: the arrival distance must be recorded, got '||coalesce(amt::text,'null');
+
+  -- a stale fix records nothing and verifies nothing
+  UPDATE public.drivers SET current_latitude = 30.00000000, current_longitude = 31.00000000,
+                            location_updated_at = now() - interval '1 hour'
+   WHERE id = dr;
+  INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
+                           pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
+                           driver_id, accepted_at)
+    VALUES (gen_random_uuid(), cu, m1, NULL, 'courier', 'motorcycle', 'matched',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now());
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.driver_arrive((SELECT r.id FROM public.rides r
+                              WHERE r.driver_id = dr AND r.status = 'matched'
+                              ORDER BY r.created_at DESC LIMIT 1), dr);
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'success')::boolean, false), '1274: a stale fix must not block arrival, got '||v::text;
+  ASSERT NOT COALESCE((v->>'arrival_verified')::boolean, false), '1274: a stale fix must not verify';
+  SELECT arrival_distance_m INTO amt FROM public.rides
+   WHERE driver_id = dr AND status = 'arrived' ORDER BY created_at DESC LIMIT 1;
+  ASSERT amt IS NULL, '1274: a stale fix must record no distance, got '||coalesce(amt::text,'null');
+
+  PERFORM set_config('role', 'none', true);
+  RAISE NOTICE '1274 test: all assertions passed';
+END $$;
+
+ROLLBACK;

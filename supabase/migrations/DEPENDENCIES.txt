@@ -222,3 +222,5 @@
 # migration was written against (live md5 1a907afd..., length 44315)". The body 1252 is written
 # for is the one 1242 leaves, so the dependency is real even though no anchor shows it.
 1252 requires 1242
+
+1256 requires 749 896 595 908

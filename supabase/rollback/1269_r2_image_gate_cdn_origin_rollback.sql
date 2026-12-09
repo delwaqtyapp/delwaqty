@@ -1,4 +1,4 @@
--- Rollback of 1011: put the single-prefix gate back, then drop the list.
+-- Rollback of 1269: put the single-prefix gate back, then drop the list.
 -- Restore first, drop last (CONTRIBUTING): a rollback that drops the function
 -- first and then fails to restore the bodies leaves the gate calling something
 -- that is not there.
@@ -40,7 +40,7 @@ BEGIN
          );
   IF v_hits > 0 THEN
     RAISE EXCEPTION
-      '1011 rollback refused: % image row(s) are stored under an origin this rollback removes. Re-point them at the Supabase storage origin first, then roll back.',
+      '1269 rollback refused: % image row(s) are stored under an origin this rollback removes. Re-point them at the Supabase storage origin first, then roll back.',
       v_hits;
   END IF;
 END
@@ -61,7 +61,7 @@ BEGIN
               '           )';
   v_hits := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '1011 rollback: set_product_images anchor found % times, expected 1', v_hits;
+    RAISE EXCEPTION '1269 rollback: set_product_images anchor found % times, expected 1', v_hits;
   END IF;
   v_repl := '     WHERE NOT starts_with(u.url, public._product_image_storage_prefix())';
   EXECUTE replace(v_def, v_anchor, v_repl);
@@ -75,7 +75,7 @@ BEGIN
               '         ) THEN';
   v_hits := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF v_hits <> 1 THEN
-    RAISE EXCEPTION '1011 rollback: _sync_product_image_url anchor found % times, expected 1', v_hits;
+    RAISE EXCEPTION '1269 rollback: _sync_product_image_url anchor found % times, expected 1', v_hits;
   END IF;
   v_repl := '     AND NOT starts_with(btrim(NEW.image_url),' || chr(10) ||
             '                         public._product_image_storage_prefix()) THEN';
@@ -91,7 +91,7 @@ DECLARE
 BEGIN
   IF position('_product_image_storage_prefixes()' in v_rpc) > 0
      OR position('_product_image_storage_prefixes()' in v_trg) > 0 THEN
-    RAISE EXCEPTION '1011 rollback: a body still reads the origin list; the drop below would break it';
+    RAISE EXCEPTION '1269 rollback: a body still reads the origin list; the drop below would break it';
   END IF;
 END
 $r1011_check$;

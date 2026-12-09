@@ -262,7 +262,7 @@ final r2AssetStorageProvider = Provider<R2AssetStorage>((ref) {
               '_${DateTime.now().microsecond % 1000}';
           // Same buckets and path shapes the app used before the move to R2,
           // so an image saved today is indistinguishable from an old one and
-          // the 1011 gate accepts it either way.
+          // the 1269 gate accepts it either way.
           final bucket = folder == R2AssetStorage.folderCategories
               ? 'category-images'
               : 'profile-photos';

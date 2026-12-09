@@ -30,7 +30,7 @@
 // The bucket's public origin is NOT a secret and NOT an environment variable:
 // it is the column `r2_public_base` on the single row of public.platform_settings
 // (the settings row this project already has), read here with the service key
-// and read by the database gate (migration 1011) from the same row. One value,
+// and read by the database gate (migration 1269) from the same row. One value,
 // one place: the signer cannot hand out a URL the gate will then refuse, and
 // moving the bucket to a custom domain is one UPDATE.
 //

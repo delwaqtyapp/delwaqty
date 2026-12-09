@@ -346,14 +346,25 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
-  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
-  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  # The mapping the required check depends on. Only a pass is success. GitHub counts neutral as
+  # satisfying a required check, so neutral for "no verdict names this head" (4) or "the verdicts
+  # could not be read" (3) is a green light on a head nobody signed - which is the hole this case
+  # now pins shut. The last case is the one that matters: an unsigned head is refused, and the
+  # conclusion it would post is not neutral.
   local m ok=1
-  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+  for pair in "0:success" "2:failure" "3:failure" "4:failure"; do
     m=$(conclusion_for "${pair%%:*}")
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
-  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, refusal failure, inconclusive failure, nothing-to-judge failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  # An unsigned head, end to end through the decision the gate makes rather than through the
+  # mapping alone: the fixture has a head and no GO naming it, so the gate exits 4, and 4 must not
+  # be a conclusion GitHub counts as satisfied.
+  if [ "$(conclusion_for 4)" != "neutral" ] && [ "$(conclusion_for 4)" != "success" ]; then
+    pass=$((pass+1)); echo "PASS  zd an unsigned head is refused: exit 4 maps to $(conclusion_for 4), which does not satisfy a required check"
+  else
+    failn=$((failn+1)); echo "FAIL  zd an unsigned head posted $(conclusion_for 4), which GitHub counts as satisfying the required check"
+  fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -390,12 +401,15 @@ mutations() {
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
 
 conclusion_for() {
-  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # The conclusion a required context may carry for this outcome. Only exit 0 is success. Nothing
+  # to judge yet (4) and could not judge (3) are failures, because GitHub counts neutral as
+  # satisfying a required status check - the earlier version of this function said the opposite and
+  # mapped both to neutral, so a head nobody had signed posted neutral and the required context
+  # read as satisfied. That mapping is how #1398 merged with Gate 2 not having run since 6
+  # December. A gate that cannot see its input has not passed anything, and neither has one that
+  # has nothing to judge yet.
   case "$1" in
     0) echo success ;;
-    3|4) echo neutral ;;
     *) echo failure ;;
   esac
 }

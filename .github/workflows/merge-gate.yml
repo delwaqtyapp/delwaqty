@@ -86,12 +86,13 @@ jobs:
             "$api/issues/$PR_NUMBER/comments?per_page=100" \
             | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
 
+          # The gate's exit code decides the conclusion, and only 0 is success. GitHub counts
+          # neutral as satisfying a required status check, so a neutral for "no verdict names this
+          # head" is a green light on a head nobody signed - that is how #1398 merged with Gate 2
+          # not having run since 6 December. The mapping lives in the gate's own code
+          # (conclusion_for in tool/merge_gate.sh); this step must not invent a second one.
           if [ "$rc" = 0 ]; then
             concl=success
-          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
-            # blocked; it is not a failure that sits on the head for good.
-            concl=neutral
           else
             concl=failure
           fi

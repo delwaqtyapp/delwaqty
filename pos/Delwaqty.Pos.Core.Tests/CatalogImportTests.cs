@@ -644,6 +644,62 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Re_Import_Of_The_Two_Unit_Rows_Matches_Each_One_By_Its_Unit()
+        {
+            // The unit exception has to survive a second import: the two products it created share
+            // a name, so the name alone names both. The row states its unit, and that is what picks
+            // its own product out - otherwise the file that imported cleanly refuses itself the
+            // next time the shop runs it.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(
+                ",,أرز مصري,,بقالة,kg,28.00,,12.5,,,,",
+                ",,أرز مصري,,بقالة,pack,120.00,,4,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(2, preview.UnchangedCount);
+        }
+
+        [Fact]
+        public void A_Row_That_States_No_Unit_Is_Still_Refused_When_The_Shop_Holds_The_Name_Twice()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "أرز مصري", 28m, unit: "kg", stock: 12.5m, category: "بقالة"),
+                Product("p2", "أرز مصري", 120m, unit: "pack", stock: 4m, category: "بقالة"),
+            };
+            var text = File(",,أرز مصري,,بقالة,,30.00,,,,,,");
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(1, preview.RejectedCount);
+            Assert.Contains("more than one product", preview.Rows[0].Reason);
+        }
+
+        [Fact]
+        public void A_Row_That_States_Its_Pack_Size_Is_Matched_To_The_Product_Of_That_Size()
+        {
+            var small = Product("p1", "باراسيتامول", 15m, unit: "pack", stock: 20m, category: "دواء");
+            small.Extras = new Dictionary<string, string>
+                { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
+                  { "pack_size", "24 tablets" }, { "prescription", "0" } };
+            var large = Product("p2", "باراسيتامول", 25m, unit: "pack", stock: 20m, category: "دواء");
+            large.Extras = new Dictionary<string, string>
+                { { "scientific_name", "Paracetamol" }, { "form", "tablet" }, { "concentration", "500 mg" },
+                  { "pack_size", "48 tablets" }, { "prescription", "0" } };
+            var shop = new List<CatalogProductRecord> { small, large };
+
+            var header = Header + ",scientific_name,form,concentration,pack_size,prescription";
+            var text = header + "\r\n"
+                + ",,باراسيتامول,,دواء,pack,25.00,,20,,,,,Paracetamol,tablet,500 mg,48 tablets,0\r\n";
+            var preview = CatalogImportRunner.Preview(text, shop, null);
+            Assert.Equal(0, preview.RejectedCount);
+            Assert.Equal(1, preview.UnchangedCount);
+            Assert.Equal("p2", preview.Rows[0].ProductId);
+        }
+
+        [Fact]
         public void A_Name_Used_Once_Is_Not_Touched_By_The_Duplicate_Rule()
         {
             var text = File(

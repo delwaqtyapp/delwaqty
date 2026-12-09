@@ -218,6 +218,35 @@ namespace Delwaqty.Pos.Core.Import
             return false;
         }
 
+        /// <summary>
+        /// The one product a row is about when the name alone names several: the products that
+        /// agree with the unit and the sizes this row states. Null unless exactly one is left,
+        /// because anything else is still a guess.
+        /// </summary>
+        private static CatalogProductRecord NarrowByName(List<CatalogProductRecord> candidates, ImportRow row)
+        {
+            if (candidates == null || row.Unit == null) return null;
+            CatalogProductRecord only = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var p = candidates[i];
+                if (!string.Equals(p.Unit ?? DefaultUnit, row.Unit, StringComparison.OrdinalIgnoreCase)) continue;
+                var sameSize = true;
+                for (int c = 0; c < SizeColumns.Length; c++)
+                {
+                    string wanted;
+                    if (!row.Extras.TryGetValue(SizeColumns[c], out wanted)) continue;
+                    string held = null;
+                    if (p.Extras != null) p.Extras.TryGetValue(SizeColumns[c], out held);
+                    if (!string.Equals(wanted, held, StringComparison.Ordinal)) { sameSize = false; break; }
+                }
+                if (!sameSize) continue;
+                if (only != null) return null;
+                only = p;
+            }
+            return only;
+        }
+
         private static string SameProductReason(List<int> alsoOn)
         {
             var lines = new List<string>();
@@ -351,7 +380,16 @@ namespace Delwaqty.Pos.Core.Import
             if (match == null) match = bySk;
             if (match == null)
             {
-                if (ambiguousName) Reject(row, "name_ar matches more than one product in this shop; add a barcode or a sku");
+                if (ambiguousName)
+                {
+                    // Two products under one name are two products the shop kept apart by their
+                    // unit or their size - the same thing that lets the import take two rows with
+                    // one name. A row that states its unit picks its own product out; a row that
+                    // states nothing is still a guess, and the row is rejected rather than guessed.
+                    var only = NarrowByName(byName[normName], row);
+                    if (only != null) match = only;
+                    else Reject(row, "name_ar matches more than one product in this shop; add a barcode or a sku");
+                }
                 else match = byNm;
             }
 

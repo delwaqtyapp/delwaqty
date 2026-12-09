@@ -251,20 +251,17 @@ BEGIN
 END $restore$;
 
 -- ── the comparison: same rows, identity by identity, table by table ───────
-DO $cmp$
-DECLARE r record;
-BEGIN
-  FOR r IN
-    SELECT a.identity, a.tbl, a.sig AS after_sig, a.n AS after_n, b.sig AS before_sig, b.n AS before_n
-      FROM snap a JOIN snap b ON b.identity = a.identity AND b.tbl = a.tbl AND b.phase = 'before'
-     WHERE a.phase = 'after'
-     ORDER BY a.identity, a.tbl
-  LOOP
-    PERFORM ok(r.after_sig IS NOT DISTINCT FROM r.before_sig AND r.after_n = r.before_n,
-               format('%s on %s: %s row(s) before, %s after, same set',
-                      r.identity, r.tbl, r.before_n, r.after_n));
-  END LOOP;
-END $cmp$;
+-- One top-level SELECT, not a loop that PERFORMs ok(). The twenty-seven assertions are the
+-- same assertions in the same order, but printed as twenty-seven `ok N` lines, which is what
+-- the pgTAP job's counter reads: in a DO block they print from inside plpgsql and the count
+-- line for this file reads `plan=40 ok=13 mismatch=1`, which is a true count of the lines and
+-- a false picture of what ran. A count the harness cannot see is a count nobody can check.
+SELECT ok(a.sig IS NOT DISTINCT FROM b.sig AND a.n = b.n,
+          format('%s on %s: %s row(s) before, %s after, same set', a.identity, a.tbl, b.n, a.n))
+  FROM snap a
+  JOIN snap b ON b.identity = a.identity AND b.tbl = a.tbl AND b.phase = 'before'
+ WHERE a.phase = 'after'
+ ORDER BY a.identity, a.tbl;
 
 -- ── the equality must not be the equality of two empty sets ───────────────
 SELECT ok((SELECT n FROM snap WHERE phase='after' AND identity='owner' AND tbl='platform_settlements') > 0,

@@ -13219,4 +13219,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get adminPayoutCapsUnknown =>
       'The payout limit could not be read, so the limit on this approval is unknown.';
+
+  @override
+  String get reversalReasonRequired => 'Reversal reason (required)';
+
+  @override
+  String get reversalReasonHint =>
+      'What changed since the refusal? This is recorded in the audit.';
 }

@@ -670,19 +670,31 @@ BEGIN
   v_b := $q$        IF ob.order_id IS NOT NULL THEN
           -- 1286: the marker. This row is a debt the delivery code must not settle:
           -- it holds cash that did not arrive, and only a cash route can close it.
-          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at)
-          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now()
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at, carried_from_obligation_id)
+          SELECT v_d, ob.order_id, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now(), ob.id
            WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
-                              WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open')
+                              WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open'
+                                AND d.id <> ob.id)
+          ON CONFLICT DO NOTHING;
+        ELSE
+          -- No order: the difference still belongs to the merchant, so it is carried into a row of
+          -- its own rather than evaporating because nothing names where the money came from.
+          -- (order_id, kind) cannot express this one, which is what carried_from_obligation_id and
+          -- its partial unique index are for: one open carry per settled obligation, with or
+          -- without an order.
+          INSERT INTO public.driver_obligations (driver_id, order_id, merchant_id, kind, amount, owed_to, due_at, carried_at, carried_from_obligation_id)
+          SELECT v_d, NULL, v_m, 'goods', v_short, 'merchant', now() + interval '24 hours', now(), ob.id
+           WHERE NOT EXISTS (SELECT 1 FROM public.driver_obligations d
+                              WHERE d.carried_from_obligation_id = ob.id AND d.kind = 'goods' AND d.status = 'open')
           ON CONFLICT DO NOTHING;
         END IF;
         PERFORM public._749_settle_obligation(ob.id, 'stop_remittance', v_cash, v_cash, 0, 0,
-          CASE WHEN ob.order_id IS NULL THEN NULL
-               ELSE jsonb_build_object('kind', 'carried', 'carry_id',
-                      (SELECT d.id FROM public.driver_obligations d
-                        WHERE d.order_id = ob.order_id AND d.kind = 'goods' AND d.status = 'open'
-                          AND d.id <> ob.id
-                        ORDER BY d.id DESC LIMIT 1)) END);$q$;
+          jsonb_build_object('kind', 'carried', 'carry_id',
+            (SELECT d.id FROM public.driver_obligations d
+              WHERE d.kind = 'goods' AND d.status = 'open' AND d.id <> ob.id
+                AND ( d.carried_from_obligation_id = ob.id
+                   OR (ob.order_id IS NOT NULL AND d.order_id = ob.order_id) )
+              ORDER BY d.id DESC LIMIT 1)));$q$;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1289 B5b: the kill-switch settlement appears % times, not once; nothing has been changed', v_n;
@@ -695,10 +707,15 @@ BEGIN
     RAISE EXCEPTION '1289 B5b postcheck: the kill-switch branch still settles for less without naming the carry that holds the difference';
   END IF;
   -- 1286's marker has to survive the move: the carry this branch writes is the row the delivery
-  -- code must refuse, and carried_at is what says so.
-  IF position('carried_at)' in v_def) = 0
+  -- code must refuse, and carried_at is what says so. Checked by column name rather than by the
+  -- closing parenthesis that used to follow it, because the insert now also sets the carry's
+  -- identity column and the list no longer ends there.
+  IF position('carried_at' in v_def) = 0
      OR position('interval ''24 hours'', now()' in v_def) = 0 THEN
     RAISE EXCEPTION '1289 B5b postcheck: the moved carry insert dropped 1286''s carried_at marker, so the delivery code would settle a debt that holds cash nobody received';
+  END IF;
+  IF position('carried_from_obligation_id' in v_def) = 0 THEN
+    RAISE EXCEPTION '1289 B5b postcheck: the carry this branch writes does not name the obligation it was carried from, so nothing enforces one open carry per settled row';
   END IF;
 
   -- (6) merchant_stop_remittance, cash mode. The merchant is declaring that the difference was

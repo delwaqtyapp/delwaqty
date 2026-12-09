@@ -46,7 +46,15 @@ def effective_shell(doc, job, step):
     if not shell:
         shell = (((doc or {}).get("defaults") or {}).get("run") or {}).get("shell")
     if not shell:
-        return "bash"  # GitHub's default on ubuntu runners, which is where the parse jobs run
+        # No shell anywhere: GitHub's default depends on the runner. On a Windows runner it is
+        # pwsh, so falling back to bash there would parse PowerShell as shell and produce a red for
+        # a workflow that is fine. Read runs-on rather than assume ubuntu.
+        runs = job.get("runs-on")
+        if isinstance(runs, list):
+            runs = " ".join(str(r) for r in runs)
+        if "windows" in str(runs or "").lower():
+            return "pwsh"
+        return "bash"
     return str(shell).strip().split()[0]
 
 
@@ -151,6 +159,15 @@ def self_test():
         else:
             print("FAIL  a pwsh block was not handled as a named skip: bad=%r skipped=%r" % (bad2, skipped2))
             failures += 1
+        win_yml = os.path.join(probe, "windows.yml")
+        with open(win_yml, "w", encoding="utf-8") as fh:
+            fh.write("jobs:\n  p:\n    runs-on: windows-latest\n    steps:\n      - name: s\n        run: |\n          Write-Host hi\n          if (1) { }\n")
+        bad3, skipped3, checked3 = run_check([win_yml])
+        if not bad3 and len(skipped3) == 1:
+            print("PASS  a Windows job with no shell: is a named skip, not a bash parse")
+        else:
+            print("FAIL  a Windows job with no shell: was parsed as bash: bad=%r skipped=%r" % (bad3, skipped3))
+            failures += 1
     finally:
         shutil.rmtree(probe, ignore_errors=True)
     print("self-test: %s" % ("ok" if failures == 0 else "%d failed" % failures))
@@ -169,8 +186,16 @@ def main():
         print("FAIL  %s :: %s :: %s :: %s" % (path, job_name, where, err))
     for path, job_name, index, shell in skipped:
         print("SKIP  %s :: %s :: step %d :: shell %s, not bash" % (path, job_name, index, shell))
+    # "all parse" over a list that includes unparsed blocks is the sentence that made tonight's
+    # green check misleading, so the summary says what was skipped whenever anything was.
+    if bad:
+        verdict = "%d do not parse" % len(bad)
+    elif skipped:
+        verdict = "%d skipped, not parsed" % len(skipped)
+    else:
+        verdict = "all parse"
     print("checked %d run block(s) in %d workflow file(s), skipped %d non-bash block(s): %s" % (
-        checked, len(paths), len(skipped), "all parse" if not bad else "%d do not parse" % len(bad)))
+        checked, len(paths), len(skipped), verdict))
     return 1 if bad else 0
 
 

@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'tool/merge_gate.sh'
+      - 'tool/merge_gate_workflow_guard.py'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
@@ -31,6 +32,17 @@ jobs:
         run: bash tool/merge_gate.sh --self-test
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
+      - name: The check is written on an event a verdict can arrive on
+        run: |
+          python3 tool/merge_gate_workflow_guard.py
+          tmp=$(mktemp -d)
+          sed "s/if: github.event_name == 'issue_comment' \&\& github.event.issue.pull_request/if: github.event_name == 'pull_request'/" \
+            .github/workflows/merge-gate.yml > "$tmp/comment-gated.yml"
+          if python3 tool/merge_gate_workflow_guard.py "$tmp/comment-gated.yml"; then
+            echo "the guard stayed green on a workflow whose comment path was gated to pull_request"
+            exit 1
+          fi
+          echo "guard: green on the workflow, and red when the comment path is gated to pull_request"
       - name: The cases, fifty times - a race shows as a red on some run and not others
         run: |
           red=0

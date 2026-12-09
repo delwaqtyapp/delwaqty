@@ -406,6 +406,16 @@ APPROVED BY: security reviewer
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
   if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  # The conclusion the check carries has to come from the same place the gate's answer does, or the
+  # job that posts it starts deciding for itself again. These three are the live states seen today.
+  local dz; dz=$(mktemp -d)
+  printf 'REFUSED: no GO verdict states PRODUCED BY, so the gate cannot tell\n' > "$dz/nogo.txt"
+  printf 'REFUSED: a money-path change needs two distinct APPROVED BY values\n' > "$dz/ref.txt"
+  local c1 c2 c3
+  c1=$(conclusion_after 2 0 "$dz/nogo.txt"); c2=$(conclusion_after 2 2 "$dz/nogo.txt"); c3=$(conclusion_after 2 2 "$dz/ref.txt")
+  rm -rf "$dz"
+  if [ "$c1" = neutral ] && [ "$c2" = failure ] && [ "$c3" = failure ]; then pass=$((pass+1)); echo "PASS  zd a refusal with no GO at the head is neutral, the same refusal with a GO is failure (got: $c1 $c2 $c3)"
+  else failn=$((failn+1)); echo "FAIL  zd a refusal with no GO at the head is neutral, the same refusal with a GO is failure (got: $c1 $c2 $c3)"; fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -451,6 +461,61 @@ conclusion_for() {
     0) echo success ;;
     3|4) echo neutral ;;
     *) echo failure ;;
+  esac
+}
+
+# post_check <repo> <head> <conclusion> <summary-file>
+# One check run per head, updated in place - a second check run under the same name is the thing
+# that could never be cleared. Both the pull_request job and the comment job call this, so a verdict
+# comment refreshes the required context itself instead of waiting for someone to push.
+post_check() {
+  local api="https://api.github.com/repos/$1" head=$2 concl=$3 file=$4
+  if [ "${POST_CHECK:-}" = "dry" ]; then
+    echo "would post verdict-lanes $concl at $head"
+    return 0
+  fi
+  : "${TOKEN:?posting a check needs GITHUB_TOKEN (or TOKEN)}"
+  local existing
+  existing=$(api "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
+    | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+  local summary; summary=$(head -c 60000 "$file")
+  local resp
+  if [ -n "$existing" ]; then
+    jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > "$file.check.json"
+    resp=$(api -X PATCH "$api/check-runs/$existing" -d @"$file.check.json")
+    # A refused write that says nothing is worse than no write: the gate would read green while the
+    # required context still said whatever it said before.
+    if [ "$(printf '%s' "$resp" | jq -r '.id // empty')" != "$existing" ]; then
+      echo "REFUSED: the check run could not be updated: $(printf '%s' "$resp" | jq -r '.message // . | tostring' | head -c 300)"
+      return 2
+    fi
+    echo "verdict-lanes $existing updated to $concl at $head"
+  else
+    jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
+      '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > "$file.check.json"
+    resp=$(api -X POST "$api/check-runs" -d @"$file.check.json")
+    if [ -z "$(printf '%s' "$resp" | jq -r '.id // empty')" ]; then
+      echo "REFUSED: the check run could not be posted: $(printf '%s' "$resp" | jq -r '.message // . | tostring' | head -c 300)"
+      return 2
+    fi
+    echo "verdict-lanes posted as $concl at $head"
+  fi
+}
+
+# conclusion_after <rc> <go-at-head-count> <gate text file> -> the conclusion the required context
+# may carry. Nothing to judge yet is neutral (it does not satisfy a required check, so the merge
+# stays blocked, but it is not a failure that sits on the head for good); anything else is the gate's
+# answer. The GO count is asked here, not taken from the exit code, because the gate runs from the
+# base branch and that copy can be older than the message this reads.
+conclusion_after() {
+  case "$1" in
+    0) echo success ;;
+    3|4) echo neutral ;;
+    *) if [ "${2:-1}" = 0 ] && grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET" "${3:-/dev/null}"; then
+         echo neutral
+       else
+         echo failure
+       fi ;;
   esac
 }
 
@@ -527,9 +592,16 @@ live() {
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
-  local rc; gate "$dir" "$produced"; rc=$?
+  local rc out; out=$(mktemp)
+  gate "$dir" "$produced" > "$out" 2>&1; rc=$?
+  cat "$out"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at \`$head\`"; echo '```'; cat "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  fi
+  if [ -n "${POST_CHECK:-}" ]; then
+    local has=1
+    has=$(jq -r --arg h "$head" '[ .[] | select(.body|test("(?m)^VERDICT:\\s*GO")) | select(.body|contains($h)) ] | length' "$dir/comments.json" 2>/dev/null || echo 1)
+    post_check "$repo" "$head" "$(conclusion_after "$rc" "${has:-1}" "$out")" "$out"
   fi
   rm -rf "$dir"
   return $rc
@@ -541,8 +613,11 @@ case "${1:-}" in
     self_test; exit $? ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in
+      --repo) REPO=$2; shift 2 ;;
+      --post-check) [ -n "${POST_CHECK:-}" ] || POST_CHECK=1; shift ;;
+      *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--post-check] | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

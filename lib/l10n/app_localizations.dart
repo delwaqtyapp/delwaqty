@@ -24323,6 +24323,83 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The payout limit could not be read, so the limit on this approval is unknown.'**
   String get adminPayoutCapsUnknown;
+  /// No description provided for @adminHandoffFollowups.
+  ///
+  /// In en, this message translates to:
+  /// **'Handoff follow-ups'**
+  String get adminHandoffFollowups;
+
+  /// No description provided for @handoffFollowupsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing needs a follow-up'**
+  String get handoffFollowupsEmpty;
+
+  /// No description provided for @handoffFollowupsEmptyBody.
+  ///
+  /// In en, this message translates to:
+  /// **'A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.'**
+  String get handoffFollowupsEmptyBody;
+
+  /// No description provided for @handoffFollowupOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Order'**
+  String get handoffFollowupOrder;
+
+  /// No description provided for @handoffFollowupResolve.
+  ///
+  /// In en, this message translates to:
+  /// **'Close the follow-up'**
+  String get handoffFollowupResolve;
+
+  /// No description provided for @handoffFollowupResolveHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Note (optional)'**
+  String get handoffFollowupResolveHint;
+
+  /// No description provided for @handoffFollowupResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow-up closed'**
+  String get handoffFollowupResolved;
+
+  /// No description provided for @handoffStatePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for both sides'**
+  String get handoffStatePending;
+
+  /// No description provided for @handoffStateMerchantConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Shop confirmed, waiting for the captain'**
+  String get handoffStateMerchantConfirmed;
+
+  /// No description provided for @handoffStateDriverConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Captain confirmed, waiting for the shop'**
+  String get handoffStateDriverConfirmed;
+
+  /// No description provided for @handoffStateComplaint.
+  ///
+  /// In en, this message translates to:
+  /// **'A complaint is filed'**
+  String get handoffStateComplaint;
+
+  /// No description provided for @handoffStateBothConfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Both confirmed'**
+  String get handoffStateBothConfirmed;
+
+  /// No description provided for @handoffStateResolved.
+  ///
+  /// In en, this message translates to:
+  /// **'Closed'**
+  String get handoffStateResolved;
 }
 
 class _AppLocalizationsDelegate

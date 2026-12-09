@@ -1,8 +1,12 @@
--- Rollback of 1122: restore 907's two bodies, drop the merchant path and the sweep.
+-- Rollback of 1122: restore 907's two bodies and 533's resolve, drop the merchant path and
+-- the sweep.
 --
 -- driver_file_handoff_complaint goes back to the 907 body, which refuses a captain who has
 -- already confirmed (:676). _direct_handoff_captain_change goes back to the 907 body, which
 -- writes a captain's id into complaint_filed_by on every complaint it carries.
+-- owner_resolve_handoff goes back to the 533 body (:716-727), which closes the follow-up
+-- without asking whether the goods obligation was settled - the state this file leaves is
+-- the pre-1122 state, guard and all.
 --
 -- merchant_file_handoff_complaint is dropped, the follow-up sweep and its cron job with it,
 -- and complaint_side is dropped last: after this file runs the merchant has no complaint path,
@@ -88,6 +92,20 @@ BEGIN
   SELECT u.id, 'شكوى سائق: لم يستلم أجرة التوصيل', 'الطلب ' || left(p_order_id::text, 8) || ' عليه شكوى من السائق.',
          'handoff_complaint', jsonb_build_object('order_id', p_order_id), 'normal', true
     FROM public.users u WHERE u.role = 'owner';
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- 533:716-727
+CREATE OR REPLACE FUNCTION public.owner_resolve_handoff(p_order_id uuid, p_notes text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  UPDATE public.direct_handoffs SET state = 'resolved', resolved_by = auth.uid(), resolved_at = now(), resolve_notes = left(btrim(COALESCE(p_notes, '')), 300)
+   WHERE order_id = p_order_id AND state <> 'resolved';
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;

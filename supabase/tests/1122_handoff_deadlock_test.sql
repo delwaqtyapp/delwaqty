@@ -177,6 +177,23 @@ BEGIN
   ASSERT (SELECT count(*) FROM public.notifications WHERE idempotency_key LIKE 'handoff_followup:%') = n,
     'a second sweep announced the same handoffs again';
 
+  -- ── the owner cannot close a case the money has not closed ──
+  -- o1's goods obligation is still open (asserted at :75), so the close is refused and the
+  -- case stays where both watchers can see it.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  r := public.owner_resolve_handoff(o1, 'closing it anyway');
+  ASSERT (r->>'ok')::boolean IS FALSE AND (r->>'code') = 'OBLIGATION_OPEN',
+    'the owner closed a handoff whose goods obligation is still open: ' || r::text;
+  ASSERT (SELECT state FROM public.direct_handoffs WHERE order_id = o1) = 'complaint',
+    'the refused close changed the handoff state anyway';
+  ASSERT EXISTS (SELECT 1 FROM jsonb_array_elements(public.admin_list_handoff_followups()->'items') i
+                  WHERE (i->>'order_id')::uuid = o1),
+    'the refused close took the handoff out of the follow-up list';
+  -- and the guard is scoped to the obligation, not a blanket refusal: o3 has none
+  r := public.owner_resolve_handoff(o3, 'nothing owed on this one');
+  ASSERT (r->>'ok')::boolean IS TRUE,
+    'a handoff with no open obligation could not be closed: ' || r->>'code';
+
   -- nothing closed itself, and nothing settled on its own
   ASSERT (SELECT count(*) FROM public.direct_handoffs WHERE order_id IN (o1, o2) AND state = 'resolved') = 0,
     'a handoff closed itself';

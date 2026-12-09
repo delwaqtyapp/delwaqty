@@ -5567,5 +5567,18 @@
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},
-  "adminPayoutCapsUnknown": "The payout limit could not be read, so the limit on this approval is unknown."
+  "adminPayoutCapsUnknown": "The payout limit could not be read, so the limit on this approval is unknown.",
+  "adminHandoffFollowups": "Handoff follow-ups",
+  "handoffFollowupsEmpty": "Nothing needs a follow-up",
+  "handoffFollowupsEmptyBody": "A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.",
+  "handoffFollowupOrder": "Order",
+  "handoffFollowupResolve": "Close the follow-up",
+  "handoffFollowupResolveHint": "Note (optional)",
+  "handoffFollowupResolved": "Follow-up closed",
+  "handoffStatePending": "Waiting for both sides",
+  "handoffStateMerchantConfirmed": "Shop confirmed, waiting for the captain",
+  "handoffStateDriverConfirmed": "Captain confirmed, waiting for the shop",
+  "handoffStateComplaint": "A complaint is filed",
+  "handoffStateBothConfirmed": "Both confirmed",
+  "handoffStateResolved": "Closed"
 }

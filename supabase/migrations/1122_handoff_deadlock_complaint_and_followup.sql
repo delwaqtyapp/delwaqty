@@ -73,6 +73,19 @@
 -- not shorter is that the notice is idempotent and the cost of a shorter interval is only
 -- a query, so tightening it to 10 minutes is a one-line change if the owner wants it.
 --
+-- PART 4, the owner cannot close a case the money has not closed. owner_resolve_handoff
+-- (533:716-727) guarded on one thing: the row is not already resolved. Nothing asked whether
+-- the goods obligation was settled, so an owner could resolve a stuck handoff with its
+-- obligation still open - and that takes the row out of both watchers (533:709-711 and the
+-- sweep above), closes the confirmation path (533:490 refuses a resolved row), and leaves
+-- 896's delivery-code route as the only way to the money. On a stuck flow-2 order
+-- owner_wallet_reconciliation does not cover it either, because it only reads orders that
+-- have an order_direct_payments row (533:730-741).
+--
+-- The guard refuses; it does not settle. Settling on resolve is a money decision, and
+-- refusing keeps the case in both watchers with confirmation still available. The order of
+-- operations is: clear the obligation, then close the follow-up.
+--
 -- NOT IN THIS FILE, deliberately: no expiry, no timer, no state that closes a handoff on
 -- its own. How long a handoff may sit is the owner's decision and it is unanswered.
 
@@ -272,6 +285,33 @@ BEGIN
   END IF;
 END $cron$;
 
+-- ---------------------------------------------------------------- part 4 --
+-- 533:716-727, with one addition: an open goods obligation refuses the close.
+CREATE OR REPLACE FUNCTION public.owner_resolve_handoff(p_order_id uuid, p_notes text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+ SET search_path TO 'public','pg_temp'
+AS $function$
+DECLARE v_ob uuid;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  -- The money this handoff exists to settle. Closing the row while it is open would remove
+  -- the case from the follow-up list and the sweep, and a resolved row cannot be confirmed
+  -- (533:490), so the handoff path could never settle it afterwards.
+  SELECT id INTO v_ob FROM public.driver_obligations
+   WHERE order_id = p_order_id AND kind = 'goods' AND status = 'open'
+   LIMIT 1;
+  IF v_ob IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'OBLIGATION_OPEN',
+      'message_ar', 'فيه مستحقات مفتوحة على الطلب ده. اقفلها الأول، بعدين اقفل المتابعة.',
+      'message_en', 'This order still has an open goods obligation. Clear it first, then close the follow-up.');
+  END IF;
+  UPDATE public.direct_handoffs SET state = 'resolved', resolved_by = auth.uid(), resolved_at = now(), resolve_notes = left(btrim(COALESCE(p_notes, '')), 300)
+   WHERE order_id = p_order_id AND state <> 'resolved';
+  IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE'); END IF;
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
 -- ------------------------------------------------------------- postcheck --
 DO $pc$
 DECLARE v_def text;
@@ -295,5 +335,9 @@ BEGIN
   END IF;
   IF position('handoff_followup:owner:' in v_def) = 0 OR position('handoff_followup:merchant:' in v_def) = 0 THEN
     RAISE EXCEPTION 'the follow-up sweep shares one key across two audiences, so only the first notice lands';
+  END IF;
+  SELECT pg_get_functiondef('public.owner_resolve_handoff(uuid,text)'::regprocedure) INTO v_def;
+  IF position('OBLIGATION_OPEN' in v_def) = 0 OR position('kind = ''goods''' in v_def) = 0 THEN
+    RAISE EXCEPTION 'the owner can still close a handoff whose goods obligation is open';
   END IF;
 END $pc$;

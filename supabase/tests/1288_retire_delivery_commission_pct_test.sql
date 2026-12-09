@@ -60,16 +60,23 @@ BEGIN
   IF (v->>'ok')::boolean IS NOT FALSE OR v->>'code' IS DISTINCT FROM 'RETIRED_DELIVERY_COMMISSION' THEN
     RAISE EXCEPTION '1288: the retired key was not refused by name, got %', v;
   END IF;
+  -- Read the column as postgres: authenticated holds no SELECT on the settings
+  -- table, and a direct read under that role dies with 'permission denied' before
+  -- it can say anything about the column. The read is data, not authority.
+  PERFORM set_config('role', 'postgres', true);
   IF (SELECT retired_delivery_commission_pct FROM public.merchant_wallet_settings WHERE id = 1) IS NOT NULL THEN
     RAISE EXCEPTION '1288: a refused update still wrote the retired column';
   END IF;
+  PERFORM set_config('role', 'authenticated', true);
 
   -- counter-case: the same RPC still moves the live rate
   v := public.owner_update_wallet_settings(jsonb_build_object('merchant_commission_pct', 4));
   IF (v->>'ok')::boolean IS NOT TRUE THEN
     RAISE EXCEPTION '1288: an ordinary settings update was refused, got %', v;
   END IF;
+  PERFORM set_config('role', 'postgres', true);
   SELECT merchant_commission_pct INTO n FROM public.merchant_wallet_settings WHERE id = 1;
+  PERFORM set_config('role', 'authenticated', true);
   IF n IS DISTINCT FROM 4 THEN
     RAISE EXCEPTION '1288: merchant_commission_pct did not move to 4, is %', n;
   END IF;

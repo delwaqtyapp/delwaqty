@@ -16,6 +16,7 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      - 'tool/check_migration_predecessor.py'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:
@@ -39,3 +40,24 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+
+  predecessors:
+    # A second rule, in its own job so its context can be required on its own: a migration header
+    # that claims a predecessor has to name the path and the blob, and both have to exist. The rule
+    # exists because three lanes spent two hours arguing about a number while the file that replaced
+    # 906 and 1236 said so only in prose.
+    name: Every claimed predecessor names a path and a blob that exist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          # The check verifies that a named blob is in the object database, so it needs the history
+          # that holds those blobs. At the default depth of 1 every predecessor blob is missing and
+          # the check would be red on correct files - a guard that fails for its own checkout is
+          # worse than no guard, because it teaches everyone to ignore the context.
+          fetch-depth: 0
+      - name: Self-test the check, both directions
+        run: python3 tool/check_migration_predecessor.py --self-test
+      - name: Check the migration headers above the floor
+        run: python3 tool/check_migration_predecessor.py

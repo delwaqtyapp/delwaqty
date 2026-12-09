@@ -115,10 +115,20 @@ gate() {
   # merge-commit merge the parents are the trees a reviewer could actually have named.
   local parents=(); mapfile -t parents < <(jq -r '.parents[]?' "$dir/pr.json")
   on_tree() {
+    # A HEAD line is a sha a person typed. tool/check_pr_verdict.py's names_head() already accepts a
+    # 7-to-40 character prefix with backticks and asterisks stripped, and the reviewer measured this
+    # gate rejecting exactly that: `HEAD: 3bca70d3` for a head whose full sha it is a prefix of gave
+    # "no verdict", so a signed pull request sat un-mergeable while the gate said nobody had judged
+    # it. Two tools reading the same verdict must not disagree about whether it names this head.
     local s=$1 p
     [ -n "$s" ] || return 1
-    [ "$s" = "$head" ] && return 0
-    for p in "${parents[@]:-}"; do [ -n "$p" ] && [ "$s" = "$p" ] && return 0; done
+    s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
+    [ "${#s}" -ge 7 ] || return 1
+    case "$head" in "$s"*) return 0 ;; esac
+    for p in "${parents[@]:-}"; do
+      [ -n "$p" ] || continue
+      case "$p" in "$s"*) return 0 ;; esac
+    done
     return 1
   }
   local tree_re="$head" p2
@@ -403,7 +413,11 @@ APPROVED BY: security reviewer
   # One lane posting GO twice is still one lane. If the dedupe stops deduping, distinct holds the lane
   # twice and the two-lane count is met by a single reviewer, silently.
   w "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup.json"
+  # An abbreviated, backticked HEAD line is what a person types when quoting a head, and
+  # check_pr_verdict.py accepts it. This gate used to read it as no verdict at all.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "\`${head:0:7}\`" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/abbrev.json"
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
+  run_case "z6 an abbreviated, backticked HEAD line still names the head" 0 "$tmp/money.json" "CI lane" "" "$tmp/abbrev.json" "" "GATE PASS"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
   local rep=0 rc

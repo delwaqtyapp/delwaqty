@@ -507,7 +507,8 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               onPick: _pickLicenseImage,
               onUpload: _uploadLicense,
               uploadLabel: l10n.upload,
-              onFile: documents != null &&
+              onFile:
+                  documents != null &&
                   isDocumentOnFile(documents, 'driving_license'),
             ),
             const SizedBox(height: 16),
@@ -523,7 +524,8 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               onPick: _pickVehicleImage,
               onUpload: _uploadVehicle,
               uploadLabel: l10n.upload,
-              onFile: documents != null &&
+              onFile:
+                  documents != null &&
                   isDocumentOnFile(documents, 'vehicle_registration'),
               trailing: TextButton.icon(
                 onPressed: () => context.push('/driver/vehicles'),

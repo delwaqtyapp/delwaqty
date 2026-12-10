@@ -199,10 +199,7 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
             itemCount: _docTypeEntries.length + 1,
             itemBuilder: (context, index) {
               if (index == 0) {
-                return _DocumentsSummaryCard(
-                  documents: documents,
-                  rule: rule,
-                );
+                return _DocumentsSummaryCard(documents: documents, rule: rule);
               }
               final entry = _docTypeEntries[index - 1];
               final doc = docMap[entry.key];
@@ -228,10 +225,7 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
 }
 
 class _DocumentsSummaryCard extends StatelessWidget {
-  const _DocumentsSummaryCard({
-    required this.documents,
-    required this.rule,
-  });
+  const _DocumentsSummaryCard({required this.documents, required this.rule});
 
   final List<DriverDocument> documents;
   final CaptainDocumentRule rule;

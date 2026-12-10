@@ -14,11 +14,7 @@ void main() {
   });
 
   final docs = [
-    {
-      'doc_type': 'identity',
-      'status': 'pending',
-      'file_url': 'private/id.jpg',
-    },
+    {'doc_type': 'identity', 'status': 'pending', 'file_url': 'private/id.jpg'},
     {
       'doc_type': 'driving_license',
       'status': 'pending',
@@ -85,36 +81,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('approval requires the required documents and review acknowledgement', (
-    tester,
-  ) async {
-    await openReview(tester, docs);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
-    await tester.ensureVisible(find.byType(CheckboxListTile));
-    await tester.tap(find.byType(CheckboxListTile));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNotNull,
-    );
-    await expectLater(
-      find.byKey(const ValueKey('capture')),
-      matchesGoldenFile('goldens/driver_document_review_ar.png'),
-    );
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'approval requires the required documents and review acknowledgement',
+    (tester) async {
+      await openReview(tester, docs);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+      await expectLater(
+        find.byKey(const ValueKey('capture')),
+        matchesGoldenFile('goldens/driver_document_review_ar.png'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('missing document blocks approval and stays readable', (
     tester,
   ) async {
-    await openReview(
-      tester,
-      [docs[0], docs[1]],
-      vehicleDocumentsRequired: true,
-    );
+    await openReview(tester, [
+      docs[0],
+      docs[1],
+    ], vehicleDocumentsRequired: true);
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,

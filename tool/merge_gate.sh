@@ -1237,7 +1237,9 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
-  # --- a quotation is evidence about a verdict, never a verdict --------------------------------
+  # --- the zq family: a quotation is evidence about a verdict, never a verdict ----------------
+  # Every case here is about one sentence: a verdict is only what a comment says in its own voice.
+  # A fifth case belongs here if it is about a comment being read as something it did not say.
   # The HOLD-clearing reader toggled the fence on any three backticks, so a four-backtick block that
   # quotes a three-backtick one ended the quotation at the inner fence and read the rest of the
   # quotation as the holder's own words: quoting a security GO inside your own HOLD lifted the HOLD.
@@ -1376,10 +1378,13 @@ PRODUCED BY: ci lane
   printf 'f() {\n  rm -rf /tmp/x\n}\n' > "$tmp/noret.sh"
   ret_case "zsw3 every function in the gate ends with an explicit return, and a function that ends on its cleanup is caught" 0 "$GS" 27
   ret_case "zsw3b the same scan over one function that ends on its cleanup reports it" 1 "$tmp/noret.sh" 1
+  # --- the zsc family: a body the scan cannot read is not a body that passed ------------------
+  # Same rule as zq above, one level down: a one-line body the scan mistakes for a block, and a
+  # brace it never finds, are both refusals rather than passes.
   printf 'h() { rm -rf /tmp/x } # cleanup\n' > "$tmp/onetrail.sh"
-  ret_case "zq3 a one-line function with a trailing comment and no return is caught" 1 "$tmp/onetrail.sh" 1
+  ret_case "zsc1 a one-line function with a trailing comment and no return is caught" 1 "$tmp/onetrail.sh" 1
   printf 'k() {\n  rm -rf /tmp/x\n' > "$tmp/unterm.sh"
-  ret_case "zq4 a function whose closing brace the scan never finds is caught" 1 "$tmp/unterm.sh" 1
+  ret_case "zsc2 a function whose closing brace the scan never finds is caught" 1 "$tmp/unterm.sh" 1
 
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"

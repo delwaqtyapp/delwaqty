@@ -31,6 +31,7 @@ Usage:
 Exit 1 on the first migration with a gap.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -125,9 +126,53 @@ BASELINE = {
 
 
 def sweep_targets() -> list:
-    """Every migration that ships a rollback. A migration with no rollback file is out of
-    scope: this checker answers "is the rollback complete", not "is there one"."""
+    """Every migration that ships a rollback.
+
+    This walk is the checker's blind spot and it is deliberate here only for the completeness
+    question: a migration with no rollback file is not in this population, so this function
+    cannot answer "is there one". `missing_rollbacks()` below answers that by walking the
+    migrations instead, and `--missing-rollbacks` reports it."""
     return sorted(p.stem for p in MIG.glob('*.sql') if (RB / f'{p.stem}_rollback.sql').exists())
+
+
+def creates_objects(sql: str) -> list:
+    """The object names a migration creates, by the same four patterns the comparison uses."""
+    body = strip_comments(sql)
+    names = []
+    names += [('function', m) for m in CREATE_FN.findall(body)]
+    names += [('trigger', '%s on %s' % (t, tb)) for t, tb in CREATE_TRG.findall(body)]
+    names += [('table', m) for m in CREATE_TBL.findall(body)]
+    names += [('cron job', m) for m in CREATE_CRON.findall(body)]
+    return names
+
+
+def missing_rollbacks() -> tuple:
+    """Migrations that create objects and ship no rollback file, and the population size.
+
+    Inverted on purpose. check_rollback_coverage walked supabase/rollback, so the entire class it
+    is named after - a migration that ships no rollback - was outside its population and it stayed
+    green over it. 1246 printed no line at all until its rollback file existed, and then printed
+    "rollback covers every created object", which is the shape of a check that reports clean
+    because it never looked.
+
+    Returns (missing, seen) where seen is how many migrations were read. seen is returned so the
+    caller can refuse to be green on an empty population: a walk that finds no migrations because
+    it looked in the wrong directory must be red, not clean.
+    """
+    missing = []
+    seen = 0
+    for p in sorted(MIG.glob('*.sql')):
+        seen += 1
+        if (RB / f'{p.stem}_rollback.sql').exists():
+            continue
+        try:
+            sql = p.read_text(encoding='utf-8', errors='ignore')
+        except OSError:
+            continue
+        names = creates_objects(sql)
+        if names:
+            missing.append((p.stem, names))
+    return missing, seen
 
 
 CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
@@ -305,8 +350,74 @@ def self_test() -> int:
         failures += 0 if ok else 1
         print('self-test %s: gap key %r -> %s' % ('ok' if ok else 'FAIL', line[:40], got))
     total = len(cases) + len(key_cases)
+    # The narrowing failure this file is named after: a walk that sees no migrations must refuse
+    # rather than report clean. Both roots are empty here, which is what a moved directory looks
+    # like from inside the checker.
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        os.makedirs(os.path.join(td, 'migrations'), exist_ok=True)
+        os.makedirs(os.path.join(td, 'rollback'), exist_ok=True)
+        rc = report_missing(os.path.join(td, 'migrations'), os.path.join(td, 'rollback'))
+        total += 1
+        if rc == 2:
+            print('self-test ok: an empty migrations directory is refused, not reported clean')
+        else:
+            failures += 1
+            print('self-test FAIL: an empty migrations directory returned %r, wanted 2' % rc)
+
+    # And the other direction: one migration with an object and no rollback is listed, so the mode
+    # cannot pass by finding nothing to say.
+    with tempfile.TemporaryDirectory() as td:
+        os.makedirs(os.path.join(td, 'migrations'), exist_ok=True)
+        os.makedirs(os.path.join(td, 'rollback'), exist_ok=True)
+        open(os.path.join(td, 'migrations', '999_probe.sql'), 'w').write(
+            'CREATE TABLE public.probe (id int);\n')
+        rc = report_missing(os.path.join(td, 'migrations'), os.path.join(td, 'rollback'))
+        total += 1
+        if rc == 0:
+            print('self-test ok: a migration with an object and no rollback is listed')
+        else:
+            failures += 1
+            print('self-test FAIL: the one-migration case returned %r, wanted 0' % rc)
+
     print('self-test: %d of %d cases ok' % (total - failures, total))
     return 1 if failures else 0
+
+
+def report_missing(root_mig=None, root_rb=None) -> int:
+    """Print the migrations that create objects and ship no rollback, and refuse to be green on an
+    empty population.
+
+    A checker that finds zero migrations because it looked in the wrong directory must be red, not
+    clean: that is the narrowing failure this mode exists to make visible, and it is the same shape
+    as walking the rollbacks and calling the result "coverage".
+    """
+    global MIG, RB
+    if root_mig is not None:
+        MIG, RB = Path(root_mig), Path(root_rb)
+    missing, seen = missing_rollbacks()
+    if seen == 0:
+        print('REFUSED: no migrations were found under %s, so this report can say nothing about '
+              'rollback coverage - a walk that sees nothing is a failure, not a clean result' % MIG)
+        return 2
+    new_object = []
+    for stem, names in missing:
+        sql = (MIG / f'{stem}.sql').read_text(encoding='utf-8', errors='ignore')
+        body = strip_comments(sql)
+        if re.search(r'CREATE\s+FUNCTION\s+public\.', body, re.I) or any(
+                k in ('table', 'trigger', 'cron job') for k, _ in names):
+            new_object.append(stem)
+    for stem, names in missing:
+        print('NO ROLLBACK  %s  (%d object(s) it creates or replaces)' % (stem, len(names)))
+    print('')
+    print('migrations read: %d' % seen)
+    print('migrations with no rollback file: %d' % len(missing))
+    print('  of those, ones that create a NEW object (CREATE FUNCTION without OR REPLACE, a table, '
+          'a trigger or a cron job): %d' % len(new_object))
+    print('  the rest only CREATE OR REPLACE existing functions: %d' % (len(missing) - len(new_object)))
+    print('This is a report. The gate is check_rollback_coverage\'s completeness check, which walks '
+          'the rollbacks; this mode exists because that walk cannot see a migration with no rollback.')
+    return 0
 
 
 def main(argv):
@@ -316,9 +427,14 @@ def main(argv):
     ap.add_argument('--base-ref', default=None,
                     help='also fail when a rollback present at this ref is gone while its migration is not')
     ap.add_argument('--self-test', action='store_true')
+    ap.add_argument('--missing-rollbacks', action='store_true',
+                    help='report migrations that create objects and ship no rollback file')
     args = ap.parse_args(argv[1:])
     if args.self_test:
         return self_test()
+
+    if args.missing_rollbacks:
+        return report_missing()
 
     targets = args.migration or sweep_targets()
     failures = []

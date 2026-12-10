@@ -19,8 +19,8 @@ WHAT IT READS. The fenced block under `<!-- RESERVATIONS:` in
 
     <number> <STATE> <owner> <recorded-at> <source> [(note)]
 
-STATE is RESERVED, APPLIED or VACATED. A number in `supabase/migrations/` needs a
-RESERVED or APPLIED line. VACATED means the number is recorded and not available:
+STATE is RESERVED, MERGED, APPLIED or VACATED. A number in `supabase/migrations/` needs a
+RESERVED, MERGED or APPLIED line. VACATED means the number is recorded and not available:
 a file carrying it is a collision with the reason the number was vacated.
 
 WHOSE NUMBER IS IT. `--owner <lane>` makes a number RESERVED to a different lane red, which is the
@@ -63,7 +63,12 @@ import tempfile
 
 BLOCK_MARK = '<!-- RESERVATIONS:'
 NUM_RE = re.compile(r'^(\d+[a-z]*)_')
-OK_STATES = ('RESERVED', 'APPLIED')
+# The ledger records four states: RESERVED, MERGED, APPLIED, VACATED. A number that is
+# in supabase/migrations/ is available to that tree in the first three - MERGED means it
+# reached master and has not been applied yet, which is a real state in this repo (1296
+# is merged and production's high-water is 1290). Knowing fewer states than the ledger
+# records makes this check report a correct tree as broken.
+OK_STATES = ('RESERVED', 'MERGED', 'APPLIED')
 
 # The ledger's own first number, from its title. A number below it predates the
 # reservation rule and is not this tool's business; --floor moves it for a corpus
@@ -194,6 +199,13 @@ def self_test():
         # 2. an applied number, green
         d = os.path.join(tmp, 'b'); tree(d, ['1200'], block_rows='1200 APPLIED keeper 2026-12-09T00:00Z seed')
         cases.append(('an applied number is green', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 0))
+        # 2a2. a merged number, green: the ledger records MERGED for a number that reached
+        # master and has not been applied yet, and a tree carrying that file is not in error.
+        d = os.path.join(tmp, 'b1'); tree(d, ['1320'], block_rows='1320 MERGED keeper 2026-12-10T09:00+02:00 PR-1704')
+        cases.append(('a merged number is green', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 0))
+        # 2a3. a vacated number, red - the state that means the number is not available
+        d = os.path.join(tmp, 'b1v'); tree(d, ['1326'], block_rows='1326 VACATED keeper 2026-12-10T09:00+02:00 ledger-v189')
+        cases.append(('a vacated number is red', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 1))
         # 2b. a number reserved to another lane, red when the owner is given
         d = os.path.join(tmp, 'b2'); tree(d, ['1288'], block_rows='1288 RESERVED money-chain-lane 2026-12-09T17:34+02:00 PR-1494')
         cases.append(('a number reserved to another lane is green without --owner', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 0))

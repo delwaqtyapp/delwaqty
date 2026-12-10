@@ -88,6 +88,20 @@
 --     restored — it was never in the repo and its shape is unknown.
 --     The rollback restores the 449 view, which is the last KNOWN
 --     view before 704.
+--
+--   * The same rule covers the objects beside the columns, and it is the rule
+--     for every restore in this repo. The marker records which of the eight
+--     indexes, the four constraints, the policy, the RPC and the two views were
+--     already there when 910 ran, and this rollback removes only the ones 910
+--     created. On a database at canonical 704 every one of them was 704's, so
+--     the rollback leaves all of them standing; on a database where 910 created
+--     them it removes them and does not recreate a view the database never had.
+--
+--     Absent is not false. A marker written before this record existed has NULL
+--     in those six fields, which means unknown, and unknown means this rollback
+--     does not drop. It says so with a NOTICE rather than deciding quietly. The
+--     asymmetry is deliberate: a leftover index is a cleanup, a dropped index
+--     on production is an outage.
 -- No top-level BEGIN/COMMIT (migration_txn_lint.sh).
 -- ORDER MATTERS: products_public depends on product_selling_units
 -- (its selling_units subquery), so the view must be dropped BEFORE
@@ -95,7 +109,6 @@
 -- remove columns, so the 449 view is restored with a plain CREATE
 -- VIEW after the drop.
 
--- 1. Drop the RPC.
 -- 0. Refuse unless 910 actually ran here.
 -- 910 writes public.migration_910_marker in both branches. Without it, this
 -- rollback drops columns, a policy, an RPC and a view on a database where 910
@@ -103,7 +116,21 @@
 -- is 704's work. The guard raises with the reason instead of guessing.
 SELECT public._910_rollback_guard();
 
-DROP FUNCTION IF EXISTS public.get_my_product_units(uuid);
+-- 1. Drop the RPC - only if 910 created it. The apply replaces it with
+--    CREATE OR REPLACE, so on a database that already had it the function is
+--    704's, restored to 704's body by the apply; dropping it here would take
+--    away an object the rollback did not create.
+DO $rpc$
+DECLARE
+  v_had boolean;
+BEGIN
+  SELECT had_rpc INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the RPC is left standing';
+  ELSIF NOT v_had THEN
+    EXECUTE 'DROP FUNCTION IF EXISTS public.get_my_product_units(uuid)';
+  END IF;
+END $rpc$;
 
 -- 2. Drop the view FIRST — it depends on product_selling_units.
 --    product_images_public (641) depends on products_public: drop it first
@@ -111,9 +138,21 @@ DROP FUNCTION IF EXISTS public.get_my_product_units(uuid);
 DROP VIEW IF EXISTS public.product_images_public;
 DROP VIEW IF EXISTS public.products_public;
 
--- 3. Drop the RLS policy.
-DROP POLICY IF EXISTS product_selling_units_owner_manage
-  ON public.product_selling_units;
+-- 3. Drop the RLS policy - only if 910 created it. Same rule as the RPC: the
+--    apply drops and recreates the policy, so a database at canonical 704 ends
+--    the apply with 704's policy body and keeps it through the rollback.
+DO $pol$
+DECLARE
+  v_had boolean;
+BEGIN
+  SELECT had_policy INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the policy is left standing';
+  ELSIF NOT v_had THEN
+    EXECUTE 'DROP POLICY IF EXISTS product_selling_units_owner_manage
+               ON public.product_selling_units';
+  END IF;
+END $pol$;
 
 -- 3b. Revoke the DML grant 910 added. A rollback that leaves a privilege
 --     behind has not rolled back. The table itself stays (wrong-704 created
@@ -123,25 +162,56 @@ DROP POLICY IF EXISTS product_selling_units_owner_manage
 REVOKE SELECT, INSERT, UPDATE, DELETE
   ON public.product_selling_units FROM authenticated;
 
--- 4. Drop the 8 repair indexes.
-DROP INDEX IF EXISTS public.uq_product_selling_units_default;
-DROP INDEX IF EXISTS public.uq_product_selling_units_bundle_piece;
-DROP INDEX IF EXISTS public.uq_product_selling_units_carton;
-DROP INDEX IF EXISTS public.uq_product_selling_units_liter;
-DROP INDEX IF EXISTS public.uq_product_selling_units_pack;
-DROP INDEX IF EXISTS public.uq_product_selling_units_money;
-DROP INDEX IF EXISTS public.uq_product_selling_units_weight;
-DROP INDEX IF EXISTS public.idx_product_selling_units_product;
+-- 4. Drop the 8 repair indexes - only the ones 910 created. The apply creates
+--    them with IF NOT EXISTS, so on a database that already carried an index of
+--    the same name 910 created nothing there and this must leave it alone.
+DO $idx$
+DECLARE
+  v_had text[];
+  i     text;
+BEGIN
+  SELECT had_psu_indexes INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the indexes are left standing';
+    RETURN;
+  END IF;
+  FOREACH i IN ARRAY ARRAY['uq_product_selling_units_default',
+                           'uq_product_selling_units_bundle_piece',
+                           'uq_product_selling_units_carton',
+                           'uq_product_selling_units_liter',
+                           'uq_product_selling_units_pack',
+                           'uq_product_selling_units_money',
+                           'uq_product_selling_units_weight',
+                           'idx_product_selling_units_product'] LOOP
+    IF NOT (i = ANY (v_had)) THEN
+      EXECUTE format('DROP INDEX IF EXISTS public.%I', i);
+    END IF;
+  END LOOP;
+END $idx$;
 
--- 5. Drop the 4 repair constraints.
-ALTER TABLE public.product_selling_units
-  DROP CONSTRAINT IF EXISTS product_selling_units_money_ladder_chk;
-ALTER TABLE public.product_selling_units
-  DROP CONSTRAINT IF EXISTS product_selling_units_weight_ladder_chk;
-ALTER TABLE public.product_selling_units
-  DROP CONSTRAINT IF EXISTS product_selling_units_unit_kind_chk;
-ALTER TABLE public.product_selling_units
-  DROP CONSTRAINT IF EXISTS product_selling_units_kind_value_chk;
+-- 5. Drop the 4 repair constraints - only the ones 910 created. The apply
+--    drops and re-adds each one, so on a database at canonical 704 the body
+--    that survives the rollback is 704's own.
+DO $con$
+DECLARE
+  v_had text[];
+  k     text;
+BEGIN
+  SELECT had_psu_constraints INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NULL THEN
+    RAISE NOTICE '910 rollback: the marker predates the object record, so the constraints are left standing';
+    RETURN;
+  END IF;
+  FOREACH k IN ARRAY ARRAY['product_selling_units_money_ladder_chk',
+                           'product_selling_units_weight_ladder_chk',
+                           'product_selling_units_unit_kind_chk',
+                           'product_selling_units_kind_value_chk'] LOOP
+    IF NOT (k = ANY (v_had)) THEN
+      EXECUTE format('ALTER TABLE public.product_selling_units
+                        DROP CONSTRAINT IF EXISTS %I', k);
+    END IF;
+  END LOOP;
+END $con$;
 
 -- 6. Drop the 9 columns the repair added - only the ones it added. The marker
 --    names the canonical columns that were already there, and a database at
@@ -193,30 +263,58 @@ BEGIN
   END IF;
 END $$;
 
--- 8. Restore the 449 products_public view, byte-for-byte (449:296).
+-- 8. Restore the 449 products_public view, byte-for-byte (449:296) - but only
+--    on a database that had it before 910. Where 910 created the view,
+--    recreating it here would leave behind the object the rollback exists to
+--    remove.
 --    Plain CREATE VIEW (not OR REPLACE): OR REPLACE cannot drop the
 --    three 704 columns.
-CREATE VIEW public.products_public
-WITH (security_barrier = true) AS
-SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
-       p.description_ar, p.price, p.compare_at_price, p.image_url,
-       p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
-       p.updated_at
-  FROM public.products p
- WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m WHERE m.status = 'active');
-COMMENT ON VIEW public.products_public IS
-  '449: public product browse shape (guest menu, customer search). '
-  'Products of active merchants only; no sku/barcode/reorder_level/'
-  'stock_quantity/preset provenance. Owners read their own full rows via '
-  'get_my_products; no owner branch here by design.';
-REVOKE ALL ON public.products_public FROM PUBLIC;
-REVOKE ALL ON public.products_public FROM anon, authenticated;
-GRANT SELECT ON public.products_public TO anon, authenticated;
-
--- 8b. Recreate product_images_public (641), same body and grants.
-DO $imgview$
+DO $ppub$
+DECLARE
+  v_had boolean;
 BEGIN
-  IF to_regclass('public.product_images_public') IS NULL
+  SELECT had_products_public INTO v_had FROM public.migration_910_marker WHERE id;
+  -- Recorded absent: 910 created it, so the drop above already removed it and
+  -- recreating it here would leave an object the rollback exists to remove.
+  -- Recorded present, or unknown because the marker predates the record: put
+  -- the known-good 449 view back, because leaving the database without a view
+  -- is the loss this rollback is trying to avoid.
+  IF v_had IS FALSE THEN
+    RAISE NOTICE '910 rollback: products_public did not exist before 910, so it is not recreated';
+    RETURN;
+  END IF;
+  EXECUTE $v$
+  CREATE VIEW public.products_public
+  WITH (security_barrier = true) AS
+  SELECT p.id, p.merchant_id, p.category, p.name, p.name_ar, p.description,
+         p.description_ar, p.price, p.compare_at_price, p.image_url,
+         p.is_available, p.is_featured, p.sort_order, p.tags, p.created_at,
+         p.updated_at
+    FROM public.products p
+   WHERE p.merchant_id IN (SELECT m.id FROM public.merchants m WHERE m.status = 'active')
+  $v$;
+  EXECUTE $c$
+  COMMENT ON VIEW public.products_public IS
+    '449: public product browse shape (guest menu, customer search). '
+    'Products of active merchants only; no sku/barcode/reorder_level/'
+    'stock_quantity/preset provenance. Owners read their own full rows via '
+    'get_my_products; no owner branch here by design.'
+  $c$;
+  EXECUTE 'REVOKE ALL ON public.products_public FROM PUBLIC';
+  EXECUTE 'REVOKE ALL ON public.products_public FROM anon, authenticated';
+  EXECUTE 'GRANT SELECT ON public.products_public TO anon, authenticated';
+END $ppub$;
+
+-- 8b. Recreate product_images_public (641), same body and grants - only if the
+--     database had it before 910.
+DO $imgview$
+DECLARE
+  v_had boolean;
+BEGIN
+  SELECT had_product_images_public INTO v_had FROM public.migration_910_marker WHERE id;
+  IF v_had IS NOT FALSE
+     AND to_regclass('public.product_images_public') IS NULL
+     AND to_regclass('public.products_public') IS NOT NULL
      AND to_regclass('public.product_images') IS NOT NULL THEN
     EXECUTE $v$
       CREATE VIEW public.product_images_public

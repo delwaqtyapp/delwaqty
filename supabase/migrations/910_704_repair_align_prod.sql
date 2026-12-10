@@ -106,8 +106,41 @@ CREATE TABLE IF NOT EXISTS public.migration_910_marker (
   had_psu_columns text[] NOT NULL,
   had_products_columns text[] NOT NULL,
   product_selling_units_rows int NOT NULL,
-  products_rows int NOT NULL
+  products_rows int NOT NULL,
+  -- The objects 910 creates beside the columns. The apply creates the eight
+  -- indexes with IF NOT EXISTS and replaces the four constraints, the policy,
+  -- the RPC and the views, so on a database that already carried them 910
+  -- created none of them. Recording which were there is the same rule the
+  -- columns already follow: the rollback drops only what 910 created.
+  --
+  -- These six are deliberately NULLABLE with NO default, and the difference
+  -- between absent and false is the whole point:
+  --   NULL       the record is absent - a marker written before this file
+  --              recorded these objects. Unknown, so the rollback does not
+  --              drop: a leftover object is a cleanup, a dropped one is an
+  --              outage.
+  --   '{}'/false recorded: none of them was there, so 910 created them all
+  --              and the rollback removes them.
+  --   array/true recorded: these were there, and the rollback leaves them.
+  -- A default of '{}'/false would make every pre-existing marker claim 910
+  -- created all sixteen, which is the defect this record exists to close.
+  had_psu_indexes text[],
+  had_psu_constraints text[],
+  had_policy boolean,
+  had_rpc boolean,
+  had_products_public boolean,
+  had_product_images_public boolean
 );
+-- A marker written before this file has no object record, and these ALTERs
+-- leave it NULL rather than filling it in: NULL means unknown, and unknown
+-- means the rollback keeps its hands off.
+ALTER TABLE public.migration_910_marker
+  ADD COLUMN IF NOT EXISTS had_psu_indexes text[],
+  ADD COLUMN IF NOT EXISTS had_psu_constraints text[],
+  ADD COLUMN IF NOT EXISTS had_policy boolean,
+  ADD COLUMN IF NOT EXISTS had_rpc boolean,
+  ADD COLUMN IF NOT EXISTS had_products_public boolean,
+  ADD COLUMN IF NOT EXISTS had_product_images_public boolean;
 ALTER TABLE public.migration_910_marker ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.migration_910_marker FROM PUBLIC, anon, authenticated;
 
@@ -124,6 +157,12 @@ DECLARE
   v_changed boolean;
   v_psu_cols text[];
   v_prod_cols text[];
+  v_psu_idx  text[];
+  v_psu_cons text[];
+  v_policy   boolean;
+  v_rpc      boolean;
+  v_ppub     boolean;
+  v_pimg     boolean;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM information_schema.columns
                   WHERE table_schema = 'public' AND table_name = 'product_selling_units'
@@ -155,6 +194,38 @@ BEGIN
     FROM information_schema.columns
    WHERE table_schema = 'public' AND table_name = 'products'
      AND column_name IN ('base_unit_kind','min_money_amount','stock_grams');
+  -- Which of the objects 910 creates were already here. Read before any of
+  -- them is created or replaced below, so this is the shape 910 found.
+  SELECT coalesce(array_agg(c.relname::text ORDER BY c.relname), '{}'::text[])
+    INTO v_psu_idx
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public' AND c.relkind = 'i'
+     AND c.relname = ANY (ARRAY['uq_product_selling_units_default',
+                                'uq_product_selling_units_bundle_piece',
+                                'uq_product_selling_units_carton',
+                                'uq_product_selling_units_liter',
+                                'uq_product_selling_units_pack',
+                                'uq_product_selling_units_money',
+                                'uq_product_selling_units_weight',
+                                'idx_product_selling_units_product']);
+  SELECT coalesce(array_agg(con.conname::text ORDER BY con.conname), '{}'::text[])
+    INTO v_psu_cons
+    FROM pg_constraint con
+   WHERE con.conrelid = to_regclass('public.product_selling_units')
+     AND con.conname = ANY (ARRAY['product_selling_units_money_ladder_chk',
+                                  'product_selling_units_weight_ladder_chk',
+                                  'product_selling_units_unit_kind_chk',
+                                  'product_selling_units_kind_value_chk']);
+  SELECT EXISTS (SELECT 1 FROM pg_policies
+                  WHERE schemaname = 'public' AND tablename = 'product_selling_units'
+                    AND policyname = 'product_selling_units_owner_manage') INTO v_policy;
+  -- By signature, not by name: a function of the same name with a different
+  -- argument list is a different object, and recording it as "the RPC was
+  -- already here" would leave ours standing on a rollback that should drop it.
+  SELECT to_regprocedure('public.get_my_product_units(uuid)') IS NOT NULL INTO v_rpc;
+  SELECT to_regclass('public.products_public') IS NOT NULL INTO v_ppub;
+  SELECT to_regclass('public.product_images_public') IS NOT NULL INTO v_pimg;
   -- The single decision the guard reads. It is the OR of the same conditions
   -- the two backup branches below work under; if one of those widens, this
   -- widens with it in the same place.
@@ -164,9 +235,13 @@ BEGIN
                                           had_selling_unit_default, had_allows_kg,
                                           had_allows_piece, changed_something,
                                           had_psu_columns, had_products_columns,
-                                          product_selling_units_rows, products_rows)
+                                          product_selling_units_rows, products_rows,
+                                          had_psu_indexes, had_psu_constraints,
+                                          had_policy, had_rpc,
+                                          had_products_public, had_product_images_public)
   VALUES (true, v_le, v_pu, v_sud, v_kg, v_piece, v_changed,
-          v_psu_cols, v_prod_cols, v_psu, v_prod)
+          v_psu_cols, v_prod_cols, v_psu, v_prod,
+          v_psu_idx, v_psu_cons, v_policy, v_rpc, v_ppub, v_pimg)
   ON CONFLICT (id) DO NOTHING;
   GET DIAGNOSTICS v_ins = ROW_COUNT;
   IF v_ins = 1 THEN
@@ -185,6 +260,7 @@ SET search_path TO 'public', 'pg_temp'
 AS $fn$
 DECLARE
   v_changed boolean;
+  v_obj     jsonb;
 BEGIN
   IF to_regclass('public.migration_910_marker') IS NULL THEN
     RAISE EXCEPTION 'ROLLBACK_910_REFUSED: public.migration_910_marker is absent, so 910 never ran on this database';
@@ -194,6 +270,23 @@ BEGIN
   -- else, so widening the apply's condition cannot leave the guard refusing a
   -- database the apply repaired. The four per-column flags are the operator's
   -- record, not an input here.
+  -- The object record, read as jsonb so a marker table that has not been
+  -- widened (a marker written before this file, or a rollback run against an
+  -- older schema) reports absent instead of raising undefined_column.
+  -- Absent means the rollback cannot tell which of the eight indexes, four
+  -- constraints, policy, RPC and two views 910 created. It must not guess:
+  -- dropping the columns those objects sit on while keeping the objects either
+  -- fails or takes them with it, so this refuses before anything is dropped.
+  SELECT to_jsonb(m) INTO v_obj FROM public.migration_910_marker m WHERE m.id;
+  IF v_obj IS NULL
+     OR (v_obj->>'had_psu_indexes') IS NULL
+     OR (v_obj->>'had_psu_constraints') IS NULL
+     OR (v_obj->>'had_policy') IS NULL
+     OR (v_obj->>'had_rpc') IS NULL
+     OR (v_obj->>'had_products_public') IS NULL
+     OR (v_obj->>'had_product_images_public') IS NULL THEN
+    RAISE EXCEPTION 'ROLLBACK_910_REFUSED: the marker carries no object record (had_psu_indexes and the five beside it), so this rollback cannot tell which indexes, constraints, policy, RPC and views 910 created. Refusing rather than dropping objects that may predate it';
+  END IF;
   SELECT changed_something INTO v_changed
     FROM public.migration_910_marker WHERE id;
   IF v_changed IS NOT TRUE THEN

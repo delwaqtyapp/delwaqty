@@ -233,3 +233,11 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1306 drops product_selling_units_unit_kind_check, the narrow two-value CHECK 704 declares inline on
+# unit_kind (704:69, which Postgres names after the column), and it requires the two constraints 910
+# installs by name - product_selling_units_unit_kind_chk and product_selling_units_kind_value_chk -
+# because dropping the narrow check without them leaves unit_kind unconstrained. 1306's own guards refuse
+# in that state; this line makes the gate refuse before the batch runs instead.
+1306 requires 704 910

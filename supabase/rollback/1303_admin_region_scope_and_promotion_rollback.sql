@@ -10,7 +10,12 @@
 -- Pre-state, per body:
 --   _region_in_scope        baseline 2937-2954, including the unassigned-admin
 --                           branch that returns TRUE
---   _admin_exec_region      baseline 1116, self-target refused for everyone
+--   _admin_exec_region      baseline 1116 + 658, self-target refused for
+--                           everyone. The 658 ADMIN_REGION_ASSIGN guard is
+--                           part of the pre-state: it was working before 1303,
+--                           and a rollback that rewrote the body from the bare
+--                           baseline would wipe it, so the restored body
+--                           re-states the line in 658's own place, first.
 --   assign_admin_role       (text,text,text) as 385 wrote it, calling
 --                           _admin_exec_create with p_region_id NULL
 --   admin_assign_region_by_id  baseline 3837, INSERTing into
@@ -63,6 +68,8 @@ CREATE OR REPLACE FUNCTION public._admin_exec_region(p_actor uuid, p_admin_id uu
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
+  -- 658: the approver must hold the code, covering the target region. /* 658 */
+  PERFORM public._exec_requires_grant(p_actor, 'ADMIN_REGION_ASSIGN', p_region_id);
   IF p_admin_id = p_actor THEN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
@@ -308,6 +315,15 @@ DO $post$
 DECLARE
   v_def text;
 BEGIN
+  v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
+  IF position('/* 658 */' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: _admin_exec_region lost the 658 ADMIN_REGION_ASSIGN guard in the restore';
+  END IF;
+  IF position('_exec_requires_grant' in v_def) = 0
+     OR position('ADMIN_REGION_ASSIGN' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region';
+  END IF;
+
   v_def := pg_get_functiondef('public._region_in_scope(uuid,uuid)'::regprocedure);
   IF position('u.role = ''admin''' in v_def) = 0 THEN
     RAISE EXCEPTION '1303 rollback postcheck: _region_in_scope did not get its unassigned-admin branch back';
@@ -326,4 +342,5 @@ BEGIN
   END IF;
 END
 $post$;
+
 

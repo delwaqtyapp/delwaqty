@@ -88,7 +88,12 @@ BEGIN
   END IF;
 
   -- The two bodies this file rewrites are compared with the text they are
-  -- expected to have, not probed for substrings. The previous version of this
+  -- expected to have, not probed for substrings. The pre-image for
+  -- `_admin_exec_region` is the baseline body PLUS the 658 insert (658's
+  -- anchor surgery, which puts the ADMIN_REGION_ASSIGN guard first): a live
+  -- body without that line is a body this file would silently strip of a
+  -- working control, so the gate refuses it instead of rewriting it. The
+  -- previous version of this
   -- gate accepted a body if it contained 'RETURN true;' and
   -- 'admin_region_assignments', so a body carrying both and something extra
   -- passed - the same proxy a substring check always is. `prosrc` is the text
@@ -141,6 +146,8 @@ $x$, '\s+', ' ', 'g') THEN
   IF regexp_replace(v_body, '\s+', ' ', 'g')
      IS DISTINCT FROM regexp_replace($x$
 BEGIN
+  -- 658: the approver must hold the code, covering the target region. /* 658 */
+  PERFORM public._exec_requires_grant(p_actor, 'ADMIN_REGION_ASSIGN', p_region_id);
   IF p_admin_id = p_actor THEN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
@@ -170,7 +177,7 @@ BEGIN
                        'scope', p_scope));
 END;
 $x$, '\s+', ' ', 'g') THEN
-    v_missing := v_missing || format('_admin_exec_region is not the body 1303 rewrites (000_baseline.sql:1116); it reads: %s', left(v_body, 400));
+    v_missing := v_missing || format('_admin_exec_region is not the body 1303 rewrites (000_baseline.sql:1116 + 658); it reads: %s', left(v_body, 400));
   END IF;
 
   IF array_length(v_missing, 1) IS NOT NULL THEN
@@ -216,6 +223,10 @@ $function$;
 -- ── 2. The owner may change their own scope; nobody else may ─────────────────
 -- Everything else in this executor is left as it is: self-target refusal,
 -- supervisor-or-owner, scope vocabulary, region existence, containment, audit.
+-- The 658 line is re-stated here, first, in 658's own place (before the
+-- self-target check): a rewrite from the baseline does not inherit anchor
+-- injections, so a control that only lived in the old body would be wiped by
+-- this CREATE OR REPLACE. Restating it is what keeps it.
 CREATE OR REPLACE FUNCTION public._admin_exec_region(p_actor uuid, p_admin_id uuid, p_region_id uuid, p_scope text DEFAULT 'descendants'::text)
  RETURNS void
  LANGUAGE plpgsql
@@ -223,6 +234,8 @@ CREATE OR REPLACE FUNCTION public._admin_exec_region(p_actor uuid, p_admin_id uu
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
+  -- 658: the approver must hold the code, covering the target region. /* 658 */
+  PERFORM public._exec_requires_grant(p_actor, 'ADMIN_REGION_ASSIGN', p_region_id);
   IF p_admin_id = p_actor AND NOT public._is_owner_uid(p_actor) THEN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
@@ -440,6 +453,15 @@ BEGIN
     RAISE EXCEPTION '1303 postcheck: _region_in_scope lost its owner branch';
   END IF;
 
+  v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
+  IF position('/* 658 */' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: _admin_exec_region lost the 658 ADMIN_REGION_ASSIGN guard in the rewrite';
+  END IF;
+  IF position('_exec_requires_grant' in v_def) = 0
+     OR position('ADMIN_REGION_ASSIGN' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: _admin_exec_region does not require the ADMIN_REGION_ASSIGN code for the target region';
+  END IF;
+
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);
   IF position('INSERT INTO public.admin_region_assignments' in v_def) > 0 THEN
     RAISE EXCEPTION '1303 postcheck: admin_assign_region_by_id still writes the assignment table itself';
@@ -461,4 +483,5 @@ BEGIN
   RAISE NOTICE '%', v_note;
 END
 $post$;
+
 

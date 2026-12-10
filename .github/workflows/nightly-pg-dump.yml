@@ -180,6 +180,12 @@ jobs:
           # counts so COUNTED above still counts tables only, and before the manifest is
           # encrypted so they travel inside it.
           #
+          # All three figures exclude extension members: pg_dump --schema=public does not emit
+          # an extension's own functions or relations (it emits CREATE EXTENSION and the target
+          # rebuilds them), so counting them on the source compares two different predicates.
+          # Measured on a production-shaped copy: 2,147 functions in public against 1,062 after
+          # the restore, and the whole difference was extension members.
+          #
           # The function-body hash is built on a function's identity - schema, name, argument
           # types - and never on its OID. An OID is assigned by the target at CREATE FUNCTION,
           # so a hash containing one can never agree across a dump and a restore: measured on
@@ -189,13 +195,19 @@ jobs:
           # sides. This expression must stay character-identical to the one in
           # scripts/restore_check.sh; a mismatch here is a true-red every night.
           /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 >> "$COUNTS" <<'FIGURES'
-          SELECT '#functions', count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
+          SELECT '#functions', count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname='public'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=p.oid AND d.deptype='e')
           UNION ALL
-          SELECT '#relations', count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','v','m','p')
+          SELECT '#relations', count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+           WHERE n.nspname='public' AND c.relkind IN ('r','v','m','p')
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=c.oid AND d.deptype='e')
           UNION ALL
           SELECT '#bodyhash', (SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), '-') FROM (
              SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' || ':' || md5(p.prosrc) AS h
-               FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') s);
+               FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public'
+                AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=p.oid AND d.deptype='e')) s);
           FIGURES
           echo "tables with data in the dump: $DUMPED; counts captured: $COUNTED"
           # Both numbers must be at least 1. Equal zeros are an empty dump, and an empty

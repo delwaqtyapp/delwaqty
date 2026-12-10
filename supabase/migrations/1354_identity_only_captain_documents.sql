@@ -1,4 +1,4 @@
--- 1314: a captain is asked for his national ID and nothing else, until the platform switches the
+-- 1354: a captain is asked for his national ID and nothing else, until the platform switches the
 -- vehicle papers on for everybody at once.
 --
 -- THE DECISION, 9 December: the national ID is the only document required of a captain, at signup
@@ -77,7 +77,7 @@ ALTER TABLE public.platform_settings
 --
 -- PIN. The body replaced here is md5 074e58ae24b148f7441b91c8db05d45e length 2005, measured on
 -- PG 17 on 2026-12-10 by installing 443's text and reading prosrc back.
-DO $guard1314$
+DO $guard1354$
 DECLARE
   v_md5 text;
   v_len integer;
@@ -86,10 +86,10 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'guard_platform_settings_owner_fields';
   IF v_md5 IS DISTINCT FROM '074e58ae24b148f7441b91c8db05d45e' OR v_len IS DISTINCT FROM 2005 THEN
-    RAISE EXCEPTION '1314: guard_platform_settings_owner_fields is md5 % length %, not the body this file was written against (074e58ae24b148f7441b91c8db05d45e / 2005); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
+    RAISE EXCEPTION '1354: guard_platform_settings_owner_fields is md5 % length %, not the body this file was written against (074e58ae24b148f7441b91c8db05d45e / 2005); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
   END IF;
 END
-$guard1314$;
+$guard1354$;
 
 CREATE OR REPLACE FUNCTION public.guard_platform_settings_owner_fields()
  RETURNS trigger
@@ -125,7 +125,7 @@ BEGIN
         RAISE EXCEPTION 'Only the platform owner can change the WhatsApp OTP destination';
       END IF;
     END IF;
-    -- 1314: the captain vehicle-document switch is owner-only, at the table and not only at the RPC.
+    -- 1354: the captain vehicle-document switch is owner-only, at the table and not only at the RPC.
     IF TG_OP = 'UPDATE' AND NEW.require_captain_vehicle_documents IS DISTINCT FROM OLD.require_captain_vehicle_documents THEN
       IF NOT public._is_owner_uid(auth.uid()) THEN
         RAISE EXCEPTION 'Only the platform owner can change captain document requirements';
@@ -150,7 +150,7 @@ BEGIN
 END;
 $function$;
 
-DO $m1314$
+DO $m1354$
 DECLARE
   v_md5  text;
   v_len  integer;
@@ -169,9 +169,9 @@ BEGIN
   -- not its function. Production was measured on 2026-12-10 and carries the pinned body, so the
   -- state is latent here rather than live, which is exactly when it is cheap to handle.
   IF v_md5 IS NULL THEN
-    RAISE NOTICE '1314 pre-image: driver_application_documents_ready is ABSENT, so this file installs its own body';
+    RAISE NOTICE '1354 pre-image: driver_application_documents_ready is ABSENT, so this file installs its own body';
   ELSIF v_md5 IS DISTINCT FROM '33925845726efeafd2ac624de3476f00' OR v_len IS DISTINCT FROM 448 THEN
-    RAISE EXCEPTION '1314: driver_application_documents_ready is present but is md5 % length %, not the body this file was written against (33925845726efeafd2ac624de3476f00 / 448); refusing to patch a body it was not written against', v_md5, v_len;
+    RAISE EXCEPTION '1354: driver_application_documents_ready is present but is md5 % length %, not the body this file was written against (33925845726efeafd2ac624de3476f00 / 448); refusing to patch a body it was not written against', v_md5, v_len;
   END IF;
 
   SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
@@ -188,12 +188,12 @@ BEGIN
   -- not its function. Production was measured on 2026-12-10 and carries the pinned body, so the
   -- state is latent here rather than live, which is exactly when it is cheap to handle.
   IF v_md5 IS NULL THEN
-    RAISE NOTICE '1314 pre-image: driver_missing_documents_790 is ABSENT, so this file installs its own body';
+    RAISE NOTICE '1354 pre-image: driver_missing_documents_790 is ABSENT, so this file installs its own body';
   ELSIF v_md5 IS DISTINCT FROM '441f38402df407080ec543116d632896' OR v_len IS DISTINCT FROM 581 THEN
-    RAISE EXCEPTION '1314: driver_missing_documents_790 is present but is md5 % length %, not the body this file was written against (441f38402df407080ec543116d632896 / 581); refusing to patch a body it was not written against', v_md5, v_len;
+    RAISE EXCEPTION '1354: driver_missing_documents_790 is present but is md5 % length %, not the body this file was written against (441f38402df407080ec543116d632896 / 581); refusing to patch a body it was not written against', v_md5, v_len;
   END IF;
 END
-$m1314$;
+$m1354$;
 
 -- The rule, in one place. Identity is always required; the two vehicle papers only while the switch
 -- is on.
@@ -326,7 +326,7 @@ GRANT EXECUTE ON FUNCTION public.set_require_captain_vehicle_documents(boolean) 
 -- Postchecks. The rewrite is proved by a marker rather than by a hash of this file's own output: a
 -- hash filled in after running the file is a hash of what the machine produced, and the next edit to
 -- the file silently invalidates it. The load-bearing pin is the pre-image, asserted above.
-DO $post1314$
+DO $post1354$
 DECLARE
   v_ready  text;
   v_miss   text;
@@ -337,7 +337,7 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready'
      AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_ready IS NULL OR position('driver_missing_documents_790' in v_ready) = 0 THEN
-    RAISE EXCEPTION '1314: driver_application_documents_ready was not rewritten to read the one rule (body: %)', left(coalesce(v_ready,'absent'), 120);
+    RAISE EXCEPTION '1354: driver_application_documents_ready was not rewritten to read the one rule (body: %)', left(coalesce(v_ready,'absent'), 120);
   END IF;
 
   SELECT p.prosrc INTO v_miss
@@ -347,10 +347,10 @@ BEGIN
   IF v_miss IS NULL
      OR position('require_captain_vehicle_documents' in v_miss) = 0
      OR position('_driver_identity_on_file' in v_miss) = 0 THEN
-    RAISE EXCEPTION '1314: driver_missing_documents_790 does not carry both the switch and the identity predicate (body: %)', left(coalesce(v_miss,'absent'), 160);
+    RAISE EXCEPTION '1354: driver_missing_documents_790 does not carry both the switch and the identity predicate (body: %)', left(coalesce(v_miss,'absent'), 160);
   END IF;
   IF md5(v_miss) = '441f38402df407080ec543116d632896' THEN
-    RAISE EXCEPTION '1314: driver_missing_documents_790 is byte-identical to the body this file replaced, so the rewrite did not take';
+    RAISE EXCEPTION '1354: driver_missing_documents_790 is byte-identical to the body this file replaced, so the rewrite did not take';
   END IF;
 
   SELECT is_nullable, column_default INTO v_col
@@ -358,10 +358,10 @@ BEGIN
    WHERE table_schema = 'public' AND table_name = 'platform_settings'
      AND column_name = 'require_captain_vehicle_documents';
   IF v_col IS NULL THEN
-    RAISE EXCEPTION '1314: platform_settings.require_captain_vehicle_documents was not created';
+    RAISE EXCEPTION '1354: platform_settings.require_captain_vehicle_documents was not created';
   END IF;
   IF v_col.is_nullable <> 'NO' OR v_col.column_default IS DISTINCT FROM 'false' THEN
-    RAISE EXCEPTION '1314: the switch must be NOT NULL DEFAULT false, found nullable=% default=%', v_col.is_nullable, coalesce(v_col.column_default,'none');
+    RAISE EXCEPTION '1354: the switch must be NOT NULL DEFAULT false, found nullable=% default=%', v_col.is_nullable, coalesce(v_col.column_default,'none');
   END IF;
 
   IF NOT EXISTS (
@@ -369,7 +369,7 @@ BEGIN
      WHERE n.nspname = 'public' AND p.proname = 'guard_platform_settings_owner_fields'
        AND position('require_captain_vehicle_documents' in p.prosrc) > 0
   ) THEN
-    RAISE EXCEPTION '1314: guard_platform_settings_owner_fields does not guard the captain switch, so any country admin could set it through a direct UPDATE';
+    RAISE EXCEPTION '1354: guard_platform_settings_owner_fields does not guard the captain switch, so any country admin could set it through a direct UPDATE';
   END IF;
 
   IF NOT EXISTS (
@@ -377,7 +377,7 @@ BEGIN
      WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790'
        AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid, p_include_vehicle boolean'
   ) THEN
-    RAISE EXCEPTION '1314: the two-argument rule is absent, so the count has nothing to agree with';
+    RAISE EXCEPTION '1354: the two-argument rule is absent, so the count has nothing to agree with';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -385,13 +385,13 @@ BEGIN
        AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid'
        AND position('NULL::boolean' in p.prosrc) > 0
   ) THEN
-    RAISE EXCEPTION '1314: the one-argument form does not delegate to the two-argument rule, so there are two rules again';
+    RAISE EXCEPTION '1354: the one-argument form does not delegate to the two-argument rule, so there are two rules again';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                   WHERE n.nspname = 'public' AND p.proname = 'admin_captains_affected_by_docs_switch') THEN
-    RAISE EXCEPTION '1314: admin_captains_affected_by_docs_switch is absent';
+    RAISE EXCEPTION '1354: admin_captains_affected_by_docs_switch is absent';
   END IF;
 
-  RAISE NOTICE '1314: both gates now read one rule; the vehicle papers are % (platform_settings.require_captain_vehicle_documents)', CASE WHEN (SELECT require_captain_vehicle_documents FROM public.platform_settings WHERE id='default') THEN 'REQUIRED' ELSE 'optional' END;
+  RAISE NOTICE '1354: both gates now read one rule; the vehicle papers are % (platform_settings.require_captain_vehicle_documents)', CASE WHEN (SELECT require_captain_vehicle_documents FROM public.platform_settings WHERE id='default') THEN 'REQUIRED' ELSE 'optional' END;
 END
-$post1314$;
+$post1354$;

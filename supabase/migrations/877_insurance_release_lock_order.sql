@@ -19,8 +19,8 @@
 -- THE RULE, for whoever adds a third path: a function that touches a
 -- driver_insurance_reservations row takes the driver_insurance_accounts row
 -- for that driver first. Account, then reservation, always. In 894's global
--- settlement order that puts the insurance pair between direct_handoffs and
--- merchant_commission_accounts, account first.
+-- settlement order that puts the insurance pair between driver_obligations and
+-- direct_handoffs, account first.
 --
 -- Proof: supabase/harness/877_lock_order_harness.sh applies the shipped body
 -- of the 749 revision and of this one to two real sessions, and shows the

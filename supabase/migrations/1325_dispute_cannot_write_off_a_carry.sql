@@ -37,7 +37,9 @@
 --
 -- THE PRE-IMAGE, AND THE RULE. The installed body is not 1174's text: 1289 patches it four times
 -- through pg_get_functiondef. The pin is the composed body, 7582 characters, prosrc md5
--- 825487c7244e104d9b3cc6fc4670e015. Before pinning any function in this chain, find the last
+-- 825487c7244e104d9b3cc6fc4670e015. That pin was re-derived from the chain rather than remembered:
+-- 1174's prosrc, then 1289's four anchors applied in order, each exactly once as 1289 itself
+-- asserts, hashed. Before pinning any function in this chain, find the last
 -- writer: 1174 creates this one and 1289 rewrites it, exactly as 533 creates _mwallet_post and 749
 -- rewrites it, and 000 creates driver_confirm_settlement and 570 and 1289 rewrite it. Three of the
 -- four functions this lane has pinned today were patched after creation, so the last writer is the

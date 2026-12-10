@@ -45,6 +45,11 @@ BEGIN
   VALUES (v_merchant, 'zz1320-shop', v_m_user, 'cafe', 'active');
 
   -- ── _wallet_credit: money in, so the strict form ──────────────────────────
+  -- The kind is 'adjust' because 851:117 pins driver_commission_ledger.kind to
+  -- topup/commission/commission_reversal/adjust/trip_start_no_scan_penalty, and the merchant ledger
+  -- has its own list in the same place. An invented kind does not test the guard: it fails the
+  -- ledger's own CHECK first, and an assertion that only asks "was something raised" cannot tell
+  -- the two apart.
   PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
 
   v_res := public._wallet_credit(v_user, 'NaN'::numeric, '1320 NaN', 'test_1320', NULL);
@@ -71,7 +76,7 @@ BEGIN
   -- ── _dwallet_post: signed, so the abs form ───────────────────────────────
   v_raised := false;
   BEGIN
-    v_num := public._dwallet_post(v_drv, 'test_1320', 'NaN'::numeric, NULL, '1320 NaN', NULL);
+    v_num := public._dwallet_post(v_drv, 'adjust', 'NaN'::numeric, NULL, '1320 NaN', NULL);
   EXCEPTION WHEN others THEN
     v_raised := true; v_msg := SQLERRM;
   END;
@@ -79,18 +84,18 @@ BEGIN
   ASSERT position('finite number' in coalesce(v_msg, '')) > 0,
     format('_dwallet_post must say why it refused, it said %s', coalesce(v_msg, '(no message)'));
 
-  v_num := public._dwallet_post(v_drv, 'test_1320', -5, NULL, '1320 debit', NULL);
+  v_num := public._dwallet_post(v_drv, 'adjust', -5, NULL, '1320 debit', NULL);
   ASSERT v_num = -5,
     format('_dwallet_post must still post a debit of 5, it returned %s', coalesce(v_num::text, 'null'));
 
-  v_num := public._dwallet_post(v_drv, 'test_1320b', 3, NULL, '1320 credit', NULL);
+  v_num := public._dwallet_post(v_drv, 'adjust', 3, NULL, '1320 credit', NULL);
   ASSERT v_num = -2,
     format('_dwallet_post must add a credit to the balance it holds, it returned %s', coalesce(v_num::text, 'null'));
 
   -- ── _mwallet_post: signed, same form, its own ledger ─────────────────────
   v_raised := false; v_msg := NULL;
   BEGIN
-    v_num := public._mwallet_post(v_merchant, 'test_1320', 'NaN'::numeric, NULL, '1320 NaN', NULL);
+    v_num := public._mwallet_post(v_merchant, 'adjust', 'NaN'::numeric, NULL, '1320 NaN', NULL);
   EXCEPTION WHEN others THEN
     v_raised := true; v_msg := SQLERRM;
   END;
@@ -98,13 +103,13 @@ BEGIN
   ASSERT position('finite number' in coalesce(v_msg, '')) > 0,
     format('_mwallet_post must refuse NaN at its own guard, not by failing something else: it said %s', coalesce(v_msg, '(no message)'));
 
-  v_num := public._mwallet_post(v_merchant, 'test_1320', -5, NULL, '1320 debit', NULL);
+  v_num := public._mwallet_post(v_merchant, 'adjust', -5, NULL, '1320 debit', NULL);
   ASSERT v_num = -5,
     format('_mwallet_post must still post a debit of 5, it returned %s', coalesce(v_num::text, 'null'));
 
   v_raised := false; v_msg := NULL;
   BEGIN
-    v_num := public._mwallet_post(v_merchant, 'test_1320i', 'Infinity'::numeric, NULL, '1320 Infinity', NULL);
+    v_num := public._mwallet_post(v_merchant, 'adjust', 'Infinity'::numeric, NULL, '1320 Infinity', NULL);
   EXCEPTION WHEN others THEN
     v_raised := true; v_msg := SQLERRM;
   END;

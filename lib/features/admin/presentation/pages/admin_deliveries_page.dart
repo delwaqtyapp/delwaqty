@@ -12,6 +12,7 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 final _adminDeliveriesProvider =
     FutureProvider.family<List<Map<String, dynamic>>, String?>((
@@ -80,43 +81,45 @@ class _AdminDeliveriesPageState extends ConsumerState<AdminDeliveriesPage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             child: PremiumCard(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    _ServiceChip(
-                      label: l10n.all,
-                      selected: _serviceFilter.isEmpty,
-                      onTap: () => setState(() => _serviceFilter = ''),
-                      cs: cs,
-                    ),
-                    _ServiceChip(
-                      label: l10n.food,
-                      selected: _serviceFilter == 'food',
-                      onTap: () => setState(() => _serviceFilter = 'food'),
-                      cs: cs,
-                    ),
-                    _ServiceChip(
-                      label: l10n.grocery,
-                      selected: _serviceFilter == 'grocery',
-                      onTap: () => setState(() => _serviceFilter = 'grocery'),
-                      cs: cs,
-                    ),
-                    _ServiceChip(
-                      label: l10n.parcel,
-                      selected: _serviceFilter == 'parcel',
-                      onTap: () => setState(() => _serviceFilter = 'parcel'),
-                      cs: cs,
-                    ),
-                    _ServiceChip(
-                      label: l10n.package,
-                      selected: _serviceFilter == 'direct_delivery',
-                      onTap: () =>
-                          setState(() => _serviceFilter = 'direct_delivery'),
-                      cs: cs,
-                    ),
-                  ],
+              child: EdgeFade(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      _ServiceChip(
+                        label: l10n.all,
+                        selected: _serviceFilter.isEmpty,
+                        onTap: () => setState(() => _serviceFilter = ''),
+                        cs: cs,
+                      ),
+                      _ServiceChip(
+                        label: l10n.food,
+                        selected: _serviceFilter == 'food',
+                        onTap: () => setState(() => _serviceFilter = 'food'),
+                        cs: cs,
+                      ),
+                      _ServiceChip(
+                        label: l10n.grocery,
+                        selected: _serviceFilter == 'grocery',
+                        onTap: () => setState(() => _serviceFilter = 'grocery'),
+                        cs: cs,
+                      ),
+                      _ServiceChip(
+                        label: l10n.parcel,
+                        selected: _serviceFilter == 'parcel',
+                        onTap: () => setState(() => _serviceFilter = 'parcel'),
+                        cs: cs,
+                      ),
+                      _ServiceChip(
+                        label: l10n.package,
+                        selected: _serviceFilter == 'direct_delivery',
+                        onTap: () =>
+                            setState(() => _serviceFilter = 'direct_delivery'),
+                        cs: cs,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

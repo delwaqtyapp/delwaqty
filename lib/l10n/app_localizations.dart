@@ -8942,6 +8942,12 @@ abstract class AppLocalizations {
   /// **'{percent}% off'**
   String discountPercent(Object percent);
 
+  /// No description provided for @offerBadgeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} OFF'**
+  String offerBadgeLabel(String value);
+
   /// No description provided for @platformCredit.
   ///
   /// In en, this message translates to:

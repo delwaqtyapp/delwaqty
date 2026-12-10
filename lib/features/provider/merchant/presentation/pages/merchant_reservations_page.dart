@@ -22,6 +22,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -270,25 +271,28 @@ class _MerchantReservationsPageState
 
     return SizedBox(
       height: 56,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
+      child: EdgeFade(
+        child: ListView.separated(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
+          ),
+          scrollDirection: Axis.horizontal,
+          itemCount: filters.length,
+          separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
+          itemBuilder: (context, index) {
+            final filter = filters[index];
+            final isSelected = currentFilter == filter.key;
+            return FilterChip(
+              label: Text(filter.value ?? ''),
+              selected: isSelected,
+              onSelected: (_) {
+                ref.read(_reservationsFilterProvider.notifier).state =
+                    filter.key;
+              },
+            );
+          },
         ),
-        scrollDirection: Axis.horizontal,
-        itemCount: filters.length,
-        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.sm),
-        itemBuilder: (context, index) {
-          final filter = filters[index];
-          final isSelected = currentFilter == filter.key;
-          return FilterChip(
-            label: Text(filter.value ?? ''),
-            selected: isSelected,
-            onSelected: (_) {
-              ref.read(_reservationsFilterProvider.notifier).state = filter.key;
-            },
-          );
-        },
       ),
     );
   }

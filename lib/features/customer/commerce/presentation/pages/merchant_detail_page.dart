@@ -18,6 +18,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/reviewe
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/merchant_share_sheet.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/product_image.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/share_merchant_button.dart';
+import 'package:delwaqty/core/utils/percent_format.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
@@ -30,6 +31,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -650,15 +652,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               ),
               SizedBox(
                 height: 140,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: offers.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) => _OfferCard(
-                    product: offers[index],
-                    merchantId: widget.merchantId,
-                    merchant: merchant,
+                child: EdgeFade(
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: offers.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) => _OfferCard(
+                      product: offers[index],
+                      merchantId: widget.merchantId,
+                      merchant: merchant,
+                    ),
                   ),
                 ),
               ),
@@ -685,15 +689,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               ),
               SizedBox(
                 height: 140,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: popular.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 10),
-                  itemBuilder: (context, index) => _OfferCard(
-                    product: popular[index],
-                    merchantId: widget.merchantId,
-                    merchant: merchant,
+                child: EdgeFade(
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: popular.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, index) => _OfferCard(
+                      product: popular[index],
+                      merchantId: widget.merchantId,
+                      merchant: merchant,
+                    ),
                   ),
                 ),
               ),
@@ -728,41 +734,43 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             if (categories.isEmpty) return const SizedBox.shrink();
             return SizedBox(
               height: 40,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: categories.length + 1,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  if (index == 0) {
-                    final isSelected = _selectedCategoryId == null;
+              child: EdgeFade(
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: categories.length + 1,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      final isSelected = _selectedCategoryId == null;
+                      return _CategoryChip(
+                        label: l10n.allCategories,
+                        isSelected: isSelected,
+                        onTap: () => setState(() {
+                          _selectedCategoryId = null;
+                          _filteredProductsFuture = ref
+                              .read(productRepositoryProvider)
+                              .getProducts(merchantId: widget.merchantId);
+                        }),
+                      );
+                    }
+                    final category = categories[index - 1];
+                    final isSelected = _selectedCategoryId == category;
                     return _CategoryChip(
-                      label: l10n.allCategories,
+                      label: category,
                       isSelected: isSelected,
                       onTap: () => setState(() {
-                        _selectedCategoryId = null;
+                        _selectedCategoryId = isSelected ? null : category;
                         _filteredProductsFuture = ref
                             .read(productRepositoryProvider)
-                            .getProducts(merchantId: widget.merchantId);
+                            .getProducts(
+                              merchantId: widget.merchantId,
+                              categoryId: _selectedCategoryId,
+                            );
                       }),
                     );
-                  }
-                  final category = categories[index - 1];
-                  final isSelected = _selectedCategoryId == category;
-                  return _CategoryChip(
-                    label: category,
-                    isSelected: isSelected,
-                    onTap: () => setState(() {
-                      _selectedCategoryId = isSelected ? null : category;
-                      _filteredProductsFuture = ref
-                          .read(productRepositoryProvider)
-                          .getProducts(
-                            merchantId: widget.merchantId,
-                            categoryId: _selectedCategoryId,
-                          );
-                    }),
-                  );
-                },
+                  },
+                ),
               ),
             );
           },
@@ -1248,15 +1256,17 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
             ),
             SizedBox(
               height: 120,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: similar.length.clamp(0, 5),
-                separatorBuilder: (_, _) => const SizedBox(width: 10),
-                itemBuilder: (context, index) {
-                  final m = similar[index];
-                  return _SimilarMerchantCard(merchant: m);
-                },
+              child: EdgeFade(
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: similar.length.clamp(0, 5),
+                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                  itemBuilder: (context, index) {
+                    final m = similar[index];
+                    return _SimilarMerchantCard(merchant: m);
+                  },
+                ),
               ),
             ),
           ],
@@ -1580,7 +1590,10 @@ class _OfferCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        '-$discount%',
+                        formatPercent(
+                          -discount / 100,
+                          locale: Localizations.localeOf(context).languageCode,
+                        ),
                         style: context.textTheme.labelSmall?.copyWith(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,

@@ -12,6 +12,7 @@ import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/core/utils/percent_format.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -255,9 +256,12 @@ class _OfferCard extends StatelessWidget {
     final theme = Theme.of(context);
 
     final isPercentage = offer.discountType == 'percentage';
-    final discountText = isPercentage
-        ? '${offer.discountValue.toStringAsFixed(0)}% OFF'
-        : '${formatMoney(offer.discountValue)} ${l10n.currencySymbol} OFF';
+    final String locale = Localizations.localeOf(context).languageCode;
+    final discountText = l10n.offerBadgeLabel(
+      isPercentage
+          ? formatPercent(offer.discountValue / 100, locale: locale)
+          : '${formatMoney(offer.discountValue)} ${l10n.currencySymbol}',
+    );
 
     final isExpired =
         offer.expiresAt != null && offer.expiresAt!.isBefore(DateTime.now());

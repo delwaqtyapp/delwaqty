@@ -10,6 +10,7 @@ import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.da
 import 'package:delwaqty/features/provider/merchant/presentation/pages/merchant_payouts_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 /// Admin queue for merchant payout requests. Approving debits the merchant
 /// ledger (admin_review_payout re-checks the balance under lock). The server
@@ -334,33 +335,35 @@ class _AdminPayoutRequestsPageState extends State<AdminPayoutRequestsPage> {
       ),
       body: Column(
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                for (final s in _filters)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Builder(
-                      builder: (chipContext) => ChoiceChip(
-                        label: Text(_filterLabel(l10n, s)),
-                        selected: _status == s,
-                        onSelected: (_) {
-                          if (_status == s) return;
-                          setState(() => _status = s);
-                          Scrollable.ensureVisible(
-                            chipContext,
-                            alignment: 0.5,
-                            duration: const Duration(milliseconds: 250),
-                            curve: Curves.easeOut,
-                          );
-                          _load();
-                        },
+          EdgeFade(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Row(
+                children: [
+                  for (final s in _filters)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Builder(
+                        builder: (chipContext) => ChoiceChip(
+                          label: Text(_filterLabel(l10n, s)),
+                          selected: _status == s,
+                          onSelected: (_) {
+                            if (_status == s) return;
+                            setState(() => _status = s);
+                            Scrollable.ensureVisible(
+                              chipContext,
+                              alignment: 0.5,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOut,
+                            );
+                            _load();
+                          },
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
           Expanded(

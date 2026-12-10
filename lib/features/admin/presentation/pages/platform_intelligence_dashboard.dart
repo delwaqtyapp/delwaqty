@@ -21,6 +21,7 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 class PlatformIntelligenceDashboard extends ConsumerStatefulWidget {
   const PlatformIntelligenceDashboard({super.key});
@@ -552,41 +553,43 @@ class _PlatformIntelligenceDashboardState
             const SizedBox(height: 6),
             SizedBox(
               height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: subRegions.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 6),
-                itemBuilder: (context, index) {
-                  final place = subRegions[index];
-                  return ActionChip(
-                    avatar: Icon(
-                      _regionTypeIcon(place.type),
-                      size: 15,
-                      color: const Color(0xFF0D9488),
-                    ),
-                    label: Text(
-                      '${place.nameAr} (${_regionTypeLabel(place.type, l10n)})',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
+              child: EdgeFade(
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: subRegions.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (context, index) {
+                    final place = subRegions[index];
+                    return ActionChip(
+                      avatar: Icon(
+                        _regionTypeIcon(place.type),
+                        size: 15,
+                        color: const Color(0xFF0D9488),
                       ),
-                    ),
-                    backgroundColor: const Color(0xFF0D9488)
-                        .withValues(alpha: 0.09),
-                    side: BorderSide(
-                      color: const Color(0xFF0D9488).withValues(alpha: 0.25),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.radiusFull,
+                      label: Text(
+                        '${place.nameAr} (${_regionTypeLabel(place.type, l10n)})',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    onPressed: () {
-                      ref.read(adminScopeRegionProvider.notifier).state =
-                          place.id;
-                    },
-                  );
-                },
+                      backgroundColor: const Color(0xFF0D9488)
+                          .withValues(alpha: 0.09),
+                      side: BorderSide(
+                        color: const Color(0xFF0D9488).withValues(alpha: 0.25),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusFull,
+                        ),
+                      ),
+                      onPressed: () {
+                        ref.read(adminScopeRegionProvider.notifier).state =
+                            place.id;
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           ],
@@ -618,62 +621,64 @@ class _PlatformIntelligenceDashboardState
             const SizedBox(height: 6),
             SizedBox(
               height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: prioritizedAdmins.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 6),
-                itemBuilder: (context, index) {
-                  final admin = prioritizedAdmins[index];
-                  final isCurrentAdminRegion =
-                      scopeRegion != null && admin.regionId == scopeRegion;
-                  final displayName =
-                      (admin.fullName != null &&
-                          admin.fullName!.trim().isNotEmpty)
-                      ? admin.fullName!.trim()
-                      : admin.email;
-                  final regionLabel =
-                      (admin.regionName != null &&
-                          admin.regionName!.trim().isNotEmpty)
-                      ? admin.regionName!.trim()
-                      : l10n.regions;
+              child: EdgeFade(
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: prioritizedAdmins.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 6),
+                  itemBuilder: (context, index) {
+                    final admin = prioritizedAdmins[index];
+                    final isCurrentAdminRegion =
+                        scopeRegion != null && admin.regionId == scopeRegion;
+                    final displayName =
+                        (admin.fullName != null &&
+                            admin.fullName!.trim().isNotEmpty)
+                        ? admin.fullName!.trim()
+                        : admin.email;
+                    final regionLabel =
+                        (admin.regionName != null &&
+                            admin.regionName!.trim().isNotEmpty)
+                        ? admin.regionName!.trim()
+                        : l10n.regions;
 
-                  return FilterChip(
-                    selected: isCurrentAdminRegion,
-                    showCheckmark: false,
-                    avatar: Icon(
-                      Icons.verified_user_rounded,
-                      size: 15,
-                      color: isCurrentAdminRegion
-                          ? cs.onPrimary
-                          : const Color(0xFF5B3DF0),
-                    ),
-                    label: Text(
-                      '$displayName • $regionLabel',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
+                    return FilterChip(
+                      selected: isCurrentAdminRegion,
+                      showCheckmark: false,
+                      avatar: Icon(
+                        Icons.verified_user_rounded,
+                        size: 15,
                         color: isCurrentAdminRegion
                             ? cs.onPrimary
-                            : cs.onSurface,
+                            : const Color(0xFF5B3DF0),
                       ),
-                    ),
-                    selectedColor: const Color(0xFF5B3DF0),
-                    backgroundColor: const Color(0xFF5B3DF0)
-                        .withValues(alpha: 0.08),
-                    side: BorderSide(
-                      color: const Color(0xFF5B3DF0).withValues(alpha: 0.25),
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(
-                        AppSpacing.radiusFull,
+                      label: Text(
+                        '$displayName • $regionLabel',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isCurrentAdminRegion
+                              ? cs.onPrimary
+                              : cs.onSurface,
+                        ),
                       ),
-                    ),
-                    onSelected: (_) {
-                      ref.read(adminScopeRegionProvider.notifier).state =
-                          admin.regionId;
-                    },
-                  );
-                },
+                      selectedColor: const Color(0xFF5B3DF0),
+                      backgroundColor: const Color(0xFF5B3DF0)
+                          .withValues(alpha: 0.08),
+                      side: BorderSide(
+                        color: const Color(0xFF5B3DF0).withValues(alpha: 0.25),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSpacing.radiusFull,
+                        ),
+                      ),
+                      onSelected: (_) {
+                        ref.read(adminScopeRegionProvider.notifier).state =
+                            admin.regionId;
+                      },
+                    );
+                  },
+                ),
               ),
             ),
             if (activeRegionAdmin != null) ...[
@@ -969,36 +974,38 @@ class _PlatformIntelligenceDashboardState
     };
     return SizedBox(
       height: 40,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: AdminTimePeriod.values.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final period = AdminTimePeriod.values[index];
-          final isSelected = filter.period == period;
-          return FilterChip(
-            label: Text(
-              periodLabels[period]!,
-              style: TextStyle(
-                color: isSelected ? cs.onPrimary : cs.onSurface,
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
+      child: EdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: AdminTimePeriod.values.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final period = AdminTimePeriod.values[index];
+            final isSelected = filter.period == period;
+            return FilterChip(
+              label: Text(
+                periodLabels[period]!,
+                style: TextStyle(
+                  color: isSelected ? cs.onPrimary : cs.onSurface,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
               ),
-            ),
-            selected: isSelected,
-            onSelected: (_) {
-              ref.read(adminTimeFilterProvider.notifier).state = filter
-                  .copyWith(period: period);
-            },
-            selectedColor: cs.primary,
-            backgroundColor: cs.surfaceContainerHighest,
-            showCheckmark: false,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-            ),
-          );
-        },
+              selected: isSelected,
+              onSelected: (_) {
+                ref.read(adminTimeFilterProvider.notifier).state = filter
+                    .copyWith(period: period);
+              },
+              selectedColor: cs.primary,
+              backgroundColor: cs.surfaceContainerHighest,
+              showCheckmark: false,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+              ),
+            );
+          },
+        ),
       ),
     );
   }

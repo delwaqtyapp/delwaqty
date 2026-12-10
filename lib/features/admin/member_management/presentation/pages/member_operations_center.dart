@@ -28,6 +28,7 @@ import 'package:delwaqty/shared/widgets/animated_feedback.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 const Set<String> _kAdminRoles = {
   'admin',
@@ -119,77 +120,82 @@ class _MemberOperationsCenterState
                     (MediaQuery.textScalerOf(context).scale(14) / 14 < 1
                         ? 0
                         : MediaQuery.textScalerOf(context).scale(14) / 14 - 1),
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              children: [
-                // The promote RPC is owner-only on the server (and replaces the
-                // whole permission set), so delegates never get this sheet.
-                if (ref.watch(adminIsOwnerProvider).value ?? false)
-                  MemberQuickActionTile(
-                    icon: Icons.admin_panel_settings_rounded,
-                    label: l10n.assignSubAdmin,
-                    color: AppColors.brandPurple,
-                    onTap: () => _showAssignAdminFromMembersSheet(context),
-                  ),
-                MemberQuickActionTile(
-                  icon: Icons.verified_user_rounded,
-                  label: l10n.adminVerifications,
-                  color: AppColors.successLight,
-                  onTap: () => context.push('/admin/verifications'),
+            child: EdgeFade(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
                 ),
-                // Owner-only while the 555 gate is owner-only (#985)
-                if (ref.watch(adminIsOwnerProvider).value ?? false)
+                children: [
+                  // The promote RPC is owner-only on the server (and replaces the
+                  // whole permission set), so delegates never get this sheet.
+                  if (ref.watch(adminIsOwnerProvider).value ?? false)
+                    MemberQuickActionTile(
+                      icon: Icons.admin_panel_settings_rounded,
+                      label: l10n.assignSubAdmin,
+                      color: AppColors.brandPurple,
+                      onTap: () => _showAssignAdminFromMembersSheet(context),
+                    ),
                   MemberQuickActionTile(
-                    icon: Icons.work_outline_rounded,
-                    label: l10n.workRequestsTitleShort,
+                    icon: Icons.verified_user_rounded,
+                    label: l10n.adminVerifications,
+                    color: AppColors.successLight,
+                    onTap: () => context.push('/admin/verifications'),
+                  ),
+                  // Owner-only while the 555 gate is owner-only (#985)
+                  if (ref.watch(adminIsOwnerProvider).value ?? false)
+                    MemberQuickActionTile(
+                      icon: Icons.work_outline_rounded,
+                      label: l10n.workRequestsTitleShort,
+                      color: AppColors.brandTeal,
+                      badge: const WorkRequestsPendingBadge(),
+                      onTap: () => context.push('/admin/work-requests'),
+                    ),
+                  MemberQuickActionTile(
+                    icon: Icons.fact_check_rounded,
+                    label: l10n.adminApprovals,
+                    color: AppColors.brandBlue,
+                    onTap: () => context.push('/admin/approvals'),
+                  ),
+                  MemberQuickActionTile(
+                    icon: Icons.person_remove_rounded,
+                    label: l10n.pendingDeletions,
+                    color: AppColors.errorLight,
+                    onTap: () => context.push('/admin/pending-deletions'),
+                  ),
+                  MemberQuickActionTile(
+                    icon: Icons.gavel_rounded,
+                    label: l10n.sanctions,
+                    color: AppColors.warningLight,
+                    onTap: () => context.push('/admin/sanctions'),
+                  ),
+                  MemberQuickActionTile(
+                    icon: Icons.warning_amber_rounded,
+                    label: l10n.complaints,
+                    color: AppColors.errorLight,
+                    onTap: () => context.push('/admin/complaints'),
+                  ),
+                  MemberQuickActionTile(
+                    icon: Icons.map_rounded,
+                    label: l10n.liveTracking,
                     color: AppColors.brandTeal,
-                    badge: const WorkRequestsPendingBadge(),
-                    onTap: () => context.push('/admin/work-requests'),
+                    onTap: () => context.push('/admin/live-tracking'),
                   ),
-                MemberQuickActionTile(
-                  icon: Icons.fact_check_rounded,
-                  label: l10n.adminApprovals,
-                  color: AppColors.brandBlue,
-                  onTap: () => context.push('/admin/approvals'),
-                ),
-                MemberQuickActionTile(
-                  icon: Icons.person_remove_rounded,
-                  label: l10n.pendingDeletions,
-                  color: AppColors.errorLight,
-                  onTap: () => context.push('/admin/pending-deletions'),
-                ),
-                MemberQuickActionTile(
-                  icon: Icons.gavel_rounded,
-                  label: l10n.sanctions,
-                  color: AppColors.warningLight,
-                  onTap: () => context.push('/admin/sanctions'),
-                ),
-                MemberQuickActionTile(
-                  icon: Icons.warning_amber_rounded,
-                  label: l10n.complaints,
-                  color: AppColors.errorLight,
-                  onTap: () => context.push('/admin/complaints'),
-                ),
-                MemberQuickActionTile(
-                  icon: Icons.map_rounded,
-                  label: l10n.liveTracking,
-                  color: AppColors.brandTeal,
-                  onTap: () => context.push('/admin/live-tracking'),
-                ),
-                MemberQuickActionTile(
-                  icon: Icons.priority_high_rounded,
-                  label: l10n.adminEscalations,
-                  color: AppColors.brandViolet,
-                  onTap: () => context.push('/admin/escalations'),
-                ),
-                MemberQuickActionTile(
-                  icon: Icons.gpp_maybe_rounded,
-                  label: l10n.tamperAlertsTitle,
-                  color: Theme.of(context).colorScheme.tertiary,
-                  onTap: () => context.push('/admin/tamper-alerts'),
-                ),
-              ],
+                  MemberQuickActionTile(
+                    icon: Icons.priority_high_rounded,
+                    label: l10n.adminEscalations,
+                    color: AppColors.brandViolet,
+                    onTap: () => context.push('/admin/escalations'),
+                  ),
+                  MemberQuickActionTile(
+                    icon: Icons.gpp_maybe_rounded,
+                    label: l10n.tamperAlertsTitle,
+                    color: Theme.of(context).colorScheme.tertiary,
+                    onTap: () => context.push('/admin/tamper-alerts'),
+                  ),
+                ],
+              ),
             ),
           ),
           Expanded(
@@ -403,104 +409,108 @@ class _MemberListPanelState extends ConsumerState<_MemberListPanel> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _FilterChipWidget(
-                  label: l10n.allRoles,
-                  selected: _roleFilter == null,
-                  onTap: () {
-                    setState(() => _roleFilter = null);
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.customer,
-                  selected: _roleFilter == 'customer',
-                  onTap: () {
-                    setState(() => _roleFilter = 'customer');
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.driver,
-                  selected: _roleFilter == 'driver',
-                  onTap: () {
-                    setState(() => _roleFilter = 'driver');
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.merchant,
-                  selected: _roleFilter == 'merchant',
-                  onTap: () {
-                    setState(() => _roleFilter = 'merchant');
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.adminRole,
-                  selected: _roleFilter == 'admin',
-                  onTap: () {
-                    setState(
-                      () =>
-                          _roleFilter = _roleFilter == 'admin' ? null : 'admin',
-                    );
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.active,
-                  selected: _accountStatusFilter == 'active',
-                  onTap: () {
-                    setState(() {
-                      _accountStatusFilter = _accountStatusFilter == 'active'
-                          ? null
-                          : 'active';
-                    });
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.suspended,
-                  selected: _accountStatusFilter == 'suspended',
-                  onTap: () {
-                    setState(() {
-                      _accountStatusFilter = _accountStatusFilter == 'suspended'
-                          ? null
-                          : 'suspended';
-                    });
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.unverified,
-                  selected: _verificationStatusFilter == 'unverified',
-                  onTap: () {
-                    setState(() {
-                      _verificationStatusFilter =
-                          _verificationStatusFilter == 'unverified'
-                          ? null
-                          : 'unverified';
-                    });
-                    _applyFilters();
-                  },
-                ),
-                _FilterChipWidget(
-                  label: l10n.verified,
-                  selected: _verificationStatusFilter == 'verified',
-                  onTap: () {
-                    setState(() {
-                      _verificationStatusFilter =
-                          _verificationStatusFilter == 'verified'
-                          ? null
-                          : 'verified';
-                    });
-                    _applyFilters();
-                  },
-                ),
-              ],
+          child: EdgeFade(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _FilterChipWidget(
+                    label: l10n.allRoles,
+                    selected: _roleFilter == null,
+                    onTap: () {
+                      setState(() => _roleFilter = null);
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.customer,
+                    selected: _roleFilter == 'customer',
+                    onTap: () {
+                      setState(() => _roleFilter = 'customer');
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.driver,
+                    selected: _roleFilter == 'driver',
+                    onTap: () {
+                      setState(() => _roleFilter = 'driver');
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.merchant,
+                    selected: _roleFilter == 'merchant',
+                    onTap: () {
+                      setState(() => _roleFilter = 'merchant');
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.adminRole,
+                    selected: _roleFilter == 'admin',
+                    onTap: () {
+                      setState(
+                        () => _roleFilter = _roleFilter == 'admin'
+                            ? null
+                            : 'admin',
+                      );
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.active,
+                    selected: _accountStatusFilter == 'active',
+                    onTap: () {
+                      setState(() {
+                        _accountStatusFilter = _accountStatusFilter == 'active'
+                            ? null
+                            : 'active';
+                      });
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.suspended,
+                    selected: _accountStatusFilter == 'suspended',
+                    onTap: () {
+                      setState(() {
+                        _accountStatusFilter =
+                            _accountStatusFilter == 'suspended'
+                            ? null
+                            : 'suspended';
+                      });
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.unverified,
+                    selected: _verificationStatusFilter == 'unverified',
+                    onTap: () {
+                      setState(() {
+                        _verificationStatusFilter =
+                            _verificationStatusFilter == 'unverified'
+                            ? null
+                            : 'unverified';
+                      });
+                      _applyFilters();
+                    },
+                  ),
+                  _FilterChipWidget(
+                    label: l10n.verified,
+                    selected: _verificationStatusFilter == 'verified',
+                    onTap: () {
+                      setState(() {
+                        _verificationStatusFilter =
+                            _verificationStatusFilter == 'verified'
+                            ? null
+                            : 'verified';
+                      });
+                      _applyFilters();
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),

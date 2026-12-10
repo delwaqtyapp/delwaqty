@@ -13,6 +13,7 @@ import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 /// Filter value for the In progress card and tab: every status except
 /// delivered and cancelled, the same definition AdminOrderCounts.active uses.
@@ -82,30 +83,35 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
           ),
           SizedBox(
             height: 112 + 32 * (_textScale(context) - 1),
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              children: [
-                _OrderQuickAction(
-                  icon: Icons.delivery_dining_rounded,
-                  label: l10n.adminDeliveries,
-                  color: AppColors.warningLight,
-                  onTap: () => context.push('/admin/deliveries'),
+            child: EdgeFade(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
                 ),
-                _OrderQuickAction(
-                  icon: Icons.local_shipping_rounded,
-                  label: l10n.adminDrivers,
-                  color: AppColors.brandBlue,
-                  onTap: () => context.push('/admin/drivers'),
-                ),
+                children: [
+                  _OrderQuickAction(
+                    icon: Icons.delivery_dining_rounded,
+                    label: l10n.adminDeliveries,
+                    color: AppColors.warningLight,
+                    onTap: () => context.push('/admin/deliveries'),
+                  ),
+                  _OrderQuickAction(
+                    icon: Icons.local_shipping_rounded,
+                    label: l10n.adminDrivers,
+                    color: AppColors.brandBlue,
+                    onTap: () => context.push('/admin/drivers'),
+                  ),
 
-                _OrderQuickAction(
-                  icon: Icons.chat_bubble_rounded,
-                  label: l10n.supportChat,
-                  color: AppColors.successLight,
-                  onTap: () => context.push('/admin/support-chat'),
-                ),
-              ],
+                  _OrderQuickAction(
+                    icon: Icons.chat_bubble_rounded,
+                    label: l10n.supportChat,
+                    color: AppColors.successLight,
+                    onTap: () => context.push('/admin/support-chat'),
+                  ),
+                ],
+              ),
             ),
           ),
           Padding(
@@ -243,33 +249,35 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
           ),
           SizedBox(
             height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.xs,
+            child: EdgeFade(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.xs,
+                ),
+                children: [
+                  for (final e in <(String?, String)>[
+                    (null, l10n.all),
+                    (kAdminOrdersActive, l10n.inProgress),
+                    ('pending', l10n.pending),
+                    ('confirmed', l10n.confirmed),
+                    ('preparing', l10n.preparing),
+                    ('ready', l10n.ready),
+                    ('delivering', l10n.inTransit),
+                    ('delivered', l10n.delivered),
+                    ('cancelled', l10n.cancelled),
+                  ])
+                    _OrderStatusChip(
+                      label: e.$2,
+                      selected: _status == e.$1,
+                      onTap: () => setState(() {
+                        _status = e.$1;
+                        _limit = 50;
+                      }),
+                    ),
+                ],
               ),
-              children: [
-                for (final e in <(String?, String)>[
-                  (null, l10n.all),
-                  (kAdminOrdersActive, l10n.inProgress),
-                  ('pending', l10n.pending),
-                  ('confirmed', l10n.confirmed),
-                  ('preparing', l10n.preparing),
-                  ('ready', l10n.ready),
-                  ('delivering', l10n.inTransit),
-                  ('delivered', l10n.delivered),
-                  ('cancelled', l10n.cancelled),
-                ])
-                  _OrderStatusChip(
-                    label: e.$2,
-                    selected: _status == e.$1,
-                    onTap: () => setState(() {
-                      _status = e.$1;
-                      _limit = 50;
-                    }),
-                  ),
-              ],
             ),
           ),
           const SizedBox(height: AppSpacing.sm),

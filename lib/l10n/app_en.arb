@@ -1527,6 +1527,8 @@
   "showingNProducts": "Showing {count} items",
   "noResultsInMerchant": "No results found",
   "discountPercent": "{percent}% off",
+  "offerBadgeLabel": "{value} OFF",
+  "@offerBadgeLabel": {"placeholders": {"value": {"type": "String"}}},
   "platformCredit": "Delwaqty gift",
   "platformCreditAutoApplied": "You have a Delwaqty gift of {amount} EGP. It is deducted automatically from this order.",
   "mostOrdered": "Most Ordered",

@@ -1510,6 +1510,7 @@
   "showingNProducts": "عرض {count} منتج",
   "noResultsInMerchant": "لا توجد نتائج",
   "discountPercent": "خصم {percent}%",
+  "offerBadgeLabel": "خصم {value}",
   "platformCredit": "هدية دلوقتي",
   "platformCreditAutoApplied": "عندك هدية من دلوقتي بقيمة {amount} ج.م هتنخصم تلقائي من الطلب ده",
   "mostOrdered": "الأكثر مبيعاً",

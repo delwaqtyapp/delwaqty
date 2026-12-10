@@ -4672,6 +4672,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String offerBadgeLabel(String value) {
+    return '$value OFF';
+  }
+
+  @override
   String get platformCredit => 'Delwaqty gift';
 
   @override

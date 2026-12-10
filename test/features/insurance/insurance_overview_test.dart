@@ -1,7 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/features/insurance/data/insurance_api.dart';
+import 'package:delwaqty/l10n/app_localizations_en.dart';
 
 void main() {
+  test('insurance-off refusal codes use the existing stopped copy', () {
+    final l10n = AppLocalizationsEn();
+    for (final code in ['MERCHANT_INSURANCE_OFF', 'CAPTAIN_INSURANCE_OFF']) {
+      expect(
+        insuranceErrorText(l10n, InsuranceException(code)),
+        l10n.insInsuranceIsStoppedRightNow,
+      );
+    }
+  });
+
   test('overview reads server numbers without recomputing', () {
     final o = InsuranceOverview({
       'enabled': false,

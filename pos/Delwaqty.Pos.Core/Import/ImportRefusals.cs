@@ -74,5 +74,19 @@ namespace Delwaqty.Pos.Core.Import
         {
             return values == null || values.Length == 0 ? template : string.Format(template, values);
         }
+
+        /// <summary>
+        /// The same-product sentence with every line the product already appears on. It lives here
+        /// and not in the runner because it builds a sentence, and a sentence built in the runner is
+        /// the shape this table exists to stop: an English one written the same way would have been
+        /// invisible to every check the runner carried, which is how twenty-two of them shipped in
+        /// the wrong language.
+        /// </summary>
+        public static string SameProductOnLines(IEnumerable<int> lines)
+        {
+            var written = new List<string>();
+            foreach (var line in lines) written.Add(line.ToString());
+            return Say(SameProductTwice, string.Join(" والسطر ", written));
+        }
     }
 }

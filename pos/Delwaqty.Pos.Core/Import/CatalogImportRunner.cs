@@ -93,7 +93,7 @@ namespace Delwaqty.Pos.Core.Import
             foreach (var row in preview.Rows)
             {
                 List<int> alsoOn;
-                if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
+                if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, ImportRefusals.SameProductOnLines(alsoOn));
                 Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts);
                 if (row.Warnings.Count > 0)
                 {
@@ -250,13 +250,6 @@ namespace Delwaqty.Pos.Core.Import
                 only = p;
             }
             return only;
-        }
-
-        private static string SameProductReason(List<int> alsoOn)
-        {
-            var lines = new List<string>();
-            for (int i = 0; i < alsoOn.Count; i++) lines.Add(alsoOn[i].ToString());
-            return ImportRefusals.Say(ImportRefusals.SameProductTwice, string.Join(" والسطر ", lines));
         }
 
         private static void Add(Dictionary<string, List<CatalogProductRecord>> map, string key, CatalogProductRecord p)

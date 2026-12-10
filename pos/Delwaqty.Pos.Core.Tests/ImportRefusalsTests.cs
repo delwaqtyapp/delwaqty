@@ -88,9 +88,13 @@ namespace Delwaqty.Pos.Core.Tests
             var source = ReadRunnerSource();
             Assert.False(string.IsNullOrEmpty(source), "could not read CatalogImportRunner.cs - the guard would be blind");
 
-            Assert.DoesNotContain("Reject(row, \"", source);
-            Assert.DoesNotContain("new CatalogImportFormatException(\"", source);
-            Assert.DoesNotContain("row.Warnings.Add(\"", source);
+            // The three DoesNotContain checks that stood here caught a sentence written inline and
+            // missed one built in a private helper and returned. An English sentence written that
+            // way has no Arabic literal for the rule below to find and no inline literal for them
+            // to match, so it passed all of them. The rule is the argument now: it must be a table
+            // member. RefusalSourceScanTests holds the cases that make that rule fire.
+            var notFromTheTable = RefusalSourceScan.CallsNotFromTheTable(source);
+            Assert.True(notFromTheTable.Count == 0, string.Join("\n", notFromTheTable));
 
             // Those three shapes miss the one that got in: a private helper that builds the sentence
             // and returns it. So the rule is the whole file - the only Arabic the runner may hold is

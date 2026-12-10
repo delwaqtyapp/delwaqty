@@ -251,3 +251,87 @@ jobs:
             exit 1
           fi
           echo "the cron fired ${age_h}h ago ($conclusion)"
+
+  today-run-concluded:
+    name: today's dump run finished successfully
+    # THE BUCKET CHECK ABOVE CANNOT TELL A FINISHED DUMP FROM A HALF-WRITTEN ONE. It asks whether
+    # today's prefix holds a `prod_<stamp>.dump.age` object, and a dump that writes that object and
+    # then dies at the counts, encrypt or upload-verify step satisfies it. Nothing else went red for
+    # that case either: the restore proof's job is skipped when the dump's run did not conclude
+    # success, and a skipped job leaves the proof's workflow run green.
+    #
+    # So this job reads the RUN, not the bucket. Every dump run created today (UTC) has to have
+    # concluded `success`. A run still in progress at 06:00Z is reported as exactly that rather than
+    # waited for: the dump takes about eight minutes, so a three-hour-old in-progress run is itself
+    # the finding.
+    #
+    # It does not filter by event. A dispatched dump writes the same object the bucket check is
+    # satisfied by, so "did today's run finish" has to cover the run that wrote it whatever started
+    # it; whether the cron fired at all is the job above, and keeping the two questions apart is what
+    # stops one answering for the other.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Every dump run created today concluded success
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/nightly-pg-dump.yml/runs?per_page=50
+        run: |
+          set -euo pipefail
+          today=$(date -u +%Y-%m-%d)
+
+          if ! json=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API"); then
+            echo "::error title=Backup run::cannot answer: the Actions API call failed. This is a broken check, not a failed dump."
+            exit 1
+          fi
+          # An unreadable body is an error, never an empty set. A 401 or a rate limit returns JSON
+          # with no workflow_runs, and reading that as "no run today" would report a failure that
+          # was never observed - the same trap the bucket check documents.
+          if [ "$(printf '%s' "$json" | jq -r 'if (.workflow_runs | type) == "array" then "ok" else "unreadable" end')" != "ok" ]; then
+            echo "::error title=Backup run::cannot answer: the response carries no workflow_runs array."
+            printf '%s\n' "$json" | head -c 400
+            echo
+            exit 1
+          fi
+
+          rows=$(printf '%s' "$json" | jq -r --arg d "$today" '
+            [ .workflow_runs[] | select(((.created_at // "") | startswith($d))) ]
+            | sort_by(.created_at)
+            | .[]
+            | [ .created_at, (.status // ""), (.conclusion // "-"), (.id|tostring), (.event // ""), (.html_url // "") ]
+            | @tsv')
+
+          if [ -z "$rows" ]; then
+            echo "::error title=Backup run::no dump run was created on ${today}. The bucket check may still see an object for today, which would mean an object with no run behind it - either way today's dump cannot be attributed to a run that finished."
+            exit 1
+          fi
+
+          echo "dump runs created on ${today} (created_at | status | conclusion | id | event):"
+          printf '%s\n' "$rows" | awk -F'\t' '{ printf "  %s | %s | %s | %s | %s\n", $1, $2, $3, $4, $5 }'
+
+          bad=$(printf '%s\n' "$rows" | awk -F'\t' '$2 != "completed" || $3 != "success"')
+
+          if [ -n "$bad" ]; then
+            # One red per offending run, with its id and url, so the reader is not left to find it.
+            while IFS=$'\t' read -r created status conclusion id event url; do
+              [ -n "${created:-}" ] || continue
+              echo "::error title=Backup run::the dump run created ${created} did not conclude success (status '${status}', conclusion '${conclusion}', event '${event}'). Run ${id}: ${url}"
+            done <<< "$bad"
+            {
+              echo "## Today's dump run did not finish successfully"
+              echo
+              echo "The bucket may still hold an object for today. This job asks a different question:"
+              echo "did the run that produced it finish. A dump that writes its object and then fails"
+              echo "looks identical to a good one to the presence check."
+              echo
+              echo "| created | status | conclusion | event | run |"
+              echo "|---|---|---|---|---|"
+              printf '%s\n' "$bad" | awk -F'\t' '{ printf "| %s | %s | %s | %s | [%s](%s) |\n", $1, $2, $3, $5, $4, $6 }'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "OK: every dump run created on ${today} concluded success."

@@ -143,42 +143,64 @@ class AppShell extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.of(ctx).pop(false),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppSpacing.radiusServiceCard,
+                    LayoutBuilder(
+                      builder: (_, constraints) {
+                        // The confirm button carries an action word, never the
+                        // dialog's own title: the title is a sentence, and a
+                        // button half the dialog's width cannot hold it. The
+                        // row also reflows - an action whose label cannot fit
+                        // in half the row takes a line of its own instead of
+                        // wrapping inside a half-width button and growing it.
+                        // A button's height is written by the layout, not by
+                        // its label, so a label that grows the button still
+                        // looks like a correct label in a correct button.
+                        final share = (constraints.maxWidth - 10) / 2;
+                        const buttonPadding = EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        );
+                        const minButton = Size(0, AppSpacing.d48);
+                        final buttonShape = RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppSpacing.radiusServiceCard,
+                          ),
+                        );
+                        return Wrap(
+                          alignment: WrapAlignment.start,
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(minWidth: share),
+                              child: OutlinedButton(
+                                onPressed: () => Navigator.of(ctx).pop(false),
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: minButton,
+                                  padding: buttonPadding,
+                                  shape: buttonShape,
                                 ),
+                                child: Text(AppLocalizations.of(ctx).cancel),
                               ),
                             ),
-                            child: Text(AppLocalizations.of(ctx).cancel),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () {
-                              Navigator.of(ctx).pop(true);
-                              SystemNavigator.pop();
-                            },
-                            style: FilledButton.styleFrom(
-                              backgroundColor: cs.error,
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  AppSpacing.radiusServiceCard,
+                            ConstrainedBox(
+                              constraints: BoxConstraints(minWidth: share),
+                              child: FilledButton(
+                                onPressed: () {
+                                  Navigator.of(ctx).pop(true);
+                                  SystemNavigator.pop();
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: cs.error,
+                                  minimumSize: minButton,
+                                  padding: buttonPadding,
+                                  shape: buttonShape,
                                 ),
+                                child: Text(AppLocalizations.of(ctx).exitApp),
                               ),
                             ),
-                            child: Text(AppLocalizations.of(ctx).exitAppTitle),
-                          ),
-                        ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),

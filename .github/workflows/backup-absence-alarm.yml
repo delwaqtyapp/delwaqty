@@ -433,9 +433,13 @@ jobs:
     #
     # A RUN IS NOT JUDGED UNTIL IT HAS HAD TIME TO FINISH. The alarm's 04:41Z fire is four minutes
     # after the dump's last fire at 04:37Z, and runs in this repository have been seen sitting queued
-    # for ten minutes on a busy night. So an unfinished run younger than fifteen minutes is reported
-    # as in flight and not as a failure; a run still unfinished at fifteen minutes is a real problem
-    # and stays red. Fifteen is the observed ten-minute queue delay plus a margin, not a round number
+    # for ten minutes on a busy night. So an unfinished run younger than GRACE_MINUTES is reported
+    # as in flight and not as a failure; a run still unfinished at GRACE_MINUTES is a real problem
+    # and stays red. GRACE_MINUTES is 50: the observed ten-minute queue delay plus the dump job's
+    # own timeout-minutes (40 in the version that proves its restore, #1630; the dump alone ran
+    # about 5). It was 15, which was sized to a job that only dumped; the moment the dump job also
+    # restores it, a healthy run is still working at minute 15 and a 15-minute wall would go red
+    # every night on a dump that is fine. The wall is the job's bound plus the queue, not a round number
     # picked to make the red go away.
     #
     # AN EMPTY WINDOW IS GREEN, AND THAT IS ONE JOB ASSERTING ONE THING. This job's purpose is a run
@@ -468,6 +472,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           API: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/nightly-pg-dump.yml/runs?per_page=50
+          # Queue delay (10) + the dump job's timeout-minutes (40). If that timeout changes, this does.
+          GRACE_MINUTES: "50"
         run: |
           set -euo pipefail
 
@@ -524,13 +530,13 @@ jobs:
           echo "dump runs created since ${anchor} (created_at | status | conclusion | id | event | age_min):"
           printf '%s\n' "$rows" | awk -F'\t' '{ printf "  %s | %s | %s | %s | %s | %sm\n", $1, $2, $3, $4, $5, $7 }'
 
-          inflight=$(printf '%s\n' "$rows" | awk -F'\t' '$2 != "completed" && $7 + 0 < 15')
+          inflight=$(printf '%s\n' "$rows" | awk -F'\t' -v g="$GRACE_MINUTES" '$2 != "completed" && $7 + 0 < g')
           if [ -n "$inflight" ]; then
-            echo "in flight, too young to judge (under 15 minutes, so not a failure):"
+            echo "in flight, too young to judge (under ${GRACE_MINUTES} minutes, so not a failure):"
             printf '%s\n' "$inflight" | awk -F'\t' '{ printf "  %s | %s | %sm old | run %s\n", $1, $2, $7, $4 }'
           fi
 
-          bad=$(printf '%s\n' "$rows" | awk -F'\t' '($2 == "completed" && $3 != "success") || ($2 != "completed" && $7 + 0 >= 15)')
+          bad=$(printf '%s\n' "$rows" | awk -F'\t' -v g="$GRACE_MINUTES" '($2 == "completed" && $3 != "success") || ($2 != "completed" && $7 + 0 >= g)')
 
           # WHICH KIND OF RED THIS IS, said in the message rather than left to the reader. A window
           # with a failed run and a later success is a different fact from a window in which nothing
@@ -552,7 +558,7 @@ jobs:
               if [ "$status" = "completed" ]; then
                 echo "::error title=Backup run::the dump run created ${created} concluded '${conclusion}' rather than success (event '${event}'). ${recovery} Run ${id}: ${url}"
               else
-                echo "::error title=Backup run::the dump run created ${created} is still '${status}' after ${age_min} minutes (event '${event}'). Fifteen minutes is the observed queue delay plus a margin; past that an unfinished run is the finding. Run ${id}: ${url}"
+                echo "::error title=Backup run::the dump run created ${created} is still '${status}' after ${age_min} minutes (event '${event}'). ${GRACE_MINUTES} minutes is the observed queue delay plus the job's own timeout; past that an unfinished run is the finding. Run ${id}: ${url}"
               fi
             done <<< "$bad"
             {
@@ -571,4 +577,4 @@ jobs:
             exit 1
           fi
 
-          echo "OK: every dump run created since ${anchor} concluded success (or is still inside its fifteen-minute grace)."
+          echo "OK: every dump run created since ${anchor} concluded success (or is still inside its ${GRACE_MINUTES}-minute grace)."

@@ -1,0 +1,18 @@
+# Waivers that allow a shape finding to rise. One line per file and class:
+#
+#   file<TAB>class<TAB>PR<TAB>reason<TAB>expires YYYY-MM-DD
+#
+# The baseline in tool/rollback_shape_baseline.txt may only shrink, and
+# check_rollback_file.py --base-ref enforces that against the base branch. This
+# file is the one way through, and it is deliberately expensive:
+#
+#   * four fields and an expiry. The date is enforced - once it passes the waiver
+#     stops counting and the finding comes back, because a waiver with no expiry
+#     is a permanent exemption nobody revisits.
+#   * every line is printed on every run, hit or not.
+#   * TOUCHING THIS FILE NEEDS A SECURITY VERDICT NAMING THE WAIVER. That is the
+#     rule this repository already applies to money-path changes, and it is here
+#     because CI can see a name written in a file and cannot see who reviewed it.
+#     A waiver without a verdict is a raised count with a comment on it.
+#
+# There are no waivers.

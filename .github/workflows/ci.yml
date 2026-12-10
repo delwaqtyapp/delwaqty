@@ -180,6 +180,53 @@ jobs:
           # tree: 178 files at e0eeb1b7, none refused, so this cannot turn
           # master red today.
           python3 tool/check_rollback_file.py
+
+      - name: Rollback baseline must only shrink
+        # THE BASELINE IS IN THE TREE, SO THE AUTHOR OF A PULL REQUEST CAN EDIT IT. A check that
+        # reads it from the head it is judging is a check the same commit can satisfy: add a
+        # violation, add the matching line, and the finding disappears. So the baseline is read
+        # from the base branch as well, and a line that is new against the base is refused
+        # whatever this tree says. A legitimate shrink happens on master when the fix merges, and
+        # the next pull request is measured against the smaller file.
+        #
+        # The base branch is not in a depth-1 checkout, so it is fetched here rather than assumed.
+        # On a push there is no base branch: the shrink rule is a rule about pull requests, and
+        # this step says so instead of passing an empty ref to the checker.
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ -z "${BASE_REF:-}" ]; then
+            echo "no base branch on this event ($GITHUB_EVENT_NAME), so the baseline is not compared against one"
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          if ! git cat-file -e "origin/$BASE_REF:tool/rollback_shape_baseline.txt" 2>/dev/null; then
+            # The pull request that INTRODUCES the baseline has no baseline on its base, so there is
+            # nothing to shrink from and refusing here would make that pull request impossible to
+            # merge. Say so rather than passing an empty comparison: from the first pull request
+            # after this one the file is on master and the rule applies with nothing to skip.
+            echo "the base branch ($BASE_REF) carries no tool/rollback_shape_baseline.txt yet, so there is no baseline to shrink from on this event"
+            exit 0
+          fi
+          python3 tool/check_rollback_file.py --base-ref "origin/$BASE_REF"
+
+      - name: Rollback completeness and the chain registry
+        # These three used to sit at the end of the step above, after two `exit 0`s that fire when
+        # there is no base branch (a push, a dispatch, a merge group) and when the base carries no
+        # baseline file. Both exits are correct for the baseline rule and both skipped these three
+        # checks silently, so on every event except a pull request they did not run at all.
+        #
+        # A step that calls a script which no longer exists must be red rather than green: the
+        # name of a checker is not the checker, and a renamed or deleted file would leave this
+        # step succeeding while it ran nothing.
+        run: |
+          set -euo pipefail
+          for f in tool/check_rollback_coverage.py tool/check_chain_registry.py; do
+            if [ ! -f "$f" ]; then
+              echo "REFUSED: $f does not exist, so this step would run nothing and pass"
+              exit 1
+            fi
+          done
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py

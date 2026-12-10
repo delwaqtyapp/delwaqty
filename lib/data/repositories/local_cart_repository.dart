@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -36,7 +37,9 @@ class LocalCartRepository implements CartRepository {
   /// Null when the merchant sets none, the row is missing, or the read
   /// fails (offline, Supabase not initialised): the caller keeps the
   /// stored fee, so a failed read never wipes a fee that is already
-  /// there and never changes what is charged.
+  /// there and never changes what is charged. A failed read is logged
+  /// (debugPrint) — never swallowed — so a silent failure cannot leave
+  /// the cart showing the wrong total with nothing saying so.
   static Future<double?> _readMerchantDeliveryFee(String merchantId) async {
     if (merchantId.isEmpty) return null;
     try {
@@ -46,7 +49,16 @@ class LocalCartRepository implements CartRepository {
           .eq('id', merchantId)
           .maybeSingle();
       return (row?['delivery_fee'] as num?)?.toDouble();
-    } catch (_) {
+    } catch (e) {
+      // A failed read is logged, never swallowed: a rejected or failed
+      // read leaves the stored fee in place, so without this log the
+      // cart would silently show the same wrong total it shows today
+      // and nothing — log or screen — would say the read failed. A
+      // defect you can see you can fix; a silent one you cannot.
+      debugPrint(
+        'LocalCartRepository: delivery-fee read failed for merchant '
+        '$merchantId: $e',
+      );
       return null;
     }
   }
@@ -155,13 +167,14 @@ class LocalCartRepository implements CartRepository {
         : _createNewCart(merchantId, merchantName, item0);
     // The cart carries the merchant's real delivery fee from the moment
     // the merchant is determined: the same merchants_public.delivery_fee
-    // the checkout reads (and the server charges). A cart created before
-    // this fix, or one whose read failed, still has 0 — refresh it now
-    // so the cart total matches the checkout total instead of hiding
-    // the fee. A failed read returns null and keeps the stored fee.
-    final fee = target.deliveryFee > 0
-        ? target.deliveryFee
-        : await _deliveryFeeReader(merchantId);
+    // the checkout reads (and the server charges). The fee is re-read
+    // on every add — not only when the stored fee is 0 — because a
+    // merchant who changed their fee would otherwise never be caught,
+    // and the "matches checkout" claim would hold only until the fee
+    // moves. A failed read returns null and keeps the stored fee (and
+    // is logged by the reader), so a failed read never wipes a fee
+    // that is already there and never changes what is charged.
+    final fee = await _deliveryFeeReader(merchantId);
     final priced = fee == null || fee == target.deliveryFee
         ? target
         : target.copyWith(

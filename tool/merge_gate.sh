@@ -63,11 +63,14 @@ SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # RLS negative tests, adr-convention, verdict-lanes - with Harness suites not among them, so as of
 # that reading this script is its only enforcement that blocks a merge. That reading is a reading,
 # not a guarantee: re-read it before relying on it, and note the branch-protection audit workflow has
-# not yet produced a success. Dropping the name here would have removed a real control on
+# not yet produced a success. It was independently confirmed the same night by a second lane reading
+# the same rule through the settings UI - the REST endpoint returns 401 unauthenticated, which is why
+# that second reading was taken from the browser rather than the API. Dropping the name here would have removed a real control on
 # supabase-touching pull requests, so it stays, and it stays conditional: the loop below prints
 # NOT APPLICABLE when the diff cannot start that workflow. The follow-up that removes this special
-# case is to make harness-suites.yml report on every pull request and conclude success when not
-# applicable, after which it can go into the baseline and into protection like the rest.
+# case is tracked as issue #1770: make harness-suites.yml report on every pull request and conclude
+# success when not applicable, after which it can go into the baseline and into protection like the
+# rest and this exception, its branch, and the path predicate that copies that workflow all go.
 EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 
@@ -478,10 +481,22 @@ gate() {
         # Harness suites is the one required context that can be absent because its workflow cannot
         # start, not because it failed: it only runs when the diff touches supabase paths. Absent on
         # such a diff is a refusal; absent on any other diff is not a signal at all.
+        #
+        # The path predicate below COPIES .github/workflows/harness-suites.yml's pull_request.paths -
+        # supabase/* and that workflow's own file. It matches today. It is the same copy-of-a-decision
+        # shape this change removes for the context list, one level down, and it is load-bearing only
+        # while that job is invisible on most pull requests. When the job reports on every pull request
+        # (issue #1770) this whole branch goes, and the copy goes with it: do not maintain it.
         if [ "$ctx" = "Harness suites" ]; then
           local harness=0 f
           for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
+          if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then
+            # Say what matched, not just that something did not. An excused absence and a broken
+            # workflow used to print the same line, so a reader could only trust it. This one a
+            # reader can check against the diff.
+            echo "NOT APPLICABLE: Harness suites (no file in the diff is under supabase/ or .github/workflows/harness-suites.yml, so its workflow cannot start)"
+            continue
+          fi
         fi
         echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
@@ -1370,7 +1385,7 @@ PRODUCED BY: |" 2)" \
   # zctx7: the pass direction of the Harness suites exception. A diff that cannot start that workflow
   # must not be blocked by its absence. One direction without the other is how a conditional control
   # becomes a permanent block, and a case for one direction only is how it becomes nothing.
-  run_case "zctx7 a diff that cannot start Harness suites passes without it" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "NOT APPLICABLE: Harness suites"
+  run_case "zctx7 a diff that cannot start Harness suites passes without it, and the line says what matched" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "no file in the diff is under supabase/"
   # zctx8: the startup path. A baseline that cannot be read at startup must refuse the whole run
   # rather than continue with an empty required list. This is a real invocation of the script in a
   # directory with no baseline in it - the only way to reach the startup fallback, which until now had

@@ -120,18 +120,21 @@ BEGIN
                              coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
-  -- Both guards here are 534's own, and they are the same sentence: 534:89 for
-  -- admin_apply_role_template and 534:261 for create_admin_account, each
-  -- 'forbidden: owner only' with 42501. The APPOINT_NO_PERMISSION codes in 885
-  -- belong to the exec bodies 885 creates, not to this wrapper - 885 never
-  -- redefines admin_apply_role_template, it only names it at 75 and 226 - so
-  -- expecting that code here would be expecting a message this function cannot
-  -- raise.
+  -- The two guards are not the same guard, and 885 is why. 885:226-232 replaces
+  -- the 534 owner-only guard in admin_apply_role_template by anchor surgery - the
+  -- anchor is 534:89's sentence itself - with `IF auth.uid() IS NULL THEN RAISE
+  -- EXCEPTION 'APPOINT_NO_PERMISSION'` followed by _assert_may_appoint(...). A
+  -- non-owner therefore gets APPOINT_NO_PERMISSION from this wrapper and never
+  -- reaches 534:89's sentence, which is no longer in the body.
+  -- create_admin_account is not in that table: 885:249-259 asserts it still
+  -- carries 534's `forbidden: owner only` and no gate, so that is what it raises.
+  -- Expecting one message from both, as an earlier revision of this test did, is
+  -- expecting a message one of them cannot raise.
   v_state := NULL; v_err := NULL;
   BEGIN
     PERFORM public.admin_apply_role_template(v_probe, 'zz1304w_role', 'probe');
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
-  IF v_state IS DISTINCT FROM '42501' OR v_err NOT LIKE '%forbidden: owner only%' THEN
+  IF v_state IS DISTINCT FROM '42501' OR v_err NOT LIKE '%APPOINT_NO_PERMISSION%' THEN
     v_bad := v_bad || format('1304: with EXECUTE restored, a non-owner was not refused by admin_apply_role_template''s own gate (state %s, error %s)',
                              coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;

@@ -204,12 +204,13 @@ jobs:
           while ($proc.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500; $proc.Refresh() }
           if ($proc.HasExited -or $proc.MainWindowHandle -eq 0) { throw "activation window never appeared" }
           Start-Sleep -Seconds 3
-          $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bmp.Size)
-          $bmp.Save((Join-Path $PWD "screenshots\window-login.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-          $g.Dispose(); $bmp.Dispose()
+          . .\tool\window-shot.ps1
+          # The login shot is the one image that goes to the merchant, so a full
+          # screen frame here is a failed capture, not a fallback: it would hand
+          # him the runner's desktop and its CI log window.
+          if (-not (Save-WindowShot -Process $proc -Path (Join-Path $PWD "screenshots\window-login.png"))) {
+              throw "window-login.png is a full-screen frame, not the app window"
+          }
           $proc.Kill()
 
       - name: Capture every tab and dialog (tour build, marker-synchronized)
@@ -217,6 +218,7 @@ jobs:
         run: |
           Add-Type -AssemblyName System.Windows.Forms
           Add-Type -AssemblyName System.Drawing
+          . .\tool\window-shot.ps1
           $env:DELWAQTY_SCREENSHOT_TOUR = "1"
           # One theme per dispatch: DELWAQTY_THEME=day|night forces the palette
           # for the tour build only and is never saved (ThemeManager).
@@ -239,11 +241,9 @@ jobs:
             $proc.Refresh()
             if ($proc.HasExited -or $proc.MainWindowHandle -eq 0 -or [string]::IsNullOrEmpty($proc.MainWindowTitle)) { throw "tour window not alive at $slug" }
             Start-Sleep -Milliseconds 700
-            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-            $g = [System.Drawing.Graphics]::FromImage($bmp)
-            $g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bmp.Size)
-            $bmp.Save((Join-Path $PWD "screenshots\$slug.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-            $g.Dispose(); $bmp.Dispose()
+            if (-not (Save-WindowShot -Process $proc -Path (Join-Path $PWD "screenshots\$slug.png"))) {
+                "WARNING: $slug.png is a full-screen frame, the window rect was not readable"
+            }
             "captured: $slug.png <- $(Get-Content $ready -Raw)"
             New-Item -ItemType File -Force (Join-Path $env:DELWAQTY_TOUR_DIR "ack-$slug") | Out-Null
           }

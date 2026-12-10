@@ -182,6 +182,10 @@ namespace Delwaqty.Pos.Wpf
                 // box sit on the same violet-white as the panes they live in, with the gold rim.
                 r["FieldBg"] = G("#F2F6F1FF", "#EDE4DDFA", 0, 1);
                 r["FieldBorder"] = S("#CCB7791F");
+                r["HeaderPillBg"] = S("#D9FFFFFF");
+                r["HeaderPillAltBg"] = S("#E6F3EDFF");
+                r["HeaderPillFg"] = S("#2A1560");
+                r["HeaderPillBorder"] = S("#99B7791F");
                 r["TotalBg"] = S("#66FFF3C4");
                 r["CartRow"] = S("#B3FFFFFF");
                 r["CartRowAlt"] = S("#80F3EDFF");
@@ -213,6 +217,10 @@ namespace Delwaqty.Pos.Wpf
                 r["SearchPillBg"] = S("#55FFFFFF");
                 r["FieldBg"] = G("#8A6A44D0", "#9A341C80", 0, 1);
                 r["FieldBorder"] = S("#B3F5C24A");
+                r["HeaderPillBg"] = S("#5900C9A7");
+                r["HeaderPillAltBg"] = S("#40FFFFFF");
+                r["HeaderPillFg"] = S("#FFFFFF");
+                r["HeaderPillBorder"] = S("#66F5C24A");
                 r["TotalBg"] = S("#3A1B0B3A");
                 r["CartRow"] = S("#2AFFFFFF");
                 r["CartRowAlt"] = S("#18FFFFFF");

@@ -3,6 +3,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/admin_states.dart';
 import 'package:delwaqty/features/provider/merchant/data/merchant_payouts_api.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/merchant_region_prompt.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// 1023: a cap rendered the way the rest of the payout copy renders money.
@@ -155,12 +156,21 @@ class _MerchantPayoutsPageState extends State<MerchantPayoutsPage> {
       await _load();
     } catch (e) {
       if (mounted) {
-        context.showAppSnackBar(payoutErrorText(l10n, e), isError: true);
+        if (payoutErrorKey(e) == 'REGION_UNRESOLVED') {
+          await _setLocationFirst();
+        } else {
+          context.showAppSnackBar(payoutErrorText(l10n, e), isError: true);
+        }
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// 961: the server refuses a payout request while the merchant has no
+  /// region. Send them into the shared set-location prompt (dialog, then the
+  /// existing region picker) instead of a generic error.
+  Future<void> _setLocationFirst() => askMerchantToSetRegion(context);
 
   @override
   Widget build(BuildContext context) {

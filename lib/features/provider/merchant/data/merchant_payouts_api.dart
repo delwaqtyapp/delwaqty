@@ -135,12 +135,22 @@ class MerchantPayoutsApi {
     num amount, {
     required String idempotencyKey,
   }) async {
-    unwrapPayoutResult(
-      await _client.rpc(
+    final Object? res;
+    try {
+      res = await _client.rpc(
         'merchant_request_payout',
         params: {'p_amount': amount, 'p_idempotency_key': idempotencyKey},
-      ),
-    );
+      );
+    } on PostgrestException catch (e) {
+      // 961: the request-time region gate raises (it is a trigger, so it
+      // cannot answer {ok:false, code}). Map its message to the same code
+      // shape the page already handles.
+      if (e.message.contains('REGION_UNRESOLVED')) {
+        throw PayoutException('REGION_UNRESOLVED');
+      }
+      rethrow;
+    }
+    unwrapPayoutResult(res);
   }
 
   /// Admin queue (region-scoped, 610 M2; the server checks the admin scope).

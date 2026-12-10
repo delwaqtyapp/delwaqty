@@ -9343,6 +9343,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get payoutErrorForbidden => 'مش معاك صلاحية للعملية دي.';
 
   @override
+  String get payoutRegionNeeded => 'حدد موقعك الأول، وبعدين اطلب السحب.';
+
+  @override
+  String get payoutSetLocation => 'حدد الموقع';
+
+  @override
+  String get payoutRegionSaved => 'تم حفظ موقعك. اطلب السحب تاني.';
+
+  @override
+  String get payoutRegionChanged => 'موقعك اتحدد قبل كده، فمفيش حاجة اتغيرت. اطلب السحب تاني.';
+
+  @override
+  String get payoutRegionUnconfirmed => 'موقعك اتحفظ بس مقدرناش نتأكد منه. راجعه قبل ما تطلب السحب.';
+
+  @override
   String get adminPayoutRequests => 'طلبات السحب';
 
   @override

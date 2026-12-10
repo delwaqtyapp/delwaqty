@@ -56,6 +56,10 @@ BEGIN
     (m1,u1,'417-a','grocery'),(m2a,u2,'417-b1','grocery'),(m2b,u2,'417-b2','grocery'),(m3,u3,'417-c','grocery');
   INSERT INTO public.merchant_ledger(merchant_id,entry_type,amount,description) VALUES
     (m1,'credit',500,'417 fixture'),(m2a,'credit',200,'417 fixture'),(m3,'credit',100,'417 fixture');
+  -- 961: a payout request needs a resolvable merchant region.
+  INSERT INTO public.user_region_preferences(user_id,region_id,source)
+    SELECT g,(SELECT id FROM public.regions WHERE parent_region_id IS NULL ORDER BY created_at LIMIT 1),'manual'
+    FROM unnest(ARRAY[u1,u2,u3]) g;
 
   -- unauthenticated
   PERFORM set_config('role','authenticated',true);

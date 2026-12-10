@@ -9434,6 +9434,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get payoutErrorForbidden => 'You don\'t have permission to do this.';
 
   @override
+  String get payoutRegionNeeded =>
+      'Set your location first, then request your payout.';
+
+  @override
+  String get payoutSetLocation => 'Set location';
+
+  @override
+  String get payoutRegionSaved => 'Location saved. Request your payout again.';
+
+  @override
+  String get payoutRegionChanged => 'Your location was already set elsewhere, so nothing was changed. Request your payout again.';
+
+  @override
+  String get payoutRegionUnconfirmed => 'Your location was saved, but we could not confirm it. Check it before you request your payout.';
+
+  @override
   String get adminPayoutRequests => 'Payout requests';
 
   @override

@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/provider/capability/domain/provider_profile.dart';
 import 'package:delwaqty/features/provider/capability/presentation/widgets/provider_category_picker.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/merchant_region_prompt.dart';
 import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -53,7 +54,15 @@ class _MerchantDashboardPageState extends ConsumerState<MerchantDashboardPage> {
   void initState() {
     super.initState();
     _subscribeRealtime();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeAskRegion());
   }
+
+  /// 961: ask a merchant with no region to set one (once per calendar day,
+  /// one prompt at a time, dismissible). The payout gate is the backstop.
+  Future<void> _maybeAskRegion() => maybeAskMerchantRegion(
+    context,
+    merchantId: () => ref.read(_merchantIdProvider.future),
+  );
 
   Future<void> _subscribeRealtime() async {
     try {

@@ -9,12 +9,21 @@ on:
   pull_request:
     paths:
       - 'tool/merge_gate.sh'
+      # The registry decides whose PRODUCED BY the gate accepts, and lane_registered is the
+      # rule the z4 case pins. Without this line a change to the list - the one change that
+      # can make the gate accept a name nobody vetted - would land with no test running.
+      - 'tool/lanes.txt'
+      # The dispatch entry point's guard. It refuses a dispatch that names a head the pull request
+      # has moved past, and that refusal is the only thing between the entry point and a verdict
+      # about a commit nobody is on.
+      - 'tool/gate_dispatch_guard.sh'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
     branches: [master]
     paths:
       - 'tool/merge_gate.sh'
+      - 'tool/lanes.txt'
 
 permissions:
   contents: read
@@ -29,6 +38,8 @@ jobs:
           persist-credentials: false
       - name: The cases
         run: bash tool/merge_gate.sh --self-test
+      - name: A dispatch naming a moved head is refused
+        run: bash tool/gate_dispatch_guard.sh --self-test
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others

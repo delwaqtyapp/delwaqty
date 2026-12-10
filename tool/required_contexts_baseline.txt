@@ -1,0 +1,11 @@
+# The required status contexts on master, as a record of a decision rather than a cache.
+# Change this by running: python3 tool/check_required_contexts.py --record
+# and committing the diff with the reason. A context disappearing from the live list is a
+# refusal: it means a check that is supposed to block a merge is not being enforced.
+# Recorded 2026-12-09 from master protection.
+Analyze & Format
+Test
+Secret scan
+pgTAP RLS negative tests
+adr-convention
+verdict-lanes

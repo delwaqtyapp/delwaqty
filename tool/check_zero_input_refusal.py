@@ -78,6 +78,13 @@ TABLE = {
     # refuses rather than passing over nothing: "postcheck check: no migrations under
     # <dir>/supabase/migrations", exit 2.
     'tool/check_postcheck_tokens.py': ['--tree', '{root}'],
+    # Reads the required-context list live from the API and compares it with a
+    # recorded baseline. Pointed at a baseline that is not there it refuses
+    # rather than passing over nothing: "REFUSED: <path> is missing, so there is
+    # nothing to compare against", exit 2. It cannot be pointed at an empty tree,
+    # because the tree is not its input; the API is. Its own --self-test covers
+    # the case where a baseline exists but records nothing.
+    'tool/check_required_contexts.py': ['--baseline', '{root}/none.txt'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

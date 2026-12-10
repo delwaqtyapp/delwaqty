@@ -42,6 +42,83 @@ NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
+# The lane a producer string names, as one comparable key. The registry lists the strings verdicts
+# have actually used, and one lane can appear under more than one of them: `ci lane` and
+# `delwaqty CI lane` are the same lane, and `tool/lanes.txt` carries both. Comparing the raw strings
+# made two verdicts that agree about who produced a change read as a disagreement - a head that was
+# signed by both lanes in front of the owner was refused on a capital letter and a prefix. So the
+# comparison is on this key, while what the verdicts actually said is still printed verbatim.
+lane_canon() { norm "$1" | sed 's/^delwaqty //'; }
+# lane_canon strips a leading `delwaqty ` and normalises case and spacing. It deliberately does not
+# turn a hyphen into a space, because `cashier lane` and `cashier-lane` are two different strings and
+# collapsing them would merge lanes that are genuinely different. So a lane that signs with a spaced
+# form of a hyphenated name is refused until a line for that spelling is added to tool/lanes.txt.
+# That is a known refusal waiting to happen, recorded here rather than silently generalised.
+
+# canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
+canon_set() {
+  if [ "$MUTANT" = "raw_producer_compare" ]; then printf '%s' "$1"; return 0; fi
+  printf '%s' "$1" | awk -F'[|]' '{
+    n=0
+    for (i=1;i<=NF;i++) {
+      v=$i; gsub(/^[ \t]+|[ \t]+$/,"",v); if (v=="") continue
+      v=tolower(v); gsub(/[ \t]+/," ",v); sub(/^delwaqty /,"",v)
+      if (!(v in seen)) { seen[v]=1; out[n++]=v }
+    }
+    s=""; for (i=0;i<n;i++) s = s (i ? " | " : "") out[i]
+    print s
+  }'
+}
+
+# producers_at_head <comments.json> <head> -> the PRODUCED BY values of the GO verdicts that name
+# that head, joined by " | ". A GO that names an older head is not evidence about this one: reading
+# the producer from every GO on the pull request meant a head that had moved after a GO existed was
+# judged against a producer that had never seen it, and read REFUSED instead of the neutral "nothing
+# to judge yet" the gate is supposed to post for a head nobody has reviewed.
+producers_at_head() {
+  jq -r --arg head "$2" --arg mut "$MUTANT" '
+    def names_head($h):
+      if $mut == "strict_head" then . == $h
+      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+        | (($s | length) >= 7) and ($h | startswith($s))
+      end;
+    [ .[]
+      | select(.body|test("(?m)^VERDICT:\\s*GO"))
+      | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
+          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
+      | select($mut == "producer_from_any_head" or (.h | names_head($head)))
+      | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+}
+
+# names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
+# One reader for both sides of the comparison. A HEAD line is read the way
+# check_pr_verdict.py's names_head() reads it: backticks and asterisks stripped, lower-cased, a
+# prefix of at least seven characters. If the approver path accepted `3bca70d3` while the producer
+# path counted no producer for the same comment, a head whose verdicts all carry an abbreviated HEAD
+# line would read NO VERDICT YET and post neutral - the signed pull request that looks unreviewed.
+names_tree() {
+  local s=$1 head=$2
+  if [ "$MUTANT" = "strict_head" ]; then [ "$s" = "$head" ] && return 0; return 1; fi
+  [ -n "$s" ] || return 1
+  s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
+  [ "${#s}" -ge 7 ] || return 1
+  case "$head" in "$s"*) return 0 ;; esac
+  return 1
+}
+
+# The lane registry: the only producer and approver names the gate will accept. Read from the same
+# checkout as this script, so a lane list a pull request adds cannot vouch for that pull request.
+# The registry is always the one beside this script. It is deliberately not configurable: a gate
+# whose rules can be pointed at another file by an environment variable is a gate that will be
+# pointed at another file, by someone who believes they are fixing something.
+LANE_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt"
+lane_registered() {
+  local want; want=$(norm "$1")
+  [ -n "$want" ] || return 1
+  [ -r "$LANE_LIST" ] || return 1
+  awk '{ sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); print tolower($0) }' "$LANE_LIST" | tr -s ' ' | grep -qxF -- "$want"
+}
+
 money_paths_hit() {
   local f p
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
@@ -98,6 +175,14 @@ gate() {
   local pnorm; pnorm=$(norm "$produced")
   local fails=0
 
+  # 0a. an unregistered producer is a refusal, never "no lane conflict". The two-lane rule subtracts
+  # the producing lane from the approving set by name, so a producer outside the registry subtracts
+  # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
+  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered "$produced"; then
+    echo "REFUSED: PRODUCED BY '$produced' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
+    fails=$((fails+1))
+  fi
+
   # 0. an empty or unreadable file list is a refusal, never "not money"
   if [ "${#files[@]}" -eq 0 ]; then
     echo "REFUSED: the changed-file list is empty or unreadable, so the gate cannot tell what this PR touches"
@@ -136,9 +221,16 @@ gate() {
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
+    # The approving set is compared against a canonical producer, so the lane a GO names is
+    # canonicalised here too. Comparing a canonical producer against a normed approver used two
+    # alphabets: `delwaqty ci lane` became `ci lane` on the producing side and stayed
+    # `delwaqty ci lane` on the approving side, so the producing lane was never subtracted and its
+    # own GO counted as one of the two lanes a money path needs. The HOLD path below keeps the
+    # normed spelling, because there it matches the text a lane wrote rather than the lane's key.
+    lane_key=$(lane_canon "$lane")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO) [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ] && go_lanes+=("$lane_key") ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
@@ -186,14 +278,19 @@ gate() {
   fi
 
   if [ -n "$approved" ]; then
-    if grep -qx "$(norm "$approved")" <<<"$(printf '%s\n' "${go_lanes[@]:-}")"; then :; else
+    if grep -qx "$(lane_canon "$(norm "$approved")")" <<<"$(printf '%s\n' "${go_lanes[@]:-}")"; then :; else
       echo "APPROVER CONTRADICTION: no GO naming this head names '$approved'"; fails=$((fails+1))
     fi
   fi
 
-  # 3. HOLDs: cleared only by a GO from the same lane, posted later, naming the head being merged
+  # 3. HOLDs: cleared only by a GO from the same lane, posted later, naming the head being merged.
+  # Both comparisons use the same readers as the rest of the gate: the lane is canonicalised on both
+  # sides, so a HOLD answered by its own lane spelled with the `delwaqty ` prefix is answered, and the
+  # HEAD line is read by names_head, so an abbreviated, backticked HEAD answers a HOLD exactly as a
+  # full one does. A gate that refuses a properly answered HOLD teaches people to distrust a refusal,
+  # and every other refusal here is real.
   if [ "$MUTANT" != "no_sticky_hold" ]; then
-    local entry hlane hat answer
+    local entry hlane hat answer hkey
     for entry in "${hold_lanes[@]:-}"; do
       [ -n "$entry" ] || continue
       hlane=${entry%%|*}; hat=${entry##*|}
@@ -201,11 +298,21 @@ gate() {
         echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY."
         fails=$((fails+1)); continue
       fi
-      answer=$(jq -r --argjson at "$hat" --arg lane "$hlane" --arg head "$head" '
+      if [ "$MUTANT" = "normed_hold_lane" ]; then hkey=$(norm "$hlane"); else hkey=$(lane_canon "$hlane"); fi
+      answer=$(jq -r --argjson at "$hat" --arg lane "$hkey" --arg head "$head" --arg mut "$MUTANT" '
+        def lane_key: gsub("^\\s+|\\s+$";"") | gsub("\\s+";" ") | ascii_downcase | sub("^delwaqty ";"");
+        def names_head($h):
+          if $mut == "strict_head" then . == $h
+          else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+            | (($s | length) >= 7) and ($h | startswith($s))
+          end;
         [ .[] | select((.at // 0) > $at) | (.body // "") as $b
           | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
-          | select(($b|test("(?m)^APPROVED BY:\\s*" + ($lane|gsub(" "; " ")) ; "i")))
-          | select($b|contains($head)) ] | length' "$dir/comments.json")
+          | select((([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // "")
+                     | if $mut == "normed_hold_lane" then gsub("\\s+";" ") | ascii_downcase else lane_key end)
+                   | startswith($lane)))
+          | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
+        ] | length' "$dir/comments.json")
       if [ "${answer:-0}" = 0 ]; then
         echo "REFUSED: $hlane posted a HOLD and has not posted a GO of its own naming this head since. Another lane's GO does not answer it, and neither does a GO at an older head."
         fails=$((fails+1))
@@ -337,6 +444,52 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
+  run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane"
+  # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
+  # that name the head being judged contribute one. Both were measured on a real pull request at a
+  # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
+  # refused a head both had approved, printing "the GO verdicts disagree about PRODUCED BY".
+  local pc
+  pc=$(canon_set "ci lane | delwaqty CI lane | delwaqty ci lane")
+  if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zd three spellings of one lane canon to one lane"
+  else failn=$((failn+1)); echo "FAIL  zd canon_set said '$pc', wanted 'ci lane'"; fi
+  pc=$(canon_set "ci lane | security reviewer")
+  if [ "$pc" = "ci lane | security reviewer" ]; then pass=$((pass+1)); echo "PASS  ze two different lanes still disagree after canonicalisation"
+  else failn=$((failn+1)); echo "FAIL  ze canon_set said '$pc', wanted 'ci lane | security reviewer'"; fi
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'delwaqty CI lane')" 3)" > "$tmp/zspell.json"
+  pc=$(canon_set "$(producers_at_head "$tmp/zspell.json" "$head")")
+  if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zf two lanes naming one producer two ways agree at the head"
+  else failn=$((failn+1)); echo "FAIL  zf producers at the head said '$pc', wanted 'ci lane'"; fi
+  # The producing lane's own GO is not a second lane, however that lane spells itself. Before the
+  # approving set was canonicalised, `delwaqty ci lane` was subtracted as `ci lane` while its own GO
+  # stayed `delwaqty ci lane`, so a money change carried by one lane counted that lane twice and
+  # passed on a single independent review. This case is red on the old code and green on the fix.
+  w "$(cmt "$(body "$head" GO 'delwaqty ci lane' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 3)" > "$tmp/zh.json"
+  run_case "zh the producing lane's own GO, spelled with the prefix, is not a second lane" 2 "$tmp/money.json" "ci lane" "" "$tmp/zh.json" "" "needs two distinct APPROVED BY values"
+  w "$(cmt "$(body "$other" GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zold.json"
+  pc=$(producers_at_head "$tmp/zold.json" "$head")
+  if [ -z "$pc" ]; then pass=$((pass+1)); echo "PASS  zg a GO naming an older head contributes no producer at this one"
+  else failn=$((failn+1)); echo "FAIL  zg an older GO supplied producer '$pc' at a head it does not name"; fi
+  # One reader for both sides: an abbreviated, backticked HEAD line names the same head whether the
+  # gate is counting an approver or reading the producer, so a head whose verdicts all abbreviate
+  # reads as reviewed rather than as NO VERDICT YET.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body '`1111111`' GO 'code reviewer' 'ci lane')" 3)" > "$tmp/zi.json"
+  run_case "zi an abbreviated, backticked HEAD line counts as an approver at this head" 0 "$tmp/money.json" "ci lane" "" "$tmp/zi.json"
+  w "$(cmt "$(body '`1111111`' GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zj.json"
+  pc=$(producers_at_head "$tmp/zj.json" "$head")
+  if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zj producers_at_head reads the same abbreviated HEAD line"
+  else failn=$((failn+1)); echo "FAIL  zj producers_at_head said '$pc' for an abbreviated HEAD line, wanted 'ci lane'"; fi
+
+  # No full-sha HEAD line anywhere in this fixture: both approvers abbreviate and backtick their HEAD
+  # line, so nothing but the shared reader can supply either lane. If a case like this one passes only
+  # because a full-head GO sat beside the abbreviated one, it is green for the wrong reason.
+  w "$(cmt "$(body '`1111111`' GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body '`1111111`' GO 'code reviewer' 'ci lane')" 3)" > "$tmp/zm.json"
+  run_case "zm a money PR whose only two GOs both abbreviate their HEAD line still counts two lanes" 0 "$tmp/money.json" "ci lane" "" "$tmp/zm.json"
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'cashier-lane')" 1)" "$(cmt "$(body '`1111111`' GO 'security reviewer' 'cashier-lane')" 3)" > "$tmp/zk.json"
+  run_case "zk a HOLD answered by an abbreviated, backticked HEAD line is answered" 0 "$tmp/code.json" "cashier-lane" "" "$tmp/zk.json"
+  w "$(cmt "$(body "$head" HOLD 'delwaqty ci lane' 'cashier-lane')" 1)" "$(cmt "$(body "$head" GO 'ci lane' 'cashier-lane')" 3)" > "$tmp/zl.json"
+  run_case "zl a HOLD answered by its own lane spelled with the prefix is answered" 0 "$tmp/code.json" "cashier-lane" "" "$tmp/zl.json"
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -376,10 +529,15 @@ mutations() {
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
   mutate no_security l
+  mutate no_lane_registry z4
   mutate no_sticky_hold d
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate raw_producer_compare zd zf
+  mutate producer_from_any_head zg
+  mutate strict_head zi zj zk zm
+  mutate normed_hold_lane zl
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -462,15 +620,17 @@ live() {
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced
-  produced=$(jq -r '[.[] | select((.body|test("(?m)^VERDICT:\\s*GO"))) | .body | capture("(?m)^PRODUCED BY:[ ]*(?<p>.+)$").p] | unique | join(" | ")' "$dir/comments.json" 2>/dev/null || true)
+  local produced_raw produced
+  produced_raw=$(producers_at_head "$dir/comments.json" "$head")
+  produced=$(canon_set "$produced_raw")
   echo "head: $head"
-  echo "produced by (read from the verdict text, not authenticated): ${produced:-not stated}"
+  echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   if [ -z "$produced" ]; then
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
+  # The disagreement test is on the lane each verdict names, not on the string it used to name it.
+  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced_raw"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
   local rc; gate "$dir" "$produced"; rc=$?

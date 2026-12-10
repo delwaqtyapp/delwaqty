@@ -870,6 +870,16 @@ APPROVED BY: security reviewer
   # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
   # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
   run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "NO VERDICT YET"
+  # ... and it says the reason is that no verdict names this head, not that a verdict is missing a
+  # field. The second reading sends a lane to fix a verdict that does not exist yet.
+  d4=$(mktemp -d); cp "$tmp/code.json" "$d4/pr.json"; cp "$tmp/f.json" "$d4/comments.json"; cp "$tmp/checks_ok.json" "$d4/checks.json"
+  out=$(judge_head "$d4" "" 2>&1); got=$?
+  if [ "$got" = 4 ] && grep -qF "no GO verdict names this head" <<<"$out" && ! grep -qi 'producing lane at this head' <<<"$out"; then
+    pass=$((pass+1)); echo "PASS  f2 no verdict names the head, and the message does not blame PRODUCED BY"
+  else
+    failn=$((failn+1)); echo "FAIL  f2 no verdict names the head, and the message does not blame PRODUCED BY (exit $got)"; printf '%s\n' "$out" | sed 's/^/      /'
+  fi
+  rm -rf "$d4"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
@@ -1318,6 +1328,8 @@ mutations() {
   mutate harness_exempt_always k2
   # ... and the exemption is keyed on the whole list, not on its first element.
   mutate gate_only_scalar k3
+  # ... and the no-verdict message states the timing fact, not a missing field on a verdict.
+  mutate noverdict_blames_producer f2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1378,7 +1390,16 @@ judge_head() { # <dir> [approved] [produced_raw]
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
   if [ -z "$produced" ] && [ "${ngo:-0}" = 0 ]; then
-    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+    # The reason is that no verdict names this head, not that a verdict is missing a field. Those are
+    # two different refusals and only one of them is about the producer: a GO that names this head and
+    # states no PRODUCED BY is refused above, by comment id, because the producing lane cannot be
+    # subtracted. Measured at #1425 on 2026-12-09: the gate printed "no GO verdict states PRODUCED BY"
+    # at 12:58:28Z against head ec909245, and the first GO naming that head landed at 13:01:52Z - the
+    # message blamed a field on a verdict that did not exist yet, and a lane reading it would go and
+    # fix the wrong thing.
+    local why="no GO verdict names this head"
+    [ "$MUTANT" = "noverdict_blames_producer" ] && why="no GO verdict names a producing lane at this head"
+    echo "NO VERDICT YET: $why, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened. A GO that names this head and states no PRODUCED BY is a different case: that is refused by comment id, because the producing lane cannot be subtracted from the approvers."
     return 4
   fi
   gate "$dir" "$produced" "$approved" "$produced_raw"

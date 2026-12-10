@@ -240,4 +240,4 @@
 # 1333 reorders the lock acquisition in the two admin doors 1174 defines, and pins the bodies that
 # 1324, 1325 and 1332 leave. It cannot apply before all three, and the pins say so rather than this
 # line.
-1333 requires 1174 1324 1325 1332
+1333 requires 1174 1324

@@ -152,3 +152,15 @@ Delwaqty keeper lane
 # Not added, deliberately: `root`, and any name that authors only commits that were never the head
 # of a pull request. A name this list does not know is refused, which is the safe direction; adding
 # one later is a line here.
+
+# ---------------------------------------------------------------------------------------------
+# ALIASES. A lane that verdicts have named under a second spelling, where the fold above does not
+# bring the two together on its own. `<alias> = <lane>`, both sides folded the same way a verdict
+# value is, and the two names are ONE lane: they satisfy one approval, not two.
+#
+# This is deliberately not a second entry in [section: lanes]. `security lane` folds to `security`
+# and the lane is `security reviewer`; adding `security lane` above would register a second key, and
+# one lane posting under both spellings would satisfy the two-lane rule on a money-path change by
+# itself. An alias maps the spelling onto the one lane; it never creates a lane.
+[section: aliases]
+security lane = security reviewer

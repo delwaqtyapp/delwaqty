@@ -12261,14 +12261,27 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get customerRefusedBody =>
-      'العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له، وانت بتاخد رسوم التوصيل من المنصة.';
+      'العميل مش هيستلم الطلب. رسوم التوصيل بتفضل على العميل والباقي بيرجع له.';
 
   @override
   String get customerRefusedNoteHint => 'ملاحظة (اختياري، 300 حرف كحد أقصى)';
 
   @override
+  String get customerRefusedFeeQuestion => 'استلمت رسوم التوصيل كاش؟';
+
+  @override
+  String get customerRefusedFeeCollected => 'أيوه، استلمتها';
+
+  @override
+  String get customerRefusedFeeNotCollected => 'لأ، مدفعتش';
+
+  @override
+  String get customerRefusedRecordedFeeInHand =>
+      'اتسجل. رسوم التوصيل بتفضل معاك، وعمولة المنصة اتسجلت في محفظتك وتتخصم مع أول تعبئة.';
+
+  @override
   String get customerRefusedRecorded =>
-      'اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.';
+      'اتسجل. المنصة بتغطي رسوم التوصيل، وبتتحسب لك.';
 
   @override
   String get customerRefusedAlready =>

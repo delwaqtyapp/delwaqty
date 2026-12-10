@@ -12399,14 +12399,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get customerRefusedBody =>
-      'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.';
+      'The customer will not take the order. The delivery fee stays with them and the rest is refunded.';
 
   @override
   String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
 
   @override
+  String get customerRefusedFeeQuestion =>
+      'Did you collect the delivery fee in cash?';
+
+  @override
+  String get customerRefusedFeeCollected => 'Yes, I collected it';
+
+  @override
+  String get customerRefusedFeeNotCollected => 'No, they did not pay';
+
+  @override
+  String get customerRefusedRecordedFeeInHand =>
+      'Recorded. The delivery fee stays with you, and the platform commission is recorded in your wallet to be taken at your next top-up.';
+
+  @override
   String get customerRefusedRecorded =>
-      'Recorded. The delivery fee is counted for you and the platform pays it.';
+      'Recorded. The platform covers the delivery fee, and it is counted for you.';
 
   @override
   String get customerRefusedAlready =>

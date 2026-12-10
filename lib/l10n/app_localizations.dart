@@ -22953,7 +22953,7 @@ abstract class AppLocalizations {
   /// No description provided for @customerRefusedBody.
   ///
   /// In en, this message translates to:
-  /// **'The customer will not take the order. The delivery fee stays with them, the rest is refunded, and the platform pays you the delivery fee.'**
+  /// **'The customer will not take the order. The delivery fee stays with them and the rest is refunded.'**
   String get customerRefusedBody;
 
   /// No description provided for @customerRefusedNoteHint.
@@ -22962,10 +22962,34 @@ abstract class AppLocalizations {
   /// **'Note (optional, up to 300 characters)'**
   String get customerRefusedNoteHint;
 
+  /// No description provided for @customerRefusedFeeQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Did you collect the delivery fee in cash?'**
+  String get customerRefusedFeeQuestion;
+
+  /// No description provided for @customerRefusedFeeCollected.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, I collected it'**
+  String get customerRefusedFeeCollected;
+
+  /// No description provided for @customerRefusedFeeNotCollected.
+  ///
+  /// In en, this message translates to:
+  /// **'No, they did not pay'**
+  String get customerRefusedFeeNotCollected;
+
+  /// No description provided for @customerRefusedRecordedFeeInHand.
+  ///
+  /// In en, this message translates to:
+  /// **'Recorded. The delivery fee stays with you, and the platform commission is recorded in your wallet to be taken at your next top-up.'**
+  String get customerRefusedRecordedFeeInHand;
+
   /// No description provided for @customerRefusedRecorded.
   ///
   /// In en, this message translates to:
-  /// **'Recorded. The delivery fee is counted for you and the platform pays it.'**
+  /// **'Recorded. The platform covers the delivery fee, and it is counted for you.'**
   String get customerRefusedRecorded;
 
   /// No description provided for @customerRefusedAlready.

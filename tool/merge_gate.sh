@@ -167,6 +167,9 @@ verdict_of() {
 #   that already had CRLF gives you - comes back with a trailing carriage return still on it and is
 #   refused for no reason: the class of bug this strip exists to remove.
 # So: every trailing carriage return goes, no interior one does.
+# The rule in one sentence, for whoever reads this next: a trailing CR is an artefact of how the line
+# was written; an interior CR is part of the value, and a value containing one is a value the
+# registry should refuse.
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }

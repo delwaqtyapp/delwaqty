@@ -1,0 +1,43 @@
+# tool/owner-only-paths.txt - paths no lane may merge without a verified owner approval.
+#
+# One glob per line, matched against changed paths. `#` starts a comment. A pull request touching
+# any path here fails the decision gate unless its body carries `Owner-approval: <fingerprint>`
+# that also appears in the cited decision register entry, and that entry carries
+# `- **Owner verification:** Main confirmed the message <fingerprint> on <date>`. The fingerprint
+# is the first twelve hex characters of the SHA-256 of the owner's message id: the id itself is not
+# written in this repository.
+#
+# This file is itself on the list. Adding a path to it is a change to the line, so it needs the
+# same approval the line enforces - a lane cannot widen what it is allowed to merge by editing the
+# list of what it may not.
+#
+# The list is deliberately coarse. A miss here is money moving without the owner; a false hit is
+# one round trip to Main and the owner, which is the cost this line exists to pay. Err on the
+# side of the false hit.
+
+# --- money: the ledger and everything that moves a balance
+supabase/migrations/*wallet*
+supabase/migrations/*ledger*
+supabase/migrations/*payout*
+supabase/migrations/*commission*
+supabase/migrations/*obligation*
+supabase/migrations/*settlement*
+supabase/migrations/*insurance*
+supabase/migrations/*debt*
+
+# --- publishing a build
+.github/workflows/release*
+.github/workflows/*build*
+.github/workflows/*deploy*
+.github/workflows/*play*
+fastlane/**
+android/app/build.gradle
+android/key.properties
+android/**/*.jks
+
+# --- Google Play and the accounts behind it
+**/google-services.json
+**/play-store*.json
+
+# --- this list
+tool/owner-only-paths.txt

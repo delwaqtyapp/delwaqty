@@ -1,0 +1,72 @@
+# decision-gate: is this change allowed?
+#
+# It answers "allowed", never "right". The review lanes answer right, and a GO there is not a
+# substitute for this any more than this is a substitute for a GO.
+#
+# The rule it enforces was a sentence before it was a check. AGENTS.md §0: a rule that depends on
+# being read is not a rule. ADR-170's correction of 2026-12-08 is the same failure a week earlier -
+# an "owner-approved" label with no message behind it, and nothing checking it.
+#
+# The logic lives in tool/decision_gate.sh so it can be tested on fixtures, and
+# tool/decision_gate_selftest.sh runs first on every pull request: a check whose first real run is a
+# live pull request fails in a way that looks like a broken pull request.
+#
+# The register and the owner-only list are read from the BASE branch, never from the pull request's
+# own head. A gate that reads its authorising entry from the change it is judging can be talked into
+# permission by that change.
+
+name: decision gate
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: decision-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  allowed:
+    name: allowed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: The gate proves itself before it judges anything
+        run: bash tool/decision_gate_selftest.sh
+
+      - name: Is this change allowed?
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          gh pr view "$PR" --repo "$REPO" --json body -q '.body // ""' > /tmp/body.txt
+          gh pr view "$PR" --repo "$REPO" --json files -q '.files[].path' > /tmp/changed.txt
+          set +e
+          out=$(bash tool/decision_gate.sh --body /tmp/body.txt --root . --changed /tmp/changed.txt 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          {
+            echo "### decision gate"
+            echo
+            echo '```'
+            printf '%s\n' "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            # The message is the contract: it says what is missing and where it comes from, and it
+            # never accuses a lane of lying. A change that is early reads differently from a change
+            # that is wrong, and a check that cannot tell them apart teaches lanes to route around it.
+            echo "::error title=decision gate::$(printf '%s\n' "$out" | sed -n 's/^WHY: //p' | head -1)"
+            exit 1
+          fi

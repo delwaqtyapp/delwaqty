@@ -13,6 +13,27 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 09:55. Correction: "zero GOs on every open PR" was wrong at 09:30
+- **Decision:** correct the record. At 09:30 EET, #1570 carried two signatures and #1585 carried two. The 09:30 entry's claim "zero GOs on every open PR (verified live 09:30 EET)" was a number without the query that produced it, and it was wrong.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.
+- **Rests on:** office corrections 09:33 EET and 09:55 EET: #1570 had two signatures and #1585 had two at 09:30 EET.
+- **Supersedes:** the "Rests on" line of the 10 Dec 09:30 entry "Review lanes are tasked to sign GOs on #1621, #1622 and #1570", which rested on the false claim. The entry itself is not edited (register rule); this entry corrects it.
+- **Why:** a register with a wrong claim about the board's state is worse than a register that says less. A number without the query that produced it is not evidence.
+
+## 10 Dec 09:55. Review order with times (corrected decision 1)
+- **Decision:** when the office confirms review-lane access is fixed, the lanes review in this order: #1570 first, with a GO by 11:00 EET today (10 Dec); #1620 second, with 3 GOs by 12:00 EET today; #1622 third, with a GO by 13:00 EET today. #1621 waits for the build to exit (condition — #1614 landed, the build has not exited). #1619 waits for rebase. If the access-fix confirmation comes after 10:30, the times shift by the same delay (the clock starts at the office's confirmation).
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.
+- **Rests on:** office correction 09:33 EET: "activate review lanes" is a plan, not a decision — a CEO says which PR first and by what time. #1620 is green on `f952ac73` (verified 09:48:50 EET).
+- **Supersedes:** the 10 Dec 09:30 entry "Review lanes are tasked to sign GOs on #1621, #1622 and #1570" (it was a plan, not a decision).
+- **Why:** a decision names the PR and the time. A general request for reviews is a wish.
+
+## 10 Dec 09:55. Coordinator deadline with consequence (corrected decision 2)
+- **Decision:** the bug-hunt coordinator delivers the denominator (paths done/total per app) and the merchant/cashier list (list-02 — 12 items: 4 (A) + 8 (B)) by 10:30 EET today (10 Dec). If not delivered by then, bug-hunt coordination is withdrawn from him and goes to a new coordinator, the current coordinator is removed from the role, and I (the CEO) deliver list-02 myself from the existing file (`hidden_files/merchant-cashier-findings.md` — the 12 items written and verified live).
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.
+- **Rests on:** office correction 09:33 EET: a second request to the same party that did not answer the first is not a decision. A deadline with a consequence is.
+- **Supersedes:** the 10 Dec 09:30 entry "The bug-hunt coordinator delivers the denominator and the merchant list now" (it was a second request, not a decision).
+- **Why:** a decision specifies the deadline and the consequence of non-delivery, or takes the work itself.
+
 ## 10 Dec 09:30. Review lanes are tasked to sign GOs on #1621, #1622 and #1570
 - **Decision:** the review lanes (code, security, UI) are tasked to sign GOs now, starting with #1621 (green on `a0d73e0d`), #1622 (the register — three decisions), and #1570 (`331de9d1`). Each lane reads the current head and signs, or says why not.
 - **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.

@@ -32,12 +32,11 @@ void main() {
   MapsProxyProvider provider() => MapsProxyProvider(client: client);
 
   void stubInvoke(dynamic answer) {
-    when(
-      () => functions.invoke('maps-proxy', body: any(named: 'body')),
-    ).thenAnswer((_) async {
-      if (answer is Exception) throw answer;
-      return answer as FunctionResponse;
-    });
+    when(() => functions.invoke('maps-proxy', body: any(named: 'body')))
+        .thenAnswer((_) async {
+          if (answer is Exception) throw answer;
+          return answer as FunctionResponse;
+        });
   }
 
   Map<String, dynamic> capturedBody() {
@@ -95,15 +94,14 @@ void main() {
 
     test('empty query returns empty without a request', () async {
       var called = false;
-      when(
-        () => functions.invoke('maps-proxy', body: any(named: 'body')),
-      ).thenAnswer((_) async {
-        called = true;
-        return FunctionResponse(
-          data: {'status': 'OK', 'predictions': []},
-          status: 200,
-        );
-      });
+      when(() => functions.invoke('maps-proxy', body: any(named: 'body')))
+          .thenAnswer((_) async {
+            called = true;
+            return FunctionResponse(
+              data: {'status': 'OK', 'predictions': []},
+              status: 200,
+            );
+          });
       final results = await provider().autocomplete(
         query: '   ',
         languageCode: 'en',
@@ -114,10 +112,7 @@ void main() {
 
     test('proxy rateLimited maps to rateLimited', () async {
       stubInvoke(
-        FunctionException(
-          status: 429,
-          details: {'error': 'rateLimited'},
-        ),
+        FunctionException(status: 429, details: {'error': 'rateLimited'}),
       );
       await expectLater(
         provider().autocomplete(query: 'x', languageCode: 'en'),
@@ -148,24 +143,27 @@ void main() {
       );
     });
 
-    test('unconfigured proxy maps to denied, like the old missing key', () async {
-      stubInvoke(
-        FunctionException(
-          status: 401,
-          details: {'error': 'unconfigured_maps_server_key'},
-        ),
-      );
-      await expectLater(
-        provider().autocomplete(query: 'x', languageCode: 'en'),
-        throwsA(
-          isA<GeocodingException>().having(
-            (e) => e.kind,
-            'kind',
-            GeocodingErrorKind.denied,
+    test(
+      'unconfigured proxy maps to denied, like the old missing key',
+      () async {
+        stubInvoke(
+          FunctionException(
+            status: 401,
+            details: {'error': 'unconfigured_maps_server_key'},
           ),
-        ),
-      );
-    });
+        );
+        await expectLater(
+          provider().autocomplete(query: 'x', languageCode: 'en'),
+          throwsA(
+            isA<GeocodingException>().having(
+              (e) => e.kind,
+              'kind',
+              GeocodingErrorKind.denied,
+            ),
+          ),
+        );
+      },
+    );
 
     test('transport failure maps to network', () async {
       stubInvoke(Exception('socket closed'));

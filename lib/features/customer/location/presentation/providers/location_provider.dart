@@ -59,10 +59,9 @@ class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
   /// server key lives in the maps-proxy function, never in the app.
   MapsProxyClient? _mapsProxyClient;
 
-  MapsProxyClient get _mapsProxy =>
-      _mapsProxyClient ??= MapsProxyClient(
-        client: ref.read(supabaseClientProvider),
-      );
+  MapsProxyClient get _mapsProxy => _mapsProxyClient ??= MapsProxyClient(
+    client: ref.read(supabaseClientProvider),
+  );
 
   /// Minimum gap between automatic refreshes (start, app resume) so a quick
   /// background/foreground flip does not wake the GNSS again.
@@ -502,10 +501,7 @@ class UserLocationNotifier extends AsyncNotifier<UserLocation?> {
       final data = await _mapsProxy
           .call(
             kind: 'reverse-geocode',
-            params: {
-              'latlng': '$lat,$lng',
-              'language': language,
-            },
+            params: {'latlng': '$lat,$lng', 'language': language},
           )
           .timeout(const Duration(seconds: 8));
       final results = data['results'] as List<dynamic>?;

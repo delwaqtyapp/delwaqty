@@ -1,0 +1,295 @@
+name: rollback replay
+
+# A rollback file is parsed in CI and never executed. That is the gap this closes: a
+# rollback that cannot run reads exactly like one that can, and the only way to tell
+# them apart is to run it and then apply the migration again on top of it.
+#
+# ON DEMAND ONLY. This is not a required context and must not become one until it has
+# run clean on a real file. It takes one migration per run because the chain is built
+# once: a chain per pull request, twice, is not affordable and is not what the proof
+# needs.
+#
+# LOCAL ONLY, and that is the whole design. The run builds the stack itself and
+# replays against the database it built. A replay against a database this run did not
+# build proves nothing - the claim is that the rollback inverts the chain just applied
+# - and a dispatch that can be aimed at a remote target is a mutation anyone with
+# write access can trigger, gated by nothing but a secret existing. So there is no
+# secret here, no fallback, no environment, and one URL set once for every step.
+#
+# TWO FINGERPRINTS, TAKEN THREE TIMES, TWO COMPARISONS. Running the rollback and
+# watching psql exit 0 does not prove it did anything: a rollback containing
+# `SELECT 1;` passes that. So two measurements are taken after the chain, after the
+# rollback and after the re-apply, and the rollback must move at least one of them
+# while the re-apply must restore both.
+#
+# The first is a schema digest: a hash over the public schema's catalog definitions -
+# functions with their bodies and ACLs, relations with their ACLs and row-level-security
+# flags, columns with their types and defaults, policies, triggers, constraints and
+# indexes. Structural only: no row data, no timestamps, no OIDs.
+#
+# The second is a row fingerprint: count(*) per table in public, keyed by table name,
+# hashed. It exists because a structural digest cannot see data, so a migration that
+# only backfills rows - with a rollback that deletes them - would leave the schema
+# identical and be failed as "a rollback that changes nothing" when it changed rows.
+#
+# ITS LIMIT, STATED SO NOBODY READS MORE INTO IT: a count is not a checksum. A rollback
+# that deletes one row and inserts a different one keeps the count and passes. What
+# this proves is that the rollback changed the data and the re-apply put the shape and
+# the counts back - not that the rows came back byte-identical. A per-row digest is the
+# thing that would prove the stronger claim, and it is not this.
+
+on:
+  workflow_dispatch:
+    inputs:
+      migration_file:
+        description: 'The migration whose rollback is executed, e.g. supabase/migrations/1303_admin_region_scope_and_promotion.sql'
+        required: true
+      rollback_file:
+        description: 'Optional. Defaults to supabase/rollback/<migration name without .sql>_rollback.sql'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  # Set once, at the top, and used by every step: the stack this run builds and the
+  # database every psql below connects to are the same URL by construction, not by
+  # two defaults that happen to agree. tool/start_local_db.sh reads CHAIN_TARGET for
+  # its chain apply, and the psql steps read it directly.
+  CHAIN_TARGET: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+
+jobs:
+  replay:
+    name: rollback replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: its
+        # transaction-control check is a parse of each file, not a scan of its text.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
+      - name: Resolve the two files
+        id: files
+        # A dispatch input is authenticated, not trusted. It reaches this shell only
+        # through the environment, never interpolated into the script text, and it has
+        # to match the filename shape before it is used for anything: letters, digits,
+        # underscore, `.sql`, in one of the two directories, and nothing else. An input
+        # spliced into a run block is command injection with the database behind it.
+        # The pattern closes that on its own - `-x` anchors it to the whole value and a
+        # newline is rejected before the match - so the safety does not depend on the
+        # existence check below happening to come first.
+        env:
+          INPUT_MIGRATION: ${{ github.event.inputs.migration_file }}
+          INPUT_ROLLBACK: ${{ github.event.inputs.rollback_file }}
+        run: |
+          set -euo pipefail
+          MIGRATION="$INPUT_MIGRATION"
+          ROLLBACK="$INPUT_ROLLBACK"
+          case "$MIGRATION" in
+            *$'\n'*|*$'\r'*)
+              echo "::error::the migration input contains a newline; a value with more than one line is not a filename, whatever it matches"
+              exit 1 ;;
+          esac
+          if ! printf '%s\n' "$MIGRATION" | grep -Exq 'supabase/migrations/[A-Za-z0-9_]+[.]sql'; then
+            echo "::error::the migration input is not of the form supabase/migrations/<name>.sql; refusing to use it"
+            exit 1
+          fi
+          if [ -z "$ROLLBACK" ]; then
+            STEM="$(basename "$MIGRATION" .sql)"
+            ROLLBACK="supabase/rollback/${STEM}_rollback.sql"
+          fi
+          case "$ROLLBACK" in
+            *$'\n'*|*$'\r'*)
+              echo "::error::the rollback input contains a newline; a value with more than one line is not a filename, whatever it matches"
+              exit 1 ;;
+          esac
+          if ! printf '%s\n' "$ROLLBACK" | grep -Exq 'supabase/rollback/[A-Za-z0-9_]+_rollback[.]sql'; then
+            echo "::error::the rollback input is not of the form supabase/rollback/<name>_rollback.sql; refusing to use it"
+            exit 1
+          fi
+          if [ ! -f "$MIGRATION" ]; then
+            echo "::error file=$MIGRATION::the migration named on the dispatch does not exist in this tree"
+            exit 1
+          fi
+          if [ ! -f "$ROLLBACK" ]; then
+            echo "::error file=$ROLLBACK::no rollback file for $MIGRATION - if this migration has no rollback, that is the finding, not a reason to skip"
+            exit 1
+          fi
+          echo "migration=$MIGRATION" >> "$GITHUB_OUTPUT"
+          echo "rollback=$ROLLBACK" >> "$GITHUB_OUTPUT"
+          echo "replaying $MIGRATION with $ROLLBACK"
+
+      - name: Write the two fingerprint queries
+        # One definition, used by every digest below, so the three numbers are the same
+        # measurement of the same thing. Structural only: function bodies and ACLs,
+        # relation ACLs and RLS flags, column types and defaults, policies, triggers,
+        # constraints, indexes. No row data, no OIDs, no timestamps.
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/schema_digest.sql" <<'SQL'
+          WITH schema_objects AS (
+            SELECT 'procedure' AS kind,
+                   p.oid::regprocedure::text AS identity,
+                   md5(coalesce(p.prosrc, '') || '|' || coalesce(p.proacl::text, '') || '|'
+                       || coalesce(p.provolatile::text, '') || '|' || coalesce(p.prosecdef::text, '')) AS fingerprint
+              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'public'
+            UNION ALL
+            SELECT 'relation', c.oid::regclass::text,
+                   md5(coalesce(c.relacl::text, '') || '|' || coalesce(c.relrowsecurity::text, '') || '|' || coalesce(c.relforcerowsecurity::text, ''))
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','S','p','f')
+            UNION ALL
+            SELECT 'column', c.relname || '.' || a.attname,
+                   md5(format_type(a.atttypid, a.atttypmod) || '|' || a.attnotnull::text || '|' || coalesce(pg_get_expr(d.adbin, d.adrelid), ''))
+              FROM pg_attribute a
+              JOIN pg_class c ON c.oid = a.attrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+             WHERE n.nspname = 'public' AND a.attnum > 0 AND NOT a.attisdropped
+               AND c.relkind IN ('r','v','m','p','f')
+            UNION ALL
+            SELECT 'policy', schemaname || '.' || tablename || '.' || policyname,
+                   md5(coalesce(qual, '') || '|' || coalesce(with_check, '') || '|' || coalesce(roles::text, '') || '|' || coalesce(cmd, ''))
+              FROM pg_policies WHERE schemaname = 'public'
+            UNION ALL
+            SELECT 'trigger', c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid))
+              FROM pg_trigger t
+              JOIN pg_class c ON c.oid = t.tgrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND NOT t.tgisinternal
+            UNION ALL
+            SELECT 'constraint', c.relname || '.' || con.conname, md5(pg_get_constraintdef(con.oid))
+              FROM pg_constraint con
+              JOIN pg_class c ON c.oid = con.conrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public'
+            UNION ALL
+            SELECT 'index', schemaname || '.' || indexname, md5(indexdef)
+              FROM pg_indexes WHERE schemaname = 'public'
+          )
+          SELECT 'SCHEMA_DIGEST ' || md5(coalesce(string_agg(kind || ' ' || identity || ' ' || fingerprint, E'\n' ORDER BY kind, identity), 'empty'))
+            FROM schema_objects;
+          SQL
+          cat > "$RUNNER_TEMP/row_fingerprint.sql" <<'SQL'
+          SELECT 'ROW_FINGERPRINT ' || md5(coalesce(string_agg(relname || '=' || cnt, ',' ORDER BY relname), 'empty'))
+            FROM (
+              SELECT c.relname,
+                     (xpath('/row/c/text()',
+                            query_to_xml(format('SELECT count(*) AS c FROM public.%I', c.relname),
+                                         false, true, '')))[1]::text::bigint AS cnt
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'public' AND c.relkind = 'r'
+            ) counts;
+          SQL
+          echo "fingerprint queries written to $RUNNER_TEMP/schema_digest.sql and $RUNNER_TEMP/row_fingerprint.sql"
+
+      - name: Build the chain
+        # A step that cannot stand up the database FAILS with a reason; it never
+        # skips, because a skip that reads as a pass is the defect this workflow
+        # exists to close.
+        run: |
+          set -uo pipefail
+          tool/start_local_db.sh --debug
+          echo "ROLLBACK_REPLAY_EXIT_1_CHAIN=0"
+
+      - name: Fingerprint, roll back, fingerprint, re-apply, fingerprint
+        id: replay
+        env:
+          MIGRATION: ${{ steps.files.outputs.migration }}
+          ROLLBACK: ${{ steps.files.outputs.rollback }}
+        # Named lines, one per measurement and per exit code, so a reader does not have
+        # to infer which step was which. Nothing prints the connection string: psql
+        # output goes to a file and only its ERROR/FATAL lines are shown, because a raw
+        # psql log is how a URI fragment ends up in a public log.
+        run: |
+          set -uo pipefail
+          DB="$CHAIN_TARGET"
+
+          schema_digest() {
+            psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/schema_digest.sql" | tail -1
+          }
+          row_fingerprint() {
+            psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/row_fingerprint.sql" | tail -1
+          }
+
+          measure() {  # measure <LABEL>; sets S_<LABEL> and R_<LABEL> in this shell
+            local label=$1 rc_s rc_r sc rows
+            set +e
+            sc="$(schema_digest)"; rc_s=$?
+            rows="$(row_fingerprint)"; rc_r=$?
+            set -e
+            echo "ROLLBACK_REPLAY_EXIT_${label}_SCHEMA=$rc_s"
+            echo "ROLLBACK_REPLAY_EXIT_${label}_ROWS=$rc_r"
+            echo "SCHEMA_DIGEST_${label}=${sc:-none}"
+            echo "ROW_FINGERPRINT_${label}=${rows:-none}"
+            if [ "$rc_s" -ne 0 ] || [ -z "$sc" ] || [ "$rc_r" -ne 0 ] || [ -z "$rows" ]; then
+              echo "::error::a fingerprint could not be taken ($label): schema exit $rc_s, rows exit $rc_r. Nothing below it could be compared."
+              return 1
+            fi
+            printf -v "S_${label}" '%s' "$sc"
+            printf -v "R_${label}" '%s' "$rows"
+            return 0
+          }
+
+          measure AFTER_CHAIN || exit 1
+          S1="$S_AFTER_CHAIN"; R1="$R_AFTER_CHAIN"
+
+          set +e
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$ROLLBACK" > "$RUNNER_TEMP/rollback.log" 2>&1
+          RC2=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_2_ROLLBACK=$RC2"
+          if [ "$RC2" -ne 0 ]; then
+            grep -E '^(ERROR|FATAL|psql:)' "$RUNNER_TEMP/rollback.log" | head -20 || true
+            echo "::error file=$ROLLBACK::the rollback did not run to completion against the chain-built database"
+            exit 1
+          fi
+
+          measure AFTER_ROLLBACK || exit 1
+          S2="$S_AFTER_ROLLBACK"; R2="$R_AFTER_ROLLBACK"
+          if [ "$S2" = "$S1" ] && [ "$R2" = "$R1" ]; then
+            echo "::error file=$ROLLBACK::the rollback ran and neither the schema nor a single row count moved. A rollback that changes nothing is the defect this workflow exists to catch, and psql exiting 0 does not catch it"
+            exit 1
+          fi
+
+          set +e
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$MIGRATION" > "$RUNNER_TEMP/reapply.log" 2>&1
+          RC3=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_3_REAPPLY=$RC3"
+          if [ "$RC3" -ne 0 ]; then
+            grep -E '^(ERROR|FATAL|psql:)' "$RUNNER_TEMP/reapply.log" | head -20 || true
+            echo "::error file=$MIGRATION::the rollback ran but the migration would not apply again. If this file carries its own registry guard and the rollback does not delete the registry row, this is the finding - a true one about the pair - and not a defect in this harness"
+            exit 1
+          fi
+
+          measure AFTER_REAPPLY || exit 1
+          S3="$S_AFTER_REAPPLY"; R3="$R_AFTER_REAPPLY"
+          if [ "$S3" != "$S1" ] || [ "$R3" != "$R1" ]; then
+            [ "$S3" != "$S1" ] && echo "::error file=$MIGRATION::the re-apply did not restore the schema the chain built - the rollback and the migration do not invert each other, or the rollback left something behind that the migration does not rebuild"
+            [ "$R3" != "$R1" ] && echo "::error file=$MIGRATION::the re-apply did not restore the row counts the chain built - the rollback removed or added rows the migration does not put back"
+            exit 1
+          fi
+
+          echo "FINGERPRINT_MATCH=the re-apply restored the chain-built schema and row counts exactly"
+          {
+            echo "## rollback replay: $MIGRATION"
+            echo
+            echo "| step | exit | schema digest | row fingerprint |"
+            echo "|---|---|---|---|"
+            echo "| 1 build chain | 0 | $S1 | $R1 |"
+            echo "| 2 rollback | $RC2 | $S2 (one of the two must differ) | $R2 (one of the two must differ) |"
+            echo "| 3 re-apply | $RC3 | $S3 (must equal row 1) | $R3 (must equal row 1) |"
+            echo
+            echo "The row fingerprint is a count per table, not a checksum: a rollback that deletes one row and inserts a different one keeps the count and passes. This proves the pair inverts the shape and the counts, not that the rows came back identical."
+          } >> "$GITHUB_STEP_SUMMARY"

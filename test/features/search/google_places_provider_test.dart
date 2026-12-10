@@ -1,40 +1,74 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-import 'package:delwaqty/features/customer/search/data/providers/google_places_provider.dart';
+import 'package:delwaqty/features/customer/search/data/providers/maps_proxy_provider.dart';
 import 'package:delwaqty/features/customer/search/domain/entities/geo_point.dart';
 import 'package:delwaqty/features/customer/search/domain/entities/search_session.dart';
 import 'package:delwaqty/features/customer/search/domain/geocoding_provider.dart';
 
-http.Response _json(Map<String, dynamic> body) =>
-    http.Response(json.encode(body), 200);
+class MockSupabaseClient extends Mock implements SupabaseClient {}
 
+class MockFunctionsClient extends Mock implements FunctionsClient {}
+
+/// The file is named for the provider it used to cover (Google Places over
+/// direct REST). It now covers the server-backed replacement,
+/// [MapsProxyProvider]: same parsing, same session-token contract, no
+/// client key and no direct call to Google's Maps webservices.
 void main() {
-  group('GooglePlacesProvider.autocomplete', () {
-    test('parses predictions and forwards session token + key', () async {
-      Uri? captured;
-      final client = MockClient((req) async {
-        captured = req.url;
-        return _json({
-          'status': 'OK',
-          'predictions': [
-            {
-              'place_id': 'abc',
-              'structured_formatting': {
-                'main_text': 'Cairo Tower',
-                'secondary_text': 'Gezira, Cairo',
+  late MockSupabaseClient client;
+  late MockFunctionsClient functions;
+
+  setUpAll(() {
+    registerFallbackValue(<String, dynamic>{});
+  });
+
+  setUp(() {
+    client = MockSupabaseClient();
+    functions = MockFunctionsClient();
+    when(() => client.functions).thenReturn(functions);
+  });
+
+  MapsProxyProvider provider() => MapsProxyProvider(client: client);
+
+  void stubInvoke(dynamic answer) {
+    when(
+      () => functions.invoke('maps-proxy', body: any(named: 'body')),
+    ).thenAnswer((_) async {
+      if (answer is Exception) throw answer;
+      return answer as FunctionResponse;
+    });
+  }
+
+  Map<String, dynamic> capturedBody() {
+    final captured = verify(
+      () => functions.invoke('maps-proxy', body: captureAny(named: 'body')),
+    ).captured;
+    return captured.single as Map<String, dynamic>;
+  }
+
+  group('MapsProxyProvider.autocomplete', () {
+    test('parses predictions and forwards session token, no key', () async {
+      stubInvoke(
+        FunctionResponse(
+          data: {
+            'status': 'OK',
+            'predictions': [
+              {
+                'place_id': 'abc',
+                'structured_formatting': {
+                  'main_text': 'Cairo Tower',
+                  'secondary_text': 'Gezira, Cairo',
+                },
+                'types': ['tourist_attraction'],
+                'distance_meters': 1200,
               },
-              'types': ['tourist_attraction'],
-              'distance_meters': 1200,
-            },
-          ],
-        });
-      });
-      final provider = GooglePlacesProvider(apiKey: 'KEY', client: client);
-      final results = await provider.autocomplete(
+            ],
+          },
+          status: 200,
+        ),
+      );
+      final results = await provider().autocomplete(
         query: 'cairo',
         languageCode: 'ar',
         origin: const GeoPoint(30.0, 31.0),
@@ -45,20 +79,32 @@ void main() {
       expect(results.first.primaryText, 'Cairo Tower');
       expect(results.first.secondaryText, 'Gezira, Cairo');
       expect(results.first.distanceMeters, 1200);
-      expect(captured!.queryParameters['sessiontoken'], 'tok-1');
-      expect(captured!.queryParameters['key'], 'KEY');
-      expect(captured!.queryParameters['language'], 'ar');
-      expect(captured!.queryParameters['components'], 'country:eg');
+      final body = capturedBody();
+      expect(body['kind'], 'autocomplete');
+      // The session token travels top-level, unchanged; the key never does.
+      expect(body['sessiontoken'], 'tok-1');
+      final params = body['params'] as Map<String, dynamic>;
+      expect(params.containsKey('key'), isFalse);
+      expect(params.containsKey('sessiontoken'), isFalse);
+      expect(params['language'], 'ar');
+      expect(params['components'], 'country:eg');
+      expect(params['location'], '30.0,31.0');
+      expect(params['radius'], '50000');
+      expect(params['origin'], '30.0,31.0');
     });
 
     test('empty query returns empty without a request', () async {
       var called = false;
-      final client = MockClient((req) async {
+      when(
+        () => functions.invoke('maps-proxy', body: any(named: 'body')),
+      ).thenAnswer((_) async {
         called = true;
-        return _json({'status': 'OK', 'predictions': []});
+        return FunctionResponse(
+          data: {'status': 'OK', 'predictions': []},
+          status: 200,
+        );
       });
-      final provider = GooglePlacesProvider(apiKey: 'KEY', client: client);
-      final results = await provider.autocomplete(
+      final results = await provider().autocomplete(
         query: '   ',
         languageCode: 'en',
       );
@@ -66,13 +112,15 @@ void main() {
       expect(called, isFalse);
     });
 
-    test('OVER_QUERY_LIMIT maps to rateLimited', () async {
-      final client = MockClient(
-        (req) async => _json({'status': 'OVER_QUERY_LIMIT', 'predictions': []}),
+    test('proxy rateLimited maps to rateLimited', () async {
+      stubInvoke(
+        FunctionException(
+          status: 429,
+          details: {'error': 'rateLimited'},
+        ),
       );
-      final provider = GooglePlacesProvider(apiKey: 'KEY', client: client);
-      expect(
-        () => provider.autocomplete(query: 'x', languageCode: 'en'),
+      await expectLater(
+        provider().autocomplete(query: 'x', languageCode: 'en'),
         throwsA(
           isA<GeocodingException>().having(
             (e) => e.kind,
@@ -83,14 +131,32 @@ void main() {
       );
     });
 
-    test('REQUEST_DENIED maps to denied', () async {
-      final client = MockClient(
-        (req) async =>
-            _json({'status': 'REQUEST_DENIED', 'error_message': 'bad key'}),
+    test('proxy denied maps to denied with the detail', () async {
+      stubInvoke(
+        FunctionException(
+          status: 403,
+          details: {'error': 'denied', 'detail': 'bad key'},
+        ),
       );
-      final provider = GooglePlacesProvider(apiKey: 'KEY', client: client);
-      expect(
-        () => provider.autocomplete(query: 'x', languageCode: 'en'),
+      await expectLater(
+        provider().autocomplete(query: 'x', languageCode: 'en'),
+        throwsA(
+          isA<GeocodingException>()
+              .having((e) => e.kind, 'kind', GeocodingErrorKind.denied)
+              .having((e) => e.message, 'message', 'bad key'),
+        ),
+      );
+    });
+
+    test('unconfigured proxy maps to denied, like the old missing key', () async {
+      stubInvoke(
+        FunctionException(
+          status: 401,
+          details: {'error': 'unconfigured_maps_server_key'},
+        ),
+      );
+      await expectLater(
+        provider().autocomplete(query: 'x', languageCode: 'en'),
         throwsA(
           isA<GeocodingException>().having(
             (e) => e.kind,
@@ -101,63 +167,140 @@ void main() {
       );
     });
 
-    test('empty api key throws denied without a request', () async {
-      var called = false;
-      final client = MockClient((req) async {
-        called = true;
-        return _json({'status': 'OK', 'predictions': []});
-      });
-      final provider = GooglePlacesProvider(apiKey: '', client: client);
-      expect(
-        () => provider.autocomplete(query: 'x', languageCode: 'en'),
+    test('transport failure maps to network', () async {
+      stubInvoke(Exception('socket closed'));
+      await expectLater(
+        provider().autocomplete(query: 'x', languageCode: 'en'),
         throwsA(
           isA<GeocodingException>().having(
             (e) => e.kind,
             'kind',
-            GeocodingErrorKind.denied,
+            GeocodingErrorKind.network,
           ),
         ),
       );
-      await Future<void>.delayed(Duration.zero);
-      expect(called, isFalse);
     });
   });
 
-  group('GooglePlacesProvider.details', () {
-    test('parses place details location', () async {
-      final client = MockClient(
-        (req) async => _json({
-          'status': 'OK',
-          'result': {
-            'place_id': 'p1',
-            'name': 'Home',
-            'formatted_address': 'Nasr City, Cairo',
-            'geometry': {
-              'location': {'lat': 30.05, 'lng': 31.34},
+  group('MapsProxyProvider.details', () {
+    test('parses place details and forwards session token', () async {
+      stubInvoke(
+        FunctionResponse(
+          data: {
+            'status': 'OK',
+            'result': {
+              'place_id': 'p1',
+              'name': 'Home',
+              'formatted_address': 'Nasr City, Cairo',
+              'geometry': {
+                'location': {'lat': 30.05, 'lng': 31.34},
+              },
+              'types': ['premise'],
             },
-            'types': ['premise'],
           },
-        }),
+          status: 200,
+        ),
       );
-      final provider = GooglePlacesProvider(apiKey: 'KEY', client: client);
-      final details = await provider.details(placeId: 'p1', languageCode: 'en');
+      final details = await provider().details(
+        placeId: 'p1',
+        languageCode: 'en',
+        session: const SearchSession('tok-2'),
+      );
       expect(details.name, 'Home');
       expect(details.formattedAddress, 'Nasr City, Cairo');
       expect(details.location, const GeoPoint(30.05, 31.34));
+      final body = capturedBody();
+      expect(body['kind'], 'details');
+      expect(body['sessiontoken'], 'tok-2');
+      final params = body['params'] as Map<String, dynamic>;
+      expect(params['place_id'], 'p1');
+      expect(params.containsKey('key'), isFalse);
+    });
+
+    test('zero results throws notFound', () async {
+      stubInvoke(
+        FunctionResponse(data: {'status': 'ZERO_RESULTS'}, status: 200),
+      );
+      await expectLater(
+        provider().details(placeId: 'p1', languageCode: 'en'),
+        throwsA(
+          isA<GeocodingException>().having(
+            (e) => e.kind,
+            'kind',
+            GeocodingErrorKind.notFound,
+          ),
+        ),
+      );
     });
   });
 
-  group('GooglePlacesProvider.reverseGeocode', () {
+  group('MapsProxyProvider.reverseGeocode', () {
     test('returns null on zero results', () async {
-      final client = MockClient(
-        (req) async => _json({'status': 'ZERO_RESULTS', 'results': []}),
+      stubInvoke(
+        FunctionResponse(
+          data: {'status': 'ZERO_RESULTS', 'results': []},
+          status: 200,
+        ),
       );
-      final provider = GooglePlacesProvider(apiKey: 'KEY', client: client);
-      final result = await provider.reverseGeocode(
+      final result = await provider().reverseGeocode(
         point: const GeoPoint(0, 0),
         languageCode: 'en',
       );
       expect(result, isNull);
+    });
+
+    test('parses the first result', () async {
+      stubInvoke(
+        FunctionResponse(
+          data: {
+            'status': 'OK',
+            'results': [
+              {
+                'place_id': 'r1',
+                'formatted_address': 'Nasr City, Cairo',
+                'geometry': {
+                  'location': {'lat': 30.05, 'lng': 31.34},
+                },
+                'types': ['locality'],
+              },
+            ],
+          },
+          status: 200,
+        ),
+      );
+      final result = await provider().reverseGeocode(
+        point: const GeoPoint(30.05, 31.34),
+        languageCode: 'en',
+      );
+      expect(result?.placeId, 'r1');
+      expect(result?.formattedAddress, 'Nasr City, Cairo');
+      expect(result?.location, const GeoPoint(30.05, 31.34));
+      final body = capturedBody();
+      expect(body['kind'], 'reverse-geocode');
+      final params = body['params'] as Map<String, dynamic>;
+      expect(params['latlng'], '30.05,31.34');
+      expect(params.containsKey('key'), isFalse);
+    });
+  });
+
+  group('MapsProxyProvider.nearbySearch', () {
+    test('throws unknown: the proxy has no nearbySearch kind', () async {
+      await expectLater(
+        provider().nearbySearch(
+          point: const GeoPoint(30.0, 31.0),
+          languageCode: 'en',
+        ),
+        throwsA(
+          isA<GeocodingException>().having(
+            (e) => e.kind,
+            'kind',
+            GeocodingErrorKind.unknown,
+          ),
+        ),
+      );
+      verifyNever(
+        () => functions.invoke('maps-proxy', body: any(named: 'body')),
+      );
     });
   });
 }

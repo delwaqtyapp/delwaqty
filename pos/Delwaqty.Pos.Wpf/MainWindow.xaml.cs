@@ -1720,18 +1720,11 @@ namespace Delwaqty.Pos.Wpf
 
         private void UpdateLicenseBadge()
         {
-            if (_mode == PosMode.Locked)
-            {
-                LicenseBadge.Text = _state.Status == "suspended" ? "موقوف ⛔" : "منتهي ⛔";
-                return;
-            }
-            var planAr = _state.Plan == "trial" ? "تجريبي" : "مفعل";
-            if (_state.ExpiresAt.HasValue)
-            {
-                var days = (int)(_state.ExpiresAt.Value - DateTimeOffset.UtcNow).TotalDays;
-                planAr += days >= 0 ? " (" + days + " يوم)" : " (منتهي - فترة سماح)";
-            }
-            LicenseBadge.Text = planAr;
+            // The number comes from StatusStrip.LicenceBadge, which shares
+            // StatusStrip.DaysLeft with the strip below it: two parts of the same
+            // screen cannot count the same licence two different ways.
+            LicenseBadge.Text = StatusStrip.LicenceBadge(
+                _mode == PosMode.Locked, _state.Status, _state.Plan, _state.ExpiresAt, DateTimeOffset.UtcNow);
         }
 
         private async void Relogin_Click(object sender, RoutedEventArgs e)

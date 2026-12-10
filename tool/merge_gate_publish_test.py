@@ -181,12 +181,17 @@ RUN = {
 
 GO = "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer\nPRODUCED BY: code lane"
 HOLD = "HEAD: " + HEAD + "\nVERDICT: HOLD\nAPPROVED BY: security reviewer\nPRODUCED BY: security lane"
+# A GO for another head whose body names this one in prose, which is how the lanes void an
+# earlier signature: "it supersedes my HOLD at <sha>". Read by substring, this comment is a GO
+# for HEAD; read by its HEAD: field, it is not a verdict about HEAD at all.
+GO_OTHER = ("VERDICT: GO\nHEAD: " + OTHER + "\nAPPROVED BY: code reviewer\nPRODUCED BY: code lane\n\n"
+            "Signed at " + OTHER + ". It supersedes my HOLD at " + HEAD + ": item 1 of that HOLD is void here.")
 NO_COMMENTS = "[]"
 
 
-def comments(*pairs):
-    """A comment list, each entry with the id the snapshot reads: (id, body)."""
-    return json.dumps([{"id": i, "body": b} for i, b in pairs])
+def comments(*pairs, login="delwaqtyapp"):
+    """A comment list, each entry with the id and the author the snapshot reads: (id, body)."""
+    return json.dumps([{"id": i, "user": {"login": login}, "body": b} for i, b in pairs])
 
 
 GO_COMMENTS = comments((5, GO))
@@ -352,6 +357,16 @@ CASES = [
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
              GATE_RC_SEQ="4", GATE_OUT_SEQ="HEAD 21cd2e0e: no GO verdict states PRODUCED BY a registered lane"),
          patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
+    # The two cases below fail against the reads this step used before 2026-12-10, which asked
+    # whether the head sha appeared anywhere in a comment body and never asked who wrote it.
+    case("a GO for another head that mentions this head in prose is not a GO for this head",
+         env(SIM_RUNS=json.dumps(RUN["none"]), SIM_COMMENTS_SEQ=comments((5, GO_OTHER)),
+             GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
+         created_in_progress),
+    case("a comment from an account that is not the verdict bot is not a verdict",
+         env(SIM_RUNS=json.dumps(RUN["none"]), SIM_COMMENTS_SEQ=comments((5, GO), login="coderabbitai[bot]"),
+             GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
+         created_in_progress),
 ]
 
 RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",

@@ -229,15 +229,42 @@ jobs:
               echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
               exit 1
             fi
-            has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+            # Which comments are verdicts, and which head each one names. Read the way
+            # merge_gate.sh reads it: the HEAD: field, backticks and asterisks stripped, lower-cased,
+            # a prefix of at least seven characters, with fenced blocks and blockquote lines removed
+            # first. A substring test over the raw body asks a different question, and the lanes
+            # write comments that quote another head precisely to void it: the GO at a8e026b9 named
+            # 1f4c13a0e that way, the GO at c733f7f6a5 named 21f97a0a, and 7590410524 named both.
+            # Read by substring those comments are GOs for heads they disowned, has stops being 0,
+            # and both the refusal branch and the waiting branch are suppressed - a red on an
+            # unsigned head that was only mentioned. The author filter is the script's too
+            # (VERDICT_LOGIN, default delwaqtyapp): a comment from any other account is not a
+            # verdict.
+            vlogin=${VERDICT_LOGIN:-delwaqtyapp}
+            vread=$(printf '%s' "$comments" | jq -r --arg h "$head" --arg login "$vlogin" '
+              def unquoted: gsub("(?s)```.*?```"; "") | gsub("(?m)^[ \t]*>[^\n]*"; "");
+              [ .[]
+                | select((.user.login // "") == $login)
+                | (.body // "" | unquoted) as $b
+                | ([$b | scan("(?m)^HEAD:[ ]*([^\n]+)")] | (.[0][0] // "")) as $hl
+                | (($hl | gsub("[`* \t]"; "") | ascii_downcase)) as $s
+                | select(($s | length) >= 7 and ($h | startswith($s)))
+                | { go: ($b | test("(?m)^VERDICT:[ ]*GO")),
+                    hold: ($b | test("(?m)^VERDICT:[ ]*(HOLD|NO-GO)")),
+                    prod: ([$b | scan("(?m)^PRODUCED BY:[ ]*([^\n]+)")] | (.[0][0] // "")) } ]
+              | [ ([.[] | select(.go)] | length),
+                  ([.[] | select(.hold)] | length),
+                  ([.[] | select(.hold) | .prod | select(length > 0)] | unique | join(", ")) ]
+              | @tsv')
+            has=$(printf '%s' "$vread" | cut -f1); has=${has:-0}
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
             # head that was refused and never approved reports as unreviewed. The block is the same
             # either way - an unfinished run satisfies nothing - but the statement would be false,
             # so the refusal is asked for here, where the publication decision is made, and the
             # script's contract is left alone.
-            refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
-            refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
+            refusals=$(printf '%s' "$vread" | cut -f2); refusals=${refusals:-0}
+            refused_by=$(printf '%s' "$vread" | cut -f3)
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
           read_verdicts
@@ -570,15 +597,42 @@ jobs:
               fi
               exit 1
             fi
-            has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+            # Which comments are verdicts, and which head each one names. Read the way
+            # merge_gate.sh reads it: the HEAD: field, backticks and asterisks stripped, lower-cased,
+            # a prefix of at least seven characters, with fenced blocks and blockquote lines removed
+            # first. A substring test over the raw body asks a different question, and the lanes
+            # write comments that quote another head precisely to void it: the GO at a8e026b9 named
+            # 1f4c13a0e that way, the GO at c733f7f6a5 named 21f97a0a, and 7590410524 named both.
+            # Read by substring those comments are GOs for heads they disowned, has stops being 0,
+            # and both the refusal branch and the waiting branch are suppressed - a red on an
+            # unsigned head that was only mentioned. The author filter is the script's too
+            # (VERDICT_LOGIN, default delwaqtyapp): a comment from any other account is not a
+            # verdict.
+            vlogin=${VERDICT_LOGIN:-delwaqtyapp}
+            vread=$(printf '%s' "$comments" | jq -r --arg h "$head" --arg login "$vlogin" '
+              def unquoted: gsub("(?s)```.*?```"; "") | gsub("(?m)^[ \t]*>[^\n]*"; "");
+              [ .[]
+                | select((.user.login // "") == $login)
+                | (.body // "" | unquoted) as $b
+                | ([$b | scan("(?m)^HEAD:[ ]*([^\n]+)")] | (.[0][0] // "")) as $hl
+                | (($hl | gsub("[`* \t]"; "") | ascii_downcase)) as $s
+                | select(($s | length) >= 7 and ($h | startswith($s)))
+                | { go: ($b | test("(?m)^VERDICT:[ ]*GO")),
+                    hold: ($b | test("(?m)^VERDICT:[ ]*(HOLD|NO-GO)")),
+                    prod: ([$b | scan("(?m)^PRODUCED BY:[ ]*([^\n]+)")] | (.[0][0] // "")) } ]
+              | [ ([.[] | select(.go)] | length),
+                  ([.[] | select(.hold)] | length),
+                  ([.[] | select(.hold) | .prod | select(length > 0)] | unique | join(", ")) ]
+              | @tsv')
+            has=$(printf '%s' "$vread" | cut -f1); has=${has:-0}
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
             # head that was refused and never approved reports as unreviewed. The block is the same
             # either way - an unfinished run satisfies nothing - but the statement would be false,
             # so the refusal is asked for here, where the publication decision is made, and the
             # script's contract is left alone.
-            refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
-            refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
+            refusals=$(printf '%s' "$vread" | cut -f2); refusals=${refusals:-0}
+            refused_by=$(printf '%s' "$vread" | cut -f3)
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
           read_verdicts

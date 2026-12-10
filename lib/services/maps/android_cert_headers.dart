@@ -8,7 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 /// only authorises them when the app identity is sent explicitly via the
 /// `X-Android-Package` / `X-Android-Cert` headers.
 const String kAndroidReleaseCertSha1 =
-    'F12D4D9E5393AA7EF35B9865DDF48785F4689CD0';
+    '63F883088459AFB138B3105AAE428B0CC65A4F09';
 
 Map<String, String>? _cachedHeaders;
 

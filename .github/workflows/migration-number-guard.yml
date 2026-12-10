@@ -16,6 +16,11 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      # The reservation check below reads both of these, so a change to either
+      # has to re-run it: a ledger edit that drops a reservation is as much a
+      # collision as a new file under a number nobody recorded.
+      - 'tool/check_number_free.py'
+      - 'docs/MIGRATION_NUMBERS.md'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:
@@ -39,3 +44,13 @@ jobs:
         run: python3 tool/check_migration_numbers.py --self-test
       - name: Check supabase/migrations
         run: python3 tool/check_migration_numbers.py
+      # check_number_free.py answers a different question from the two steps above.
+      # Not "do two files share a number", which is a comparison inside one tree and
+      # blind to a number another branch is about to open, but "is this number
+      # recorded in the ledger" - the one record that is not a snapshot of a moment.
+      # It refuses with exit 2 when the ledger, its block or the corpus is missing,
+      # so a clean line cannot come from a check that read nothing.
+      - name: Self-test the ledger reservation guard
+        run: python3 tool/check_number_free.py --self-test
+      - name: Every migration number is reserved in the ledger
+        run: python3 tool/check_number_free.py

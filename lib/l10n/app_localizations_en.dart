@@ -9057,11 +9057,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Follow your order on the map and get a notification at every step until it reaches your door.';
 
   @override
-  String get customerTourStep4Title => 'Your wallet and rewards';
+  String get customerTourStep4Title => 'Your addresses, saved';
 
   @override
   String get customerTourStep4Body =>
-      'Keep an eye on your wallet balance and collect reward points with every order.';
+      'Save your home or work address once, then order in seconds without typing it again.';
 
   @override
   String get customerTourStep5Title => 'Menu and notifications';

@@ -342,6 +342,26 @@ carry_resolve() {
     jq -r '(.carry.base_touched // [])[]' "$dir/pr.json" | sed 's/^/  /'
     return 2
   fi
+  # Byte-identity is not rule-identity for a migration. The chain is applied in number order, so a
+  # base move that adds or rewrites a migration changes what a signed migration does without touching
+  # one byte of it: one numbered below it runs before it and changes what it sees, one numbered above
+  # it can replace a function, a policy or a grant it created. The intersection above cannot see that,
+  # because the base's new migration is not a path the verdict covers. So a covered diff under
+  # supabase/migrations/ plus any base move under migrations/, rollback/ or baseline/ is refused
+  # outright, and the way through is a fresh GO at the new head rather than a carry.
+  if [ "$MUTANT" != "carry_any_base" ]; then
+    local mig_covered mig_base
+    mig_covered=$(jq -r '[(.carry.verdict_paths // [])[] | select(startswith("supabase/migrations/"))] | length' "$dir/pr.json")
+    mig_base=$(jq -r '[(.carry.base_touched_all // [])[] | select(startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"))] | length' "$dir/pr.json")
+    if [ "$mig_covered" -gt 0 ] && [ "$mig_base" -gt 0 ]; then
+      echo "REFUSED: this change carries a migration, and the base merge moved the migration chain, so the chain order is why the carry does not hold. A migration numbered below this one runs before it and changes what it sees; one numbered above it can replace a function, a policy or a grant it created. Byte-identical files are not the same change when the order around them moved. The way through is a fresh GO at this head, not a carry."
+      echo "  the base move touched:"
+      jq -r '(.carry.base_touched_all // [])[] | select(startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"))' "$dir/pr.json" | sed 's/^/    /'
+      echo "  the verdict covers:"
+      jq -r '(.carry.verdict_paths // [])[] | select(startswith("supabase/migrations/"))' "$dir/pr.json" | sed 's/^/    /'
+      return 2
+    fi
+  fi
   if [ "$MUTANT" != "carry_any_paths" ] && [ "$(jq -r '(((.carry.verdict_paths // []) - (.carry.head_paths // [])) + ((.carry.head_paths // []) - (.carry.verdict_paths // []))) | length' "$dir/pr.json")" -gt 0 ]; then
     echo "REFUSED: the diff at $head is not the diff the verdict at $carry covers. These paths are in one and not the other, so a change was added to or dropped from the diff after it was signed:"
     jq -r '(((.carry.verdict_paths // []) - (.carry.head_paths // [])) + ((.carry.head_paths // []) - (.carry.verdict_paths // []))) | .[]' "$dir/pr.json" | sed 's/^/  /'
@@ -1053,12 +1073,13 @@ APPROVED BY: security reviewer
   local third="3333333333333333333333333333333333333333"
   carry_fixture() { # out head carry status merge_base verdict_paths head_paths base_touched moved files
     jq -nc --arg h "$2" --arg c "$3" --arg st "$4" --arg mb "$5" \
-      --arg a "$6" --arg b "$7" --arg bt "$8" --arg mv "$9" --arg fl "${10}" \
+      --arg a "$6" --arg b "$7" --arg bt "$8" --arg mv "$9" --arg fl "${10}" --arg bta "${11:-${8}}" \
       '{head:$h, files:($fl|split(" ")|map(select(length>0))),
         carry:{head:$c, status:$st, merge_base:$mb,
                verdict_paths:($a|split(" ")|map(select(length>0))),
                head_paths:($b|split(" ")|map(select(length>0))),
                base_touched:($bt|split(" ")|map(select(length>0))),
+               base_touched_all:($bta|split(" ")|map(select(length>0))),
                moved:($mv|split(" ")|map(select(length>0)))}}' > "$1"
   }
   local A="lib/features/cart/presentation/cart_page.dart"
@@ -1070,6 +1091,11 @@ APPROVED BY: security reviewer
   carry_fixture "$tmp/carry_paths.json"   "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$A $B" "$A"  ""  ""  "$A"
   carry_fixture "$tmp/carry_moved.json"   "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$A"    "$A"  ""  "$A" "$A"
   carry_fixture "$tmp/carry_money.json"   "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$M"    "$M"  ""  ""  "$M"
+  # The base merge added a migration the verdict does not cover. Intersection with the covered set is
+  # empty, so the base-touched refusal cannot see it; the migration rule must.
+  local N="supabase/migrations/1302_admin_tables_owner_only_writes.sql"
+  carry_fixture "$tmp/carry_money_chain.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$N"
+  carry_fixture "$tmp/carry_money_libbase.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$A"
   # The verdict at the earlier head, and nothing at this one. This is the shape of the four signed
   # pull requests a base merge left behind: both lanes signed an older head.
   w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_go.json"
@@ -1087,7 +1113,8 @@ APPROVED BY: security reviewer
   run_case "c5 a covered path is not byte-identical at the two heads" 2 "$tmp/carry_moved.json" "CI lane" "" "$tmp/carry_go.json" "" "not byte-identical at $other"
   run_case "c6 a carry from a head with no GO on it is exit 12, not nothing-to-judge" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_elsewhere.json" "" "there is nothing to carry"
   run_case "c7 a carry offered beside a GO at this head is not needed, and says so" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_head_go.json" "" "not needed"
-  run_case "c8 both lanes signed the earlier head, so a money path carries with both" 0 "$tmp/carry_money.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  run_case "c8 a money migration does not carry across a base merge that moved the chain" 2 "$tmp/carry_money_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
+  run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
   run_case "c9 a HOLD at this head is answered by the carrying lane's GO at the earlier one" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "CARRIED FROM $other"
 
   # The CARRY-FROM reader. A carry written in the pull request body is what every run at the head
@@ -1553,18 +1580,24 @@ live() {
     # merge base R3's refusal names, and it is read from the carry head rather than from the head
     # being judged: after a catch-up merge the head's own merge base IS the base, so the comparison
     # that matters is the one against the tree the reviewer saw.
+    # bt_all is the base move before it is intersected with what the verdict covers, and
+    # bt_paths is the intersection. The intersection is what the base-touched refusal uses; bt_all
+    # is what the migration rule needs, because a migration the base added is by definition not a
+    # path the verdict covers, and that is exactly the case the rule is about.
     if [ "$c_mb" != "$base_sha" ]; then
-      bt_paths=$(api "$api/compare/$c_mb...$base_sha" | paths_of | sort -u | comm -12 - <(printf '%s\n' "$a_paths"))
+      bt_all=$(api "$api/compare/$c_mb...$base_sha" | paths_of | sort -u)
+      bt_paths=$(printf '%s\n' "$bt_all" | comm -12 - <(printf '%s\n' "$a_paths"))
     else
-      bt_paths=""
+      bt_all=""; bt_paths=""
     fi
     mv_paths=$(printf '%s' "$c_cmp" | paths_of | sort -u | comm -12 - <(printf '%s\n' "$a_paths"))
     carry_json=$(jq -n --arg h "$carry_head" --arg st "$c_status" --arg mb "$c_mb" \
-      --arg a "$a_paths" --arg b "$b_paths" --arg bt "$bt_paths" --arg mv "$mv_paths" \
+      --arg a "$a_paths" --arg b "$b_paths" --arg bt "$bt_paths" --arg mv "$mv_paths" --arg bta "$bt_all" \
       '{head:$h, status:$st, merge_base:$mb,
         verdict_paths:($a|split("\n")|map(select(length>0))),
         head_paths:($b|split("\n")|map(select(length>0))),
         base_touched:($bt|split("\n")|map(select(length>0))),
+        base_touched_all:($bta|split("\n")|map(select(length>0))),
         moved:($mv|split("\n")|map(select(length>0)))}')
     echo "carry: $carry_head -> $head, comparison says '$c_status', merge base ${c_mb}"
     echo "carry: $(printf '%s\n' "$a_paths" | grep -c . || true) path(s) the verdict covers; $(printf '%s\n' "$mv_paths" | grep -c . || true) of them changed between the two heads; $(printf '%s\n' "$bt_paths" | grep -c . || true) touched by the base merge"

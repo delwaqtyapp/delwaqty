@@ -368,16 +368,28 @@ jobs:
             state=completed
             concl="$want"
           fi
+          # A write that cannot fail loudly is a log line about an intention. Without --fail a
+          # refused write (403, 422, a rate limit) exits 0, so the job printed "updated to" and
+          # the check run kept its old value: the line that claimed the write was the only thing
+          # that happened. --fail-with-body makes a refusal exit non-zero and keeps GitHub's own
+          # answer, so the job fails and says what was refused and why.
           if [ -n "$existing" ]; then
             printf '%s' "$payload" > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+            if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/check.json); then
+              echo "::error::the verdict write was refused for check run $existing at $head: $resp"
+              exit 1
+            fi
             echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
           else
             printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $state${concl:+ $concl} at $head"
+            if ! resp=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/check.json); then
+              echo "::error::the verdict write was refused for a new verdict-lanes run at $head: $resp"
+              exit 1
+            fi
+            created=$(printf '%s' "$resp" | jq -r '.id // empty' 2>/dev/null || true)
+            echo "verdict-lanes ${created:-posted} posted as $state${concl:+ $concl} at $head"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
@@ -411,8 +423,11 @@ jobs:
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
           jq -n '{status:"completed", conclusion:"failure", output:{title:"merge gate: did not finish", summary:"The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."}}' > /tmp/check.json
-          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/check-runs/$existing" -d @/tmp/check.json); then
+            echo "::error::could not conclude $existing at $head as failure - it stays unfinished: $resp"
+            exit 1
+          fi
           echo "verdict-lanes $existing concluded as failure at $head: this job did not publish"
 
   gate-dispatch:
@@ -591,8 +606,11 @@ jobs:
             concl="$want"
           fi
           printf '%s' "$payload" > /tmp/check.json
-          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/check-runs/$existing" -d @/tmp/check.json); then
+            echo "::error::the dispatch verdict write was refused for $existing at $head: $resp"
+            exit 1
+          fi
           echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
           exit 0
 

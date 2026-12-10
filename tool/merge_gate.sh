@@ -628,6 +628,12 @@ gate() {
       printf '%s\n' "$reverted" | sed 's/^/  /'
       fails=$((fails+1))
     fi
+    local unread_rv; unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$dir/pr.json")
+    if [ -n "$unread_rv" ]; then
+      echo "REFUSED: could not tell whether this PR restores the previous version of a file the base branch changed. This is a read failure, not a revert; re-run the gate:"
+      printf '%s\n' "$unread_rv" | sed 's/^/  /'
+      fails=$((fails+1))
+    fi
   fi
 
   if [ "$fails" -gt 0 ]; then
@@ -816,6 +822,38 @@ APPROVED BY: security reviewer
 
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"reverts\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/revert.json"
   run_case "u2 PR restores the version master replaced" 2 "$tmp/revert.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
+
+  # detect_reverts() against a stub API: the two reads are what populate `reverts`, so a broken
+  # detector has to turn a case red. The stub answers from files named for the request.
+  mkdir -p "$tmp/stub"
+  stub_api() {
+    case "$1" in
+      */commits\?*path=f.txt*) cat "$tmp/stub/commits_f.txt" 2>/dev/null || return 22 ;;
+      */contents/f.txt\?ref=p0) cat "$tmp/stub/contents_p0_f.txt" 2>/dev/null || return 22 ;;
+      *) return 22 ;;
+    esac
+  }
+  det_case() { # name want-regex-or-EMPTY commits-body contents-body [files-sha]
+    local name=$1 want=$2 out ok=1
+    rm -f "$tmp/stub"/*
+    [ -z "$3" ] || printf '%s' "$3" > "$tmp/stub/commits_f.txt"
+    [ -z "$4" ] || printf '%s' "$4" > "$tmp/stub/contents_p0_f.txt"
+    printf '%s' "[{\"filename\":\"f.txt\",\"status\":\"modified\",\"sha\":\"${5:-BLOBB}\"}]" > "$tmp/stub_files.json"
+    out=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
+    if [ "$want" = EMPTY ]; then [ -z "$out" ] || ok=0; else grep -qE -- "$want" <<<"$out" || ok=0; fi
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"; else failn=$((failn+1)); echo "FAIL  $name (got: ${out:-nothing})"; fi
+  }
+  local c1='[{"sha":"c0","parents":[{"sha":"p0"}]}]'
+  det_case "v1 head blob equals the blob before master's change: revert" '^revert	f.txt' "$c1" '{"sha":"BLOBB"}'
+  det_case "v2 head blob differs from the blob before master's change: not a revert" EMPTY "$c1" '{"sha":"BLOBA"}'
+  det_case "v3 a rate-limited commit list is unreadable, not absent" '^unreadable	f.txt' '{"message":"API rate limit exceeded"}' ''
+  det_case "v4 a failed commit request is unreadable, not absent" '^unreadable	f.txt' '' ''
+  det_case "v5 a merge as the latest commit touching the file is refused" '^unreadable	f.txt.*merge' '[{"sha":"c0","parents":[{"sha":"p0"},{"sha":"p1"}]}]' '{"sha":"BLOBB"}'
+  det_case "v6 a forbidden contents read is unreadable, not absent" '^unreadable	f.txt' "$c1" '{"message":"Forbidden"}'
+  det_case "v7 a file that did not exist before master's change has nothing to restore" EMPTY "$c1" '{"message":"Not Found"}'
+  det_case "v8 a file with no history on the base branch is new" EMPTY '[]' ''
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"revert_unreadable\":[\"lib/features/cart/presentation/cart_page.dart: the commit list request failed\"]}" > "$tmp/revert_unread.json"
+  run_case "u3 an unreadable revert check refuses and says it is a read failure" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/a.json" "" "This is a read failure, not a revert"
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
@@ -1116,7 +1154,9 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2
+  mutate no_master_revert u2 u3
+  mutate swallow_revert_read_failure v3 v4 v6
+  mutate first_parent_blind v5
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
@@ -1148,6 +1188,38 @@ mutations() {
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+
+# detect_reverts <api base url> <base sha> <files.json> -> one TSV line per file it could not clear.
+#   revert<TAB>path               the PR head's blob equals the blob master had before master last changed it
+#   unreadable<TAB>path<TAB>why   the answer could not be read. A failed read is NOT "not a revert": it refuses.
+# A file with no history on the base branch is new and has nothing to restore. A file that did not exist
+# before master's latest change has no earlier version to restore either. Only a normal one-parent commit
+# is walked back; a merge is refused, because first-parent state is not necessarily the pre-change blob.
+# MUTANT swallow_revert_read_failure and first_parent_blind remove those two rules so the suite shows them.
+detect_reverts() {
+  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob
+  unread() { [ "$MUTANT" = "swallow_revert_read_failure" ] && return 0; printf 'unreadable\t%s\t%s\n' "$1" "$2"; }
+  while IFS=$'\t' read -r path blob; do
+    [ -n "$path" ] || continue
+    enc=$(printf '%s' "$path" | jq -sRr @uri)
+    if [ -z "$blob" ]; then unread "$path" "the pull request files list gave no blob id for it"; continue; fi
+    resp=$(api "$base_url/commits?sha=$base&path=$enc&per_page=1") || { unread "$path" "the commit list request failed"; continue; }
+    if ! printf '%s' "$resp" | jq -e 'type == "array"' >/dev/null 2>&1; then unread "$path" "the commit list did not come back as a list (rate limit, permission or truncated response)"; continue; fi
+    [ "$(printf '%s' "$resp" | jq 'length')" != 0 ] || continue
+    np=$(printf '%s' "$resp" | jq -r '.[0].parents | if type == "array" then length else -1 end')
+    if [ "$np" = 0 ]; then continue; fi
+    if [ "$MUTANT" != "first_parent_blind" ] && [ "$np" != 1 ]; then unread "$path" "the latest commit touching it on the base branch is a merge, so its first parent is not necessarily the version before the change"; continue; fi
+    prev=$(printf '%s' "$resp" | jq -r '.[0].parents[0].sha // empty')
+    if [ -z "$prev" ]; then unread "$path" "the latest commit touching it has no readable parent"; continue; fi
+    resp=$(api "$base_url/contents/$enc?ref=$prev") || { unread "$path" "the contents request failed"; continue; }
+    pblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
+    if [ -z "$pblob" ]; then
+      if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then continue; fi
+      unread "$path" "the earlier version could not be read (rate limit, permission or truncated response)"; continue
+    fi
+    [ "$pblob" != "$blob" ] || printf 'revert\t%s\n' "$path"
+  done < <(jq -r '.[] | select(.status != "removed") | [.filename, (.sha // "")] | @tsv' "$files")
+}
 
 conclusion_for() {
   # The conclusion a required context may carry for this outcome. A required status check is
@@ -1258,22 +1330,15 @@ live() {
   fi
 
   # master revert: a file whose head blob equals the version master had before master's latest change
-  # to it, and differs from what master has now, restores something master deliberately changed.
-  local reverts_f="$dir/reverts.txt" rpath rblob rlatest rprev rpblob
-  : > "$reverts_f"
-  jq -r '.[] | select(.status != "removed") | [.filename, (.sha // "")] | @tsv' "$dir/files.json" |
-  while IFS=$'\t' read -r rpath rblob; do
-    [ -n "$rblob" ] || continue
-    rlatest=$(api "$api/commits?sha=$base_sha&path=$(printf '%s' "$rpath" | jq -sRr @uri)&per_page=1" | jq -r '.[0].parents[0].sha // empty')
-    [ -n "$rlatest" ] || continue
-    rpblob=$(api "$api/contents/$(printf '%s' "$rpath" | jq -sRr @uri)?ref=$rlatest" | jq -r '.sha // empty')
-    [ -n "$rpblob" ] && [ "$rpblob" = "$rblob" ] && printf '%s\n' "$rpath"
-  done >> "$reverts_f" || true
-  local reverts; reverts=$(jq -R . < "$reverts_f" | jq -s .)
+  # to it restores something master changed. Unreadable state is its own refusal, never an absence.
+  local rv_out reverts unreadable
+  rv_out=$(detect_reverts "$api" "$base_sha" "$dir/files.json")
+  reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
+  unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \

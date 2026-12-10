@@ -37,7 +37,7 @@ namespace Delwaqty.Pos.Core.Sales
 
         /// <summary>Create a product and upsert it into the local cache. Returns the new id.</summary>
         public async Task<string> CreateAsync(RetailCatalogCache cache, string name, string nameAr,
-            decimal price, int stock, string barcode)
+            decimal price, int? stock, string barcode)
         {
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(nameAr))
                 throw new ArgumentException("name required");
@@ -48,6 +48,12 @@ namespace Delwaqty.Pos.Core.Sales
                 ["name"] = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
                 ["name_ar"] = string.IsNullOrWhiteSpace(nameAr) ? null : nameAr.Trim(),
                 ["price"] = price,
+                // null, not 0: the server treats a null stock_quantity as
+                // untracked (always sellable, never decremented) and a 0 as
+                // tracked-and-empty, which refuses the next sale with
+                // INSUFFICIENT_STOCK. Omitting the column is not the same
+                // thing either - products.stock_quantity defaults to 0 - so
+                // the null has to be sent explicitly.
                 ["stock_quantity"] = stock,
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,
@@ -67,7 +73,7 @@ namespace Delwaqty.Pos.Core.Sales
                         Name = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
                         NameAr = nameAr,
                         Price = price,
-                        Stock = stock,
+                        Stock = stock.HasValue ? (decimal?)stock.Value : null,
                         Barcode = CanonicalBarcode(barcode),
                     });
                 }
@@ -92,7 +98,7 @@ namespace Delwaqty.Pos.Core.Sales
                     Name = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
                     NameAr = nameAr,
                     Price = price,
-                    Stock = stock,
+                    Stock = stock.HasValue ? (decimal?)stock.Value : null,
                     Barcode = CanonicalBarcode(barcode),
                 });
             }

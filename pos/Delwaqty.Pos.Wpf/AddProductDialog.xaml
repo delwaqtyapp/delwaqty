@@ -76,11 +76,11 @@
                         </Border>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="الرصيد الافتتاحي" Style="{StaticResource FieldLabel}"
-                                   Foreground="{DynamicResource TextSub}"/>
+                        <TextBlock Text="الرصيد الافتتاحي (سيبه فاضي لو مش عايز تحسب الكمية)" Style="{StaticResource FieldLabel}"
+                                   Foreground="{DynamicResource TextSub}" TextWrapping="Wrap"/>
                         <Border CornerRadius="12" BorderThickness="1" Background="{DynamicResource TileBg}"
                                 BorderBrush="{DynamicResource TileBorder}">
-                            <TextBox x:Name="StockBox" Style="{StaticResource FieldBox}" Text="0"
+                            <TextBox x:Name="StockBox" Style="{StaticResource FieldBox}"
                                      Foreground="{DynamicResource TextMain}"/>
                         </Border>
                     </StackPanel>

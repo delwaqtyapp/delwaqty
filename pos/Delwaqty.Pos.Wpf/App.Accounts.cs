@@ -301,9 +301,12 @@ namespace Delwaqty.Pos.Wpf
                 {
                     if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
+                    // An uncounted local product publishes as null (untracked), not 0
+                    // (tracked and empty): the shop must not inherit "none in stock"
+                    // from a till that never counted the shelf.
                     return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
                         p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
-                            (int)(p.Stock ?? 0), p.Barcode)), 30);
+                            p.Stock.HasValue ? (int?)p.Stock.Value : null, p.Barcode)), 30);
                 }
             }
             catch

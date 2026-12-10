@@ -921,6 +921,8 @@ APPROVED BY: security reviewer
         if [ -f "$tmp/stub/commits_f.txt.first" ]; then stub_reply "$tmp/stub/commits_f.txt.first"; rm -f "$tmp/stub/commits_f.txt.first"; return 0; fi
         [ -f "$tmp/stub/commits_f.txt" ] || return 22; stub_reply "$tmp/stub/commits_f.txt" ;;
       */contents/f.txt\?ref=p0) [ -f "$tmp/stub/contents_p0_f.txt" ] || return 22; stub_reply "$tmp/stub/contents_p0_f.txt" ;;
+      */contents/f.txt\?ref=c0) [ -f "$tmp/stub/contents_c0_f.txt" ] || return 22; stub_reply "$tmp/stub/contents_c0_f.txt" ;;
+      */contents/f.txt\?ref=p1) [ -f "$tmp/stub/contents_p1_f.txt" ] || return 22; stub_reply "$tmp/stub/contents_p1_f.txt" ;;
       *) return 22 ;;
     esac
   }
@@ -939,7 +941,31 @@ APPROVED BY: security reviewer
   det_case "v2 head blob differs from the blob before master's change: not a revert" EMPTY "$c1" '{"sha":"BLOBA"}'
   det_case "v3 a rate-limited commit list is unreadable, not absent" '^unreadable	f.txt' '{"message":"API rate limit exceeded"}' ''
   det_case "v4 a failed commit request is unreadable, not absent" '^unreadable	f.txt' '' ''
-  det_case "v5 a merge as the latest commit touching the file is refused" '^unreadable	f.txt.*merge' '[{"sha":"c0","parents":[{"sha":"p0"},{"sha":"p1"}]}]' '{"sha":"BLOBB"}'
+  # The merge path, in three comparisons. A merge is not a first-parent assumption: `cm` is the
+  # merge's own tree, which is the base branch's version now, and `p0`/`p1` are the versions it joined.
+  det_merge_case() { # name want commits-json merge-blob p0-blob p1-blob head-blob
+    local name=$1 want=$2 out ok=1
+    rm -f "$tmp/stub"/*
+    printf '%s' "$3" > "$tmp/stub/commits_f.txt"
+    if [ "$4" = NOTFOUND ]; then printf '%s' '{"message":"Not Found"}' > "$tmp/stub/contents_c0_f.txt"; elif [ "$4" != NONE ]; then printf '%s' "{\"sha\":\"$4\"}" > "$tmp/stub/contents_c0_f.txt"; fi
+    [ "$5" = NONE ] || printf '%s' "{\"sha\":\"$5\"}" > "$tmp/stub/contents_p0_f.txt"
+    [ "$6" = NONE ] || printf '%s' "{\"sha\":\"$6\"}" > "$tmp/stub/contents_p1_f.txt"
+    printf '%s' "[{\"filename\":\"f.txt\",\"status\":\"modified\",\"sha\":\"$7\"}]" > "$tmp/stub_files.json"
+    out=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
+    if [ "$want" = EMPTY ]; then [ -z "$out" ] || ok=0; else grep -qE -- "$want" <<<"$out" || ok=0; fi
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"; else failn=$((failn+1)); echo "FAIL  $name (got: ${out:-nothing})"; fi
+  }
+  local cm='[{"sha":"c0","parents":[{"sha":"p0"},{"sha":"p1"}]}]'
+  det_merge_case "v5 the head puts the file back to the merge's first parent: revert" '^revert	f.txt' "$cm" MERGEBLOB BLOBB OTHERBLOB BLOBB
+  det_merge_case "v13 the head carries the merge's own version: changed nothing, not a revert" EMPTY "$cm" BLOBB BLOBB OTHERBLOB BLOBB
+  det_merge_case "v14 the head equals the merge's second parent: revert too, both parents count" '^revert	f.txt' "$cm" MERGEBLOB BLOBB OTHERBLOB OTHERBLOB
+  det_merge_case "v15 the head equals neither parent nor the merge: not a revert" EMPTY "$cm" MERGEBLOB BLOBB OTHERBLOB DIFFERENT
+  det_merge_case "v16 the merge's own version cannot be read: unreadable, not absent" '^unreadable	f.txt.*merge' "$cm" NONE BLOBB OTHERBLOB BLOBB
+  det_merge_case "v17 a parent of the merge cannot be read: unreadable, not absent" '^unreadable	f.txt.*parent of the merge' "$cm" MERGEBLOB NONE OTHERBLOB BLOBB
+  # The merge deleted the file: there is no merge version to compare, and the parents are then the
+  # only versions that exist. A head carrying one of them restores what the merge deleted.
+  det_merge_case "v18 the merge deleted the file and the head restores a parent's content: revert" '^revert	f.txt' "$cm" NOTFOUND BLOBB OTHERBLOB BLOBB
+  det_merge_case "v19 the merge deleted the file and the head matches no parent: not a revert" EMPTY "$cm" NOTFOUND BLOBB OTHERBLOB DIFFERENT
   det_case "v6 a forbidden contents read is unreadable, not absent" '^unreadable	f.txt' "$c1" '{"message":"Forbidden"}'
   det_case "v7 a file that did not exist before master's change has nothing to restore" EMPTY "$c1" '{"message":"Not Found"}'
   det_retry_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"API rate limit exceeded"}' > "$tmp/stub/commits_f.txt.first"
@@ -1322,9 +1348,12 @@ mutations() {
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
   mutate swallow_revert_read_failure v3 v4 v6
-  mutate first_parent_blind v5
+  mutate first_parent_blind v13
   mutate no_revert_retry v9
   mutate no_revert_cap v10
+  mutate merge_parents_blind v5 v14 v18
+  mutate merge_absent_skips_parents v18
+  mutate merge_always_revert v15
   mutate retry_server_errors v11
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
@@ -1395,6 +1424,7 @@ rapi() {
 # unreadable, so a large PR refuses rather than passing unchecked.
 detect_reverts() {
   local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob seen=0 cap=${REVERT_FILE_CAP:-100}
+  local msha mblob plist psha hit
   [ "$MUTANT" != "no_revert_cap" ] || cap=1000000
   unread() { [ "$MUTANT" = "swallow_revert_read_failure" ] && return 0; printf 'unreadable\t%s\t%s\n' "$1" "$2"; }
   while IFS=$'\t' read -r path blob; do
@@ -1409,16 +1439,64 @@ detect_reverts() {
     np=$(printf '%s' "$resp" | jq -r '.[0].parents | if type == "array" then length else "bad" end')
     if [ "$np" = bad ]; then unread "$path" "the latest commit touching it has no readable parents list"; continue; fi
     if [ "$np" = 0 ]; then continue; fi
-    if [ "$MUTANT" != "first_parent_blind" ] && [ "$np" != 1 ]; then unread "$path" "the latest commit touching it on the base branch is a merge, so its first parent is not necessarily the version before the change"; continue; fi
-    prev=$(printf '%s' "$resp" | jq -r '.[0].parents[0].sha // empty')
-    if [ -z "$prev" ]; then unread "$path" "the latest commit touching it has no readable parent"; continue; fi
-    resp=$(rapi "$base_url/contents/$enc?ref=$prev") || { unread "$path" "the contents request failed"; continue; }
-    pblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
-    if [ -z "$pblob" ]; then
-      if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then continue; fi
-      unread "$path" "the earlier version could not be read (rate limit, permission or truncated response)"; continue
+    if [ "$MUTANT" = "first_parent_blind" ] || [ "$np" = 1 ]; then
+      prev=$(printf '%s' "$resp" | jq -r '.[0].parents[0].sha // empty')
+      if [ -z "$prev" ]; then unread "$path" "the latest commit touching it has no readable parent"; continue; fi
+      resp=$(rapi "$base_url/contents/$enc?ref=$prev") || { unread "$path" "the contents request failed"; continue; }
+      pblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
+      if [ -z "$pblob" ]; then
+        if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then continue; fi
+        unread "$path" "the earlier version could not be read (rate limit, permission or truncated response)"; continue
+      fi
+      [ "$pblob" != "$blob" ] || printf 'revert\t%s\n' "$path"
+      continue
     fi
-    [ "$pblob" != "$blob" ] || printf 'revert\t%s\n' "$path"
+    # A merge is resolved by comparison, not by a first-parent assumption: the first parent of a merge
+    # is not necessarily the version before the change, and assuming it is refused every PR that
+    # touched a file whose last change landed through a merge - AGENTS.md was one on 2026-12-11, and no
+    # re-run could clear it. Three comparisons settle it: the merge's own tree is the base branch's
+    # version now, so a head that carries it changed nothing in this file and restores nothing; a head
+    # that carries one parent's version instead is restoring what the merge replaced. The parent
+    # comparison has to come with the merge comparison, not instead of it, or an unchanged file on a
+    # merge history reads as a revert.
+    if [ "$np" -ge 2 ]; then
+      msha=$(printf '%s' "$resp" | jq -r '.[0].sha // empty')
+      plist=$(printf '%s' "$resp" | jq -r '.[0].parents[].sha // empty')
+      [ -n "$msha" ] || { unread "$path" "the merge commit touching it has no readable sha"; continue; }
+      resp=$(rapi "$base_url/contents/$enc?ref=$msha") || { unread "$path" "the merge's own version could not be read"; continue; }
+      mblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
+      if [ -z "$mblob" ]; then
+        if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then
+          # The merge deleted the file, so there is no version of the merge's own to compare. That is
+          # not "nothing to check": the parents are then the only versions that exist, and a head
+          # carrying one of them restores what the merge deleted, which is exactly the case this
+          # check exists for. Skipping the parents here let a deleted file be restored to a parent's
+          # content and pass as clean.
+          if [ "$MUTANT" = "merge_absent_skips_parents" ]; then continue; fi
+          :
+        else
+          unread "$path" "the merge's own version could not be read (rate limit, permission or truncated response)"; continue
+        fi
+      elif [ "$mblob" = "$blob" ]; then
+        continue
+      fi
+      # The negative control has to die somewhere too: a detector that refuses every head on a merge
+      # history would catch every revert and block every clean change with it. v15 is that control.
+      if [ "$MUTANT" = "merge_always_revert" ]; then printf 'revert\t%s\n' "$path"; continue; fi
+      hit=0
+      while IFS= read -r psha; do
+        [ -n "$psha" ] || continue
+        resp=$(rapi "$base_url/contents/$enc?ref=$psha") || { unread "$path" "a parent of the merge could not be read, so the version before the change is unknown"; hit=2; break; }
+        pblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
+        if [ -z "$pblob" ]; then
+          if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then continue; fi
+          unread "$path" "a parent of the merge could not be read, so the version before the change is unknown"; hit=2; break
+        fi
+        if [ "$MUTANT" != "merge_parents_blind" ] && [ "$pblob" = "$blob" ]; then hit=1; break; fi
+      done <<<"$plist"
+      if [ "$hit" = 1 ] && printf 'revert\t%s\n' "$path"; then :; fi
+      continue
+    fi
   done < <(jq -r '.[] | select(.status != "removed") | [.filename, (.sha // "")] | @tsv' "$files")
 }
 

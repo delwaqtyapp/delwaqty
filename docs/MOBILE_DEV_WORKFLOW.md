@@ -106,7 +106,7 @@ flutter run --device-id <device-ip>:<port>
 > re-asserts the device battery/network knobs that MagicOS PowerGenius can reset (screen stay-on,
 > Wi-Fi never-sleep, doze whitelist for `com.termux`). Run the keepalive:
 > ```bash
-> ./tool/opencode/keep_adb_alive.sh        # loop (auto-starts with OpenCode via opencode-omniroute-start)
+> ./tool/opencode/keep_adb_alive.sh        # loop (auto-starts with OpenCode via the startup hook)
 > ./tool/opencode/keep_adb_alive.sh once   # single diagnostic pass
 > ```
 > Verify with `flutter devices` — it should list `DNP NX9 (mobile) • <ip>:<port>`.

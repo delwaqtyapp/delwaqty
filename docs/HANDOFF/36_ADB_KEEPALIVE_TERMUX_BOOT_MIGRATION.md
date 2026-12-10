@@ -2,7 +2,7 @@
 
 ## Scope
 Move the Android Wi-Fi debugging keepalive (`keep_adb_alive.sh`) out of the
-OpenCode/OmniRoute/PRoot lifecycle and into an independent Termux:Boot daemon so
+OpenCode/PRoot lifecycle and into an independent Termux:Boot daemon so
 the phone's wireless-debug transport survives OpenCode restarts and proot
 restarts. Migrated live without dropping the DNP-NX9 session (incident resolved).
 
@@ -45,9 +45,9 @@ Two further defects were found and fixed:
   (755). Launches the loop in its own session:
   `setsid "$KEEP_ADB" loop >> "$BOOT_LOG" 2>&1 < /dev/null &`.
 
-### opencode-omniroute-start (`~/.opencode-ctl/opencode-omniroute-start`)
+### OpenCode startup hook (`~/.opencode-ctl/` startup hook)
 - Removed the background keepalive hook (lines 42-51) and the `KEEP_ADB` var.
-  OmniRoute daemon logic untouched. Syntax verified with `bash -n`.
+  Daemon logic untouched. Syntax verified with `bash -n`.
 
 ## Verification
 - Single keepalive instance running outside PRoot:
@@ -57,10 +57,9 @@ Two further defects were found and fixed:
   automatically (`connected via 192.168.8.36:45417` in log).
 - `adb devices` -> `192.168.8.36:45417 device`.
 - OpenCode `:4096/global/health` -> HTTP 200.
-- OmniRoute `:20128` listening, daemon pidfile intact.
 
 ## Dormant / Removed
-- Under AGENTS.md v12.1: the keepalive hook in `opencode-omniroute-start` was
+- Under AGENTS.md v12.1: the keepalive hook in the OpenCode startup hook was
   Dormant Infrastructure (a now-redundant second launch path). Removed because a
   superior replacement (independent Termux:Boot daemon) exists. Documented here.
 - `KNOWN_PORTS` retained as fallback only (not deleted; adbd uid-2000 discovery
@@ -70,6 +69,6 @@ Two further defects were found and fixed:
 - `tool/opencode/keep_adb_alive.sh`
 - `tool/opencode/keep-adb-alive-init.sh` (new)
 - `~/.termux/boot/keep-adb-alive-init.sh` (installed copy)
-- `~/.opencode-ctl/opencode-omniroute-start`
+- `~/.opencode-ctl/` (OpenCode startup hook)
 - `~/.android/adbkey{,.pub}` + backups `.bak.oldhost` (key alignment)
 - `~/.keep_adb_alive.lock`, `~/keep_adb_alive.log`, `~/.keep-adb-alive-init.log`

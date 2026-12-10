@@ -223,16 +223,6 @@
 
 > **Last updated:** 2026-09-14 Session (device) — **INTRO RENDERS FROM PHONE + STUCK-ON-LOGO ROOT-CAUSED** — Root cause of "app stuck on logo after Termux build": the deployable artifact was a **debug (JIT) APK** whose heavy animated intro (full-screen `MaskFilter.blur` per frame + Impeller runtime shader compile on the Huawei/Honor GPU) ballooned memory to **3.2 GB RSS → DartVM "Exhausted heap space" → first frame never rendered** (only the navy launch screen). Fixed permanently: (1) Impeller disabled (`io.flutter.embedding.android.EnableImpeller=false`) and `android:largeHeap="true"`; (2) painter blurred glows replaced with gradient-only glows + `RepaintBoundary`; (3) intro images now load from the **phone folder** `/storage/emulated/0/Pictures/Logo/` (background + logo) via `FileImage` w/ photos permission, falling back to `assets/egypt/*`. Verified on 192.168.8.36:5555: `Displayed …MainActivity +4.4s`, RSS ≈640 MB stable, **zero** DartVM exhaustion, log `IntroAsset …: phone file`. Correct build recipe in `build.sh` / ADR-044. Release/AOT impossible on this SDK (no arm64-host `gen_snapshot`).
 
-> **Last updated:** 2026-09-10 Session 71 — **OMNIROUTE SELF-RELIANT (LOCAL-ONLY)** — see ADR-042. OmniRoute now depends on itself: single provider-node `openai-compatible-chat-7d0b56a7-…` → local Ollama (`qwen2.5-coder:3b`, 127.0.0.1:11434). `groq` & `aihorde` connections **deactivated** (is_active=0); all 3 combos (`coding-stable`,`brain-stable`,`free-stable`) are single-local-model priority combos. `/v1/models` = those 3 only. Latency fixes: requestRetry=1, maxRetryIntervalSec=5, per-connection `rate_limit_overrides_json={"maxWaitMs":600000}` (default 15s "local rate-limit execution expiration" was killing long gens), start script exports `OMNIROUTE_DIRECT_HEADERS_TIMEOUT_MS=0` (30s "first byte" deadline disabled). Streaming verified: ttfb ≈ 2s (keepalive), total ~10s small tasks; **throughput cap is the phone CPU (~0.4–1 tok/s), not the gateway** — 200-token answers take minutes. Dist patch (image removal) still active; reused in ADR-041. Config summary in ADR-042.
-
-> (The block below is the dedicated infra note.)
-
-> **INFRA — OmniRoute (Termux port 20128):** now **local-only / self-reliant**. Local stack: `ollama serve` on 11434 (launch: `setsid nohup env OLLAMA_KEEP_ALIVE=30m ollama serve … &`, log `~/omniroute-logs/ollama.log`); OmniRoute launch via `~/start-omniroute.sh`. Restart OmniRoute = kill `omniroute.mjs`/`next-server` PIDs then setsid start-omniroute.sh; never `pkill -f` with patterns matching the tool's own cmdline. Re-apply dist image-patch after any omniroute upgrade. Re-enable groq/aihorde by setting their `provider_connections.is_active=1` if ever needed again.
-
-> (The block below is the dedicated infra note.)
-
-> **INFRA — OmniRoute (Termux port 20128):** keep gate free ONLY; kinks: direct `aihorde/*` chat ids not advertised by the sync listener (reachable via combos); image gen disabled from the catalog on purpose (programming-only). Restart only via setsid script; never `pkill -f` with patterns matching the tool's own cmdline. See `docs/DECISION_LOG.md` ADR-041.
-
 > **Last updated (app):** 2026-09-06 Session 70 — **BUILD ENV RESTORED + RELEASE SIGNING + ALL-FLAVOR REBUILD + DEVICE INSTALL** — Working tree drifted (pub get had re-resolved old deps: riverpod 2.6.1/analyzer 7.6.0 vs committed riverpod 3.4.3/freezed 4.0.1/analyzer 14.3.0), causing 237 cascading errors incl. phantom `misc.dart`/`legacy.dart` URI errors and analyzer-7.6-vs-SDK-3.47 crashes. Realigned repo to HEAD (`bcb8fed`), re-resolved, regenerated (build_runner: 163 outputs), fixed last lint info. Gate now **analyze 0/0/0 + tests 918/918 + 4-release-flavor APK builds** (release-signed via `android/key.properties`). See "Current Task — SPRINT 149" below.
 
 ---
@@ -320,41 +310,6 @@
 **⚠️ Root cause of the "external reverts" — CONFIRMED: a parallel session.** The user confirmed another opencode session works on the same repo in parallel. This explains the mid-session rewrites, the extra commits and the pushes observed this sprint (git log showed `0b7c60b sprint 149: build-env restore verification + release signing (key.properties) + last lint fix` and `7d2026e sprint 149: fix use_build_context_synchronously info (capture messenger before await)`, author `delwaqtyapp`, +0300, both pushed by the other session while sprint 148 work was in flight). The earlier `AdobeCollabSync` correlation and the "deleted generated files / pubspec reverts" are also consistent with concurrent tooling activity rather than a malicious actor. **Mitigations that worked remain valid:** apply edits in one fast batch, verify immediately, commit as soon as the gate passes, and check `git log`/`git status` before starting each task. **Coordination rule going forward:** only one session may touch `pubspec.yaml`/`.dart_tool`/build_runner or run sign/install operations at a time; if the tree has foreign commits on `master`, pull/sync before committing.
 
 **Gates:** `flutter pub get` ✓ · `flutter analyze` 0 errors / 0 warnings / 0 infos ✓ · `flutter test` 918/918 ✓ · committed as `sprint 147` (`1f80550` + `4efe51a`).
-
----
-
-## Current Task — SPRINT: OmniRoute LOCAL AI ROUTER (dev environment) — COMPLETE (Session 69)
-
-**Status:** OmniRoute v3.8.50 gateway is fully operational on this laptop and wired into OpenCode. This is a **dev-environment** task (NOT app code) — the project's Flutter apps are untouched this session.
-
-**What was done:**
-- **Server running:** started via `node omniroute.mjs serve`. Verified `omniroute health` = healthy, uptime ~198s, version 3.8.50.
-- **Providers configured (all `active`):**
-  - `opencode` (OpenCode Free, noauth) — primary free backend, routes to `big-pickle`/Claude/etc.
-  - `openrouter` — using the real valid key `sk-or-v1-435…` previously embedded in the stale `oxalpha` provider in `opencode.json`.
-  - `auggie` (noauth).
-- **Gateway verified:** `GET /v1/models` (Bearer `[REDACTED: leaked gateway key]`) → HTTP 200, **1796 models**.
-- **Note:** the gateway key above was removed from this line as a leaked credential. It remains in this repository's history, so it must be treated as compromised and rotated; removing it here does not remove it from any clone.
-- **Model smoke tests** (chat completion, `max_tokens=20`):
-  | Model | Result |
-  |---|---|
-  | `auto/best-coding` | ✅ big-pickle (1.3–1.7s) — new default |
-  | `auto/coding` | ✅ big-pickle / openai/gpt-6-astra |
-  | `auto/best-fast`, `auto/fast`, `auto/coding:cheap`, `auto/claude-sonnet`, `auto/reasoning` | ✅ big-pickle / anthropic/claude-sonnet-5 |
-  | `auto/best-free`, `auto/coding:free`, `auto/pro-coding` | ✅ big-pickle |
-  | `oc/mimo-v2.5-free`, `oc/nemotron-3-ultra-free` | ✅ (nemotron very slow 42s) |
-  | `auto/reasoning:pro`, `auto/gemini`, `auto/glm` | ❌ need browser/Devin/Auggie CLIs not installed here |
-  | `aug/glm-5.2`, `aug/kimi-k2.7` | ❌ `auggie` CLI missing on this machine |
-  | `oc/deepseek-v4-flash-free` | ❌ model unavailable in live catalog |
-  | `ddgw/*`, `theoldllm/*` | ❌ blocked (anti-abuse / egress IP) |
-  | `mcode/mimo-auto` (old default) | ❌ **401 No active credentials for provider mcode** → replaced |
-- **Security:** server rebind to `127.0.0.1` only (was `0.0.0.0` without API-key requirement) — loopback-only, safe for local use.
-- **Autostart:** `E:\app\devtools\start-omniroute.ps1` (idempotent: checks port, starts `node …serve`, listens 127.0.0.1) + Startup shortcut `OmniRoute Autostart.lnk` → auto-runs on login.
-- **opencode.json:** `model` changed `omniroute/mcode/mimo-auto` → `omniroute/auto/best-coding`. Key `sk-f6ed4d…` (OmniRoute gateway key) already correct. JSON validated.
-
-**Manual ops on boot (credentials / external):** none required — autostart handles the server. The OpenRouter key is read from `opencode.json` (stale `oxalpha` provider block) now duplicated into OmniRoute storage; keep that file as the key source-of-truth backup.
-
-**Not done / follow-ups:** re-visit `auto/gemini`/`auto/glm`/`aug/*` if Auggie CLI, Playwright browsers, or ZCode get installed; Android APK OOM fix (`org.gradle.jvmargs=-Xmx6G` still OOMs at dexing — separate dev-ops task, backlog).
 
 ---
 

@@ -51,7 +51,7 @@ New keys (en + ar): `saveAccount`, `savedAccounts`, `savedAccountsHint`, `remove
 
 - New: `lib/data/datasources/local/saved_accounts_store.dart`, `lib/features/auth/domain/saved_account.dart`, `test/data/datasources/local/saved_accounts_store_test.dart`, `test/features/auth/domain/saved_account_test.dart`.
 - Edited: `lib/features/auth/presentation/pages/login_page.dart` (rewrite), `lib/features/auth/presentation/auth_provider.dart` (social removal, signOut storage decoupling), `lib/core/constants/storage_keys.dart`, `android/app/src/main/AndroidManifest.xml`, `android/app/build.gradle.kts` (compileSdk 37), `pubspec.yaml` + `pubspec.lock`, `lib/l10n/app_en.arb` + `app_ar.arb` + generated localizations.
-- Docs: `SESSION_STATUS.md` (21q), `ROADMAP.md`, `docs/DECISION_LOG.md` (ADR-041).
+- Docs: `SESSION_STATUS.md` (21q), `ROADMAP.md`, `docs/DECISION_LOG.md`.
 
 ## Next
 

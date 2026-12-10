@@ -1639,7 +1639,7 @@ matrix (basic completion, streaming SSE, tool calling, agent-loop roundtrip): `k
 `dots-studio/dots-3-note-preview:free`.
 
 ### Rationale
-- Strictly additive: a new provider block only; the 8 OmniRoute models, Google/Groq/OpenRouter
+- Strictly additive: a new provider block only; the existing models and
   providers, lifecycle, and Delwaqty repo are untouched (config backed up before edit).
 - Anonymous access officially documented (Authentication page); no credentials exposed.
 - Tool calling + streaming verified for all added models → agent-capable.
@@ -1677,10 +1677,10 @@ Add **6 verified free anonymous models**: `default` (auto→Codestral), `gpt-oss
 `DeepSeek-V4-Flash-0731`, `gemini-3.1-flash-lite`, `codestral-latest`, `minimax-m2.7`.
 
 ### Rationale
-- Strictly additive: new provider block only; OmniRoute (8), Kilo (9), Google/Groq/OpenRouter,
+- Strictly additive: new provider block only; the existing providers,
   lifecycle, and Delwaqty repo untouched (config backed up to `/root/.opencode_llm7_backup_2026-08-15.jsonc`).
 - **Independence score 5**: LLM7 is a completely new upstream (Azure/Cloudflare/DeepSeek/Mistral
-  hosted gateway), NOT an alias of OmniRoute or Kilo.
+  hosted gateway), NOT an alias of Kilo or any existing provider.
 - Full qualification matrix passed for added models: basic (200), coding (Dart addTwo + Flutter
   AGP/compileSdk diagnostics accurate), streaming SSE (`[DONE]`), tool calling
   (`finish_reason: tool_calls`), agent-loop roundtrip (Class A for gpt-oss:20b,
@@ -2351,15 +2351,14 @@ During long sessions the connection silently dies: `adb devices` shows stale `of
    - If no healthy transport: rediscover the CURRENT wireless-debugging port by `adb connect`-scanning
      the phone IP's known ports, keep only the `device` one, prune stale `offline` transports.
    - Never `kill-server` while a healthy transport exists (protects the live connection).
-2. **Auto-start hook in `opencode-omniroute-start`** — idempotent background launch of the keepalive
+2. **Auto-start hook on OpenCode boot** — idempotent background launch of the keepalive
    whenever OpenCode boots, matching the existing non-blocking style of that helper.
 
 ### Rationale
 - The root cause is infrastructural (dynamic port + no mDNS + battery policy), not a Flutter bug;
   a keepalive is the smallest, robust fix that works under the PRoot constraints.
 - Re-asserting settings every pass defeats MagicOS background policies without needing root/Magisk.
-- Hook placement reuses the proven idempotent/non-fatal startup chain (`opencode-launch` ->
-  `opencode-omniroute-start` -> `opencode`).
+- Hook placement reuses the proven idempotent/non-fatal startup chain (`opencode-launch` -> `opencode`).
 
 ### Consequences
 - `flutter devices` again lists `DNP NX9 (mobile) • <ip>:<port> • android-arm64 • Android 16 (API 36)`.
@@ -2682,38 +2681,6 @@ Every delivered APK was ~420 MB (debug, fat ABI). That blocked internal distribu
 
 ---
 
-## ADR-073: Local AI gateway = OmniRoute; opencode default model fixed to `auto/best-coding`
-
-**Date:** 2026-09-06 (Session 69)
-**Status:** Accepted
-**Deciders:** Lead Software Architect (autonomous, per user mandate)
-
-### Context
-The OpenCode configuration pointed `provider.omniroute` at `http://localhost:20128/v1` but the OmniRoute server was never running, no provider connections were configured, and the default model `omniroute/mcode/mimo-auto` returned **HTTP 401 (No active credentials for provider: mcode)** — meaning the working OpenCode model config was actually broken. The laptop also had a valid OpenRouter key (`[REDACTED]…`) stashed only inside a stale `oxalpha` provider block in `opencode.json`.
-
-### Decision
-1. **Run OmniRoute v3.8.50 locally as the AI gateway** (`~/.omniroute` data dir), started by `E:\app\devtools\start-omniroute.ps1` with a Startup shortcut (auto-recovery on login; script is idempotent — skips if port 20128 already listens).
-2. **Bind to `127.0.0.1` only** (`OMNIROUTE_SERVER_HOST=127.0.0.1`) instead of the default `0.0.0.0` — the gateway previously exposed all configured providers to any device on the LAN without an API-key requirement.
-3. **Configured providers:** `opencode` (OpenCode Free, noauth — primary free backend), `openrouter` (real valid key, added via `--credential-stdin`), `auggie` (noauth).
-4. **Default model:** `omniroute/auto/best-coding` replaces the dead `omniroute/mcode/mimo-auto`. Chosen from live smoke tests (fast 1.3–1.7s → `big-pickle`, reliable; `auto/coding`/`auto/best-fast` also green).
-5. **Model routing preference:** the `auto/*` opencode-catalog routes (via OpenCode Free) are the dependable free path here; `aug/*`, `auto/gemini`, `auto/glm`, `ddgw/*`, `theoldllm/*` are environment-blocked (missing Auggie/ZCode/Playwright CLIs, anti-abuse, egress IP) and NOT deprecated — revisit if those CLIs get installed.
-
-### Rationale
-- Local OpenAI-compatible gateway keeps all AI keys in one encrypted store (`~/.omniroute`), behind one stable base URL for OpenCode.
-- Noauth OpenCode Free gives free working models today; OpenRouter fills edges; `auto/*` routes fail over automatically across them.
-- Loopback binding is correct because only this machine's OpenCode consumes the gateway.
-- The old default was provably broken (HTTP 401) — leaving it would silently break every new OpenCode session.
-
-### Consequences
-- `curl http://localhost:20128/v1/models` (Bearer gateway key) → 200, **1796 models**; chat completions succeed on `auto/best-coding` & friends.
-- `omniroute health` = healthy; providers all `active`.
-- OpenCode now uses `omniroute/auto/best-coding` by default; the gateway key `[REDACTED]` in `opencode.json` is unchanged and valid.
-- Autostart is machine-local (Startup folder) — re-create it if the laptop profile path changes.
-- Android APK OOM (dexing) remains an independent dev-ops backlog item; untouched here.
-
-
----
-
 ## ADR-040: Riverpod 3 + Freezed 4 + lints 6 Major Upgrade
 
 **Date:** Sprint 147
@@ -2741,65 +2708,6 @@ Upgrade to the current stable majors in one milestone:
 - Gate result: `flutter analyze` **0 errors / 0 warnings** (216 infos), `flutter test` **918/918** pass. Escape hatch: `git reset --hard 1f80550` re-applies this milestone.
 
 ---
-
-## ADR-041: OmniRoute — Programming-Only Model Catalog (Remove No-Auth Noise & AI Horde Images)
-
-**Date:** 2026-09-10 (Termux-infra session)
-**Status:** Accepted
-**Deciders:** Lead Software Architect / User
-
-### Context
-The local OmniRoute gateway (Termux, port 20128) presents a `/v1/models` catalog consumed by opencode/Cursor-style clients. It was polluted with: (a) no-auth providers (OpenRouter free plans, Gemini free, OpenCode, etc.) that are quirk-ridden or paid-tier; (b) broken `auto/*` virtual combos pointing at deleted providers; (c) 160–177 live **AI Horde image models** (`type:"image"`) auto-registered from `https://aihorde.net/api/v2/status/models?type=image`. User directive: keep the catalog **programming-only** (فقط للبرمجة) — remove what is broken or unsuitable, keep only free, working chat models.
-
-### Decision
-- Keep exactly **2 providers** as free/working chat sources: `groq` (static chat registry: `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, both 131072-ctx, price 0) and `aihorde` (anonymous chat via `oai.aihorde.net`; accessed only through combos).
-- **Hide paid/no-auth noise** via settings `hidePaidModels:true` + `blockedProviders` for 12 no-auth providers (`dva, oc, ddgw, cfp, felo, tllm, pepper, veo-free, aug, zc, cxa, unc`). Groq `excludedModels` prunes non-programming/duplicate entries (llama-4-scout, llama-3.3-70b, qwen3-32b, whisper family).
-- **Remove `auto/*` virtual combos** from the catalog by persisting settings row `hideAutoCombos=true` (DB `key_value`/`settings`, not the `/api/settings` PATCH which silently ignores that key).
-- **Expose programming chat via 3 verified combos**: `coding-stable` (groq gpt-oss-120b → aihorde Impish_Bloodmoon_12B → aihorde Cydonia-24B-v4.3), `brain-stable` and `free-stable` (add aihorde Skyfall-31B-v4.2 and koboldcpp Angelic_Eclipse-12B). Round-robin/priority with upstream-fallback; combo **context limit 131072** (target-sourced), floor 32768 (combo-min).
-- **Remove AI Horde image models from the `/v1/models` projection** by patching the installed build (3 catalog-builder chunks — `/v1/models` serves `_1vsj0p2._.js`): add guard `"aihorde"===e.provider` to the `for(...getAllImageModels()...)` media loop so aihorde image rows are skipped while the chat/provider pipeline is untouched. Requested explicitly by the user (programming-only).
-
-### Rationale
-- No built-in setting can hide media/image models (`hideAutoCombos` is the only catalog filter; `hidePaidModels` only drops paid rows). Patching the listing projection is the minimal, reversible way to honour "programming only" without disabling the aihorde chat pipeline or the image executor mid-route.
-- aihorde chat real-time models are not surfaced by the sync listener in this build; combos still reach them through direct `fullModel`/model-target routing (verified live: Impish 200 in 1.3–5.7s, RR falls back on groq empty-reasoning responses).
-
-### Consequences
-- `/v1/models` is now a clean **5-model programming list**: `groq/openai/gpt-oss-120b`, `groq/openai/gpt-oss-20b`, `coding-stable`, `brain-stable`, `free-stable`. Total **182 → 5**. No aihorde images, no `auto/*`, no paid/no-auth rows.
-- The build patch lives in `dist/.build/next/server/chunks/{_1vsj0p2,_0d_fp14,_0rr54-n}._.js` (backed up to `~/omniroute-logs/backup_1vsj0p2_*.js`). **Lost on next OmniRoute upgrade** — re-apply the guard after reinstall.
-- Aihorde image generation is no longer advertised in the list; a direct image request is still possible through the provider route but yields unknown-model errors until the worker catalog survives (accepted: programming-only).
-- `groq/*` in combo mode can return 200 with reasoning-only empty content for very small `max_tokens`; RR fallback covers it. Direct `groq/openai/gpt-oss-*` calls answer correctly with adequate token budget.
-- Ancillary server-run fix: cradle startup stalls in this Termux env — launch via `setsid nohup ~/start-omniroute.sh </dev/null >> ~/omniroute-logs/restart*.log 2>&1 &` (script form; plain `nohup`/foreground hangs the shell 120s).
-
----
-
-## ADR-042: OmniRoute — Self-Reliant (Local-Only) Inference via Ollama
-
-**Date:** 2026-09-10 (Termux infra session)
-**Status:** Accepted
-**Deciders:** Lead Software Architect / User
-
-### Context
-After the programming-only cleanup (ADR-041) the user reported every model was slow ("كل موديل ياخد وقت طويل"). Root causes were external-API pathologies: groq free-org 413/429 + 131K reasoning, AI Horde volunteer-worker queue latency, combo round-robin landing directly on the slow worker, plus OmniRoute `requestRetry:3`/`maxRetryIntervalSec:30` backoff (~90s wasted before fallback) and its default 15s "local rate-limit execution expiration" and 30s "first-byte" deadline. The user directive: keep only OmniRoute, remove the other models, make it **self-reliant** — no external groq/aihorde APIs.
-
-### Decision
-- **Deactivated external providers** (groq, aihorde → `is_active=0`), keeping the machinery intact for reactivation.
-- Registered a **custom OpenAI-compatible provider node**: `provider_connections` row `openai-compatible-chat-<uuid>` with `provider_specific_data={"baseUrl":"http://127.0.0.1:11434/v1","apiType":"chat"}` (mechanism: `open-sse/config/providers/registry/mlx` for local OpenAI-compatible + `provider_specific_data.baseUrl` override in `open-sse/services/provider.ts:296`/`executors/base.ts` `resolveBaseUrl`). Local/self-hosted URLs are SSRF-guard exempt.
-- Pointed Ollama (`qwen2.5-coder:3b`, `ollama serve` 127.0.0.1:11434, `OLLAMA_KEEP_ALIVE=30m`) as the sole backend.
-- Rewrote all 3 combos to single-model priority combos routing only to the local node (stale RR/priority targets removed).
-- **Latency/system fixes (all verified empirically):**
-  1. `requestRetry=1`, `maxRetryIntervalSec=5` (direct DB `settings` rows; `/api/settings` PATCH silently drops these keys).
-  2. Per-connection `rate_limit_overrides_json={"maxWaitMs":600000}` on the local node — the default 15s execution expiration killed long generations ("Request exceeded OmniRoute's local rate-limit execution expiration").
-  3. `~/start-omniroute.sh` exports `OMNIROUTE_DIRECT_HEADERS_TIMEOUT_MS=0` → disables the 30s "Direct response did not start within 30000ms" first-byte deadline (`open-sse/utils/directResponseStartTimeout.ts`).
-  4. Streaming confirmed: gateway emits keepalive chunks immediately; a small task shows ttfb≈2s, full response ≈10s warm.
-
-### Rationale
-- Meets the user's self-reliance requirement; zero external APIs; deterministic (no 413/429/queue variance); private (prompts never leave the device); and the catalog is a clean 3-model list.
-- The custom compatible node is the supported seam for local OpenAI-compatible backends (same family as the bundled `mlx-*` providers).
-
-### Consequences
-- **Throughput is bounded by phone CPU**: measured ≈0.4–1 tok/s for qwen2.5-coder:3b under memory pressure (cold model load 70–124s; tiny warm tasks ~10s; 200-token answers take minutes; OLLAMA_FLASH_ATTENTION/8-threads/2048-ctx did not help — hardware/memory bound). Mini tasks stream acceptably; heavy coding is slow BY DESIGN of the device, not the gateway.
-- Local stack must be launched (survives manually only): `setsid nohup env OLLAMA_KEEP_ALIVE=30m ollama serve` (log `~/omniroute-logs/ollama.log`). Not yet wired into Termux-Boot.
-- Dist image-patch (ADR-041) remains active; both infra decisions survive app sprints and are documented here.
-- Reversibility: groq/aihorde ready to reactivate via `is_active=1` if fast cloud coding is ever preferred over strict self-reliance.
 
 ## ADR-075: Intro/Splash Images Served From the Phone Folder + Debug-APK Rendering Contract
 

@@ -4,7 +4,7 @@
 # This script runs OUTSIDE the Ubuntu proot, directly on the Termux host,
 # at device boot (Termux:Boot). It starts keep_adb_alive.sh as an
 # independent daemon so that Android wireless debugging stays connected
-# regardless of the OpenCode/OmniRoute/proot lifecycle.
+# regardless of the OpenCode/proot lifecycle.
 #
 # Architecture (independent branch):
 #   Termux:Boot
@@ -14,7 +14,7 @@
 # The keepalive reaches Shizuku/rish by invoking the rish script that lives
 # inside the Ubuntu rootfs (keep_adb_alive.sh resolves it automatically),
 # and uses the host adb binary - so it has NO dependency on the proot being
-# alive, on OpenCode, on OmniRoute, or on tmux.
+# alive, on OpenCode, or on tmux.
 #
 # Single-instance: keep_adb_alive.sh holds a flock(1) on
 #   $TERMUX_HOME/.keep_adb_alive.lock

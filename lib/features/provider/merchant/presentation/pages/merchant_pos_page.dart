@@ -627,7 +627,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
               discountCtrl: _discountCtrl,
               customerCtrl: _customerCtrl,
               tenderedCtrl: _tenderedCtrl,
-              onTenderedChanged: () => setState(() {}),
+              onTotalsInput: () => setState(() {}),
               refCtrl: _refCtrl,
               paymentMethod: _paymentMethod,
               submitting: _submitting,
@@ -839,7 +839,7 @@ class _CartPanel extends StatelessWidget {
     required this.discountCtrl,
     required this.customerCtrl,
     required this.tenderedCtrl,
-    required this.onTenderedChanged,
+    required this.onTotalsInput,
     required this.refCtrl,
     required this.paymentMethod,
     required this.submitting,
@@ -858,7 +858,7 @@ class _CartPanel extends StatelessWidget {
   final TextEditingController discountCtrl;
   final TextEditingController customerCtrl;
   final TextEditingController tenderedCtrl;
-  final VoidCallback onTenderedChanged;
+  final VoidCallback onTotalsInput;
   final TextEditingController refCtrl;
   final String paymentMethod;
   final bool submitting;
@@ -999,6 +999,7 @@ class _CartPanel extends StatelessWidget {
                   border: const OutlineInputBorder(),
                   isDense: true,
                 ),
+                onChanged: (_) => onTotalsInput(),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -1047,7 +1048,7 @@ class _CartPanel extends StatelessWidget {
                     border: const OutlineInputBorder(),
                     isDense: true,
                   ),
-                  onChanged: (_) => onTenderedChanged(),
+                  onChanged: (_) => onTotalsInput(),
                 ),
                 if (tendered > 0) ...[
                   const SizedBox(height: 8),

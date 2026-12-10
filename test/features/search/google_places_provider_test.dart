@@ -11,6 +11,10 @@ class MockSupabaseClient extends Mock implements SupabaseClient {}
 
 class MockFunctionsClient extends Mock implements FunctionsClient {}
 
+class MockGoTrueClient extends Mock implements GoTrueClient {}
+
+class MockSession extends Mock implements Session {}
+
 /// The file is named for the provider it used to cover (Google Places over
 /// direct REST). It now covers the server-backed replacement,
 /// [MapsProxyProvider]: same parsing, same session-token contract, no
@@ -18,32 +22,58 @@ class MockFunctionsClient extends Mock implements FunctionsClient {}
 void main() {
   late MockSupabaseClient client;
   late MockFunctionsClient functions;
+  late MockGoTrueClient auth;
 
   setUpAll(() {
     registerFallbackValue(<String, dynamic>{});
+    registerFallbackValue(<String, String>{});
   });
 
   setUp(() {
     client = MockSupabaseClient();
     functions = MockFunctionsClient();
+    auth = MockGoTrueClient();
     when(() => client.functions).thenReturn(functions);
+    when(() => client.auth).thenReturn(auth);
+    // Default: no session (guest). Signed-in tests override this.
+    when(() => auth.currentSession).thenReturn(null);
   });
 
   MapsProxyProvider provider() => MapsProxyProvider(client: client);
 
   void stubInvoke(dynamic answer) {
-    when(() => functions.invoke('maps-proxy', body: any(named: 'body')))
-        .thenAnswer((_) async {
-          if (answer is Exception) throw answer;
-          return answer as FunctionResponse;
-        });
+    when(
+      () => functions.invoke(
+        'maps-proxy',
+        body: any(named: 'body'),
+        headers: any(named: 'headers'),
+      ),
+    ).thenAnswer((_) async {
+      if (answer is Exception) throw answer;
+      return answer as FunctionResponse;
+    });
   }
 
   Map<String, dynamic> capturedBody() {
     final captured = verify(
-      () => functions.invoke('maps-proxy', body: captureAny(named: 'body')),
+      () => functions.invoke(
+        'maps-proxy',
+        body: captureAny(named: 'body'),
+        headers: any(named: 'headers'),
+      ),
     ).captured;
     return captured.single as Map<String, dynamic>;
+  }
+
+  Map<String, String>? capturedHeaders() {
+    final captured = verify(
+      () => functions.invoke(
+        'maps-proxy',
+        body: any(named: 'body'),
+        headers: captureAny(named: 'headers'),
+      ),
+    ).captured;
+    return captured.single as Map<String, String>?;
   }
 
   group('MapsProxyProvider.autocomplete', () {
@@ -94,14 +124,19 @@ void main() {
 
     test('empty query returns empty without a request', () async {
       var called = false;
-      when(() => functions.invoke('maps-proxy', body: any(named: 'body')))
-          .thenAnswer((_) async {
-            called = true;
-            return FunctionResponse(
-              data: {'status': 'OK', 'predictions': []},
-              status: 200,
-            );
-          });
+      when(
+        () => functions.invoke(
+          'maps-proxy',
+          body: any(named: 'body'),
+          headers: any(named: 'headers'),
+        ),
+      ).thenAnswer((_) async {
+        called = true;
+        return FunctionResponse(
+          data: {'status': 'OK', 'predictions': []},
+          status: 200,
+        );
+      });
       final results = await provider().autocomplete(
         query: '   ',
         languageCode: 'en',
@@ -297,8 +332,51 @@ void main() {
         ),
       );
       verifyNever(
-        () => functions.invoke('maps-proxy', body: any(named: 'body')),
+        () => functions.invoke(
+          'maps-proxy',
+          body: any(named: 'body'),
+          headers: any(named: 'headers'),
+        ),
       );
+    });
+  });
+
+  group('MapsProxyClient session token', () {
+    // The Supabase session token goes out as the Authorization header on
+    // every proxy call when there is a session (so the handler can
+    // attribute the call to its owner), and no Authorization header is
+    // sent when there is no session — the functions client then falls back
+    // to the anon key, which is what keeps guest search open. Without
+    // these tests, a refactor could drop the explicit header while every
+    // other test stays green and signed-in calls would stop being
+    // attributable (or guest search would break if the header were forced).
+    test('sends the session token as Authorization when signed in', () async {
+      final session = MockSession();
+      when(() => session.accessToken).thenReturn('session-token-xyz');
+      when(() => auth.currentSession).thenReturn(session);
+      stubInvoke(
+        FunctionResponse(
+          data: {'status': 'OK', 'predictions': []},
+          status: 200,
+        ),
+      );
+
+      await provider().autocomplete(query: 'cai', languageCode: 'en');
+
+      expect(capturedHeaders(), {'Authorization': 'Bearer session-token-xyz'});
+    });
+
+    test('sends no Authorization header when there is no session', () async {
+      stubInvoke(
+        FunctionResponse(
+          data: {'status': 'OK', 'predictions': []},
+          status: 200,
+        ),
+      );
+
+      await provider().autocomplete(query: 'cai', languageCode: 'en');
+
+      expect(capturedHeaders(), isNull);
     });
   });
 }

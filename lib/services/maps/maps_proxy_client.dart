@@ -25,10 +25,17 @@ class MapsProxyException implements Exception {
 /// app). Success is Google's JSON verbatim (200); failures arrive as the
 /// proxy's `{error, detail}` envelope, thrown here as [MapsProxyException]
 /// so callers can map the error name to their own error kind.
+///
+/// The Supabase session token goes out as the `Authorization` header on
+/// every call, explicitly — the handler attributes the call to its owner
+/// from it. With no session (guest search) no header is passed and the
+/// functions client falls back to the anon key.
 class MapsProxyClient {
   MapsProxyClient({required SupabaseClient client})
-    : _functions = client.functions;
+    : _client = client,
+      _functions = client.functions;
 
+  final SupabaseClient _client;
   final FunctionsClient _functions;
 
   Future<Map<String, dynamic>> call({
@@ -41,9 +48,22 @@ class MapsProxyClient {
       'params': params,
       if (sessionToken != null) 'sessiontoken': sessionToken,
     };
+    // The session token goes out as the Authorization header, explicitly:
+    // the gateway already verified it, and the handler attributes the call
+    // to its owner from it. When there is no session (guest search), no
+    // header is passed and the functions client falls back to the anon key
+    // — guest search stays open. Read at call time, not construction time,
+    // so sign-in / sign-out between calls is picked up.
+    final accessToken = _client.auth.currentSession?.accessToken;
     try {
       final res = await _functions
-          .invoke('maps-proxy', body: body)
+          .invoke(
+            'maps-proxy',
+            body: body,
+            headers: accessToken != null
+                ? {'Authorization': 'Bearer $accessToken'}
+                : null,
+          )
           .timeout(const Duration(seconds: 10));
       if (res.status == 200) {
         final data = res.data;

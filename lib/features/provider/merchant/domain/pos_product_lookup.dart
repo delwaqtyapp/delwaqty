@@ -54,12 +54,34 @@ List<Map<String, dynamic>> filterProductsForPos(
   final q = query.trim().toLowerCase();
   if (q.isEmpty) return products;
   return products.where((p) {
-    final haystack = [
-      p['name'],
-      p['name_ar'],
-      p['category'],
-      p['barcode'],
-    ].whereType<String>().join(' ').toLowerCase();
-    return haystack.contains(q);
+    return productFieldsMatchQuery(
+      name: p['name'] as String?,
+      nameAr: p['name_ar'] as String?,
+      category: p['category'] as String?,
+      barcode: p['barcode'] as String?,
+      query: q,
+    );
   }).toList();
+}
+
+/// True when [query] matches any of the four fields the cashier's search box
+/// searches: name, name_ar, category, barcode. Substring, case-insensitive,
+/// and the barcode is normalized first so a typed code and a scanned one
+/// agree. THE one haystack: the POS search and the merchant stock search
+/// both call this, so a merchant learns one search behaviour across the app
+/// instead of two that agree today and drift in March.
+bool productFieldsMatchQuery({
+  String? name,
+  String? nameAr,
+  String? category,
+  String? barcode,
+  required String query,
+}) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+  for (final field in [name, nameAr, category]) {
+    if (field != null && field.toLowerCase().contains(q)) return true;
+  }
+  final code = normalizeBarcode(barcode).toLowerCase();
+  return code.isNotEmpty && code.contains(q);
 }

@@ -299,6 +299,26 @@ class SupabaseMerchantDashboardDataSource {
     }
   }
 
+  /// Exact number of products this merchant owns.
+  ///
+  /// `get_my_products` returns a set, so PostgREST's `max_rows` (1000) cuts it
+  /// off without telling the client. This figure comes from the definer RPC and
+  /// is the only count the products screen can trust above 1000 rows.
+  Future<int> getMerchantProductsCount(String merchantId) async {
+    if (merchantId.isEmpty) {
+      return 0;
+    }
+    try {
+      return await _client.rpc(
+        'get_my_products_count',
+        params: {'p_merchant_id': merchantId},
+      ) as int;
+    } catch (e) {
+      _logger.e('Failed to count merchant products', e);
+      rethrow;
+    }
+  }
+
   Future<void> createProduct(
     String merchantId,
     Map<String, dynamic> product,

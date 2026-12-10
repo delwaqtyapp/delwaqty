@@ -891,7 +891,7 @@ APPROVED BY: security reviewer
     local name=$1 want=$2 out ok=1
     rm -f "$tmp/stub"/*
     printf '%s' "$3" > "$tmp/stub/commits_f.txt"
-    [ "$4" = NONE ] || printf '%s' "{\"sha\":\"$4\"}" > "$tmp/stub/contents_c0_f.txt"
+    if [ "$4" = NOTFOUND ]; then printf '%s' '{"message":"Not Found"}' > "$tmp/stub/contents_c0_f.txt"; elif [ "$4" != NONE ]; then printf '%s' "{\"sha\":\"$4\"}" > "$tmp/stub/contents_c0_f.txt"; fi
     [ "$5" = NONE ] || printf '%s' "{\"sha\":\"$5\"}" > "$tmp/stub/contents_p0_f.txt"
     [ "$6" = NONE ] || printf '%s' "{\"sha\":\"$6\"}" > "$tmp/stub/contents_p1_f.txt"
     printf '%s' "[{\"filename\":\"f.txt\",\"status\":\"modified\",\"sha\":\"$7\"}]" > "$tmp/stub_files.json"
@@ -906,6 +906,10 @@ APPROVED BY: security reviewer
   det_merge_case "v15 the head equals neither parent nor the merge: not a revert" EMPTY "$cm" MERGEBLOB BLOBB OTHERBLOB DIFFERENT
   det_merge_case "v16 the merge's own version cannot be read: unreadable, not absent" '^unreadable	f.txt.*merge' "$cm" NONE BLOBB OTHERBLOB BLOBB
   det_merge_case "v17 a parent of the merge cannot be read: unreadable, not absent" '^unreadable	f.txt.*parent of the merge' "$cm" MERGEBLOB NONE OTHERBLOB BLOBB
+  # The merge deleted the file: there is no merge version to compare, and the parents are then the
+  # only versions that exist. A head carrying one of them restores what the merge deleted.
+  det_merge_case "v18 the merge deleted the file and the head restores a parent's content: revert" '^revert	f.txt' "$cm" NOTFOUND BLOBB OTHERBLOB BLOBB
+  det_merge_case "v19 the merge deleted the file and the head matches no parent: not a revert" EMPTY "$cm" NOTFOUND BLOBB OTHERBLOB DIFFERENT
   det_case "v6 a forbidden contents read is unreadable, not absent" '^unreadable	f.txt' "$c1" '{"message":"Forbidden"}'
   det_case "v7 a file that did not exist before master's change has nothing to restore" EMPTY "$c1" '{"message":"Not Found"}'
   det_retry_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"API rate limit exceeded"}' > "$tmp/stub/commits_f.txt.first"
@@ -1254,7 +1258,9 @@ mutations() {
   mutate first_parent_blind v13
   mutate no_revert_retry v9
   mutate no_revert_cap v10
-  mutate merge_parents_blind v5 v14
+  mutate merge_parents_blind v5 v14 v18
+  mutate merge_absent_skips_parents v18
+  mutate merge_always_revert v15
   mutate retry_server_errors v11
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
@@ -1364,10 +1370,23 @@ detect_reverts() {
       resp=$(rapi "$base_url/contents/$enc?ref=$msha") || { unread "$path" "the merge's own version could not be read"; continue; }
       mblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
       if [ -z "$mblob" ]; then
-        if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then continue; fi
-        unread "$path" "the merge's own version could not be read (rate limit, permission or truncated response)"; continue
+        if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then
+          # The merge deleted the file, so there is no version of the merge's own to compare. That is
+          # not "nothing to check": the parents are then the only versions that exist, and a head
+          # carrying one of them restores what the merge deleted, which is exactly the case this
+          # check exists for. Skipping the parents here let a deleted file be restored to a parent's
+          # content and pass as clean.
+          if [ "$MUTANT" = "merge_absent_skips_parents" ]; then continue; fi
+          :
+        else
+          unread "$path" "the merge's own version could not be read (rate limit, permission or truncated response)"; continue
+        fi
+      elif [ "$mblob" = "$blob" ]; then
+        continue
       fi
-      [ "$mblob" != "$blob" ] || continue
+      # The negative control has to die somewhere too: a detector that refuses every head on a merge
+      # history would catch every revert and block every clean change with it. v15 is that control.
+      if [ "$MUTANT" = "merge_always_revert" ]; then printf 'revert\t%s\n' "$path"; continue; fi
       hit=0
       while IFS= read -r psha; do
         [ -n "$psha" ] || continue
@@ -1379,10 +1398,9 @@ detect_reverts() {
         fi
         if [ "$MUTANT" != "merge_parents_blind" ] && [ "$pblob" = "$blob" ]; then hit=1; break; fi
       done <<<"$plist"
-      [ "$hit" = 1 ] && printf 'revert\t%s\n' "$path"
+      if [ "$hit" = 1 ] && printf 'revert\t%s\n' "$path"; then :; fi
       continue
     fi
-    unread "$path" "the latest commit touching it has $np parents and none of them could be read as a version before the change"
   done < <(jq -r '.[] | select(.status != "removed") | [.filename, (.sha // "")] | @tsv' "$files")
 }
 

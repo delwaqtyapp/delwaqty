@@ -1138,6 +1138,43 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- the step summary header -------------------------------------------------
+  # The header put the head inside backticks in a double-quoted string, so bash ran the sha as a
+  # command: every gate run printed "command not found" and the header lost the head it names. The
+  # verdict itself was never affected - judge_head's own text was right - but a reader who sees a
+  # command-not-found line inside a published verdict has every reason to doubt the verdict. So this
+  # case runs the real script through live(), with curl stubbed, and asserts both halves: the header
+  # names the head, and nothing the run prints says command-not-found.
+  mkdir -p "$tmp/bin"
+  cat > "$tmp/bin/curl" <<'CURL'
+#!/bin/bash
+url=""; wantcode=0
+for a in "$@"; do
+  case "$a" in http*) url=$a ;; -w) wantcode=1 ;; esac
+done
+case "$url" in
+  */pulls/*/files*) printf '[{"filename":"docs/README.md"}]' ;;
+  */pulls/*) printf '{"head":{"sha":"%s"},"base":{"sha":"%s"},"mergeable":true}' "$FIX_HEAD" "$FIX_HEAD" ;;
+  */commits/*/check-runs*) cat "$FIX_DIR/checks_ok.json" ;;
+  */commits?*) printf '[]' ;;
+  */issues/*/comments*) cat "$FIX_DIR/a.json" ;;
+  *) printf '{}' ;;
+esac
+if [ "$wantcode" = 1 ]; then printf '\n200'; fi
+CURL
+  chmod +x "$tmp/bin/curl"
+  local live_sum="$tmp/live_summary.md" live_out live_rc hdr
+  : > "$live_sum"
+  live_out=$(PATH="$tmp/bin:$PATH" TOKEN=stub FIX_DIR="$tmp" FIX_HEAD="$head" GITHUB_STEP_SUMMARY="$live_sum" \
+    bash "$root/tool/merge_gate.sh" --pr 1 --repo o/r 2>&1); live_rc=$?
+  hdr=$(head -n 1 "$live_sum" 2>/dev/null)
+  if printf '%s' "$hdr" | grep -qF "$head" && ! printf '%s\n%s' "$live_out" "$(cat "$live_sum" 2>/dev/null)" | grep -qi 'command not found'; then
+    pass=$((pass+1)); echo "PASS  zsum the step summary header names the head, and no run prints command-not-found (exit $live_rc)"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum the step summary header names the head, and no run prints command-not-found (exit $live_rc, header: ${hdr:-empty})"
+  fi
+  printf '%s\n' "$hdr" | sed 's/^/      /'
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1417,7 +1454,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at $head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

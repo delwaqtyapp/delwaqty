@@ -242,7 +242,7 @@
 1313 requires 1296
 
 #
-# 1314 rewrites the body 790 installed (driver_missing_documents_790) and the baseline body
+# 1354 rewrites the body 790 installed (driver_missing_documents_790) and the baseline body
 # driver_application_documents_ready, and it adds a column to platform_settings, which the baseline
 # creates. It reads that column at call time, so nothing below it needs to know about the switch.
-1314 requires 790
+1354 requires 790

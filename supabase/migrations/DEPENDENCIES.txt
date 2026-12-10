@@ -229,6 +229,8 @@
 
 1289 requires 749 1174 1256 1286
 
+1289 requires 749 1174 1256 1286
+
 #
 # 1292 requires 533, 849 and 457: it replaces 849's captain_report_customer_refused, which
 # the body resolves only when a refusal is reported; it charges the merchant through 533's

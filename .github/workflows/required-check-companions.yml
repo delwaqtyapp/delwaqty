@@ -1,0 +1,87 @@
+name: Required check companions
+
+# WHY THIS WORKFLOW EXISTS
+#
+# master requires five status checks. Two of the jobs that actually gate tonight's
+# work are not among them, and they cannot be made required as they stand:
+#
+#   pr-check        (pos-windows.yml)   the only PR-time run of the C# cashier suite
+#   Harness suites  (harness-suites.yml) the disposable-database harness suites
+#
+# Both are filtered by path at the workflow level. A required check that never runs
+# never reports, and GitHub then blocks the merge waiting for a check that will not
+# arrive - so making either required without a companion turns every PR that does not
+# touch its paths into a permanent block.
+#
+# So each gets a companion here: it reports the same check name when the real job's
+# path filter does NOT match, and does nothing when it does. The conditions are exact
+# complements of the filters in those two workflows, so exactly one of the pair runs
+# for a given commit and the name is never produced twice.
+#
+# `returns chain against the gap` needs no companion: returns-gap-chain.yml has no
+# paths filter and runs on every pull request already.
+#
+# IF A PATH FILTER CHANGES in pos-windows.yml or harness-suites.yml, change the
+# matching regex here in the same commit. Nothing enforces that agreement but this
+# note, and a companion that disagrees with its filter is worse than none: it reports
+# success for work that ran, or blocks work that did not.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    name: Companion path detection
+    runs-on: ubuntu-latest
+    outputs:
+      pos: ${{ steps.d.outputs.pos }}
+      supabase: ${{ steps.d.outputs.supabase }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: d
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -uo pipefail
+          if ! git rev-parse --verify --quiet "origin/$BASE_REF" >/dev/null; then
+            echo "companion: origin/$BASE_REF is not a ref in this clone, so the changed-file list cannot be computed and no companion may claim the paths did not match" >&2
+            exit 1
+          fi
+          files=$(git diff --name-only "origin/$BASE_REF...HEAD") || exit 1
+          n=$(printf '%s\n' "$files" | grep -c . || true)
+          echo "companion: $n changed file(s) against origin/$BASE_REF"
+          # The two regexes below are the path filters of pos-windows.yml and
+          # harness-suites.yml, transcribed. Keep them in step with those files.
+          if printf '%s\n' "$files" | grep -qE '^(pos/|\.github/workflows/pos-windows\.yml$|tool/publish_cashier\.py$|tool/test_publish_cashier\.py$)'; then pos=true; else pos=false; fi
+          if printf '%s\n' "$files" | grep -qE '^(supabase/|\.github/workflows/harness-suites\.yml$)'; then supabase=true; else supabase=false; fi
+          echo "companion: pos=$pos supabase=$supabase"
+          echo "pos=$pos" >> "$GITHUB_OUTPUT"
+          echo "supabase=$supabase" >> "$GITHUB_OUTPUT"
+
+  pr-check-companion:
+    name: pr-check
+    needs: detect
+    if: ${{ needs.detect.outputs.pos != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nothing to check
+        run: |
+          echo "pr-check stands in for pos-windows.yml, whose pull_request filter (pos/**, its own workflow file, tool/publish_cashier.py, tool/test_publish_cashier.py) did not match this pull request."
+          echo "The C# cashier suite has nothing to run against here, so this reports success rather than leaving the required check absent."
+
+  harness-companion:
+    name: Harness suites
+    needs: detect
+    if: ${{ needs.detect.outputs.supabase != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Nothing to check
+        run: |
+          echo "Harness suites stands in for harness-suites.yml, whose pull_request filter (supabase/**, its own workflow file) did not match this pull request."
+          echo "No migration or test tree changed, so this reports success rather than leaving the required check absent."

@@ -525,24 +525,29 @@ APPROVED BY: security reviewer
   run_case "zn a CRLF security GO beside an LF code GO is two lanes" 0 "$tmp/money.json" "ci lane" "" "$tmp/zn.json" "" "GATE PASS"
   local cn; cn=$(field_of "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" "APPROVED BY")
   if [ "$cn" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS znb field_of reads APPROVED BY out of a CRLF body"
-  else failn=$((failn+1)); echo "FAIL znb field_of left something in APPROVED BY (got: $(printf '%s' "$cn" | od -c | head -1))"; fi
+  else failn=$((failn+1)); echo "FAIL  znb field_of left something in APPROVED BY (got: $(printf '%s' "$cn" | od -c | head -1))"; fi
   # #1465 in the wild: two GO verdicts on a money PR, one PRODUCED BY ending CRLF and one LF. Only
   # that line is CRLF here, so the case is red for no_cr_producer_strip and green for no_cr_strip -
   # it tests the producer half on its own.
   w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" \
     "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: %s\nPRODUCED BY: %s\r' "$head" 'security reviewer' 'ci lane')" 3)" > "$tmp/zo.json"
-  run_case "zo one PRODUCED BY ending CRLF and one LF name one registered lane" 0 "$tmp/money.json" "ci lane" "" "$tmp/zo.json" "" "GATE PASS"
+  # The producer is derived the way live() derives it - producers_at_head, then canon_set - rather
+  # than passed in as the literal "ci lane". A literal cannot see the rule: the case was green with
+  # and without the strip, which is a test of nothing. Derived, it goes red the moment the strip is
+  # removed, which is the whole point of having it.
+  local zprod; zprod=$(canon_set "$(producers_at_head "$tmp/zo.json" "$head")")
+  run_case "zo one PRODUCED BY ending CRLF and one LF name one registered lane" 0 "$tmp/money.json" "$zprod" "" "$tmp/zo.json" "" "GATE PASS"
   local pn; pn=$(canon_set "$(producers_at_head "$tmp/zo.json" "$head")")
   if [ "$pn" = "ci lane" ]; then pass=$((pass+1)); echo "PASS zob canon_set reads one lane out of a CRLF producer value"
-  else failn=$((failn+1)); echo "FAIL zob canon_set left something in the producer (got: $(printf '%s' "$pn" | od -c | head -1))"; fi
+  else failn=$((failn+1)); echo "FAIL  zob canon_set left something in the producer (got: $(printf '%s' "$pn" | od -c | head -1))"; fi
   # An interior carriage return must NOT be stripped: the anchored rule removes only what CRLF put at
   # the end of a line, so a mangled value stays mangled and the registry still refuses it.
   local ic; ic=$(field_of "$(printf 'HEAD: %s\nAPPROVED BY: secu\rrity reviewer' "$head")" "APPROVED BY")
   if [ "$ic" != "security reviewer" ]; then pass=$((pass+1)); echo "PASS zoc an interior carriage return is not stripped into a registered lane"
-  else failn=$((failn+1)); echo "FAIL zoc an interior carriage return was stripped, so a mangled value became a registered lane"; fi
+  else failn=$((failn+1)); echo "FAIL  zoc an interior carriage return was stripped, so a mangled value became a registered lane"; fi
   local dc; dc=$(field_of "$(printf 'HEAD: %s\nAPPROVED BY: security reviewer\r\r' "$head")" "APPROVED BY")
   if [ "$dc" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS zod a doubled trailing carriage return is cleaned, not left as a refusal"
-  else failn=$((failn+1)); echo "FAIL zod a doubled trailing carriage return survived (got: $(printf '%s' "$dc" | od -c | head -1))"; fi
+  else failn=$((failn+1)); echo "FAIL  zod a doubled trailing carriage return survived (got: $(printf '%s' "$dc" | od -c | head -1))"; fi
   local jl jd; jd=$(mktemp -d); cp "$tmp/money.json" "$jd/pr.json"; cp "$tmp/b.json" "$jd/comments.json"; cp "$tmp/checks_ok.json" "$jd/checks.json"
   jl=$(gate "$jd" "ci lane" "" 2>&1 | head -1); rm -rf "$jd"
   if printf '%s' "$jl" | grep -Eq '^judged_at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then pass=$((pass+1)); echo "PASS zp the verdict body carries its own judged_at line"

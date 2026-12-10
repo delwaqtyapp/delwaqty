@@ -193,6 +193,43 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The commit the gate script itself came from, named in every refusal below.
+          eval_base=$(git rev-parse HEAD)
+          # >>> gate-evaluator-head-confirmation
+          # The evaluator is the base branch's copy of tool/merge_gate.sh, and --expected-head is a request
+          # that a base predating the flag does not honour. Measured on df6c4a83c, whose arg loop is
+          # `*) shift ;;`: `--expected-head <sha>` was swallowed in silence, the script judged a head nobody
+          # asked for, and it exited 4 with NO VERDICT YET. A refusal that can be seen is a bug; a gate that
+          # accepts an argument and ignores it is a lie. So the request is not the guarantee - the
+          # confirmation is. The script prints the head it judged as `head: <sha>` on a line of its own, and
+          # nothing is published unless that line names the head this run asked for.
+          confirm_head() { # <evaluator-output> <expected-head> <evaluator-base-sha>
+            local o want base line got
+            o=$1; want=$2; base=$3
+            # Anchored, exactly 40 lowercase hex, nothing after it; CR and trailing space stripped first, and
+            # the LAST such line wins - a script that echoes the head early and again at the end must not let
+            # the earlier one decide.
+            line=$(printf '%s\n' "$o" | tr -d '\r' | sed -n 's/^head: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' | tail -1)
+            if [ -z "$line" ]; then
+              # The status of a pipeline is the last command's, so `grep ... | tail -1` succeeded even
+              # when grep found nothing, and the refusal read "malformed: " with an empty line. The
+              # line is captured first and tested for emptiness second.
+              got=$(printf '%s\n' "$o" | tr -d '\r' | grep '^head:' | tail -1)
+              if [ -n "$got" ]; then
+                echo "REFUSED: the evaluator's head line is malformed: $got (evaluator base $base)"
+              else
+                echo "REFUSED: the evaluator printed no head, evaluator base $base"
+              fi
+              return 1
+            fi
+            if [ "$line" != "$want" ]; then
+              echo "REFUSED: the evaluator judged $line, the publisher asked for $want, evaluator base $base"
+              return 1
+            fi
+            echo "evaluator base $base confirmed it judged $line"
+            return 0
+          }
+          # <<< gate-evaluator-head-confirmation
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
@@ -225,6 +262,11 @@ jobs:
           if [ "$rc" = 3 ]; then
             echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
             exit 1
+          fi
+          if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+            echo "::error::$cmsg"
+            rc=2
+            out=$(printf '%s\n%s' "$out" "$cmsg")
           fi
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
@@ -286,6 +328,11 @@ jobs:
             if [ "$rc" = 3 ]; then
               echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
               exit 1
+            fi
+            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+              echo "::error::$cmsg"
+              rc=2
+              out=$(printf '%s\n%s' "$out" "$cmsg")
             fi
             read_verdicts
           fi
@@ -543,6 +590,41 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The commit the gate script itself came from, named in every refusal below.
+          eval_base=$(git rev-parse HEAD)
+          # The evaluator is the base branch's copy of tool/merge_gate.sh, and --expected-head is a request
+          # that a base predating the flag does not honour. Measured on df6c4a83c, whose arg loop is
+          # `*) shift ;;`: `--expected-head <sha>` was swallowed in silence, the script judged a head nobody
+          # asked for, and it exited 4 with NO VERDICT YET. A refusal that can be seen is a bug; a gate that
+          # accepts an argument and ignores it is a lie. So the request is not the guarantee - the
+          # confirmation is. The script prints the head it judged as `head: <sha>` on a line of its own, and
+          # nothing is published unless that line names the head this run asked for.
+          confirm_head() { # <evaluator-output> <expected-head> <evaluator-base-sha>
+            local o want base line got
+            o=$1; want=$2; base=$3
+            # Anchored, exactly 40 lowercase hex, nothing after it; CR and trailing space stripped first, and
+            # the LAST such line wins - a script that echoes the head early and again at the end must not let
+            # the earlier one decide.
+            line=$(printf '%s\n' "$o" | tr -d '\r' | sed -n 's/^head: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' | tail -1)
+            if [ -z "$line" ]; then
+              # The status of a pipeline is the last command's, so `grep ... | tail -1` succeeded even
+              # when grep found nothing, and the refusal read "malformed: " with an empty line. The
+              # line is captured first and tested for emptiness second.
+              got=$(printf '%s\n' "$o" | tr -d '\r' | grep '^head:' | tail -1)
+              if [ -n "$got" ]; then
+                echo "REFUSED: the evaluator's head line is malformed: $got (evaluator base $base)"
+              else
+                echo "REFUSED: the evaluator printed no head, evaluator base $base"
+              fi
+              return 1
+            fi
+            if [ "$line" != "$want" ]; then
+              echo "REFUSED: the evaluator judged $line, the publisher asked for $want, evaluator base $base"
+              return 1
+            fi
+            echo "evaluator base $base confirmed it judged $line"
+            return 0
+          }
           # The number goes into a URL, and curl normalises the path: a ".." in it would point the
           # live-head read at a different endpoint, and the guard's whole premise is that `live` is
           # this pull request's head. So the number is checked before it is used.
@@ -585,6 +667,11 @@ jobs:
             echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
             exit 1
           fi
+          if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+            echo "::error::$cmsg"
+            rc=2
+            out=$(printf '%s\n%s' "$out" "$cmsg")
+          fi
           # A function, because this is read twice: once before the decision and once more if the
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
@@ -620,6 +707,11 @@ jobs:
               echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
               exit 1
             fi
+            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+              echo "::error::$cmsg"
+              rc=2
+              out=$(printf '%s\n%s' "$out" "$cmsg")
+            fi
             read_verdicts
           fi
 
@@ -636,6 +728,11 @@ jobs:
             if [ "$rc" = 3 ]; then
               echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
               exit 1
+            fi
+            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+              echo "::error::$cmsg"
+              rc=2
+              out=$(printf '%s\n%s' "$out" "$cmsg")
             fi
             read_verdicts
           fi

@@ -180,6 +180,13 @@ jobs:
           # tree: 178 files at e0eeb1b7, none refused, so this cannot turn
           # master red today.
           python3 tool/check_rollback_file.py
+          # The merge gate passes --expected-head to a script that may never have heard of it:
+          # the script is the base branch's copy, and its arg loop shifts unknown flags away. The
+          # publisher therefore reads the head the evaluator printed and refuses when it is absent,
+          # malformed, or not the head it asked for. The self-test runs the refusal against a stub
+          # with that arg loop, and refuses to pass when it cannot find the block it checks.
+          python3 tool/check_gate_head_confirm.py --self-test
+          python3 tool/check_gate_head_confirm.py
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py

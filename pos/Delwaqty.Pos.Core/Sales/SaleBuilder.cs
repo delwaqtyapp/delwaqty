@@ -57,6 +57,10 @@ namespace Delwaqty.Pos.Core.Sales
         public string CustomerName { get; set; }
         public string Notes { get; set; }
         public string ShiftId { get; set; }
+        /// <summary>The shop's own invoice number for the day (yyyyMMdd-NNN), assigned
+        /// by PosLocalDb.CommitSale inside the commit transaction so two sales can
+        /// never print the same number. Null until the sale is committed.</summary>
+        public string InvoiceNo { get; set; }
 
         public IReadOnlyList<SaleLine> Lines { get { return _lines; } }
         public IReadOnlyList<Payment> Payments { get { return _payments; } }
@@ -162,6 +166,9 @@ namespace Delwaqty.Pos.Core.Sales
             CustomerId = null;
             CustomerName = null;
             Notes = null;
+            // Null until a commit assigns it. The builder is reused for the next sale
+            // and it must not expose the number of the one before.
+            InvoiceNo = null;
         }
 
         /// <summary>Validate and auto-balance: adds a cash payment for any uncovered remainder.</summary>

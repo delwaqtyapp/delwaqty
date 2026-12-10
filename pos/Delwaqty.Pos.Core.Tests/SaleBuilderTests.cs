@@ -78,6 +78,21 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Reset_Forgets_The_Invoice_Number()
+        {
+            // The builder is reused for the next sale. A number left behind is the
+            // previous sale's, and the next uncommitted sale would expose it.
+            var s = new SaleBuilder();
+            s.AddLine(Line("زيت", 1, 10));
+            s.AddPayment("cash", 10);
+            s.Close();
+            s.InvoiceNo = "20261205-001";
+            s.Reset();
+            Assert.Null(s.InvoiceNo);
+            Assert.Equal(0, s.Subtotal);
+        }
+
+        [Fact]
         public void Rejects_Empty_And_Underpaid()
         {
             Assert.Throws<InvalidOperationException>(() => new SaleBuilder().Close());

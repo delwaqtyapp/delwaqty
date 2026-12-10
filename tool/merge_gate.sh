@@ -61,7 +61,10 @@ canon_set() {
   printf '%s' "$1" | awk -F'[|]' '{
     n=0
     for (i=1;i<=NF;i++) {
-      v=$i; gsub(/^[ \t]+|[ \t]+$/,"",v); if (v=="") continue
+      v=$i
+      if (ENVIRON["MUTANT"] == "no_cr_producer_strip") { gsub(/^[ \t]+|[ \t]+$/,"",v) }
+      else { gsub(/^[ \t\r]+|[ \t\r]+$/,"",v) }
+      if (v=="") continue
       v=tolower(v); gsub(/[ \t]+/," ",v); sub(/^delwaqty /,"",v)
       if (!(v in seen)) { seen[v]=1; out[n++]=v }
     }
@@ -156,12 +159,16 @@ verdict_of() {
   esac
 }
 
+# The strip is anchored to end of line on purpose. `tr -d '\r'` would delete an interior carriage
+# return too, so "APPROVED BY: secu\rrity reviewer" would become "security reviewer" at the head and
+# stay refused at base: the strip would turn a value the registry refuses into one it accepts. The
+# only carriage return that should ever be removed is the one CRLF puts at the end of a line.
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
-    { print }' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+    { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else sed 's/\r$//'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -170,6 +177,10 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
 gate() {
   local dir=$1 produced=$2 approved=${3:-}
+  # The check run is PATCHed in place and the PATCH never sets completed_at, so its timestamps
+  # freeze at the first write and a reader cannot tell a refusal from one minute ago from one three
+  # hours ago. The verdict carries its own time, inside the body, where a PATCH cannot take it away.
+  echo "judged_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   local head; head=$(jq -r .head "$dir/pr.json")
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
@@ -498,6 +509,35 @@ APPROVED BY: security reviewer
   if [ "$rep" = 0 ] && ! is_money lib/features/cart/presentation/cart_page.dart; then pass=$((pass+1)); echo "  OK:  is_money answers money for 300 paths 20 of 20 times, and non-money for a client path"
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
+  # A verdict written through the web form ends every line CRLF. The approver half is field_of; the
+  # producer half never goes through it - the value goes JSON -> producers_at_head -> canon_set - so
+  # both readers need the strip and each has its own mutant.
+  crlf() { printf '%s' "$1" | sed 's/$/\r/'; }
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" 3)" > "$tmp/zn.json"
+  run_case "zn a CRLF security GO beside an LF code GO is two lanes" 0 "$tmp/money.json" "ci lane" "" "$tmp/zn.json" "" "GATE PASS"
+  local cn; cn=$(field_of "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" "APPROVED BY")
+  if [ "$cn" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS znb field_of reads APPROVED BY out of a CRLF body"
+  else failn=$((failn+1)); echo "FAIL znb field_of left something in APPROVED BY (got: $(printf '%s' "$cn" | od -c | head -1))"; fi
+  # #1465 in the wild: two GO verdicts on a money PR, one PRODUCED BY ending CRLF and one LF. Only
+  # that line is CRLF here, so the case is red for no_cr_producer_strip and green for no_cr_strip -
+  # it tests the producer half on its own.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: %s\nPRODUCED BY: %s\r' "$head" 'security reviewer' 'ci lane')" 3)" > "$tmp/zo.json"
+  run_case "zo one PRODUCED BY ending CRLF and one LF name one registered lane" 0 "$tmp/money.json" "ci lane" "" "$tmp/zo.json" "" "GATE PASS"
+  local pn; pn=$(canon_set "$(producers_at_head "$tmp/zo.json" "$head")")
+  if [ "$pn" = "ci lane" ]; then pass=$((pass+1)); echo "PASS zob canon_set reads one lane out of a CRLF producer value"
+  else failn=$((failn+1)); echo "FAIL zob canon_set left something in the producer (got: $(printf '%s' "$pn" | od -c | head -1))"; fi
+  # An interior carriage return must NOT be stripped: the anchored rule removes only what CRLF put at
+  # the end of a line, so a mangled value stays mangled and the registry still refuses it.
+  local ic; ic=$(field_of "$(printf 'HEAD: %s\nAPPROVED BY: secu\rrity reviewer' "$head")" "APPROVED BY")
+  if [ "$ic" != "security reviewer" ]; then pass=$((pass+1)); echo "PASS zoc an interior carriage return is not stripped into a registered lane"
+  else failn=$((failn+1)); echo "FAIL zoc an interior carriage return was stripped, so a mangled value became a registered lane"; fi
+  local jl jd; jd=$(mktemp -d); cp "$tmp/money.json" "$jd/pr.json"; cp "$tmp/b.json" "$jd/comments.json"; cp "$tmp/checks_ok.json" "$jd/checks.json"
+  jl=$(gate "$jd" "ci lane" "" 2>&1 | head -1); rm -rf "$jd"
+  if printf '%s' "$jl" | grep -Eq '^judged_at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then pass=$((pass+1)); echo "PASS zp the verdict body carries its own judged_at line"
+  else failn=$((failn+1)); echo "FAIL zp the verdict body has no datable judged_at line (first line: $jl)"; fi
+
   rm -rf "$tmp"
   # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
   # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
@@ -538,6 +578,8 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
+  mutate no_cr_strip zn znb
+  mutate no_cr_producer_strip zo zob
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

@@ -882,24 +882,26 @@ void main() {
   });
 
   group('acceptGoogleGeocodeBody', () {
-    test('a non-OK body is logged with status and error_message, returns null', () {
-      final result = UserLocationNotifier.acceptGoogleGeocodeBody(
-        200,
-        '{"status":"REQUEST_DENIED",'
-        '"error_message":"API key not authorised for this API","results":[]}',
-        mockLogger,
-      );
+    test(
+      'a non-OK body is logged with status and error_message, returns null',
+      () {
+        final result = UserLocationNotifier.acceptGoogleGeocodeBody(
+          200,
+          '{"status":"REQUEST_DENIED",'
+          '"error_message":"API key not authorised for this API","results":[]}',
+          mockLogger,
+        );
 
-      expect(result, isNull);
-      final logged = verify(
-        () => mockLogger.w(captureAny()),
-      ).captured.cast<String>();
-      expect(logged, hasLength(1));
-      expect(
-        logged.single,
-        allOf(contains('REQUEST_DENIED'), contains('API key not authorised')),
-      );
-    });
+        expect(result, isNull);
+        final logged = verify(() => mockLogger.w(captureAny())).captured
+            .cast<String>();
+        expect(logged, hasLength(1));
+        expect(
+          logged.single,
+          allOf(contains('REQUEST_DENIED'), contains('API key not authorised')),
+        );
+      },
+    );
 
     test('ZERO_RESULTS is logged and returns null, because it cannot supply '
         'address components', () {
@@ -910,9 +912,8 @@ void main() {
       );
 
       expect(result, isNull);
-      final logged = verify(
-        () => mockLogger.w(captureAny()),
-      ).captured.cast<String>();
+      final logged = verify(() => mockLogger.w(captureAny())).captured
+          .cast<String>();
       expect(logged.single, contains('ZERO_RESULTS'));
     });
 
@@ -924,9 +925,8 @@ void main() {
       );
 
       expect(result, isNull);
-      final logged = verify(
-        () => mockLogger.w(captureAny()),
-      ).captured.cast<String>();
+      final logged = verify(() => mockLogger.w(captureAny())).captured
+          .cast<String>();
       expect(logged.single, contains('HTTP 500'));
     });
 

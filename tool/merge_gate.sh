@@ -404,14 +404,29 @@ gate() {
         # neither it can never report, and requiring it there would refuse every head over a check
         # that was never going to run. The exemption is scoped to that path, so a context missing
         # for any other reason is still pending.
-        if [ "$ctx" = "${GATE_ONLY_CONTEXTS[0]:-}" ]; then
+        # Membership of GATE_ONLY_CONTEXTS, not its first element: a second name added to that list
+        # is exempt by the same rule. Reading the array as a scalar would make the next gate-only
+        # context required on every pull request with no exemption, silently - the defect this PR
+        # exists to fix, one level down inside the fix. Case k3 puts two names in the list and
+        # asserts both are exempt, and the mutant below is what proves that case can fail.
+        local gate_only=0 gc
+        if [ "${#GATE_ONLY_CONTEXTS[@]}" -gt 0 ]; then
+          if [ "$MUTANT" = "gate_only_scalar" ]; then
+            [ "$ctx" = "${GATE_ONLY_CONTEXTS[0]}" ] && gate_only=1
+          else
+            for gc in "${GATE_ONLY_CONTEXTS[@]}"; do [ "$ctx" = "$gc" ] && gate_only=1; done
+          fi
+        fi
+        if [ "$gate_only" = 1 ]; then
           local harness=0 f
+          # The path test is harness-suites.yml's trigger. A context added to the list later needs
+          # its own, and case k3 is what will say so.
           # The mutant skips the path test, so the exemption applies to every pull request and case
-          # hs2 shows it: a supabase change with no Harness suites check would pass unnoticed.
+          # k2 shows it: a supabase change with no Harness suites check would pass unnoticed.
           if [ "$MUTANT" != "harness_exempt_always" ]; then
             for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
           fi
-          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
+          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: $ctx (no supabase path, workflow cannot start)"; continue; fi
         fi
         echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
@@ -864,6 +879,22 @@ APPROVED BY: security reviewer
   # so it is not applicable there, and it is still required on a pull request that has one.
   run_case "k1 Harness suites missing, no supabase path" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_noharness.json" "NOT APPLICABLE: Harness suites"
   run_case "k2 Harness suites missing, supabase path" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "PENDING: Harness suites (MISSING)"
+  # Two names in GATE_ONLY_CONTEXTS, and both must be exempt on a pull request with no supabase
+  # path. Written against the list rather than against one name, because the defect this guards
+  # against is the list being read as a scalar: the first name exempt, the second silently required.
+  local saved_go=("${GATE_ONLY_CONTEXTS[@]}") saved_req=("${REQUIRED_CONTEXTS[@]}")
+  GATE_ONLY_CONTEXTS=("Harness suites" "Second gate-only")
+  REQUIRED_CONTEXTS=("${saved_req[@]}" "Second gate-only")
+  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | jq -R . | jq -s .)" --arg a "${GATE_ONLY_CONTEXTS[0]}" --arg b "${GATE_ONLY_CONTEXTS[1]}" '$names|map(select(.!=$a and .!=$b))|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_nogateonly.json"
+  d3=$(mktemp -d); cp "$tmp/code.json" "$d3/pr.json"; cp "$tmp/a.json" "$d3/comments.json"; cp "$tmp/checks_nogateonly.json" "$d3/checks.json"
+  out=$(judge_head "$d3" "" 2>&1); got=$?
+  if [ "$got" = 0 ] && grep -qF "NOT APPLICABLE: Harness suites" <<<"$out" && grep -qF "NOT APPLICABLE: Second gate-only" <<<"$out"; then
+    pass=$((pass+1)); echo "PASS  k3 two gate-only contexts, both exempt"
+  else
+    failn=$((failn+1)); echo "FAIL  k3 two gate-only contexts, both exempt (exit $got)"; printf '%s\n' "$out" | sed 's/^/      /'
+  fi
+  rm -rf "$d3"
+  GATE_ONLY_CONTEXTS=("${saved_go[@]}"); REQUIRED_CONTEXTS=("${saved_req[@]}")
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
   # A list in the script is a list nobody compares. This fails if the gate names any *baseline*
@@ -1285,6 +1316,8 @@ mutations() {
   mutate readfail_success rf1
   # The gate-only context is exempt from the walk only where its workflow cannot start.
   mutate harness_exempt_always k2
+  # ... and the exemption is keyed on the whole list, not on its first element.
+  mutate gate_only_scalar k3
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

@@ -69,6 +69,14 @@ namespace Delwaqty.Pos.Wpf
         private readonly SaleBuilder _sale = new SaleBuilder();
         private readonly ObservableCollection<SaleLine> _cart = new ObservableCollection<SaleLine>();
         private List<PullApplier.PosCustomer> _customers = new List<PullApplier.PosCustomer>();
+        /// <summary>Green: the close block's "everything went up" colour, shared with the rest of the till.</summary>
+        private static readonly System.Windows.Media.Brush CloseResultGreen =
+            (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#2E7D32");
+
+        /// <summary>The attention colour, for a close block that carries a bill the server never took.</summary>
+        private static readonly System.Windows.Media.Brush CloseResultWarning =
+            (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#E65100");
+
         private string _currentShiftId;   // local grouping id (op id until adopted)
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
@@ -845,6 +853,12 @@ namespace Delwaqty.Pos.Wpf
 
         private void CloseShift_Click(object sender, RoutedEventArgs e)
         {
+            // Green is the till's "it worked" colour - the same one "shift opened" and
+            // "customer saved" use. A list of bills that never reached the system is the
+            // opposite message, so the colour follows the content: green while everything
+            // went up, the attention colour the moment a line says otherwise. Green on a
+            // list of failures is how a cashier learns to stop reading the block.
+            CloseResultText.Foreground = CloseResultGreen;
             if (_currentShiftId == null) { CloseResultText.Text = "لا توجد وردية مفتوحة"; return; }
             decimal closing;
             if (!decimal.TryParse(ClosingCashBox.Text, out closing))
@@ -859,6 +873,8 @@ namespace Delwaqty.Pos.Wpf
             // the shift map after the shift_open op syncs — no scalar state,
             // so a second shift works the same way.
             _localDb.Outbox.Enqueue(OutboxPayloads.DailyClose(_serverShiftId ?? _currentShiftId, closing, _currentFloat));
+            var outstanding = _localDb.Outbox.OutstandingWithReason();
+            var causeBlock = Delwaqty.Pos.Core.Sync.CloseCauseLines.Block(outstanding);
             CloseResultText.Text =
                 "مبيعات: " + MoneyText.Money(result.SalesTotal) + " (" + result.SaleCount + " فاتورة)\n" +
                 "متوقع: " + MoneyText.Money(result.ExpectedCash) + "  فعلي: " + MoneyText.Money(closing) +
@@ -871,7 +887,13 @@ namespace Delwaqty.Pos.Wpf
                 (_localDb.Outbox.RejectedCount() > 0
                     ? "\n" + _localDb.Outbox.RejectedCount() +
                       " عملية لم تُعَد المحاولة — راجع تفاصيل المزامنة."
-                    : "");
+                    : "") +
+                // Two totals that differ and no sentence is how a shopkeeper decides the app is
+                // taking his money: he cannot act on a difference, so he assumes the worst. One
+                // line per bill that never went up, naming the bill and whose job the fix is.
+                Delwaqty.Pos.Core.Sync.CloseCauseLines.Block(outstanding);
+            if (!string.IsNullOrEmpty(causeBlock))
+                CloseResultText.Foreground = CloseResultWarning;
             _currentShiftId = null;
             _serverShiftId = null;
             _currentFloat = 0;

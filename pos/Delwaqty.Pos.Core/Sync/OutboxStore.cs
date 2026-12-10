@@ -141,6 +141,11 @@ namespace Delwaqty.Pos.Core.Sync
             // older than any pull request, never newer.
             if (!have.Contains("rejected_seq")) sql += "ALTER TABLE outbox ADD COLUMN rejected_seq INTEGER;";
             if (!have.Contains("rejected_kind")) sql += "ALTER TABLE outbox ADD COLUMN rejected_kind TEXT;";
+            // Why an op that is still queued last failed. A refusal keeps its reason in
+            // rejected_reason and leaves the queue; an op that keeps retrying had nowhere to
+            // keep one, so the close screen could only show totals that differed and never say
+            // why. Local column: nothing about it goes to the server.
+            if (!have.Contains("last_reason")) sql += "ALTER TABLE outbox ADD COLUMN last_reason TEXT;";
             if (sql.Length == 0) return;
             using (var cmd = Cmd())
             {
@@ -354,6 +359,48 @@ namespace Delwaqty.Pos.Core.Sync
                 cmd.Parameters.AddWithValue("$id", opId);
                 cmd.ExecuteNonQuery();
             }
+        }
+
+        /// <summary>
+        /// Why the last attempt at an op that is still queued failed. Overwritten on every
+        /// attempt: it answers "what is wrong with this one now", not "what has ever been".
+        /// </summary>
+        public void SetLastReason(string opId, string reason)
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText = "UPDATE outbox SET last_reason = $r WHERE op_id = $id;";
+                cmd.Parameters.AddWithValue("$r", reason ?? "");
+                cmd.Parameters.AddWithValue("$id", opId);
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>
+        /// The ops that are still waiting and have a recorded reason for not having gone - what
+        /// the close screen names when its totals differ. A refused op is not here: it left the
+        /// queue and has its own list.
+        /// </summary>
+        public List<OutstandingOp> OutstandingWithReason()
+        {
+            var list = new List<OutstandingOp>();
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT op_id, type, last_reason FROM outbox" +
+                    " WHERE synced = 0 AND rejected_at IS NULL" +
+                    "   AND last_reason IS NOT NULL AND last_reason <> ''" +
+                    " ORDER BY op_id;";
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        list.Add(new OutstandingOp
+                        {
+                            OpId = r.GetString(0),
+                            Type = r.GetString(1),
+                            Reason = r.IsDBNull(2) ? null : r.GetString(2),
+                        });
+            }
+            return list;
         }
 
         public void BumpAttempts(string opId)

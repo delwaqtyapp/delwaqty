@@ -176,6 +176,28 @@ namespace Delwaqty.Pos.Core.Sync
             return null;
         }
 
+        /// <summary>
+        /// The cause as a clause that finishes the sentence "this bill did not go up because
+        /// ...". Short, no code, and it says whose job the fix is when that is not the cashier.
+        /// Used by the close screen, where a difference with no reason is worse than a long line.
+        /// </summary>
+        public static string ShortCause(string opType, string reason)
+        {
+            var code = CodeOf(reason);
+            if (string.Equals(code, CatalogPriceUnusable, StringComparison.Ordinal))
+                return "سعرها في المخزن بايظ، وصاحب المحل لازم يصلحه";
+            if (string.Equals(code, NonPositiveQty, StringComparison.Ordinal) ||
+                string.Equals(code, NonFiniteQty, StringComparison.Ordinal))
+                return "فيها كمية غير صحيحة، وصحّحها وأعد إدخالها";
+            if (string.Equals(code, MissingClientPrice, StringComparison.Ordinal) ||
+                string.Equals(code, NegativeClientPrice, StringComparison.Ordinal) ||
+                string.Equals(code, NonFinitePrice, StringComparison.Ordinal))
+                return "فيها سعر غير صحيح، وصحّحه وأعد إدخالها";
+            if (IsUnconfirmed(opType, reason))
+                return "الخادم ما أكّدش إنها وصلت، فراجعها في سجل الورديات";
+            return "محتاجة مراجعة";
+        }
+
         /// <summary>What the owner reads. Never the status code alone.</summary>
         public static string Arabic(string opType, string reason)
         {

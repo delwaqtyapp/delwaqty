@@ -25,21 +25,24 @@
 -- written by _trg_order_settlement when an order moves to delivered, and an
 -- order inserted already delivered has none of them.
 BEGIN;
+SET LOCAL plpgsql.check_asserts = on;
 DO $$
 DECLARE
   c uuid := gen_random_uuid(); mo uuid := gen_random_uuid(); du uuid := gen_random_uuid();
   m1 uuid := gen_random_uuid(); dr uuid := gen_random_uuid();
+  m2 uuid := gen_random_uuid(); mo2 uuid := gen_random_uuid(); v_obid uuid;
   o1 uuid := gen_random_uuid(); o2 uuid := gen_random_uuid();
   r1 jsonb; r2 jsonb; st text; n integer; amt numeric; rr numeric;
   v_h text; v_ord int; v_ob int; v_acc int; v_res int; v_hd int;
 BEGIN
-  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du]) x;
+  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[c,mo,du,mo2]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
     SELECT x, x::text||'@example.invalid', 'customer', 'Fixture '||left(x::text,4),
            '+2010009'||lpad((row_number() over ())::text,5,'0')
-      FROM unnest(ARRAY[c,mo,du]) x ON CONFLICT(id) DO NOTHING;
+      FROM unnest(ARRAY[c,mo,du,mo2]) x ON CONFLICT(id) DO NOTHING;
   INSERT INTO public.merchants(id, owner_user_id, name, type, delivery_fee, min_order, status, is_open)
-    VALUES (m1, mo, '1347 Fixture', 'restaurant', 15, 20, 'active', true);
+    VALUES (m1, mo, '1347 Fixture', 'restaurant', 15, 20, 'active', true),
+           (m2, mo2, '1347 Other Shop', 'restaurant', 15, 20, 'active', true);
   INSERT INTO public.drivers(id,user_id,full_name,status,is_verified,is_active,accepts_deliveries,service_types,max_delivery_distance_km,max_weight_kg)
     VALUES (dr, du, '1347 Driver', 'approved', true, true, true, ARRAY['parcel']::text[], 15, 20);
   UPDATE public.commission_rules SET is_active = false
@@ -99,6 +102,20 @@ BEGIN
   SELECT state INTO st FROM public.direct_handoffs WHERE order_id = o1;
   ASSERT st = 'both_confirmed', '1347: the handoff did not reach both_confirmed: ' || st;
 
+  -- An authenticated merchant must be able to reach the owner path, while a
+  -- different authenticated merchant gets NOT_FOUND and cannot settle the row.
+  SELECT id, amount INTO v_obid, rr FROM public.driver_obligations
+   WHERE order_id = o2 AND kind = 'goods' AND status = 'open';
+  ASSERT v_obid IS NOT NULL AND rr > 0, '1347 merchant fixture: target is not open';
+  PERFORM set_config('request.jwt.claim.sub', mo::text, true);
+  r1 := public.merchant_stop_remittance(v_obid, rr, 'fixture cash', 'cash', dr);
+  ASSERT r1->>'code' = 'NO_SHORTFALL', '1347 merchant fixture: owner control did not reach the row: ' || r1::text;
+  PERFORM set_config('request.jwt.claim.sub', mo2::text, true);
+  r2 := public.merchant_stop_remittance(v_obid, rr, 'fixture cash', 'cash', dr);
+  ASSERT r2->>'code' = 'NOT_FOUND', '1347 merchant fixture: foreign obligation was not refused: ' || r2::text;
+  ASSERT EXISTS (SELECT 1 FROM public.driver_obligations WHERE id = v_obid AND status = 'open'),
+    '1347 merchant fixture: refused caller moved money';
+
   -- ── 2. an ordinary handoff still settles, once ───────────────────────────
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   r1 := public.confirm_handoff(o2);
@@ -116,9 +133,9 @@ BEGIN
   -- ── 3. the installed body takes the five rows in the stated order ────────
   v_h := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
   v_ord := position('PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE' in v_h);
-  v_ob  := position('PERFORM 1 FROM public.driver_obligations' || chr(10) || '   WHERE order_id = p_order_id AND kind = ''goods'' FOR UPDATE' in v_h);
+  v_ob  := position('PERFORM 1 FROM public.driver_obligations' || chr(10) || '   WHERE order_id = p_order_id AND kind = ''goods'' ORDER BY due_at, created_at, id FOR UPDATE' in v_h);
   v_acc := position('PERFORM 1 FROM public.driver_insurance_accounts a' in v_h);
-  v_res := position('PERFORM 1 FROM public.driver_insurance_reservations r' || chr(10) || '   WHERE r.order_id = p_order_id AND r.status = ''held'' FOR UPDATE' in v_h);
+  v_res := position('PERFORM 1 FROM public.driver_insurance_reservations r' || chr(10) || '   WHERE r.order_id = p_order_id FOR UPDATE' in v_h);
   v_hd  := position('SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE' in v_h);
   ASSERT v_ord > 0 AND v_ob > 0 AND v_acc > 0 AND v_res > 0 AND v_hd > 0,
     '1347: a lock is missing from the body (orders=' || v_ord || ' obligation=' || v_ob ||

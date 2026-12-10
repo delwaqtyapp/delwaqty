@@ -12,9 +12,8 @@
 -- a copy and no pin is a rollback that silently restores the wrong body the first
 -- time someone edits the migration.
 --
--- The scan and the two settle paths are cut by their markers rather than restored
--- from copies: those changes are spans inside bodies this file does not own, and
--- a copy of a body it does not own goes stale the moment anything else touches it.
+-- The scan and the two settle paths reverse exact spans and keep unrelated
+-- changes in those bodies. The scan restores the 896 pre-total lock too.
 --
 -- No BEGIN/COMMIT anywhere: the runner applies --single-transaction and a COMMIT
 -- here would end its transaction early.
@@ -41,11 +40,9 @@ $r1347_pre$;
 DO $rollback$
 DECLARE
   v_def text;
-  v_from int;
-  v_to   int;
 
   v_ch_pre_md5  constant text := '0be9510a07249f5bde51903bf3cd704b';
-  v_ch_post_md5 constant text := '56872422cb4e72ba073f64d71d20c6d6';
+  v_ch_post_md5 constant text := 'ff2c09bd58df42ae283587a806d94361';
   v_ch_pre_body constant text := $ch$CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
@@ -114,22 +111,60 @@ $function$;$ch$;
      FOR UPDATE;
   SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;';
   v_qr_decl_b constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;
-  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[]; v_ob_ids_pre uuid[];$q$;
+  v_ob_row_ids uuid[]; v_ob_row_id uuid; v_ob_order_ids uuid[]; v_ob_ids_pre uuid[]; v_account_id uuid; v_account_ids uuid[];$q$;
   v_qr_decl_a constant text := $q$  ob RECORD; v_cash numeric; v_short numeric; v_consumed numeric; v_excess numeric;$q$;
-  v_qr_loop_b constant text := $q$  -- The whole open set is locked in one statement before the first
-  -- insurance lock. The scan takes the captain's account with every order it
-  -- settles, so a scan that locked orders as it reached them could hold that
-  -- account while it waited for an order another settlement held: 40P01, at
-  -- the first batch the cursor fetches. On PostgreSQL 16.2 that batch is ten
-  -- rows, so the boundary is 10 and 11 open obligations, as the harness measures
-  -- and as this file's header states. See this file's
-  -- header and the harness beside it.
-  SELECT array_agg(s.id) INTO v_ob_row_ids FROM (
-    SELECT id FROM public.driver_obligations
-     WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
-     ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE) s;
+  v_qr_loop_b constant text := $q$  -- 1347: both insurance helpers can reach the reservation holder even when
+  -- the reservation is released. Lock every reachable account in driver-id
+  -- order before the first wallet. Reassignment uses this same order.
+  SELECT array_agg(q.id ORDER BY q.id) INTO v_account_ids FROM (
+    SELECT v_d AS id UNION
+    SELECT r.driver_id FROM public.driver_insurance_reservations r
+     WHERE r.order_id = ANY (COALESCE(v_ob_order_ids, ARRAY[]::uuid[]))
+       AND r.driver_id IS NOT NULL
+  ) q;
+  FOREACH v_account_id IN ARRAY v_account_ids LOOP
+    INSERT INTO public.driver_insurance_accounts (driver_id) VALUES (v_account_id)
+      ON CONFLICT (driver_id) DO NOTHING;
+    PERFORM 1 FROM public.driver_insurance_accounts a WHERE a.driver_id = v_account_id FOR UPDATE;
+  END LOOP;
+  PERFORM 1 FROM public.driver_insurance_reservations r
+   WHERE r.order_id = ANY (COALESCE(v_ob_order_ids, ARRAY[]::uuid[]))
+   ORDER BY r.order_id FOR UPDATE;
+  IF EXISTS (SELECT 1 FROM public.driver_insurance_reservations r
+              WHERE r.order_id = ANY (COALESCE(v_ob_order_ids, ARRAY[]::uuid[]))
+                AND r.driver_id IS NOT NULL AND NOT (r.driver_id = ANY(v_account_ids))) THEN
+    RAISE EXCEPTION '1347: reservation ownership changed while taking the scan locks; scan again';
+  END IF;
   FOREACH v_ob_row_id IN ARRAY COALESCE(v_ob_row_ids, ARRAY[]::uuid[]) LOOP
     SELECT * INTO ob FROM public.driver_obligations WHERE id = v_ob_row_id;$q$;
+  v_qr_total_a constant text := $q$  -- 896: lock the obligation set BEFORE reading the total, so the total the
+  -- token is validated against is the set this transaction holds. Read first and
+  -- lock second, and a concurrent confirmation can settle rows in between: the
+  -- token is then consumed against a set that no longer exists. Same rows, same
+  -- order as the loop below.
+  PERFORM 1 FROM public.driver_obligations
+   WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
+   ORDER BY due_at ASC, created_at ASC
+   FOR UPDATE;
+  SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations
+   WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open';$q$;
+  v_qr_total_b constant text := $q$  -- 1347: snapshot ids without locks, then take orders in id order.
+  SELECT array_agg(o.order_id), array_agg(o.id ORDER BY o.id)
+    INTO v_ob_order_ids, v_ob_ids_pre
+    FROM public.driver_obligations o
+   WHERE o.driver_id = v_d AND o.merchant_id = v_m AND o.kind = 'goods' AND o.status = 'open';
+  PERFORM 1 FROM public.orders o
+   WHERE o.id = ANY (COALESCE(v_ob_order_ids, ARRAY[]::uuid[]))
+   ORDER BY o.id FOR UPDATE;
+  SELECT array_agg(s.id ORDER BY s.due_at, s.created_at, s.id), COALESCE(sum(s.amount), 0)
+    INTO v_ob_row_ids, v_total FROM (
+      SELECT id, due_at, created_at, amount FROM public.driver_obligations
+       WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
+       ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE) s;
+  IF (SELECT array_agg(x ORDER BY x) FROM unnest(v_ob_row_ids) x)
+     IS DISTINCT FROM v_ob_ids_pre THEN
+    RAISE EXCEPTION '1347: the open set changed while taking its locks; scan again';
+  END IF;$q$;
   v_qr_loop_a constant text := $q$  FOR ob IN SELECT * FROM public.driver_obligations
              WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
              ORDER BY due_at ASC, created_at ASC FOR UPDATE LOOP$q$;
@@ -140,45 +175,19 @@ $function$;$ch$;
 BEGIN
   -- ── 1. the scan back to the loop ─────────────────────────────────────────
   v_def := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
-  IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) = 0 THEN
-    RAISE NOTICE '1347 rollback: the scan is already the loop 749 shipped';
+  IF position(v_qr_total_a in v_def) > 0 AND position(v_qr_loop_a in v_def) > 0
+     AND position(v_qr_decl_b in v_def) = 0 AND position(v_qr_total_b in v_def) = 0
+     AND position(v_qr_loop_b in v_def) = 0 THEN
+    RAISE NOTICE '1347 rollback: the scan has its pre-1347 lock order';
   ELSE
-    -- The account lock 1347 added before the loop is cut by its markers, not
-    -- restored from a copy: the copy in this file would go stale the moment the
-    -- migration's text changed, and then the rollback refuses on its own deploy.
-    v_from := position('  -- 1347:ACCOUNT:START' in v_def);
-    v_to   := position('  -- 1347:ACCOUNT:END' in v_def);
-    IF v_from > 0 OR v_to > 0 THEN
-      IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
-        RAISE EXCEPTION '1347 rollback: the scan carries one of the account-lock markers but not the other (start=%, end=%); nothing has been changed by this attempt', v_from, v_to;
-      END IF;
-      -- the marker lines and the newline after the closing one, so what is left
-      -- is byte for byte the text 1347 found
-      v_def := substr(v_def, 1, v_from - 1)
-            || substr(v_def, v_to + length('  -- 1347:ACCOUNT:END') + 1);
+    IF (length(v_def) - length(replace(v_def, v_qr_total_b, ''))) / length(v_qr_total_b) <> 1
+       OR (length(v_def) - length(replace(v_def, v_qr_loop_b, ''))) / length(v_qr_loop_b) <> 1
+       OR (length(v_def) - length(replace(v_def, v_qr_decl_b, ''))) / length(v_qr_decl_b) <> 1 THEN
+      RAISE EXCEPTION '1347 rollback: the scan has drifted; refusing a partial restore';
     END IF;
-    -- The orders block sits before the obligations read, not inside the account
-    -- span, so it is cut by markers of its own. Cutting it before the guard
-    -- below is what makes that guard match: with the block still in the body,
-    -- the patched text it names has the block in the middle of it.
-    v_from := position('  -- 1347:ORDERS:START' in v_def);
-    v_to   := position('  -- 1347:ORDERS:END' in v_def);
-    IF v_from > 0 OR v_to > 0 THEN
-      IF v_from = 0 OR v_to = 0 OR v_to < v_from THEN
-        RAISE EXCEPTION '1347 rollback: the scan carries one of the orders-lock markers but not the other (start=%, end=%); nothing has been changed by this attempt', v_from, v_to;
-      END IF;
-      v_def := substr(v_def, 1, v_from - 1)
-            || substr(v_def, v_to + length('  -- 1347:ORDERS:END') + 1);
-    END IF;
-    -- the guard reads the body after the cut: the account block sits inside the
-    -- loop span, so the patched text it names only matches once the block is gone
-    IF position(v_qr_loop_b in v_def) = 0 OR position(v_qr_decl_b in v_def) = 0 THEN
-      RAISE EXCEPTION '1347 rollback: the scan''s patched text is not in the deployed body. Something other than 1347 changed it; nothing has been changed by this attempt';
-    END IF;
-    v_def := replace(v_def, v_qr_loop_b, v_qr_loop_a);
-    v_def := replace(v_def, v_qr_decl_b, v_qr_decl_a);
-    EXECUTE v_def;
-    RAISE NOTICE '1347 rollback: the scan locks orders as it walks them again';
+    EXECUTE replace(replace(replace(v_def, v_qr_total_b, v_qr_total_a),
+                            v_qr_loop_b, v_qr_loop_a), v_qr_decl_b, v_qr_decl_a);
+    RAISE NOTICE '1347 rollback: restored the 896 pre-total lock and the pre-1347 loop';
   END IF;
 
   -- ── 2. confirm_handoff back to the body this file replaced ──────────────
@@ -200,17 +209,28 @@ BEGIN
   -- ── 3. the two settle paths lose the orders-row lock ─────────────────────
   DECLARE
     v_ok_fn text[] := ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text,uuid)',
-                            'public.admin_settle_from_insurance(uuid)'];
+                            'public.admin_settle_from_insurance(uuid,text)'];
     v_ok_one text;
     v_ok_def text;
+    v_ok_expected text;
   BEGIN
     FOREACH v_ok_one IN ARRAY v_ok_fn LOOP
+      v_ok_expected := v_ok_span;
+      IF v_ok_one LIKE 'public.merchant_stop_remittance(%' THEN
+        v_ok_expected := replace(v_ok_expected, 'WHERE ob2.id = p_obligation_id)',
+                                               'WHERE ob2.id = p_obligation_id AND ob2.merchant_id = v_m)');
+        v_ok_expected := replace(v_ok_expected, 'WHERE id = p_obligation_id FOR UPDATE;',
+                                               'WHERE id = p_obligation_id AND merchant_id = v_m FOR UPDATE;');
+      END IF;
       v_ok_def := pg_get_functiondef(v_ok_one::regprocedure);
-      IF position(v_ok_span in v_ok_def) = 0 THEN
+      IF position(v_ok_expected in v_ok_def) = 0 THEN
         RAISE NOTICE '1347 rollback: % does not carry the orders-row lock', v_ok_one;
         CONTINUE;
       END IF;
-      EXECUTE replace(v_ok_def, v_ok_span, v_ok_anchor);
+      IF (length(v_ok_def) - length(replace(v_ok_def, v_ok_expected, ''))) / length(v_ok_expected) <> 1 THEN
+        RAISE EXCEPTION '1347 rollback: % has a duplicate lock span', v_ok_one;
+      END IF;
+      EXECUTE replace(v_ok_def, v_ok_expected, v_ok_anchor);
       RAISE NOTICE '1347 rollback: % takes the obligation first again', v_ok_one;
     END LOOP;
   END;
@@ -220,14 +240,10 @@ BEGIN
   IF position('FOR ob IN SELECT * FROM public.driver_obligations' in v_def) = 0 THEN
     RAISE EXCEPTION '1347 rollback postcheck: the scan has no FOR ... FOR UPDATE loop';
   END IF;
-  IF position('array_agg(s.id) INTO v_ob_row_ids' in v_def) > 0 THEN
-    RAISE EXCEPTION '1347 rollback postcheck: the scan still locks its set in one statement';
-  END IF;
-  IF position('v_ob_row_ids uuid[]' in v_def) > 0 THEN
-    RAISE EXCEPTION '1347 rollback postcheck: the scan still declares the set variables';
-  END IF;
-  IF position('1347:ACCOUNT:START' in v_def) > 0 OR position('1347:ORDERS:START' in v_def) > 0 THEN
-    RAISE EXCEPTION '1347 rollback postcheck: the scan still carries the lock blocks this file installed';
+  IF position(v_qr_total_a in v_def) = 0 OR position(v_qr_loop_a in v_def) = 0
+     OR position(v_qr_decl_b in v_def) <> 0 OR position(v_qr_total_b in v_def) <> 0
+     OR position(v_qr_loop_b in v_def) <> 0 THEN
+    RAISE EXCEPTION '1347 rollback postcheck: the pre-1347 QR lock sequence was not restored';
   END IF;
 
   DECLARE
@@ -244,7 +260,7 @@ BEGIN
     v_ok_one2 text;
   BEGIN
     FOREACH v_ok_one2 IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text,uuid)',
-                                     'public.admin_settle_from_insurance(uuid)'] LOOP
+                                     'public.admin_settle_from_insurance(uuid,text)'] LOOP
       IF position('-- 1347: the orders row, then the obligation'
                   in pg_get_functiondef(v_ok_one2::regprocedure)) > 0 THEN
         RAISE EXCEPTION '1347 rollback postcheck: % still takes the orders row first', v_ok_one2;

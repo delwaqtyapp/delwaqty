@@ -117,6 +117,24 @@ A header is a claim by whoever wrote it, about a database they may never have re
 header states a fact about production, it needs a date and a source, or it should not state
 it.
 
+## 5. Seven files whose content diverged
+
+At seven numbers - 392, 393, 395, 397, 399, 400 and 674 - the tree has a file, and
+production ran a text at that number that matches no commit in this repository. What is
+missing is not a file at those numbers; it is the content production ran there.
+
+The difference cannot be pinned by comparing function bodies. Six of the functions those
+files define have live bodies matching no body in the tree at all: `cancel_order`,
+`create_order`, `_finalize_order_cancel`, `_record_delivery_earnings`,
+`_record_order_settlement` and `cashier_sync_push`. Every one of those six was redefined by
+several later tree files, and those later bodies do not match production either. The drift
+under those functions is older than the question, so no reading of the seven can say what
+production runs now. What the registry's text for them can say is what they were.
+
+674 is the case with no other evidence: its file creates nothing probeable at all - no
+table, function, view, index, policy or type - so nothing but the registry's text for it can
+ever speak for it.
+
 ## What follows from those four
 
 These are consequences, not proposals.

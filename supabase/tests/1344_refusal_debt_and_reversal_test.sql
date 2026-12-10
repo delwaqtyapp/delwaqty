@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(94);
+SELECT plan(98);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -658,28 +658,43 @@ SELECT throws_like($immutable$
    WHERE order_id=(SELECT oid FROM zz1344_partial);
 $immutable$,'WALLET_LEDGER_GUARD:%','the order-to-remainder mapping is append-only like its wallet credit');
 
--- Seed the actual ledger key with a different shop and amount. Without the
--- fail-closed trigger the refund and cancellation commit even though the wallet
--- writer cannot insert the intended debit.
-CREATE TEMP TABLE zz1344_conflict AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+-- Each pre-existing row occupies the actual order/kind unique key. Keep
+-- all three mismatches independent and show a matching active debit survives.
+CREATE TEMP TABLE zz1344_conflict AS SELECT kind,gen_random_uuid() AS oid,gen_random_uuid() AS ride
+FROM unnest(ARRAY['wrong_shop','wrong_amount','reversed','exact']) AS cases(kind);
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_conflict p CROSS JOIN _t912 t;
 INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
 SELECT p.ride,t.d1,p.oid,'inTrip',30,31,30.1,31.1 FROM zz1344_conflict p CROSS JOIN _t912 t;
-SELECT public._mwallet_post(t.m2,'refusal_delivery_fee',-7,p.oid,'fixture wrong shop and amount',NULL)
+SELECT public._mwallet_post(CASE WHEN p.kind='wrong_shop' THEN t.m2 ELSE t.m1 END,
+  'refusal_delivery_fee',CASE WHEN p.kind='wrong_amount' THEN -7 ELSE -15 END,p.oid,'fixture occupied key',NULL)
 FROM zz1344_conflict p CROSS JOIN _t912 t;
+SELECT public._mwallet_post(t.m1,'refusal_delivery_fee_reversal',15,p.oid,'fixture reversed key',NULL)
+FROM zz1344_conflict p CROSS JOIN _t912 t WHERE p.kind='reversed';
 SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l JOIN zz1344_conflict p ON p.oid=l.order_id
-  CROSS JOIN _t912 t WHERE l.merchant_id=t.m2 AND l.kind='refusal_delivery_fee' AND l.amount=-7),
-  1::bigint,'fixture: a different shop and amount already occupy the real ledger key');
-SELECT throws_like($conflict$
-  SELECT pg_temp.t912_report((SELECT oid FROM zz1344_conflict),'occupied fee fixture','wrong');
-$conflict$,'REFUSAL_FEE_POST_FAILED:%','an occupied merchant fee key refuses the whole cancellation');
-SELECT is(public._order_refund_credited((SELECT oid FROM zz1344_conflict)),0::numeric,
-  'the credit attempted before the charge was rolled back');
-SELECT ok((SELECT status='delivering' AND payment_status='paid' FROM public.orders WHERE id=(SELECT oid FROM zz1344_conflict))
-  AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l JOIN zz1344_conflict p ON p.oid=l.order_id
-    CROSS JOIN _t912 t WHERE l.merchant_id=t.m1 AND l.kind='refusal_delivery_fee'),
-  'the order stayed open and no fee was silently charged to this shop');
+            WHERE l.kind IN ('refusal_delivery_fee','refusal_delivery_fee_reversal')),
+  5::bigint,'fixture: four named debit rows and the one reversal are on the ledger');
+SELECT throws_like($wrong_shop$
+  SELECT pg_temp.t912_report((SELECT oid FROM zz1344_conflict WHERE kind='wrong_shop'),'conflict','wrong');
+$wrong_shop$,'REFUSAL_FEE_POST_FAILED:%','a different merchant is not an idempotent match');
+SELECT throws_like($wrong_amount$
+  SELECT pg_temp.t912_report((SELECT oid FROM zz1344_conflict WHERE kind='wrong_amount'),'conflict','wrong');
+$wrong_amount$,'REFUSAL_FEE_POST_FAILED:%','a different fee amount is not an idempotent match');
+SELECT throws_like($reversed$
+  SELECT pg_temp.t912_report((SELECT oid FROM zz1344_conflict WHERE kind='reversed'),'conflict','wrong');
+$reversed$,'REFUSAL_FEE_POST_FAILED:%','a reversed charge is not an idempotent match');
+SELECT is((SELECT count(*) FROM zz1344_conflict p JOIN public.orders o ON o.id=p.oid
+           WHERE p.kind<>'exact' AND o.status='delivering' AND o.payment_status='paid'
+             AND public._order_refund_credited(p.oid)=0),3::bigint,
+  'all three failed cancellations rolled back the customer credit and left the order open');
+SELECT is((pg_temp.t912_report((SELECT oid FROM zz1344_conflict WHERE kind='exact'),'matching','wrong')->>'refunded')::numeric,
+  100::numeric,'an exact unreversed debit allows the refund and cancellation');
+SELECT is((SELECT l.amount FROM public.merchant_commission_ledger l JOIN zz1344_conflict p ON p.oid=l.order_id
+          CROSS JOIN _t912 t WHERE p.kind='exact' AND l.merchant_id=t.m1 AND l.kind='refusal_delivery_fee'),
+  -15::numeric,'the matching merchant keeps exactly one debit of 15');
+SELECT ok(NOT EXISTS (SELECT 1 FROM public.notifications n JOIN zz1344_conflict p ON n.data->>'order_id'=p.oid::text
+                       WHERE n.data->>'event'='refusal_fee_charged'),
+  'an exact-match no-op and refused conflicts do not send a new-charge notice');
 
 SELECT * FROM finish();
 ROLLBACK;

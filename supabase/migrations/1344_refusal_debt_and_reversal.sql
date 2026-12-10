@@ -1273,11 +1273,17 @@ BEGIN
       v_balance := public._mwallet_post(
         NEW.merchant_id, 'refusal_delivery_fee', -v_fee, NEW.id,
         'delivery fee for a refused delivery (' || v_reason || ')', NULL);
-      -- A conflict only proves the order/kind key is occupied, not that this
-      -- cancellation posted its fee to this shop. Refusal fees are once per
-      -- order; a repeated RPC already returns ALREADY_REPORTED before here.
+      -- A matching active charge is a no-op, with no second notification.
+      -- A conflicting row alone does not prove who was charged, or how much.
       IF v_balance IS NULL THEN
-        RAISE EXCEPTION 'REFUSAL_FEE_POST_FAILED: merchant fee did not post; cancellation and refund were not committed';
+        IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                    WHERE l.order_id = NEW.id AND l.kind = 'refusal_delivery_fee'
+                      AND l.merchant_id = NEW.merchant_id AND l.amount = -v_fee)
+           AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                            WHERE l.order_id = NEW.id AND l.kind = 'refusal_delivery_fee_reversal') THEN
+          RETURN NULL;
+        END IF;
+        RAISE EXCEPTION 'REFUSAL_FEE_POST_FAILED: no matching unreversed merchant fee; cancellation and refund were not committed';
       END IF;
       v_reason_ar := CASE v_reason WHEN 'short' THEN 'ناقص'
                                    WHEN 'wrong' THEN 'غلط'

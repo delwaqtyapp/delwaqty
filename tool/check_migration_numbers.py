@@ -67,6 +67,24 @@ PRs claiming one number is not a conflict to resolve; neither keeps it.
 This guard fires only on two files that would both exist in supabase/migrations
 after the merge. A file numbered below master's high-water mark is not a
 duplicate and is not reported.
+
+What this DOES report, third rule: a number at or above 1297 with no line in
+supabase/migrations/RESERVATIONS.txt. A number is chosen on a branch, before
+anything merges, and this is where that choice is written down; the line rides the
+same commit as the file, so two lanes taking one number collide in the block, which
+is a merge conflict and is loud, instead of producing two files with one number,
+which is silent until the chain tries to apply. On 2026-12-10 that happened three
+times - 1275 with three claimants, 971 with two, 1311 with two - and none of the
+three was visible until an apply failed.
+
+The rule has two limits, recorded rather than discovered later:
+
+  1. It cannot see a branch that was never pushed. A file written on a laptop and
+     never committed is outside every check a tree can run; that is how 1311 was
+     lost, and no rule here reaches it.
+  2. The block is enforced from 1297 upward. Below that the file is not yet
+     consistent and rebuilding it from 1002 is owed rather than done. A rule that is
+     true where it is checked beats one that waits to be true everywhere.
 """
 
 
@@ -162,6 +180,75 @@ def render(key):
     number, letters = key
     return f"{number}{letters}" if letters else str(number)
 
+RESERVATION_FILE = "RESERVATIONS.txt"
+RESERVATION_FLOOR = 1297
+RESERVATION_STATES = ("reserved", "applied", "released")
+
+
+def parse_reservations(directory):
+    """Return (entries, findings) for the reservation block in `directory`.
+
+    entries maps a number to a list of (state, rest). findings are lines that are not a
+    reservation at all: a line that does not start with a number, or one whose state is not
+    one of the three, is a refusal rather than something to skip, because a block a parser
+    silently ignores is a block that proves nothing.
+    """
+    path = Path(directory) / RESERVATION_FILE
+    entries, findings = {}, []
+    if not path.exists():
+        return entries, findings
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if not parts[0].isdigit():
+            findings.append(
+                "%s:%d does not start with a migration number: %r" % (RESERVATION_FILE, lineno, raw))
+            continue
+        if len(parts) < 2:
+            findings.append(
+                "%s:%d names number %s and no state. A reservation states one of %s."
+                % (RESERVATION_FILE, lineno, parts[0], ", ".join(RESERVATION_STATES)))
+            continue
+        state = parts[1].lower()
+        if state not in RESERVATION_STATES:
+            findings.append(
+                "%s:%d names number %s in state %r, which is not one of %s"
+                % (RESERVATION_FILE, lineno, parts[0], parts[1], ", ".join(RESERVATION_STATES)))
+            continue
+        entries.setdefault(int(parts[0]), []).append((state, " ".join(parts[2:])))
+    return entries, findings
+
+
+def reservation_findings(directory):
+    """A migration numbered at or above the floor must have a line in the block."""
+    entries, findings = parse_reservations(directory)
+    for path in sorted(Path(directory).glob("*.sql")):
+        key = number_key(path.name)
+        if key is None:
+            continue
+        number = key[0]
+        if number < RESERVATION_FLOOR:
+            continue
+        if number not in entries:
+            findings.append(
+                "%s carries number %d and %s has no line for %d. A number at or above %d is "
+                "reserved in the block in the same commit as the file, so two lanes cannot take "
+                "one number without the second one seeing the first"
+                % (path.name, number, RESERVATION_FILE, number, RESERVATION_FLOOR))
+        elif all(state == "released" for state, _rest in entries[number]):
+            # `released` means the number was given back and may be taken again. A file under it
+            # in the same tree says it was taken after all, so the line and the file disagree -
+            # and a block whose states do not have to match the tree is a block that records
+            # nothing.
+            findings.append(
+                "%s carries number %d and %s releases it: every line for %d is in state "
+                "'released', which says the number was given back. A file under a released number "
+                "means the line was not updated when it was taken again"
+                % (path.name, number, RESERVATION_FILE, number))
+    return findings
+
 
 def check(directory, out=sys.stdout, root=None):
     if not sorted(Path(directory).glob("*.sql")):
@@ -179,11 +266,13 @@ def check(directory, out=sys.stdout, root=None):
             file=out,
         )
     findings = build_path_findings(root) if root is not None else []
+    findings = findings + reservation_findings(directory)
     if not duplicates and not findings:
         print(
-            "migration number guard: ok, no two migrations share a number, and the "
-            "database is built by tool/apply_migration_chain.py, which orders "
-            "migrations by number",
+            "migration number guard: ok, no two migrations share a number, every number at or "
+            "above %d carries a line in %s, and the database is built by "
+            "tool/apply_migration_chain.py, which orders migrations by number"
+            % (RESERVATION_FLOOR, RESERVATION_FILE),
             file=out,
         )
         return 0
@@ -227,6 +316,40 @@ def self_test():
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+    # The reservation block. Each case plants a tree and, where it matters, a block beside it:
+    # the rule is "a number at or above the floor has a line", so the three ways it can be wrong
+    # are a missing line, a line that is not a reservation, and a state nobody defined.
+    reservation_cases = [
+        ("a number at or above the floor with a reservation line",
+         ["1297_a.sql"], "1297 reserved ci lane the first one\n", 0),
+        ("a number at or above the floor with no line",
+         ["1297_a.sql"], None, 1),
+        ("a number below the floor needs no line",
+         ["1296_a.sql"], None, 0),
+        ("the floor itself needs a line", ["1297_a.sql"], "1296 reserved ci lane below the floor\n", 1),
+        ("a comment is not a reservation",
+         ["1297_a.sql"], "# 1297 reserved ci lane\n", 1),
+        ("a state nobody defined is reported",
+         ["1297_a.sql"], "1297 held by someone\n", 1),
+        ("a line with no state is reported",
+         ["1297_a.sql"], "1297\n", 1),
+        ("an applied line is a reservation",
+         ["1297_a.sql"], "1297 applied security reviewer what landed\n", 0),
+        ("a released line beside a live file disagrees with the tree",
+         ["1297_a.sql"], "1297 released ci lane given back\n", 1),
+    ]
+    for label, names, block, expected in reservation_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in names:
+                (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
+            if block is not None:
+                (Path(tmp) / RESERVATION_FILE).write_text(block, encoding="utf-8")
+            got = check(tmp, out=open("/dev/null", "w"))
+            status = "ok" if got == expected else "FAIL"
+            if got != expected:
+                failures += 1
+            print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+
     # The build path the second rule depends on. A workflow that runs the CLI's walk
     # itself, or a start script that stopped calling the chain tool, is how this guard
     # would quietly stop protecting anything - so both are planted here, and the

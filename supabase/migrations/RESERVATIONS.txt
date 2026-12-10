@@ -1,0 +1,32 @@
+# supabase/migrations/RESERVATIONS.txt - one line per migration number at or above 1297.
+#
+# The number is chosen on a branch, in a commit, before anything merges. This block is where
+# that choice is written down, and it rides the same commit as the file, so a number cannot be
+# taken twice without the second taker seeing the first one's line and colliding with it.
+# A merge conflict in this file is loud. Two files with one number, discovered when the chain
+# tries to apply, is silent until it is expensive.
+#
+# Format, one line per number:
+#
+#   <number> <state> <lane> <what it is>
+#
+#   reserved   a branch holds this number and the file is not on master yet
+#   applied    the file is on master under this number
+#   released   the number was held and given back; it may be taken again
+#
+# Comments and blank lines are ignored. A line that does not start with a number, or whose
+# state is not one of the three above, is reported by tool/check_migration_numbers.py.
+#
+# Two limits, recorded here rather than discovered later:
+#
+#   1. This cannot see a branch that was never pushed. A file written on a laptop and not
+#      committed is outside every check this repository can run - that is exactly how 1311
+#      was lost, and no rule in a tree can reach it.
+#   2. The block is enforced from 1297 upward. Below that the file is not yet consistent, and
+#      rebuilding it from 1002 is owed rather than done. A rule that is true where it is
+#      checked is worth more than one that waits to be true everywhere.
+#
+# Numbering history that made this necessary, 2026-12-10: 1275 was claimed by three branches,
+# 971 by two, and 1311 by two. None of the three collisions was visible until an apply failed.
+
+1304 applied security reviewer revoke the dead admin RPCs (#1656)

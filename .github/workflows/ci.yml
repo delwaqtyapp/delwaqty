@@ -380,6 +380,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The merge gate's own rules, in a REQUIRED context. merge-gate-tests.yml already runs this
+      # suite, but that workflow is not a required status check, so a red self-test there cannot
+      # block a merge - a rule with a test that cannot stop anything. This is the same suite in the
+      # context the gate requires, and it carries the assertion that the gate reads its registry
+      # from the pull request's base commit. No fixture can express that one: gate() cannot see the
+      # pull request's registry at all, so it is asserted against .github/workflows/merge-gate.yml
+      # itself and proved by copies of that file with each property removed.
+      - name: The merge gate's own rules, and the anchoring of the workflow that runs it
+        run: bash tool/merge_gate.sh --self-test
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -637,8 +646,10 @@ jobs:
         #
         # The price, recorded here because the merge box cannot record it: on the db == 'false'
         # path this job does no database work and reports success anyway, deliberately. A required
-        # context is matched by an exact name and can only be satisfied by a run that exists -
-        # 'neutral' does not satisfy it. So a green here no longer distinguishes a suite that ran
+        # context is matched by an exact name, and success, skipped and neutral all satisfy it - so
+        # 'neutral' would satisfy it just as well, which is why this job posts success and says so
+        # here rather than posting neutral and calling it equivalent. A green here does not
+        # distinguish a suite that ran
         # from a diff with nothing to test. That distinction lives in the annotation and the step
         # summary below, and nowhere else: do not read this green as proof that the suite ran.
         #

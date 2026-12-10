@@ -114,8 +114,9 @@ Future<void> _pumpConfirmation(
 /// and the rasterizer plus file IO only complete in real async.
 Future<void> _writeRender2x(WidgetTester tester, String name) async {
   await tester.runAsync(() async {
-    final boundary = _boundaryKey.currentContext!.findRenderObject()!
-        as RenderRepaintBoundary;
+    final boundary =
+        _boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
     final image = await boundary.toImage(pixelRatio: 2.0);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     final dir = Directory(_renderDir)..createSync(recursive: true);
@@ -127,54 +128,66 @@ Future<void> _writeRender2x(WidgetTester tester, String name) async {
 /// part spans. This is about the drawn box, not the text: a semantics label
 /// can read right while the pixels are reordered.
 List<ui.TextBox> _lineBoxes(WidgetTester tester, String text) {
-  final paragraph =
-      tester.renderObject<RenderParagraph>(find.text(text));
+  final paragraph = tester.renderObject<RenderParagraph>(find.text(text));
   return paragraph.getBoxesForSelection(
     TextSelection(baseOffset: 0, extentOffset: text.length),
   );
 }
 
+/// The drawn rect of one email part on the screen. The line boxes above
+/// are in each paragraph's own coordinates, so positions across parts are
+/// only comparable here, in global coordinates.
+Rect _partRect(WidgetTester tester, String text) =>
+    tester.getRect(find.text(text));
+
+/// Lets the font-change notification the font load sends reach the test
+/// binding and drains the frame callback it schedules. A plain
+/// [WidgetTester.pumpAndSettle] does not catch it: the platform message
+/// arrives after the settle check, so the callback is still pending when
+/// the tree is disposed and the test fails on teardown, not on the
+/// assertion.
+Future<void> _drainFontCallback(WidgetTester tester) async {
+  await tester.runAsync(
+    () async => await Future<void>.delayed(const Duration(milliseconds: 100)),
+  );
+  await tester.pumpAndSettle();
+}
+
 /// The email is one line, in LTR order: each part is exactly one drawn
-/// line box, both boxes share the line, and the local part sits left of
+/// line box, both parts share the line, and the local part sits left of
 /// the domain. Fails without the LTR isolate: in an RTL page the Wrap lays
 /// the domain out left of the local part, and the order assertion goes red.
 void _expectEmailOneLine(WidgetTester tester, String local, String domain) {
-  final localBoxes = _lineBoxes(tester, local);
-  final domainBoxes = _lineBoxes(tester, domain);
-  expect(localBoxes, hasLength(1));
-  expect(domainBoxes, hasLength(1));
-  final localBox = localBoxes.single;
-  final domainBox = domainBoxes.single;
-  expect(localBox.top, moreOrLessEquals(domainBox.top, epsilon: 0.5));
-  expect(localBox.left, lessThan(domainBox.left));
+  expect(_lineBoxes(tester, local), hasLength(1));
+  expect(_lineBoxes(tester, domain), hasLength(1));
+  final localRect = _partRect(tester, local);
+  final domainRect = _partRect(tester, domain);
+  expect(localRect.top, moreOrLessEquals(domainRect.top, epsilon: 0.5));
+  expect(localRect.left, lessThan(domainRect.left));
 }
 
 void main() {
-  testWidgets(
-    'registration confirmation render, ar, 320dp at 2x',
-    (tester) async {
-      await _pumpConfirmation(
-        tester,
-        const Locale('ar'),
-        renderStamp: '$_renderHead · 2026-12-10',
-      );
-      await _writeRender2x(tester, 'email_confirmation_ar_320_2x.png');
-    },
-    skip: _renderHead.isEmpty,
-  );
+  testWidgets('registration confirmation render, ar, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('ar'),
+      renderStamp: '$_renderHead · 2026-12-10',
+    );
+    await _writeRender2x(tester, 'email_confirmation_ar_320_2x.png');
+  }, skip: _renderHead.isEmpty);
 
-  testWidgets(
-    'registration confirmation render, en, 320dp at 2x',
-    (tester) async {
-      await _pumpConfirmation(
-        tester,
-        const Locale('en'),
-        renderStamp: '$_renderHead · 2026-12-10',
-      );
-      await _writeRender2x(tester, 'email_confirmation_en_320_2x.png');
-    },
-    skip: _renderHead.isEmpty,
-  );
+  testWidgets('registration confirmation render, en, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('en'),
+      renderStamp: '$_renderHead · 2026-12-10',
+    );
+    await _writeRender2x(tester, 'email_confirmation_en_320_2x.png');
+  }, skip: _renderHead.isEmpty);
 
   testWidgets('registration confirmation golden, ar', (tester) async {
     await _pumpConfirmation(tester, const Locale('ar'));
@@ -194,25 +207,30 @@ void main() {
 
   testWidgets('email is one line in LTR order, ar, 320dp', (tester) async {
     await _pumpConfirmation(tester, const Locale('ar'));
-    _expectEmailOneLine(tester, 'ahmed.mohamed@', 'gmail.com.');
+    _expectEmailOneLine(tester, 'ahmed.mohamed@', 'gmail.com');
+    await _drainFontCallback(tester);
   });
 
   testWidgets('email is one line in LTR order, en, 320dp', (tester) async {
     await _pumpConfirmation(tester, const Locale('en'));
-    _expectEmailOneLine(tester, 'ahmed.mohamed@', 'gmail.com.');
+    _expectEmailOneLine(tester, 'ahmed.mohamed@', 'gmail.com');
+    await _drainFontCallback(tester);
   });
 
-  testWidgets('long email breaks at @, never mid-word, ar, 320dp',
-      (tester) async {
+  testWidgets('long email breaks at @, never mid-word, ar, 320dp', (
+    tester,
+  ) async {
     await _pumpConfirmation(
       tester,
       const Locale('ar'),
       email: 'mohamed.abdulrahman@example.com',
     );
-    final localBoxes = _lineBoxes(tester, 'mohamed.abdulrahman@');
-    final domainBoxes = _lineBoxes(tester, 'example.com.');
-    expect(localBoxes, hasLength(1));
-    expect(domainBoxes, hasLength(1));
-    expect(localBoxes.single.top, lessThan(domainBoxes.single.top));
+    expect(_lineBoxes(tester, 'mohamed.abdulrahman@'), hasLength(1));
+    expect(_lineBoxes(tester, 'example.com'), hasLength(1));
+    expect(
+      _partRect(tester, 'mohamed.abdulrahman@').top,
+      lessThan(_partRect(tester, 'example.com').top),
+    );
+    await _drainFontCallback(tester);
   });
 }

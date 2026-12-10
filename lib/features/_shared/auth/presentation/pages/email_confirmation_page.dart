@@ -17,8 +17,9 @@ import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 /// [AppLocalizations.emailConfirmationSent]). The dialog was an
 /// implementation shortcut; the approved Dec 6 mockup is this full page.
 ///
-/// The body text comes from the real l10n strings
-/// ([AppLocalizations.emailConfirmationSent]) and the button from
+/// The body text comes from the screen's own l10n strings
+/// ([AppLocalizations.emailConfirmationIntro] and
+/// [AppLocalizations.emailConfirmationCheckInbox]) and the button from
 /// ([AppLocalizations.ok]); the email is the address the confirmation was
 /// sent to. The wordmark is drawn as text: the reference shows the wordmark
 /// text only, while [AuthLogo] is the genie + wordmark image.
@@ -45,8 +46,7 @@ class EmailConfirmationPage extends ConsumerStatefulWidget {
       _EmailConfirmationPageState();
 }
 
-class _EmailConfirmationPageState
-    extends ConsumerState<EmailConfirmationPage> {
+class _EmailConfirmationPageState extends ConsumerState<EmailConfirmationPage> {
   bool _isResending = false;
 
   Future<void> _resend() async {
@@ -157,9 +157,19 @@ class _ConfirmationTitle extends StatelessWidget {
   }
 }
 
-/// Body of the approved design: the sentence in muted 14sp, the email in
+/// Body of the approved design: the intro in muted 14sp, the email in
 /// ink 20sp (the design draws the address larger and darker than the
-/// sentence), the email on its own line inside an LTR isolate.
+/// sentence), the email on its own line inside an LTR isolate, then the
+/// check-inbox sentence in muted 14sp.
+///
+/// The screen composes its own text from [AppLocalizations.emailConfirmationIntro]
+/// and [AppLocalizations.emailConfirmationCheckInbox] — it does NOT split
+/// [AppLocalizations.emailConfirmationSent]. One l10n key shared by two uses
+/// that must say two different things will break one of them: the SnackBar
+/// toast confirms an action in one line, this screen presents a value. The
+/// shared key stays for the toast (register/login). The intro ends with a
+/// colon and the address carries no punctuation, so a long-press copy takes
+/// the address alone — the sentence's full stop never lands on it.
 class _ConfirmationBody extends StatelessWidget {
   const _ConfirmationBody({required this.email});
 
@@ -170,55 +180,46 @@ class _ConfirmationBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final body = l10n.emailConfirmationSent(email);
-    final parts = body.split(email);
-    final before = parts.isNotEmpty ? parts[0].trimRight() : '';
-    final after = parts.length > 1 ? parts[1] : '';
-    // The sentence's full stop sits right after the address; the design
-    // draws it in the address ink, not the sentence grey.
-    final dot = after.startsWith('.') ? '.' : '';
-    final rest = (dot.isEmpty ? after : after.substring(1)).trimLeft();
     return Column(
       children: [
-        if (before.isNotEmpty)
-          Text(
-            before,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontFamily: 'Cairo',
-              fontSize: 14,
-              color: _muted,
-            ),
+        Text(
+          l10n.emailConfirmationIntro,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontFamily: 'Cairo',
+            fontSize: 14,
+            color: _muted,
           ),
-        if (before.isNotEmpty) const SizedBox(height: 6),
-        _EmailLine(email: email, dot: dot),
-        if (rest.isNotEmpty) const SizedBox(height: 6),
-        if (rest.isNotEmpty)
-          Text(
-            rest,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontFamily: 'Cairo',
-              fontSize: 14,
-              color: _muted,
-            ),
+        ),
+        const SizedBox(height: 6),
+        _EmailLine(email: email),
+        const SizedBox(height: 6),
+        Text(
+          l10n.emailConfirmationCheckInbox,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontFamily: 'Cairo',
+            fontSize: 14,
+            color: _muted,
           ),
+        ),
       ],
     );
   }
 }
 
 /// The address on its own line, inside an LTR isolate, laid out as one
-/// unit (Dec 9 decision). The isolate is a Directionality widget: there is
-/// no invisible character anywhere in the string. The line may break at @
-/// (between the two parts) and nowhere else: each part is its own Text,
-/// and Wrap moves a part to the next line whole instead of splitting it
-/// mid-word. The address is never set smaller to make it fit.
+/// unit (Dec 9 decision), with no punctuation of its own: the intro line
+/// ends with the colon, so nothing trails the address for a copy to pick
+/// up. The isolate is a Directionality widget: there is no invisible
+/// character anywhere in the string. The line may break at @ (between the
+/// two parts) and nowhere else: each part is its own Text, and Wrap moves
+/// a part to the next line whole instead of splitting it mid-word. The
+/// address is never set smaller to make it fit.
 class _EmailLine extends StatelessWidget {
-  const _EmailLine({required this.email, required this.dot});
+  const _EmailLine({required this.email});
 
   final String email;
-  final String dot;
 
   @override
   Widget build(BuildContext context) {
@@ -231,7 +232,7 @@ class _EmailLine extends StatelessWidget {
     if (at <= 0) {
       return Directionality(
         textDirection: TextDirection.ltr,
-        child: Text(email + dot, textAlign: TextAlign.center, style: style),
+        child: Text(email, textAlign: TextAlign.center, style: style),
       );
     }
     final local = email.substring(0, at);
@@ -243,7 +244,7 @@ class _EmailLine extends StatelessWidget {
         alignment: WrapAlignment.center,
         children: [
           Text('$local@', style: style),
-          Text('$domain$dot', style: style),
+          Text(domain, style: style),
         ],
       ),
     );

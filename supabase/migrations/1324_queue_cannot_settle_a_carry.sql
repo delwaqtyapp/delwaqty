@@ -39,7 +39,16 @@
 -- ONE DEFECT PER FILE. The dispute ruling is 1325, the merchant's confirmation is 1322, the
 -- captain's code is 1321.
 --
--- UNEXECUTED. Nothing in this file has been run.
+-- WHAT HAS AND HAS NOT HAPPENED TO THIS FILE. Two claims, and both are true at
+-- once. It HAS been run: CI applies the migration chain to a real database and
+-- 1324_queue_cannot_settle_a_carry_test.sql runs against the body this file
+-- installs, and that run is green at the head this file ships on. It has NOT
+-- been applied to production, and nothing in this file has touched a database
+-- outside a CI run. The line that used to stand here said "UNEXECUTED. Nothing
+-- in this file has been run", which was true when it was written and stopped
+-- being true at the first green run. A sentence about the state of the work is
+-- only true at the moment it is written, and every head after that is a chance
+-- for it to be false.
 
 DO $pre$
 DECLARE v_src text; v_md5 text; v_len integer;

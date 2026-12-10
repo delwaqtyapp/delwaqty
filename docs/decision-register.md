@@ -13,6 +13,13 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 11:00. Maps search before sign-in: not allowed — pre-sign-in search stops when #1572 and #1575 merge (intended)
+- **Decision:** search (places/restaurants search) is NOT allowed before sign-in. When #1572 and #1575 merge, pre-sign-in search stops — and that is intended, not a break.
+- **Who made it:** the Decision Team, 10 Dec 11:00 EET.
+- **Rests on:** #1572 will reject any token with role `anon` or without `sub` inside the handler (the anon key is inside every APK, and anyone who decompiles the APK can call the proxy and spend from the Google quota); #1575's client sends the session token via `functions.invoke`, which falls back to anon when there is no session. So once the handler rejects anon, any search before sign-in stops.
+- **Why:** registration is mandatory in Delwaqty — there is no guest mode, so there is no legitimate pre-sign-in search flow; search happens after sign-in. The anon token is in every APK and can be extracted, so the proxy must reject it. Pre-sign-in search was never a supported path, so its stopping is the intended consequence of closing the hole, not a regression.
+- **What happens next:** #1572 and #1575 merge with the anon rejection as designed; no alternative pre-sign-in path is needed. If a pre-sign-in search flow is ever wanted, that is a new product decision, not part of this merge.
+
 ## 10 Dec 10:18. OmniRoute dev-gateway key: delete the text AND rotate the key (order 2 of 3)
 - **Decision:** order 2 of the three: delete the plaintext key from `SESSION_STATUS.md` and `docs/DECISION_LOG.md`, AND rotate the OmniRoute dev-gateway key. Order 1 (delete only) is rejected. Order 3 (delete + rotate + rewrite history) is not taken.
 - **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 10:18 EET.

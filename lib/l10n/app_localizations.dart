@@ -8867,7 +8867,7 @@ abstract class AppLocalizations {
   /// No description provided for @minimumOrderLabel.
   ///
   /// In en, this message translates to:
-  /// **'Minimum order'**
+  /// **'Min. order'**
   String get minimumOrderLabel;
 
   /// No description provided for @estimatedDelivery.

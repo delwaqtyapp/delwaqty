@@ -4592,7 +4592,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deliveryFeeLabel => 'رسوم التوصيل';
 
   @override
-  String get minimumOrderLabel => 'الحد الأدنى للطلب';
+  String get minimumOrderLabel => 'أقل طلب';
 
   @override
   String get estimatedDelivery => 'وقت التوصيل المقدر';

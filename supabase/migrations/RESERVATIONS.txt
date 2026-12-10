@@ -30,3 +30,4 @@
 # 971 by two, and 1311 by two. None of the three collisions was visible until an apply failed.
 
 1304 applied security reviewer revoke the dead admin RPCs (#1656)
+1314 applied security reviewer revoke the captain-documents predicate from the client roles (#1678)

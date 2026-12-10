@@ -98,7 +98,12 @@ concurrency:
   # and the comment run that replaced it may only update, so a head whose push run was cancelled
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
   # what cancel-in-progress is for.
-  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
+  # 2026-12-10: the group is keyed on the HEAD SHA for a pull_request run, not on the event name.
+  # Two judgements of two different heads are not the same job, and keying them together is what let
+  # a CodeRabbit comment at 04:20:11Z cancel the gate run judging b7c94224 one second after it
+  # started. A comment run cannot know the head before it starts, so it keys on the event name and
+  # can no longer collide with a pull_request run at all; a dispatch keys on its own input.
+  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event.pull_request.head.sha || github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -636,3 +641,19 @@ jobs:
             echo 'This job posts nothing. The required check `verdict-lanes` is written by the gate job on the pull_request event, which updates one check run per head in place.'
           } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
+
+  rerun-if-cancelled:
+    # A cancelled run leaves a pull request with a check that is neither green nor red, and the
+    # human fix until now was to post the gate-rerun label. With the concurrency group keyed on the
+    # head sha, the reason a comment run could cancel a judgement is gone, so the run simply
+    # happens again. Capped at three attempts so a genuine cancellation loop cannot spin.
+    if: cancelled() && github.run_attempt < 3
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Re-run this workflow at the same head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run rerun "${{ github.run_id }}" --repo "${{ github.repository }}" || true

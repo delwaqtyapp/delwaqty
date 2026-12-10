@@ -44,22 +44,22 @@ DECLARE
 BEGIN
   -- ── half 1: the ACL, from the catalog ──────────────────────────────────────
   IF has_function_privilege('authenticated', 'public.admin_apply_role_template(uuid,text,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: authenticated still holds EXECUTE on admin_apply_role_template';
+    v_bad := array_append(v_bad, '1304: authenticated still holds EXECUTE on admin_apply_role_template');
   END IF;
   IF has_function_privilege('anon', 'public.admin_apply_role_template(uuid,text,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: anon still holds EXECUTE on admin_apply_role_template';
+    v_bad := array_append(v_bad, '1304: anon still holds EXECUTE on admin_apply_role_template');
   END IF;
   IF has_function_privilege('authenticated', 'public.create_admin_account(uuid,uuid,uuid,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: authenticated still holds EXECUTE on create_admin_account';
+    v_bad := array_append(v_bad, '1304: authenticated still holds EXECUTE on create_admin_account');
   END IF;
   IF has_function_privilege('anon', 'public.create_admin_account(uuid,uuid,uuid,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: anon still holds EXECUTE on create_admin_account';
+    v_bad := array_append(v_bad, '1304: anon still holds EXECUTE on create_admin_account');
   END IF;
   IF NOT has_function_privilege('service_role', 'public.admin_apply_role_template(uuid,text,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: service_role lost admin_apply_role_template - the revoke went too far';
+    v_bad := array_append(v_bad, '1304: service_role lost admin_apply_role_template - the revoke went too far');
   END IF;
   IF NOT has_function_privilege('service_role', 'public.create_admin_account(uuid,uuid,uuid,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: service_role lost create_admin_account - the revoke went too far';
+    v_bad := array_append(v_bad, '1304: service_role lost create_admin_account - the revoke went too far');
   END IF;
 
   -- ── fixtures, as the connecting role ───────────────────────────────────────
@@ -72,7 +72,7 @@ BEGIN
 
   -- the probe must not be the owner, or half 3 would pass for the wrong reason
   IF public._is_owner_uid(v_probe) THEN
-    v_bad := v_bad || '1304: the probe is the owner account, so half 3 proves nothing';
+    v_bad := array_append(v_bad, '1304: the probe is the owner account, so half 3 proves nothing');
   END IF;
 
   -- ── half 2: the door, as an authenticated owner ────────────────────────────
@@ -146,7 +146,7 @@ BEGIN
   REVOKE EXECUTE ON FUNCTION public.create_admin_account(uuid, uuid, uuid, text) FROM authenticated;
 
   IF has_function_privilege('authenticated', 'public.create_admin_account(uuid,uuid,uuid,text)', 'EXECUTE') THEN
-    v_bad := v_bad || '1304: the probe''s grant is still in place - the revoke above did not take';
+    v_bad := array_append(v_bad, '1304: the probe''s grant is still in place - the revoke above did not take');
   END IF;
 
   -- ── body pins: the definition, not only the message ───────────────────────
@@ -155,18 +155,18 @@ BEGIN
   -- by luck. These read the definition itself, the way 885:243-259 postchecks.
   v_def := pg_get_functiondef('public.admin_apply_role_template(uuid,text,text)'::regprocedure);
   IF position('_assert_may_appoint' in v_def) = 0 THEN
-    v_bad := v_bad || '1304: admin_apply_role_template lost 885''s gate - the body no longer calls _assert_may_appoint';
+    v_bad := array_append(v_bad, '1304: admin_apply_role_template lost 885''s gate - the body no longer calls _assert_may_appoint');
   END IF;
   IF position('forbidden: owner only' in v_def) > 0 THEN
-    v_bad := v_bad || '1304: admin_apply_role_template is back on 534''s owner-only guard';
+    v_bad := array_append(v_bad, '1304: admin_apply_role_template is back on 534''s owner-only guard');
   END IF;
 
   v_def := pg_get_functiondef('public.create_admin_account(uuid,uuid,uuid,text)'::regprocedure);
   IF position('forbidden: owner only' in v_def) = 0 THEN
-    v_bad := v_bad || '1304: create_admin_account lost 534''s owner-only guard';
+    v_bad := array_append(v_bad, '1304: create_admin_account lost 534''s owner-only guard');
   END IF;
   IF position('_assert_may_appoint' in v_def) > 0 THEN
-    v_bad := v_bad || '1304: create_admin_account carries 885''s gate - it is owner-only, with no gate';
+    v_bad := array_append(v_bad, '1304: create_admin_account carries 885''s gate - it is owner-only, with no gate');
   END IF;
 
   IF array_length(v_bad, 1) IS NOT NULL THEN

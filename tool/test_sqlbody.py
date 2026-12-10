@@ -609,6 +609,38 @@ class GroupK(unittest.TestCase):
         self.assertEqual(expected, resolution.md5,
                          "the chained rewrites did not resolve to the twice-rewritten body")
 
+    def test_major_5_the_caveat_is_printed_on_the_same_line_as_the_digest(self):
+        # A digest printed above its own "unproven:" lines reads as an answer, because the
+        # number is what a person copies. The word has to sit where the number is, on the
+        # value line itself - and it must not appear on a proven answer, or it stops meaning
+        # anything. Both directions are asserted, from the CLI's own output rather than from
+        # report() called directly, because the CLI is what a reader sees.
+        import subprocess
+
+        def printed(tree):
+            return subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                                   "resolve", tree, "f", "--arity", "1"],
+                                  capture_output=True, text=True)
+
+        unproven = printed(self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.OPAQUE}))
+        value_lines = [line for line in unproven.stdout.splitlines()
+                       if line.startswith("leaves installed:")]
+        self.assertEqual(1, len(value_lines), "the report printed no single value line")
+        self.assertIn("(UNPROVEN", value_lines[0],
+                      "the digest was printed on a line with no caveat on it")
+        import re
+        self.assertRegex(value_lines[0], r"leaves installed: [0-9a-f]{32} / \d+\s+\(UNPROVEN",
+                         "the caveat is not on the line that carries the digest")
+
+        proven = printed(self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CHAINED}))
+        proven_lines = [line for line in proven.stdout.splitlines()
+                        if line.startswith("leaves installed:")]
+        self.assertEqual(1, len(proven_lines))
+        self.assertNotIn("UNPROVEN", proven_lines[0],
+                         "a proven answer carried the unproven caveat, which makes the "
+                         "caveat worthless on the answers that need it")
+
+
 
 def main():
     loader = unittest.TestLoader()

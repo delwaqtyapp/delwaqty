@@ -1138,13 +1138,18 @@ class Resolution:
                     self.creates, self.drops, self.rewrites)]
         if self.provenance is not None:
             lines.append("installed by: %s" % self.provenance)
+        # The caveat goes on the same line as the value. A digest printed above its own
+        # "unproven:" lines reads as an answer, and the only thing that stops a person
+        # copying it is the word sitting where the number is.
+        caveat = "  (UNPROVEN - see below)" if self.unproven_reasons else ""
         if self.dropped:
             lines.append("leaves installed: nothing - the last statement that touched it "
-                         "drops it")
+                         "drops it%s" % caveat)
         elif self.md5 is not None:
-            lines.append("leaves installed: %s / %d" % (self.md5, self.length))
+            lines.append("leaves installed: %s / %d%s" % (self.md5, self.length, caveat))
         else:
-            lines.append("leaves installed: nothing - no file in this tree creates it")
+            lines.append("leaves installed: nothing - no file in this tree creates it%s"
+                         % caveat)
         for path, line in self.unattributable:
             lines.append("cannot read: %s:%s rewrites a function it computes at runtime"
                          % (path, line))

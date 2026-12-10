@@ -53,8 +53,28 @@ String payoutStatusLabel(AppLocalizations l10n, String status) =>
 
 /// Parses a typed amount; null when it is not a positive number with at most
 /// two decimals.
+///
+/// A comma groups thousands by three ('1,000' is 1000); a single comma
+/// followed by one or two digits is the decimal comma ('1,5' is 1.5,
+/// '12,25' is 12.25). Anything else with a comma is not a number, so a
+/// thousands separator is never silently read as a decimal point.
 num? parsePayoutAmount(String text) {
-  final v = num.tryParse(text.trim().replaceAll(',', '.'));
+  final t = text.trim();
+  String normalized;
+  if (t.contains(',')) {
+    // Thousands groups: 1-3 digits, then groups of exactly 3.
+    if (RegExp(r'^\d{1,3}(,\d{3})+(\.\d{1,2})?$').hasMatch(t)) {
+      normalized = t.replaceAll(',', '');
+    } else if (RegExp(r'^\d+,\d{1,2}$').hasMatch(t)) {
+      // Decimal comma: one comma, one or two digits after it.
+      normalized = t.replaceFirst(',', '.');
+    } else {
+      return null;
+    }
+  } else {
+    normalized = t;
+  }
+  final v = num.tryParse(normalized);
   if (v == null || v <= 0 || v.isNaN || v.isInfinite) return null;
   if ((v * 100).round() != v * 100) return null;
   return v;

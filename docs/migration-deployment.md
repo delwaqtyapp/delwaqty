@@ -133,9 +133,11 @@ Three things are required, and each one refuses rather than warns:
 - a non-empty `--gap-fill-reason`. It is written into
   `supabase_migrations.applied_below_high_water` inside the same transaction as
   the migration and its registry row, so the record and the apply commit
-  together or neither does. The table is created by migration 1308; a target
-  without it is refused, because an opt-in that leaves no trace is worse than
-  the refusal it replaces;
+  together or neither does. The record appends: a file gap-filled twice - applied,
+  rolled back, applied again - has two rows, one per apply, and neither is
+  overwritten. The table is created by migration 1308; a target without it is
+  refused, because an opt-in that leaves no trace is worse than the refusal it
+  replaces;
 - a line in `supabase/migrations/DEPENDENCIES.txt`. With the mark no longer
   carrying the order, the declaration does, and a file that declares nothing is
   ordered by nothing at all. `NNNN requires none` is a valid declaration for a

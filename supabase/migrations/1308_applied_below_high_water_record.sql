@@ -18,8 +18,15 @@
 -- CLI's own reading of it.
 --
 -- WHAT EACH COLUMN IS FOR.
---   version     the registry version the row is about; the primary key, so one gap-fill per
---               file, and a second attempt fails here rather than writing a second opinion.
+--   id          a surrogate key, GENERATED ALWAYS AS IDENTITY, and the primary key. It carries
+--               no meaning. The record is append-only: two rows for one version are two events,
+--               not a contradiction. `version` alone was the primary key in the first version of
+--               this file, and that turned a second gap-fill of the same file - after a rollback,
+--               say - into an apply that could not commit, because the record refused the write
+--               and the migration rolled back with it. A record of who chose an order is history,
+--               and history appends.
+--   version     the registry version the row is about. NOT NULL, indexed together with
+--               applied_at so one file's history reads in order, and deliberately not unique.
 --   name        the file stem, so the record can be read without the tree it came from.
 --   high_water  the mark the file landed BELOW, read inside the same transaction under the
 --               applier's advisory lock. A record that names a stale number is not a record.
@@ -46,7 +53,8 @@ END
 $guard$;
 
 CREATE TABLE IF NOT EXISTS supabase_migrations.applied_below_high_water (
-  version     text PRIMARY KEY,
+  id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  version     text NOT NULL,
   name        text NOT NULL,
   high_water  bigint NOT NULL,
   applied_at  timestamptz NOT NULL DEFAULT now(),
@@ -54,8 +62,14 @@ CREATE TABLE IF NOT EXISTS supabase_migrations.applied_below_high_water (
   reason      text NOT NULL CHECK (btrim(reason) <> '')
 );
 
+-- One file can be gap-filled more than once - applied, rolled back, applied again - and each of
+-- those is a separate decision by a separate person at a separate time. The index is what makes
+-- that history readable in order; it is not unique, and it must not be.
+CREATE INDEX IF NOT EXISTS applied_below_high_water_version_idx
+  ON supabase_migrations.applied_below_high_water (version, applied_at DESC);
+
 COMMENT ON TABLE supabase_migrations.applied_below_high_water IS
-  'One row per migration applied below the registry high-water with --allow-gap-fill. Written by tool/apply_migration.py inside the same transaction as the migration and its registry row. The reason column is the person who chose that order; applied_by is only the database role.';
+  'One row per gap-fill apply of a migration below the registry high-water, with --allow-gap-fill. Append-only: a file applied, rolled back and applied again has one row per apply. Written by tool/apply_migration.py inside the same transaction as the migration and its registry row. The reason column is the person who chose that order; applied_by is only the database role.';
 
 COMMENT ON COLUMN supabase_migrations.applied_below_high_water.reason IS
   'Who chose this order and why, in their own words. Required, and an empty value is refused.';
@@ -83,7 +97,7 @@ DECLARE
   v_bad text;
 BEGIN
   SELECT string_agg(c, ', ') INTO v_missing
-    FROM unnest(ARRAY['version','name','high_water','applied_at','applied_by','reason']) c
+    FROM unnest(ARRAY['id','version','name','high_water','applied_at','applied_by','reason']) c
    WHERE NOT EXISTS (
      SELECT 1 FROM information_schema.columns
       WHERE table_schema = 'supabase_migrations'
@@ -97,7 +111,8 @@ BEGIN
     FROM information_schema.columns
    WHERE table_schema = 'supabase_migrations'
      AND table_name = 'applied_below_high_water'
-     AND ((column_name = 'version'    AND data_type <> 'text')
+     AND ((column_name = 'id'         AND data_type <> 'bigint')
+       OR (column_name = 'version'    AND data_type <> 'text')
        OR (column_name = 'name'       AND data_type <> 'text')
        OR (column_name = 'high_water' AND data_type <> 'bigint')
        OR (column_name = 'applied_at' AND data_type <> 'timestamp with time zone')
@@ -114,10 +129,43 @@ BEGIN
        AND c.conkey = (SELECT ARRAY[a.attnum]::smallint[]
                          FROM pg_attribute a
                         WHERE a.attrelid = c.conrelid
-                          AND a.attname = 'version'
+                          AND a.attname = 'id'
                           AND NOT a.attisdropped)
   ) THEN
-    RAISE EXCEPTION 'REFUSED_1308: version is not the primary key, so two records could exist for one file. The record has to be one row per version.';
+    RAISE EXCEPTION 'REFUSED_1308: the primary key is not the surrogate id column. The record is append-only; a primary key on version makes a second gap-fill of one file an apply that cannot commit.';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint c
+     WHERE c.conrelid = 'supabase_migrations.applied_below_high_water'::regclass
+       AND c.contype IN ('u','p')
+       AND c.conkey = (SELECT ARRAY[a.attnum]::smallint[]
+                         FROM pg_attribute a
+                        WHERE a.attrelid = c.conrelid
+                          AND a.attname = 'version'
+                          AND NOT a.attisdropped)
+  ) OR EXISTS (
+    SELECT 1 FROM pg_index i
+     WHERE i.indrelid = 'supabase_migrations.applied_below_high_water'::regclass
+       AND i.indisunique
+       AND i.indnatts = 1
+       AND (SELECT a.attname FROM pg_attribute a
+             WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[0]) = 'version'
+  ) THEN
+    RAISE EXCEPTION 'REFUSED_1308: version carries a unique constraint or a unique index, so a second gap-fill of the same file could not be recorded.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i
+     WHERE i.indrelid = 'supabase_migrations.applied_below_high_water'::regclass
+       AND NOT i.indisunique
+       AND i.indnkeyatts = 2
+       AND (SELECT a.attname FROM pg_attribute a
+             WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[0]) = 'version'
+       AND (SELECT a.attname FROM pg_attribute a
+             WHERE a.attrelid = i.indrelid AND a.attnum = i.indkey[1]) = 'applied_at'
+  ) THEN
+    RAISE EXCEPTION 'REFUSED_1308: the (version, applied_at) index is missing, so one file''s history does not read in order.';
   END IF;
 
   IF NOT EXISTS (

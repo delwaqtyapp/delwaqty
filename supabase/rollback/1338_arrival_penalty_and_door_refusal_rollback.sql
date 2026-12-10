@@ -24,9 +24,40 @@
 -- and then checked against the chain-left hash, and the two bodies 1338 re-emits
 -- in full are pinned by md5 and length on the way in.
 --
+-- 1339 lands on top of this file, and it is detected first, before anything is
+-- restored. The drops below refuse a 3-arg body that is not 1338's, but by the
+-- time they are reached four bodies have already been reverted, so on a
+-- 1339-landed database this undo would do most of its work and then fail. Inside
+-- the runner's single transaction that was harmless; invoked outside one it left
+-- a database that is neither 1338 nor 1339. A guard whose protection depends on
+-- how the file is invoked is not a guard, so the precondition is the first
+-- statement in the file.
+--
 -- Restore first, drop last: a rollback that drops and then fails leaves less than
 -- it started with.
 -- Agent: arrival-penalty lane
+
+-- 1339's rollback has to run first, and this is where that is decided. 1339 patches
+-- the 3-arg refusal report in place and adds two objects this file names nowhere
+-- (the merchant_penalties_outstanding view and _merchant_penalty_debit), so either
+-- is proof it has landed.
+DO $pre$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)');
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '1338 rollback: the 3-arg refusal report is not installed, so 1338 is not applied; there is nothing to undo';
+  END IF;
+  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
+    RAISE EXCEPTION '1338 rollback: the installed 3-arg refusal report is md5 % length %, not the body 1338 wrote (b4921c92 / 11931); 1339 patches that body in place, so run 1339''s rollback first', v_md5, v_len;
+  END IF;
+  IF to_regclass('public.merchant_penalties_outstanding') IS NOT NULL
+     OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'public' AND p.proname = '_merchant_penalty_debit') THEN
+    RAISE EXCEPTION '1338 rollback: 1339 is still installed (merchant_penalties_outstanding or _merchant_penalty_debit); run 1339''s rollback first';
+  END IF;
+END $pre$;
 
 DO $drift$
 DECLARE v_md5 text; v_len integer; v_def text;

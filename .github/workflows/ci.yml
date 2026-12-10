@@ -674,12 +674,32 @@ jobs:
           # has to allow both.
           scanned=$(grep -aoE '[0-9]+ commits? scanned' /tmp/gitleaks.log | tail -1 | grep -oE '^[0-9]+' || true)
 
+          # Two zeros that look alike and are not. A range with no commits is a range this job got
+          # wrong. A window whose commits carry no patch is a correct range with nothing to read:
+          # measured on 2026-12-10 by pushing an empty commit to two probe branches, where
+          # `git rev-list --count` said 1 and 2 for the two windows and gitleaks printed
+          # "0 commits scanned" for both, because a commit that changes no bytes gives it no patch.
+          # Only the first is a defect in the range. The second is a red on a head that added
+          # nothing, which is the shape this whole change exists to remove.
+          decide() { # decide <commits in range> <commits scanned>; echoes ok|no-patches|range-empty
+            if [ "$1" -eq 0 ]; then echo "range-empty"; return 1; fi
+            if [ "$2" -eq 0 ]; then echo "no-patches"; return 0; fi
+            echo "ok"; return 0
+          }
+          # The case, run before the rule it guards, so the rule cannot be tightened back into a red.
+          [ "$(decide 1 0)" = "no-patches" ] || { echo "::error::a one-commit range holding an empty commit must read no-patches, not a wrong range"; exit 1; }
+          [ "$(decide 2 0)" = "no-patches" ] || { echo "::error::a two-commit range of empty commits must read no-patches, not a wrong range"; exit 1; }
+          [ "$(decide 1 1)" = "ok" ] || { echo "::error::a range with a patch in it must read ok"; exit 1; }
+          if decide 0 0 >/dev/null; then echo "::error::a range with no commits must not pass"; exit 1; fi
+          range_commits=$(git rev-list --count "$SCAN_RANGE" 2>/dev/null || echo 0)
+
           {
             echo "### Secret scan"
             echo ""
             echo "| field | value |"
             echo "|---|---|"
             echo "| range | \`$SCAN_RANGE\` |"
+            echo "| commits in range | $range_commits |"
             echo "| commits scanned | ${scanned:-could not be read} |"
             echo "| gitleaks exit | $rc |"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -688,9 +708,11 @@ jobs:
             echo "::error::gitleaks exited $rc and its output carried no 'N commits scanned' line, so this job cannot say whether anything was scanned. That is a parser problem, not a range problem: read the wording in the log above."
             exit 1
           fi
-          if [ "$scanned" -eq 0 ]; then
+          verdict=$(decide "$range_commits" "$scanned") || {
             echo "::error::this scan looked at 0 commits, so a green here would mean nothing. The range is wrong: $SCAN_RANGE"
-            exit 1
+            exit 1; }
+          if [ "$verdict" = no-patches ]; then
+            echo "::warning::the range names $range_commits commit(s) and gitleaks read a patch in none of them, so every commit in this window is empty. A correct range with nothing in it, not a wrong range: $SCAN_RANGE"
           fi
           exit "$rc"
 

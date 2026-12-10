@@ -11,6 +11,7 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_document.dart';
+import 'package:delwaqty/features/driver/presentation/providers/captain_document_rule.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
@@ -169,6 +170,12 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
   @override
   Widget build(BuildContext context) {
     final documentsAsync = ref.watch(_documentsProvider(driverId));
+    // While the read is in flight, and when the server predates 1317, the
+    // stricter rule is shown: the switch has not said "off" yet.
+    final rule =
+        ref.watch(captainDocumentRuleProvider).asData?.value ??
+        CaptainDocumentRule.unknown;
+    final vehicleRequiredShown = vehicleDocumentsShownAsRequired(rule);
 
     if (_uploading) return const Center(child: CircularProgressIndicator());
     return RefreshIndicator(
@@ -189,9 +196,15 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
           }
           return ListView.builder(
             padding: const EdgeInsets.all(16),
-            itemCount: _docTypeEntries.length,
+            itemCount: _docTypeEntries.length + 1,
             itemBuilder: (context, index) {
-              final entry = _docTypeEntries[index];
+              if (index == 0) {
+                return _DocumentsSummaryCard(
+                  documents: documents,
+                  rule: rule,
+                );
+              }
+              final entry = _docTypeEntries[index - 1];
               final doc = docMap[entry.key];
               return AnimatedFadeIn(
                 delay: Duration(milliseconds: 80 * index),
@@ -199,6 +212,10 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
                   docType: entry.key,
                   icon: entry.icon,
                   document: doc,
+                  // The national ID is required whatever the switch says; the
+                  // vehicle papers are required only while it is on, and are
+                  // shown as required while the client cannot tell.
+                  required: entry.key == 'identity' || vehicleRequiredShown,
                   onTap: () => _uploadDocument(entry.key),
                 ),
               );
@@ -210,24 +227,87 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
   }
 }
 
+class _DocumentsSummaryCard extends StatelessWidget {
+  const _DocumentsSummaryCard({
+    required this.documents,
+    required this.rule,
+  });
+
+  final List<DriverDocument> documents;
+  final CaptainDocumentRule rule;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final complete =
+        rule != CaptainDocumentRule.readFailed &&
+        captainDocumentsSatisfied(
+          rule: rule,
+          identityOnFile: isDocumentOnFile(documents, 'identity'),
+          vehicleOnFile:
+              isDocumentOnFile(documents, 'driving_license') &&
+              isDocumentOnFile(documents, 'vehicle_registration'),
+        );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (complete) ...[
+              Text(
+                l10n.documentsCompleteTitle,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+            ],
+            Text(
+              vehicleDocumentsShownAsRequired(rule)
+                  ? l10n.onboardingDocumentsLeadAll
+                  : l10n.documentsCompleteBody,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DocumentCard extends StatelessWidget {
   const _DocumentCard({
     required this.docType,
     required this.icon,
     required this.document,
+    required this.required,
     required this.onTap,
   });
 
   final String docType;
   final IconData icon;
   final DriverDocument? document;
+  final bool required;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final status = document?.status ?? 'pending';
+    // A captain with no row has no document. It used to fall back to the
+    // string 'pending', so a licence he never sent read "Pending Review":
+    // the screen asserting a state that does not exist.
+    final state = document == null
+        ? l10n.documentNotUploadedLabel
+        : document!.status == 'rejected'
+        ? l10n.documentRejected
+        : l10n.documentUploadedShort;
+    final verified = document?.status == 'verified';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -252,16 +332,44 @@ class _DocumentCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _docTypeLabel(l10n, docType),
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            _docTypeLabel(l10n, docType),
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        // The tick says what the platform decided; the state
+                        // text below still says what the file is.
+                        if (verified) ...[
+                          const SizedBox(width: 6),
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 16,
+                            color: AppColors.successLight,
+                          ),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        _StatusBadge(status: status),
+                        _RequirementBadge(
+                          label: required
+                              ? l10n.documentRequiredLabel
+                              : l10n.documentOptionalLabel,
+                          required: required,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          state,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
                         if (document?.expiresAt != null) ...[
                           const SizedBox(width: 8),
                           Text(
@@ -298,58 +406,32 @@ class _DocumentCard extends StatelessWidget {
   }
 }
 
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
+/// The requirement class of a row: Required, or Optional.
+class _RequirementBadge extends StatelessWidget {
+  const _RequirementBadge({required this.label, required this.required});
 
-  final String status;
+  final String label;
+  final bool required;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-
-    Color backgroundColor;
-    Color foregroundColor;
-    String label;
-    IconData icon;
-
-    switch (status) {
-      case 'verified':
-        backgroundColor = AppColors.successLight.withValues(alpha: 0.15);
-        foregroundColor = AppColors.successLight;
-        label = l10n.documentVerified;
-        icon = Icons.check_circle_rounded;
-      case 'rejected':
-        backgroundColor = theme.colorScheme.error.withValues(alpha: 0.15);
-        foregroundColor = theme.colorScheme.error;
-        label = l10n.documentRejected;
-        icon = Icons.cancel_rounded;
-      default:
-        backgroundColor = AppColors.warningLight.withValues(alpha: 0.15);
-        foregroundColor = AppColors.warningLight;
-        label = l10n.documentPending;
-        icon = Icons.schedule_rounded;
-    }
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: required
+            ? theme.colorScheme.primaryContainer
+            : theme.colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: foregroundColor),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: foregroundColor,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: required
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

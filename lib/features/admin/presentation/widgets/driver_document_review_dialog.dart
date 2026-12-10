@@ -10,10 +10,18 @@ class DriverDocumentReviewDialog extends StatefulWidget {
     super.key,
     required this.documents,
     required this.loadDocument,
+    this.vehicleDocumentsRequired,
   });
 
   final List<Map<String, dynamic>> documents;
   final Future<Uint8List> Function(String path) loadDocument;
+
+  /// `platform_settings.require_captain_vehicle_documents` (1317).
+  ///
+  /// null means the client does not know: the read failed, or the server
+  /// predates 1317 and therefore still requires both vehicle documents. Null
+  /// is treated as required, never as optional.
+  final bool? vehicleDocumentsRequired;
 
   @override
   State<DriverDocumentReviewDialog> createState() =>
@@ -28,7 +36,18 @@ class _DriverDocumentReviewDialogState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final requiredTypes = ['driving_license', 'vehicle_registration'];
+    // The required set is the server's rule (driver_missing_documents_790):
+    // the national ID always, the vehicle papers only while the switch is on.
+    final requireVehicle = widget.vehicleDocumentsRequired != false;
+    final requiredTypes = [
+      'identity',
+      if (requireVehicle) ...['driving_license', 'vehicle_registration'],
+    ];
+    String labelFor(String type) => switch (type) {
+      'identity' => l10n.identityDocument,
+      'driving_license' => l10n.drivingLicense,
+      _ => l10n.vehicleRegistration,
+    };
     final requiredDocs = requiredTypes.map((type) {
       final matches = widget.documents.where((doc) => doc['doc_type'] == type);
       return matches.isEmpty ? null : matches.first;
@@ -56,9 +75,7 @@ class _DriverDocumentReviewDialogState
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.description_outlined),
-                  title: Text(
-                    i == 0 ? l10n.drivingLicense : l10n.vehicleRegistration,
-                  ),
+                  title: Text(labelFor(requiredTypes[i])),
                   subtitle: Text(
                     requiredDocs[i] == null
                         ? l10n.noDocuments
@@ -80,12 +97,16 @@ class _DriverDocumentReviewDialogState
               ],
               if (!complete)
                 Text(
-                  l10n.driverRequiredDocuments,
+                  l10n.driverDocumentsMissingForReview,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(l10n.driverDocumentsReviewed),
+                title: Text(
+                  requireVehicle
+                      ? l10n.driverDocumentsReviewedAll
+                      : l10n.driverDocumentsReviewedIdOnly,
+                ),
                 value: _reviewed,
                 onChanged: complete && requiredTypes.every(_loaded.contains)
                     ? (value) => setState(() => _reviewed = value ?? false)

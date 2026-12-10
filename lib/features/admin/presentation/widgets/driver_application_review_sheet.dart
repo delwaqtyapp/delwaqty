@@ -51,7 +51,9 @@ String driverApplicationReasonText(AppLocalizations l10n, String? reason) {
     case 'INVALID_STATUS':
       return l10n.backgroundStatusInvalid;
     case 'REQUIRED_DOCUMENTS_MISSING':
-      return l10n.driverRequiredDocuments;
+      // An admin is not the person who uploads: this is a status line, not
+      // the captain's instruction. The dialog lists which document is missing.
+      return l10n.driverDocumentsMissingForReview;
     case 'ACTIVE_VEHICLE_REQUIRED':
       return l10n.activeVehicleRequired;
     case 'PHONE_REQUIRED':

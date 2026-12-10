@@ -15,6 +15,11 @@ void main() {
 
   final docs = [
     {
+      'doc_type': 'identity',
+      'status': 'pending',
+      'file_url': 'private/id.jpg',
+    },
+    {
       'doc_type': 'driving_license',
       'status': 'pending',
       'file_url': 'private/license.jpg',
@@ -28,8 +33,9 @@ void main() {
 
   Future<void> openReview(
     WidgetTester tester,
-    List<Map<String, dynamic>> documents,
-  ) async {
+    List<Map<String, dynamic>> documents, {
+    bool? vehicleDocumentsRequired = false,
+  }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -54,6 +60,7 @@ void main() {
                     builder: (_) => DriverDocumentReviewDialog(
                       documents: documents,
                       loadDocument: (_) async => imageBytes,
+                      vehicleDocumentsRequired: vehicleDocumentsRequired,
                     ),
                   ),
                   child: const Text('Open'),
@@ -78,7 +85,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('approval requires both documents and review acknowledgement', (
+  testWidgets('approval requires the required documents and review acknowledgement', (
     tester,
   ) async {
     await openReview(tester, docs);
@@ -103,7 +110,11 @@ void main() {
   testWidgets('missing document blocks approval and stays readable', (
     tester,
   ) async {
-    await openReview(tester, docs.take(1).toList());
+    await openReview(
+      tester,
+      [docs[0], docs[1]],
+      vehicleDocumentsRequired: true,
+    );
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,
@@ -118,6 +129,48 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+  // The bug this change exists for: a captain who has his national ID and
+  // nothing else could not be reviewed, because the dialog demanded the two
+  // vehicle documents that the platform had just made optional.
+  testWidgets('an identity-only captain is approvable while the vehicle '
+      'documents are optional', (tester) async {
+    await openReview(tester, [docs[0]]);
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged,
+      isNotNull,
+    );
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNotNull,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an identity-only captain is refused while the vehicle '
+      'documents are required', (tester) async {
+    await openReview(tester, [docs[0]], vehicleDocumentsRequired: true);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged,
+      isNull,
+    );
+  });
+
+  testWidgets('an unknown switch is treated as the vehicle documents being '
+      'required', (tester) async {
+    await openReview(tester, [docs[0]], vehicleDocumentsRequired: null);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+  });
+
   testWidgets('missing private document paths cannot be approved', (
     tester,
   ) async {

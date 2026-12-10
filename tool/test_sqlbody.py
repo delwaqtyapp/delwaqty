@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixtures for tool/sqlbody.py: ten groups, from two real failures and ten real files.
+"""Fixtures for tool/sqlbody.py: eleven groups, from two real failures and real files.
 
 The expected values are not this module's output. Every digest below is a value the apply
 chain already confirmed live, or an arithmetic identity the file itself states, and each
@@ -36,6 +36,8 @@ Each group is one real thing that happened, not a hypothetical:
                                                    was not there
   I. byte exactness                                CRLF, trailing space, no final newline
   J. calibration against the chain                 the five digests above, stage by stage
+  K. a rewrite that does not follow a semicolon    655's four swaps, and the shapes that
+                                                   refuse instead of reporting zero
 
 Run: python3 tool/test_sqlbody.py
 """
@@ -60,6 +62,7 @@ FILES = {
     "1243": "1243_pos_stock_availability_expiry_and_scope.sql",
     "1245": "1245_pos_void_core_stock_and_deferred.sql",
     "1246": "1246_pos_void_restore_ledger.sql",
+    "655": "655_row_permission_requires_unscoped_grant.sql",
 }
 
 _READ = {}
@@ -427,6 +430,75 @@ class GroupJ(unittest.TestCase):
         body = body_of("985", "_pos_void_core")
         self.assertEqual(4959, body.length)
         self.assertEqual(4982, len(body.text.encode("utf-8")))
+
+
+class GroupK(unittest.TestCase):
+    """A rewrite that does not follow a semicolon, and the shapes that refuse instead.
+
+    The failure this closes: the statement walk ran back to the previous semicolon without
+    stopping at BEGIN, THEN, ELSE or LOOP, so a rewrite that opened a block - or sat inside
+    an IF - found an IF or a THEN instead of an assignment, was dropped, and the block
+    reported zero pairs. Zero pairs is also what a clean block reports, which is the whole
+    problem: a dropped rewrite and a clean block are the same answer to every caller.
+    """
+
+    def test_a_rewrite_that_opens_a_block_is_a_pair(self):
+        block = "BEGIN\n  v_src := replace(v_src, 'a', 'b');\nEND"
+        pairs = sb.replace_pairs(block)
+        self.assertEqual(1, len(pairs))
+        self.assertEqual(("a", "b"), (pairs[0].anchor, pairs[0].replacement))
+
+    def test_a_rewrite_inside_an_if_is_a_pair(self):
+        block = ("BEGIN\n"
+                 "  IF v_src IS NOT NULL THEN\n"
+                 "    v_src := replace(v_src, 'a', 'b');\n"
+                 "  END IF;\n"
+                 "END")
+        self.assertEqual(1, len(sb.replace_pairs(block)))
+
+    def test_655_reports_all_four_marker_swaps(self):
+        # 655:139 and 655:145 open the body of an IF. Both were dropped before this fix,
+        # and the block reported two pairs where it makes four. The two in and the two out
+        # wrap regexp_replace() edits this module does not model - the "mixing" caveat in
+        # the module docstring - so this fixture is about the count, not about a digest.
+        pairs = sb.replace_pairs(block("655", "$p655$"))
+        self.assertEqual([", NULL", ",__655NULL", ", NULL", ",__655NULL"],
+                         [pair.anchor for pair in pairs])
+
+    def test_a_rewrite_wrapped_in_upper_refuses_by_line(self):
+        block = "BEGIN\n  v_src := upper(replace(v_src, 'a', 'b'));\nEND"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("line 2", str(caught.exception))
+        self.assertIn("upper()", str(caught.exception))
+
+    def test_a_rewrite_concatenated_refuses(self):
+        block = "BEGIN\n  v_src := replace(v_src, 'a', 'b') || 'tail';\nEND"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("||", str(caught.exception))
+
+    def test_a_rewrite_inside_a_case_expression_refuses(self):
+        block = ("BEGIN\n"
+                 "  v_src := CASE WHEN v_x THEN replace(v_src, 'a', 'b') ELSE 'y' END;\n"
+                 "END")
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("assigned to 'v_src'", str(caught.exception))
+
+    def test_a_replace_stored_by_select_into_refuses(self):
+        block = "BEGIN\n  SELECT replace(v_src, 'a', 'b') INTO v_src;\nEND"
+        with self.assertRaises(sb.SqlBodyError) as caught:
+            sb.replace_pairs(block)
+        self.assertIn("INTO", str(caught.exception))
+
+    def test_a_measurement_inside_an_assignment_is_not_a_refusal(self):
+        # 1245 and 1022 both compute a count this way. A measurement is not a pair, and it
+        # is not something to refuse either.
+        block = ("BEGIN\n"
+                 "  v_cnt := (length(v_def) - length(replace(v_def, 'a', ''))) / length('a');\n"
+                 "END")
+        self.assertEqual([], sb.replace_pairs(block))
 
 
 def main():

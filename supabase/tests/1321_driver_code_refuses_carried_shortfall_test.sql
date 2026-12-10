@@ -28,6 +28,7 @@ DECLARE
   v_user uuid := gen_random_uuid();
   v_drv uuid := gen_random_uuid();
   v_merchant uuid := gen_random_uuid();
+  v_mowner uuid := gen_random_uuid();
   v_o_carry uuid := gen_random_uuid();
   v_o_plain uuid := gen_random_uuid();
   v_carry uuid;
@@ -35,12 +36,15 @@ DECLARE
   v_res jsonb;
   v_row public.driver_obligations%ROWTYPE;
 BEGIN
-  INSERT INTO auth.users(id, email) VALUES (v_user, 'zz1321.captain@example.invalid');
+  INSERT INTO auth.users(id, email) VALUES (v_user, 'zz1321.captain@example.invalid'),
+                                            (v_mowner, 'zz1321.merchant@example.invalid');
   UPDATE public.users SET user_type = 'customer', verification_status = 'approved',
          username = 'zz1321cap', phone = '+20100039941', account_status = 'active' WHERE id = v_user;
   INSERT INTO public.drivers(id, user_id, full_name) VALUES (v_drv, v_user, 'zz1321 captain');
+  -- The owner is a user that exists: merchants.owner_user_id is a foreign key to users(id)
+  -- (000:572), so a random uuid here fails the insert and the test stops before any assertion.
   INSERT INTO public.merchants(id, name, owner_user_id, type, status)
-  VALUES (v_merchant, 'zz1321-shop', gen_random_uuid(), 'cafe', 'active');
+  VALUES (v_merchant, 'zz1321-shop', v_mowner, 'cafe', 'active');
 
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status, payment_method,
                             subtotal, delivery_fee, total_amount)

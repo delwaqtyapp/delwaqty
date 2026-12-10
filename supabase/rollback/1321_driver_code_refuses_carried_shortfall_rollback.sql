@@ -6,39 +6,24 @@
 -- a reverse-replace would have to guess at whitespace and would silently do nothing if it guessed
 -- wrong.
 --
--- TWO BODIES ARE ACCEPTABLE HERE AND NO THIRD ONE IS. The pre-image is what 1321 replaced; the
--- post-image is what it installed, prosrc md5 10237b211a681081ccfb1bfa994932b2. A body that is neither belongs to a later
--- change that patched this function after 1321 ran, and restoring the pre-image over it would
--- silently un-apply that change and then report success, because the postcheck would find exactly
--- the pre-image it pinned.
+-- TWO BODIES ARE ACCEPTABLE HERE AND NO THIRD ONE IS. The pre-image is what 1321 replaced, prosrc
+-- md5 31f892fd148935a873f21d41a2e9c7e6; the post-image is what it installed, prosrc md5
+-- 10237b211a681081ccfb1bfa994932b2. A body that is neither belongs to a later change that patched
+-- this function after 1321 ran, and restoring the pre-image over it would silently un-apply that
+-- change and then report success, because the postcheck would find exactly the pre-image it pinned.
+--
+-- THE RESTORE IS INSIDE THE GATE, NOT AFTER IT. The first version of this file counted a snippet,
+-- returned from the gate when the count was zero, and then ran an unconditional CREATE OR REPLACE
+-- below it: a RETURN ends a DO block, not the file. So a body that did not contain the snippet was
+-- announced as "nothing to roll back" and then overwritten anyway, with the two-body comparison
+-- skipped because it sat below the RETURN. The comparison is now the only thing that decides, and
+-- the restore is an EXECUTE inside the same block, so no statement after a gate can run when the
+-- gate says no.
 
-DO $pre$
-DECLARE v_def text; v_n integer;
-  v_ref constant text := $q$  IF v_ob.carried_at IS NOT NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'CARRIED_SHORTFALL_NOT_PAYABLE_BY_CODE', 'settled', false);
-  END IF;$q$;
-BEGIN
-  v_def := pg_get_functiondef('public.driver_confirm_settlement(uuid,text)'::regprocedure);
-  v_n := (length(v_def) - length(replace(v_def, v_ref, ''))) / length(v_ref);
-  -- Nothing to undo unless this file's refusal is installed. The early return is keyed on the
-  -- absence of the change, which is the only state where a rollback has no work.
-  IF v_n = 0 THEN
-    RAISE NOTICE '1321 rollback: driver_confirm_settlement carries no carried-shortfall refusal; nothing to roll back';
-    RETURN;
-  END IF;
-  IF v_n <> 1 THEN
-    RAISE EXCEPTION '1321 rollback: the refusal appears % times, so this is not the body 1321 wrote; nothing has been changed', v_n;
-  END IF;
-  -- The pair. A body that carries the refusal and is not the post-image belongs to a later change
-  -- that kept the refusal and patched something else; restoring the pre-image over it would
-  -- silently un-apply that change.
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure))
-     <> '10237b211a681081ccfb1bfa994932b2' THEN
-    RAISE EXCEPTION '1321 rollback: the installed body carries the refusal but is not the post-image (prosrc md5 %), so a later change owns this function and rolling 1321 back would silently un-apply it. Nothing has been changed by this attempt.', md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure));
-  END IF;
-END
-$pre$;
-
+DO $rb$
+DECLARE
+  v_md5 text;
+  v_pre constant text := $def$
 CREATE OR REPLACE FUNCTION public.driver_confirm_settlement(p_obligation_id uuid, p_code text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -80,6 +65,27 @@ BEGIN
   RETURN jsonb_build_object('ok', true);
 END;
 $function$;
+$def$;
+BEGIN
+  SELECT md5(p.prosrc) INTO v_md5 FROM pg_proc p
+   WHERE p.oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure;
+  IF v_md5 IS NULL THEN
+    RAISE EXCEPTION '1321 rollback: public.driver_confirm_settlement(uuid,text) does not exist, so there is nothing to restore';
+  END IF;
+  -- The pre-image already installed: 1321 was never applied, or this rollback has already run.
+  -- Nothing is written, and nothing below this RETURN can run, because there is nothing below it.
+  IF v_md5 = '31f892fd148935a873f21d41a2e9c7e6' THEN
+    RAISE NOTICE '1321 rollback: the installed body is the pre-image already; nothing to roll back';
+    RETURN;
+  END IF;
+  -- Any other body owns this function now, whether it carries the refusal or not. Comparing the
+  -- whole body is the only test that can tell "1321 installed this" from "something else did".
+  IF v_md5 <> '10237b211a681081ccfb1bfa994932b2' THEN
+    RAISE EXCEPTION '1321 rollback: the installed body is neither the pre-image nor the post-image (prosrc md5 %), so a later change owns this function and rolling 1321 back would silently un-apply it. Nothing has been changed by this attempt.', v_md5;
+  END IF;
+  EXECUTE v_pre;
+END
+$rb$;
 
 DO $pc$
 DECLARE v_def text;

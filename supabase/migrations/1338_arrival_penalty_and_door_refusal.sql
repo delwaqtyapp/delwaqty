@@ -275,7 +275,15 @@ CREATE INDEX IF NOT EXISTS merchant_penalties_merchant_idx
 -- No client grants at all: the split is the thing neither party may read, and a
 -- policy cannot hide a column. The merchant reads his own rows through
 -- merchant_my_penalties() below, which does not select the split.
+--
+-- The revoke is not decoration. RLS with no policies returns zero rows today,
+-- which reads as closed, but what actually closes a table is the absence of the
+-- grant: leaving the default ACL in place means authenticated still holds SELECT
+-- and the only thing between a client and the rows is a policy list that is
+-- empty by accident of this file. A grant nobody meant to give is a grant, so it
+-- goes. Same shape as the 1294 and 1348 work.
 ALTER TABLE public.merchant_penalties ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.merchant_penalties FROM PUBLIC, anon, authenticated;
 
 CREATE OR REPLACE FUNCTION public.merchant_my_penalties(p_limit integer DEFAULT 50)
  RETURNS TABLE (id uuid, order_id uuid, kind text, amount numeric, currency text,

@@ -473,7 +473,7 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        l10n.onboardingNoOtherDocuments,
+                        l10n.nationalIdUploadedShort,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -534,7 +534,7 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
             const SizedBox(height: 40),
             if (_isUploading)
               const Center(child: CircularProgressIndicator())
-            else
+            else ...[
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -542,6 +542,20 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
                   child: Text(l10n.complete),
                 ),
               ),
+              // Under the button, not in the banner: the banner says what was
+              // uploaded, this says there is nothing else to go and find.
+              if (canComplete) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    l10n.onboardingNoOtherDocuments,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ],
         ),
       ),

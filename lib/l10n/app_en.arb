@@ -2801,6 +2801,7 @@
   "documentNotUploadedLabel": "Not uploaded",
   "documentsCompleteTitle": "Your documents are complete",
   "documentsCompleteBody": "Your national ID is required. The driving license and vehicle registration are optional, and so is every other document on this screen.",
+  "nationalIdUploadedShort": "National ID uploaded.",
   "onboardingDocumentsLead": "Your national ID is the only document required.",
   "onboardingDocumentsLeadAll": "Your national ID, driving license and vehicle registration are required.",
   "onboardingNoOtherDocuments": "No other document will be asked for",

@@ -52,7 +52,11 @@ permissions:
   checks: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  # The event name is part of the group for the same reason it is in merge-gate's: without it a
+  # comment run and a pull_request run share one group, so a verdict comment cancels the run the
+  # push started. A comment run may only PATCH an existing check run, so cancelling one is pure
+  # loss; cancelling the push run removes the run the comment was going to update.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:

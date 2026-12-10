@@ -99,7 +99,16 @@ concurrency:
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
   # what cancel-in-progress is for.
   group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # ...and two runs of the same event still cancel each other, which is right for pushes and wrong
+  # for comments. A comment run may only PATCH a check run that already exists; it cannot create
+  # one. Two racing PATCHes of the same verdict are idempotent, so cancelling one is pure loss -
+  # and the one cancelled is whichever a later comment event on the same pull request interrupts.
+  # Measured on 2026-12-10: a GO landed at 14:26:59Z, ten Merge gate / PR verdict runs fired between
+  # 14:27:04Z and 14:29:38Z, six were cancelled, and the head's check runs had not moved since
+  # 14:10:42Z - so the run that would have cleared a stale failure was cancelled by the next
+  # trigger in its own group. issue_comment types include edited and deleted, so an edit anywhere
+  # on that pull request cancels an in-flight comment run too.
+  cancel-in-progress: ${{ github.event_name != 'issue_comment' }}
 
 jobs:
   gate:

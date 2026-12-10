@@ -34,8 +34,15 @@ name: Merge gate
 #
 # A run cancelled after it published a failure leaves that failure behind, and only a later eligible
 # run can revise it; cancel-in-progress is harmless in the failure direction but it is not a clearing
-# mechanism. The clearing routes are a new push, the gate-rerun label, or an in-place PATCH of the
-# same check run by a later eligible run at the same head.
+# mechanism. The clearing routes are a new push, a re-run of this workflow at that head, the
+# gate-rerun label, or an in-place PATCH of the same check run by a later eligible run at the head.
+#
+# There is no manual override. A personal token cannot update a check run the Actions app created:
+# the API answers 403 "You must authenticate via a GitHub App" (checks/runs#update-a-check-run),
+# measured on run 148908798582 on 2026-12-10. So an unfinished run can only be completed by a
+# workflow run at the same head - never by a maintainer editing it, and never from a laptop. That is
+# why the routes above matter: if all of them stop working, the check sits unfinished and the pull
+# request cannot merge, and nothing outside the workflow can fix it.
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.

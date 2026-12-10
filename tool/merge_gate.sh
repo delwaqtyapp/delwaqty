@@ -35,9 +35,9 @@ CLIENT_PREFIXES=("lib/" "pos/")
 # The required contexts are read from tool/required_contexts_baseline.txt - the same file
 # tool/check_required_contexts.py reconciles against live branch protection in the merge path
 # (tool/merge_pr.sh:97). The inline list this replaces was a different object from the thing GitHub
-# enforces: it required "Harness suites", which protection does not require, and it could not
-# require "verdict-lanes", which protection does. A second list is a list nobody compares, and the
-# two halves of tonight's failure were exactly those two differences.
+# enforces: it could not require "verdict-lanes", which protection does require, because the gate
+# publishes that check rather than reading it. A second list is a list nobody compares, and that
+# difference was half of tonight's cancelled-suite failure.
 # The path is taken from the script's own directory and from nowhere else: a gate whose rules can be
 # pointed at another file is a gate that will be pointed at another file, which is the rule case zaf
 # already asserts about the registry.
@@ -46,6 +46,13 @@ BASELINE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_b
 # silently passing. The circular case - a verdict-lanes run in a cancelled check suite, which reads
 # success and is not counted - is refused before any write, in .github/workflows/merge-gate.yml.
 OWN_CONTEXT="verdict-lanes"
+# One context is required by this gate and not by protection, and it is required here on purpose:
+# `Harness suites` is required here and not in protection because protection cannot express a
+# path-scoped requirement, and `harness-suites.yml` runs only on `supabase/**` or its own file, so
+# the gate's `NOT APPLICABLE` branch is what makes the refusal precise rather than accidental.
+# This is the one difference between the two lists, written where the difference is decided. It is
+# not a second copy of the baseline: nothing here repeats a context the file already lists.
+GATE_ONLY_CONTEXTS=("Harness suites")
 REQUIRED_CONTEXTS=()
 
 # A baseline that cannot be read is a refusal, never an empty list: an empty list passes every head.
@@ -56,8 +63,12 @@ load_required_contexts() { # [path] - the argument exists so the self-test can p
     echo "REFUSED: $file is not readable, so the gate cannot tell which contexts this branch requires. An empty list would pass every head"
     return 1
   fi
-  while IFS= read -r line; do
-    line=$(printf '%s' "$line" | sed 's/[[:space:]]*$//')
+  # `|| [ -n "$line" ]`: a file whose last line carries no trailing newline still lists that
+  # context, and a loop that drops it checks one context fewer than the file names - the same defect
+  # as an empty list, one line at a time. Both ends are trimmed, because check_required_contexts.py
+  # trims both and an indented name would otherwise never match its own check.
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
     case "$line" in ''|'#'*) continue ;; esac
     [ "$line" = "$OWN_CONTEXT" ] && continue
     REQUIRED_CONTEXTS+=("$line")
@@ -66,6 +77,9 @@ load_required_contexts() { # [path] - the argument exists so the self-test can p
     echo "REFUSED: $file lists no context this gate can check, so every head would pass"
     return 1
   fi
+  # Added after the emptiness check, so an empty baseline stays the refusal it is: a gate left
+  # walking one context of its own choosing is not checking this branch.
+  if [ "${#GATE_ONLY_CONTEXTS[@]}" -gt 0 ]; then REQUIRED_CONTEXTS+=("${GATE_ONLY_CONTEXTS[@]}"); fi
   return 0
 }
 SECURITY_LANE="security reviewer"
@@ -385,10 +399,20 @@ gate() {
     case "$st|$cc" in
       completed\|success) ;;
       MISSING\|-)
-        # "Harness suites" used to have a NOT APPLICABLE branch here, for a workflow that cannot
-        # start on a pull request with no supabase path. That branch is gone with the inline list:
-        # protection does not require that context, so with one list the walk never sees it, and a
-        # branch that can never fire is a rule wider than it is.
+        # `Harness suites` is the one context this gate requires that protection cannot: its workflow
+        # starts only on a supabase path or on its own file, so on a pull request that touches
+        # neither it can never report, and requiring it there would refuse every head over a check
+        # that was never going to run. The exemption is scoped to that path, so a context missing
+        # for any other reason is still pending.
+        if [ "$ctx" = "${GATE_ONLY_CONTEXTS[0]:-}" ]; then
+          local harness=0 f
+          # The mutant skips the path test, so the exemption applies to every pull request and case
+          # hs2 shows it: a supabase change with no Harness suites check would pass unnoticed.
+          if [ "$MUTANT" != "harness_exempt_always" ]; then
+            for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
+          fi
+          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
+        fi
         echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
     esac
@@ -755,16 +779,19 @@ self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
-  # The fixture builds its context names from the baseline file, so this suite cannot drift from
-  # the list the gate walks either.
+  # The fixture builds its context names from the loader itself, so this suite cannot drift from the
+  # list the gate walks: the baseline contexts, the gate-only one, and no copy of either written here.
   local CH=()
-  mapfile -t CH < <(grep -v '^[[:space:]]*#' "$BASELINE_FILE" | sed 's/[[:space:]]*$//' | grep -v '^$' | grep -vx "$OWN_CONTEXT")
+  load_required_contexts || { echo "FAIL  fixture the real baseline does not load"; return 1; }
+  CH=("${REQUIRED_CONTEXTS[@]}")
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
+  # Every context but the gate-only one, which is the one protection does not require.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" --arg skip "${GATE_ONLY_CONTEXTS[0]:-}" '$names|map(select(.!=$skip))|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_noharness.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" --arg foreign "${CH[0]}" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$foreign then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
@@ -833,13 +860,20 @@ APPROVED BY: security reviewer
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
   run_case "j 1256 as it merged: four real paths, one code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "matched supabase/migrations/"
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
+  # The gate-only context, both directions: it cannot start on a pull request with no supabase path,
+  # so it is not applicable there, and it is still required on a pull request that has one.
+  run_case "k1 Harness suites missing, no supabase path" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_noharness.json" "NOT APPLICABLE: Harness suites"
+  run_case "k2 Harness suites missing, supabase path" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "PENDING: Harness suites (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
-  # A list in the script is a list nobody compares. This fails if the gate names any baseline
-  # context as a literal, in quotes, anywhere in the file - the fixture builds its names from the
-  # baseline precisely so that this check can cover the whole file without tripping on itself.
+  # A list in the script is a list nobody compares. This fails if the gate names any *baseline*
+  # context as a literal, in quotes, anywhere in the file. The gate-only context is not in this
+  # list: it is the one difference between the two lists and it is written where that difference is
+  # decided, which is the point - a baseline context written here would be a second copy of the file.
   local lit="" c
-  for c in "${CH[@]}"; do
+  local BASE=()
+  mapfile -t BASE < <(grep -v '^[[:space:]]*#' "$BASELINE_FILE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | grep -vx "$OWN_CONTEXT")
+  for c in "${BASE[@]}"; do
     if grep -qF "\"$c\"" "${BASH_SOURCE[0]}" || grep -qF "'$c'" "${BASH_SOURCE[0]}"; then lit="$lit $c"; fi
   done
   if [ -z "$lit" ]; then pass=$((pass+1)); echo "PASS  m2 the gate holds no literal required-context list"
@@ -854,6 +888,64 @@ APPROVED BY: security reviewer
     failn=$((failn+1)); echo "FAIL  m3 an unreadable baseline is refused (wrong message)"; sed 's/^/      /' "$tmp/m3.out"
   fi
   load_required_contexts || { failn=$((failn+1)); echo "FAIL  m3b the real baseline does not load"; }
+
+  # A read that decides a write has to fail closed in the check, not only in the job. This is the
+  # dispatch's verdict-read failure: the comments could not be read, so the head's verdict state is
+  # unknown and the verdict-lanes run at that head must not go on reading success. A stub curl
+  # stands in for the API and records what was written, so each case asserts the state the check
+  # would carry rather than what the script says about itself.
+  local rf="$tmp/rf"; mkdir -p "$rf/bin"
+  cat > "$rf/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+url=""; method=GET; data=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    PATCH|POST|GET) method=$1 ;;
+    http*) url=$1 ;;
+    -d) shift; data=${1#@} ;;
+  esac
+  shift
+done
+printf '%s %s\n' "$method" "$url" >> "$RF_DIR/requests"
+[ -n "$data" ] && cp "$data" "$RF_DIR/body.$method.$(basename "$url")"
+case "$url" in
+  */commits/*/check-runs*)
+    [ "${RF_RUNS:-ok}" = fail ] && { printf 'the read failed'; exit 22; }
+    printf '%s' "$RF_RUNS_JSON" ;;
+  */check-suites/*)
+    [ "${RF_SUITE:-completed}" = fail ] && { printf 'the read failed'; exit 22; }
+    printf '{"conclusion":"%s"}' "$RF_SUITE" ;;
+  *) printf '{}' ;;
+esac
+STUB
+  chmod +x "$rf/bin/curl"
+  local runs_json='{"check_runs":[{"id":77,"name":"verdict-lanes","app":{"slug":"github-actions"},"started_at":"2026-12-10T00:00:00Z","check_suite":{"id":900}}]}'
+  rf_run() { # $1=label, rest = env assignments before the call
+    : > "$rf/requests"; rm -f "$rf"/body.*
+    env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo "$@" \
+      bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" >"$rf/out" 2>&1
+    rf_rc=$?
+  }
+  # rf1: the read failed, the run exists in a live suite. The state written must not be success.
+  rf_run RF_RUNS_JSON="$runs_json" RF_SUITE=completed
+  rf_concl=$(jq -r '.conclusion // "MISSING"' "$rf/body.PATCH.77" 2>/dev/null)
+  if [ "$rf_rc" = 0 ] && [ -n "$rf_concl" ] && [ "$rf_concl" != "success" ]; then
+    pass=$((pass+1)); echo "PASS  rf1 a verdict-read failure leaves the check at $rf_concl, not success"
+  else
+    failn=$((failn+1)); echo "FAIL  rf1 a verdict-read failure leaves the check at ${rf_concl:-nothing} (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"
+  fi
+  # rf2: a run in a cancelled suite is left alone - nothing written can be counted there.
+  rf_run RF_RUNS_JSON="$runs_json" RF_SUITE=cancelled
+  if [ "$rf_rc" = 0 ] && ! grep -q '^PATCH' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf2 a cancelled suite is left exactly as it is"
+  else failn=$((failn+1)); echo "FAIL  rf2 a cancelled suite is left exactly as it is (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf3: no run at the head - nothing is created, and the job's failure is the signal.
+  rf_run RF_RUNS_JSON='{"check_runs":[]}' RF_SUITE=completed
+  if [ "$rf_rc" != 0 ] && ! grep -qE '^(POST|PATCH)' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf3 no verdict-lanes run is created when none exists"
+  else failn=$((failn+1)); echo "FAIL  rf3 no verdict-lanes run is created when none exists (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf4: the check-run read fails too - nothing can be corrected, and that is said out loud.
+  rf_run RF_RUNS=fail RF_SUITE=completed
+  if [ "$rf_rc" != 0 ] && ! grep -qE '^(POST|PATCH)' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf4 a failed check-run read writes nothing and refuses"
+  else failn=$((failn+1)); echo "FAIL  rf4 a failed check-run read writes nothing and refuses (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -1189,6 +1281,10 @@ mutations() {
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
+  # The dispatch's read-failure publication: without it the check keeps an earlier success.
+  mutate readfail_success rf1
+  # The gate-only context is exempt from the walk only where its workflow cannot start.
+  mutate harness_exempt_always k2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

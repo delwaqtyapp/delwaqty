@@ -221,8 +221,14 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            # A read whose failure is treated as an empty answer is the same defect as a write
+            # whose failure is treated as success: an empty verdict list would publish "no verdict
+            # names this head" over a real verdict. Fail closed.
+            if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/issues/$PR_NUMBER/comments?per_page=100"); then
+              echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
+              exit 1
+            fi
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -262,9 +268,14 @@ jobs:
           # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
           # refused whenever a run is found - so the earliest is taken and a duplicate is logged
           # rather than silently resolved.
-          runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+          # A failed read here is not "no run exists". Creating a second verdict-lanes run at this
+          # head is the one outcome this step must not produce, so the read fails closed.
+          if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::could not read the check runs at $head, so this run cannot tell whether a verdict-lanes run already exists and will not create one: $runs_json"
+            exit 1
+          fi
+          runs=$(printf '%s' "$runs_json" | jq -r --arg h "$head" '[ .check_runs[]?
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
@@ -502,8 +513,14 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            # A read whose failure is treated as an empty answer is the same defect as a write
+            # whose failure is treated as success: an empty verdict list would publish "no verdict
+            # names this head" over a real verdict. Fail closed.
+            if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/issues/$PR_NUMBER/comments?per_page=100"); then
+              echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
+              exit 1
+            fi
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -540,9 +557,14 @@ jobs:
           fi
           # The same publication rule as the gate job: the run is addressed by name AND head sha,
           # never "the latest run", so a dispatch can only ever update a run at the head it named.
-          runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+          # A failed read here is not "no run exists". Creating a second verdict-lanes run at this
+          # head is the one outcome this step must not produce, so the read fails closed.
+          if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::could not read the check runs at $head, so this run cannot tell whether a verdict-lanes run already exists and will not create one: $runs_json"
+            exit 1
+          fi
+          runs=$(printf '%s' "$runs_json" | jq -r --arg h "$head" '[ .check_runs[]?
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]

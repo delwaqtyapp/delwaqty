@@ -142,34 +142,19 @@ def record_statement(migration):
 # per line, so a rename is a line in that file and not an edit to this script. A listed function
 # that does not exist after a migration FAILS the build rather than being skipped - a hook that
 # silently does nothing is the defect shape this file keeps closing.
-INVARIANT_LIST = Path(__file__).with_name("chain_invariant_asserts.txt")
-INVARIANT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
-INVARIANT_LINE = re.compile(r"^(\d{3,4})\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)$")
+# The list is read by the applier's own parser (tool/apply_migration.py), not by a second copy here:
+# the chain build and the production applier must read the same file the same way, and two parsers of
+# one file is exactly the drift this tree keeps closing. The path is the same file either way - both
+# modules sit in tool/.
+INVARIANT_LIST = am.INVARIANT_LIST
 
 
 def read_invariants(path=INVARIANT_LIST):
-    """The assert functions to call, each with the migration number that installs it.
-
-    A line is `<migration number> <function name>`. The number is not decoration: an assert is only
-    expected to exist from the migration that creates it onwards, so below that number it is not run
-    and its absence is not a failure. Without the number, the first entry would fail the build after
-    000_baseline - asserting an invariant against a database that predates its definition - and the
-    hook would be unusable on the day it landed.
-    """
-    if not path.exists():
-        return []
-    entries = []
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        match = INVARIANT_LINE.match(line)
-        if not match:
-            raise SystemExit("%s:%d: %r is not `<migration number> <function name>`. "
-                             "One entry per line, e.g. `1313 public._1313_default_acl_invariant`"
-                             % (path, number, line))
-        entries.append((int(match.group(1)), match.group(2)))
-    return entries
+    """The assert functions to call, each with the migration number that installs it."""
+    try:
+        return am.read_invariants(path)
+    except am.Refused as exc:
+        raise SystemExit(str(exc))
 
 
 def migration_number(name):
@@ -180,10 +165,9 @@ def migration_number(name):
 
 def invariants_at(invariants, after):
     """The entries that are expected to exist after the migration named `after`."""
-    number = migration_number(after)
-    if number is None:
+    if migration_number(after) is None:
         return []
-    return [entry for entry in invariants if entry[0] <= number]
+    return am.invariants_due(invariants, after)
 
 
 def invariant_call(name, after):

@@ -1,0 +1,6 @@
+# Unqualified extension-function references this repository accepts for now, one per line:
+#     path.sql:line  # why it is here, and what removes it
+# Nothing is accepted without a reason. check_extension_qualification_ci.py fails on a line with
+# no reason, on a finding that is not listed here, and on a listed entry the checker no longer
+# finds - a list that is never pruned stops describing the tree and starts hiding it.
+supabase/migrations/340_cashier_core.sql:156  # 340 is applied on production, and an applied file is never edited, so the call cannot be fixed where it is written. What makes the build work without touching it is the applier setting a search_path that includes the extensions schema (and the ordering rule that goes with it). This entry is a fact about what is possible, not a debt waiting to be paid: nothing is coming to change this line.

@@ -4,10 +4,6 @@
 -- delivered, charge the customer the delivery fee only, pay the captain that
 -- fee from the platform as one countable ledger row, and be idempotent.
 -- Run after migration 849. Synthetic fixtures; everything rolls back.
--- 1338 added a third argument: whether the captain collected the fee in cash
--- at the door. Every case here is the platform-borne path (the customer
--- refused and did not pay), so each call passes false explicitly rather than
--- letting the answer be guessed.
 BEGIN;
 SELECT plan(20);
 
@@ -50,6 +46,11 @@ BEGIN
            (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+  -- Match the measured arrival for the two earn-now calls.
+  INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
+    VALUES (d1, 30.1, 31.1, now())
+  ON CONFLICT (driver_id) DO UPDATE
+    SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, updated_at = EXCLUDED.updated_at;
   -- The customer scanned the dropoff code on o3: that delivery happened. The
   -- codes are issued by the rides insert trigger when the captain is assigned,
   -- so the scan stamps the row that already exists instead of creating one.
@@ -65,10 +66,10 @@ $t$, 'fixture: one captain, one customer, four delivering-or-not orders');
 -- who may call it
 SELECT set_config('request.jwt.claim.sub', (SELECT cust FROM _t849)::text, true);
 SELECT set_config('role', 'authenticated', true);
-SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849), NULL, false) ->> 'code'),
+SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849)) ->> 'code'),
   'FORBIDDEN', 'the customer cannot report his own refusal');
 SELECT set_config('request.jwt.claim.sub', (SELECT other_uid FROM _t849)::text, true);
-SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849), NULL, false) ->> 'code'),
+SELECT is((public.captain_report_customer_refused((SELECT o1 FROM _t849)) ->> 'code'),
   'FORBIDDEN', 'another captain cannot report this order');
 SELECT set_config('role', 'postgres', true);
 
@@ -80,7 +81,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o2, NULL, false);
+  v := public.captain_report_customer_refused(t.o2);
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'INVALID_STATE' THEN
     RAISE EXCEPTION 'an order that is not delivering was closed: %', v;
@@ -99,7 +100,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o3, NULL, false);
+  v := public.captain_report_customer_refused(t.o3);
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'DELIVERY_PROVEN' THEN
     RAISE EXCEPTION 'an order the customer already scanned was closed as a refusal: %', v;
@@ -119,7 +120,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o1, 'اتصلت مرتين ومحدش رد', false);
+  v := public.captain_report_customer_refused(p_order_id => t.o1, p_note => 'اتصلت مرتين ومحدش رد');
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'the captain could not report the refusal: %', v;
@@ -165,7 +166,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o1, 'تاني', false);
+  v := public.captain_report_customer_refused(t.o1, 'تاني');
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'code' IS DISTINCT FROM 'ALREADY_REPORTED' THEN
     RAISE EXCEPTION 'a second report was not recognised: %', v;
@@ -189,7 +190,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o4, NULL, false);
+  v := public.captain_report_customer_refused(t.o4);
   PERFORM set_config('role', 'postgres', true);
   IF (v ->> 'fee_collected')::boolean IS NOT FALSE THEN
     RAISE EXCEPTION 'an unpaid order claimed the fee was collected: %', v;

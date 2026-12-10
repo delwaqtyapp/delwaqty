@@ -35,10 +35,13 @@
 -- Grants are the control here, not policies: these are functions, so there is
 -- no row to scope. `postgres` and `service_role` keep EXECUTE.
 --
+-- THE GUARDS STAY. Both bodies keep the check that was in front of them before
+-- this file, and the test exercises each one by restoring EXECUTE inside its own
+-- transaction. The grant is the door; the guard is what a re-grant would find
+-- behind it, and a guard that no test can reach is not a control.
+--
 -- Rollback: supabase/rollback/1304_revoke_dead_admin_rpcs_rollback.sql
 -- Security reviewer GO is required before this is applied to prod.
-
-BEGIN;
 
 DO $gate$
 DECLARE
@@ -90,4 +93,3 @@ BEGIN
 END
 $post$;
 
-COMMIT;

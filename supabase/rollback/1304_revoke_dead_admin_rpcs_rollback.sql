@@ -8,8 +8,6 @@
 -- Pre-state (baseline 23830-23832 and 534:266-267): EXECUTE to authenticated,
 -- postgres and service_role, with PUBLIC and anon revoked.
 
-BEGIN;
-
 GRANT EXECUTE ON FUNCTION public.admin_apply_role_template(uuid, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_admin_account(uuid, uuid, uuid, text) TO authenticated;
 
@@ -29,4 +27,3 @@ BEGIN
 END
 $post$;
 
-COMMIT;

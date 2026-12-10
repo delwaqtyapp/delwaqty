@@ -1,6 +1,8 @@
--- 1304: the two dead admin RPCs are not reachable from `authenticated`.
+-- 1304: the two dead admin RPCs are not reachable from `authenticated`, and the
+-- guards behind that door still refuse a non-owner.
 --
--- Two halves, the same shape as 1239 and 1302:
+-- THREE PARTS. The third is the one that keeps this file from becoming a test
+-- that reports success because it never reached the code it names:
 --
 --   1. THE GRANT, from the catalog: neither `admin_apply_role_template` nor
 --      `create_admin_account` grants EXECUTE to `authenticated` or `anon`, and
@@ -8,27 +10,38 @@
 --      because it is a question about the ACL and not about what this session
 --      can reach.
 --
---   2. THE OUTCOME: an authenticated owner - the most privileged client there
---      is, and the one whose calls the revoke also closes - is refused with
---      42501 when it calls either function. The owner rather than a plain admin
---      is the point: a plain admin might be refused by the function's own guard,
---      which is what this file is trying to stop being the only control.
+--   2. THE DOOR: an authenticated owner - the most privileged client there is,
+--      and the one whose calls the revoke also closes - is refused with 42501
+--      by the ACL, before either function body runs. A 42501 from the function's
+--      own guard would look identical by SQLSTATE, which is why the message is
+--      checked and why part 3 exists.
+--
+--   3. THE GUARD BEHIND THE DOOR: EXECUTE is restored inside this transaction
+--      only, and a non-owner authenticated caller is then refused by the
+--      function's own guard with its own message. Without this, a future
+--      re-grant would reopen both RPCs with nothing behind the door and every
+--      assertion here would still pass. The grant is rolled back with the rest.
 --
 -- The positive control is `service_role` still holding both, so a revoke that
 -- closed the function to the backend as well would fail here rather than pass.
 --
--- Rolled back. No fixtures: nothing is written, only refused.
+-- Rolled back. The fixture is the signup trigger's own row: `on_auth_user_created`
+-- inserts into `public.users` with ON CONFLICT (id) DO UPDATE, so this file
+-- inserts into `auth.users` and then UPDATEs the role. A second INSERT into
+-- `public.users` would collide on the primary key before any assertion ran.
 
 BEGIN;
 
 DO $$
 DECLARE
+  v_orig  text := current_user;
   v_owner uuid := gen_random_uuid();
+  v_probe uuid := gen_random_uuid();
   v_state text;
   v_err   text;
   v_bad   text[] := '{}';
 BEGIN
-  -- ── half 1: the ACL ────────────────────────────────────────────────────────
+  -- ── half 1: the ACL, from the catalog ──────────────────────────────────────
   IF has_function_privilege('authenticated', 'public.admin_apply_role_template(uuid,text,text)', 'EXECUTE') THEN
     v_bad := v_bad || '1304: authenticated still holds EXECUTE on admin_apply_role_template';
   END IF;
@@ -48,11 +61,20 @@ BEGIN
     v_bad := v_bad || '1304: service_role lost create_admin_account - the revoke went too far';
   END IF;
 
-  -- ── half 2: the outcome, as an authenticated owner ─────────────────────────
-  INSERT INTO auth.users(id, email) VALUES (v_owner, v_owner::text || '@zz1304w.invalid')
+  -- ── fixtures, as the connecting role ───────────────────────────────────────
+  INSERT INTO auth.users(id, email) VALUES
+    (v_owner, v_owner::text || '@zz1304w.invalid'),
+    (v_probe, v_probe::text || '@zz1304w.invalid')
     ON CONFLICT DO NOTHING;
-  INSERT INTO public.users(id, email, role) VALUES (v_owner, v_owner::text || '@zz1304w.invalid', 'owner');
+  -- the signup trigger has created both rows as customers; only the role moves
+  UPDATE public.users SET role = 'owner' WHERE id = v_owner;
 
+  -- the probe must not be the owner, or half 3 would pass for the wrong reason
+  IF public._is_owner_uid(v_probe) THEN
+    v_bad := v_bad || '1304: the probe is the owner account, so half 3 proves nothing';
+  END IF;
+
+  -- ── half 2: the door, as an authenticated owner ────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   PERFORM set_config('role', 'authenticated', true);
 
@@ -61,8 +83,10 @@ BEGIN
     PERFORM public.admin_apply_role_template(v_owner, 'zz1304w_role', 'probe');
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
   IF v_state IS DISTINCT FROM '42501' THEN
-    v_bad := v_bad || format('1304: an authenticated owner could still execute admin_apply_role_template (state %s, error %s) - the grant is the control here, so a 42501 from the function''s own guard would also look like a pass and is why the ACL half above is read separately',
+    v_bad := v_bad || format('1304: an authenticated owner could still execute admin_apply_role_template (state %s, error %s)',
                              coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
+  ELSIF v_err NOT LIKE '%permission denied for function%' THEN
+    v_bad := v_bad || format('1304: the owner was refused, but not by the ACL (%s) - a guard refusal here would hide a missing revoke', v_err);
   END IF;
 
   v_state := NULL; v_err := NULL;
@@ -72,6 +96,46 @@ BEGIN
   IF v_state IS DISTINCT FROM '42501' THEN
     v_bad := v_bad || format('1304: an authenticated owner could still execute create_admin_account (state %s, error %s)',
                              coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
+  ELSIF v_err NOT LIKE '%permission denied for function%' THEN
+    v_bad := v_bad || format('1304: the owner was refused create_admin_account, but not by the ACL (%s)', v_err);
+  END IF;
+
+  -- ── half 3: the guard behind the door ──────────────────────────────────────
+  -- The grant is restored for the length of this transaction so the guard is
+  -- reached rather than assumed. This is the only place in the tree that
+  -- exercises either guard, and it rolls back with everything else.
+  PERFORM set_config('role', v_orig, true);
+  GRANT EXECUTE ON FUNCTION public.admin_apply_role_template(uuid, text, text) TO authenticated;
+  GRANT EXECUTE ON FUNCTION public.create_admin_account(uuid, uuid, uuid, text) TO authenticated;
+
+  PERFORM set_config('request.jwt.claim.sub', v_probe::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+
+  v_state := NULL; v_err := NULL;
+  BEGIN
+    PERFORM public.create_admin_account(v_probe, NULL::uuid, NULL::uuid, 'descendants');
+  EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
+  IF v_state IS DISTINCT FROM '42501' OR v_err NOT LIKE '%forbidden: owner only%' THEN
+    v_bad := v_bad || format('1304: with EXECUTE restored, a non-owner was not refused by create_admin_account''s own guard (state %s, error %s) - the revoke is then the only lock and a re-grant reopens the RPC',
+                             coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
+  END IF;
+
+  v_state := NULL; v_err := NULL;
+  BEGIN
+    PERFORM public.admin_apply_role_template(v_probe, 'zz1304w_role', 'probe');
+  EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
+  IF v_state IS DISTINCT FROM '42501' OR v_err NOT LIKE '%APPOINT_NO_PERMISSION%' THEN
+    v_bad := v_bad || format('1304: with EXECUTE restored, a non-owner was not refused by admin_apply_role_template''s own gate (state %s, error %s)',
+                             coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
+  END IF;
+
+  -- back to the connecting role, and take the restored grant away again
+  PERFORM set_config('role', v_orig, true);
+  REVOKE EXECUTE ON FUNCTION public.admin_apply_role_template(uuid, text, text) FROM authenticated;
+  REVOKE EXECUTE ON FUNCTION public.create_admin_account(uuid, uuid, uuid, text) FROM authenticated;
+
+  IF has_function_privilege('authenticated', 'public.create_admin_account(uuid,uuid,uuid,text)', 'EXECUTE') THEN
+    v_bad := v_bad || '1304: the probe''s grant is still in place - the revoke above did not take';
   END IF;
 
   IF array_length(v_bad, 1) IS NOT NULL THEN

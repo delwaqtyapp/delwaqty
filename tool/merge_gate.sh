@@ -1051,6 +1051,34 @@ PRODUCED BY: |" 2)" \
   run_case "zmk a mistyped section marker is a refusal, not a fallthrough" 2 "$tmp/money.json" "ci lane" "" "$tmp/zmk.json" "" "is not a recognised section marker"
   LANE_LIST="$LANE_LIST_SAVED"
 
+  # The step summary, exercised through the function live() calls. Nothing in this suite reached
+  # the summary before: the head sat inside backticks in a double-quoted string, bash ran the sha
+  # as a command, and the count stayed at 76 with the defect present.
+  local sumf="$tmp/summary.md"
+  : > "$sumf"
+  GITHUB_STEP_SUMMARY="$sumf" step_summary 1691 "$head" "GATE PASS" 2>/dev/null
+  if grep -qxF -- "## merge gate: #1691 at $head" "$sumf"; then
+    pass=$((pass+1)); echo "PASS  zsum1 the step summary prints the head it judged, and does not run it"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum1 the step summary did not print the head, it printed: $(tr '\n' '|' < "$sumf")"
+  fi
+  if [ "$(grep -c 'GATE PASS' "$sumf")" = 1 ] && [ "$(grep -c '^```$' "$sumf")" = 2 ]; then
+    pass=$((pass+1)); echo "PASS  zsum2 the step summary carries the judgement once, inside one fenced block"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum2 the step summary did not carry the judgement once inside one fenced block"
+  fi
+  # live() judges once and uses the answer twice. A second judge_head call for the summary read the
+  # pull request, the verdicts and the checks again for one answer, and no case could see it.
+  local livebody njudge mgs
+  mgs=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tool/merge_gate.sh
+  livebody=$(sed -n '/^live() {/,/^}/p' "$mgs")
+  njudge=$(printf '%s\n' "$livebody" | grep -c 'judge_head "\$dir"')
+  if [ "$njudge" = 1 ]; then
+    pass=$((pass+1)); echo "PASS  zsum3 live() judges the head once"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum3 live() calls judge_head $njudge times, wanted once"
+  fi
+
   # --- the anchoring of the gate, which no fixture can express -----------------
   local root; root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   anchor_case() { # name want workflow script
@@ -1127,6 +1155,7 @@ mutations() {
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate summary_runs_the_sha zsum1
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1191,6 +1220,20 @@ judge_head() { # <dir> [approved] [produced_raw]
     return 4
   fi
   gate "$dir" "$produced" "$approved" "$produced_raw"
+}
+
+# The step summary is written by one function, so the self-test can exercise the code the job
+# actually runs. It used to be built inline in live(), and no case reached live(), so a summary
+# line that executed the sha as a command was invisible to 76 passing cases.
+step_summary() { # <pr> <head> <judgement>
+  # The head is printed, never run. MUTANT=summary_runs_the_sha restores the defect - the head
+  # interpolated through a command substitution - so the suite can be shown to go red without the fix.
+  if [ "$MUTANT" = "summary_runs_the_sha" ]; then
+    echo "## merge gate: #$1 at $($2)" >> "$GITHUB_STEP_SUMMARY"
+  else
+    echo "## merge gate: #$1 at $2" >> "$GITHUB_STEP_SUMMARY"
+  fi
+  { echo '```'; printf '%s\n' "$3"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 }
 
 live() {
@@ -1271,7 +1314,7 @@ live() {
   out=$(judge_head "$dir" 2>&1); rc=$?
   printf '%s\n' "$out"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at $head"; echo '```'; printf '%s\n' "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    step_summary "$n" "$head" "$out"
   fi
   rm -rf "$dir"
   return $rc

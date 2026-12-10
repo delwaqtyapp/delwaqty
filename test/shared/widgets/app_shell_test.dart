@@ -85,9 +85,8 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
         locale: locale ?? const Locale('en'),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
           child: child ?? const SizedBox.shrink(),
         ),
       ),

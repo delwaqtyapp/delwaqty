@@ -32,6 +32,14 @@ abstract final class AppColors {
   /// Vibrant violet used at the light end of brand gradients.
   static const Color brandViolet = Color(0xFF8B5CF6);
 
+  /// Violet used as the fill of filled buttons in dark mode.
+  ///
+  /// White labels on [brandViolet] measure 4.23:1, under the 4.5:1 floor
+  /// for body text. On this shade they measure 4.81:1. The accent itself
+  /// stays [brandViolet], which measures 4.05:1 on [surfaceDark] and would
+  /// drop to 3.56:1 if it were darkened to carry the label.
+  static const Color brandVioletButton = Color(0xFF814FF5);
+
   /// Soft lavender tint used for subtle brand backgrounds.
   static const Color brandLavender = Color(0xFFEDE9FE);
 

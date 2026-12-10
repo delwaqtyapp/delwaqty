@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 
 namespace Delwaqty.Pos.Core.Sync
@@ -53,20 +54,36 @@ namespace Delwaqty.Pos.Core.Sync
                    string.Equals((reason ?? "").Trim(), ShiftNotOpen, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// Every refusal the server will repeat forever, as data.
+        ///
+        /// It is a list rather than rules inside IsTerminal because the owner's rule
+        /// (8 Dec) is that each of these has a clearing path the till can reach, and a
+        /// rule cannot be enumerated. The test that enforces it reads this list, so a
+        /// new terminal code arrives here and fails that test until it has a way back -
+        /// rather than being added in one place and forgotten in the other.
+        ///
+        ///   sale_void / SALE_HAS_RETURNS - the trigger refuses it on every attempt;
+        ///   rpc:daily_close / SHIFT_NOT_OPEN - there is no shift to close, and no retry
+        ///   will create one.
+        /// </summary>
+        public static IReadOnlyList<(string OpType, string Reason)> TerminalRefusals { get; } =
+            new[]
+            {
+                ("sale_void", SaleHasReturns),
+                ("rpc:daily_close", ShiftNotOpen),
+            };
+
         public static bool IsTerminal(string opType, string reason)
         {
             if (string.IsNullOrEmpty(reason)) return false;
             var r = reason.Trim();
-            // The void of a returned sale: the trigger refuses it on every attempt,
-            // so no number of retries will ever make it land.
-            if (string.Equals(opType, "sale_void", StringComparison.Ordinal) &&
-                string.Equals(r, SaleHasReturns, StringComparison.Ordinal))
-                return true;
-            // A close for a shift the server does not have open: it has nothing to
-            // close, and no retry will change that.
-            if (string.Equals(opType, "rpc:daily_close", StringComparison.Ordinal) &&
-                string.Equals(r, ShiftNotOpen, StringComparison.Ordinal))
-                return true;
+            foreach (var terminal in TerminalRefusals)
+            {
+                if (string.Equals(opType, terminal.OpType, StringComparison.Ordinal) &&
+                    string.Equals(r, terminal.Reason, StringComparison.Ordinal))
+                    return true;
+            }
             return false;
         }
 

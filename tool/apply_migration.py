@@ -36,10 +36,15 @@ THE GUARANTEES
     row's INSERT is the last statement before COMMIT, so "applied" and
     "recorded" cannot disagree: a failure anywhere rolls back the schema change
     and the row together, and a committed transaction leaves both.
-  * Refuses a file whose number is at or below the registry's high-water. The
-    high-water is computed from the digits of `version`, not from max(version):
-    as text, '877' sorts above '675' and below '945_x', so a text maximum is not
-    an ordering at all.
+  * Applies a file whose number is at or below the registry's high-water when
+    the registry holds no row for it, and refuses it when the row is there.
+    The question this answers is "has this file ever been applied", not "is
+    this file older than the mark": a migration that was silently skipped has
+    no row, and refusing it by number is what left 797, 798 and 803 unapplied
+    on production while the tree carried them. The high-water is still
+    computed and printed - from the digits of `version`, not from max(version),
+    because as text '877' sorts above '675' and below '945_x' and a text
+    maximum is not an ordering at all - but it no longer decides anything.
   * Refuses a version that is already recorded, and re-checks that inside the
     transaction, so two operators running at once cannot both apply it.
   * Refuses a file whose checksum does not match the text recorded for that
@@ -875,12 +880,9 @@ def build_batch(migration):
         "    RAISE EXCEPTION 'refused: version %% is already recorded in "
         "%(ledger)s', %(v)s;\n"
         "  END IF;\n"
-        "  SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)\n"
-        "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
-        "  IF v_hw >= %(digits)d THEN\n"
-        "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
-        "high-water %%', %(v)s, v_hw;\n"
-        "  END IF;\n"
+        "  -- No high-water arm. A version with no row is unapplied whether its\n"
+        "  -- number is above or below the mark; the recorded check above is the\n"
+        "  -- only condition that refuses.\n"
         "END\n"
         "%(t)s;\n"
     ) % {
@@ -965,8 +967,9 @@ def plan(transport, migrations):
             reason = ("already recorded as %r%s"
                       % (name or migration.name,
                          " with different text" if md5 and md5 != migration.md5 else ""))
-        elif migration.digits <= hw:
-            reason = "at or below the registry high-water %d" % hw
+        # A file below the high-water with no row is a file that was never
+        # applied: a skipped migration, not a re-apply. It is planned like any
+        # other. The recorded-row branch above is the only thing that refuses.
         decisions.append((migration, reason))
     return hw, decisions
 
@@ -1646,8 +1649,37 @@ def self_test():
     case("the batch records the version and the whole stem",
          "'878'" in batch and "'878_probe'" in batch)
     case("the batch records the file text", "ARRAY[$migration_body_878$SELECT 1;$migration_body_878$]" in batch)
-    case("the guard refuses at or below high-water", "high-water" in batch)
+    case("the guard no longer refuses on high-water",
+         "is at or below the registry high-water" not in batch)
     case("the guard refuses an already recorded version", "already recorded" in batch)
+
+    # The high-water does not decide anything any more. The question is whether
+    # the version has a row, because a migration that was skipped has no row and
+    # refusing it by number is what left 797/798/803 unapplied on production.
+    class _FakeTransport:
+        def __init__(self, hw, rows):
+            self.hw, self._rows = hw, rows
+
+        def rows(self, sql):
+            return [[str(self.hw)]] if "max(" in sql else self._rows
+
+        def read_only_rows(self, sql):
+            return self.rows(sql)
+
+    low = tmp / "010_probe_below.sql"
+    low.write_text("SELECT 1;\n", encoding="utf-8")
+    _, d1 = plan(_FakeTransport(500, []), [Migration(low)])
+    case("below the high-water and unrecorded: planned to apply", d1[0][1] is None)
+    _, d2 = plan(_FakeTransport(500, [["010", "probe_below", ""]]), [Migration(low)])
+    case("below the high-water and recorded: refused, naming the row",
+         d2[0][1] is not None and "already recorded" in d2[0][1])
+    high = tmp / "900_probe_above.sql"
+    high.write_text("SELECT 1;\n", encoding="utf-8")
+    _, d3 = plan(_FakeTransport(500, []), [Migration(high)])
+    case("above the high-water and unrecorded: planned to apply", d3[0][1] is None)
+    _, d4 = plan(_FakeTransport(500, [["900", "probe_above", ""]]), [Migration(high)])
+    case("above the high-water and recorded: refused",
+         d4[0][1] is not None and "already recorded" in d4[0][1])
 
     # A tag that collides with the file is escaped rather than trusted.
     collide = tmp / "879_probe.sql"

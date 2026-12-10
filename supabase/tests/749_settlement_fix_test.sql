@@ -4917,7 +4917,7 @@ BEGIN
 END $do$;
 $ins_reassign$, '749 a reassign releases the old hold and covers the new captain; an unassign releases it');
 
--- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- ── Owner decision 2026-12-05 14:52:10 (wamid [message id removed 2026-12-10]): ONE
 -- commission charge per cash order, taken at the QR scan ────────
 -- The prepaid wallet debit at the QR scan is the only charge. Earnings record
 -- the gross fare, so the withdrawable balance (SUM(driver_earnings.amount))

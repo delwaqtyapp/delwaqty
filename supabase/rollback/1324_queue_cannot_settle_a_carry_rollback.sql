@@ -1,16 +1,29 @@
 -- Rollback for 1324: restore admin_settle_for_shop to the body it had before this file.
 --
 -- Restored whole, not by reversing a string: the pre-image is 1174's body, 3890 characters, prosrc
--- md5 3ae3214610c2fd2c6fcbb56d233c5486. The guard refuses to touch a body that is not this file's,
--- and the postcheck proves the restored body is the pinned pre-image.
+-- md5 3ae3214610c2fd2c6fcbb56d233c5486.
+--
+-- TWO BODIES ARE ACCEPTABLE HERE AND NO THIRD ONE IS. The pre-image is what 1324 replaced; the
+-- post-image is what it installed, prosrc md5 4d651af4a389676c523a884455d74d10. A body that is neither belongs to a later change
+-- that patched this function after 1324 ran, and restoring the pre-image over it would silently
+-- un-apply that change and then report success, because the postcheck would find exactly the
+-- pre-image it pinned.
 
 DO $pre$
-DECLARE v_def text;
+DECLARE v_src text; v_md5 text;
 BEGIN
-  v_def := pg_get_functiondef('public.admin_settle_for_shop(uuid,text)'::regprocedure);
-  IF position('CARRIED_SHORTFALL_NOT_SETTLED_BY_QUEUE' in v_def) = 0 THEN
-    RAISE NOTICE '1324 rollback: admin_settle_for_shop carries no carried-shortfall refusal; nothing to roll back';
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_settle_for_shop(uuid,text)'::regprocedure;
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1324 rollback: public.admin_settle_for_shop(uuid,text) does not exist';
+  END IF;
+  v_md5 := md5(v_src);
+  IF v_md5 = '3ae3214610c2fd2c6fcbb56d233c5486' THEN
+    RAISE NOTICE '1324 rollback: the installed body is the pre-image, so this file is not applied; nothing to roll back';
     RETURN;
+  END IF;
+  IF v_md5 <> '4d651af4a389676c523a884455d74d10' THEN
+    RAISE EXCEPTION '1324 rollback: the installed body is neither the pre-image (3ae3214610c2fd2c6fcbb56d233c5486) nor the post-image (4d651af4a389676c523a884455d74d10), so a later change owns this function and rolling 1324 back would silently un-apply it. Nothing has been changed by this attempt.';
   END IF;
 END
 $pre$;
@@ -21,7 +34,6 @@ CREATE OR REPLACE FUNCTION public.admin_settle_for_shop(p_queue_id uuid, p_reaso
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   q public.cash_settlement_queue%ROWTYPE;
   v_ob public.driver_obligations%ROWTYPE;

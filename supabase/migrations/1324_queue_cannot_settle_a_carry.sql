@@ -15,8 +15,14 @@
 -- happened.
 --
 -- WHAT THIS FILE CHANGES. One refusal, placed after the case and obligation checks and before the
--- settlement primitive, so a refused call writes nothing at all: no settlement, no queue state
--- change, no notification to the shop and none to the captain. The refusal names the routes that
+-- settlement primitive, so a refused call writes nothing about the money at all: no settlement, no
+-- queue state change, no notification to the shop and none to the captain. It does write one audit
+-- row, because an admin trying to settle a carry is a thing the owner should be able to see.
+--
+-- BOTH BODIES ARE PINNED. This file refuses to run against a body that is not the pre-image, its
+-- postcheck proves the body it installed is the post-image, and the rollback refuses when the
+-- installed body is neither - a body that is neither belongs to a later change, and restoring the
+-- pre-image over it would silently un-apply that change and then report success. The refusal names the routes that
 -- can close a carry - the merchant's own confirmation, or the captain's remittance QR - and says to
 -- dismiss the case and raise it to the owner when neither fits. A refusal that leaves a human with
 -- a dead end is a refusal that gets worked around.
@@ -55,7 +61,6 @@ CREATE OR REPLACE FUNCTION public.admin_settle_for_shop(p_queue_id uuid, p_reaso
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   q public.cash_settlement_queue%ROWTYPE;
   v_ob public.driver_obligations%ROWTYPE;
@@ -96,6 +101,15 @@ BEGIN
   -- state and the queue row stays open for a human. The refusal names the routes that can close a
   -- carry, because a door that only says no gets worked around.
   IF v_ob.carried_at IS NOT NULL THEN
+    -- Logged before the return, and only the log: no settlement, no queue stamp, no notification.
+    -- The trace is the point - an admin who tries to settle a carry through this queue is visible
+    -- to the owner, and the row he tried it on is untouched.
+    PERFORM public.log_admin_action(
+      'OBLIGATION_CARRY_NOT_SETTLED_BY_QUEUE', 'driver_obligation',
+      v_ob.id::text, NULL,
+      jsonb_build_object('queue_id', q.id, 'amount', v_ob.amount, 'carried_at', v_ob.carried_at),
+      COALESCE(NULLIF(v_reason, ''), 'settling a carried shortfall through the admin queue was refused'),
+      'GLOBAL');
     RETURN jsonb_build_object(
       'ok', false,
       'code', 'CARRIED_SHORTFALL_NOT_SETTLED_BY_QUEUE',
@@ -152,22 +166,55 @@ END;
 $function$;
 
 DO $pc$
-DECLARE v_def text; v_n integer;
+DECLARE v_def text; v_n integer; v_bare text; v_guard integer; v_write integer;
   v_ref constant text := $q$  IF v_ob.carried_at IS NOT NULL THEN$q$;
 BEGIN
   v_def := pg_get_functiondef('public.admin_settle_for_shop(uuid,text)'::regprocedure);
-  v_n := (length(v_def) - length(replace(v_def, v_ref, ''))) / length(v_ref);
-  IF v_n <> 1 THEN
-    RAISE EXCEPTION '1324 postcheck: the carried-shortfall refusal appears % times, expected 1', v_n;
+
+  -- One assertion against the raw definition, so the postcheck checker can resolve it: the guard is
+  -- not in the pre-image, so finding it here can only be this file's doing.
+  IF position(v_ref in v_def) = 0 THEN
+    RAISE EXCEPTION '1324 postcheck: the carried-shortfall guard is not in the installed body at all';
   END IF;
-  IF position('CARRIED_SHORTFALL_NOT_SETTLED_BY_QUEUE' in v_def) = 0 THEN
+
+  -- Everything below is on the definition with its full-line comments stripped, because a count
+  -- over the raw text proves presence, not position, and a comment carrying the guard line would
+  -- satisfy it after the real guard was deleted.
+  SELECT string_agg(l, E'\n') INTO v_bare
+    FROM unnest(string_to_array(v_def, E'\n')) AS l
+   WHERE btrim(l) NOT LIKE '--%';
+
+  v_n := (length(v_bare) - length(replace(v_bare, v_ref, ''))) / length(v_ref);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1324 postcheck: the carried-shortfall guard appears % times with comments stripped, expected 1', v_n;
+  END IF;
+
+  v_guard := position(v_ref in v_bare);
+  v_write := position('PERFORM public._749_settle_obligation' in v_bare);
+  IF v_write = 0 THEN
+    RAISE EXCEPTION '1324 postcheck: the settlement primitive is not in the body at all';
+  END IF;
+  IF v_guard = 0 OR v_guard > v_write THEN
+    RAISE EXCEPTION '1324 postcheck: the guard sits at % and the settlement primitive at %, so the guard does not run before the settlement', v_guard, v_write;
+  END IF;
+
+  IF position('CARRIED_SHORTFALL_NOT_SETTLED_BY_QUEUE' in v_bare) = 0 THEN
     RAISE EXCEPTION '1324 postcheck: the refusal does not name itself';
   END IF;
-  IF position('_749_settle_obligation(v_ob.id' in v_def) = 0 THEN
+  IF position('OBLIGATION_CARRY_NOT_SETTLED_BY_QUEUE' in v_bare) = 0 THEN
+    RAISE EXCEPTION '1324 postcheck: the refusal leaves no audit trace';
+  END IF;
+  IF position('_749_settle_obligation(v_ob.id' in v_bare) = 0 THEN
     RAISE EXCEPTION '1324 postcheck: the settlement primitive is gone from the body this file wrote';
   END IF;
-  IF position('cash_settled_for_shop' in v_def) = 0 THEN
+  IF position('cash_settled_for_shop' in v_bare) = 0 THEN
     RAISE EXCEPTION '1324 postcheck: the shop notification is gone from the body this file wrote';
+  END IF;
+
+  -- The post-image, not just "a refusal is in there somewhere".
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_settle_for_shop(uuid,text)'::regprocedure))
+     <> '4d651af4a389676c523a884455d74d10' THEN
+    RAISE EXCEPTION '1324 postcheck: the installed body is not the post-image this file wrote (prosrc md5 %, expected 4d651af4a389676c523a884455d74d10)', md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_settle_for_shop(uuid,text)'::regprocedure));
   END IF;
 END
 $pc$;

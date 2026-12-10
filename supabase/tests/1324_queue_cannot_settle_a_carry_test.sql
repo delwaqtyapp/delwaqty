@@ -105,6 +105,19 @@ BEGIN
   ASSERT n = 0,
     format('the refusal wrote %s cash_settled_for_shop notification(s): it told the shop something false', n);
 
+  -- The trace: exactly one audit row, naming the right action, the right obligation and the admin.
+  -- A refusal that logs nothing is invisible; a refusal that logs twice looks like it happened
+  -- twice, and an audit trail that can double is not evidence.
+  ASSERT (SELECT count(*) FROM public.audit_log
+           WHERE action = 'OBLIGATION_CARRY_NOT_SETTLED_BY_QUEUE'
+             AND resource = 'driver_obligation'
+             AND resource_id = ob_carry::text
+             AND actor = ad) = 1,
+    format('the refusal left %s audit row(s) for the carry and the admin, expected exactly 1',
+           (SELECT count(*) FROM public.audit_log
+             WHERE action = 'OBLIGATION_CARRY_NOT_SETTLED_BY_QUEUE'
+               AND resource_id = ob_carry::text));
+
   -- the control: an ordinary case settles as it always did
   v := public.admin_settle_for_shop(q_plain, 'settling it');
   ASSERT coalesce((v->>'ok')::boolean, false),

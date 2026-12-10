@@ -9277,6 +9277,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get referralInviteCodeHint => 'كود الدعوة (اختياري)';
 
   @override
+  String get referralHaveCode => 'عندك كود دعوة؟';
+
+  @override
   String get referralCopyCode => 'نسخ الكود';
 
   @override

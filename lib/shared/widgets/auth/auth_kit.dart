@@ -347,6 +347,8 @@ class AuthField extends StatelessWidget {
     this.onSubmitted,
     this.autofillHints,
     this.ltr = false,
+    this.autofocus = false,
+    this.hintMaxLines = 1,
   });
 
   final TextEditingController controller;
@@ -363,6 +365,16 @@ class AuthField extends StatelessWidget {
 
   /// Latin input (email, phone, password) is typed left to right.
   final bool ltr;
+
+  /// Take focus when the field is first built. Off by default so existing
+  /// forms keep their current behaviour.
+  final bool autofocus;
+
+  /// How many lines the hint may wrap to. One by default: every field on
+  /// login, forgot password and reset password was already right, and a
+  /// long hint on one signup field is not a reason to re-wrap three screens
+  /// nobody re-rendered.
+  final int hintMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -383,6 +395,7 @@ class AuthField extends StatelessWidget {
       ),
       child: TextFormField(
         controller: controller,
+        autofocus: autofocus,
         obscureText: obscure,
         keyboardType: keyboardType,
         validator: validator,
@@ -398,7 +411,7 @@ class AuthField extends StatelessWidget {
         ),
         decoration: InputDecoration(
           hintText: hint,
-          hintMaxLines: 1,
+          hintMaxLines: hintMaxLines,
           hintStyle: const TextStyle(
             color: AuthKit.hint,
             fontSize: 14,
@@ -531,27 +544,87 @@ class AuthGradientButton extends StatelessWidget {
 
 /// Teal underlined link text used for "forgot password", "create account".
 class AuthLink extends StatelessWidget {
-  const AuthLink(this.text, {super.key, required this.onTap, this.size = 16});
+  const AuthLink(
+    this.text, {
+    super.key,
+    required this.onTap,
+    this.size = 16,
+    this.minTargetHeight,
+  });
 
   final String text;
   final VoidCallback onTap;
   final double size;
 
+  /// Grows the tappable box to at least this tall. Null keeps the link the
+  /// height of its own text, which is what a link inside a sentence wants;
+  /// a standalone line asks for 48 so the target is a finger's size.
+  final double? minTargetHeight;
+
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final color = AuthTone.of(context).link;
+    final label = Text(
+      text,
+      style: TextStyle(
+        fontSize: size,
+        fontWeight: FontWeight.w800,
+        color: color,
+        decoration: TextDecoration.underline,
+        decorationColor: color,
+      ),
+    );
+    final target = minTargetHeight == null
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            child: label,
+          )
+        : ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minTargetHeight!),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: label,
+              ),
+            ),
+          );
+    // A link is a control, not decoration: a screen reader gets a button
+    // with a tap action, and a keyboard reaches it with Tab and fires it
+    // with Enter or Space. This lives in the kit rather than at each call
+    // site, because two links on one screen that behave differently for a
+    // keyboard user read as the app being broken.
+    return Semantics(
+      container: true,
+      button: true,
+      // The label sits on this node, and the Text below is excluded, so the
+      // control speaks as one thing instead of a button with no name next to
+      // an unrelated piece of text.
+      label: text,
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            color: AuthTone.of(context).link,
-            decoration: TextDecoration.underline,
-            decorationColor: AuthTone.of(context).link,
+      child: ExcludeSemantics(
+        child: FocusableActionDetector(
+          mouseCursor: SystemMouseCursors.click,
+          actions: <Type, Action<Intent>>{
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                onTap();
+                return null;
+              },
+            ),
+            ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+              onInvoke: (_) {
+                onTap();
+                return null;
+              },
+            ),
+          },
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: target,
           ),
         ),
       ),

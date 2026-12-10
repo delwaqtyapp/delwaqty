@@ -9365,6 +9365,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get referralInviteCodeHint => 'Invite code (optional)';
 
   @override
+  String get referralHaveCode => 'Have an invite code?';
+
+  @override
   String get referralCopyCode => 'Copy code';
 
   @override

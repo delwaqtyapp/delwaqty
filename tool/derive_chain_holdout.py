@@ -48,6 +48,13 @@ def parse(path):
             if not m:
                 sys.exit("DEPENDENCIES.txt:%d: not a `N requires ...` line: %r" % (n, line.rstrip()))
             num, rest = m.group(1), m.group(2)
+            # `N requires none` is a valid line: an absence is an answer. Without this, the whole
+            # value `none` became a requirement on a migration called `none`, and the check below
+            # refused because no file named `none` exists - "nothing" read as "something with the
+            # wrong name", which is the third time a parser in this tree has done that today.
+            if rest.strip().lower() == "none":
+                deps.setdefault(num, set())
+                continue
             targets = [t for t in re.split(r"[\s,]+", rest) if t]
             deps.setdefault(num, set()).update(targets)
     return deps
@@ -88,6 +95,47 @@ def find_cycle(deps):
     return None
 
 
+def self_test():
+    """parse()'s own tests, including the `none` literal."""
+    import tempfile
+    failures = 0
+
+    def case(label, text, want):
+        nonlocal failures
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "DEPENDENCIES.txt")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            try:
+                got = parse(path)
+            except SystemExit:
+                got = "refused"
+        if got == want:
+            print("self-test ok: " + label)
+        else:
+            failures += 1
+            print("self-test FAIL: %s (got %r, wanted %r)" % (label, got, want))
+
+    case("`none` means no requirement, not a migration called none",
+         "1308 requires none\n", {"1308": set()})
+    case("`none` is case-insensitive and tolerant of spacing",
+         "1308 requires   NONE  \n", {"1308": set()})
+    case("an ordinary requirement still parses",
+         "1309 requires 1313\n", {"1309": {"1313"}})
+    case("several targets still parse",
+         "1309 requires 1313, 1296\n", {"1309": {"1313", "1296"}})
+    case("a comment and a blank line are ignored",
+         "# a comment\n\n1309 requires 1313\n", {"1309": {"1313"}})
+    case("a line that is not a requirement is refused",
+         "this is not a line\n", "refused")
+
+    if failures:
+        print("self-test: %d case(s) wrong" % failures)
+        return 1
+    print("self-test: 6 case(s) ok")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--migrations", default="supabase/migrations")
@@ -95,9 +143,14 @@ def main():
     ap.add_argument("--roots", default=" ".join(ROOTS))
     ap.add_argument("--paths-only", action="store_true",
                     help="print only the file paths to hold out, nothing on stdout for the caller to parse")
+    ap.add_argument("--self-test", action="store_true",
+                    help="test parse() and exit; nothing is read from the tree")
     ap.add_argument("--allow-absent-roots", action="store_true",
                     help="on a ref that does not carry the returns chain, print nothing and exit 0")
     args = ap.parse_args()
+
+    if args.self_test:
+        return self_test()
 
     deps = parse(args.dependencies)
     present = files_by_number(args.migrations)
@@ -169,4 +222,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main() or 0)

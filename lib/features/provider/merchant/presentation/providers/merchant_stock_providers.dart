@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 /// Inventory for one merchant.
@@ -97,6 +99,152 @@ final merchantStockProvider =
           )
           .toList();
     });
+
+/// One page of the stock screen, with the count of rows behind it.
+///
+/// `total` is what the server says matched the query, not the length of this page,
+/// so the screen can tell a merchant there is more without guessing.
+class MerchantStockPage {
+  const MerchantStockPage({
+    required this.items,
+    required this.total,
+    this.lowStockCount,
+    this.outOfStockCount,
+  });
+
+  final List<MerchantStockItem> items;
+  final int total;
+
+  /// Whole-shop counts, when the server sends them. Null means the payload did not
+  /// carry them: the page then counts the rows it holds, which is only the whole shop
+  /// when [hasMore] is false. Null is not the same as zero and must not be shown as 0.
+  final int? lowStockCount;
+  final int? outOfStockCount;
+
+  bool get hasMore => items.length < total;
+}
+
+/// Reads one page of `merchant_inventory_page` into rows.
+///
+/// Pure apart from the call itself, so the payload shape is testable without a client.
+MerchantStockPage stockPageFromPayload(Map<String, dynamic> payload) {
+  final items = ((payload['items'] as List?) ?? const [])
+      .map(
+        (raw) => stockItemFromBoardRow(Map<String, dynamic>.from(raw as Map)),
+      )
+      .toList();
+  return MerchantStockPage(
+    items: items,
+    total: (payload['total'] as num?)?.toInt() ?? items.length,
+    lowStockCount: (payload['low_stock_count'] as num?)?.toInt(),
+    outOfStockCount: (payload['out_of_stock_count'] as num?)?.toInt(),
+  );
+}
+
+/// Whether 1311's paged read exists on the database this app is talking to.
+///
+/// The apps install from GitHub releases, so a build can reach a phone before the
+/// migration reaches the database. Rather than assume an order we cannot observe, ask
+/// once: the answer decides between the paged read and the board, and the board branch
+/// is deleted the day 1311 is live in production.
+///
+/// Only a missing function means "not yet". A probe that fails any other way is also
+/// false here, because the real read will fail loudly on its own rather than hide.
+final merchantInventoryPageAvailableProvider = FutureProvider<bool>((
+  ref,
+) async {
+  final merchantId = await ref.watch(providerMerchantIdProvider.future);
+  if (merchantId.isEmpty) return false;
+  try {
+    final client = ref.watch(supabaseClientProvider);
+    final res = await client.rpc(
+      'merchant_inventory_page',
+      params: {'p_merchant_id': merchantId, 'p_limit': 1, 'p_offset': 0},
+    );
+    return res is Map;
+  } catch (_) {
+    // PGRST202 when the function is not in PostgREST's schema cache yet.
+    return false;
+  }
+});
+
+/// Rows per request. The function clamps to 200 itself; this is the same number said
+/// once on the client so the two cannot drift without someone noticing.
+const int stockPageSize = 200;
+
+/// The rows the stock screen holds for one merchant and one search.
+///
+/// Paged when 1311 is live, and exactly the board when it is not. The fallback keeps
+/// today's behaviour whole: every row the board returns, filtered on the client.
+final merchantStockPageProvider = FutureProvider.autoDispose
+    .family<MerchantStockPage, ({String merchantId, String query})>((
+      ref,
+      arg,
+    ) async {
+      if (arg.merchantId.isEmpty) {
+        return const MerchantStockPage(items: [], total: 0);
+      }
+      final query = arg.query.trim();
+      final paged = await ref.watch(
+        merchantInventoryPageAvailableProvider.future,
+      );
+      if (!paged) {
+        final items = await ref.watch(
+          merchantStockProvider(arg.merchantId).future,
+        );
+        final filtered = query.isEmpty
+            ? items
+            : items.where((i) => stockItemMatchesQuery(i, query)).toList();
+        return MerchantStockPage(items: filtered, total: filtered.length);
+      }
+      final client = ref.watch(supabaseClientProvider);
+      final res = await client.rpc(
+        'merchant_inventory_page',
+        params: {
+          'p_merchant_id': arg.merchantId,
+          'p_limit': stockPageSize,
+          'p_offset': 0,
+          'p_search': query.isEmpty ? null : query,
+        },
+      ) as Map<String, dynamic>;
+      return stockPageFromPayload(res);
+    });
+
+/// Fetches the page after the rows already on screen.
+class StockPager {
+  StockPager(this._ref);
+
+  final Ref _ref;
+
+  Future<List<MerchantStockItem>> nextPage(
+    String merchantId, {
+    required int offset,
+    String query = '',
+  }) async {
+    final client = _ref.read(supabaseClientProvider);
+    final trimmed = query.trim();
+    final res = await client.rpc(
+      'merchant_inventory_page',
+      params: {
+        'p_merchant_id': merchantId,
+        'p_limit': stockPageSize,
+        'p_offset': offset,
+        'p_search': trimmed.isEmpty ? null : trimmed,
+      },
+    ) as Map<String, dynamic>;
+    return stockPageFromPayload(res).items;
+  }
+}
+
+final stockPagerProvider = Provider<StockPager>(StockPager.new);
+
+/// Rows fetched after the first page, keyed by the same argument as the page itself,
+/// so a new search starts with an empty tail without anyone remembering to clear it.
+final stockExtraPagesProvider =
+    StateProvider.family<
+      List<MerchantStockItem>,
+      ({String merchantId, String query})
+    >((ref, arg) => const []);
 
 /// One item of cashier_inventory_board as a stock row. Pure, so the fields the
 /// search needs (barcode, name_ar) are tested without a client.

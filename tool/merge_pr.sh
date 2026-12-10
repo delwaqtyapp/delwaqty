@@ -20,7 +20,14 @@
 #    A hold that a merge cannot read is not a hold. Removing the file is a commit, so lifting a
 #    hold is as visible as imposing one.
 #
-# Usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--dry-run]
+# 4. R3's carry, when one is asked for. `--carry-from <sha>` is handed to the gate unchanged: a
+#    verdict at an earlier head still covers this one when a merge from the base branch touched none
+#    of the files it covers, and the gate - not this script - decides whether that is true. The
+#    required check `verdict-lanes` has to carry the same verdict, which is what a dispatch of the
+#    merge gate with `carry_from` publishes; without that, GitHub blocks the merge however this
+#    script answers.
+#
+# Usage: tool/merge_pr.sh --pr N [--carry-from SHA] [--method merge|squash|rebase] [--dry-run]
 #
 # Requires GITHUB_TOKEN or TOKEN in the environment, with admin read on the repository: the
 # protection endpoint returns 403 to a token that cannot see it, and that is a refusal here.
@@ -35,10 +42,12 @@ BRANCH="${BASE_BRANCH:-master}"
 METHOD="merge"
 DRY=0
 PR=""
+CARRY=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr) PR="${2:-}"; shift 2 ;;
+    --carry-from) CARRY=$(printf '%s' "${2:-}" | tr 'A-F' 'a-f'); shift 2 ;;
     --method) METHOD="${2:-}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
@@ -46,7 +55,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$PR" ] || { echo "usage: tool/merge_pr.sh --pr N [--method merge|squash|rebase] [--dry-run]" >&2; exit 2; }
+[ -n "$PR" ] || { echo "usage: tool/merge_pr.sh --pr N [--carry-from SHA] [--method merge|squash|rebase] [--dry-run]" >&2; exit 2; }
+# A carry names one commit. A prefix would start matching a different one as the tree grows, and the
+# gate refuses it too; refusing it here says so before the protection call is spent.
+if [ -n "$CARRY" ]; then
+  case "$CARRY" in
+    *[!0-9a-f]*) echo "REFUSED: --carry-from '$CARRY' is not a hex commit sha." >&2; exit 2 ;;
+  esac
+  [ "${#CARRY}" = 40 ] || { echo "REFUSED: --carry-from '$CARRY' is not a full 40-character commit sha. A carry names one commit." >&2; exit 2; }
+fi
 # A squashed or rebased merge rewrites the commits, and the commits are where a lane's identity
 # lives: PRODUCED BY is checked against what the tree says, so squash turns a reviewed change into
 # one whose producer nobody can read. Merge commits only.
@@ -143,8 +160,10 @@ if [ "$prc" != 0 ]; then
 fi
 
 
-echo "== 2. the gate at that head"
-if ! bash tool/merge_gate.sh --pr "$PR" --repo "$REPO"; then
+echo "== 2. the gate at that head${CARRY:+ (carrying the verdict at $CARRY)}"
+gate_args=(--pr "$PR" --repo "$REPO")
+[ -n "$CARRY" ] && gate_args+=(--carry-from "$CARRY")
+if ! bash tool/merge_gate.sh "${gate_args[@]}"; then
   echo "REFUSED: the gate did not pass at $head. Nothing merged." >&2
   exit 1
 fi

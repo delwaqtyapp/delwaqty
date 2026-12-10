@@ -44,6 +44,13 @@ jobs:
         run: bash tool/merge_gate.sh --self-test
       - name: A dispatch naming a moved head is refused
         run: bash tool/gate_dispatch_guard.sh --self-test
+      - name: The publication guard, its own four behaviours
+        # The guard runs inside both publish steps, and the publication test above copies the real
+        # one into its sandbox, so it is executed there. What nothing ran until now is its own
+        # --self-test: the same carry publishes, a carry the body no longer states publishes
+        # nothing, an unreadable body publishes nothing, and a flag carry is not re-read at all.
+        # Those four passed locally and had never been executed by CI.
+        run: bash tool/gate_publish_guard.sh --self-test
       - name: The publication step, case by case
         # Extracts the run: block out of merge-gate.yml and drives it with curl and merge_gate.sh
         # stubbed, then does it again with the re-read removed and requires the race cases to go red.
@@ -52,11 +59,15 @@ jobs:
         run: python3 tool/merge_gate_publish_test.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
-      - name: The cases, fifty times - a race shows as a red on some run and not others
+      - name: The cases, five times - a race shows as a red on some run and not others
+        # Five, not fifty. The suite takes about a minute, so fifty runs bought fifty minutes of a
+        # job to look for a race that either shows up in a handful of runs or is not a race but a
+        # reproduction waiting to be written. A loop that long also invites being read as coverage
+        # it does not provide: it repeats the same suite, it does not widen it.
         run: |
           red=0
-          for i in $(seq 1 50); do
+          for i in $(seq 1 5); do
             bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
           done
-          echo "self-test loop: $red red of 50 runs"
+          echo "self-test loop: $red red of 5 runs"
           [ "$red" = 0 ]

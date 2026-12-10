@@ -8,6 +8,16 @@
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #
+# A CARRY. A verdict names the head it was written on, and a merge from the base branch moves that
+# head without changing the change. `--carry-from <sha>` asks the gate to move a GO from an earlier
+# head to this one, and R3 is the rule it applies: the earlier head must carry a GO, it must be an
+# ancestor of this head, the base merge must touch none of the files the verdict covers, and every
+# one of those files must have a byte-identical blob at both heads. Any of those failing is a
+# refusal that names which one. The verdict format itself is unchanged: a carry names a head,
+# because a head is what verdicts in this tree name, and the comparison is the gate's own work -
+# there is then only one place that computes it, so there is no second computation to disagree
+# with the first.
+#
 # MUTANT is set only by --mutants, which removes one rule at a time so the suite can be shown to
 # go red without it. A rule whose test has never been red is untested.
 set -uo pipefail
@@ -39,8 +49,26 @@ VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
 NOVERDICT=0
+# The carry head. --carry-from sets it; MERGE_GATE_CARRY_FROM is the same request through the
+# environment, so the workflow that publishes the required check can ask for the carry the merge
+# lane asked for without a second, differently-shaped entry point.
+CARRY=$(printf '%s' "${CARRY:-${MERGE_GATE_CARRY_FROM:-}}" | tr 'A-F' 'a-f')
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
+
+# is_full_sha <value> -> 0 only for exactly 40 hex characters. A carry names one commit, and a
+# prefix is a name that starts matching a different commit as the tree grows: the same reason a
+# verdict's HEAD line is compared to a full head rather than to a name that nearly matches.
+is_full_sha() {
+  [ "${#1}" = 40 ] || return 1
+  case "$1" in *[!0-9a-f]*) return 1 ;; esac
+  return 0
+}
+
+# paths_of: the paths a compare or files answer names, one per line, both sides of a rename. A
+# rename touches two paths, and a set that carries only the new one lets a base merge that changes
+# the old one through: the PR deletes it, the merge edits it, and the path is in neither list.
+paths_of() { jq -r '(.files // [])[] | .filename, (.previous_filename // empty)'; }
 
 # The lane a producer string names, as one comparable key. The registry lists the strings verdicts
 # have actually used, and one lane can appear under more than one of them: `ci lane`, `delwaqty CI`
@@ -275,6 +303,112 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
     { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
+# carry_line <body> -> the full sha a CARRY-FROM: line states, or nothing.
+# Read the way a verdict is read: a fenced block and a blockquote are not statements by this pull
+# request, so a body that quotes a template, or a comment quoting someone else, asserts no carry.
+# The line lives in the pull request body rather than in an operator's command so that every run at
+# the head reads the same carry - a dispatch-only carry holds only until the next comment re-runs
+# the gate without it, which is a red that has nothing to do with the change.
+carry_line() {
+  printf '%s\n' "$1" | awk '
+    /^[[:space:]]*```/ { f = !f; next }
+    f == 1 { next }
+    /^[[:space:]]*>/ { next }
+    { print }' | sed -n 's/^[*_`[:space:]-]*CARRY-FROM[*_]*:[*_`[:space:]]*\([0-9a-fA-F]\{40\}\)[*_`[:space:]]*$/\1/p' | head -1 | tr 'A-F' 'a-f'
+}
+
+# carry_resolve <dir> <carry head> <head> <GO verdicts naming the carry head>
+#  0 the carry holds; 12 there is no GO on the carry head to carry; 2 the carry does not hold.
+# Reads the evidence live mode gathered into pr.json's carry object and decides, so the rule the
+# self-test drives is the rule that runs. Every refusal names the fact that failed, because a
+# refusal a lane cannot act on is a refusal that teaches people to re-run until it passes.
+carry_resolve() {
+  local dir=$1 carry=$2 head=$3 goes=$4
+  local mb status
+  # THIS COPY IS BELIEVED UNREACHABLE IN PRODUCTION, and it stays anyway: a refusal is not deleted
+  # on a reading. Every head that reaches gate() either carries a GO, which clears the carry in
+  # gate()'s note branch, or carries none, which judge_head() refuses before gate() is called. c18
+  # exists to kill carry_any_go on this copy; it is not coverage of a live path. It becomes reachable
+  # if judge_head() is ever given a producer out of band (live() passes only the directory) or if the
+  # note branch that clears the carry on a head GO is removed. Open question, not a settled fact.
+  if [ "$MUTANT" != "carry_any_go" ] && [ "$goes" = 0 ]; then
+    echo "REFUSED: a carry was asked for from $carry, and no GO verdict names that head. A carry moves a signature from a head that was signed to one that was not; this head carries none, so there is nothing to carry. (exit 12)"
+    return 12
+  fi
+  status=$(jq -r '.carry.status // ""' "$dir/pr.json")
+  if [ "$MUTANT" != "carry_any_ancestor" ] && [ "$status" != "ahead" ]; then
+    echo "REFUSED: $carry is not an ancestor of $head (the comparison says '${status:-unknown}'), so this head was rewritten rather than carried forward. A rebase puts the same change on a different tree, and the verdict covers the tree it was written on, so no comparison of the diff can see the difference."
+    echo "  the carry head:        $carry"
+    echo "  the head being judged: $head"
+    return 2
+  fi
+  mb=$(jq -r '.carry.merge_base // ""' "$dir/pr.json")
+  # The third list the carry reads is what the base branch changed since the commit the verdict's
+  # diff was cut from, and it is the only one of the three with no fetch of its own to guard: the
+  # comparison at $carry_head...$head and the one at $base_sha...$carry_head both refuse at the
+  # API's 300-file cap, and this one is fetched the same way but its length was never checked. So
+  # the guard goes on the length the fetch produced, before either rule below can answer from it.
+  # Both rules read this list and both fail open on a truncated one: the base-touched refusal sees
+  # only the intersection, so a path past the cap reads as not touched; and the chain rule counts
+  # chain paths in it, so a migration the base added past the cap counts zero and a covered
+  # migration carries across a moved chain with every other condition still satisfied. That is the
+  # direction a carry must never get wrong, so a capped list is refused rather than trusted.
+  local bta_n
+  # The cap is on the API's own file list, not on the paths that list expands to. A comparison of 299
+  # files with one rename expands to 300 paths (the old name and the new one), and a test that
+  # counted paths refused a complete list - the safe direction, but a false refusal that would waste
+  # someone an afternoon. The number the API truncates at 300 is `.files`, so that is the number
+  # asked about. Fixtures do not carry it, and for them the path list is the only length there is.
+  if [ "$MUTANT" = "cap_counts_paths" ]; then
+    bta_n=$(jq -r '(.carry.base_touched_all // []) | length' "$dir/pr.json")
+  else
+    bta_n=$(jq -r '(.carry.base_move_files // ((.carry.base_touched_all // []) | length))' "$dir/pr.json")
+  fi
+  if [ "$MUTANT" != "carry_capped_base" ] && [ "$bta_n" -ge 300 ]; then
+    echo "REFUSED: the base branch's move since merge base ${mb:-unknown} names $bta_n paths, at or over the API's cap of 300 on a comparison's file list, so the paths it touched cannot be listed completely. A migration the base added can sit past the cap: the chain rule then counts zero and a covered migration carries across a moved chain with every other condition satisfied. A carry needs a complete base list, and the way through is a fresh GO at this head."
+    return 2
+  fi
+  if [ "$MUTANT" != "carry_any_base" ] && [ "$(jq -r '(.carry.base_touched // []) | length' "$dir/pr.json")" -gt 0 ]; then
+    echo "REFUSED: the merge base ${mb:-unknown} touches files the verdict at $carry covers, so the change the reviewer read is not the change this head makes:"
+    jq -r '(.carry.base_touched // [])[]' "$dir/pr.json" | sed 's/^/  /'
+    return 2
+  fi
+  # Byte-identity is not rule-identity for a migration. The chain is applied in number order, so a
+  # base move that adds or rewrites a migration changes what a signed migration does without touching
+  # one byte of it: one numbered below it runs before it and changes what it sees, one numbered above
+  # it can replace a function, a policy or a grant it created. The intersection above cannot see that,
+  # because the base's new migration is not a path the verdict covers. So a covered diff under
+  # migrations/, rollback/ or baseline/ plus any base move under any of those three is refused
+  # outright, and the way through is a fresh GO at the new head rather than a carry. Both sides test
+  # the same three prefixes: a covered rollback is a chain artifact too, because it reverses a
+  # numbered migration, and a base move that rewrote the migration it reverses changes what the
+  # rollback means even though no byte of the rollback moved.
+  if [ "$MUTANT" != "carry_any_base" ]; then
+    local mig_covered mig_base
+    mig_covered=$(jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); [(.carry.verdict_paths // [])[] | select(chain)] | length' "$dir/pr.json")
+    mig_base=$(jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); [(.carry.base_touched_all // [])[] | select(chain)] | length' "$dir/pr.json")
+    if [ "$mig_covered" -gt 0 ] && [ "$mig_base" -gt 0 ]; then
+      echo "REFUSED: this change carries a migration, and the base merge moved the migration chain, so the chain order is why the carry does not hold. A migration numbered below this one runs before it and changes what it sees; one numbered above it can replace a function, a policy or a grant it created. Byte-identical files are not the same change when the order around them moved. The way through is a fresh GO at this head, not a carry."
+      echo "  the base move touched:"
+      jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); (.carry.base_touched_all // [])[] | select(chain)' "$dir/pr.json" | sed 's/^/    /'
+      echo "  the verdict covers:"
+      jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); (.carry.verdict_paths // [])[] | select(chain)' "$dir/pr.json" | sed 's/^/    /'
+      return 2
+    fi
+  fi
+  if [ "$MUTANT" != "carry_any_paths" ] && [ "$(jq -r '(((.carry.verdict_paths // []) - (.carry.head_paths // [])) + ((.carry.head_paths // []) - (.carry.verdict_paths // []))) | length' "$dir/pr.json")" -gt 0 ]; then
+    echo "REFUSED: the diff at $head is not the diff the verdict at $carry covers. These paths are in one and not the other, so a change was added to or dropped from the diff after it was signed:"
+    jq -r '(((.carry.verdict_paths // []) - (.carry.head_paths // [])) + ((.carry.head_paths // []) - (.carry.verdict_paths // []))) | .[]' "$dir/pr.json" | sed 's/^/  /'
+    return 2
+  fi
+  if [ "$MUTANT" != "carry_any_moved" ] && [ "$(jq -r '(.carry.moved // []) | length' "$dir/pr.json")" -gt 0 ]; then
+    echo "REFUSED: these paths are not byte-identical at $carry and at $head, so the verdict at the earlier head does not cover this tree:"
+    jq -r '(.carry.moved // [])[]' "$dir/pr.json" | sed 's/^/  /'
+    return 2
+  fi
+  return 0
+}
+
 # --- the logic, over three fixture files -------------------------------------
 # pr.json      { "head": "<sha>", "files": ["path", ...], "rpc_hits": [{file,rpc}], "base_touched": [path] }
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
@@ -282,6 +416,8 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 gate() {
   local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2}
   local head; head=$(jq -r .head "$dir/pr.json")
+  local carry_head; carry_head=$(jq -r '.carry.head // ""' "$dir/pr.json")
+  [ "$MUTANT" = "no_carry" ] && carry_head=""
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   # The producer is keyed the same way an approver is. Keying it with norm() made `Delwaqty CI`
   # produce as `delwaqty ci` and approve as `ci`, so the producing lane was never subtracted and its
@@ -400,8 +536,32 @@ gate() {
     done < <(printf '%s\n' "${!win_id[@]}" | sort)
   fi
 
+  # The same reduction over the carry head, when a carry is on offer. A carry GO is judged at the
+  # head it names, so "that lane's latest verdict" means its latest verdict there - a lane that
+  # corrected its own verdict at the carry head is judged on the correction, and a lane that
+  # posted a second verdict there has superseded its first.
+  local -A cwin_id=() cwin_kind=()
+  if [ -n "$carry_head" ]; then
+    local ci ctotal cb cv chh cl ckey cid2
+    ctotal=$(jq 'length' "$dir/comments.json")
+    for ((ci=0; ci<ctotal; ci++)); do
+      cb=$(jq -r --argjson i "$ci" '.[$i].body // ""' "$dir/comments.json")
+      cv=$(verdict_of "$cb")
+      [ "$cv" = "OTHER" ] && continue
+      chh=$(field_of "$cb" "HEAD" | tr -d ' ')
+      names_tree "$chh" "$carry_head" || continue
+      cl=$(norm "$(field_of "$cb" "APPROVED BY")")
+      ckey=$(lane_canon "$cl")
+      [ -n "$ckey" ] || continue
+      cid2=$(jq -r --argjson i "$ci" '(.[$i].id // ($i + 1))' "$dir/comments.json")
+      if [ -z "${cwin_id[$ckey]:-}" ] || [ "${cid2:-0}" -gt "${cwin_id[$ckey]}" ]; then
+        cwin_id[$ckey]=$cid2; cwin_kind[$ckey]=$cv
+      fi
+    done
+  fi
+
   # 2. verdicts naming this head
-  local idx n total go_lanes=() hold_lanes=() l
+  local idx n total go_lanes=() carry_lanes=() hold_lanes=() l
   total=$(jq 'length' "$dir/comments.json")
   for ((idx=0; idx<total; idx++)); do
     local body v lane ch cid lane_key
@@ -428,34 +588,49 @@ gate() {
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
       GO)
-        if [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ]; then
-          # A GO that names this head and states no PRODUCED BY leaves the lane that produced the
-          # change unsubtracted, and it is the quietest way through: producers_at_head() returns an
-          # empty producer, canon_set() drops it, no " | " survives, the disagreement test has
-          # nothing to see, and the producing lane's own GO counts as one of the two approvals.
-          # Measured on the reviewer's fixture: a security GO naming `delwaqty ci lane` beside a
-          # `cashier-lane` GO with APPROVED BY: cashier-lane and no producer line was GATE PASS.
+        # A carry is a GO, so it is held to everything a GO is held to: the whole chain below runs
+        # for it, and only at the end is it routed to the carry set instead of the approving set.
+        # A carried verdict that skipped the chain would be a verdict that was never checked, and
+        # the chain is the only thing standing between a stale GO and a merge. Which head the GO
+        # names decides where it lands, and nothing else about it changes.
+        local go_scope=""
+        if [ -n "$ch" ] && [ -n "$lane_key" ] && names_tree "$ch" "$head"; then go_scope=this
+        elif [ -n "$carry_head" ] && [ -n "$ch" ] && [ -n "$lane_key" ] && names_tree "$ch" "$carry_head"; then go_scope=carry
+        fi
+        if [ -n "$go_scope" ]; then
+          # The reduction is over the head this GO names: this head for a GO that names it, and the
+          # carry head for a carry. A carry is a claim about the tree the verdict was written on, so
+          # the verdict that governs it is the one at that tree - that lane's latest verdict, or the
+          # one at carry_head when the diff it covered is unchanged, which is the condition
+          # carry_resolve() tests below.
+          local sid skind
+          if [ "$go_scope" = carry ]; then sid=${cwin_id[$nkey]:-}; skind=${cwin_kind[$nkey]:-}
+          else sid=${win_id[$nkey]:-}; skind=${win_kind[$nkey]:-}; fi
           local praw pcanon
           praw=$(field_of "$body" "PRODUCED BY")
           if [ "$MUTANT" = "raw_producer_field" ]; then pcanon=$praw; else pcanon=$(canon_set "$praw"); fi
-          if [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "${win_id[$nkey]:-}" != "$cid" ]; then
-            echo "SUPERSEDED: GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment ${win_id[$nkey]} (${win_kind[$nkey]}). Only a lane's latest verdict at this head counts, so this GO approves nothing and its PRODUCED BY is not subtracted from anyone."
+          if [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "$sid" != "$cid" ]; then
+            if [ "$go_scope" = carry ]; then
+              echo "SUPERSEDED: GO comment $cid names APPROVED BY '$lane' at the carry head $carry_head, and that lane's latest verdict there is comment $sid ($skind). Only a lane's latest verdict at the head it names counts, so this GO approves nothing and its PRODUCED BY is not subtracted from anyone."
+            else
+              echo "SUPERSEDED: GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment $sid ($skind). Only a lane's latest verdict at this head counts, so this GO approves nothing and its PRODUCED BY is not subtracted from anyone."
+            fi
           # The test is on the canonical set, not on the raw string: an empty field and a field that
           # canonicalises to nothing are the same thing, and `PRODUCED BY: |` is non-empty while
           # naming no lane at all. Testing the raw string let a GO pass per-verdict validation and
           # contribute no producer key, so nothing was subtracted and the lane approved its own work.
           elif [ "$MUTANT" != "no_missing_producer" ] && [ -z "$pcanon" ]; then
             if [ -z "$praw" ]; then
-              echo "REFUSED: GO comment $cid at this head names APPROVED BY '$lane' and carries no PRODUCED BY: line. The gate subtracts the producing lane from the approvers by name, so a GO with no PRODUCED BY leaves the lane that produced the change unsubtracted and free to approve its own work. Re-post that verdict with a PRODUCED BY: line naming the producing lane."
+              echo "REFUSED: GO comment $cid names APPROVED BY '$lane' and carries no PRODUCED BY: line. The gate subtracts the producing lane from the approvers by name, so a GO with no PRODUCED BY leaves the lane that produced the change unsubtracted and free to approve its own work. Re-post that verdict with a PRODUCED BY: line naming the producing lane."
             else
-              echo "REFUSED: GO comment $cid at this head names APPROVED BY '$lane' and carries a PRODUCED BY that names no lane ('$praw'). A separator is not a lane: the canonical set it reduces to is empty, so nothing is subtracted and the lane that produced the change approves its own work. Re-post that verdict with a PRODUCED BY: line naming the producing lane."
+              echo "REFUSED: GO comment $cid names APPROVED BY '$lane' and carries a PRODUCED BY that names no lane ('$praw'). A separator is not a lane: the canonical set it reduces to is empty, so nothing is subtracted and the lane that produced the change approves its own work. Re-post that verdict with a PRODUCED BY: line naming the producing lane."
             fi
             fails=$((fails+1))
           # An approver is one lane. Two lanes in one APPROVED BY is not an approval by either of
           # them: one part satisfied the registry and the composite was never subtracted, so one
           # comment supplied a producing lane its own second signature.
           elif [ "$MUTANT" != "composite_approver" ] && [ "${#apart[@]}" -gt 1 ]; then
-            echo "REFUSED: GO comment $cid at this head names APPROVED BY '$lane', which is ${#apart[@]} lanes (${apart[*]}). A GO names one approving lane. A composite satisfied the registry check because one part registers, and it was never subtracted because the composite is not a producer key, so a single comment could supply the second signature for the lane that produced the change."
+            echo "REFUSED: GO comment $cid names APPROVED BY '$lane', which is ${#apart[@]} lanes (${apart[*]}). A GO names one approving lane. A composite satisfied the registry check because one part registers, and it was never subtracted because the composite is not a producer key, so a single comment could supply the second signature for the lane that produced the change."
             fails=$((fails+1))
           # An approver is a lane the registry lists, or it is not an approval. The header of
           # tool/lanes.txt has always said so - "a PRODUCED BY or APPROVED BY value that is not on
@@ -467,6 +642,8 @@ gate() {
           elif [ "$MUTANT" != "no_approver_registry" ] && ! lane_registered_any "$lane" approver; then
             echo "REFUSED: a GO at this head names APPROVED BY '$lane', which is not a registered approving lane (tool/lanes.txt). An approval by a name the registry does not list is an approval by nobody, and the two-lane rule would count it."
             fails=$((fails+1))
+          elif [ "$go_scope" = carry ]; then
+            carry_lanes+=("$lane_key")
           else
             go_lanes+=("$lane_key")
           fi
@@ -492,6 +669,41 @@ gate() {
     esac
   done
 
+  # 2b. the carry. R3's rule: a GO at an earlier head still covers this one when nothing it covers
+  # moved. A GO that names this head makes the question moot - the ordinary rule has already been
+  # satisfied - and saying so out loud is the difference between "the carry was used" and "the
+  # carry was ignored", which a reader of the check run cannot otherwise tell apart.
+  local carried=0 carry_used=""
+  # The GOs that name this head, kept before a carry replaces the set: a carry may supply one
+  # signature and never the last one, so the two are counted separately below.
+  local -a fresh_lanes=("${go_lanes[@]:-}")
+  if [ -n "$carry_head" ]; then
+    if [ "${#go_lanes[@]}" -gt 0 ] && [ "${#carry_lanes[@]}" -eq 0 ]; then
+      # Nothing to carry and nothing needed: a GO names this head and no GO names the carry head, so
+      # the carry is a leftover in the body rather than a signature. Not exit 12 - nobody asserted a
+      # carry that turned out to be empty, they asserted one the ordinary rule already satisfied.
+      echo "NOTE: a carry was offered from $carry_head and is not needed: a GO verdict names this head, so nothing is carried."
+      carry_head=""
+    fi
+  fi
+  if [ -n "$carry_head" ]; then
+    local crc
+    carry_resolve "$dir" "$carry_head" "$head" "${#carry_lanes[@]}"; crc=$?
+    if [ "$crc" != 0 ]; then echo "NOT MERGEABLE: 1 refusal(s)"; return "$crc"; fi
+    if [ "${#go_lanes[@]}" -gt 0 ]; then
+      # A GO names this head, so the carry is not what carries the change - and its lanes are still
+      # counted, as carried ones, because that is the shape the money-path rule turns on: one
+      # signature written about the tree being merged, one carried onto it. The note stays, because
+      # "the carry was used" and "the carry was ignored" are different answers and a reader of the
+      # check run cannot otherwise tell them apart.
+      echo "NOTE: a carry was offered from $carry_head and is not needed to carry the change: a GO verdict names this head. Its lanes are counted as carried signatures, and a carried signature may be the first on a money path and never the last."
+    fi
+    go_lanes=("${go_lanes[@]:-}" "${carry_lanes[@]:-}")
+    carried=1; carry_used="$carry_head"
+    echo "CARRIED: the verdict at $carry_head covers this head. No path it covers changed between $(printf '%s' "$carry_head" | cut -c1-12) and $(printf '%s' "$head" | cut -c1-12), and the base merge touches none of them."
+    for l in "${carry_lanes[@]}"; do echo "  $l  GO at $carry_head, carried to $head"; done
+  fi
+
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
   local nonproducing=()
@@ -499,6 +711,14 @@ gate() {
     [ -n "$d" ] || continue
     printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d" && continue
     nonproducing+=("$d")
+  done
+  # The same subtraction over the GOs written about this head, so "the second signature" below is a
+  # lane that looked at the tree being merged rather than one whose verdict was carried onto it.
+  local fresh=() f
+  for f in "${fresh_lanes[@]:-}"; do
+    [ -n "$f" ] || continue
+    printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$f" && continue
+    grep -qx "$f" <<<"$(printf '%s\n' "${fresh[@]:-}")" || fresh+=("$f")
   done
 
   # A head whose verdicts name more than one producer is a disagreement, and a disagreement is what
@@ -540,6 +760,16 @@ gate() {
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
+    fi
+    # A carry may be the first signature and never the second. The second is a lane looking at the
+    # tree that is about to be merged; a carried verdict was written about a different tree, and the
+    # carry holds precisely because nothing in the diff changed - which is a reason to trust the
+    # first signature and no reason at all to supply the last one. Without this, a head two lanes
+    # signed before a base merge could be carried in on those two signatures with nobody having
+    # looked at the merge commit, and a money path is the worst place to learn that.
+    if [ "$MUTANT" != "carry_second" ] && [ "$carried" = 1 ] && [ "${#fresh[@]}" -lt 1 ]; then
+      echo "REFUSED: this money-path change is carried from $carry_used and no GO names this head. A carry may be the first signature and never the second: the second signature is a lane looking at the tree being merged, and a carried verdict was written about a different one. Post one GO at this head and the carry can supply the other."
+      fails=$((fails+1))
     fi
     if [ "$MUTANT" = "no_security" ]; then
       :
@@ -586,7 +816,13 @@ gate() {
       # `cashier team` answered a HOLD from `cashier-lane` and a distinct registered lane could clear
       # another lane's veto - both names are on the registry, and one canonical key beginning with
       # the other is all the bypass needed.
-      answer=$(jq -r --argjson cid "$hat" --arg head "$head" --arg mut "$MUTANT" '
+      #
+      # An approval may widen to the carry head, because a carry says the code did not change; a
+      # refusal may not, because a HOLD is a judgement about a tree the holder looked at and a
+      # verdict about a different tree does not answer it. The widening is behind a mutant name so
+      # that the permissive reading has a case that goes red: `hold_carry_answer` is the reading this
+      # refuses, not a mode anything runs in.
+      answer=$(jq -r --argjson cid "$hat" --arg head "$head" --arg carry "$carry_used" --arg mut "$MUTANT" '
         def names_head($h):
           if $mut == "strict_head" then . == $h
           else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
@@ -594,7 +830,8 @@ gate() {
           end;
         [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
           | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
-          | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
+          | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) as $x
+                     | (($x | names_head($head)) or (($mut == "hold_carry_answer") and ($carry != "") and ($x | names_head($carry))))))
           | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
         ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
           if [ "$MUTANT" = "prefix_hold_lane" ]; then
@@ -629,7 +866,11 @@ gate() {
     if [ "$NOVERDICT" = 1 ] && [ "$fails" = 1 ]; then return 4; fi
     return 2
   fi
-  echo "GATE PASS"
+  if [ "$carried" = 1 ]; then
+    echo "GATE PASS (CARRIED FROM $carry_head)"
+  else
+    echo "GATE PASS"
+  fi
   return 0
 }
 
@@ -890,6 +1131,132 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
   run_case "zo a CRLF PRODUCED BY does not turn one lane into two" 0 "$tmp/money.json" "$co" "" "$tmp/zo.json"
 
+  # --- the carry ---------------------------------------------------------------
+  # R3's rule, both directions, with the evidence live mode gathers written into the fixture: the
+  # paths the verdict's own diff covers, the paths this head's diff covers, the paths the base merge
+  # touched, and the paths that are not byte-identical at the two heads.
+  local third="3333333333333333333333333333333333333333"
+  carry_fixture() { # out head carry status merge_base verdict_paths head_paths base_touched moved files
+    jq -nc --arg h "$2" --arg c "$3" --arg st "$4" --arg mb "$5" \
+      --arg a "$6" --arg b "$7" --arg bt "$8" --arg mv "$9" --arg fl "${10}" --arg bta "${11:-${8}}" \
+      '{head:$h, files:($fl|split(" ")|map(select(length>0))),
+        carry:{head:$c, status:$st, merge_base:$mb,
+               verdict_paths:($a|split(" ")|map(select(length>0))),
+               head_paths:($b|split(" ")|map(select(length>0))),
+               base_touched:($bt|split(" ")|map(select(length>0))),
+               base_touched_all:($bta|split(" ")|map(select(length>0))),
+               moved:($mv|split(" ")|map(select(length>0)))}}' > "$1"
+  }
+  local A="lib/features/cart/presentation/cart_page.dart"
+  local B="lib/features/cart/domain/cart_line.dart"
+  local M="supabase/migrations/1256_qr_shortfall_insurance_closed.sql"
+  carry_fixture "$tmp/carry_ok.json"      "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$A $B" "$A $B" ""  ""  "$A $B"
+  carry_fixture "$tmp/carry_base.json"    "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$A $B" "$A $B" "$B" "" "$A $B"
+  carry_fixture "$tmp/carry_rewritten.json" "$head" "$other" diverged abcdef0123456789abcdef0123456789abcdef01 "$A $B" "$A $B" "" "" "$A $B"
+  carry_fixture "$tmp/carry_paths.json"   "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$A $B" "$A"  ""  ""  "$A"
+  carry_fixture "$tmp/carry_moved.json"   "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$A"    "$A"  ""  "$A" "$A"
+  carry_fixture "$tmp/carry_money.json"   "$head" "$other" ahead   abcdef0123456789abcdef0123456789abcdef01 "$M"    "$M"  ""  ""  "$M"
+  # The base merge added a migration the verdict does not cover. Intersection with the covered set is
+  # empty, so the base-touched refusal cannot see it; the migration rule must.
+  local N="supabase/migrations/1302_admin_tables_owner_only_writes.sql"
+  carry_fixture "$tmp/carry_money_chain.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$N"
+  carry_fixture "$tmp/carry_money_libbase.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$A"
+  # The same rule on the other side of the chain: a covered rollback reverses a numbered migration, so a
+  # base move that rewrote the chain changes what the rollback reverses. A rollback-only fix is a real
+  # shape - the lane has written them - and the intersection cannot see it either, because the covered
+  # path is under rollback/ and the base move is under migrations/.
+  local R="supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql"
+  carry_fixture "$tmp/carry_rollback_chain.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$R" "$R" "" "" "$R" "$N"
+  carry_fixture "$tmp/carry_rollback_libbase.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$R" "$R" "" "" "$R" "$A"
+  # The verdict at the earlier head, and nothing at this one. This is the shape of the four signed
+  # pull requests a base merge left behind: both lanes signed an older head.
+  w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_go.json"
+  w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/carry_go2.json"
+  w "$(cmt "$(body "$third" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_elsewhere.json"
+  w "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 3)" > "$tmp/carry_go2_fresh.json"
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_head_go.json"
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'CI lane')" 1)" \
+    "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/carry_answers_hold.json"
+
+  run_case "c1 a verdict at an earlier head carries across a base merge that touched none of it" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_go.json" "" "CARRIED FROM $other"
+  run_case "c2 the merge base touches a file the verdict covers: refused, naming the base and the file" 2 "$tmp/carry_base.json" "CI lane" "" "$tmp/carry_go.json" "" "merge base abcdef0123456789abcdef0123456789abcdef01"
+  run_case "c3 the carry head is not an ancestor of this head: refused, naming both" 2 "$tmp/carry_rewritten.json" "CI lane" "" "$tmp/carry_go.json" "" "not an ancestor of $head"
+  run_case "c4 this head's diff is not the diff the verdict covers" 2 "$tmp/carry_paths.json" "CI lane" "" "$tmp/carry_go.json" "" "is not the diff the verdict at $other covers"
+  run_case "c5 a covered path is not byte-identical at the two heads" 2 "$tmp/carry_moved.json" "CI lane" "" "$tmp/carry_go.json" "" "not byte-identical at $other"
+  run_case "c6 a carry from a head with no GO on it is exit 12, not nothing-to-judge" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_elsewhere.json" "" "there is nothing to carry"
+  # The second reader of the same rule, and the reason the 9th argument exists: carry_resolve() has
+  # its own copy of "no GO on the carry head", and no head that reaches gate() gets to it, because a
+  # GO at this head clears the carry and no GO at this head is caught by judge_head's early return.
+  # So this case supplies the producer out of band to reach the function, and it proves the copy's
+  # own contract, and it is not coverage of a live path: the copy is believed unreachable in
+  # production (see the note at the guard in carry_resolve), so this case proves the function works
+  # if reached and says nothing about whether it is. The two readers are the same rule written twice
+  # - the sweep only found that when carry_any_go disabled one of them and nothing went red.
+  w "$(cmt "$(body "$head" 'NO-GO' 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_nogo.json"
+  run_case "c18 carry_resolve's own no-GO-on-the-carry-head refusal is exit 12 too" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_nogo.json" "" "there is nothing to carry" "CI lane"
+  run_case "c7 a carry offered beside a GO at this head is not needed, and says so" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_head_go.json" "" "not needed"
+  run_case "c8 a money migration does not carry across a base merge that moved the chain" 2 "$tmp/carry_money_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
+  run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
+  run_case "c11 a covered rollback does not carry across a base merge that moved the chain" 2 "$tmp/carry_rollback_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
+  run_case "c12 the same covered rollback still carries when the base move touched only lib/" 0 "$tmp/carry_rollback_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
+  # The base move at the API's cap. Every path in the list is a lib path, so the chain rule counts
+  # zero chain paths and finds nothing to refuse, and the intersection is empty, so the base-touched
+  # refusal finds nothing either: this fixture is the bug itself, a base move that could have added
+  # a migration past the cap carrying a covered migration on the strength of a list it cannot show
+  # is complete. The refusal has to come from the list's own length, and it has to name it.
+  local capbt
+  capbt=$(seq -f 'lib/features/bulk/f%g.dart' 1 300 | tr '\n' ' ')
+  carry_fixture "$tmp/carry_capped_base.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$capbt"
+  run_case "c13 a base move at the API's 300-path cap is refused, naming the count" 2 "$tmp/carry_capped_base.json" "CI lane" "" "$tmp/carry_go2.json" "" "at or over the API's cap of 300"
+  # 299 files with one rename is 300 paths and is NOT at the cap. Counting paths refused a complete
+  # list, which is the safe direction and still a false refusal: the number the API truncates at 300
+  # is its file list, so that is the number the guard asks about.
+  local renamebt
+  renamebt=$( { seq -f 'lib/features/bulk/g%g.dart' 1 298; printf 'lib/features/old_name.dart\nlib/features/new_name.dart\n'; } | tr '\n' ' ')
+  carry_fixture "$tmp/carry_rename299.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$renamebt"
+  jq '.carry.base_move_files = 299' "$tmp/carry_rename299.json" > "$tmp/carry_rename299.tmp" && mv "$tmp/carry_rename299.tmp" "$tmp/carry_rename299.json"
+  run_case "c15 299 files with one rename is 300 paths and is not at the cap" 0 "$tmp/carry_rename299.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
+  # This case used to expect GATE PASS, and the old expectation was not a mistake: the suite
+  # asserted it, so the widening was decided rather than accidental. This is a policy reversal, not
+  # a bug fix. Someone held that a GO naming the carry head should answer a HOLD at the judged head,
+  # on the reasoning that a carry means the code did not change. The ruling now is the opposite, and
+  # the reason it wins is that a carry is a claim about the diff, while a HOLD is a judgement about a
+  # tree a person looked at. The two are not the same object, so a verdict about the older tree does
+  # not answer the holder, and the holder has to speak to the judged head. An approval may widen to
+  # the carry head; a refusal may not.
+  run_case "c9 a HOLD at this head is not answered by a GO at the carry head" 2 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "posted a HOLD"
+  # The ruling: a carry may be the first signature and never the second. c16 is the hole it closes -
+  # two lanes signed an older head, a base merge moved this one, and the carry would supply both
+  # signatures for a merge commit nobody looked at. c17 is the shape that must keep working: the
+  # carried verdict is one signature, and a lane has spoken to the tree being merged.
+  run_case "c16 a carry cannot be both signatures on a money path" 2 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "may be the first signature and never the second"
+  run_case "c17 a carried security GO beside a fresh code GO at this head passes" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
+
+  # The CARRY-FROM reader. A carry written in the pull request body is what every run at the head
+  # reads, so the reader is the same kind of reader as the verdict parser: fenced and quoted text
+  # asserts nothing, an abbreviated sha is not a carry, and the sha is one commit.
+  local cl
+  cl=$(carry_line "CARRY-FROM: 4444444444444444444444444444444444444444")
+  [ "$cl" = "4444444444444444444444444444444444444444" ] && { pass=$((pass+1)); echo "PASS  zq carry_line reads a plain CARRY-FROM line"; } || { failn=$((failn+1)); echo "FAIL  zq carry_line said '$cl' for a plain line"; }
+  cl=$(carry_line "- **CARRY-FROM:** 4444444444444444444444444444444444444444")
+  [ "$cl" = "4444444444444444444444444444444444444444" ] && { pass=$((pass+1)); echo "PASS  zq2 carry_line reads a markdown bullet and bold label"; } || { failn=$((failn+1)); echo "FAIL  zq2 carry_line said '$cl' for a markdown line"; }
+  cl=$(carry_line "CARRY-FROM: 4444444444444444444444444444444444444444" | tr 'a-f' 'A-F')
+  cl=$(carry_line "CARRY-FROM: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+  [ "$cl" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ] && { pass=$((pass+1)); echo "PASS  zq3 carry_line lowercases the sha it reads"; } || { failn=$((failn+1)); echo "FAIL  zq3 carry_line said '$cl' for an uppercase sha"; }
+  cl=$(carry_line 'CARRY-FROM: `4444444444444444444444444444444444444444`')
+  [ "$cl" = "4444444444444444444444444444444444444444" ] && { pass=$((pass+1)); echo "PASS  zq3b carry_line reads a backticked sha"; } || { failn=$((failn+1)); echo "FAIL  zq3b carry_line said '$cl' for a backticked sha"; }
+  cl=$(carry_line "CARRY-FROM: 4444444")
+  [ -z "$cl" ] && { pass=$((pass+1)); echo "PASS  zq4 an abbreviated sha is not a carry"; } || { failn=$((failn+1)); echo "FAIL  zq4 carry_line accepted the prefix '$cl'"; }
+  cl=$(carry_line "the template says:
+\`\`\`
+CARRY-FROM: 4444444444444444444444444444444444444444
+\`\`\`")
+  [ -z "$cl" ] && { pass=$((pass+1)); echo "PASS  zq5 a CARRY-FROM inside a fenced template asserts nothing"; } || { failn=$((failn+1)); echo "FAIL  zq5 carry_line read a quoted template as a carry: $cl"; }
+  cl=$(carry_line "> CARRY-FROM: 4444444444444444444444444444444444444444")
+  [ -z "$cl" ] && { pass=$((pass+1)); echo "PASS  zq6 a quoted CARRY-FROM asserts nothing"; } || { failn=$((failn+1)); echo "FAIL  zq6 carry_line read a blockquote as a carry: $cl"; }
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -1104,6 +1471,16 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate no_carry c1 c8 c9
+  mutate carry_any_go c6 c18
+  mutate carry_any_ancestor c3
+  mutate carry_any_base c2
+  mutate carry_any_paths c4
+  mutate carry_any_moved c5
+  mutate hold_carry_answer c9
+  mutate carry_second c16
+  mutate cap_counts_paths c15
+  mutate carry_capped_base c13
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
@@ -1176,17 +1553,37 @@ gos_at_head() {
 # disagreement costs: a lane the verdicts name as a producer may not approve, and a head where
 # nobody named as a producer approves is still a pass (#1620).
 judge_head() { # <dir> [approved] [produced_raw]
-  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
+  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo carry_head
   head=$(jq -r .head "$dir/pr.json")
+  carry_head=$(jq -r '.carry.head // ""' "$dir/pr.json")
+  [ "$MUTANT" = "no_carry" ] && carry_head=""
   [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
   produced=$(canon_set "$produced_raw")
   ngo=$(gos_at_head "$dir/comments.json" "$head")
+  if [ -n "$carry_head" ] && [ -z "$produced" ] && [ "${ngo:-0}" = 0 ]; then
+    # The producer is read from the verdicts that are going to count, and with a carry those are
+    # the ones at the carry head. Reading it from the head alone would report "no lane produced
+    # this" about a head whose producer is stated plainly one comment above.
+    produced_raw=$(producers_at_head "$dir/comments.json" "$carry_head")
+    produced=$(canon_set "$produced_raw")
+    echo "carry: no GO names $head; the producer is read from the verdicts at $carry_head"
+  fi
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
   if [ -z "$produced" ] && [ "${ngo:-0}" = 0 ]; then
+    # Two readers of this rule: this early return and carry_resolve() below. carry_any_go has to
+    # disable both, or a case proves one copy while the other stays unexercised - which is exactly
+    # what carry_any_go was doing: c6 hit this copy, the mutant only touched that one, and the
+    # sweep reported a rule with no red case. c6 covers this reader and c18 covers the other.
+    if [ -n "$carry_head" ] && [ "$MUTANT" != "carry_any_go" ]; then
+      # R3's own exit code. A carry with no GO on the head it names is not "nothing to judge yet":
+      # someone asserted a carry, and the assertion is what is false.
+      echo "REFUSED: a carry was asked for from $carry_head, and no GO verdict names that head, so there is nothing to carry. (exit 12)"
+      return 12
+    fi
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
@@ -1244,9 +1641,101 @@ live() {
     touched='[]'
   fi
 
+  # --- the carry -------------------------------------------------------------
+  # The evidence R3's rule needs, gathered here and judged in gate(). Nothing below decides
+  # anything: it reads the two comparisons and writes down what they say, so the rule that runs in
+  # CI is the rule the self-test drives over fixtures.
+  #
+  # The comparison has to be computed the same way on both sides, and there is only one way to
+  # compute it here: the paths the PR's own diff names at each head, and the blob shas git stores
+  # for those paths. A carry that accepts a changed diff is worse than no carry at all, so every
+  # place this cannot answer completely is a refusal rather than a pass.
+  local carry_json='{"head":""}' carry_head="$CARRY"
+  # The pull request body is where the carry is written, so every run at this head reads the same
+  # one. --carry-from still works and still wins, because the merge lane asks for the same carry at
+  # the moment of merging and the two must not be able to disagree.
+  local body_carry
+  body_carry=$(carry_line "$(printf '%s' "$pr" | jq -r '.body // ""')")
+  if [ -n "$body_carry" ]; then
+    if [ -z "$carry_head" ]; then
+      carry_head="$body_carry"
+      echo "carry: CARRY-FROM $carry_head, read from the pull request body"
+    elif [ "$body_carry" != "$carry_head" ]; then
+      echo "REFUSED: --carry-from names $carry_head and the pull request body names $body_carry. Two different carries are two different assertions, and the gate will not pick one."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
+  fi
+  if [ -n "$carry_head" ]; then
+    if ! is_full_sha "$carry_head"; then
+      echo "REFUSED: --carry-from '$carry_head' is not a full 40-character commit sha. A carry names one commit, and a prefix starts matching a different commit as the tree grows."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
+    if [ "$carry_head" = "$head" ]; then
+      echo "carry: $carry_head is the head being judged, so there is nothing to carry; the ordinary rule applies."
+      carry_head=""
+    fi
+  fi
+  if [ -n "$carry_head" ]; then
+    local c_cmp c_status c_base c_mb a_paths b_paths bt_paths mv_paths
+    c_cmp=$(api "$api/compare/$carry_head...$head")
+    c_status=$(printf '%s' "$c_cmp" | jq -r '.status // empty')
+    if [ -z "$c_status" ]; then
+      echo "REFUSED: could not compare $carry_head with $head, so whether the carry holds is unknown. An unreadable comparison is not a pass."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 3
+    fi
+    # 300 is the API's cap on the files array of a comparison. A truncated list makes "not in the
+    # list" mean "not changed", which is the one direction a carry must never get wrong.
+    if [ "$(printf '%s' "$c_cmp" | jq '(.files // []) | length')" -ge 300 ]; then
+      echo "REFUSED: $carry_head...$head changes 300 or more files, which is the API's cap on the list, so the comparison cannot be shown to be complete. A carry needs a complete one."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
+    c_base=$(api "$api/compare/$base_sha...$carry_head")
+    c_mb=$(printf '%s' "$c_base" | jq -r '.merge_base_commit.sha // empty')
+    if [ -z "$c_mb" ]; then
+      echo "REFUSED: could not read the merge base of $carry_head and $base_sha, so the change the verdict covers is unknown."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 3
+    fi
+    if [ "$(printf '%s' "$c_base" | jq '(.files // []) | length')" -ge 300 ]; then
+      echo "REFUSED: the diff the verdict at $carry_head covers names 300 or more files, which is the API's cap on the list, so the paths it covers cannot be listed completely."
+      echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+    fi
+    a_paths=$(printf '%s' "$c_base" | paths_of | sort -u)
+    b_paths=$(jq -r '.[] | .filename, (.previous_filename // empty)' "$dir/files.json" | sort -u)
+    # What the base branch changed since the commit the verdict's diff was cut from. This is the
+    # merge base R3's refusal names, and it is read from the carry head rather than from the head
+    # being judged: after a catch-up merge the head's own merge base IS the base, so the comparison
+    # that matters is the one against the tree the reviewer saw.
+    # bt_all is the base move before it is intersected with what the verdict covers, and
+    # bt_paths is the intersection. The intersection is what the base-touched refusal uses; bt_all
+    # is what the migration rule needs, because a migration the base added is by definition not a
+    # path the verdict covers, and that is exactly the case the rule is about.
+    if [ "$c_mb" != "$base_sha" ]; then
+      c_move=$(api "$api/compare/$c_mb...$base_sha")
+      # The API's own file count, before it is expanded to paths. See carry_resolve: the cap is on
+      # this list, and a rename makes two paths out of one file.
+      bta_files=$(printf '%s' "$c_move" | jq '(.files // []) | length')
+      bt_all=$(printf '%s' "$c_move" | paths_of | sort -u)
+      bt_paths=$(printf '%s\n' "$bt_all" | comm -12 - <(printf '%s\n' "$a_paths"))
+    else
+      bt_all=""; bt_paths=""; bta_files=0
+    fi
+    mv_paths=$(printf '%s' "$c_cmp" | paths_of | sort -u | comm -12 - <(printf '%s\n' "$a_paths"))
+    carry_json=$(jq -n --arg h "$carry_head" --arg st "$c_status" --arg mb "$c_mb" \
+      --arg a "$a_paths" --arg b "$b_paths" --arg bt "$bt_paths" --arg mv "$mv_paths" --arg bta "$bt_all" --argjson btaf "${bta_files:-0}" \
+      '{head:$h, status:$st, merge_base:$mb,
+        verdict_paths:($a|split("\n")|map(select(length>0))),
+        head_paths:($b|split("\n")|map(select(length>0))),
+        base_touched:($bt|split("\n")|map(select(length>0))),
+        base_touched_all:($bta|split("\n")|map(select(length>0))),
+        base_move_files:$btaf,
+        moved:($mv|split("\n")|map(select(length>0)))}')
+    echo "carry: $carry_head -> $head, comparison says '$c_status', merge base ${c_mb}"
+    echo "carry: $(printf '%s\n' "$a_paths" | grep -c . || true) path(s) the verdict covers; $(printf '%s\n' "$mv_paths" | grep -c . || true) of them changed between the two heads; $(printf '%s\n' "$bt_paths" | grep -c . || true) touched by the base merge"
+  fi
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson carry "$carry_json" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, carry:$carry}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
@@ -1273,8 +1762,11 @@ case "${1:-}" in
     self_test; exit $? ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in
+      --repo) REPO=$2; shift 2 ;;
+      --carry-from) CARRY=$(printf '%s' "${2:-}" | tr 'A-F' 'a-f'); shift 2 ;;
+      *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name [--carry-from SHA] | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

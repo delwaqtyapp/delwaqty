@@ -20,6 +20,15 @@ What this proves: a non-bot comment on the pull request carries a VERDICT line
 that names the current head in a HEAD field and says GO, with an APPROVED BY
 line. A sha mentioned in the prose is not a named head: a GO that never named one
 must not pass on a token it happened to mention.
+
+A CARRY. When the head moved only because a merge from the base branch brought it
+forward, the verdict that named the old head still covers the change, and R3 lets
+it carry. The carry is written as `CARRY-FROM: <full sha>` in the pull request
+body, which is what every run reads, and the five conditions are the merge gate's
+(`tool/merge_gate.sh`) - this file asks it rather than deriving the rule a second
+time, because two places that each decide the same thing will disagree eventually.
+If the gate cannot answer, this check says it could not run (3) rather than going
+red: a red that means nothing is indistinguishable from a refusal.
 What it does not prove: that the verdict is right. It cannot tell a reviewer who
 read the diff from one who read a summary of it - both write the same sentence.
 It also cannot stop the account that writes the workflow from editing it, so it
@@ -49,6 +58,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -63,6 +73,28 @@ CHECK_NAME = 'PR verdict'
 KEY = re.compile(r'^(?:[-*+]\s+)?\**\s*(?P<key>VERDICT|HEAD|SCOPE|COVERS|APPROVED BY|PRODUCED BY)'
                  r'\s*\**\s*:\s*\**\s*(?P<value>.*?)\s*$', re.I)
 SHA = re.compile(r'\b([0-9a-fA-F]{7,40})\b')
+CARRY_LINE = re.compile(r'^[-*_`\s]*CARRY-FROM[*_]*:[*_`\s]*([0-9a-fA-F]{40})[*_`\s]*$', re.I)
+
+
+def carry_of(body):
+    """The CARRY-FROM sha the pull request body states, or ''.
+
+    Read the way a verdict is read: a fenced block and a blockquote are not statements by this
+    pull request, so a body quoting a template asserts no carry. An abbreviated sha is not a
+    carry, because a prefix starts matching a different commit as the tree grows.
+    """
+    fence = False
+    for raw in (body or '').splitlines():
+        line = raw.strip()
+        if line.startswith('```') or line.startswith('~~~'):
+            fence = not fence
+            continue
+        if fence or line.startswith('>'):
+            continue
+        m = CARRY_LINE.match(line)
+        if m:
+            return m.group(1).lower()
+    return ''
 
 
 class CouldNotRun(Exception):
@@ -108,8 +140,12 @@ def verdict_is_go(value):
     return bool(re.match(r'^GO\b', (value or '').strip(), re.I))
 
 
-def classify(pr, comments, body=''):
-    """Return (exit_code, lines). Pure: no network, so --self-test can drive it."""
+def classify(pr, comments, body='', carry_ok=None, carry_note=''):
+    """Return (exit_code, lines). Pure: no network, so --self-test can drive it.
+
+    carry_ok is the merge gate's answer about the CARRY-FROM line: True it holds, False it does
+    not, None it could not be checked. The five conditions live there, not here.
+    """
     head = pr['head']['sha']
     number = pr.get('number')
     lines = []
@@ -151,6 +187,32 @@ def classify(pr, comments, body=''):
         lines.append('  add "HEAD: %s" to the verdict' % head)
         return 1, lines
     if not names_head(claimed, head):
+        carry = carry_of(body)
+        if carry and names_head(claimed, carry) and verdict_is_go(f.get('VERDICT')):
+            approved_at_carry = f.get('APPROVED BY', '').strip()
+            if carry_ok is True:
+                lines.append('verdict on head %s carried to %s: GO, approved by %s'
+                             % (carry, head, approved_at_carry or 'a lane that did not name itself'))
+                lines.append('  the merge gate verified the carry: the carried head carries this GO, '
+                             'is an ancestor of %s, the merge base touches none of the files it covers, '
+                             'both diffs name the same paths, and every one of them is byte-identical '
+                             'at both heads' % head)
+                lines.append('  %s' % where)
+                lines.append('  this is a carried signature, not a fresh one: no lane has read %s' % head)
+                return 0, lines
+            if carry_ok is None:
+                lines.append('a CARRY-FROM: %s line names the head this verdict was written on, and '
+                             'the carry could not be checked: %s' % (carry, carry_note or 'no reason given'))
+                lines.append('  %s' % where)
+                lines.append('  this is a could-not-run, not a refusal: nothing here says the change '
+                             'was not approved, and a red would say it was')
+                return 3, lines
+            lines.append('the CARRY-FROM: %s line does not hold: %s'
+                         % (carry, carry_note or 'the merge gate refused it'))
+            lines.append('  %s' % where)
+            lines.append('  the verdict at %s does not cover %s, so it is not an approval of it'
+                         % (carry, head))
+            return 1, lines
         lines.append('verdict names %s, head is %s' % (claimed, head))
         lines.append('  %s' % where)
         lines.append('  the verdict was written about a different tree; the head moved after it, '
@@ -209,6 +271,64 @@ def api(path, token, method='GET', body=None):
         raise CouldNotRun('%s %s returned HTTP %d: %s' % (method, path, e.code, detail))
     except urllib.error.URLError as e:
         raise CouldNotRun('%s %s did not answer: %s' % (method, path, e.reason))
+
+
+def carry_needed(pr, comments, body):
+    """The carry sha this pull request needs checked, or ''.
+
+    A carry is only asked about when the newest verdict is a GO that names the carried head and
+    not this one. A GO that names this head makes the carry moot, and a carry for a head no
+    verdict names is not a carry - it is a claim with nothing behind it.
+    """
+    head = pr['head']['sha']
+    carry = carry_of(body)
+    if not carry:
+        return ''
+    verdicts = []
+    for c in comments:
+        if is_bot(c.get('user')):
+            continue
+        f = parse_fields(c.get('body'))
+        if 'VERDICT' in f:
+            verdicts.append(f)
+    if not verdicts:
+        return ''
+    f = verdicts[-1]
+    if not verdict_is_go(f.get('VERDICT')):
+        return ''
+    m = SHA.search(f.get('HEAD', '') or '')
+    claimed = m.group(1) if m else ''
+    if not claimed or names_head(claimed, head):
+        return ''
+    return carry if names_head(claimed, carry) else ''
+
+
+def gate_carry(number, repo, token, carry):
+    """(True|False|None, note): ask tool/merge_gate.sh whether the carry holds.
+
+    One implementation of R3's five conditions, asked rather than copied. None means the gate
+    could not answer, which is a could-not-run and not a refusal.
+    """
+    env = dict(os.environ)
+    env['GITHUB_TOKEN'] = token
+    env['GITHUB_REPOSITORY'] = repo
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'merge_gate.sh')
+    if not os.path.exists(script):
+        return None, 'tool/merge_gate.sh is not in this checkout'
+    try:
+        p = subprocess.run(['bash', script, '--pr', str(number), '--repo', repo,
+                            '--carry-from', carry],
+                           capture_output=True, text=True, timeout=600, env=env)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, 'the merge gate could not be run: %s' % e
+    out = (p.stdout or '') + (p.stderr or '')
+    if 'CARRIED: the verdict at %s covers this head' % carry in out:
+        return True, ''
+    refusals = [l.strip() for l in out.splitlines() if l.strip().startswith('REFUSED:')]
+    note = '; '.join(refusals[:2]) if refusals else 'the merge gate exited %d' % p.returncode
+    if p.returncode == 3:
+        return None, note
+    return False, note
 
 
 def gather(number, token, repo):
@@ -281,7 +401,89 @@ SELF_TEST_CASES = [
      [{'id': 11, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': '- **VERDICT:** GO\n  **HEAD:** %s\n  **APPROVED BY:** code reviewer' % ('a' * 12)}],
      '', 0, 'self-approval clause was not evaluated'),
+    # The carry. The five conditions are the merge gate's, so these cases pin this file's decision
+    # layer: it asks the gate, it reports what the gate said, and it says "could not" rather than
+    # going red when the gate cannot answer. carry_ok is the gate's answer; the two-element tail is
+    # (carry_ok, carry_note).
+    ('a carry that holds', 1,
+     [{'id': 20, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('b' * 40)}],
+     'CARRY-FROM: %s' % ('b' * 40), 0, 'carried to %s' % ('a' * 40), True, ''),
+    ('a carry the gate refused', 1,
+     [{'id': 21, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('b' * 40)}],
+     'CARRY-FROM: %s' % ('b' * 40), 1, 'does not hold',
+     False, 'REFUSED: the merge base abcdef touches lib/a.dart'),
+    ('a carry the gate could not check', 1,
+     [{'id': 22, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('b' * 40)}],
+     'CARRY-FROM: %s' % ('b' * 40), 3, 'could not be checked',
+     None, 'tool/merge_gate.sh is not in this checkout'),
+    ('a CARRY-FROM naming a head no verdict names', 1,
+     [{'id': 23, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('c' * 40)}],
+     'CARRY-FROM: %s' % ('b' * 40), 1, 'verdict names', True, ''),
+    ('a CARRY-FROM inside a quoted template asserts nothing', 1,
+     [{'id': 24, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('b' * 40)}],
+     'the template:\n```\nCARRY-FROM: %s\n```' % ('b' * 40), 1, 'verdict names', True, ''),
 ]
+
+
+def self_test_carry_path():
+    """Run the carry path end to end against a stub gate; return (ok, detail).
+
+    The table cases pin classify() with the gate's answer handed in, so they never
+    call gate_carry() - and the NameError this file shipped with (subprocess used
+    at gate_carry, never imported) passed every one of them. This case runs the
+    real path: carry_needed, gate_carry, classify, against a stub merge_gate.sh
+    in a temp dir, with a GO on an old head and a base that moved. A missing
+    `import subprocess` raises NameError inside gate_carry instead of passing
+    silently the way the table cases did.
+    """
+    import importlib.util
+    import shutil
+    import tempfile
+    old_head = 'b' * 40
+    new_head = 'a' * 40
+    tmp = tempfile.mkdtemp(prefix='check-pr-verdict-carry-')
+    try:
+        stub = os.path.join(tmp, 'merge_gate.sh')
+        with open(stub, 'w', encoding='utf-8') as fh:
+            fh.write('#!/bin/bash\n')
+            fh.write('echo "CARRIED: the verdict at $6 covers this head"\n')
+            fh.write('exit 0\n')
+        os.chmod(stub, 0o755)
+        # The module under test, loaded from a copy next to the stub, so gate_carry()
+        # finds the stub the way it finds the real gate next to the real file.
+        src = os.path.abspath(__file__)
+        copy = os.path.join(tmp, 'check_pr_verdict.py')
+        shutil.copyfile(src, copy)
+        spec = importlib.util.spec_from_file_location('check_pr_verdict_carry_fixture', copy)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        pr = {'number': 1, 'head': {'sha': new_head}, 'base': {'ref': 'master'}, 'draft': False}
+        comments = [{'id': 1, 'created_at': '2026-12-08T00:00:00Z',
+                     'user': {'login': 'delwaqtyapp', 'type': 'User'},
+                     'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % old_head}]
+        body = 'CARRY-FROM: %s' % old_head
+        carry = mod.carry_needed(pr, comments, body)
+        if carry != old_head:
+            return False, 'carry path: carry_needed returned %r, wanted the old head' % carry
+        try:
+            carry_ok, carry_note = mod.gate_carry(1, 'owner/name', '', carry)
+        except NameError as e:
+            return False, 'carry path: gate_carry raised NameError: %s' % e
+        if carry_ok is not True:
+            return False, ('carry path: gate_carry returned (%r, %r), wanted (True, ...)'
+                           % (carry_ok, carry_note))
+        code, lines = mod.classify(pr, comments, body, carry_ok=carry_ok, carry_note=carry_note)
+        text = '\n'.join(lines)
+        if code != 0 or ('carried to %s' % new_head) not in text:
+            return False, 'carry path: classify returned %d, output was:\n%s' % (code, text)
+        return True, ''
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def self_test():
@@ -293,9 +495,12 @@ def self_test():
     head = 'a' * 40
     failures = []
     checks = 0
-    for name, number, comments, body, want_code, want_phrase in SELF_TEST_CASES:
+    for case in SELF_TEST_CASES:
+        name, number, comments, body, want_code, want_phrase = case[:6]
+        carry_ok = case[6] if len(case) > 6 else None
+        carry_note = case[7] if len(case) > 7 else ''
         pr = {'number': number, 'head': {'sha': head}, 'base': {'ref': 'master'}, 'draft': False}
-        code, lines = classify(pr, comments, body)
+        code, lines = classify(pr, comments, body, carry_ok=carry_ok, carry_note=carry_note)
         text = '\n'.join(lines)
         checks += 1
         ok = code == want_code and want_phrase in text
@@ -319,13 +524,22 @@ def self_test():
     if not ok:
         failures.append('an empty --pr returned %d, wanted 3' % code)
 
+    # The carry path, end to end: the table cases never call gate_carry(), so the
+    # NameError this file shipped with passed them all. This case runs the real path
+    # against a stub gate, so a missing import fails here instead of in production.
+    checks += 1
+    ok, detail = self_test_carry_path()
+    print('%-4s %-46s' % ('ok' if ok else 'FAIL', 'the carry path runs end to end'))
+    if not ok:
+        failures.append(detail)
+
     if failures:
         print('\nSELF-TEST FAILED - %d of %d checks did not fire as expected:\n%s'
               % (len(failures), checks, '\n'.join(failures)))
         return 1
 
-    print('\nself-test: %d table cases, %d red and %d green, plus the argument case: '
-          '%d checks, every one fired as expected'
+    print('\nself-test: %d table cases, %d red and %d green, plus the argument case and '
+          'the carry-path case: %d checks, every one fired as expected'
           % (len(SELF_TEST_CASES),
              sum(1 for c in SELF_TEST_CASES if c[4] != 0),
              sum(1 for c in SELF_TEST_CASES if c[4] == 0),
@@ -390,7 +604,12 @@ def main(argv=None):
               'yet. This check re-runs when the draft is marked ready.' % number)
         return 0
 
-    code, lines = classify(pr, comments)
+    body = pr.get('body') or ''
+    carry = carry_needed(pr, comments, body)
+    carry_ok, carry_note = None, ''
+    if carry:
+        carry_ok, carry_note = gate_carry(number, repo, token, carry)
+    code, lines = classify(pr, comments, body, carry_ok=carry_ok, carry_note=carry_note)
     print('pull request #%d at head %s' % (number, pr['head']['sha']))
     for line in lines:
         print(line)

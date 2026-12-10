@@ -317,6 +317,7 @@
   "provPriceNotSet": "السعر لسه ما اتحددش من الإدارة",
   "searchRestaurants": "ابحث عن مطاعم...",
   "searchProducts": "ابحث عن منتجات...",
+  "merchantProductsCappedNotice": "يتم عرض {shown} من {total} منتج. الباقي غير محمّل على هذه الشاشة بعد.",
   "filters": "الفلاتر",
   "openNow": "مفتوح الآن",
   "priceRange": "نطاق السعر",

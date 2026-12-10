@@ -839,6 +839,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get totalIncludesDelivery => 'الإجمالي شامل التوصيل';
 
   @override
+  String deliveryFeeIncluded(String amount) {
+    return 'منها رسوم التوصيل $amount';
+  }
+
+  @override
   String get creditCard => 'بطاقة ائتمان';
 
   @override

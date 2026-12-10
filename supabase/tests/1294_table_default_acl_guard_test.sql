@@ -6,6 +6,12 @@
 --
 -- If the RAISE inside assert_table_default_clean is removed, the first DO block below reports that the
 -- guard answered instead of refusing and the file fails. That is the mutation proof.
+--
+-- Sections 1-9 call the guard and the detectors directly. Section 10 asks a different question: does
+-- the migration's OWN self-check loop survive meeting a schema-global row? The loop runs inside the
+-- migration, so the only way to put a global row in front of it is to re-apply the migration with one
+-- present, which section 10 does with psql's \i. Against the head before that fix it aborts with
+-- 3F000 "schema <global> does not exist", so the section can fail.
 
 BEGIN;
 
@@ -140,5 +146,27 @@ BEGIN
   RAISE NOTICE '1294 test: with the global default revoked the same schema passes again, so the refusal was the row and not the schema';
 END
 $t$;
+
+-- 10. THE MIGRATION'S SELF-CHECK LOOP MUST SURVIVE MEETING A GLOBAL ROW. Section 9 proves the guard
+--     refuses a global default when it is called directly; that is a different claim from this file's
+--     DO block completing when the catalogue carries one, and only the first was tested. The loop
+--     runs inside the migration, so a global row has to be in the catalogue when the migration runs:
+--     \i re-applies the real file, not a copy of its logic. The runner hands each file to psql from
+--     the repo root, which is what makes the relative path resolve.
+ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO anon;
+\i supabase/migrations/1294_table_default_acl_guard.sql
+DO $t10$
+BEGIN
+  -- Reaching this block at all is the assertion: a loop that aborted on the '<global>' label would
+  -- have stopped the \i above with 3F000. The check says what the loop met.
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+                  WHERE d.schema_name = '<global>' AND d.grantee = 'anon') THEN
+    RAISE EXCEPTION '1294 test: the global default was not in the catalogue when the migration was re-applied';
+  END IF;
+  RAISE NOTICE '1294 test: the migration re-applied with a schema-global client default present and its self-check loop completed and refused it';
+END
+$t10$;
+
+ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM anon;
 
 ROLLBACK;

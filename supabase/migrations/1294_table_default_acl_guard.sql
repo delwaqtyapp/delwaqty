@@ -59,11 +59,25 @@
 -- - all 291 default-ACL rows in the 2026-12-10 census name a schema - so this guards the shape
 -- arriving rather than repairing one that is there.
 --
+-- AND THE SELF-CHECK HAS TO SURVIVE MEETING ONE, which it did not. The loop at the end of this file
+-- asks the guard about every (schema, owner) pair the detector reports, and a global row has no
+-- schema to ask about: passing the label straight through aborted the whole migration with
+--   ERROR: 1294: assert_table_default_clean was given schema <global>, which does not exist
+-- on precisely the database this file exists to catch, because the guard looks the schema up in
+-- pg_namespace before it reads a default and the loop catches only insufficient_privilege. A global
+-- row is now asked about a schema that exists, read from pg_namespace rather than named here (a
+-- hard-coded name that does not exist would abort the loop the same way), and the refusal is
+-- required to name the schema-global default - otherwise the loop could count a refusal that came
+-- from some other row in the schema it happened to be handed.
+--
 -- THE MUTATION PROOF, stated here because a guard whose test only ever passes is a guard nobody has
 -- seen refuse: with the RAISE removed from assert_table_default_clean, the test file goes red on the
 -- first assertion that expects 42501 and reports that the guard returned instead of refusing; with
 -- the RAISE restored, the same test is green. Both runs are recorded in the report that carried this
--- patch.
+-- patch. The loop's global branch has its own proof, section 10 of the same test file: it fabricates
+-- a schema-global default and re-applies this file with psql's \i, so the loop meets a global row
+-- inside the migration rather than after it. On the head before this fix that run aborts with 3F000;
+-- on this file it completes and refuses the global pair.
 --
 -- WHAT A GREEN CI RUN DOES AND DOES NOT MEAN. The test file proves the detector and the refusal work,
 -- on a fabricated default in a scratch schema. It cannot say anything about production's defaults,
@@ -119,7 +133,7 @@ AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.client_granting_table_defaults() IS
-  'Every default-ACL entry on tables that grants anon, authenticated or PUBLIC, with schema, owner, grantee and privilege. A default written without IN SCHEMA is reported with schema_name = ''<global>'' rather than dropped. Read-only; used by 1294''s guard and by the census in docs/MIGRATION_NUMBERS.md.';
+  'Every default-ACL entry on tables that grants anon, authenticated or PUBLIC, with schema, owner, grantee and privilege. A default written without IN SCHEMA is reported with schema_name = ''<global>'' rather than dropped; that is a label and not a schema, so a caller that hands schema_name to assert_table_default_clean has to deal with it itself, as 1294''s own self-check does. Read-only; used by 1294''s guard and by the census in docs/MIGRATION_NUMBERS.md.';
 
 CREATE OR REPLACE FUNCTION public.client_granting_default_privileges()
 RETURNS TABLE (object_type text, schema_name text, acl_owner name, grantee text, privilege_type text)
@@ -225,6 +239,8 @@ DECLARE
   v_refused   int := 0;
   v_row       record;
   v_sqlstate  text;
+  v_probe     text;
+  v_msg       text;
 BEGIN
   -- The functions exist with the exact signatures this file declares, and are not security definer.
   IF to_regprocedure('public.client_granting_table_defaults()') IS NULL THEN
@@ -289,10 +305,33 @@ BEGIN
      ORDER BY 1, 2
   LOOP
     v_pairs := v_pairs + 1;
+    -- '<global>' is a label for a default written without IN SCHEMA, not a schema: there is no
+    -- pg_namespace row to look up, so handing the label to the guard raises 3F000 and aborts this
+    -- loop before it reads a default. The guard reads the '<global>' rows itself for whatever schema
+    -- it is handed, so a global row is asked about a schema that exists and the refusal it meets is
+    -- the one a creation would meet. The name comes from pg_namespace and is never hard-coded here.
+    IF v_row.schema_name = '<global>' THEN
+      SELECT n.nspname INTO v_probe
+        FROM pg_catalog.pg_namespace n
+       ORDER BY (n.nspname = 'public') DESC, n.nspname
+       LIMIT 1;
+    ELSE
+      v_probe := v_row.schema_name;
+    END IF;
+
     BEGIN
-      PERFORM public.assert_table_default_clean(v_row.schema_name, v_row.acl_owner);
+      PERFORM public.assert_table_default_clean(v_probe, v_row.acl_owner);
       RAISE EXCEPTION '1294: the guard answered cleanly for %.%, which the detector reports as client-granting', v_row.schema_name, v_row.acl_owner;
     EXCEPTION WHEN insufficient_privilege THEN
+      -- For a global row the refusal must be the global row's own. Without this, a refusal caused by
+      -- some other default in the schema the loop happened to pick would be counted as proof about
+      -- the global row, which is the shape of check this file was written to stop.
+      IF v_row.schema_name = '<global>' THEN
+        GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT;
+        IF v_msg IS NULL OR v_msg NOT LIKE '%schema-global%' THEN
+          RAISE EXCEPTION '1294: the guard refused the client-granting default of % but not on account of its schema-global row: %', v_row.acl_owner, v_msg;
+        END IF;
+      END IF;
       v_refused := v_refused + 1;
     END;
   END LOOP;

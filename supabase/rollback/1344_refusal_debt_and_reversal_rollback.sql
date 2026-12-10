@@ -39,10 +39,10 @@
 -- 2. IT DOES NOT REFUSE TO RUN BECAUSE A CUSTOMER OWES MONEY.
 --    customer_delivery_debts rows are real facts: a customer who owes the
 --    platform the delivery fee. Dropping the table would destroy them, and
---    raising an error would make a rollback impossible on a live system, which
---    is the worst of both. The table and its rows stay; the triggers, the block
---    and the admin functions go, so the debt stops being enforced until 1344 is
---    re-applied. The NOTICE at the end says so out loud.
+--    raising an error would make a rollback impossible on a live system.
+--    The debt table and its two receipt triggers stay: confirmed receipts still
+--    close existing open debts, and settled debts still refuse duplicate payment.
+--    New debt creation, checkout enforcement, and the debt collector come out.
 --
 -- 3. IT RESTORES THE INSTALLED 1234 TWO-ARGUMENT CAPTAIN RPC.
 --    It inverts the checked spans from the live three-argument body and preserves
@@ -68,11 +68,23 @@ $rb970$;
 
 DROP TRIGGER IF EXISTS trg_orders_refuse_while_indebted ON public.orders;
 DROP TRIGGER IF EXISTS trg_capture_customer_refusal_debt ON public.orders;
-DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm ON public.order_direct_payments;
--- the same function, armed on the INSERT path as well; without this the
--- function below is still referenced and the drop fails
-DROP TRIGGER IF EXISTS trg_void_debt_on_direct_confirm_insert ON public.order_direct_payments;
-DROP FUNCTION IF EXISTS public._void_debt_on_direct_confirm();
+-- Do not unplug the receipt triggers from the debt rows this rollback keeps.
+-- The receipt table is the durable evidence; recording or updating a confirmed
+-- receipt during rollback still reconciles that debt, or rejects a second payment.
+DO $receipt_safety$
+BEGIN
+  IF to_regclass('public.customer_delivery_debts') IS NOT NULL AND (
+    to_regprocedure('public._void_debt_on_direct_confirm()') IS NULL OR
+    (SELECT count(*) FROM pg_trigger
+      WHERE tgrelid = 'public.order_direct_payments'::regclass
+        AND tgfoid = to_regprocedure('public._void_debt_on_direct_confirm()')
+        AND tgname IN ('trg_void_debt_on_direct_confirm', 'trg_void_debt_on_direct_confirm_insert')
+        AND tgenabled IN ('O', 'A') AND NOT tgisinternal) <> 2
+  ) THEN
+    RAISE EXCEPTION '1344 rollback: confirmed-receipt reconciliation or duplicate-payment protection is missing; refusing to leave retained debt rows unprotected';
+  END IF;
+END
+$receipt_safety$;
 DROP FUNCTION IF EXISTS public._refusal_fee_at_door(uuid, uuid);
 DROP FUNCTION IF EXISTS public.admin_release_held_refusal_fee(uuid);
 
@@ -338,7 +350,8 @@ BEGIN
 END;
 $captain$;
 DROP FUNCTION IF EXISTS public.owner_set_refusal_arrival_gate(boolean,text);
-DROP TABLE IF EXISTS public._1344_refusal_rollout;
+-- No live rollback RPC reads this setting. Retain the private owner decision so
+-- reapply cannot silently turn a gate that was enabled back off.
 
 -- _mwallet_post back to the single pre-image with 1320 already applied.
 -- The body pins cover prosrc, not owner, security mode, search_path or ACL.

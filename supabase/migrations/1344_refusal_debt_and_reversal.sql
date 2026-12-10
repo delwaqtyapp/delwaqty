@@ -1261,17 +1261,14 @@ CREATE OR REPLACE FUNCTION public._void_debt_on_direct_confirm()
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_settled integer;
+  v_debt_status text;
 BEGIN
-  -- If this fee was already settled another way, the transfer now being verified
-  -- is a SECOND collection of one fee. Voiding what is left would keep both
-  -- payments and hide the duplicate, so the verification is refused and a person
-  -- decides which of the two goes back. This is the rule the whole flow exists
-  -- for: one event, one collection.
-  SELECT count(*) INTO v_settled
-    FROM public.customer_delivery_debts d
-   WHERE d.order_id = NEW.order_id AND d.status = 'settled';
-  IF v_settled > 0 THEN
+  -- Lock the retained debt before deciding. The wallet collector also locks it
+  -- before a debit. A concurrent confirmation sees the committed settled state
+  -- instead of reading open, waiting, then silently confirming a second payment.
+  SELECT d.status INTO v_debt_status FROM public.customer_delivery_debts d
+   WHERE d.order_id = NEW.order_id FOR UPDATE;
+  IF v_debt_status = 'settled' THEN
     RAISE EXCEPTION 'DEBT_ALREADY_SETTLED: the delivery fee on order % was already settled, so verifying this transfer would collect it twice; refund the transfer or reverse the settlement, do not confirm it', NEW.order_id;
   END IF;
   UPDATE public.customer_delivery_debts
@@ -1300,6 +1297,28 @@ CREATE TRIGGER trg_void_debt_on_direct_confirm_insert
   AFTER INSERT ON public.order_direct_payments
   FOR EACH ROW WHEN (NEW.state = 'confirmed')
   EXECUTE FUNCTION public._void_debt_on_direct_confirm();
+
+-- Catch up if an earlier rollback already removed the receipt triggers. The
+-- confirmed receipt itself is the source of truth; no blind debt deletion or
+-- settlement. A historic double collection requires an explicit correction.
+DO $replay_confirmed_receipts$
+DECLARE v_order uuid;
+BEGIN
+  SELECT d.order_id INTO v_order FROM public.customer_delivery_debts d
+  JOIN public.order_direct_payments p ON p.order_id = d.order_id
+  WHERE d.status = 'settled' AND p.state = 'confirmed'
+  ORDER BY d.order_id LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '1344 reapply: settled delivery debt and confirmed receipt both exist for order %; reconcile the duplicate before reapply', v_order;
+  END IF;
+  UPDATE public.customer_delivery_debts d
+     SET status = 'void', voided_at = now(),
+         void_reason = 'a direct transfer for this order was verified, so the fee was collected'
+   WHERE d.status = 'open' AND EXISTS (
+     SELECT 1 FROM public.order_direct_payments p WHERE p.order_id = d.order_id AND p.state = 'confirmed');
+END
+$replay_confirmed_receipts$;
+
 
 -- ─────────── an open debt refuses the next order, at the row ──────────────
 -- A BEFORE INSERT trigger rather than a guard inside create_order: create_order

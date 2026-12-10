@@ -81,6 +81,17 @@ jobs:
         # step to let the rest of the harness run.
         run: python3 tool/check_migration_filenames.py
 
+      - name: Migration guard advice
+        # A guard's message is part of the guard: 875's used to say '651 objects missing' and
+        # sent the reader to a file instead of an object. The fix names the object and the file
+        # owing it, which introduces a second hazard, because some of those files are
+        # 000_baseline.sql - and on an existing database applying the baseline is not a repair.
+        # This check asserts the distinction is still written in the message, so a later
+        # tidy-up cannot collapse the two cases back into one sentence.
+        run: |
+          python3 tool/check_migration_guard_advice.py --self-test
+          python3 tool/check_migration_guard_advice.py
+
       - name: Install the SQL parser
         # tool/apply_migration_chain.py refuses to run without pglast: the
         # transaction-control check is a parse of each file, not a scan of its text,

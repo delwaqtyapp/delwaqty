@@ -172,14 +172,21 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set +e
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-          rc=$?
-          printf '%s\n' "$out"
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
           esac
+          # The newest verdict comment before the gate reads anything. A verdict that lands while
+          # the script runs is invisible to the script's exit code, and a decision made on a fetch
+          # taken afterwards is then one comment apart from the answer it is publishing. This id is
+          # what says the answer is stale, and unlike a test for "a GO appeared" or "a HOLD
+          # appeared" it covers every verdict type, including the ones nobody thought of.
+          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then
             # A verdict comment names a head, and the head it is about is the pull request's head
@@ -219,6 +226,7 @@ jobs:
             # script's contract is left alone.
             refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
+            newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
           read_verdicts
 
@@ -227,8 +235,16 @@ jobs:
           # "publish nothing", which would hand a genuine refusal at a GO'd head to the comment path
           # - the one case where the push run should be able to say no - and not a loop either: one
           # re-read, then the decision.
-          if [ "$rc" != 0 ] && [ "${has:-0}" != "0" ]; then
-            echo "the first pass exited $rc but a GO names this head now; reading the gate once more"
+          # The script ran before this fetch. If a verdict comment arrived in between, the script's
+          # answer is about a head that changed under it, in either direction: it can miss a GO and
+          # refuse a signed head, and it can approve a head a lane has just refused. Neither is
+          # settled by looking for the verdict we happen to expect - the read is simply taken again,
+          # once, and the second exit code decides. One re-read and not a loop: a verdict landing
+          # during the second read is handled below by refusing to publish a success from a stale
+          # read, which is the only direction that would let a green through.
+          if [ "$newest_now" != "$newest_before" ]; then
+            echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
+            newest_before="$newest_now"
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
@@ -259,6 +275,10 @@ jobs:
 
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
+          if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
+            echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+            exit 0
+          fi
           if [ "$rc" = 0 ]; then
             want=success
           elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
@@ -428,10 +448,12 @@ jobs:
           EVENT_HEAD: ${{ inputs.head }}
         run: |
           set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head named in the dispatch"; exit 1; fi
           # A function, because this is read twice: once before the decision and once more if the
@@ -449,8 +471,18 @@ jobs:
             # script's contract is left alone.
             refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
+            newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
           read_verdicts
+
+          if [ "$newest_now" != "$newest_before" ]; then
+            echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
+            newest_before="$newest_now"
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            rc=$?
+            printf '%s\n' "$out"
+            read_verdicts
+          fi
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
           # landed in that gap: read the script again and let the second exit code decide. Not
@@ -484,6 +516,10 @@ jobs:
           esac
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
+          if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
+            echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+            exit 0
+          fi
           if [ "$rc" = 0 ]; then
             want=success
           elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then

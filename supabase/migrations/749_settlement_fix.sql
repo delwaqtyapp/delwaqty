@@ -91,7 +91,7 @@
 --     below is his 2 again. The merchant's 1-hour extension is a separate
 --     lever he described in the same message, not the reason the window is
 --     2: 2 plus a granted hour is 2 and then a grant, not the old 3.
---     wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM3RDY2RDE4QTY0MzhCRDlGRUQ2RkIxMzdDNUU1ODAA
+--     [message id removed 2026-12-10]
 --   * Seeds: commission_rates (platform, driver, NULL, 7) and (platform,
 --     merchant, NULL, 3); grace_periods (platform, NULL, NULL, 12).
 --     The 5% leg is NOT seeded.
@@ -3385,7 +3385,7 @@ END $p_trip2_check$;
 -- merchant pays nothing for the captain forgetting (owner decision
 -- 2026-12-05 14:43:56). The merchant's separate exposure for declaring fewer
 -- orders than left his shop is a different mechanism and is not built here.
--- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA
+-- [message id removed 2026-12-10]
 --
 -- This is a function, not an inline block in the code-confirmation RPC,
 -- because that RPC is not the only way a delivery closes: complete_delivery
@@ -3465,7 +3465,7 @@ REVOKE ALL ON FUNCTION public._749_no_scan_penalty_for_ride(uuid) FROM PUBLIC, a
 -- for the batch, 10 EGP is deducted from the captain's wallet (ledger kind
 -- 'trip_start_no_scan_penalty'). The captain only: the merchant is not
 -- punished for the captain forgetting to scan (owner decision 2026-12-05
--- 14:43:56, same message as above: wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMxMEU0QjIwQTczOTlBNjlBNEFBMzEzNTc4RjQzMUQA).
+-- 14:43:56, same message as above: [message id removed 2026-12-10]).
 -- The merchant has a separate exposure for declaring fewer orders than left
 -- his shop; that is a different mechanism and is not built here.
 CREATE OR REPLACE FUNCTION public.captain_confirm_delivery_code(p_order_id uuid, p_code text)
@@ -4652,7 +4652,7 @@ BEGIN
   RAISE NOTICE '749 postcheck: OK — settlement fix applied (ADR-170)';
 END $post$;
 
--- ── Owner decision 2026-12-05 14:52:10 (wamid …QUNBNTMyOUIw…): ONE
+-- ── Owner decision 2026-12-05 14:52:10 (wamid [message id removed 2026-12-10]): ONE
 -- commission charge per order, taken at the QR scan ──────────────
 -- The captain is charged commission once, in his prepaid commission wallet at
 -- the QR scan. driver_earnings must not deduct it again: before this, a cash
@@ -4663,13 +4663,13 @@ END $post$;
 -- The base is the delivery fee, not the goods value: the captain collects 15
 -- EGP per customer for delivery, those 15s are recorded as platform earnings,
 -- and once they reach 100 EGP the 7% comes off (owner ruling 2026-12-05
--- 14:40:58, wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM4MjU2MjUyOTBDQUI4NDc1Q0Q5NDdGN0ZGNDRBRDAA).
+-- 14:40:58, [message id removed 2026-12-10]).
 -- Consequence: when the base settles, only the wallet debit moves, because
 -- the earnings side no longer carries a rate.
 --
 -- The rule, corrected. His part is the 7% on the delivery fee (2026-12-05
--- 12:19:44, wamid …QUNDQ0U1QkZF…) and the charge at the QR (14:52:10, wamid
--- …QUNBNTMyOUIw…); the net-of-gross treatment below is this team's refinement,
+-- 12:19:44, wamid [message id removed 2026-12-10]) and the charge at the QR (14:52:10, wamid [message id removed 2026-12-10]); the
+-- net-of-gross treatment below is this team's refinement,
 -- 2026-12-05, and is not his: the earnings row
 -- is GROSS only where a remittance scan will actually carry the debit, and NET
 -- everywhere else. That predicate is v_is_cash AND v_goods > 0, not v_is_cash

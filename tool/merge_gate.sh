@@ -1261,7 +1261,11 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    # No backticks around $head: in a double-quoted string bash reads them as
+    # command substitution, so the gate ran the sha as a command and the header
+    # printed "#1691 at " with no head in it. tool/check_echo_backticks.py now
+    # fails on this shape in every tool/*.sh.
+    { echo "## merge gate: #$n at $head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

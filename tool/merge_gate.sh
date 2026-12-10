@@ -337,6 +337,22 @@ carry_resolve() {
     return 2
   fi
   mb=$(jq -r '.carry.merge_base // ""' "$dir/pr.json")
+  # The third list the carry reads is what the base branch changed since the commit the verdict's
+  # diff was cut from, and it is the only one of the three with no fetch of its own to guard: the
+  # comparison at $carry_head...$head and the one at $base_sha...$carry_head both refuse at the
+  # API's 300-file cap, and this one is fetched the same way but its length was never checked. So
+  # the guard goes on the length the fetch produced, before either rule below can answer from it.
+  # Both rules read this list and both fail open on a truncated one: the base-touched refusal sees
+  # only the intersection, so a path past the cap reads as not touched; and the chain rule counts
+  # chain paths in it, so a migration the base added past the cap counts zero and a covered
+  # migration carries across a moved chain with every other condition still satisfied. That is the
+  # direction a carry must never get wrong, so a capped list is refused rather than trusted.
+  local bta_n
+  bta_n=$(jq -r '(.carry.base_touched_all // []) | length' "$dir/pr.json")
+  if [ "$MUTANT" != "carry_capped_base" ] && [ "$bta_n" -ge 300 ]; then
+    echo "REFUSED: the base branch's move since merge base ${mb:-unknown} names $bta_n paths, at or over the API's cap of 300 on a comparison's file list, so the paths it touched cannot be listed completely. A migration the base added can sit past the cap: the chain rule then counts zero and a covered migration carries across a moved chain with every other condition satisfied. A carry needs a complete base list, and the way through is a fresh GO at this head."
+    return 2
+  fi
   if [ "$MUTANT" != "carry_any_base" ] && [ "$(jq -r '(.carry.base_touched // []) | length' "$dir/pr.json")" -gt 0 ]; then
     echo "REFUSED: the merge base ${mb:-unknown} touches files the verdict at $carry covers, so the change the reviewer read is not the change this head makes:"
     jq -r '(.carry.base_touched // [])[]' "$dir/pr.json" | sed 's/^/  /'
@@ -1127,6 +1143,15 @@ APPROVED BY: security reviewer
   run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
   run_case "c11 a covered rollback does not carry across a base merge that moved the chain" 2 "$tmp/carry_rollback_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
   run_case "c12 the same covered rollback still carries when the base move touched only lib/" 0 "$tmp/carry_rollback_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  # The base move at the API's cap. Every path in the list is a lib path, so the chain rule counts
+  # zero chain paths and finds nothing to refuse, and the intersection is empty, so the base-touched
+  # refusal finds nothing either: this fixture is the bug itself, a base move that could have added
+  # a migration past the cap carrying a covered migration on the strength of a list it cannot show
+  # is complete. The refusal has to come from the list's own length, and it has to name it.
+  local capbt
+  capbt=$(seq -f 'lib/features/bulk/f%g.dart' 1 300 | tr '\n' ' ')
+  carry_fixture "$tmp/carry_capped_base.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$capbt"
+  run_case "c13 a base move at the API's 300-path cap is refused, naming the count" 2 "$tmp/carry_capped_base.json" "CI lane" "" "$tmp/carry_go2.json" "" "at or over the API's cap of 300"
   run_case "c9 a HOLD at this head is answered by the carrying lane's GO at the earlier one" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "CARRIED FROM $other"
 
   # The CARRY-FROM reader. A carry written in the pull request body is what every run at the head
@@ -1372,6 +1397,7 @@ mutations() {
   mutate carry_any_base c2
   mutate carry_any_paths c4
   mutate carry_any_moved c5
+  mutate carry_capped_base c13
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm

@@ -204,9 +204,6 @@ jobs:
           # appeared" it covers every verdict type, including the ones nobody thought of.
           newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-          rc=$?
-          printf '%s\n' "$out"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then
             # A verdict comment names a head, and the head it is about is the pull request's head
@@ -216,6 +213,18 @@ jobs:
               "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
             echo "head resolved from the pull request at comment time: $head"
+          fi
+          # The head above is the head this run was created for, and it is passed into the gate as
+          # the head it must judge. Without it a run that is queued while the pull request moves
+          # from A to B judges B - the script reads the live head - and then publishes B's answer at
+          # A: a verdict travelling to a commit nobody signed. The script refuses with exit 3 and
+          # this run publishes nothing at either head.
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" = 3 ]; then
+            echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+            exit 1
           fi
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
@@ -271,9 +280,13 @@ jobs:
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
             rc=$?
             printf '%s\n' "$out"
+            if [ "$rc" = 3 ]; then
+              echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+              exit 1
+            fi
             read_verdicts
           fi
 
@@ -559,11 +572,19 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-          rc=$?
-          printf '%s\n' "$out"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head named in the dispatch"; exit 1; fi
+          # Bound for the same reason as the gate job: the guard step above refused a dispatch that
+          # names a head the pull request has left, and this is the second lock on the same door -
+          # the guard reads the head once, and the pull request can move between that read and this
+          # script's own read. Exit 3 means the two disagreed and nothing is published at either.
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" = 3 ]; then
+            echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+            exit 1
+          fi
           # A function, because this is read twice: once before the decision and once more if the
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
@@ -592,9 +613,13 @@ jobs:
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
             rc=$?
             printf '%s\n' "$out"
+            if [ "$rc" = 3 ]; then
+              echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+              exit 1
+            fi
             read_verdicts
           fi
 
@@ -605,9 +630,13 @@ jobs:
           # re-read, then the decision.
           if [ "$rc" != 0 ] && [ "${has:-0}" != "0" ]; then
             echo "the first pass exited $rc but a GO names this head now; reading the gate once more"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
             rc=$?
             printf '%s\n' "$out"
+            if [ "$rc" = 3 ]; then
+              echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+              exit 1
+            fi
             read_verdicts
           fi
           # The same publication rule as the gate job: the run is addressed by name AND head sha,

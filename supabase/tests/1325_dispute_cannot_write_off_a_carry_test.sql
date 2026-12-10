@@ -120,6 +120,13 @@ BEGIN
      AND position('QR' in coalesce(v->>'next_step', '')) > 0,
     format('the refusal must name the routes that can close a carry, it said %s', coalesce(v->>'next_step', '(nothing)'));
 
+  -- THE STATE READS RUN AS THE OWNER. `driver_obligations` revokes SELECT from authenticated and
+  -- grants a column list that omits carried_at (879:42), and audit_log is not readable by that role
+  -- either, so a test that inspects the rows as the admin stops on a permission error before it
+  -- reaches its own assertions. The calls under test are made as the admin; the inspection between
+  -- them is made as the owner. No grant is widened here.
+  PERFORM set_config('role', 'postgres', true);
+
   SELECT * INTO r FROM public.driver_obligations WHERE id = ob_carry;
   ASSERT r.status = 'open' AND r.carried_at IS NOT NULL,
     format('the refused carry moved: status %s, carried_at %s', r.status, coalesce(r.carried_at::text, 'null'));
@@ -140,9 +147,11 @@ BEGIN
                AND resource_id = ob_carry::text));
 
   -- the control: an ordinary case upholds as it always did
+  PERFORM set_config('role', 'authenticated', true);
   v := public.admin_resolve_cash_dispute(q_plain, true, 'uphold it');
   ASSERT coalesce((v->>'ok')::boolean, false),
     format('an ordinary case must still uphold, it answered %s', v::text);
+  PERFORM set_config('role', 'postgres', true);
   SELECT * INTO r FROM public.driver_obligations WHERE id = ob_plain;
   ASSERT r.status = 'settled' AND r.settled_via = 'admin_cash_dispute_upheld',
     format('the ordinary row is %s via %s', r.status, coalesce(r.settled_via, 'null'));
@@ -151,9 +160,11 @@ BEGIN
            coalesce(r.settled_amount::text, 'null'), coalesce(r.shortfall::text, 'null'));
 
   -- the safe direction still works on the carry
+  PERFORM set_config('role', 'authenticated', true);
   v := public.admin_resolve_cash_dispute(q_carry, false, 'the cash never arrived');
   ASSERT coalesce((v->>'ok')::boolean, false),
     format('ruling for the shop on a carry must still work: reopening only restores a debt, it answered %s', v::text);
+  PERFORM set_config('role', 'postgres', true);
   SELECT * INTO r FROM public.driver_obligations WHERE id = ob_carry;
   ASSERT r.status = 'open' AND r.carried_at IS NOT NULL,
     format('the carry after the ruling is %s with carried_at %s', r.status, coalesce(r.carried_at::text, 'null'));

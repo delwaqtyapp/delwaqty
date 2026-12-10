@@ -668,18 +668,34 @@ gate() {
   # satisfied - and saying so out loud is the difference between "the carry was used" and "the
   # carry was ignored", which a reader of the check run cannot otherwise tell apart.
   local carried=0 carry_used=""
+  # The GOs that name this head, kept before a carry replaces the set: a carry may supply one
+  # signature and never the last one, so the two are counted separately below.
+  local -a fresh_lanes=("${go_lanes[@]:-}")
   if [ -n "$carry_head" ]; then
-    if [ "${#go_lanes[@]}" -gt 0 ]; then
+    if [ "${#go_lanes[@]}" -gt 0 ] && [ "${#carry_lanes[@]}" -eq 0 ]; then
+      # Nothing to carry and nothing needed: a GO names this head and no GO names the carry head, so
+      # the carry is a leftover in the body rather than a signature. Not exit 12 - nobody asserted a
+      # carry that turned out to be empty, they asserted one the ordinary rule already satisfied.
       echo "NOTE: a carry was offered from $carry_head and is not needed: a GO verdict names this head, so nothing is carried."
-    else
-      local crc
-      carry_resolve "$dir" "$carry_head" "$head" "${#carry_lanes[@]}"; crc=$?
-      if [ "$crc" != 0 ]; then echo "NOT MERGEABLE: 1 refusal(s)"; return "$crc"; fi
-      go_lanes=("${carry_lanes[@]}")
-      carried=1; carry_used="$carry_head"
-      echo "CARRIED: the verdict at $carry_head covers this head. No path it covers changed between $(printf '%s' "$carry_head" | cut -c1-12) and $(printf '%s' "$head" | cut -c1-12), and the base merge touches none of them."
-      for l in "${carry_lanes[@]}"; do echo "  $l  GO at $carry_head, carried to $head"; done
+      carry_head=""
     fi
+  fi
+  if [ -n "$carry_head" ]; then
+    local crc
+    carry_resolve "$dir" "$carry_head" "$head" "${#carry_lanes[@]}"; crc=$?
+    if [ "$crc" != 0 ]; then echo "NOT MERGEABLE: 1 refusal(s)"; return "$crc"; fi
+    if [ "${#go_lanes[@]}" -gt 0 ]; then
+      # A GO names this head, so the carry is not what carries the change - and its lanes are still
+      # counted, as carried ones, because that is the shape the money-path rule turns on: one
+      # signature written about the tree being merged, one carried onto it. The note stays, because
+      # "the carry was used" and "the carry was ignored" are different answers and a reader of the
+      # check run cannot otherwise tell them apart.
+      echo "NOTE: a carry was offered from $carry_head and is not needed to carry the change: a GO verdict names this head. Its lanes are counted as carried signatures, and a carried signature may be the first on a money path and never the last."
+    fi
+    go_lanes=("${go_lanes[@]:-}" "${carry_lanes[@]:-}")
+    carried=1; carry_used="$carry_head"
+    echo "CARRIED: the verdict at $carry_head covers this head. No path it covers changed between $(printf '%s' "$carry_head" | cut -c1-12) and $(printf '%s' "$head" | cut -c1-12), and the base merge touches none of them."
+    for l in "${carry_lanes[@]}"; do echo "  $l  GO at $carry_head, carried to $head"; done
   fi
 
   local distinct=() d
@@ -689,6 +705,14 @@ gate() {
     [ -n "$d" ] || continue
     printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d" && continue
     nonproducing+=("$d")
+  done
+  # The same subtraction over the GOs written about this head, so "the second signature" below is a
+  # lane that looked at the tree being merged rather than one whose verdict was carried onto it.
+  local fresh=() f
+  for f in "${fresh_lanes[@]:-}"; do
+    [ -n "$f" ] || continue
+    printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$f" && continue
+    grep -qx "$f" <<<"$(printf '%s\n' "${fresh[@]:-}")" || fresh+=("$f")
   done
 
   # A head whose verdicts name more than one producer is a disagreement, and a disagreement is what
@@ -730,6 +754,16 @@ gate() {
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
+    fi
+    # A carry may be the first signature and never the second. The second is a lane looking at the
+    # tree that is about to be merged; a carried verdict was written about a different tree, and the
+    # carry holds precisely because nothing in the diff changed - which is a reason to trust the
+    # first signature and no reason at all to supply the last one. Without this, a head two lanes
+    # signed before a base merge could be carried in on those two signatures with nobody having
+    # looked at the merge commit, and a money path is the worst place to learn that.
+    if [ "$MUTANT" != "carry_second" ] && [ "$carried" = 1 ] && [ "${#fresh[@]}" -lt 1 ]; then
+      echo "REFUSED: this money-path change is carried from $carry_used and no GO names this head. A carry may be the first signature and never the second: the second signature is a lane looking at the tree being merged, and a carried verdict was written about a different one. Post one GO at this head and the carry can supply the other."
+      fails=$((fails+1))
     fi
     if [ "$MUTANT" = "no_security" ]; then
       :
@@ -1134,6 +1168,8 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" \
     "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/carry_go2.json"
   w "$(cmt "$(body "$third" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_elsewhere.json"
+  w "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 3)" > "$tmp/carry_go2_fresh.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_head_go.json"
   w "$(cmt "$(body "$head" HOLD 'security reviewer' 'CI lane')" 1)" \
     "$(cmt "$(body "$other" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/carry_answers_hold.json"
@@ -1146,9 +1182,9 @@ APPROVED BY: security reviewer
   run_case "c6 a carry from a head with no GO on it is exit 12, not nothing-to-judge" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_elsewhere.json" "" "there is nothing to carry"
   run_case "c7 a carry offered beside a GO at this head is not needed, and says so" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_head_go.json" "" "not needed"
   run_case "c8 a money migration does not carry across a base merge that moved the chain" 2 "$tmp/carry_money_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
-  run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
   run_case "c11 a covered rollback does not carry across a base merge that moved the chain" 2 "$tmp/carry_rollback_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
-  run_case "c12 the same covered rollback still carries when the base move touched only lib/" 0 "$tmp/carry_rollback_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  run_case "c12 the same covered rollback still carries when the base move touched only lib/" 0 "$tmp/carry_rollback_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
   # The base move at the API's cap. Every path in the list is a lib path, so the chain rule counts
   # zero chain paths and finds nothing to refuse, and the intersection is empty, so the base-touched
   # refusal finds nothing either: this fixture is the bug itself, a base move that could have added
@@ -1165,7 +1201,7 @@ APPROVED BY: security reviewer
   renamebt=$( { seq -f 'lib/features/bulk/g%g.dart' 1 298; printf 'lib/features/old_name.dart\nlib/features/new_name.dart\n'; } | tr '\n' ' ')
   carry_fixture "$tmp/carry_rename299.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$renamebt"
   jq '.carry.base_move_files = 299' "$tmp/carry_rename299.json" > "$tmp/carry_rename299.tmp" && mv "$tmp/carry_rename299.tmp" "$tmp/carry_rename299.json"
-  run_case "c15 299 files with one rename is 300 paths and is not at the cap" 0 "$tmp/carry_rename299.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  run_case "c15 299 files with one rename is 300 paths and is not at the cap" 0 "$tmp/carry_rename299.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
   # This case used to expect GATE PASS, and the old expectation was not a mistake: the suite
   # asserted it, so the widening was decided rather than accidental. This is a policy reversal, not
   # a bug fix. Someone held that a GO naming the carry head should answer a HOLD at the judged head,
@@ -1175,6 +1211,12 @@ APPROVED BY: security reviewer
   # not answer the holder, and the holder has to speak to the judged head. An approval may widen to
   # the carry head; a refusal may not.
   run_case "c9 a HOLD at this head is not answered by a GO at the carry head" 2 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "posted a HOLD"
+  # The ruling: a carry may be the first signature and never the second. c16 is the hole it closes -
+  # two lanes signed an older head, a base merge moved this one, and the carry would supply both
+  # signatures for a merge commit nobody looked at. c17 is the shape that must keep working: the
+  # carried verdict is one signature, and a lane has spoken to the tree being merged.
+  run_case "c16 a carry cannot be both signatures on a money path" 2 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "may be the first signature and never the second"
+  run_case "c17 a carried security GO beside a fresh code GO at this head passes" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
 
   # The CARRY-FROM reader. A carry written in the pull request body is what every run at the head
   # reads, so the reader is the same kind of reader as the verdict parser: fenced and quoted text
@@ -1420,6 +1462,7 @@ mutations() {
   mutate carry_any_paths c4
   mutate carry_any_moved c5
   mutate hold_carry_answer c9
+  mutate carry_second c16
   mutate cap_counts_paths c15
   mutate carry_capped_base c13
   mutate raw_producer_compare zd zf

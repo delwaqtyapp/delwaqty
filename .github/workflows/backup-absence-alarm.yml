@@ -9,18 +9,31 @@ name: Backup absence alarm
 # branch master, cron present on master, and no run and no skipped run either.
 #
 # So this workflow exists to ask the bucket the one question the dump cannot answer
-# about itself: is there a dump from today? It alarms on ABSENCE, not on a red run.
+# about itself: is the newest copy recent enough to restore from? It alarms on ABSENCE,
+# not on a red run.
 #
 # WHAT IT CHECKS
 #   The newest `db-backups/<stamp>/` prefix in R2, whose stamp is the dump's own UTC
 #   timestamp in `YYYYMMDDTHHMMSSZ` form, and the `prod_<stamp>.dump.age` object in it.
-#   Green means: the newest prefix is dated today (UTC) and its dump object is present.
-#   Red means: it is not, and the step prints how old the newest one is and its size.
+#   Green means: that object exists and is under 26 hours old.
+#   Red means: it is not, and the step prints the object, its LastModified, its age and
+#   its size.
 #
-# WHY 06:00Z AND NOT 04:30Z
-#   The dump is scheduled for 03:00Z and takes about eight minutes. A 06:00Z check gives
-#   it three hours of slack, so a late-but-real fire does not raise a false alarm, while a
-#   dropped fire still alarms the same morning rather than the next one.
+# WHY 26 HOURS AND NOT "DATED TODAY"
+#   This alarm used to fail only when the newest prefix was not dated today (UTC), which
+#   is a presence check wearing a freshness check's clothes. Two ways it lied: a dump
+#   written at 23:50Z read healthy all through the following day, and a dump that arrived
+#   twenty hours late read green the moment it landed - the second is the normal case on
+#   this repository, whose scheduler has delivered these fires 42 minutes to 21 hours
+#   late. The question worth answering is "how old is the newest copy", so it is answered
+#   in hours.
+#
+#   26 comes from the dump's own schedule, not from taste. The dump fires four times a
+#   night (03:07, 03:37, 04:07, 04:37 UTC). A good night leaves the newest object at most
+#   about 26 hours old at the next 06:37Z, and a night in which all four fires were dropped
+#   leaves it 37 hours old by 18:00Z. So 26h goes red only after a whole night is missed,
+#   never on a healthy one - and at this job's two-hourly cadence the red arrives within
+#   two hours of the window closing rather than fourteen.
 #
 # WHAT IT DOES NOT DO
 #   It does not dump, restore, upload, delete or touch production. It reads the bucket.
@@ -55,7 +68,7 @@ permissions:
 
 jobs:
   newest-dump:
-    name: a dump exists for today
+    name: the newest dump is under 26 hours old
     # The R2 credentials are environment secrets of `backup`, the same environment the
     # dump job reads them from. Without this line the alarm cannot see the bucket and
     # would report its own blindness as a missing backup.
@@ -84,10 +97,9 @@ jobs:
             exit 1
           fi
 
-      - name: Is the newest dump from today?
+      - name: Is the newest dump under 26 hours old?
         run: |
           set -euo pipefail
-          today=$(date -u +%Y%m%d)
           today_human=$(date -u +%Y-%m-%d)
 
           # stderr GOES TO A FILE, NEVER INTO THE CAPTURED VALUE. `2>&1` inside `$( )`
@@ -175,9 +187,13 @@ jobs:
 
           # A timestamp that does not parse is reported as unknown. It is never fed to
           # `date -d` and allowed to resolve to today's midnight, which would print an age
-          # that looks measured and is not.
+          # that looks measured and is not. `age_h` stays empty in that case and the freshness
+          # check below refuses to pass on an unknown age: a timestamp nobody can read is not
+          # a fresh backup, and a check whose unreadable branch is green is not a check.
+          age_h=""
           if last_ts=$(date -u -d "$last_modified" +%s 2>/dev/null) && [ -n "${last_ts:-}" ]; then
-            age_display="$(( ( $(date -u +%s) - last_ts ) / 3600 )) h"
+            age_h=$(( ( $(date -u +%s) - last_ts ) / 3600 ))
+            age_display="${age_h} h"
           else
             age_display="unknown (LastModified did not parse: '${last_modified}')"
           fi
@@ -195,13 +211,31 @@ jobs:
             echo "| prefixes under db-backups/ | ${#prefixes[@]} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          if [ "${stamp:0:8}" != "$today" ]; then
-            echo "::error title=Backup absence alarm::no dump for ${today_human}. The newest is ${stamp} (${age_display} old, ${size} bytes)."
-            echo "The nightly dump did not run, or ran and wrote nothing. A dropped schedule produces no run at all - check the Actions tab for a missing fire before looking for a failing step."
+          if [ -z "${age_h:-}" ]; then
+            echo "::error title=Backup absence alarm::cannot judge freshness: the newest dump object is ${key} but its LastModified ('${last_modified}') did not parse, so its age is unknown. An age nobody can read is not a fresh backup, and this alarm will not pass on one."
             exit 1
           fi
 
-          echo "OK: ${key} written ${last_modified}, ${size} bytes, age ${age_display}."
+          if [ "$age_h" -ge 26 ]; then
+            echo "::error title=Backup absence alarm::the newest dump is ${age_h} hours old, and this alarm fails at 26. Object ${key}, written ${last_modified}, ${size} bytes, prefix ${stamp}."
+            echo "The dump fires four times a night, so an age this high means every fire since then either never arrived or produced nothing. A dropped schedule produces no run at all - check the Actions tab for a missing fire before looking for a failing step."
+            {
+              echo "## The newest dump is ${age_h} hours old"
+              echo
+              echo "This alarm fails at 26 hours. The dump is scheduled four times a night, so a"
+              echo "healthy night leaves the newest object under 26 hours old by the next morning."
+              echo
+              echo "| | |"
+              echo "|---|---|"
+              echo "| object | \`${key}\` |"
+              echo "| written | ${last_modified} |"
+              echo "| age | ${age_h} h |"
+              echo "| size | ${size} bytes |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "OK: ${key} written ${last_modified}, ${size} bytes, age ${age_h}h, under the 26h limit."
 
   schedule-is-firing:
     name: the dump's cron actually fires

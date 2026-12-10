@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using Delwaqty.Pos.Core.Sales;
 using Xunit;
 
@@ -81,6 +82,20 @@ namespace Delwaqty.Pos.Core.Tests
         public void Rejects_Empty_And_Underpaid()
         {
             Assert.Throws<InvalidOperationException>(() => new SaleBuilder().Close());
+        }
+
+        [Fact]
+        public void SaleLine_CartColumns_Are_Bindable_Properties()
+        {
+            // The cart grid binds {Binding Name}/{Binding Qty}/{Binding UnitPrice}:
+            // WPF binding only sees properties, so a field renders a blank cell.
+            // This test fails while they are fields and passes once they are
+            // properties (same defect class as PosCustomer, fixed in PullApplier).
+            var props = TypeDescriptor.GetProperties(typeof(SaleLine));
+            Assert.NotNull(props.Find("Name", false));
+            Assert.NotNull(props.Find("Qty", false));
+            Assert.NotNull(props.Find("UnitPrice", false));
+            Assert.NotNull(props.Find("Total", false));
         }
     }
 }

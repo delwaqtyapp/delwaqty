@@ -1,14 +1,61 @@
-# Extend the default gitleaks rules; allowlist exactly two non-secrets:
-#   * the publishable Supabase anon key (role "anon", public by design,
-#     already shipped in lib/config/app_config.dart and the Flutter apps);
-#   * the idempotency-key fixture values in the 415 and 623 pgTAP tests
-#     (m415-*, m623-*, m623a...), which read as "key = <string>" to the
-#     generic-api-key rule. Allowlist regexes match the detected value, not
-#     the line, so this one is anchored to that fixture shape only.
-# Any other secret, or any other JWT, still fails.
+# Extend the default gitleaks rules; allowlist exactly two non-secrets, both by
+# exact value:
+#   * the publishable Supabase anon key (role "anon", public by design, already
+#     shipped in lib/config/app_config.dart and the Flutter apps) - that one
+#     token, character for character;
+#   * the idempotency-key fixture values the 415 and 623 pgTAP tests use, which
+#     read as "key = <string>" to the generic-api-key rule. Allowlist regexes
+#     match the detected value, not the line, so this names the 14 values the
+#     scanner actually reports from those files - the ones in the current tree
+#     and the ones an older revision of the tests used - one by one.
+#
+# Neither is a shape. The regex here used to be ^m(415|623)[a-z0-9-]*$, which
+# exempts any future value with that prefix: a real key shaped m415<random> would
+# have been suppressed by a fixture exception. Now a value that merely looks like
+# a fixture - m415 followed by anything, m623e, m415- plus a word nobody wrote -
+# is reported.
+#
+# Regenerate this list from the scanner and the test tree together, never by hand,
+# and never with the fixture exemption or the baseline in place: a scan run with
+# either reports only the values the list already names, which is how a list like
+# this goes wrong while looking clean. The findings it needs to learn about are
+# exactly the ones it suppresses.
+#
+# What the scanner reports, with the exemption stripped and the baseline disabled:
+#
+#   grep -v "^  '''^(m415" .gitleaks.toml > /tmp/gitleaks-no-fixtures.toml
+#   grep -q "^  '''^(m415" /tmp/gitleaks-no-fixtures.toml && {
+#     echo "the probe config still exempts fixtures; nothing regenerated"; exit 1; }
+#   mkdir -p /tmp/no-baseline
+#   gitleaks git . --config /tmp/gitleaks-no-fixtures.toml \
+#     --gitleaks-ignore-path /tmp/no-baseline \
+#     --report-format json --report-path /tmp/gitleaks-fixtures.json
+#   jq -r '.[] | select(.File|test("supabase/tests/(415|623)_")) | .Secret' \
+#     /tmp/gitleaks-fixtures.json | sort -u
+#
+# The pattern in the first two lines is anchored to the start of a TOML element - two
+# spaces, three quotes, the regex - so it matches the exemption and not the prose
+# above that quotes it. The guard line is the one that matters: it refuses to
+# regenerate from a config that still has the exemption, because that scan would
+# return the list it is supposed to be checking. --gitleaks-ignore-path points at an
+# empty directory for the same reason, so no baseline entry can hide a finding either.
+# No --redact on purpose: this scan exists to print the values.
+#
+# What the tests contain, which the scanner does not report today because it does not
+# read every form as an assignment:
+#
+#   grep -rhoE "'m(415|623)[a-z0-9-]*'" supabase/tests | tr -d "'" | sort -u
+#
+# The exemption is the union of those two. Today that is 14 values: the scan supplies
+# m623-wallet-short, an older revision of the 623 test that only history still holds,
+# and the tree supplies the other 13. A value either one prints and this file does
+# not name is a value to read before exempting.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Supabase publishable anon key, and the m415/m623 pgTAP idempotency fixtures (neither is a secret)"
-regexes = ['''^m(415|623)[a-z0-9-]*$''', '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''']
+description = "Supabase publishable anon key, and the 14 m415/m623 pgTAP idempotency fixtures (neither is a secret)"
+regexes = [
+  '''^(m415\-card|m415\-cash|m415\-dup|m415\-fawry|m415\-instapay|m415\-min|m415\-null|m415\-vf|m415\-wallet|m623\-wallet\-short|m623a|m623b|m623c|m623d)$''',
+  '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ0dG5sa213aG9yamFtemVtd2RhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQxODc4MzgsImV4cCI6MjA5OTc2MzgzOH0.IsksTaJz-k9Gbc-6f7Is6HxWd0wOZRhSGpYI00gYkH4''',
+]

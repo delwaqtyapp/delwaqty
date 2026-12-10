@@ -242,3 +242,8 @@
 # independent" and "nobody wrote a line" would look the same, and a gap-fill refuses on the
 # second because the order it allows is carried by this declaration and by nothing else.
 1308 requires none
+
+#
+# 1309 reads pg_default_acl and creates two functions of its own. It depends on no migration:
+# the defaults it reports on are the image's, and the schemas it reads are pg_catalog's.
+1309 requires none

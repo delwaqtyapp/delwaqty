@@ -64,8 +64,6 @@
 -- Rollback: supabase/rollback/1303_admin_region_scope_and_promotion_rollback.sql
 -- Security reviewer GO is required before this is applied to prod.
 
-BEGIN;
-
 -- ── Pre-image gate ───────────────────────────────────────────────────────────
 DO $gate$
 DECLARE
@@ -390,4 +388,3 @@ BEGIN
 END
 $post$;
 
-COMMIT;

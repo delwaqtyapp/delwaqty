@@ -19,8 +19,6 @@
 -- Postcheck proves the pre-state came back, not that some desired end state is
 -- present.
 
-BEGIN;
-
 CREATE OR REPLACE FUNCTION public._region_in_scope(p_uid uuid, p_region_id uuid)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -253,4 +251,3 @@ BEGIN
 END
 $post$;
 
-COMMIT;

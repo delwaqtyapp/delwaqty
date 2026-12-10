@@ -447,6 +447,13 @@ class PendingHandoff {
   /// the shop-context field. A shop-scoped list hides unattributed rows.
   final String? merchantId, merchantName;
   bool get hasComplaint => state == 'complaint';
+
+  /// Whether either side may still file a complaint on this handoff. Both
+  /// 1122 functions refuse a settled handoff (`both_confirmed`, `resolved`) and
+  /// answer an existing complaint with `already`, so the app shows the action
+  /// exactly where the server would accept it.
+  bool get canComplain =>
+      state != 'complaint' && state != 'both_confirmed' && state != 'resolved';
 }
 
 /// The merchant's own commission top-up outcome: requested versus credited
@@ -712,11 +719,22 @@ class DirectPaymentsApi {
     await _rpc('confirm_handoff', {'p_order_id': orderId});
   }
 
-  Future<void> handoffComplaint(String orderId, String reason) async {
-    await _rpc('driver_file_handoff_complaint', {
-      'p_order_id': orderId,
-      'p_reason': reason,
-    });
+  /// A complaint from whichever side is signed in.
+  ///
+  /// 1122 gives each side its own function. A merchant calling the driver's
+  /// one gets NOT_FOUND, which is exactly what the merchant button did before
+  /// it existed - the server was right and the app asked the wrong question.
+  Future<void> handoffComplaint(
+    String orderId,
+    String reason, {
+    required bool asDriver,
+  }) async {
+    await _rpc(
+      asDriver
+          ? 'driver_file_handoff_complaint'
+          : 'merchant_file_handoff_complaint',
+      {'p_order_id': orderId, 'p_reason': reason},
+    );
   }
 
   Future<void> resolveDispute(String id, String outcome) async {

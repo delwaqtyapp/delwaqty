@@ -5282,5 +5282,18 @@
   "reversalReasonHint": "ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.",
   "@reversalReasonHint": {
     "description": "تلميح تحت حقل سبب إلغاء الرفض."
-  }
+  },
+  "adminHandoffFollowups": "متابعة التسليمات المعلّقة",
+  "handoffFollowupsEmpty": "مفيش حاجة محتاجة متابعة",
+  "handoffFollowupsEmptyBody": "أي شكوى، أو تسليم أكّده طرف ونسييه التاني أكتر من ٢٤ ساعة، بيظهر هنا.",
+  "handoffFollowupOrder": "طلب",
+  "handoffFollowupResolve": "إغلاق المتابعة",
+  "handoffFollowupResolveHint": "ملاحظة (اختياري)",
+  "handoffFollowupResolved": "تم إغلاق المتابعة",
+  "handoffStatePending": "مستنية تأكيد الطرفين",
+  "handoffStateMerchantConfirmed": "التاجر أكد، مستنيين السواق",
+  "handoffStateDriverConfirmed": "السواق أكد، مستنيين التاجر",
+  "handoffStateComplaint": "عليها شكوى",
+  "handoffStateBothConfirmed": "الطرفين أكدوا",
+  "handoffStateResolved": "اتقفلت"
 }

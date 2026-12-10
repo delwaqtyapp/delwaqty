@@ -205,4 +205,46 @@ void main() {
       );
     });
   });
+
+  group('1122 handoff destinations', () {
+    // The sweep points a merchant at the wallet and the owner at the follow-up
+    // list. A route the router can show is not a route this list allows, and a
+    // tap on a route it refuses resolves to nothing at all.
+    test('a merchant is allowed to the wallet the sweep points at', () {
+      expect(
+        NotificationChannels.isAllowed(
+          '/merchant-dashboard/wallet',
+          context: AppContext.provider,
+        ),
+        isTrue,
+      );
+    });
+
+    test('the merchant dashboard is not a customer destination', () {
+      expect(
+        NotificationChannels.isAllowed(
+          '/merchant-dashboard/wallet',
+          context: AppContext.customer,
+        ),
+        isFalse,
+      );
+    });
+
+    test('the follow-up list is admin only', () {
+      expect(
+        NotificationChannels.isAllowed(
+          '/admin/handoffs',
+          context: AppContext.admin,
+        ),
+        isTrue,
+      );
+      expect(
+        NotificationChannels.isAllowed(
+          '/admin/handoffs',
+          context: AppContext.provider,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

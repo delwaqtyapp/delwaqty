@@ -160,8 +160,18 @@ BEGIN
    WHERE n.nspname = 'public'
      AND p.proname = 'driver_application_documents_ready'
      AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
-  IF v_md5 IS DISTINCT FROM '33925845726efeafd2ac624de3476f00' OR v_len IS DISTINCT FROM 448 THEN
-    RAISE EXCEPTION '1314: driver_application_documents_ready is md5 % length %, not the body this file was written against (33925845726efeafd2ac624de3476f00 / 448); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
+  -- Three states, and absent is a valid one. Present and matching pins; present and different
+  -- refuses, because patching a body this file was not written against is how a rewrite silently
+  -- discards somebody else's change; ABSENT installs, because there is nothing to pin and refusing
+  -- to CREATE OR REPLACE something that is not there is refusing to do the job. That third state is
+  -- not hypothetical: driver_application_documents_ready was added to file 790 by a commit that landed while 790 was already below
+  -- the applied high-water, so a database that ran 790 before it has the file's registry row and
+  -- not its function. Production was measured on 2026-12-10 and carries the pinned body, so the
+  -- state is latent here rather than live, which is exactly when it is cheap to handle.
+  IF v_md5 IS NULL THEN
+    RAISE NOTICE '1314 pre-image: driver_application_documents_ready is ABSENT, so this file installs its own body';
+  ELSIF v_md5 IS DISTINCT FROM '33925845726efeafd2ac624de3476f00' OR v_len IS DISTINCT FROM 448 THEN
+    RAISE EXCEPTION '1314: driver_application_documents_ready is present but is md5 % length %, not the body this file was written against (33925845726efeafd2ac624de3476f00 / 448); refusing to patch a body it was not written against', v_md5, v_len;
   END IF;
 
   SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
@@ -169,15 +179,33 @@ BEGIN
    WHERE n.nspname = 'public'
      AND p.proname = 'driver_missing_documents_790'
      AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
-  IF v_md5 IS DISTINCT FROM '441f38402df407080ec543116d632896' OR v_len IS DISTINCT FROM 581 THEN
-    RAISE EXCEPTION '1314: driver_missing_documents_790 is md5 % length %, not the body this file was written against (441f38402df407080ec543116d632896 / 581); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
+  -- Three states, and absent is a valid one. Present and matching pins; present and different
+  -- refuses, because patching a body this file was not written against is how a rewrite silently
+  -- discards somebody else's change; ABSENT installs, because there is nothing to pin and refusing
+  -- to CREATE OR REPLACE something that is not there is refusing to do the job. That third state is
+  -- not hypothetical: driver_missing_documents_790 was added to file 790 by a commit that landed while 790 was already below
+  -- the applied high-water, so a database that ran 790 before it has the file's registry row and
+  -- not its function. Production was measured on 2026-12-10 and carries the pinned body, so the
+  -- state is latent here rather than live, which is exactly when it is cheap to handle.
+  IF v_md5 IS NULL THEN
+    RAISE NOTICE '1314 pre-image: driver_missing_documents_790 is ABSENT, so this file installs its own body';
+  ELSIF v_md5 IS DISTINCT FROM '441f38402df407080ec543116d632896' OR v_len IS DISTINCT FROM 581 THEN
+    RAISE EXCEPTION '1314: driver_missing_documents_790 is present but is md5 % length %, not the body this file was written against (441f38402df407080ec543116d632896 / 581); refusing to patch a body it was not written against', v_md5, v_len;
   END IF;
 END
 $m1314$;
 
 -- The rule, in one place. Identity is always required; the two vehicle papers only while the switch
--- is on. The switch is read here, per call, from the settings row.
-CREATE OR REPLACE FUNCTION public.driver_missing_documents_790(p_driver_id uuid)
+-- is on.
+--
+-- WHY IT TAKES THE FLAG AS WELL AS READING IT. A function that reads the switch inside itself cannot
+-- answer "how many captains would this block" while the switch is off: it answers the identity-only
+-- residue, which is a different number, and the panel needs the count BEFORE the flip. So the flag is
+-- a parameter with NULL meaning "read the settings row", which is what every existing caller gets and
+-- what the gate keeps doing, and true/false meaning "include / exclude the papers regardless". The
+-- one-argument form below delegates with NULL, so no caller changes meaning, and there is still ONE
+-- body holding the rule - the count and the gate cannot drift because they are the same expression.
+CREATE OR REPLACE FUNCTION public.driver_missing_documents_790(p_driver_id uuid, p_include_vehicle boolean DEFAULT NULL)
  RETURNS text[]
  LANGUAGE sql
  STABLE SECURITY DEFINER
@@ -187,7 +215,8 @@ AS $function$
   SELECT 'identity'::text AS t WHERE NOT public._driver_identity_on_file(p_driver_id)
   UNION ALL
   SELECT r.t::text AS t FROM (VALUES('driving_license'),('vehicle_registration')) r(t)
-   WHERE coalesce((SELECT s.require_captain_vehicle_documents
+   WHERE coalesce(p_include_vehicle,
+                  (SELECT s.require_captain_vehicle_documents
                      FROM public.platform_settings s WHERE s.id = 'default'), false)
      AND NOT EXISTS(SELECT 1 FROM public.driver_documents doc
        JOIN storage.objects obj ON obj.bucket_id='driver-documents' AND obj.name=doc.file_url
@@ -195,6 +224,55 @@ AS $function$
          AND (doc.expires_at IS NULL OR doc.expires_at >= current_date))
  ) m;
 $function$;
+
+-- The one-argument form every existing caller uses, delegating with NULL so that "read the switch"
+-- stays the default rather than becoming a second code path.
+CREATE OR REPLACE FUNCTION public.driver_missing_documents_790(p_driver_id uuid)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT public.driver_missing_documents_790(p_driver_id, NULL::boolean);
+$function$;
+REVOKE ALL ON FUNCTION public.driver_missing_documents_790(uuid, boolean) FROM PUBLIC, anon, authenticated;
+
+-- THE COUNT, AND WHY IT IS THE SAME EXPRESSION AS THE GATE RATHER THAN A SECOND ONE. If the count and
+-- the gate are two renderings of the rule they drift, and the drift is silent in the worst direction:
+-- the panel says five while the gate blocks six, or says none while the gate blocks three. So this
+-- calls driver_missing_documents_790 twice for the same captain, once with the papers included and
+-- once without, and counts the captains where the first answer is longer. That difference IS the
+-- vehicle-paper requirement, it is computed by the function that owns the rule, and no document type
+-- is named a second time anywhere.
+--
+-- WHAT IT COUNTS, SAID PLAINLY. Captains who are missing a driving licence or a vehicle registration
+-- right now, whatever the switch is set to: the number is the same fact from both directions, so the
+-- panel can show it before a flip rather than after one. A captain missing ONLY the identity document
+-- is not counted here, because this switch does not govern that paper and 790 already refused him.
+-- The predicate is over active captains, which is d.status = 'active' - the same test 471:311 uses,
+-- and the column defaults to 'offline' so a captain who has never been on shift is not counted.
+CREATE OR REPLACE FUNCTION public.admin_captains_affected_by_docs_switch()
+ RETURNS integer
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_n integer;
+BEGIN
+  IF NOT (public._is_owner_uid(auth.uid()) OR public._is_country_admin_uid(auth.uid())) THEN
+    RAISE EXCEPTION 'Only the platform owner or a country admin can read how many captains the document requirement holds back';
+  END IF;
+  SELECT count(*) INTO v_n
+    FROM public.drivers d
+   WHERE d.status = 'active'
+     AND cardinality(public.driver_missing_documents_790(d.id, true))
+         > cardinality(public.driver_missing_documents_790(d.id, false));
+  RETURN v_n;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.admin_captains_affected_by_docs_switch() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_captains_affected_by_docs_switch() TO authenticated;
 
 -- The signup gate, now the same rule rather than a second list of two documents.
 CREATE OR REPLACE FUNCTION public.driver_application_documents_ready(p_driver_id uuid)
@@ -233,8 +311,12 @@ BEGIN
     jsonb_build_object('require_captain_vehicle_documents', COALESCE(p_required, false))
   );
 
+  -- The count rides in the same answer so the panel gets the state and the number as one moment.
+  -- It is admin_captains_affected_by_docs_switch() and not a second query, so the setter, the panel
+  -- and the gate cannot disagree about what "affected" means.
   RETURN jsonb_build_object('success', true,
-    'require_captain_vehicle_documents', COALESCE(p_required, false));
+    'require_captain_vehicle_documents', COALESCE(p_required, false),
+    'affected', public.admin_captains_affected_by_docs_switch());
 END;
 $function$;
 
@@ -252,14 +334,16 @@ DECLARE
 BEGIN
   SELECT p.prosrc INTO v_ready
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready';
+   WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready'
+     AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_ready IS NULL OR position('driver_missing_documents_790' in v_ready) = 0 THEN
     RAISE EXCEPTION '1314: driver_application_documents_ready was not rewritten to read the one rule (body: %)', left(coalesce(v_ready,'absent'), 120);
   END IF;
 
   SELECT p.prosrc INTO v_miss
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790';
+   WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790'
+     AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_miss IS NULL
      OR position('require_captain_vehicle_documents' in v_miss) = 0
      OR position('_driver_identity_on_file' in v_miss) = 0 THEN
@@ -286,6 +370,26 @@ BEGIN
        AND position('require_captain_vehicle_documents' in p.prosrc) > 0
   ) THEN
     RAISE EXCEPTION '1314: guard_platform_settings_owner_fields does not guard the captain switch, so any country admin could set it through a direct UPDATE';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790'
+       AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid, p_include_vehicle boolean'
+  ) THEN
+    RAISE EXCEPTION '1314: the two-argument rule is absent, so the count has nothing to agree with';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790'
+       AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid'
+       AND position('NULL::boolean' in p.prosrc) > 0
+  ) THEN
+    RAISE EXCEPTION '1314: the one-argument form does not delegate to the two-argument rule, so there are two rules again';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                  WHERE n.nspname = 'public' AND p.proname = 'admin_captains_affected_by_docs_switch') THEN
+    RAISE EXCEPTION '1314: admin_captains_affected_by_docs_switch is absent';
   END IF;
 
   RAISE NOTICE '1314: both gates now read one rule; the vehicle papers are % (platform_settings.require_captain_vehicle_documents)', CASE WHEN (SELECT require_captain_vehicle_documents FROM public.platform_settings WHERE id='default') THEN 'REQUIRED' ELSE 'optional' END;

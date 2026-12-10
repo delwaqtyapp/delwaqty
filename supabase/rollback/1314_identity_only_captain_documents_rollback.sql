@@ -49,6 +49,13 @@ $function$;
 REVOKE ALL ON FUNCTION public.driver_missing_documents_790(uuid) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.driver_application_documents_ready(uuid) FROM PUBLIC, anon, authenticated;
 
+-- The two functions this migration added are dropped, not left behind. The two-argument rule reads
+-- platform_settings.require_captain_vehicle_documents, so leaving it in place after the column goes
+-- would leave a SECURITY DEFINER function that raises on every call, and the captain count would
+-- keep answering against a switch that no longer exists.
+DROP FUNCTION IF EXISTS public.driver_missing_documents_790(uuid, boolean);
+DROP FUNCTION IF EXISTS public.admin_captains_affected_by_docs_switch();
+
 DROP FUNCTION IF EXISTS public.set_require_captain_vehicle_documents(boolean);
 ALTER TABLE public.platform_settings DROP COLUMN IF EXISTS require_captain_vehicle_documents;
 
@@ -124,14 +131,16 @@ DECLARE
 BEGIN
   SELECT md5(p.prosrc) INTO v_ready
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready';
+   WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready'
+     AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_ready IS DISTINCT FROM '33925845726efeafd2ac624de3476f00' THEN
     RAISE EXCEPTION '1314 rollback: driver_application_documents_ready is md5 %, not the pre-image 33925845726efeafd2ac624de3476f00; the restore did not take', coalesce(v_ready,'absent');
   END IF;
 
   SELECT md5(p.prosrc) INTO v_miss
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-   WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790';
+   WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790'
+     AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_miss IS DISTINCT FROM '441f38402df407080ec543116d632896' THEN
     RAISE EXCEPTION '1314 rollback: driver_missing_documents_790 is md5 %, not the pre-image 441f38402df407080ec543116d632896; the restore did not take', coalesce(v_miss,'absent');
   END IF;
@@ -140,6 +149,14 @@ BEGIN
               WHERE table_schema='public' AND table_name='platform_settings'
                 AND column_name='require_captain_vehicle_documents') THEN
     RAISE EXCEPTION '1314 rollback: the switch column still exists';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+              WHERE n.nspname = 'public'
+                AND p.proname IN ('driver_missing_documents_790','admin_captains_affected_by_docs_switch')
+                AND pg_get_function_identity_arguments(p.oid)
+                    IN ('p_driver_id uuid, p_include_vehicle boolean','')) THEN
+    RAISE EXCEPTION '1314 rollback: a function this migration added still exists; the rollback is not complete';
   END IF;
 
   RAISE NOTICE '1314 rollback: both bodies restored to their pre-image hashes, the setter dropped, the switch column dropped';

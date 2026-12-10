@@ -269,6 +269,35 @@ BEGIN
     v_fail := v_fail || '1302: the country admin''s refused insert left a row behind';
   END IF;
 
+  -- ── 6: the shape gate pairs a policy with its table ────────────────────────
+  -- A policy carrying an expected NAME on the wrong table is a policy this file
+  -- did not decide, and permissive policies OR, so it widens whatever that table
+  -- allows. A whitelist of names alone cannot see it: the name is expected, so the
+  -- sweep skips it, and the pair walk looks for that name on its own table, where
+  -- the real policy sits. So the case is a permissive policy under an expected
+  -- name on a table that is not its own, and the gate has to go red naming both.
+  EXECUTE 'CREATE POLICY "admin_management self read" ON public.admin_permission_grants USING (true)';
+  v_state := NULL; v_err := NULL;
+  BEGIN
+    PERFORM public._assert_admin_policy_shapes();
+  EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
+  IF v_state IS NULL THEN
+    v_fail := v_fail || '1302: the shape gate passed a policy named "admin_management self read" sitting on admin_permission_grants - the whitelist is matching names without their tables, so a permissive policy under an expected name is invisible to both halves';
+  ELSIF coalesce(v_err, '') NOT LIKE '%admin_permission_grants.admin_management self read%' THEN
+    v_fail := v_fail || format('1302: the shape gate refused the misplaced policy but did not name it (%s)', coalesce(v_err, 'no message'));
+  END IF;
+  EXECUTE 'DROP POLICY "admin_management self read" ON public.admin_permission_grants';
+
+  -- And with it gone the gate is green again. Without this half the case above
+  -- would also pass if the gate were red for an unrelated reason.
+  v_state := NULL; v_err := NULL;
+  BEGIN
+    PERFORM public._assert_admin_policy_shapes();
+  EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
+  IF v_state IS NOT NULL THEN
+    v_fail := v_fail || format('1302: the shape gate is still red after the misplaced policy was dropped (%s: %s)', v_state, v_err);
+  END IF;
+
   IF array_length(v_fail, 1) IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'assert_failure',
       MESSAGE = format('1302: %s assertion(s) failed', array_length(v_fail, 1)),

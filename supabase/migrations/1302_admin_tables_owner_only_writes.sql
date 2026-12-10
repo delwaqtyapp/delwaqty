@@ -313,16 +313,24 @@ BEGIN
   -- A policy on one of the three tables that this file did not create is a
   -- policy it did not decide, and the loop above cannot see one because it walks
   -- the expected list rather than the table.
+  --
+  -- Paired, not by name alone. A whitelist of names lets a policy that carries an
+  -- expected name on the wrong table through twice: the sweep skips it because the
+  -- name is expected, and the pair walk looks for that name on its own table, where
+  -- the real policy is. A permissive policy under an expected name is then
+  -- invisible to both halves, which is the shape this file exists to catch.
   SELECT string_agg(format('%s.%s', p.tablename, p.policyname), ' | ') INTO v_exp_chk
     FROM pg_policies p
    WHERE p.schemaname = 'public'
      AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
-     AND p.policyname NOT IN (
-       'admin_management owner all', 'admin_permission_grants owner all',
-       'admin_region_assignments owner all',
-       'admin_region_assignments country admin select',
-       'admin_permission_grants country admin select',
-       'admin_management self read', 'admin_region_assignments self read');
+     AND (p.tablename, p.policyname) NOT IN (
+       VALUES ('admin_management',         'admin_management owner all'),
+              ('admin_permission_grants',  'admin_permission_grants owner all'),
+              ('admin_region_assignments', 'admin_region_assignments owner all'),
+              ('admin_region_assignments', 'admin_region_assignments country admin select'),
+              ('admin_permission_grants',  'admin_permission_grants country admin select'),
+              ('admin_management',         'admin_management self read'),
+              ('admin_region_assignments', 'admin_region_assignments self read'));
   IF v_exp_chk IS NOT NULL THEN
     v_bad := v_bad || format('unexpected policies on the three tables: %s | ', v_exp_chk);
   END IF;

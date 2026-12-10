@@ -151,8 +151,22 @@ jobs:
         # --untracked-files=no that file was invisible, so the gate passed
         # exactly the case it exists to catch.
         run: |
-          changed="$(git status --porcelain --untracked-files=all -- \
-            '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
+          set -eu
+          # A gate that resolves no files compares nothing and reports clean.
+          # That is the vacuous pass this step would otherwise be able to make
+          # after any refactor that moves the generator output.
+          files="$(git ls-files -- '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
+          if [ -z "$files" ]; then
+            echo "::error::The generated-file pathspec matched no tracked file, so nothing was compared."
+            exit 1
+          fi
+          # And a git status that errors prints nothing, which reads exactly
+          # like a clean tree. Both are refusals, not passes.
+          if ! changed="$(git status --porcelain --untracked-files=all -- \
+            '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"; then
+            echo "::error::git status failed, so a clean tree cannot be distinguished from a failed comparison."
+            exit 1
+          fi
           if [ -n "$changed" ]; then
             echo "::error::A committed generated file changed when it was regenerated - commit the regenerated output."
             printf '%s\n' "$changed"
@@ -465,8 +479,22 @@ jobs:
         # --untracked-files=no that file was invisible, so the gate passed
         # exactly the case it exists to catch.
         run: |
-          changed="$(git status --porcelain --untracked-files=all -- \
-            '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
+          set -eu
+          # A gate that resolves no files compares nothing and reports clean.
+          # That is the vacuous pass this step would otherwise be able to make
+          # after any refactor that moves the generator output.
+          files="$(git ls-files -- '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
+          if [ -z "$files" ]; then
+            echo "::error::The generated-file pathspec matched no tracked file, so nothing was compared."
+            exit 1
+          fi
+          # And a git status that errors prints nothing, which reads exactly
+          # like a clean tree. Both are refusals, not passes.
+          if ! changed="$(git status --porcelain --untracked-files=all -- \
+            '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"; then
+            echo "::error::git status failed, so a clean tree cannot be distinguished from a failed comparison."
+            exit 1
+          fi
           if [ -n "$changed" ]; then
             echo "::error::A committed generated file changed when it was regenerated - commit the regenerated output."
             printf '%s\n' "$changed"

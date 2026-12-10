@@ -85,6 +85,13 @@ BEGIN
   ASSERT (v_res->>'settled')::boolean IS FALSE,
     format('the refusal must not claim a settlement, it answered %s', v_res::text);
 
+  -- THE STATE READS RUN AS THE OWNER. `driver_obligations` revokes SELECT from authenticated and
+  -- grants a column list that omits carried_at (879:42), and audit_log is not readable by that role
+  -- either, so a test that inspects the rows as the captain stops on a permission error before it
+  -- reaches its own assertions. The calls under test are made as the captain; the inspection
+  -- between them is made as the owner. No grant is widened here.
+  PERFORM set_config('role', 'postgres', true);
+
   SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_carry;
   ASSERT v_row.status = 'open',
     format('the carry is %s after the refusal: it must still be owed', v_row.status);
@@ -108,17 +115,21 @@ BEGIN
                AND resource_id = v_carry::text));
 
   -- ── the control: a wrong code still behaves exactly as before ────────────
+  PERFORM set_config('role', 'authenticated', true);
   v_res := public.driver_confirm_settlement(v_plain, '0000');
   ASSERT v_res->>'code' = 'INVALID_CODE',
     format('a wrong code on an ordinary row must still answer INVALID_CODE, it answered %s', coalesce(v_res->>'code', '(none)'));
+  PERFORM set_config('role', 'postgres', true);
   SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_plain;
   ASSERT v_row.settlement_attempts = 1,
     format('the attempt counter must still move for an ordinary row, it is %s', v_row.settlement_attempts);
 
   -- ── the control: an ordinary row still settles ───────────────────────────
+  PERFORM set_config('role', 'authenticated', true);
   v_res := public.driver_confirm_settlement(v_plain, '1111');
   ASSERT coalesce((v_res->>'ok')::boolean, false),
     format('an ordinary row must still settle with its code, it answered %s', v_res::text);
+  PERFORM set_config('role', 'postgres', true);
   SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_plain;
   ASSERT v_row.status = 'settled' AND v_row.settled_via = 'admin_code',
     format('the ordinary row is %s via %s', v_row.status, coalesce(v_row.settled_via, 'null'));

@@ -906,6 +906,16 @@ def apply(body: str, pairs: Iterable[Pair]) -> str:
 
 
 def _apply_stages(body: str, pairs: Iterable[Pair]) -> Tuple[List[Stage], str]:
+    """THE ONLY PLACE REWRITE PAIRS ARE APPLIED. resolve() calls this; it must not reimplement it.
+
+    It is sequential by design: each pair is applied to the body the previous one produced and
+    the result is re-scanned, because a replacement can reintroduce an anchor and a later anchor
+    can depend on an earlier replacement. A pre-check that tests every anchor against the
+    ORIGINAL body reads a chain of rewrites as "this block does not rewrite it" - measured on
+    #1739, where the second of two chained replaces was dropped for exactly that reason. If a
+    caller needs to know whether a block rewrites a given body, the test is the FIRST anchor;
+    the rest is this function's business.
+    """
     current = body
     stages: List[Stage] = [Stage(0, "start", "body as given", md5_of(current),
                                  len(current))]
@@ -1300,6 +1310,10 @@ def resolve(directory: str, name: str, arity: Optional[int] = None) -> Resolutio
                 # the body the earlier ones produce: a later pair whose anchor only exists
                 # after the first ran is a chain, not a mismatch, and testing every anchor
                 # against the original body reads a chain as "does not rewrite it".
+                # The application below is apply(), which is the only place pairs are
+                # applied - see the note on _apply_stages. Do not add a second copy of the
+                # loop here: two implementations of the same rewrite is how the chain case
+                # went wrong in the first place.
                 if pairs[0].anchor not in current:
                     result.notes.append(
                         "%s:%s names it but its first anchor is not in the body, so it does "

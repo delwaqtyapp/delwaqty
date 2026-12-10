@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -190,6 +191,15 @@ class SupplyReceiptsCard extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             _RangeToggle(range: range, onRange: onRange),
+            // Money a captain collected and has not handed in. Its own block,
+            // below the total and outside it: a different quantity from the
+            // receipts total, and one the merchant would otherwise never see.
+            // Absent when there is nothing to say - no rows and no figure - so
+            // it can never print a 0 where the truth is "nothing held".
+            if (r != null && (r.pending.isNotEmpty || r.pendingTotal != null)) ...[
+              const SizedBox(height: AppSpacing.md),
+              _HeldBlock(receipts: r, l: l),
+            ],
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
@@ -352,12 +362,17 @@ class _ReceiptRow extends StatelessWidget {
 
     // A counter sale is a فاتورة, an order is a طلب. The model refuses to let
     // the screen print an order number for a sale the platform never ran.
+    //
+    // The reference is isolated: "طلب #ABCD1024 • 05/03 07:40" reorders without
+    // it, because the Latin reference and the date merge into one left-to-right
+    // run and the "#" is left behind next to the Arabic word - the merchant
+    // reads "طلب #05/03", a date where an order number belongs.
     final ref = receipt.orderRef?.trim() ?? '';
     final refLine = ref.isEmpty
         ? l.supplyReceiptsNoReference
         : receipt.refIsOrder
-        ? l.supplyReceiptsOrderRef(ref)
-        : l.supplyReceiptsInvoiceRef(ref);
+        ? l.supplyReceiptsOrderRef(isolateLtr(ref))
+        : l.supplyReceiptsInvoiceRef(isolateLtr(ref));
 
     final meta = [
       refLine,
@@ -463,6 +478,106 @@ class _ReceiptRow extends StatelessWidget {
   }
 
   String _stamp(DateTime at) => supplyReceiptsClock(at);
+}
+
+/// What the captain is still holding: money a customer paid him that has not
+/// reached the shop yet.
+///
+/// The figure is the server's `pending_total`, never a sum computed here, and a
+/// dash when the server refuses one because the held rows are in more than one
+/// currency. The sentence is load-bearing: the same figure under a different
+/// label would be a true number about the wrong quantity - the shop's debt to
+/// the captain is the opposite direction, and the delivery-fee block on the
+/// page says "still owed to you", which this is not.
+class _HeldBlock extends StatelessWidget {
+  const _HeldBlock({required this.receipts, required this.l});
+
+  final MerchantReceipts receipts;
+  final AppLocalizations l;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final font = theme.textTheme.bodyMedium?.fontFamily;
+    final held = receipts.pendingTotal;
+    final code = receipts.pending.isNotEmpty
+        ? receipts.pending.first.currency
+        : receipts.currency;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsetsDirectional.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(AppSpacing.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l.supplyReceiptsHeldHeading,
+            textAlign: TextAlign.start,
+            style: theme.textTheme.titleSmall?.copyWith(fontFamily: font),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              held == null
+                  ? '—'
+                  : l.amountWithCurrency(
+                      supplyReceiptsMoney(held),
+                      supplyReceiptsCurrency(code, l),
+                    ),
+              textAlign: TextAlign.start,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontFamily: font,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            l.supplyReceiptsHeldNote,
+            textAlign: TextAlign.start,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontFamily: font,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (held == null && receipts.pending.isNotEmpty)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: AppSpacing.xs),
+              child: Text(
+                l.supplyReceiptsHeldMixed,
+                textAlign: TextAlign.start,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontFamily: font,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          // A held row with no collection date is counted in every range on
+          // purpose, so the figure can be right and undatable at once. This says
+          // which one it is rather than leaving the merchant to wonder why the
+          // range did not shrink it.
+          if (receipts.pending.any((p) => p.collectedAt == null))
+            Padding(
+              padding: const EdgeInsetsDirectional.only(top: AppSpacing.xs),
+              child: Text(
+                l.supplyReceiptsHeldUndated,
+                textAlign: TextAlign.start,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontFamily: font,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _EmptyReceipts extends StatelessWidget {

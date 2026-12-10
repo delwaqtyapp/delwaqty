@@ -186,6 +186,106 @@ final _empty = {
   'as_of': '2026-03-05T06:30:00+00:00',
 };
 
+/// A held row nobody dated. It is counted in every range on purpose, so the
+/// block has to say that the figure includes money with no collection date
+/// rather than letting the merchant wonder why اليوم did not shrink it.
+final _pendingUndated = {
+  'ok': true,
+  'count': 1,
+  'total': 500,
+  'fee_total': null,
+  'currency': 'EGP',
+  'receipts': [
+    _row(
+      method: 'instapay',
+      amount: 500,
+      ref: '9F3A1C2B',
+      orderId: 's-88',
+      source: 'pos_sale',
+      at: '2026-03-05T02:30:00+00:00',
+    ),
+  ],
+  'totals': [
+    {
+      'method': 'instapay',
+      'currency': 'EGP',
+      'amount': 500,
+      'count': 1,
+      'fee': null,
+    },
+  ],
+  'as_of': '2026-03-05T06:30:00+00:00',
+  'pending_total': 300,
+  'pending': [
+    {
+      'order_ref': 'ABCD1027',
+      'order_id': 'o-27',
+      'payer_name': 'أحمد محمود',
+      'collected_at': '2026-03-05T06:10:00+00:00',
+      'amount': 180,
+      'currency': 'EGP',
+    },
+    {
+      'order_ref': 'ABCD1030',
+      'order_id': 'o-30',
+      'payer_name': 'محمد سيد',
+      'collected_at': null,
+      'amount': 120,
+      'currency': 'EGP',
+    },
+  ],
+};
+
+/// A shop holding money with its captains in two currencies: the server refuses
+/// a `pending_total`, so the block must print a dash and say why. A 0 here would
+/// read as "nothing is held", which is the one thing this block cannot say.
+final _pendingMixed = {
+  'ok': true,
+  'count': 1,
+  'total': 500,
+  'fee_total': null,
+  'currency': 'EGP',
+  'receipts': [
+    _row(
+      method: 'instapay',
+      amount: 500,
+      ref: '9F3A1C2B',
+      orderId: 's-88',
+      source: 'pos_sale',
+      at: '2026-03-05T02:30:00+00:00',
+    ),
+  ],
+  'totals': [
+    {
+      'method': 'instapay',
+      'currency': 'EGP',
+      'amount': 500,
+      'count': 1,
+      'fee': null,
+    },
+  ],
+  'as_of': '2026-03-05T06:30:00+00:00',
+  'pending_total': null,
+  'pending': [
+    {
+      'order_ref': 'ABCD1027',
+      'order_id': 'o-27',
+      'payer_name': 'أحمد محمود',
+      'collected_at': '2026-03-05T06:10:00+00:00',
+      'amount': 180,
+      'currency': 'EGP',
+    },
+    {
+      'order_ref': 'ABCD1029',
+      'order_id': 'o-29',
+      'payer_name': 'محمد سيد',
+      'collected_at': '2026-03-05T05:20:00+00:00',
+      'amount': 40,
+      'currency': 'USD',
+    },
+  ],
+};
+
 ThemeData _theme({required bool dark}) => dark
     ? AppTheme.darkTheme(fontFamily: 'Cairo')
     : AppTheme.lightTheme(fontFamily: 'Cairo');
@@ -218,6 +318,54 @@ Widget _card(Map<String, dynamic> json) => SupplyReceiptsCard(
 );
 
 void main() {
+  testWidgets('receipts: an undated held row says so, and is still counted', (
+    tester,
+  ) async {
+    await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
+    setGoldenViewport(tester);
+    await tester.pumpWidget(_wrap(_card(_pendingUndated)));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/supply_receipts_pending_undated_ar.png'),
+    );
+  });
+
+  // Bidi, asserted on the widget tree rather than argued from the image: the
+  // reference is a Latin run inside an Arabic sentence, so without an isolate
+  // the "#" is left beside the Arabic word and the reference merges with the
+  // date into one left-to-right run. The merchant then reads "طلب #05/03" - a
+  // date where an order number belongs.
+  testWidgets('the order reference is isolated from the Arabic word', (
+    tester,
+  ) async {
+    setGoldenViewport(tester);
+    await tester.pumpWidget(_wrap(_card(_happy)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('\u2066ABCD1024\u2069'), findsOneWidget);
+    expect(find.textContaining('\u2066ABCD1021\u2069'), findsOneWidget);
+    expect(find.textContaining('\u20669F3A1C2B\u2069'), findsOneWidget);
+    // And nothing is left unisolated.
+    expect(find.textContaining('#ABCD1024'), findsNothing);
+    expect(find.textContaining('#9F3A1C2B'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // The held block's own witness: two currencies with the captain means no
+  // figure, and the block says why instead of printing 0 or a sum.
+  testWidgets('receipts: money with the captain in two currencies is a dash', (
+    tester,
+  ) async {
+    await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
+    setGoldenViewport(tester);
+    await tester.pumpWidget(_wrap(_card(_pendingMixed)));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/supply_receipts_pending_mixed_ar.png'),
+    );
+  });
+
   testWidgets('receipts: a day with three ways money arrived', (tester) async {
     await loadGoldenFonts(cairoWeights: const [400, 600, 700]);
     setGoldenViewport(tester);

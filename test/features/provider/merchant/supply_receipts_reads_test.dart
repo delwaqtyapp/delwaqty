@@ -157,6 +157,26 @@ Finder moneyText(String expected) => find.byWidgetPredicate(
 );
 
 void main() {
+  // Arabic counts do not take one suffix. One is singular, two is the dual,
+  // three to ten take the plural, eleven and up go back to the singular - so a
+  // plain "{count} إيصالات" prints wrong Arabic for 1, 2 and everything from 11.
+  // These are the boundaries, not samples: the badge read "1 إيصالات" on the rendered card.
+  test('the receipts count badge follows the Arabic number rules', () async {
+    final l = await AppLocalizations.delegate.load(const Locale('ar'));
+    expect(l.supplyReceiptsCount(1), 'إيصال واحد');
+    expect(l.supplyReceiptsCount(2), 'إيصالان');
+    expect(l.supplyReceiptsCount(3), '3 إيصالات');
+    expect(l.supplyReceiptsCount(10), '10 إيصالات');
+    expect(l.supplyReceiptsCount(11), '11 إيصالًا');
+    expect(l.supplyReceiptsCount(100), '100 إيصال');
+  });
+
+  test('the receipts count badge in English is singular for one', () async {
+    final l = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(l.supplyReceiptsCount(1), '1 receipt');
+    expect(l.supplyReceiptsCount(2), '2 receipts');
+  });
+
   Future<void> pumpWallet(WidgetTester tester, DirectPaymentsApi api) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;

@@ -12995,7 +12995,17 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String supplyReceiptsCount(int count) {
-    return '$count إيصالات';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count إيصال',
+      many: '$count إيصالًا',
+      few: '$count إيصالات',
+      two: 'إيصالان',
+      one: 'إيصال واحد',
+      zero: 'مفيش إيصالات',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -13046,6 +13056,21 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get supplyReceiptsTotalMixed =>
       'أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.';
+
+  @override
+  String get supplyReceiptsHeldHeading => 'فلوس لسه مع الكابتن';
+
+  @override
+  String get supplyReceiptsHeldNote =>
+      'العميل دفعها للكابتن ولسه ما وصلتش المحل. متسجّلة هنا، وبتتحوّل لإيصال أول ما يسلّمها للمحل، ومش داخلة في إجمالي الإيصالات اللي فوق.';
+
+  @override
+  String get supplyReceiptsHeldMixed =>
+      'أكتر من عملة مع الكابتن، فمفيش إجمالي واحد.';
+
+  @override
+  String get supplyReceiptsHeldUndated =>
+      'وفي جزء من المبلغ ده من غير تاريخ تحصيل.';
 
   @override
   String get supplyReceiptsRangeFailed =>

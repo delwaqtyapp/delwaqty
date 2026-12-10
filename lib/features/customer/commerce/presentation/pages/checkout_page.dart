@@ -534,6 +534,21 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                         selected: _paymentMethod == 'cash',
                         onSelected: (v) => setState(() => _paymentMethod = v),
                       ),
+                      const SizedBox(height: 10),
+                      // 911: the wallet is closed, so the one thing the
+                      // customer has to be told plainly is who takes the
+                      // money and when. It never mentions a wallet.
+                      //
+                      // The amount is only one number when there is only one
+                      // order: a multi-store checkout places one order per
+                      // store (673), each dispatched with its own captain, so
+                      // a group total would be a total no captain can take.
+                      // There the note says the money is per order instead.
+                      _PayCaptainCashNote(
+                        amount: active.length == 1
+                            ? '${orderTotal.toStringAsFixed(0)} ${l10n.egp}'
+                            : null,
+                      ),
                     ],
                   ),
                 ),
@@ -1075,27 +1090,6 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         }
         if (!mounted) return;
       }
-      // The server debits the wallet at create_order (migration 623), so
-      // a balance that dropped after the pre-send check surfaces here as
-      // INSUFFICIENT_WALLET_BALANCE: show the top-up message + action,
-      // never the generic error. The same code is mapped to this message
-      // in app_error_text.dart (checkoutErrorMessage), so any caller
-      // rendering checkoutErrorText gets it too; this branch only adds
-      // the Top Up action, which a string cannot carry.
-      if (_createOrderErrorHasCode(e, 'INSUFFICIENT_WALLET_BALANCE')) {
-        ScaffoldMessenger.of(context).showTrackedSnackBar(
-          SnackBar(
-            content: Text(l10n.walletPaymentFailed),
-            backgroundColor: cs.error,
-            action: SnackBarAction(
-              label: l10n.topUp,
-              textColor: AppColors.surfaceLight,
-              onPressed: () => context.push('/wallet/topup'),
-            ),
-          ),
-        );
-        return;
-      }
       ScaffoldMessenger.of(context).showTrackedSnackBar(
         SnackBar(
           content: Text(checkoutErrorText(context, e)),
@@ -1222,6 +1216,55 @@ class _SummaryRow extends StatelessWidget {
             style: textTheme.bodyMedium?.copyWith(
               color: color,
               fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The payment instruction, in one plain line under the payment method.
+///
+/// 911 removed the wallet from checkout and from the profile. Without this
+/// line the customer picks "cash on delivery" and is never told who collects
+/// the money, so the copy has to name the captain and the cash in words a
+/// first-time customer reads once and understands.
+class _PayCaptainCashNote extends StatelessWidget {
+  const _PayCaptainCashNote({this.amount});
+
+  /// The single order's total, when the checkout holds one order. Null for a
+  /// multi-store checkout, where each order is collected by its own captain
+  /// and no single number is true.
+  final String? amount;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.payments_outlined,
+            size: 20,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              amount == null
+                  ? l10n.payCaptainCashPerOrder
+                  : l10n.payCaptainCashHint(amount!),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

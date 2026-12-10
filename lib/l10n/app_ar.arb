@@ -285,6 +285,16 @@
   "postalCode": "الرمز البريدي",
   "cashOnDelivery": "الدفع عند الاستلام",
   "cashOnDeliveryHint": "يتم التحصيل عند التوصيل",
+  "payCaptainCashHint": "هتدفع {amount} كاش للكابتن لما الطلب يوصلك.",
+  "@payCaptainCashHint": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "payCaptainCashReminder": "هتدفع كاش للكابتن لما الطلب يوصلك.",
+  "payCaptainCashPerOrder": "كل طلب ليه كابتن لوحده، وهتدفع له كاش المبلغ اللي مكتوب على طلبه.",
   "totalIncludesDelivery": "الإجمالي شامل التوصيل",
   "creditCard": "بطاقة ائتمان",
   "digitalWallet": "المحفظة الرقمية",

@@ -20,7 +20,12 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 /// rendered screen — not on the source text. The trial is cash-only: the
 /// wallet tile was removed, and a wallet debit can only be refused by the
 /// server (INSUFFICIENT_WALLET_BALANCE), which the checkout must answer
-/// with a readable top-up message, never a generic error.
+/// with a readable message, never a generic error.
+///
+/// That message carries no Top Up action any more. 911 closed the wallet and
+/// removed its screens, so the action opened a route that no longer exists:
+/// a button that lands on the not-found page is worse than no button. The
+/// readable sentence is the whole answer.
 ///
 /// These tests deliberately do NOT grep checkout_page.dart: a source grep
 /// passes when a tile is built by a helper in another file, fails on a
@@ -54,6 +59,52 @@ class _OneCart extends CartNotifier {
         CartItem(
           id: 'i1',
           productId: 'p1',
+          productName: 'Item',
+          quantity: 1,
+          unitPrice: 100,
+          totalPrice: 100,
+        ),
+      ],
+      subtotal: 100,
+      deliveryFee: 10,
+      total: 110,
+      updatedAt: DateTime(2026, 12, 3),
+    ),
+  ];
+}
+
+/// Two carts, two stores: the checkout places one order per store (673), and
+/// each order is dispatched with its own captain.
+class _TwoCarts extends CartNotifier {
+  @override
+  Future<List<Cart>> build() async => [
+    Cart(
+      id: 'c1',
+      merchantId: 'm1',
+      merchantName: 'Store One',
+      items: const [
+        CartItem(
+          id: 'i1',
+          productId: 'p1',
+          productName: 'Item',
+          quantity: 1,
+          unitPrice: 100,
+          totalPrice: 100,
+        ),
+      ],
+      subtotal: 100,
+      deliveryFee: 10,
+      total: 110,
+      updatedAt: DateTime(2026, 12, 3),
+    ),
+    Cart(
+      id: 'c2',
+      merchantId: 'm2',
+      merchantName: 'Store Two',
+      items: const [
+        CartItem(
+          id: 'i2',
+          productId: 'p2',
           productName: 'Item',
           quantity: 1,
           unitPrice: 100,
@@ -142,13 +193,14 @@ void main() {
     WidgetTester tester, {
     String locale = 'en',
     OrderRepository? orderRepo,
+    bool twoStores = false,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           authStateProvider.overrideWith(_FakeAuth.new),
           userLocationProvider.overrideWith(_FixedLocation.new),
-          cartProvider.overrideWith(_OneCart.new),
+          cartProvider.overrideWith(twoStores ? _TwoCarts.new : _OneCart.new),
           if (orderRepo != null)
             orderRepositoryProvider.overrideWithValue(orderRepo),
           multiStoreCartEnabledProvider.overrideWith((_) async => true),
@@ -193,7 +245,7 @@ void main() {
 
     testWidgets(
       'a wallet debit refused by the server is answered with the readable '
-      'top-up message, not a generic error ($locale)',
+      'message and no top-up action ($locale)',
       (tester) async {
         // The wallet tile is gone, so a wallet debit can only reach the
         // server if the balance dropped after the pre-send check — the
@@ -213,21 +265,69 @@ void main() {
         await tester.tap(find.text(l10n.placeOrder));
         await tester.pumpAndSettle();
 
-        // The checkout refuses: it stays on the page, shows the message
-        // the customer can read, and offers the Top Up action.
+        // The checkout refuses: it stays on the page and shows the message
+        // the customer can read. No Top Up action: the wallet screens are
+        // gone (911), so the action would open a route that does not exist.
         expect(orderRepo.calls, 1);
         expect(find.text(l10n.placeOrder), findsOneWidget);
         expect(find.text(l10n.walletPaymentFailed), findsOneWidget);
         expect(
           find.descendant(
             of: find.byType(SnackBar),
-            matching: find.text(l10n.topUp),
+            matching: find.byType(SnackBarAction),
           ),
-          findsOneWidget,
+          findsNothing,
         );
+        expect(find.text(l10n.topUp), findsNothing);
 
         // Flush the snackbar's tracking timer so the tree disposes cleanly.
         await tester.pump(const Duration(seconds: 1));
+      },
+    );
+  }
+
+  for (final locale in ['en', 'ar']) {
+    testWidgets(
+      'a single-store checkout shows the amount owed at the door ($locale)',
+      (tester) async {
+        await pumpCheckout(tester, locale: locale);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(CheckoutPage)),
+        );
+        await tester.scrollUntilVisible(
+          find.text(l10n.cashOnDelivery),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump();
+        // One order, one captain, one number: 100 subtotal + 10 delivery.
+        expect(
+          find.text(l10n.payCaptainCashHint('110 ${l10n.egp}')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'a multi-store checkout never prints one total for cash ($locale)',
+      (tester) async {
+        await pumpCheckout(tester, locale: locale, twoStores: true);
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(CheckoutPage)),
+        );
+        await tester.scrollUntilVisible(
+          find.text(l10n.cashOnDelivery),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pump();
+        // Two stores are two orders with two captains: a group total is a
+        // number no captain can take, so the note names the money per order.
+        expect(find.text(l10n.payCaptainCashPerOrder), findsOneWidget);
+        expect(
+          find.text(l10n.payCaptainCashHint('225 ${l10n.egp}')),
+          findsNothing,
+        );
       },
     );
   }
@@ -254,13 +354,17 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  test('wallet top-up does not advertise card or wallet payment', () {
+  test('wallet top-up offers only the methods that move real money', () {
     final source = File(
       'lib/features/customer/wallet/presentation/pages/wallet_topup_page.dart',
     ).readAsStringSync();
+    // 911: a cash top-up is a credit with no money behind it, and the server
+    // now refuses it on both RPCs. The tile is gone, so nothing in the page
+    // may select cash again - this assertion is what keeps it gone.
+    expect(source, isNot(contains("_selectedMethod = 'cash'")));
     expect(source, isNot(contains("_selectedMethod = 'card'")));
     expect(source, isNot(contains("_selectedMethod = 'wallet'")));
-    for (final method in ['cash', 'instapay', 'vodafone_cash']) {
+    for (final method in ['instapay', 'vodafone_cash']) {
       expect(source, contains("_selectedMethod = '$method'"));
     }
   });

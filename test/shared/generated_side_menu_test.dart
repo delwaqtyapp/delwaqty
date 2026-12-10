@@ -19,11 +19,13 @@ void main() {
         'notifications',
         'profile',
         'orders',
-        'wallet',
         'my-complaints',
         'rewards',
       ]),
     );
+    // 911: the customer wallet is closed, so the drawer no longer carries it.
+    // Pinned rather than deleted: the entry cannot come back unnoticed.
+    expect(ids, isNot(contains('wallet')));
     expect(ids, isNot(contains('search')));
     expect(ids, isNot(contains('home')));
   });

@@ -61,7 +61,6 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
   }
 
   Widget _receiverCard(AppLocalizations l10n) {
-    if (_selectedMethod == 'cash') return const SizedBox.shrink();
     final theme = Theme.of(context);
     final async = ref.watch(topupReceiversProvider);
     return async.when(
@@ -233,14 +232,8 @@ class _WalletTopUpPageState extends ConsumerState<WalletTopUpPage> {
             onTap: () => setState(() => _selectedMethod = 'vodafone_cash'),
           ),
           const SizedBox(height: 8),
-          _PaymentMethodTile(
-            icon: Icons.payments_outlined,
-            title: l10n.cashOnDelivery,
-            isSelected: _selectedMethod == 'cash',
-            onTap: () => setState(() => _selectedMethod = 'cash'),
-          ),
           _receiverCard(l10n),
-          if (_selectedMethod != 'cash') ...[
+          ...[
             const SizedBox(height: 16),
             TextField(
               controller: _referenceController,
@@ -301,9 +294,20 @@ class _ReceiverCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     String v(String k) => (data[k] ?? '').toString().trim();
-    final number = v('wallet_number').isNotEmpty
-        ? v('wallet_number')
-        : v('account_number');
+    // 911: wallet_number is what the customer pays into when it holds a real
+    // number; a mask (the admin view) or a blank tells us nothing, so the
+    // account number is the better answer. The server now stores a blank as
+    // NULL, so this is the belt to that fix.
+    String pickNumber() {
+      final wallet = v('wallet_number');
+      final account = v('account_number');
+      final walletIsMask = wallet.startsWith('****');
+      if (wallet.isNotEmpty && !walletIsMask) return wallet;
+      if (account.isNotEmpty) return account;
+      return wallet;
+    }
+
+    final number = pickNumber();
     final name = v('account_name').isNotEmpty
         ? v('account_name')
         : v('display_name');

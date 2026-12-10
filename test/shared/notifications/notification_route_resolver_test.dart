@@ -41,8 +41,18 @@ void main() {
     });
 
     test('safePayload resolves from the payload and falls back', () {
+      // 911: the customer app has no /wallet route, so a customer deep link
+      // there falls back rather than pushing an unmatched route. The provider
+      // app keeps the channel for the merchant wallet.
       const payload = NotificationPayload(deepLink: '/wallet');
-      expect(NotificationRouteResolver.safePayload(payload), '/wallet');
+      expect(NotificationRouteResolver.safePayload(payload), '/notifications');
+      expect(
+        NotificationRouteResolver.safePayload(
+          payload,
+          context: AppContext.provider,
+        ),
+        '/wallet',
+      );
 
       const empty = NotificationPayload();
       expect(NotificationRouteResolver.safePayload(empty), '/notifications');

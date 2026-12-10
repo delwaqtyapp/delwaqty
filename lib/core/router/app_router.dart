@@ -6,11 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_registry.dart';
 import 'package:delwaqty/core/auth/admin_access.dart';
+import 'package:delwaqty/core/router/route_not_found_page.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/device_lock_provider.dart';
 import 'package:delwaqty/features/_shared/device_lock/presentation/device_unlock_page.dart';
-import 'package:delwaqty/l10n/app_localizations.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>(
   debugLabel: 'root',
@@ -133,13 +133,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const DeviceUnlockPage(),
       ),
     ],
-    errorBuilder: (context, state) => Scaffold(
-      body: Center(
-        child: Text(
-          '${AppLocalizations.of(context).pageNotFound}: ${state.uri}',
-        ),
-      ),
-    ),
+    // A location this app has no route for: a stale push, an old deep link, or
+    // a notification written for another app context. It gets a real screen
+    // with a way home, not bare text (911).
+    errorBuilder: (context, state) =>
+        RouteNotFoundPage(location: state.uri.toString()),
   );
   router.routerDelegate.addListener(SnackBarRouteGuard.onRouteChanged);
   return router;

@@ -1706,6 +1706,24 @@ abstract class AppLocalizations {
   /// **'Collected by the courier on delivery'**
   String get cashOnDeliveryHint;
 
+  /// No description provided for @payCaptainCashHint.
+  ///
+  /// In en, this message translates to:
+  /// **'You pay {amount} in cash to the captain when your order arrives.'**
+  String payCaptainCashHint(String amount);
+
+  /// No description provided for @payCaptainCashReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'You pay the captain in cash when your order arrives.'**
+  String get payCaptainCashReminder;
+
+  /// No description provided for @payCaptainCashPerOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Each order has its own captain. Pay each one, in cash, the amount shown on that order.'**
+  String get payCaptainCashPerOrder;
+
   /// No description provided for @totalIncludesDelivery.
   ///
   /// In en, this message translates to:

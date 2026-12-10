@@ -38,7 +38,6 @@ import 'package:delwaqty/shared/widgets/glass_side_menu.dart';
 /// exact landing page and that no exit-app dialog is ever shown.
 const _standaloneTargets = <String, String>{
   'services': '/services',
-  'wallet': '/wallet',
   'notifications': '/notifications',
 };
 
@@ -271,6 +270,15 @@ void main() {
   });
 
   tearDown(GlassSideMenuController.resetForTesting);
+
+  test('the customer drawer carries no wallet entry (911)', () {
+    // The wallet is closed for the trial and the customer app has no /wallet
+    // route, so a drawer button would open a page that does not exist. The
+    // walk above only covers buttons that are still there; this pins the one
+    // that was removed.
+    final ids = FeatureRegistry.instance.allDrawerEntries.map((e) => e.id);
+    expect(ids, isNot(contains('wallet')));
+  });
 
   /// The home page runs continuous animations (carousels, pulsing glows), so
   /// pumpAndSettle never settles; drive the animation clock with discrete

@@ -1263,11 +1263,16 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
-  # One CR rule, in field_of, so one mutant covers every case that depends on it: the reader's own
-  # cases and the producer path through verdict_rows and canon_set. no_cr_producer_strip was retired
-  # with the second copy in canon_set - a mutant for a branch that no longer exists is a mutant that
-  # can never fail, which is the state this whole change is about.
-  mutate no_cr_strip zn znb zo zob
+  # One CR rule, in field_of, so one mutant covers the cases that depend on it: the reader's own cases
+  # and the producer path through verdict_rows and canon_set. no_cr_producer_strip was retired with the
+  # second copy in canon_set - a mutant for a branch that no longer exists is a mutant that can never
+  # fail, which is the state this whole change is about.
+  #
+  # zob is not in the list, and that is measured, not assumed: under no_cr_strip the CRLF verdict is
+  # dropped before it reaches the producer reduction, because its HEAD line keeps the \r and names no
+  # head, so the reduction still sees one lane and zob stays green. zn, znb and zo go red, and they are
+  # the cases that actually pin the strip.
+  mutate no_cr_strip zn znb zo
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.

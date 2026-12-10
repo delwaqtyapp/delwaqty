@@ -233,3 +233,12 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1292 requires 533, 849 and 457: it replaces 849's captain_report_customer_refused, which
+# the body resolves only when a refusal is reported; it charges the merchant through 533's
+# _mwallet_post, which it calls by name; and it widens 457's
+# financial_permissions_permission_check to admit reverse_captain_compensation, refusing to
+# replace a list that is not exactly 457's seven values. A target missing any of the three
+# would install the function happily and fail at the first refusal or the first grant.
+1292 requires 533 849 457

@@ -99,7 +99,21 @@ concurrency:
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
   # what cancel-in-progress is for.
   group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # Never. The verdict-lanes check run lives in this run's check suite, and a cancelled suite is
+  # not counted: GitHub answers the merge with 405 "Required status check verdict-lanes is
+  # expected" while the check itself reads success at the exact head and mergeable_state stays
+  # blocked. Measured at head 16c1c1f1: verdict-lanes run 148930286131 completed/success inside
+  # suite 131055769187, suite completed/cancelled; same at 41a89e10, run 148924869123 success in
+  # cancelled suite 131049954567. The cause is this line: a second event for the same pull request
+  # and event name - a label, a reopen, an edit - cancels the run that published the verdict, and
+  # the suite it published in is cancelled with it.
+  #
+  # So runs of one pull request and one event name queue instead of cancelling each other. The
+  # cost is that a burst of events serialises, one running and one pending, with a newer event
+  # replacing the pending one; the gate publishes per head and is idempotent, so the last event's
+  # run is the one that matters and it always runs. A cancelled run cannot be repaired, and a
+  # check that passes but cannot be counted is the same failure as a check that cannot fail.
+  cancel-in-progress: false
 
 jobs:
   gate:

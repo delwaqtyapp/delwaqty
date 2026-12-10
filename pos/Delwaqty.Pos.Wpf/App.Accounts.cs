@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Windows;
+using Delwaqty.Pos.Core.Accounts;
 using Delwaqty.Pos.Core.Catalog;
 using Delwaqty.Pos.Core.Licensing;
 using Delwaqty.Pos.Core.Sales;
@@ -138,23 +139,72 @@ namespace Delwaqty.Pos.Wpf
                         }
                     }
                 }
+                // The server named a real shop, so a local record for this account is claimed
+                // as of now - a later offline launch must not resurrect an unclaimed shop
+                // over a claimed one.
+                if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
+                    accounts.MarkLocalShopClaimed(shop.Id);
+                // A shop this PC registered with no network. It IS the shop until it is
+                // claimed: the till shows the name and type the owner chose, and its sales
+                // keep queueing in the local scope that record owns. Read before the prompt
+                // so an unclaimed shop is never asked for its name a second time.
+                if (shop == null)
+                {
+                    bool unreadableLocal;
+                    var local = accounts.RegisteredLocalShop(out unreadableLocal);
+                    if (local != null)
+                    {
+                        shop = LocalShopProfile(local);
+                        shopError = null;
+                    }
+                    else if (unreadableLocal)
+                    {
+                        // Unreadable is not absent. Registering a second shop over the
+                        // first one's sales is the one thing this must not do.
+                        shopError = "ملف المتجر المحلي غير مقروء";
+                    }
+                }
+                // A shop registered on this PC is claimed on the first launch that can reach the
+                // server: the credential is enrolled if there is none, then the claim binds the
+                // shop. Nothing is attempted when nothing answered, and a refusal leaves the
+                // local shop exactly as it was - the till keeps selling on it either way.
+                if (shop != null && LocalShopStore.IsLocalId(shop.Id) && shopError == null
+                    && resolution != null && resolution.NoShop)
+                {
+                    var claimed = RunBlocking(accounts.ClaimLocalShopAsync(shop, DeviceNameForThisPc()), 25);
+                    if (claimed != null)
+                    {
+                        shop = claimed;
+                        accounts.RememberCreatedShop(claimed.Id);
+                    }
+                }
                 if (shop == null && shopError == null && resolution != null && resolution.NoShop)
                 {
                     var createShop = new CreateShopWindow(accounts);
                     if (createShop.ShowDialog() == true)
                     {
-                        // The id the server answered with, not a second resolve:
-                        // resolve_my_merchant returns nothing for a provider-role
-                        // account, and a shop that exists but cannot be resolved is
-                        // a till that runs local-only with no message.
-                        var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
-                        if (again == null)
-                            shopError = "انتهت مهلة قراءة بيانات المتجر";
+                        if (createShop.CreatedLocalShop != null)
+                        {
+                            // Registered here because nothing answered. There is nothing to
+                            // resolve: the platform has not heard of this shop yet.
+                            shop = LocalShopProfile(createShop.CreatedLocalShop);
+                            shopError = null;
+                        }
                         else
                         {
-                            shop = again.Shop;
-                            shopError = again.Error;
-                            if (shop != null) accounts.RememberCreatedShop(shop.Id);
+                            // The id the server answered with, not a second resolve:
+                            // resolve_my_merchant returns nothing for a provider-role
+                            // account, and a shop that exists but cannot be resolved is
+                            // a till that runs local-only with no message.
+                            var again = RunBlocking(accounts.LoadShopProfileAsync(createShop.CreatedShopId), 10);
+                            if (again == null)
+                                shopError = "انتهت مهلة قراءة بيانات المتجر";
+                            else
+                            {
+                                shop = again.Shop;
+                                shopError = again.Error;
+                                if (shop != null) accounts.RememberCreatedShop(shop.Id);
+                            }
                         }
                     }
                 }
@@ -221,7 +271,11 @@ namespace Delwaqty.Pos.Wpf
             // Retry path: items that never reached the server (created locally,
             // or adopted from the local scope while offline) still carry a local
             // id and are published here on every merchant launch.
-            if (shop != null) PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
+            // Not for a local shop: publishing an item needs a merchant the server knows, and a
+            // local id can only be refused. Those items go up on the launch after the claim,
+            // which is the same path every other stranded item takes.
+            if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
+                PublishLocalItems(accounts, shop, activation.ScopeDirFor(shop.Id));
 
             var state = BuildAccountState(accounts, shop, activation, shopError);
             activation.AdoptAccountState(state);
@@ -230,7 +284,17 @@ namespace Delwaqty.Pos.Wpf
             main.Accounts = accounts;
             // "Switch staff" and the customer QR screen both need the account context and
             // the till's device; the till owns them here, not inside the window.
-            if (shop != null)
+            // No staff switch for a shop the platform has not heard of: there is no roster to
+            // pull and no merchant to register a device against.
+            //
+            // KNOWN LIMIT, and it is a deliberate trade rather than an oversight: a local,
+            // unclaimed shop has NO AUTHENTICATION AT THE TILL AT ALL. Anyone who sits at that
+            // PC is the owner. That is the only way a shop with no account and no network can
+            // start selling at all, and it is why the claim exists - the claim is what gives
+            // the shop a platform identity, a device credential and a roster. Do not read
+            // "offline registration" as "the local till is authenticated": it is not, and
+            // nothing on the device can make it so while the roster is a plain local file.
+            if (shop != null && !LocalShopStore.IsLocalId(shop.Id))
                 main.AttachStaff(BuildStaffSwitch(accounts, shop, activation.ScopeDirFor(shop.Id)));
             MainWindow = main;
             main.Show();
@@ -312,6 +376,21 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>
+        /// A shop registered on this PC, in the shape the rest of startup already reads.
+        /// Its id is local, so everything downstream treats it as local-only: nothing is
+        /// pushed or pulled until the claim gives it a platform id.
+        /// </summary>
+        private static AccountContext.ShopProfile LocalShopProfile(LocalShop local)
+        {
+            return new AccountContext.ShopProfile
+            {
+                Id = local.Id,
+                Name = local.Name,
+                Type = local.Type,
+            };
+        }
+
         private static string AdoptionBlockerText(string blocker)
         {
             switch (blocker)
@@ -338,10 +417,49 @@ namespace Delwaqty.Pos.Wpf
             var cache = new Delwaqty.Pos.Core.Staff.StaffRosterCache(scopeDir);
             var manager = Delwaqty.Pos.Core.Staff.StaffSessionFactory.Create(
                 PosConfig.SupabaseUrl, PosConfig.SupabaseAnonKey, () => cache.Load());
+            // The offline path: the roster this PC already holds, and the sealed verifier.
+            // Without it the sign-in dialog had one answer for a dead network - "find a
+            // connection" - on a machine that could already prove the password.
+            var offlineSignIn = new Delwaqty.Pos.Core.Staff.OfflineStaffSignIn(
+                () => cache.Load(),
+                new Delwaqty.Pos.Core.Staff.OfflineStaffStore(
+                    Delwaqty.Pos.Core.Staff.OfflineStaffStore.PathFor(scopeDir),
+                    Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("staff-offline")));
+            // Which roster files this PC has, and whether the one it trusts verifies. Read
+            // once at startup: the state is about the files on disk, not about the network.
+            // The epoch is 1 until a rotation mechanism exists; the field is here so that
+            // mechanism is a change of value rather than a change of format.
+            Delwaqty.Pos.Core.Staff.RosterFilesState rosterState;
+            try
+            {
+                var deviceProtector = Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("device-cred");
+                var credPath = Path.Combine(accounts.DataDir, "device.cred");
+                var sealedRoster = new Delwaqty.Pos.Core.Staff.SealedRosterStore(
+                    Delwaqty.Pos.Core.Staff.SealedRosterStore.PathFor(scopeDir),
+                    Delwaqty.Pos.Core.Protection.LocalProtector.ForPurpose("staff-roster"),
+                    () =>
+                    {
+                        var cred = Delwaqty.Pos.Core.Staff.DeviceCredentialStore.Load(credPath, deviceProtector, out _);
+                        return cred == null ? null : cred.Secret;
+                    });
+                var device = Delwaqty.Pos.Core.Staff.DeviceCredentialStore.Load(credPath, deviceProtector, out _);
+                rosterState = sealedRoster.LoadOrMigrateFromLegacy(
+                    Delwaqty.Pos.Core.Staff.OfflineStaffStore.PathFor(scopeDir),
+                    shop.Id, device == null ? "" : device.DeviceId, 1).FilesState;
+            }
+            catch (Exception)
+            {
+                // A roster that could not be read at all is treated as one that does not
+                // verify: the safe direction is to refuse staff sign-in, not to open as if
+                // the staff were known.
+                rosterState = Delwaqty.Pos.Core.Staff.RosterFilesState.SealedRejected;
+            }
             return new StaffSwitch(manager, cache,
                 () => accounts.RefreshStaffRosterAsync(shop.Id, DeviceNameForThisPc(), null, scopeDir),
                 () => accounts.EnsureDeviceAsync(shop.Id, DeviceNameForThisPc(), null),
-                shop.Id);
+                shop.Id,
+                (username, password) => offlineSignIn.SignIn(username, password, DateTimeOffset.UtcNow),
+                rosterState);
         }
 
         /// <summary>The same name with a short machine suffix, for a name another till already took.</summary>
@@ -411,7 +529,11 @@ namespace Delwaqty.Pos.Wpf
                 DeviceId = activation.LocalDeviceId,
                 ValidatedAtUtc = DateTimeOffset.UtcNow,
                 Flavor = PosConfig.BuildFlavor,
-                LocalOnly = shop == null,
+                // A shop registered on this PC is not a linked shop: its id is local, the
+                // platform has never heard of it, and nothing may be pushed or pulled until
+                // the claim gives it a real id. Same meaning as the standalone buyer, and
+                // the same queue: sales stay on the device and are adopted on the claim.
+                LocalOnly = shop == null || LocalShopStore.IsLocalId(shop.Id),
                 ShopLinkError = shop == null ? shopLinkError : null,
             };
         }

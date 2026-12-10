@@ -20,6 +20,8 @@ namespace Delwaqty.Pos.Wpf
         private readonly Button _go = new Button { Content = "دخول", Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 12, 0, 0), IsDefault = true };
         private readonly StaffSessionManager _manager;
         private readonly string _merchantId;
+        // username, password -> the offline answer. Null when this till has no offline path.
+        private readonly System.Func<string, string, OfflineSignInResult> _offline;
 
         private sealed class Row
         {
@@ -27,10 +29,12 @@ namespace Delwaqty.Pos.Wpf
             public string Label { get { return string.IsNullOrWhiteSpace(Member.FullName) ? Member.Username : Member.FullName; } }
         }
 
-        public StaffSignInDialog(StaffSessionManager manager, StaffRoster roster, string merchantId)
+        public StaffSignInDialog(StaffSessionManager manager, StaffRoster roster, string merchantId,
+            System.Func<string, string, OfflineSignInResult> offline = null)
         {
             _manager = manager;
             _merchantId = merchantId;
+            _offline = offline;
             Title = "دلوقتي كاشير - دخول الموظف";
             Width = 420; SizeToContent = SizeToContent.Height;
             FlowDirection = FlowDirection.RightToLeft;
@@ -78,13 +82,48 @@ namespace Delwaqty.Pos.Wpf
             switch (res.Outcome)
             {
                 case StaffLoginOutcome.TooManyAttempts: _error.Text = "محاولات كثيرة. انتظر قليلا ثم حاول مرة أخرى."; break;
-                case StaffLoginOutcome.Network: _error.Text = "لا يوجد اتصال بالإنترنت. دخول الموظف يحتاج اتصالا."; break;
+                case StaffLoginOutcome.Network:
+                    // The roster on this PC already knows who works here and the sealed
+                    // verifier can prove a password with no network. Telling the cashier to
+                    // find a connection was a refusal nobody at the till could clear, on a
+                    // machine holding everything needed to answer it.
+                    var off = _offline == null ? null : _offline(row.Member.Username, typedPassword);
+                    if (off != null && off.Ok)
+                    {
+                        _manager.BeginOfflineSession(off.Session);
+                        DialogResult = true;
+                        return;
+                    }
+                    _error.Text = OfflineRefusal(off);
+                    break;
                 case StaffLoginOutcome.NotDeployed:
                 case StaffLoginOutcome.Unavailable:
                 case StaffLoginOutcome.BadResponse: _error.Text = "الخدمة غير متاحة الآن. حاول لاحقا."; break;
                 default: _error.Text = "الاسم أو كلمة المرور غير صحيحة."; break;
             }
             _go.IsEnabled = true;
+        }
+
+        /// <summary>
+        /// What to say when the offline path also refuses. NoVerifier and WrongPassword give the
+        /// same sentence on purpose, exactly as the Core does: "this person has never signed in
+        /// on this PC" is information about the shop, not about whoever is typing.
+        /// </summary>
+        private static string OfflineRefusal(OfflineSignInResult off)
+        {
+            if (off == null) return "لا يوجد اتصال بالإنترنت، ولا يوجد مسار دخول بلا اتصال على هذا الكمبيوتر.";
+            switch (off.Outcome)
+            {
+                case OfflineSignInOutcome.StoreUnavailable:
+                    return "ملف كلمات المرور المحفوظ على هذا الكمبيوتر لا يمكن قراءته. أرسله للدعم قبل تسجيل دخول الموظفين.";
+                case OfflineSignInOutcome.NotOnRoster:
+                    return "هذا الاسم غير موجود في قائمة الموظفين المحفوظة على هذا الكمبيوتر.";
+                case OfflineSignInOutcome.NoVerifier:
+                case OfflineSignInOutcome.WrongPassword:
+                    return "لا يوجد اتصال بالإنترنت، والاسم أو كلمة المرور غير صحيحة.";
+                default:
+                    return "لا يوجد اتصال بالإنترنت. حاول مرة أخرى عند عودة الاتصال.";
+            }
         }
     }
 }

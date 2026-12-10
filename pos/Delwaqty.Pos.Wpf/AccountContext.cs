@@ -90,6 +90,164 @@ namespace Delwaqty.Pos.Wpf
             CreatedShopStore.Forget(_dataDir);
         }
 
+        /// <summary>
+        /// The shop this PC registered with no network, or null when there is none for
+        /// this account. <paramref name="unreadable"/> separates "there is none" from
+        /// "there is one and it will not parse": the second must stop the caller, because
+        /// registering a second shop over the first one's sales is the failure to avoid.
+        /// </summary>
+        public LocalShop RegisteredLocalShop(out bool unreadable)
+        {
+            unreadable = false;
+            return SignedIn ? LocalShopStore.Load(_dataDir, Session.UserId, out unreadable) : null;
+        }
+
+        /// <summary>
+        /// The server named a real shop for this account, so a local record left over from
+        /// offline registration is claimed as of now. Without this, a later launch that
+        /// cannot reach the server would resurrect the unclaimed shop over the claimed one.
+        /// Harmless when there is no local record, or when it already names this shop.
+        /// </summary>
+        public void MarkLocalShopClaimed(string merchantId)
+        {
+            if (!SignedIn || string.IsNullOrWhiteSpace(merchantId)) return;
+            string ignored;
+            LocalShopStore.TryClaim(_dataDir, Session.UserId, merchantId, out ignored);
+        }
+
+        /// <summary>
+        /// Register the shop on this PC because the server could not be reached. Nothing
+        /// is bound by it: the platform learns about this shop only through the claim,
+        /// which carries the device credential and is decided by the server.
+        /// </summary>
+        public LocalShop RegisterShopLocally(string name, string type)
+        {
+            if (!SignedIn) throw new InvalidOperationException("NOT_SIGNED_IN");
+            return LocalShopStore.Create(_dataDir, Session.UserId, name, type, DateTimeOffset.UtcNow);
+        }
+
+        /// <summary>The pending device credential for this account, sealed on this PC.</summary>
+        public PendingDevice PendingDeviceOrNull(out bool unreadable)
+        {
+            unreadable = false;
+            if (!SignedIn) return null;
+            return PendingDeviceStore.TryLoad(PendingDeviceStore.PathFor(_dataDir), Session.UserId,
+                LocalProtector.ForPurpose("pending-device"), out unreadable);
+        }
+
+        /// <summary>
+        /// Ask the server for a pending device credential for a shop that exists only on this
+        /// PC (cashier_enrol_pending_device, 1083). Null when the server refused or nothing
+        /// answered: this path can do nothing different about either, and the shop keeps
+        /// selling on the device without one.
+        /// </summary>
+        public async Task<PendingDevice> EnrolPendingDeviceAsync(string localShopId, string deviceName)
+        {
+            if (!SignedIn || string.IsNullOrEmpty(localShopId)) return null;
+            var body = "{\"p_local_shop_id\":" + JsonSerializer.Serialize(localShopId ?? "") +
+                       ",\"p_name\":" + JsonSerializer.Serialize(deviceName ?? "") + "}";
+            string json;
+            try
+            {
+                json = await Rpc.RpcAsync("cashier_enrol_pending_device", body).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            try
+            {
+                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "null" : json))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+                    JsonElement okEl, idEl, secretEl, expEl;
+                    if (!doc.RootElement.TryGetProperty("ok", out okEl) || okEl.ValueKind != JsonValueKind.True) return null;
+                    if (!doc.RootElement.TryGetProperty("pending_device_id", out idEl) || idEl.ValueKind != JsonValueKind.String) return null;
+                    if (!doc.RootElement.TryGetProperty("device_secret", out secretEl) || secretEl.ValueKind != JsonValueKind.String) return null;
+                    var expires = DateTimeOffset.UtcNow.AddDays(7);
+                    if (doc.RootElement.TryGetProperty("expires_at", out expEl) && expEl.ValueKind == JsonValueKind.String)
+                    {
+                        DateTimeOffset parsed;
+                        if (DateTimeOffset.TryParse(expEl.GetString(), out parsed)) expires = parsed;
+                    }
+                    var device = new PendingDevice
+                    {
+                        PendingId = idEl.GetString(),
+                        Secret = secretEl.GetString(),
+                        LocalShopId = localShopId,
+                        UserId = Session.UserId,
+                        ExpiresAtUtc = expires,
+                    };
+                    PendingDeviceStore.Save(PendingDeviceStore.PathFor(_dataDir), device,
+                        LocalProtector.ForPurpose("pending-device"));
+                    return device;
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Claim a shop registered on this PC (cashier_claim_local_shop, 1084): enrol a
+        /// credential first when there is none, then bind the shop to a merchant. Returns the
+        /// shop to run as, or null when nothing answered or the claim was refused - and on null
+        /// the local shop is left exactly as it was, because the till keeps selling on it.
+        ///
+        /// A credential that exists and will not open is NOT a reason to enrol a second one:
+        /// that credential is the proof the claim asks for, and replacing it would leave the
+        /// server holding a row this PC cannot prove.
+        /// </summary>
+        public async Task<ShopProfile> ClaimLocalShopAsync(ShopProfile localShop, string deviceName)
+        {
+            if (!SignedIn || localShop == null || !LocalShopStore.IsLocalId(localShop.Id)) return null;
+            bool unreadable;
+            var device = PendingDeviceOrNull(out unreadable);
+            if (device == null)
+            {
+                if (unreadable) return null;
+                device = await EnrolPendingDeviceAsync(localShop.Id, deviceName).ConfigureAwait(false);
+                if (device == null) return null;
+            }
+            var body = "{\"p_local_shop_id\":" + JsonSerializer.Serialize(localShop.Id) +
+                       ",\"p_pending_device_id\":" + JsonSerializer.Serialize(device.PendingId) +
+                       ",\"p_device_secret\":" + JsonSerializer.Serialize(device.Secret) +
+                       ",\"p_name\":" + JsonSerializer.Serialize(localShop.Name ?? "") +
+                       ",\"p_type\":" + JsonSerializer.Serialize(localShop.Type ?? "") + "}";
+            string json;
+            try
+            {
+                json = await Rpc.RpcAsync("cashier_claim_local_shop", body).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+            try
+            {
+                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "null" : json))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+                    JsonElement okEl, merchantEl;
+                    if (!doc.RootElement.TryGetProperty("ok", out okEl) || okEl.ValueKind != JsonValueKind.True) return null;
+                    if (!doc.RootElement.TryGetProperty("merchant_id", out merchantEl) || merchantEl.ValueKind != JsonValueKind.String) return null;
+                    var merchant = merchantEl.GetString();
+                    if (string.IsNullOrEmpty(merchant)) return null;
+                    string reason;
+                    if (!LocalShopStore.TryClaim(_dataDir, Session.UserId, merchant, out reason)) return null;
+                    // The credential is a real device row on the server now; the pending record
+                    // has done its job and must not be replayed at the next launch.
+                    PendingDeviceStore.Clear(PendingDeviceStore.PathFor(_dataDir));
+                    return new ShopProfile { Id = merchant, Name = localShop.Name, Type = localShop.Type };
+                }
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         /// <summary>Take a fresh session and persist its refresh token.</summary>
         public void Adopt(AuthSession session)
         {
@@ -417,6 +575,13 @@ namespace Delwaqty.Pos.Wpf
             public string ShopId;
             /// <summary>Null on success, else the server's reason or the transport error.</summary>
             public string Error;
+            /// <summary>
+            /// True when nothing answered (no route, a timeout, a refused socket) rather
+            /// than the server answering and saying no. Only this case may register the
+            /// shop on this PC: a refusal is final, and a shop registered against one would
+            /// queue its sales for a claim that can never succeed.
+            /// </summary>
+            public bool Unreachable;
         }
 
         /// <summary>
@@ -437,7 +602,13 @@ namespace Delwaqty.Pos.Wpf
             }
             catch (Exception ex)
             {
-                return new CreateShopResult { Error = ex.Message };
+                // No answer is not a refusal, and the caller has to be able to tell:
+                // only "nothing came back" may fall back to registering the shop here.
+                return new CreateShopResult
+                {
+                    Error = ex.Message,
+                    Unreachable = TransportFailure.IsNoAnswer(ex),
+                };
             }
             try
             {

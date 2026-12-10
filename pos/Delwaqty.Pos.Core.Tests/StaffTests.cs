@@ -151,6 +151,54 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.True((await mgr.SignInAsync("m-1", roster.FindById("s1"), "pw")).Ok);
         }
 
+        /// <summary>
+        /// A person who proved themselves against the sealed verifier with no network is a
+        /// real person at the till. What must NOT change is the meaning of IsStaffSignedIn:
+        /// it still means "a staff member with a server session", so nothing that reads
+        /// Session starts behaving differently.
+        /// </summary>
+        [Fact]
+        public void An_offline_session_names_who_is_at_the_till_without_claiming_a_token()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var mgr = new StaffSessionManager(new FakeAuth(), () => roster);
+
+            mgr.BeginOfflineSession(new OfflineStaffSession { Member = roster.FindById("s1"), SignedInAtUtc = DateTimeOffset.UtcNow });
+
+            Assert.True(mgr.IsOfflineStaffSignedIn);
+            Assert.Equal("s1", mgr.ActingStaffId);
+            Assert.Equal("s1", mgr.Current.Id);
+            Assert.Null(mgr.Session);
+            Assert.False(mgr.IsStaffSignedIn);
+        }
+
+        [Fact]
+        public void Signing_out_clears_the_offline_session_too()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var mgr = new StaffSessionManager(new FakeAuth(), () => roster);
+            mgr.BeginOfflineSession(new OfflineStaffSession { Member = roster.FindById("s1"), SignedInAtUtc = DateTimeOffset.UtcNow });
+
+            mgr.SignOut();
+
+            Assert.False(mgr.IsOfflineStaffSignedIn);
+            Assert.Null(mgr.Current);
+            Assert.Null(mgr.ActingStaffId);
+        }
+
+        [Fact]
+        public void An_empty_offline_session_is_ignored_rather_than_naming_nobody()
+        {
+            var roster = StaffRoster.Parse(Pull, DateTimeOffset.UtcNow);
+            var mgr = new StaffSessionManager(new FakeAuth(), () => roster);
+
+            mgr.BeginOfflineSession(null);
+            mgr.BeginOfflineSession(new OfflineStaffSession { Member = null });
+
+            Assert.False(mgr.IsOfflineStaffSignedIn);
+            Assert.Null(mgr.ActingStaffId);
+        }
+
         [Fact]
         public async Task Failed_Login_Keeps_The_Previous_State()
         {
@@ -168,13 +216,69 @@ namespace Delwaqty.Pos.Core.Tests
             var p = TestProtector.New();
             DeviceCredentialStore.Save(path, new DeviceCredential { DeviceId = "d-1", Secret = "s3cret" }, p);
             Assert.DoesNotContain("s3cret", File.ReadAllText(path));
-            var back = DeviceCredentialStore.TryLoad(path, p);
+            var back = DeviceCredentialStore.Load(path, p, out var unreadable);
+            Assert.False(unreadable);
             Assert.Equal("d-1", back.DeviceId);
             Assert.Equal("s3cret", back.Secret);
-            File.WriteAllText(path, "garbage");
-            Assert.Null(DeviceCredentialStore.TryLoad(path, p));
+        }
+
+        /// <summary>
+        /// Absent and unreadable are different answers and they call for opposite behaviour:
+        /// absent means enrol, unreadable means stop. One null for both is what makes a till
+        /// register itself over a credential it simply could not open.
+        /// </summary>
+        [Fact]
+        public void An_absent_credential_is_absent_and_not_unreadable()
+        {
+            var path = Path.Combine(_dir, "device.cred");
+            var p = TestProtector.New();
+            Assert.Null(DeviceCredentialStore.Load(path, p, out var unreadable));
+            Assert.False(unreadable);
+
+            DeviceCredentialStore.Save(path, new DeviceCredential { DeviceId = "d-1", Secret = "s3cret" }, p);
             DeviceCredentialStore.Clear(path);
-            Assert.Null(DeviceCredentialStore.TryLoad(path, p));
+            Assert.Null(DeviceCredentialStore.Load(path, p, out unreadable));
+            Assert.False(unreadable);
+        }
+
+        [Fact]
+        public void A_credential_that_will_not_open_is_unreadable_and_not_absent()
+        {
+            var path = Path.Combine(_dir, "device.cred");
+            var p = TestProtector.New();
+
+            // not the sealed format at all
+            File.WriteAllText(path, "garbage");
+            Assert.Null(DeviceCredentialStore.Load(path, p, out var unreadable));
+            Assert.True(unreadable);
+
+            // sealed, but by another PC's key: the DPAPI blob copied from elsewhere
+            DeviceCredentialStore.Save(path, new DeviceCredential { DeviceId = "d-1", Secret = "s3cret" }, TestProtector.New());
+            Assert.Null(DeviceCredentialStore.Load(path, p, out unreadable));
+            Assert.True(unreadable);
+
+            // an empty file is a file that will not open, not a till that was never registered
+            File.WriteAllText(path, "");
+            Assert.Null(DeviceCredentialStore.Load(path, p, out unreadable));
+            Assert.True(unreadable);
+        }
+
+        [Fact]
+        public async Task An_unreadable_credential_stops_the_registrar_instead_of_enrolling()
+        {
+            var path = Path.Combine(_dir, "device.cred");
+            var p = TestProtector.New();
+            File.WriteAllText(path, "garbage");
+            var stub = new StubHandler();
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+
+            Assert.Equal(DeviceRegistrationOutcome.CredentialUnreadable,
+                await DeviceRegistrar.EnsureAsync(client, path, p, "m-1", "Till 1", null));
+
+            // the whole point: no registration was attempted, so no second device was created
+            Assert.Empty(stub.Requests);
+            Assert.Null(client.DeviceId);
+            Assert.Contains("لا يمكن قراءتها", DeviceRegistrar.MessageFor(DeviceRegistrationOutcome.CredentialUnreadable));
         }
 
         [Fact]

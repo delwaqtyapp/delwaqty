@@ -200,6 +200,30 @@ namespace Delwaqty.Pos.Core.Staff
         /// <summary>Staff identity id to attach to shift and sale ops, or null for the owner.</summary>
         public string ActingStaffId { get { return Current == null ? null : Current.Id; } }
 
+        /// <summary>
+        /// Who is signed in with no network. There is no server token here and there is no
+        /// pretending otherwise: <see cref="Session"/> stays null, and IsStaffSignedIn keeps
+        /// meaning exactly what it meant - a staff member with a server session. Anything that
+        /// needs to know "is a person at the till" asks IsStaffSignedIn OR IsOfflineStaffSignedIn,
+        /// so no existing reader of Session changes meaning.
+        /// </summary>
+        public OfflineStaffSession OfflineSession { get; private set; }
+
+        public bool IsOfflineStaffSignedIn { get { return OfflineSession != null && Current != null; } }
+
+        /// <summary>
+        /// Take the identity of a person who proved themselves against the sealed verifier on
+        /// this PC. The caller has already verified the password; nothing here re-checks it.
+        /// </summary>
+        public void BeginOfflineSession(OfflineStaffSession session)
+        {
+            if (session == null || session.Member == null) return;
+            ClearPending();
+            Current = session.Member;
+            Session = null;          // deliberately: offline has no token to hold
+            OfflineSession = session;
+        }
+
         public async Task<StaffLoginResult> SignInAsync(string merchantId, StaffMember member, string password)
         {
             if (member == null || !member.CanSignIn)
@@ -281,6 +305,7 @@ namespace Delwaqty.Pos.Core.Staff
         {
             Current = null;
             Session = null;
+            OfflineSession = null;
             ClearPending();
         }
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Input;
+using Delwaqty.Pos.Core.Accounts;
 
 namespace Delwaqty.Pos.Wpf
 {
@@ -28,6 +29,13 @@ namespace Delwaqty.Pos.Wpf
         /// till silently local-only.
         /// </summary>
         public string CreatedShopId { get; private set; }
+
+        /// <summary>
+        /// The shop this PC registered because the server could not be reached, or null
+        /// when the server created it. The caller must not try to resolve a local shop:
+        /// the platform has never heard of it.
+        /// </summary>
+        public LocalShop CreatedLocalShop { get; private set; }
 
         public CreateShopWindow(AccountContext accounts)
         {
@@ -86,9 +94,10 @@ namespace Delwaqty.Pos.Wpf
             LaterButton.IsEnabled = false;
             MessageText.Text = "بنجهّز متجرك…";
             string error;
+            AccountContext.CreateShopResult made = null;
             try
             {
-                var made = await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
+                made = await _accounts.CreateShopAsync(name, type == null ? "general" : type.Value);
                 CreatedShopId = made == null ? null : made.ShopId;
                 error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
             }
@@ -108,6 +117,15 @@ namespace Delwaqty.Pos.Wpf
                 Close();
                 return;
             }
+            // Nothing came back: the shop can still open, on this PC, unclaimed. A
+            // refusal (the server answered and said no) never reaches this branch - it
+            // falls through to the message below, because a shop registered against a
+            // refusal would queue its sales for a claim that can never succeed.
+            if (made != null && made.Unreachable)
+            {
+                OfferLocalRegistration(name, type == null ? "general" : type.Value);
+                return;
+            }
             MessageText.Text = Explain(error);
         }
 
@@ -121,6 +139,36 @@ namespace Delwaqty.Pos.Wpf
             if (reason.IndexOf("ACCOUNT_NOT_ACTIVE", StringComparison.Ordinal) >= 0)
                 return "الحساب مش مفعّل. كلّم الدعم.";
             return "تعذر إنشاء المتجر. اتأكد إن النت شغال وجرّب تاني، أو اضغط «بعدين».";
+        }
+
+        /// <summary>
+        /// No network: offer the shop on this PC. It is a real offer, not a hidden
+        /// fallback - the owner is told what it means (sales stay here until the account
+        /// is linked), and "no" leaves every choice that existed before.
+        /// </summary>
+        private void OfferLocalRegistration(string name, string type)
+        {
+            var answer = MessageBox.Show(
+                "النت مش واصل دلوقتي. تحب نفتح المتجر على الجهاز ده؟ " +
+                "المبيعات هتتحفظ هنا، وهتترفع أول ما الحساب يتوصل بالمنصة.",
+                "دلوقتي كاشير", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (answer != MessageBoxResult.Yes)
+            {
+                MessageText.Text = "من غير نت مافتحناش المتجر. جرّب تاني وانت متصل، أو اضغط «بعدين».";
+                return;
+            }
+            try
+            {
+                CreatedLocalShop = _accounts.RegisterShopLocally(name, type);
+            }
+            catch (Exception ex)
+            {
+                MessageText.Text = "تعذر فتح المتجر على الجهاز: " + ex.Message;
+                return;
+            }
+            CreatedShopId = CreatedLocalShop.Id;
+            DialogResult = true;
+            Close();
         }
 
         private void Later_Click(object sender, RoutedEventArgs e)

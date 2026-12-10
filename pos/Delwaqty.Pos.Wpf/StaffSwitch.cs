@@ -19,12 +19,18 @@ namespace Delwaqty.Pos.Wpf
         private readonly Func<Task<StaffRoster>> _refresh;
         private readonly Func<Task<DeviceRegistrationOutcome>> _ensureDevice;
         private readonly string _merchantId;
+        private readonly Func<string, string, OfflineSignInResult> _offline;
+        private readonly RosterFilesState _rosterState;
 
         public StaffSwitch(StaffSessionManager manager, StaffRosterCache cache,
                            Func<Task<StaffRoster>> refresh,
                            Func<Task<DeviceRegistrationOutcome>> ensureDevice,
-                           string merchantId)
+                           string merchantId,
+                           Func<string, string, OfflineSignInResult> offline = null,
+                           RosterFilesState rosterState = RosterFilesState.NoFiles)
         {
+            _offline = offline;
+            _rosterState = rosterState;
             _manager = manager;
             _cache = cache;
             _refresh = refresh;
@@ -35,10 +41,32 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>Who to print on the paper: null means the owner session rang the sale.</summary>
         public StaffMember CurrentStaff
         {
-            get { return _manager != null && _manager.IsStaffSignedIn ? _manager.Current : null; }
+            get
+            {
+                if (_manager == null) return null;
+                // Offline is a real person at the till with no token; the paper still needs
+                // their name on it.
+                return _manager.IsStaffSignedIn || _manager.IsOfflineStaffSignedIn ? _manager.Current : null;
+            }
         }
 
         public StaffSessionManager Manager { get { return _manager; } }
+
+        public RosterFilesState RosterState { get { return _rosterState; } }
+
+        /// <summary>
+        /// The states where the till cannot trust who works here. These do not print a line
+        /// next to the door: they keep it shut, because a warning a cashier can click past is
+        /// not a control, and staff sign-in on an unverified roster is how a departed employee
+        /// keeps selling.
+        /// </summary>
+        public bool RosterBlocksSignIn
+        {
+            get { return _rosterState == RosterFilesState.SealedRejected || _rosterState == RosterFilesState.LegacyUnreadable; }
+        }
+
+        /// <summary>The line for a state that is true and benign, or null when there is nothing to say.</summary>
+        public string RosterNotice { get { return SealedRosterStore.DescribeForOperator(_rosterState); } }
 
         /// <summary>
         /// Wait for a call with a ceiling: a dead network must not freeze the window. The
@@ -52,6 +80,11 @@ namespace Delwaqty.Pos.Wpf
 
         public void Show(Window owner)
         {
+            if (RosterBlocksSignIn)
+            {
+                MessageBox.Show(owner, RosterNotice, "الموظفون", MessageBoxButton.OK, MessageBoxImage.Stop);
+                return;
+            }
             try
             {
                 if (_manager == null) return;
@@ -80,7 +113,7 @@ namespace Delwaqty.Pos.Wpf
                     return;
                 }
 
-                var dlg = new StaffSignInDialog(_manager, roster, _merchantId) { Owner = owner };
+                var dlg = new StaffSignInDialog(_manager, roster, _merchantId, _offline) { Owner = owner };
                 dlg.ShowDialog();
             }
             catch (Exception ex)

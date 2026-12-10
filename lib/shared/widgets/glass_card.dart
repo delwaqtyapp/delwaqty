@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 import 'package:flutter/material.dart';
 
 class GlassCard extends StatelessWidget {
@@ -10,7 +11,7 @@ class GlassCard extends StatelessWidget {
     super.key,
     this.padding = const EdgeInsets.all(16),
     this.borderRadius = AppSpacing.radiusCard,
-    this.blurAmount = 16,
+    this.blurAmount,
     this.borderColor,
     this.backgroundColor,
     this.borderWidth = 1,
@@ -20,7 +21,7 @@ class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double borderRadius;
-  final double blurAmount;
+  final double? blurAmount;
   final Color? borderColor;
   final Color? backgroundColor;
   final double borderWidth;
@@ -28,15 +29,38 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final effectiveBg =
+    // The panel takes its fill and blur from the field in force, so a screen
+    // never names a glass colour and the owner's choice is one value rather
+    // than a redraw. An explicit colour still wins for the panels that need to
+    // stand out (the gold totals bar, for one).
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+    final GlassFieldData field = GlassFieldData.of(context);
+    final double fillAlpha = field.panelAlpha;
+    final Color effectiveBg =
         backgroundColor ??
-        colorScheme.surfaceContainerHighest.withValues(alpha: 0.4);
-    final effectiveBorder =
-        borderColor ?? colorScheme.outline.withValues(alpha: 0.15);
+        (field.kind == GlassFieldKind.flatWhite
+            ? colorScheme.surfaceContainerHighest.withValues(alpha: fillAlpha)
+            : field.panelFillColor.withValues(alpha: fillAlpha));
+    final Color effectiveBorder =
+        borderColor ??
+        field.panelBorder ??
+        colorScheme.outline.withValues(alpha: 0.15);
+    // Blur is the fill's business: the login reference has none, so a panel on
+    // that fill must not pay for a BackdropFilter it does not use.
+    final double effectiveBlur = blurAmount ?? field.panelBlur;
 
-    // The shadow lives on the outer container: the inner ClipRRect would
-    // clip a shadow painted inside it, so it has to sit outside the clip.
+    final Widget panel = Container(
+      decoration: BoxDecoration(
+        color: effectiveBg,
+        borderRadius: BorderRadius.circular(borderRadius),
+        border: Border.all(color: effectiveBorder, width: borderWidth),
+      ),
+      padding: padding,
+      child: child,
+    );
+
+    // The shadow lives on the outer container: the inner ClipRRect would clip a
+    // shadow painted inside it, so it has to sit outside the clip.
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
@@ -44,18 +68,15 @@ class GlassCard extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blurAmount, sigmaY: blurAmount),
-          child: Container(
-            decoration: BoxDecoration(
-              color: effectiveBg,
-              borderRadius: BorderRadius.circular(borderRadius),
-              border: Border.all(color: effectiveBorder, width: borderWidth),
-            ),
-            padding: padding,
-            child: child,
-          ),
-        ),
+        child: effectiveBlur > 0
+            ? BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: effectiveBlur,
+                  sigmaY: effectiveBlur,
+                ),
+                child: panel,
+              )
+            : panel,
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -94,13 +95,18 @@ class ConfirmDialog extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+        filter: ImageFilter.blur(
+          sigmaX: glassChromeOf(context)?.blur ?? 28,
+          sigmaY: glassChromeOf(context)?.blur ?? 28,
+        ),
         child: Container(
           padding: const EdgeInsetsDirectional.all(AppSpacing.d20),
           decoration: BoxDecoration(
-            color: isDark
-                ? Colors.black.withValues(alpha: 0.38)
-                : Colors.white.withValues(alpha: 0.55),
+            color:
+                glassChromeOf(context)?.fill ??
+                (isDark
+                    ? Colors.black.withValues(alpha: 0.38)
+                    : Colors.white.withValues(alpha: 0.55)),
             borderRadius: BorderRadius.circular(AppSpacing.radiusSheet),
             border: Border.all(
               color: isDark

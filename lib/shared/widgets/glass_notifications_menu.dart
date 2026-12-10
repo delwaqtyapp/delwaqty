@@ -16,6 +16,7 @@ import 'package:delwaqty/features/_shared/notifications/notifications_module.dar
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/notifications/notification_localizer.dart';
 import 'package:delwaqty/shared/notifications/notification_route_resolver.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 
 /// Opens the notifications center as a floating, frosted-glass bubble that
 /// bursts from the tapped bell button (anchor rect), matching [GlassSideMenuController].
@@ -264,17 +265,24 @@ class _GlassNotificationsPanel extends ConsumerWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(26),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+          filter: ImageFilter.blur(
+            sigmaX: glassChromeOf(context)?.blur ?? 40,
+            sigmaY: glassChromeOf(context)?.blur ?? 40,
+          ),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.34)
-                  : Colors.white.withValues(alpha: 0.62),
+              color:
+                  glassChromeOf(context)?.fill ??
+                  (isDark
+                      ? Colors.white.withValues(alpha: 0.34)
+                      : Colors.white.withValues(alpha: 0.62)),
               borderRadius: BorderRadius.circular(26),
               border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.14)
-                    : Colors.black.withValues(alpha: 0.06),
+                color:
+                    glassChromeOf(context)?.border ??
+                    (isDark
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : Colors.black.withValues(alpha: 0.06)),
                 width: 0.5,
               ),
             ),

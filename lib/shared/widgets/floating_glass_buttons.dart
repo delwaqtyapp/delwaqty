@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/core/theme/app_icons.dart';
+import 'package:delwaqty/core/theme/glass_field.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
@@ -85,14 +86,19 @@ class FloatingGlassCircleButton extends StatelessWidget {
         ),
         child: ClipOval(
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            filter: ImageFilter.blur(
+              sigmaX: glassChromeOf(context)?.blur ?? 18,
+              sigmaY: glassChromeOf(context)?.blur ?? 18,
+            ),
             child: Container(
               width: size,
               height: size,
               decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.14)
-                    : Colors.white.withValues(alpha: 0.78),
+                color:
+                    glassChromeOf(context)?.fill ??
+                    (isDark
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : Colors.white.withValues(alpha: 0.78)),
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: isDark

@@ -473,6 +473,16 @@ done
 
 Both loops page until a short page, so the listing is complete up to 2000 open PRs and 1000 changed files per PR. Past either cap it is silently short, which is the failure that looks like good news: if you ever see either cap, the number comes from the guard's job rather than from this command.
 
+**The issues API has a window; one issue does not.** `gh issue list` returns 100 per page, so a body read off a listing is only as good as the window it came from - on 2026-12-10 two reads lost a body to that window. Read one issue by its number instead:
+
+```bash
+gh issue view <number> --repo delwaqtyapp/delwaqty --json number,title,state,author,createdAt,labels,body
+```
+
+That is a direct read of that issue: no window, no pagination, and it is the stable form. The same holds for one pull request (`gh pr view <number>`). The caps above apply to listings, never to a by-number read.
+
+**A field that does not exist is not `false`.** `gh pr view --json merged` does not exist - the tool fails and lists the fields it has (`mergedAt`, `mergedBy`, `mergeCommit`, `state`). The boolean `merged` exists only on the REST representation, where a merged pull request reports `"state": "closed"` **and** `"merged": true`. So a payload showing `state: closed` together with `merged: false` cannot be that pull request's own REST object. A reader that treats a missing or stale field as `false` turns "I could not tell you" into "no". Read the pair (`state`, `mergedAt`) or read ancestry (`git merge-base --is-ancestor <head> origin/master`), and when a field lookup fails, report the failed read rather than a value.
+
 Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
 
 If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.

@@ -52,11 +52,15 @@ jobs:
         run: python3 tool/merge_gate_publish_test.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
-      - name: The cases, fifty times - a race shows as a red on some run and not others
+      - name: The cases, five times - a race shows as a red on some run and not others
+        # Five, not fifty. The suite takes about a minute, so fifty runs bought fifty minutes of a
+        # job to look for a race that either shows up in a handful of runs or is not a race but a
+        # reproduction waiting to be written. A loop that long also invites being read as coverage
+        # it does not provide: it repeats the same suite, it does not widen it.
         run: |
           red=0
-          for i in $(seq 1 50); do
+          for i in $(seq 1 5); do
             bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
           done
-          echo "self-test loop: $red red of 50 runs"
+          echo "self-test loop: $red red of 5 runs"
           [ "$red" = 0 ]

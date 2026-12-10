@@ -84,14 +84,22 @@ lane_alias_load() {
   done < <(lane_section_entries)
 }
 
-lane_canon() {
-  if [ "$MUTANT" = "no_lane_canon_fold" ]; then norm "$1" | sed 's/^delwaqty //'; return 0; fi
+# lane_alias_hit <value> -> 0 and the lane the map resolves it to, when the folded value is an alias.
+lane_alias_hit() {
   local key i
   key=$(lane_fold "$1")
+  for i in "${!LANE_ALIAS_FROM[@]}"; do
+    if [ "${LANE_ALIAS_FROM[$i]}" = "$key" ]; then printf '%s' "${LANE_ALIAS_TO[$i]}"; return 0; fi
+  done
+  return 1
+}
+
+lane_canon() {
+  if [ "$MUTANT" = "no_lane_canon_fold" ]; then norm "$1" | sed 's/^delwaqty //'; return 0; fi
+  local key hit
+  key=$(lane_fold "$1")
   if [ "$MUTANT" != "no_lane_alias" ]; then
-    for i in "${!LANE_ALIAS_FROM[@]}"; do
-      if [ "${LANE_ALIAS_FROM[$i]}" = "$key" ]; then key=${LANE_ALIAS_TO[$i]}; break; fi
-    done
+    if hit=$(lane_alias_hit "$1"); then key=$hit; fi
   fi
   printf '%s' "$key"
 }
@@ -938,6 +946,11 @@ APPROVED BY: security reviewer
   run_case "zal2 a producer spelled with its alias is the registered lane" 0 "$tmp/code.json" "security lane" "" "$tmp/zal2.json" "" "GATE PASS" "" "is not a registered lane"
   w "$(cmt "$(body "$head" GO 'security lane' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 3)" > "$tmp/zal3.json"
   run_case "zal3 the honest control: the alias spelling beside code is two lanes" 0 "$tmp/money.json" "CI lane" "" "$tmp/zal3.json" "" "GATE PASS"
+  # The resolution is printed, not silent. A run that quietly accepts both spellings teaches nobody
+  # the canonical one; the line is the difference between a fix and a permanent workaround. Same
+  # fixture as zal2 on purpose: zal2 asks whether the lane is recognised, this one asks whether the
+  # run says so.
+  run_case "zal4 a producer resolved through the alias map says so in the run" 0 "$tmp/code.json" "security lane" "" "$tmp/zal2.json" "" "resolved to 'security reviewer' via alias"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -1231,7 +1244,7 @@ mutations() {
   # anchored to the base commit.
   mutate no_approver_registry zp zs
   mutate no_lane_canon_fold zr
-  mutate no_lane_alias zal zal2
+  mutate no_lane_alias zal zal2 zal4
   mutate no_producer_canon zq
   mutate no_union_subtract zp1 zp2
   mutate composite_approver zp5
@@ -1381,6 +1394,19 @@ judge_head() { # <dir> [approved] [produced_raw]
   ngo=$(gos_at_head "$dir/comments.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
+  # A producer spelling the alias map resolved is printed, not absorbed. The ambiguity stays visible
+  # in the run, and the lanes get a signal that converges them on the canonical spelling without
+  # anyone having to issue a rule: a mechanism that quietly tolerates both spellings forever never
+  # stops needing the mechanism.
+  if [ "$MUTANT" != "no_lane_alias" ]; then
+    local ap ares
+    while IFS= read -r ap; do
+      [ -n "$ap" ] || continue
+      if ares=$(lane_alias_hit "$ap"); then
+        echo "ALIAS: producer '$ap' resolved to '$ares' via alias (tool/lanes.txt [section: aliases])"
+      fi
+    done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  fi
   if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head

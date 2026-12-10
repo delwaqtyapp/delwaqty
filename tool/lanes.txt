@@ -162,5 +162,9 @@ Delwaqty keeper lane
 # and the lane is `security reviewer`; adding `security lane` above would register a second key, and
 # one lane posting under both spellings would satisfy the two-lane rule on a money-path change by
 # itself. An alias maps the spelling onto the one lane; it never creates a lane.
+# This table is CLOSED. One line is here, and a spelling does not get a line by default: a new entry
+# needs a reason and a case in the pull request that adds it, the way this one has both. A table that
+# grows by default becomes a dictionary of every misspelling the lanes ever produced, and each entry
+# is another name that can approve a change.
 [section: aliases]
 security lane = security reviewer

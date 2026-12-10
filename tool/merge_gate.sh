@@ -68,17 +68,21 @@ lane_canon() {
 }
 
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
+#
+# No CR handling here, and it is not an omission. Every producer string reaches this function through
+# field_of (producers_at_head -> verdict_rows -> field_of), and field_of is where \r is removed; the
+# cases that pin that are zn, znb, zo and zob against field_of's own mutant. The trim used to be here
+# as well, and the copy is what made `no_cr_producer_strip` stop deciding anything: the rule lived in
+# two places, the mutant removed one copy, and the case attached to it stayed green while the other
+# copy still applied the rule. A rule written twice with one mutant is a rule with its mutant
+# disabled, and the comment that used to sit here told the next reader to put the copy back.
 canon_set() {
   if [ "$MUTANT" = "raw_producer_compare" ]; then printf '%s' "$1"; return 0; fi
-  printf '%s' "$1" | awk -v mut="$MUTANT" -F'[|]' '{
+  printf '%s' "$1" | awk -F'[|]' '{
     n=0
     for (i=1;i<=NF;i++) {
       v=$i
-      # \r is not a space. A verdict written through the web form ends every line CRLF, and
-      # producers_at_head captures PRODUCED BY with a jq scan that never touches field_of, so this
-      # trim is the only one the producer passes through. Without \r in the class one lane that
-      # signed twice reads as two and the gate refuses a head both lanes approved (#1465).
-      if (mut == "no_cr_producer_strip") gsub(/^[ \t]+|[ \t]+$/, "", v); else gsub(/^[ \t\r]+|[ \t\r]+$/, "", v)
+      gsub(/^[ \t]+|[ \t]+$/, "", v)
       if (v=="") continue
       v=tolower(v); gsub(/[ \t]+/," ",v); sub(/^delwaqty /,"",v)
       if (!(v in seen)) { seen[v]=1; out[n++]=v }
@@ -293,9 +297,11 @@ verdict_rows() {
     body=$(jq -r --argjson i "$i" '.[$i].body // ""' "$file" 2>/dev/null) || continue
     cid=$(jq -r --argjson i "$i" '(.[$i].id // ($i + 1))' "$file" 2>/dev/null) || cid=$((i + 1))
     kind=$(verdict_of "$body")
-    ch=$(field_of "$body" "HEAD" | tr -d '\r' | tr -d ' ')
-    approved=$(norm "$(field_of "$body" "APPROVED BY" | tr -d '\r')")
-    produced=$(field_of "$body" "PRODUCED BY" | tr -d '\r')
+    # field_of removes \r, and it is the only place that does: a second trim here would be the copy
+    # that lets field_of's mutant go unnoticed on this path.
+    ch=$(field_of "$body" "HEAD" | tr -d ' ')
+    approved=$(norm "$(field_of "$body" "APPROVED BY")")
+    produced=$(field_of "$body" "PRODUCED BY")
     ok=no
     case "$kind" in
       GO|HOLD) if names_tree "$ch" "$head"; then ok=yes; fi ;;
@@ -1257,8 +1263,11 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
-  mutate no_cr_strip zn znb
-  mutate no_cr_producer_strip zo zob
+  # One CR rule, in field_of, so one mutant covers every case that depends on it: the reader's own
+  # cases and the producer path through verdict_rows and canon_set. no_cr_producer_strip was retired
+  # with the second copy in canon_set - a mutant for a branch that no longer exists is a mutant that
+  # can never fail, which is the state this whole change is about.
+  mutate no_cr_strip zn znb zo zob
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.

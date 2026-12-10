@@ -32,6 +32,11 @@ on:
     paths:
       - 'tool/merge_gate.sh'
       - 'tool/lanes.txt'
+  schedule:
+    # The fifty-run loop below is a flake control: it earns its keep by being read regularly, not by
+    # costing half an hour on every pull request. A pull request runs it five times; the full fifty
+    # runs here, nightly, on the default branch, where nobody is waiting on it.
+    - cron: '17 2 * * *'
 
 permissions:
   contents: read
@@ -40,6 +45,14 @@ jobs:
   self-test:
     name: Merge gate self-test
     runs-on: ubuntu-latest
+    # A bound, because a check with no bound cannot be told apart from a check that cannot finish.
+    # Master's own green job is 36.5 minutes, but 22 of that is the fifty-run loop, which now runs
+    # five times on a pull request: the job here is about 17 minutes, roughly 14 of it the mutants
+    # step, which grows with the case count rather than the loop. Thirty minutes leaves 9 to 13
+    # minutes of headroom on a slow runner and still fails a hang while somebody is awake. Forty-five
+    # would only be honest if the loop stayed at fifty on the PR path, where it would leave the
+    # failure mode that produced tonight's reading - a legitimately 36-minute job - untouched.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,10 +77,16 @@ jobs:
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others
+        # Fifty runs is a statistical check, and it was costing every pull request half an hour of the
+        # job's runtime for a signal nobody acts on at that cadence. A pull request runs five, which
+        # still catches a race that fires on most runs; the full fifty runs nightly and on every push
+        # to master, where a red is somebody's to look at the next morning.
         run: |
+          runs=50
+          if [ "${{ github.event_name }}" = "pull_request" ]; then runs=5; fi
           red=0
-          for i in $(seq 1 50); do
+          for i in $(seq 1 "$runs"); do
             bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
           done
-          echo "self-test loop: $red red of 50 runs"
+          echo "self-test loop: $red red of $runs runs"
           [ "$red" = 0 ]

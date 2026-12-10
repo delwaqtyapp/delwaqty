@@ -1,7 +1,13 @@
+> **This is a snapshot, not a description of the current database.** It was generated on
+> 2026-07-16 against a much smaller schema - it lists 15 tables, while production carries 236
+> tables in `public` alone - and its Setup Status checklist is the state of that July build.
+> Production is the source of truth for what exists now. The engine line below has been
+> re-checked against production; nothing else in this document has been re-read since July.
+
 # Delwaqty - Database Report
 
 **Generated:** 2026-07-16
-**Engine:** PostgreSQL 14.5 (Supabase)
+**Engine:** PostgreSQL 17.11 (checked against production 2026-12-07; the file said 14.5)
 **Schema Location:** `supabase/migrations/001_initial_schema.sql`
 
 ---

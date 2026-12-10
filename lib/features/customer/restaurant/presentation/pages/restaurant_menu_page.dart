@@ -363,6 +363,11 @@ class _RestaurantMenuPageState extends ConsumerState<RestaurantMenuPage> {
                 child: ErrorState(
                   art: GenieKind.error,
                   message: AppLocalizations.of(context).errorLoading,
+                  onRetry: () {
+                    ref.invalidate(restaurantMenuProvider(widget.merchantId));
+                    ref.invalidate(_categoriesProvider(widget.merchantId));
+                  },
+                  retryLabel: l10n.retry,
                 ),
               ),
             ),

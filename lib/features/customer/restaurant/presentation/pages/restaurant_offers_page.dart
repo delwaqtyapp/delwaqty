@@ -30,21 +30,21 @@ class RestaurantOffersPage extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.activeOffers)),
-      body: offersAsync.when(
-        data: (offers) {
-          if (offers.isEmpty) {
-            return Center(
-              child: PremiumEmptyState(
-                art: GenieKind.offers,
-                icon: Icons.local_offer_outlined,
-                title: l10n.noOffersAvailable,
-                message: l10n.nearbyEmptyHint,
-              ),
-            );
-          }
-          return RefreshIndicator(
-            onRefresh: () async => ref.invalidate(_offersProvider(merchantId)),
-            child: ListView.builder(
+      body: RefreshIndicator(
+        onRefresh: () async => ref.invalidate(_offersProvider(merchantId)),
+        child: offersAsync.when(
+          data: (offers) {
+            if (offers.isEmpty) {
+              return Center(
+                child: PremiumEmptyState(
+                  art: GenieKind.offers,
+                  icon: Icons.local_offer_outlined,
+                  title: l10n.noOffersAvailable,
+                  message: l10n.nearbyEmptyHint,
+                ),
+              );
+            }
+            return ListView.builder(
               padding: const EdgeInsets.all(16),
               itemCount: offers.length,
               itemBuilder: (context, index) {
@@ -54,19 +54,24 @@ class RestaurantOffersPage extends ConsumerWidget {
                   child: _OfferCard(offer: offer),
                 );
               },
+            );
+          },
+          loading: () => ListView.builder(
+            padding: const EdgeInsets.all(16),
+            itemCount: 4,
+            itemBuilder: (_, _) => const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: ShimmerCard(),
             ),
-          );
-        },
-        loading: () => ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: 4,
-          itemBuilder: (_, _) => const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: ShimmerCard(),
           ),
-        ),
-        error: (_, _) => Center(
-          child: ErrorState(art: GenieKind.error, message: l10n.errorLoading),
+          error: (_, _) => Center(
+            child: ErrorState(
+              art: GenieKind.error,
+              message: l10n.errorLoading,
+              onRetry: () => ref.invalidate(_offersProvider(merchantId)),
+              retryLabel: l10n.retry,
+            ),
+          ),
         ),
       ),
     );

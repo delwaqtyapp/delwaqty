@@ -194,6 +194,8 @@ class _ProviderFavoritesTab extends ConsumerWidget {
         art: GenieKind.error,
         title: l10n.error,
         message: appErrorText(context, e),
+        onRetry: () => ref.invalidate(_favoriteProvidersProvider),
+        retryLabel: l10n.retry,
       ),
     );
   }

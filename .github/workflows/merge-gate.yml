@@ -25,6 +25,22 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
   issue_comment:
     types: [created, edited, deleted]
+  # An operator's entry point, and the only reason it exists: `github.event.pull_request.base.sha` is
+  # stale on a pull request whose base has moved, and the pull_request path checks that sha out. A
+  # signed head can therefore sit on a base carrying an older gate, and no label or body edit can run
+  # the current one. A dispatch checks out the default branch and judges the same head the
+  # pull_request path would, with the same `merge_gate.sh --pr` call - no new rule, none relaxed, no
+  # refusal removed. It refuses if the named head is no longer the pull request's head.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'Pull request number to judge'
+        required: true
+        type: string
+      head:
+        description: 'The full 40-character head sha the pull request is on now'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -116,6 +132,89 @@ jobs:
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
+          exit 0
+
+  gate-dispatch:
+    # Not named verdict-lanes for the same reason as the gate job: this job's own conclusion is not a
+    # required check. The judgement goes into the same single check run per head, in place.
+    name: merge gate (dispatch)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The default branch, never the pull request's base and never its head: the gate that
+          # judges a head has to be the current one, which is the whole point of this entry point.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: The gate must exist on the default branch
+        run: |
+          if [ ! -f tool/merge_gate.sh ]; then
+            echo "tool/merge_gate.sh is not on the default branch, so there is no gate to run."
+            exit 1
+          fi
+      - name: Refuse a dispatch that names a head the pull request has moved past
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          INPUT_PR: ${{ inputs.pr }}
+          INPUT_HEAD: ${{ inputs.head }}
+        run: |
+          set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          live=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/pulls/$INPUT_PR" | jq -r '.head.sha // empty')
+          bash tool/gate_dispatch_guard.sh "$live" "$INPUT_HEAD"
+      - name: Gate the head and set the required check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr }}
+          # The head the dispatch named, and the guard above has already refused if the pull request
+          # has left it. Read from the input rather than live for the same reason as the
+          # pull_request path: a run that reads the head at the end can post about a commit it never
+          # looked at.
+          EVENT_HEAD: ${{ inputs.head }}
+        run: |
+          set +e
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          head="$EVENT_HEAD"
+          if [ -z "$head" ]; then echo "::error::no head named in the dispatch"; exit 1; fi
+          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100" \
+            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+          if [ "$rc" = 0 ]; then
+            concl=success
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            concl=neutral
+          else
+            concl=failure
+          fi
+          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
+            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          summary=$(printf '%s' "$out" | head -c 60000)
+          if [ -n "$existing" ]; then
+            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+            echo "verdict-lanes $existing updated to $concl at $head (dispatch)"
+          else
+            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
+              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/check.json > /dev/null
+            echo "verdict-lanes posted as $concl at $head (dispatch)"
+          fi
           exit 0
 
   verdict-report-on-comment:

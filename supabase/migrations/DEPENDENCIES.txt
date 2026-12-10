@@ -233,3 +233,16 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1313 revokes the postgres-grantor sequence UPDATE default in public and sweeps the sequences
+# that already carry it. It requires 1296, which rewrote the same sequences' ACLs for USAGE, so
+# this file's post-check reads the state 1296 left. 1309 must be applied AFTER 1313: 1309's
+# pinned set is correct only once this row is gone.
+1313 requires 1296
+
+#
+# 1314 rewrites the body 790 installed (driver_missing_documents_790) and the baseline body
+# driver_application_documents_ready, and it adds a column to platform_settings, which the baseline
+# creates. It reads that column at call time, so nothing below it needs to know about the switch.
+1314 requires 790

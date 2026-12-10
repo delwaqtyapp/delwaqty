@@ -1,0 +1,196 @@
+-- 1314: a captain is asked for his national ID and nothing else, until the platform switches the
+-- vehicle papers on for everybody at once.
+--
+-- THE DECISION, 9 December: the national ID is the only document required of a captain, at signup
+-- and at approval. The driving licence and the vehicle registration are still collected, still
+-- optional, and one platform setting makes them mandatory for both gates at the same time. That
+-- setting defaults to OFF and is flipped from the admin panel with no build and no migration.
+--
+-- WHY IT IS URGENT RATHER THAN TIDY. Measured on production 2026-12-10, read-only: 5 drivers, all
+-- 5 is_verified, and all 5 fail the three-document predicate 790 installed - 2 missing the
+-- identity only, 1 missing licence and registration, 2 missing all three. driver_documents holds
+-- 5 rows and none of them is doc_type 'identity'. So every verified captain on the platform is
+-- short of the rule that is supposed to be gating approval, and the wall a new captain meets at
+-- signup is the one this file removes.
+--
+-- THE INVERSION THIS FILE ENDS. driver_application_documents_ready (000_baseline:8195) demanded
+-- exactly two documents, licence and registration, and no identity; driver_missing_documents_790
+-- (790:443) demanded those two AND the identity. Approval was therefore stricter than signup, and
+-- a captain could pass the gate he meets at registration and fail the one that judges him for
+-- work. Both gates now read ONE rule: the set returned by driver_missing_documents_790, and
+-- "ready" is that set being empty. There is no second list to drift.
+--
+-- TWO LIVE BODIES, BOTH PINNED, AND THE PINS WERE CHECKED AGAINST THE LIVE TEXT. Both functions
+-- were grepped across every file under supabase/migrations for the signature, for replace(, for
+-- EXECUTE format and for EXECUTE $tag$ blocks, not only for CREATE OR REPLACE FUNCTION:
+--   driver_application_documents_ready(uuid)  one writer, 000_baseline.sql:8195, no splice.
+--       Pre-image md5 33925845726efeafd2ac624de3476f00 length 448 - which is exactly the body
+--       production reports, so production is running the baseline's text.
+--   driver_missing_documents_790(uuid)        one writer, 790:443, no splice; 791 only calls it.
+--       Pre-image md5 441f38402df407080ec543116d632896 length 581.
+-- Each pin is asserted before the rewrite, and the file refuses rather than patching a body it was
+-- not written against.
+--
+-- THE SWITCH IS READ AT CALL TIME, WHICH IS WHAT MAKES IT A SWITCH. public.platform_settings is a
+-- single row (id = 'default') that already carries require_provider_documents, chat_calls_enabled,
+-- maintenance_mode and the settlement settings. The new column is a NOT NULL boolean defaulting to
+-- false, and the predicate reads it on every call:
+--     coalesce((select s.require_captain_vehicle_documents from public.platform_settings s
+--                where s.id = 'default'), false)
+-- Nothing is baked into either body, so a flip takes effect on the next call with no deploy and no
+-- migration. That sentence is the difference between this file and 790.
+--
+-- IT IS A SECOND COLUMN AND NOT A WIDENING, MEASURED RATHER THAN ASSUMED. require_provider_documents
+-- was grepped: it is read by guard_platform_settings_owner_fields (000_baseline:11390) and by the
+-- signup trigger that derives verification_status for role IN ('merchant','provider')
+-- (000_baseline:11456), and written by set_require_provider_documents (000_baseline:17470). Every
+-- reader is on the merchant/provider path. A captain is a driver: different actor, different
+-- document set, so widening that column would have coupled two products' onboarding.
+--
+-- WHO FLIPS IT. set_require_captain_vehicle_documents(p_required) mirrors the existing setter: only
+-- the platform owner may change document requirements, and it writes an audit row. A limit worth
+-- stating: platform_settings carries an admin UPDATE policy, so an admin can still set the column
+-- directly; the same is true of the provider switch today. Closing that would mean rewriting
+-- guard_platform_settings_owner_fields, which is a third live body and a decision of its own.
+--
+-- WHAT IT DOES NOT DO. It does not require the identity document to be VERIFIED, only present:
+-- _driver_identity_on_file is 790's predicate and this file does not touch it. It does not touch
+-- the three-document reporting surfaces (admin_driver_document_gaps_790, the Arabic document names)
+-- - they read driver_missing_documents_790 and therefore follow the switch for free.
+
+ALTER TABLE public.platform_settings
+  ADD COLUMN IF NOT EXISTS require_captain_vehicle_documents boolean NOT NULL DEFAULT false;
+
+DO $m1314$
+DECLARE
+  v_md5  text;
+  v_len  integer;
+BEGIN
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname = 'driver_application_documents_ready'
+     AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
+  IF v_md5 IS DISTINCT FROM '33925845726efeafd2ac624de3476f00' OR v_len IS DISTINCT FROM 448 THEN
+    RAISE EXCEPTION '1314: driver_application_documents_ready is md5 % length %, not the body this file was written against (33925845726efeafd2ac624de3476f00 / 448); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
+  END IF;
+
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public'
+     AND p.proname = 'driver_missing_documents_790'
+     AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
+  IF v_md5 IS DISTINCT FROM '441f38402df407080ec543116d632896' OR v_len IS DISTINCT FROM 581 THEN
+    RAISE EXCEPTION '1314: driver_missing_documents_790 is md5 % length %, not the body this file was written against (441f38402df407080ec543116d632896 / 581); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
+  END IF;
+END
+$m1314$;
+
+-- The rule, in one place. Identity is always required; the two vehicle papers only while the switch
+-- is on. The switch is read here, per call, from the settings row.
+CREATE OR REPLACE FUNCTION public.driver_missing_documents_790(p_driver_id uuid)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT coalesce(array_agg(m.t ORDER BY m.t), ARRAY[]::text[]) FROM (
+  SELECT 'identity'::text AS t WHERE NOT public._driver_identity_on_file(p_driver_id)
+  UNION ALL
+  SELECT r.t::text AS t FROM (VALUES('driving_license'),('vehicle_registration')) r(t)
+   WHERE coalesce((SELECT s.require_captain_vehicle_documents
+                     FROM public.platform_settings s WHERE s.id = 'default'), false)
+     AND NOT EXISTS(SELECT 1 FROM public.driver_documents doc
+       JOIN storage.objects obj ON obj.bucket_id='driver-documents' AND obj.name=doc.file_url
+       WHERE doc.driver_id=p_driver_id AND doc.doc_type=r.t AND doc.status IN ('pending','verified')
+         AND (doc.expires_at IS NULL OR doc.expires_at >= current_date))
+ ) m;
+$function$;
+
+-- The signup gate, now the same rule rather than a second list of two documents.
+CREATE OR REPLACE FUNCTION public.driver_application_documents_ready(p_driver_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+ SELECT public.driver_missing_documents_790(p_driver_id) = ARRAY[]::text[];
+$function$;
+
+REVOKE ALL ON FUNCTION public.driver_missing_documents_790(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.driver_application_documents_ready(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.set_require_captain_vehicle_documents(p_required boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF NOT public._is_owner_uid(auth.uid()) THEN
+    RAISE EXCEPTION 'Only the platform owner can change captain document requirements';
+  END IF;
+
+  INSERT INTO public.platform_settings (id, require_captain_vehicle_documents, updated_at)
+  VALUES ('default', COALESCE(p_required, false), now())
+  ON CONFLICT (id) DO UPDATE
+    SET require_captain_vehicle_documents = COALESCE(p_required, false),
+        updated_at = now();
+
+  PERFORM public.write_audit(
+    'SET_REQUIRE_CAPTAIN_VEHICLE_DOCUMENTS',
+    'platform_settings',
+    'default',
+    jsonb_build_object('require_captain_vehicle_documents', COALESCE(p_required, false))
+  );
+
+  RETURN jsonb_build_object('success', true,
+    'require_captain_vehicle_documents', COALESCE(p_required, false));
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.set_require_captain_vehicle_documents(boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_require_captain_vehicle_documents(boolean) TO authenticated, service_role;
+
+-- Postchecks. The rewrite is proved by a marker rather than by a hash of this file's own output: a
+-- hash filled in after running the file is a hash of what the machine produced, and the next edit to
+-- the file silently invalidates it. The load-bearing pin is the pre-image, asserted above.
+DO $post1314$
+DECLARE
+  v_ready  text;
+  v_miss   text;
+  v_col    record;
+BEGIN
+  SELECT p.prosrc INTO v_ready
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready';
+  IF v_ready IS NULL OR position('driver_missing_documents_790' in v_ready) = 0 THEN
+    RAISE EXCEPTION '1314: driver_application_documents_ready was not rewritten to read the one rule (body: %)', left(coalesce(v_ready,'absent'), 120);
+  END IF;
+
+  SELECT p.prosrc INTO v_miss
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790';
+  IF v_miss IS NULL
+     OR position('require_captain_vehicle_documents' in v_miss) = 0
+     OR position('_driver_identity_on_file' in v_miss) = 0 THEN
+    RAISE EXCEPTION '1314: driver_missing_documents_790 does not carry both the switch and the identity predicate (body: %)', left(coalesce(v_miss,'absent'), 160);
+  END IF;
+  IF md5(v_miss) = '441f38402df407080ec543116d632896' THEN
+    RAISE EXCEPTION '1314: driver_missing_documents_790 is byte-identical to the body this file replaced, so the rewrite did not take';
+  END IF;
+
+  SELECT is_nullable, column_default INTO v_col
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'platform_settings'
+     AND column_name = 'require_captain_vehicle_documents';
+  IF v_col IS NULL THEN
+    RAISE EXCEPTION '1314: platform_settings.require_captain_vehicle_documents was not created';
+  END IF;
+  IF v_col.is_nullable <> 'NO' OR v_col.column_default IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION '1314: the switch must be NOT NULL DEFAULT false, found nullable=% default=%', v_col.is_nullable, coalesce(v_col.column_default,'none');
+  END IF;
+
+  RAISE NOTICE '1314: both gates now read one rule; the vehicle papers are % (platform_settings.require_captain_vehicle_documents)', CASE WHEN (SELECT require_captain_vehicle_documents FROM public.platform_settings WHERE id='default') THEN 'REQUIRED' ELSE 'optional' END;
+END
+$post1314$;

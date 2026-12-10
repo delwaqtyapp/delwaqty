@@ -18,10 +18,19 @@ import '../../../../../helpers/golden_harness.dart';
 /// never use it.
 const _renderHead = String.fromEnvironment('RENDER_HEAD');
 
-/// Where the deliverable 2x renders go (outside the repo; the office sends
-/// them to the owner). The golden files are the 1x regression capture
-/// [matchesGoldenFile] writes; they are not the deliverable.
-const _renderDir = '/home/hatch/workspace/email-confirmation-page-2026-12-10';
+/// Where the deliverable 2x renders go (outside the repo; the UI keeper
+/// receives them, not the owner). The golden files are the 1x regression
+/// capture [matchesGoldenFile] writes; they are not the deliverable.
+/// This directory is the GLASS set; the flat set lives in
+/// email-confirmation-page-2026-12-10 and must not be confused with it.
+const _renderDir = '/home/hatch/workspace/email-confirmation-glass-2026-12-10';
+
+/// Pinned long address: the acceptance case, in both languages. The short
+/// fixture `ahmed.mohamed@gmail.com` is a sanity case only. The 19:56
+/// defect was a long address breaking mid-word across four lines; a
+/// 23-char address fits almost anything, so the short golden does not
+/// prove the fix at the breaking length.
+const _longEmail = 'elsayed.mohamed.abdulrahman@example-.company.com';
 
 final _boundaryKey = GlobalKey();
 
@@ -68,6 +77,8 @@ Future<void> _pumpConfirmation(
   Locale locale, {
   String email = 'ahmed.mohamed@gmail.com',
   String? renderStamp,
+  Brightness brightness = Brightness.light,
+  bool glass = true,
 }) async {
   await loadGoldenFonts(cairoWeights: [400, 800, 900], materialIcons: true);
   tester.view.physicalSize = const Size(640, 1360);
@@ -86,7 +97,7 @@ Future<void> _pumpConfirmation(
           ...GlobalMaterialLocalizations.delegates,
         ],
         supportedLocales: AppLocalizations.supportedLocales,
-        theme: ThemeData(fontFamily: 'Cairo', brightness: Brightness.light),
+        theme: ThemeData(fontFamily: 'Cairo', brightness: brightness),
         home: DefaultAssetBundle(
           bundle: _SceneBlockingBundle(),
           child: RepaintBoundary(
@@ -96,6 +107,7 @@ Future<void> _pumpConfirmation(
               onConfirm: () {},
               onBack: () {},
               renderStamp: renderStamp,
+              glass: glass,
             ),
           ),
         ),
@@ -219,40 +231,172 @@ Future<void> _drainFontCallback(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// The email is one line, in LTR order: each part is exactly one drawn
-/// line box, both parts share the line, and the local part sits left of
-/// the domain. Fails without the LTR isolate: in an RTL page the Wrap lays
-/// the domain out left of the local part, and the order assertion goes red.
-void _expectEmailOneLine(WidgetTester tester, String local, String domain) {
-  expect(_lineBoxes(tester, local), hasLength(1));
-  expect(_lineBoxes(tester, domain), hasLength(1));
-  final localRect = _partRect(tester, local);
-  final domainRect = _partRect(tester, domain);
-  expect(localRect.top, moreOrLessEquals(domainRect.top, epsilon: 0.5));
-  expect(localRect.left, lessThan(domainRect.left));
+/// Every dot-separated segment of the address is drawn whole (exactly
+/// one line box), and the segments read left-to-right, top-to-bottom.
+/// Fails if any segment is split mid-word, or if the order is wrong
+/// (which is what the LTR isolate prevents in an RTL page). The address
+/// may break between segments — at a dot, or at the @ — when it does not
+/// fit on one line; that is the correct behaviour, not a defect. (Dec 10:
+/// the glass card narrows the content to 240dp, the short address is
+/// 254dp at 20sp, so even the short address breaks at @ inside the
+/// card; the pinned long local is 290dp, so it breaks at its dots.)
+void _expectEmailSegmentsInOrder(
+  WidgetTester tester,
+  List<String> segments,
+) {
+  Rect? previous;
+  for (final segment in segments) {
+    expect(
+      _lineBoxes(tester, segment),
+      hasLength(1),
+      reason: 'segment $segment is split mid-word',
+    );
+    final rect = _partRect(tester, segment);
+    if (previous != null) {
+      // Same line: the next segment sits to the right. Next line: its
+      // top is strictly below the previous segment's top.
+      if ((rect.top - previous.top).abs() < 0.5) {
+        expect(rect.left, greaterThan(previous.left));
+      } else {
+        expect(rect.top, greaterThan(previous.top));
+      }
+    }
+    previous = rect;
+  }
 }
 
 void main() {
-  testWidgets('registration confirmation render, ar, 320dp at 2x', (
+  // Acceptance renders: the glass set, all 2x (640x1360), all with the
+  // PINNED long address. Light pair and dark pair; for each, a frame
+  // WITH the card and the same frame WITHOUT it (the blur proof: the
+  // keeper measures edge energy inside the card region vs the same region
+  // without it). Renders go to the UI keeper, not to Elsayed.
+  testWidgets('glass render, ar, long, light, with card, 320dp at 2x', (
     tester,
   ) async {
     await _pumpConfirmation(
       tester,
       const Locale('ar'),
+      email: _longEmail,
       renderStamp: '$_renderHead · 2026-12-10',
     );
-    await _writeRender2x(tester, 'email_confirmation_ar_320_2x.png');
+    await _writeRender2x(
+      tester,
+      'email_confirmation_ar_long_light_320_2x.png',
+    );
   }, skip: _renderHead.isEmpty);
 
-  testWidgets('registration confirmation render, en, 320dp at 2x', (
+  testWidgets('glass render, ar, long, light, without card, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('ar'),
+      email: _longEmail,
+      renderStamp: '$_renderHead · 2026-12-10',
+      glass: false,
+    );
+    await _writeRender2x(
+      tester,
+      'email_confirmation_ar_long_light_nocard_320_2x.png',
+    );
+  }, skip: _renderHead.isEmpty);
+
+  testWidgets('glass render, ar, long, dark, with card, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('ar'),
+      email: _longEmail,
+      renderStamp: '$_renderHead · 2026-12-10',
+      brightness: Brightness.dark,
+    );
+    await _writeRender2x(
+      tester,
+      'email_confirmation_ar_long_dark_320_2x.png',
+    );
+  }, skip: _renderHead.isEmpty);
+
+  testWidgets('glass render, ar, long, dark, without card, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('ar'),
+      email: _longEmail,
+      renderStamp: '$_renderHead · 2026-12-10',
+      brightness: Brightness.dark,
+      glass: false,
+    );
+    await _writeRender2x(
+      tester,
+      'email_confirmation_ar_long_dark_nocard_320_2x.png',
+    );
+  }, skip: _renderHead.isEmpty);
+
+  testWidgets('glass render, en, long, light, with card, 320dp at 2x', (
     tester,
   ) async {
     await _pumpConfirmation(
       tester,
       const Locale('en'),
+      email: _longEmail,
       renderStamp: '$_renderHead · 2026-12-10',
     );
-    await _writeRender2x(tester, 'email_confirmation_en_320_2x.png');
+    await _writeRender2x(
+      tester,
+      'email_confirmation_en_long_light_320_2x.png',
+    );
+  }, skip: _renderHead.isEmpty);
+
+  testWidgets('glass render, en, long, light, without card, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('en'),
+      email: _longEmail,
+      renderStamp: '$_renderHead · 2026-12-10',
+      glass: false,
+    );
+    await _writeRender2x(
+      tester,
+      'email_confirmation_en_long_light_nocard_320_2x.png',
+    );
+  }, skip: _renderHead.isEmpty);
+
+  testWidgets('glass render, en, long, dark, with card, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('en'),
+      email: _longEmail,
+      renderStamp: '$_renderHead · 2026-12-10',
+      brightness: Brightness.dark,
+    );
+    await _writeRender2x(
+      tester,
+      'email_confirmation_en_long_dark_320_2x.png',
+    );
+  }, skip: _renderHead.isEmpty);
+
+  testWidgets('glass render, en, long, dark, without card, 320dp at 2x', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('en'),
+      email: _longEmail,
+      renderStamp: '$_renderHead · 2026-12-10',
+      brightness: Brightness.dark,
+      glass: false,
+    );
+    await _writeRender2x(
+      tester,
+      'email_confirmation_en_long_dark_nocard_320_2x.png',
+    );
   }, skip: _renderHead.isEmpty);
 
   testWidgets('registration confirmation golden, ar', (tester) async {
@@ -271,19 +415,31 @@ void main() {
     );
   });
 
-  testWidgets('email is one line in LTR order, ar, 320dp', (tester) async {
+  testWidgets('email never breaks mid-word, ar, 320dp', (tester) async {
     await _pumpConfirmation(tester, const Locale('ar'));
-    _expectEmailOneLine(tester, 'ahmed.mohamed@', 'gmail.com');
+    // The short address is 254dp at 20sp and the card content is 240dp,
+    // so it breaks at @ inside the card — each segment whole, in order.
+    _expectEmailSegmentsInOrder(tester, [
+      'ahmed.',
+      'mohamed@',
+      'gmail.',
+      'com',
+    ]);
     await _drainFontCallback(tester);
   });
 
-  testWidgets('email is one line in LTR order, en, 320dp', (tester) async {
+  testWidgets('email never breaks mid-word, en, 320dp', (tester) async {
     await _pumpConfirmation(tester, const Locale('en'));
-    _expectEmailOneLine(tester, 'ahmed.mohamed@', 'gmail.com');
+    _expectEmailSegmentsInOrder(tester, [
+      'ahmed.',
+      'mohamed@',
+      'gmail.',
+      'com',
+    ]);
     await _drainFontCallback(tester);
   });
 
-  testWidgets('long email breaks at @, never mid-word, ar, 320dp', (
+  testWidgets('long email breaks at segments, never mid-word, ar, 320dp', (
     tester,
   ) async {
     await _pumpConfirmation(
@@ -291,12 +447,53 @@ void main() {
       const Locale('ar'),
       email: 'mohamed.abdulrahman@example.com',
     );
-    expect(_lineBoxes(tester, 'mohamed.abdulrahman@'), hasLength(1));
-    expect(_lineBoxes(tester, 'example.com'), hasLength(1));
-    expect(
-      _partRect(tester, 'mohamed.abdulrahman@').top,
-      lessThan(_partRect(tester, 'example.com').top),
+    _expectEmailSegmentsInOrder(tester, [
+      'mohamed.',
+      'abdulrahman@',
+      'example.',
+      'com',
+    ]);
+    await _drainFontCallback(tester);
+  });
+
+  testWidgets('pinned long email breaks at segments, never mid-word, ar, 320dp', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('ar'),
+      email: _longEmail,
     );
+    // The pinned long local is 290dp at 20sp and the card content is
+    // 240dp, so it breaks at its dots; the domain (201dp) fits one line.
+    // No segment is ever split mid-word.
+    _expectEmailSegmentsInOrder(tester, [
+      'elsayed.',
+      'mohamed.',
+      'abdulrahman@',
+      'example-.',
+      'company.',
+      'com',
+    ]);
+    await _drainFontCallback(tester);
+  });
+
+  testWidgets('pinned long email breaks at segments, never mid-word, en, 320dp', (
+    tester,
+  ) async {
+    await _pumpConfirmation(
+      tester,
+      const Locale('en'),
+      email: _longEmail,
+    );
+    _expectEmailSegmentsInOrder(tester, [
+      'elsayed.',
+      'mohamed.',
+      'abdulrahman@',
+      'example-.',
+      'company.',
+      'com',
+    ]);
     await _drainFontCallback(tester);
   });
 

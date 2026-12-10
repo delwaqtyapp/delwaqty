@@ -6,17 +6,32 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 
 /// Full-page registration-confirmation screen, on the approved design
-/// (062626 ar / 062628 en): glass backdrop, wordmark, title with gradient
-/// underline, body with the email on its own line inside an LTR isolate,
-/// gradient action button, resend button. Rendered as one piece, not a
-/// floating dialog.
+/// (062626 ar / 062628 en) rebuilt in the glass language (Elsayed, 6 Dec
+/// 2026: glass on every screen): the content block (title, body, email,
+/// buttons) sits in a [GlassCard] whose top overlaps the lower part of
+/// the wordmark, so the wordmark's sharp letterforms are the real content
+/// the glass blurs. Rendered as one piece, not a floating dialog.
 ///
 /// This screen REPLACES the AlertDialog register used to show after
 /// sign-up (register_page showed one Text with
 /// [AppLocalizations.emailConfirmationSent]). The dialog was an
 /// implementation shortcut; the approved Dec 6 mockup is this full page.
+///
+/// DELIBERATE LAYOUT CHANGE from 062622 (declared, not drift): in 062622
+/// the wordmark is full and exposed above the content; here the glass card
+/// covers its lower part — about the bottom 20dp (the baseline, the tail
+/// of ي, and its two dots below the baseline). The wordmark itself stays
+/// in its 062622 horizontal/vertical position; only the card moves up
+/// over it. Reason: glass needs sharp content behind it on this screen,
+/// and the auth flow has nothing behind the card except the wordmark.
+/// The alternative (the home hero skyline behind the card) was considered
+/// and set aside because the wordmark is already on this screen in its
+/// 062622 position and needs no new asset. This is the FIRST glass page
+/// in the auth family: it overrides the "gradient-only" note of
+/// [CinematicAuthBackground] (see ADR-204).
 ///
 /// The body text comes from the screen's own l10n strings
 /// ([AppLocalizations.emailConfirmationIntro] and
@@ -28,6 +43,12 @@ import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
 /// [renderStamp] is render provenance only (branch head + date, printed
 /// under the button by the golden test). It is null in the app: the design
 /// has no stamp.
+///
+/// [glass] is a test/render hook: when false the content block renders in
+/// the same position and size but without the [GlassCard] (no
+/// BackdropFilter, no fill, no border), so the keeper can measure the blur
+/// by comparing the same region with and without the glass. It is true in
+/// the app.
 class EmailConfirmationPage extends ConsumerStatefulWidget {
   const EmailConfirmationPage({
     super.key,
@@ -35,12 +56,14 @@ class EmailConfirmationPage extends ConsumerStatefulWidget {
     required this.onConfirm,
     this.onBack,
     this.renderStamp,
+    this.glass = true,
   });
 
   final String email;
   final VoidCallback onConfirm;
   final VoidCallback? onBack;
   final String? renderStamp;
+  final bool glass;
 
   @override
   ConsumerState<EmailConfirmationPage> createState() =>
@@ -71,41 +94,69 @@ class _EmailConfirmationPageState extends ConsumerState<EmailConfirmationPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final cardContent = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ConfirmationTitle(l10n.emailConfirmationTitle),
+        const SizedBox(height: 24),
+        _ConfirmationBody(email: widget.email),
+        const SizedBox(height: 20),
+        AuthGradientButton(label: l10n.ok, onPressed: widget.onConfirm),
+        const SizedBox(height: 12),
+        Opacity(
+          opacity: _isResending ? 0.55 : 1,
+          child: AuthWhiteButton(
+            label: l10n.resendActivationEmail,
+            onPressed: _isResending ? null : _resend,
+            leading: _isResending
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AuthKit.ink,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+      ],
+    );
     return AuthBackdrop(
       child: AuthColumn(
         onBack: widget.onBack,
         children: [
           const SizedBox(height: 60),
-          Text(
-            l10n.wordmark,
-            textAlign: TextAlign.center,
-            style: AppTextStyles.confirmationWordmark.copyWith(
-              color: AuthTone.of(context).title,
-            ),
-          ),
-          const SizedBox(height: 60),
-          _ConfirmationTitle(l10n.emailConfirmationTitle),
-          const SizedBox(height: 24),
-          _ConfirmationBody(email: widget.email),
-          const SizedBox(height: 20),
-          AuthGradientButton(label: l10n.ok, onPressed: widget.onConfirm),
-          const SizedBox(height: 12),
-          Opacity(
-            opacity: _isResending ? 0.55 : 1,
-            child: AuthWhiteButton(
-              label: l10n.resendActivationEmail,
-              onPressed: _isResending ? null : _resend,
-              leading: _isResending
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: AuthKit.ink,
-                      ),
-                    )
-                  : null,
-            ),
+          // The card overlaps the wordmark's lower part (see class doc).
+          // A negative margin corrupts the raster in the test harness, so
+          // the overlap is a Stack: the wordmark paints first (behind the
+          // glass) and the card is pushed down by 26dp, so its top sits
+          // ~20dp above the wordmark's bottom edge (wordmark ~46dp tall).
+          Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              Text(
+                l10n.wordmark,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.confirmationWordmark.copyWith(
+                  color: AuthTone.of(context).title,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 26),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: widget.glass
+                      ? GlassCard(child: cardContent)
+                      : Container(
+                          padding: const EdgeInsets.all(16),
+                          child: cardContent,
+                        ),
+                ),
+              ),
+            ],
           ),
           if (widget.renderStamp != null) ...[
             const SizedBox(height: 24),
@@ -205,14 +256,34 @@ class _ConfirmationBody extends StatelessWidget {
 /// unit (Dec 9 decision), with no punctuation of its own: the intro line
 /// ends with the colon, so nothing trails the address for a copy to pick
 /// up. The isolate is a Directionality widget: there is no invisible
-/// character anywhere in the string. The line may break at @ (between the
-/// two parts) and nowhere else: each part is its own Text, and Wrap moves
-/// a part to the next line whole instead of splitting it mid-word. The
-/// address is never set smaller to make it fit.
+/// character anywhere in the string. The line may break between its
+/// dot-separated segments (at a dot, or at the @) and nowhere else: each
+/// segment is its own Text, and Wrap moves a segment to the next line
+/// whole instead of splitting it mid-word. The address is never set
+/// smaller to make it fit. The glass card narrows the content to 240dp,
+/// and the pinned long address is 490dp at 20sp, so it cannot fit on one
+/// line — it breaks between segments, which is the correct behaviour.
+/// (Dec 10: measured at 20sp Cairo — short 254dp, long local 290dp,
+/// long domain 201dp — so even the short address breaks at @ inside
+/// the card, and the long local must break at its dots.)
 class _EmailLine extends StatelessWidget {
   const _EmailLine({required this.email});
 
   final String email;
+
+  /// The dot-separated segments of [part], each its own Text: a trailing
+  /// dot on every segment except the last, which carries [suffix] (@ for
+  /// the local part, nothing for the domain).
+  List<Widget> _segments(String part, String suffix, TextStyle style) {
+    final pieces = part.split('.');
+    return [
+      for (var i = 0; i < pieces.length; i++)
+        Text(
+          i < pieces.length - 1 ? '${pieces[i]}.' : '${pieces[i]}$suffix',
+          style: style,
+        ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -232,8 +303,8 @@ class _EmailLine extends StatelessWidget {
         key: const ValueKey('confirmation-email'),
         alignment: WrapAlignment.center,
         children: [
-          Text('$local@', style: style),
-          Text(domain, style: style),
+          ..._segments(local, '@', style),
+          if (domain.isNotEmpty) ..._segments(domain, '', style),
         ],
       ),
     );

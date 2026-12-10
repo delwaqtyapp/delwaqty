@@ -18,6 +18,7 @@ import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/horizontal_edge_fade.dart';
 
 final _merchantsFutureProvider = FutureProvider<List<Merchant>>((ref) async {
   final repo = ref.watch(merchantRepositoryProvider);
@@ -198,70 +199,74 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                 delay: const Duration(milliseconds: 100),
                 child: SizedBox(
                   height: 48,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 8),
-                        child: PressableScale(
-                          onTap: () =>
-                              ref.read(_selectedTypeProvider.notifier).state =
-                                  null,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              gradient: selectedType == null
-                                  ? const LinearGradient(
-                                      colors: [
-                                        AppColors.brandPurpleDeep,
-                                        AppColors.brandViolet,
-                                      ],
-                                    )
-                                  : null,
-                              color: selectedType == null
-                                  ? null
-                                  : theme.colorScheme.surfaceContainerHighest
-                                        .withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: selectedType == null
-                                    ? Colors.transparent
-                                    : theme.colorScheme.outlineVariant
-                                          .withValues(alpha: 0.15),
-                              ),
-                            ),
-                            child: Text(
-                              l10n.all,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: selectedType == null
-                                    ? Colors.white
-                                    : theme.colorScheme.onSurfaceVariant,
-                                fontWeight: selectedType == null
-                                    ? FontWeight.w700
-                                    : FontWeight.w600,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      ...MerchantType.values.map(
-                        (type) => Padding(
+                  child: HorizontalEdgeFade(
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        Padding(
                           padding: const EdgeInsetsDirectional.only(end: 8),
-                          child: MerchantTypeChip(
-                            type: type,
-                            selected: selectedType == type,
-                            onSelected: (_) =>
+                          child: PressableScale(
+                            onTap: () =>
                                 ref.read(_selectedTypeProvider.notifier).state =
-                                    type,
+                                    null,
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                gradient: selectedType == null
+                                    ? const LinearGradient(
+                                        colors: [
+                                          AppColors.brandPurpleDeep,
+                                          AppColors.brandViolet,
+                                        ],
+                                      )
+                                    : null,
+                                color: selectedType == null
+                                    ? null
+                                    : theme.colorScheme.surfaceContainerHighest
+                                          .withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: selectedType == null
+                                      ? Colors.transparent
+                                      : theme.colorScheme.outlineVariant
+                                            .withValues(alpha: 0.15),
+                                ),
+                              ),
+                              child: Text(
+                                l10n.all,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: selectedType == null
+                                      ? Colors.white
+                                      : theme.colorScheme.onSurfaceVariant,
+                                  fontWeight: selectedType == null
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                        ...MerchantType.values.map(
+                          (type) => Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: MerchantTypeChip(
+                              type: type,
+                              selected: selectedType == type,
+                              onSelected: (_) =>
+                                  ref
+                                          .read(_selectedTypeProvider.notifier)
+                                          .state =
+                                      type,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -290,23 +295,25 @@ class _CommerceDiscoveryPageState extends ConsumerState<CommerceDiscoveryPage> {
                           // Grow with the text scale so the card content
                           // below the image never clips.
                           height: 250 * _textScaleFactor(context),
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: filteredFeatured.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 12),
-                            itemBuilder: (context, index) {
-                              final merchant = filteredFeatured[index];
-                              return SizedBox(
-                                width: 260,
-                                child: MerchantCard(
-                                  merchant: merchant,
-                                  onTap: () => context.push(
-                                    '/market/merchant/${merchant.id}',
+                          child: HorizontalEdgeFade(
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: filteredFeatured.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (context, index) {
+                                final merchant = filteredFeatured[index];
+                                return SizedBox(
+                                  width: 260,
+                                  child: MerchantCard(
+                                    merchant: merchant,
+                                    onTap: () => context.push(
+                                      '/market/merchant/${merchant.id}',
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
                         ),
                         const SizedBox(height: 24),

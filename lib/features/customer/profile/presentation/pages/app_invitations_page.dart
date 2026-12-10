@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/config/app_mode_provider.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
+import 'package:delwaqty/core/utils/bidi_text.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/profile/presentation/app_invitations_provider.dart';
@@ -381,7 +382,9 @@ class _AppInvitationsPageState extends ConsumerState<AppInvitationsPage>
           LinearProgressIndicator(value: _progress > 0 ? _progress : null),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            '${l10n.appInvitationDownloading} $percent%',
+            // The percent belongs to the number: isolated so the sign stays
+            // on the number's right in both directions.
+            '${l10n.appInvitationDownloading} ${isolateLtr('$percent%')}',
             style: context.textTheme.bodySmall,
           ),
         ],

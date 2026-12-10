@@ -21,6 +21,7 @@ import 'package:delwaqty/features/provider/merchant/domain/pos_product_lookup.da
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/pages/barcode_scanner_page.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/providers/merchant_providers.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/pages/pos_sales_history_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 
@@ -282,6 +283,18 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     );
   }
 
+  /// Today's sales for this shop, newest first, in a bottom sheet.
+  /// Read-only for now: the void button (returns flow) arrives with the
+  /// receipt+void PR, after money fix 692 merges (PMO D2). Reopening the
+  /// sheet re-reads the list.
+  Future<void> _showSalesHistory(String merchantId) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => PosSalesHistorySheet(merchantId: merchantId),
+    );
+  }
+
   /// Opens the camera scanner and routes the result through [_onBarcode].
   Future<void> _scanBarcode() async {
     final code = await BarcodeScannerPage.show(context);
@@ -494,6 +507,15 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         title: Text(l10n.posCashier),
         actions: [
           IconButton(
+            tooltip: l10n.posSalesHistory,
+            icon: const Icon(Icons.receipt_long_rounded),
+            onPressed: () async {
+              final id = await ref.read(providerMerchantIdProvider.future);
+              if (!mounted) return;
+              _showSalesHistory(id);
+            },
+          ),
+          IconButton(
             tooltip: l10n.posScanBarcode,
             icon: const Icon(Icons.qr_code_scanner_rounded),
             onPressed: _scanBarcode,
@@ -597,6 +619,13 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                   child: products.isEmpty
                       ? Center(child: Text(l10n.posNoProducts))
                       : GridView.builder(
+                          // The grid's own 16 is the whole bottom padding on
+                          // purpose: this grid ends where the cart panel begins
+                          // (an Expanded above the panel in the same Column), so
+                          // nothing overlays its last row and it needs none of
+                          // the kFloatingNavClearance the other lists on this
+                          // page add. Put a floating nav over this grid and the
+                          // last row sits under it until that clearance is added.
                           padding: const EdgeInsets.all(16),
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(

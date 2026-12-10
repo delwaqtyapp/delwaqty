@@ -15806,6 +15806,24 @@ abstract class AppLocalizations {
   /// **'No sellable products yet'**
   String get posNoProducts;
 
+  /// POS: posSalesHistory
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s sales'**
+  String get posSalesHistory;
+
+  /// POS: posSaleVoided
+  ///
+  /// In en, this message translates to:
+  /// **'Sale voided'**
+  String get posSaleVoided;
+
+  /// POS: posNoSalesToday
+  ///
+  /// In en, this message translates to:
+  /// **'No sales today yet'**
+  String get posNoSalesToday;
+
   /// Unit-price suffix on a cart line, e.g. '25 EGP each'
   ///
   /// In en, this message translates to:

@@ -2732,6 +2732,18 @@
   "posVodafoneCash": "فودافون كاش",
   "posSaleFailed": "فشل البيع",
   "posNoProducts": "لا توجد منتجات قابلة للبيع بعد",
+  "posSalesHistory": "مبيعات اليوم",
+  "@posSalesHistory": {
+    "description": "POS: posSalesHistory"
+  },
+  "posSaleVoided": "تم إلغاء البيع",
+  "@posSaleVoided": {
+    "description": "POS: posSaleVoided"
+  },
+  "posNoSalesToday": "لا توجد مبيعات اليوم بعد",
+  "@posNoSalesToday": {
+    "description": "POS: posNoSalesToday"
+  },
   "each": "للقطعة",
   "@each": {
     "description": "Unit-price suffix on a cart line, e.g. '25 EGP each'"

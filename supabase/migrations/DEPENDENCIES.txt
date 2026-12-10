@@ -14,6 +14,19 @@
 #     "unrecorded" when they are already there, because then the target was
 #     built outside the registry and its registry cannot say what has run on it.
 #
+# WHEN TWO BRANCHES BOTH ADD LINES HERE
+#   Every migration PR that declares a dependency writes to this file, so two open
+#   migration PRs conflict here by construction, whatever else they contain. On
+#   2026-12-07 two PRs hit it within an hour and each conflict was the same shape:
+#   both sides appended at the end.
+#   Resolve it the same way every time: keep BOTH blocks, put the base branch's
+#   block first, then re-sort the two blocks by version so the file still reads in
+#   order. Never resolve by taking one side. The line you drop is a dependency the
+#   applier will stop enforcing, and nothing downstream reports it: the migration
+#   still applies, on a target that does not satisfy it.
+#   The parser strips everything after a `#` on any line (apply_migration.py:1137),
+#   so this note and the ones below it are inert.
+#
 # Why 851 requires 849: 851's _pay_shop_cancel_compensation inserts a
 # driver_earnings row of type 'cancellation_compensation', and 849 is the file
 # that puts that kind into driver_earnings_type_check (849:68, asserted by 849's

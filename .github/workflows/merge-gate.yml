@@ -230,6 +230,13 @@ jobs:
             if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/issues/$PR_NUMBER/comments?per_page=100"); then
               echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
+              # A recovery path that cannot create the thing it recovers from is not a recovery.
+              # This is the only event allowed to create the run at a head: if it leaves the head
+              # with no run, a later GO comment and a dispatch both refuse to create one, and the
+              # head is blocked by an absent context until the next push.
+              if ! bash tool/gate_readfail_publish.sh "$head" "$read_started" --create; then
+                echo "::error::could not correct or create the verdict-lanes state at $head after the failed read"
+              fi
               exit 1
             fi
             # Which comments are verdicts, and which head each one names. Read the way

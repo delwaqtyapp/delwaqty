@@ -995,6 +995,17 @@ STUB
   rf_run RF_RUNS=fail RF_SUITE=completed
   if [ "$rf_rc" != 0 ] && ! grep -qE '^(POST|PATCH)' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf4 a failed check-run read writes nothing and refuses"
   else failn=$((failn+1)); echo "FAIL  rf4 a failed check-run read writes nothing and refuses (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf7: on the pull_request event, a failed verdict read with no run at the head must leave a run
+  # behind. Both publishers refuse to create outside that event, so without this the head is blocked
+  # by an absent context that no later comment and no dispatch can supply until the next push.
+  : > "$rf/requests"; rm -f "$rf"/body.*
+  env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo RF_RUNS_JSON='{"check_runs":[]}' RF_SUITE=completed \
+    bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" 2026-12-10T11:59:00Z --create >"$rf/out" 2>&1
+  rf_rc=$?
+  if [ "$rf_rc" = 0 ] && grep -q '^POST' "$rf/requests" && grep -q 'in_progress' "$rf"/body.POST.check-runs 2>/dev/null \
+     && grep -q 'could not be read' "$rf"/body.POST.check-runs 2>/dev/null; then
+    pass=$((pass+1)); echo "PASS  rf7 the pull_request path creates an unfinished run when the read fails"
+  else failn=$((failn+1)); echo "FAIL  rf7 the pull_request path creates an unfinished run when the read fails (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
   # rf5: a verdict published after this run began reading is newer than this run's failure to read.
   # The run's own state is read again immediately before the write, and a conclusion that moved is
   # left alone: overwriting it would turn a fresh success into action_required on a signed head.

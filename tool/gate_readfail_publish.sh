@@ -37,6 +37,24 @@ if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOK
 fi
 existing=$(printf '%s' "$runs_json" | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
 if [ -z "$existing" ]; then
+  if [ "${3:-}" = "--create" ]; then
+    # The pull_request event is the only one allowed to create a run at a head; both publishers
+    # refuse to create outside it. So a read failure there has to leave a run behind, or the head
+    # is blocked by an absent context that no later comment and no dispatch can supply: a recovery
+    # path that cannot create the thing it recovers from.
+    body=$(mktemp)
+    jq -n --arg h "$head" '{name:"verdict-lanes", head_sha:$h, status:"in_progress",
+      output:{title:("merge gate: the verdicts at " + ($h[0:12]) + " could not be read"),
+              summary:"This run could not read the verdict comments on this pull request, so it cannot say what this head carries: a GO may or may not name it. The run is left unfinished rather than failed, because a red here would claim a refusal nobody made, and unfinished blocks the merge until a run that can read the verdicts completes it. Re-run the gate, or post the verdict again, to complete it."}}' > "$body"
+    if ! resp=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+      "$api/check-runs" -d @"$body"); then
+      echo "::error::could not create a verdict-lanes run at $head after the failed read: $resp"
+      rm -f "$body"; exit 1
+    fi
+    rm -f "$body"
+    echo "no verdict-lanes run existed at $head, so one is created unfinished: the verdicts could not be read, and a run that can read them completes it"
+    exit 0
+  fi
   echo "no verdict-lanes run exists at $head, so there is nothing to correct and nothing is created"
   exit 1
 fi

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -174,9 +175,23 @@ namespace Delwaqty.Pos.Wpf
                 r["HeaderSub"] = S("#5B4A8F");
                 r["TabStripBrush"] = S("#CCF3ECFF");
                 r["TabText"] = S("#4A3A8A");
+                // The selected tab was the last colour in the strip written inline in the
+                // XAML. Same values in both themes today; the point is that it now has one
+                // place to be changed from.
+                r["TabPillBg"] = S("#5B3FC4");
+                r["TabPillBorder"] = S("#F5C24A");
+                r["TabPillFg"] = S("#FFFFFF");
                 r["StatusBg"] = S("#E6E6DDFA");
                 r["StatusFg"] = S("#4A3A8A");
                 r["SearchPillBg"] = S("#D9FFFFFF");
+                // A field is a pane of glass, not a white hole: the search pill and the discount
+                // box sit on the same violet-white as the panes they live in, with the gold rim.
+                r["FieldBg"] = G("#F2F6F1FF", "#EDE4DDFA", 0, 1);
+                r["FieldBorder"] = S("#CCB7791F");
+                r["HeaderPillBg"] = S("#D9FFFFFF");
+                r["HeaderPillAltBg"] = S("#E6F3EDFF");
+                r["HeaderPillFg"] = S("#2A1560");
+                r["HeaderPillBorder"] = S("#99B7791F");
                 r["TotalBg"] = S("#66FFF3C4");
                 r["CartRow"] = S("#B3FFFFFF");
                 r["CartRowAlt"] = S("#80F3EDFF");
@@ -203,9 +218,18 @@ namespace Delwaqty.Pos.Wpf
                 r["HeaderSub"] = S("#D7C8FF");
                 r["TabStripBrush"] = S("#AA1B0B3A");
                 r["TabText"] = S("#C9BDEB");
+                r["TabPillBg"] = S("#5B3FC4");
+                r["TabPillBorder"] = S("#F5C24A");
+                r["TabPillFg"] = S("#FFFFFF");
                 r["StatusBg"] = S("#CC1B0B3A");
                 r["StatusFg"] = S("#C9BDEB");
                 r["SearchPillBg"] = S("#55FFFFFF");
+                r["FieldBg"] = G("#8A6A44D0", "#9A341C80", 0, 1);
+                r["FieldBorder"] = S("#B3F5C24A");
+                r["HeaderPillBg"] = S("#5900C9A7");
+                r["HeaderPillAltBg"] = S("#40FFFFFF");
+                r["HeaderPillFg"] = S("#FFFFFF");
+                r["HeaderPillBorder"] = S("#66F5C24A");
                 r["TotalBg"] = S("#3A1B0B3A");
                 r["CartRow"] = S("#2AFFFFFF");
                 r["CartRowAlt"] = S("#18FFFFFF");
@@ -229,6 +253,41 @@ namespace Delwaqty.Pos.Wpf
             if (w == null) return;
             var b = w.FindName("ThemeButton") as Button;
             if (b != null) b.Content = day ? "🌙" : "☀";
+            ApplyCaption(w, day);
+        }
+
+        // ---- The window frame ----
+        // The cashier fills the screen, so the title bar is the only piece of chrome the
+        // merchant sees, and it was plain Windows white in both themes: a white strip above
+        // a violet sunset. Windows 11 (22000+) and Windows 10 2004+ let the app colour it.
+        // Every call is best effort: an older Windows, a stripped-down shell or a denied
+        // DWM call leaves the stock title bar, which is what shipped before this, so a
+        // failure here cannot break the window.
+        private const int DwmUseImmersiveDarkMode = 20;
+        private const int DwmCaptionColor = 35;
+        private const int DwmTextColor = 36;
+
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        private static void ApplyCaption(Window w, bool day)
+        {
+            try
+            {
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                if (hwnd == IntPtr.Zero) return;
+
+                // 1 = dark frame, 0 = light frame. The night theme is dark, so its frame is.
+                int dark = day ? 0 : 1;
+                DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
+
+                // The header the frame sits above, as a COLORREF (0x00BBGGRR).
+                int caption = day ? 0x00FFECF3 : 0x007A1434;
+                DwmSetWindowAttribute(hwnd, DwmCaptionColor, ref caption, sizeof(int));
+                int text = day ? 0x0060152A : 0x00FFFFFF;
+                DwmSetWindowAttribute(hwnd, DwmTextColor, ref text, sizeof(int));
+            }
+            catch (Exception) { /* the stock title bar is an acceptable answer */ }
         }
     }
 }

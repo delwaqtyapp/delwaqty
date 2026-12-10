@@ -49,9 +49,20 @@ concurrency:
   # inputs.pr first: on a workflow_dispatch the pull_request and issue payloads are empty, so the
   # group would be the bare "merge-gate-" and two dispatches for different pull requests would
   # cancel each other - a dispatch that silently does not run is the worst failure mode this entry
-  # point has. With the input first, a dispatch groups by the pull request it judges, and still
-  # collides with a pull_request run for the same number, which is the same head.
-  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}
+  # point has.
+  #
+  # The head sha is in the key, and it has to be. A comment or an edit for the same pull request
+  # number is NOT necessarily the same head: the head can have moved since. Without the sha, the
+  # event for the new head enters the same group and cancels the run that is judging the old one
+  # before it publishes - and the issue_comment path writes no verdict at all (the verdict job is
+  # gated on github.event_name == 'pull_request'), so a comment could cancel the only run that
+  # would have. With the sha in the key, a cancel only ever drops a duplicate run for one head,
+  # which is the redundancy worth cancelling.
+  #
+  # 'comment' is deliberate, not a placeholder: issue_comment carries no head sha in its payload.
+  # Every comment run for one pull request serialises among itself and never collides with a
+  # head's run.
+  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ inputs.head || github.event.pull_request.head.sha || 'comment' }}
   cancel-in-progress: true
 
 jobs:

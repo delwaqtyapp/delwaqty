@@ -52,7 +52,11 @@ permissions:
   checks: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}
+  # The head sha is in the key for the same reason as in merge-gate.yml: a comment or an edit for
+  # one pull request number is not necessarily the same head, and a run for a moved head must not
+  # cancel the run that is judging the one that was signed. issue_comment carries no head sha, so
+  # those runs group under the literal 'comment' and serialise among themselves.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.pull_request.head.sha || 'comment' }}
   cancel-in-progress: true
 
 jobs:

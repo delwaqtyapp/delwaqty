@@ -1984,6 +1984,55 @@ def self_test():
          refuse_shape_dump_onto_source(
              _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
 
+    # The post-chain invariant step. A fake transport records the batch it was handed and answers
+    # with a state, so the step's own logic is tested without a database.
+    class _FakeTransport:
+        name = "fake"
+        def __init__(self, state, detail=""):
+            self.state = state
+            self.detail = detail
+            self.batches = []
+        def execute_batch(self, batch):
+            self.batches.append(batch)
+            return self.state, self.detail
+
+    with tempfile.TemporaryDirectory() as tmp:
+        good = Path(tmp) / "list.txt"
+        good.write_text("# comment\n\n1313 public._1313_default_acl_invariant\n", encoding="utf-8")
+        entries = read_invariants(good)
+        case("the invariant list parses with its migration number",
+             entries == [(1313, "public._1313_default_acl_invariant")])
+        bad = Path(tmp) / "bad.txt"
+        bad.write_text("public._no_number\n", encoding="utf-8")
+        case("an entry with no migration number is refused",
+             refused(lambda: read_invariants(bad)))
+        case("nothing is due below the migration that installs the assert",
+             invariants_due(entries, "1312") == [])
+        case("the assert is due at its own migration",
+             invariants_due(entries, "1313") == entries)
+        case("the assert is due above its migration",
+             invariants_due(entries, "1400") == entries)
+
+    ok_transport = _FakeTransport(COMMITTED)
+    ok, lines = assert_invariants(ok_transport, ["1313"], entries)
+    case("a holding assert passes and runs one batch",
+         ok and len(ok_transport.batches) == 1
+         and "SELECT public._1313_default_acl_invariant();" in ok_transport.batches[0])
+    case("the batch is a transaction around a SELECT, so nothing is written",
+         ok_transport.batches[0].startswith("BEGIN;\n")
+         and ok_transport.batches[0].rstrip().endswith("COMMIT;"))
+
+    failing = _FakeTransport(ROLLED_BACK, "ERROR: default-ACL invariant broken")
+    ok, lines = assert_invariants(failing, ["1313"], entries)
+    case("a failing assert fails the run", not ok)
+    case("the failing assert's own message is carried through",
+         any("default-ACL invariant broken" in line for line in lines))
+
+    none_due = _FakeTransport(COMMITTED)
+    ok, lines = assert_invariants(none_due, ["1200"], entries)
+    case("below the list's first number, no batch runs",
+         ok and none_due.batches == [])
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -1995,6 +2044,80 @@ def self_test():
 
 
 # ---------------------------------------------------------------------------
+# --- the post-chain invariant asserts ----------------------------------------------------------
+# A migration can establish an invariant but cannot keep it. 1309 installs a function that asserts
+# the default-ACL invariant and calls it once, at install, so the next migration that re-issues
+# default grants walks past it - and in production nothing re-checked it, because CI's pgTAP run is
+# the only thing that ever called the assertion. This is the production half.
+#
+# The list is the repository's own tool/chain_invariant_asserts.txt, the same file the chain build
+# reads, so the two cannot drift apart. A line is `<migration number> <function name>`: below that
+# number the function is not expected to exist, so it is not run and its absence is not a failure.
+# At and above it, absence is a failure and so is a failing assert.
+INVARIANT_LIST = Path(__file__).with_name("chain_invariant_asserts.txt")
+INVARIANT_LINE = re.compile(r"^(\d{3,4})\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)$")
+
+
+def read_invariants(path=INVARIANT_LIST):
+    """The assert functions to call, each with the migration number that installs it."""
+    if not path.exists():
+        return []
+    entries = []
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = INVARIANT_LINE.match(line)
+        if not match:
+            raise Refused("%s:%d: %r is not `<migration number> <function name>`"
+                          % (path, number, line))
+        entries.append((int(match.group(1)), match.group(2)))
+    return entries
+
+
+def invariants_due(entries, version):
+    """The entries that are expected to hold after the migration numbered `version`."""
+    try:
+        number = int(re.match(r"^(\d+)", str(version)).group(1))
+    except (AttributeError, ValueError):
+        return []
+    return [entry for entry in entries if entry[0] <= number]
+
+
+def assert_invariants(transport, applied, entries=None):
+    """Run every due invariant assert against the target. Returns (ok, lines).
+
+    One transaction per assert, so a failing assert cannot take the others with it and the failure
+    carries its own message. Nothing is written: the asserts are read-only by construction, and the
+    batch is a SELECT.
+    """
+    if not applied:
+        return True, []
+    if entries is None:
+        entries = read_invariants()
+    if not entries:
+        return True, ["no invariant asserts are listed in %s, so none ran"
+                      % INVARIANT_LIST.name]
+    highest = max(applied, key=lambda v: int(re.match(r"^(\d+)", str(v)).group(1))
+                  if re.match(r"^(\d+)", str(v)) else 0)
+    due = invariants_due(entries, highest)
+    if not due:
+        return True, ["no invariant assert is due at or below %s" % highest]
+    ok = True
+    lines = []
+    for number, name in due:
+        call = name + "()"
+        batch = "BEGIN;\nSELECT %s;\nCOMMIT;\n" % call
+        state, detail = transport.execute_batch(batch)
+        if state == COMMITTED:
+            lines.append("invariant holds: %s (declared by %d)" % (name, number))
+        else:
+            ok = False
+            lines.append("INVARIANT FAILED: %s (declared by %d) - state %s\n%s"
+                         % (name, number, state, (detail or "")[:800]))
+    return ok, lines
+
+
 def main(argv):
     parser = argparse.ArgumentParser(
         description="Apply migrations to a database, and record them, atomically.")
@@ -2115,6 +2238,17 @@ def main(argv):
                 break
         if worst == 0:
             print("all requested migrations applied and recorded.")
+            # The post-chain step. A guard that reports and continues is not a guard, so a failing
+            # assert makes this run fail - after the migrations are committed, which is stated in
+            # the line below rather than left to be inferred.
+            ok, lines = assert_invariants(transport, versions)
+            for line in lines:
+                print(line)
+            if not ok:
+                print("\nthe migrations above are applied and recorded, but an invariant assert "
+                      "failed against this database. That is the finding: the state the chain "
+                      "should have left behind is not the state it is in.", file=sys.stderr)
+                return 1
         return worst
 
     except Refused as exc:

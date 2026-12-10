@@ -58,6 +58,7 @@ import argparse
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -97,6 +98,21 @@ def read_reservations(text):
             continue
         rows[parts[0]] = (parts[1].upper(), parts[2], parts[3], line)
     return rows
+
+
+def tree_sha(root):
+    """The commit this run read, or '' when root is not a git tree.
+
+    Named in the first line because four times on 2026-12-10 a lane reported what a branch
+    contained from a patch's diffstat rather than from the tree. A check that says which tree it
+    read can be compared with the tree someone else read.
+    """
+    try:
+        p = subprocess.run(('git', '-C', root, 'rev-parse', 'HEAD'),
+                           capture_output=True, text=True)
+    except OSError:
+        return ''
+    return p.stdout.strip() if p.returncode == 0 else ''
 
 
 def tree_numbers(root):
@@ -147,7 +163,8 @@ def check(root, ledger_path, owner=None, floor=LEDGER_FLOOR):
     below = sorted((n for n in numbers if ordinal(n) < floor), key=lambda n: (ordinal(n), n))
     numbers = {n: v for n, v in numbers.items() if ordinal(n) >= floor}
 
-    out = ['check_number_free: %d number(s) at or above the floor %d in supabase/migrations checked against '
+    out = ['check_number_free: read the tree at %s' % (tree_sha(root) or 'no git tree at %s' % root),
+           'check_number_free: %d number(s) at or above the floor %d in supabase/migrations checked against '
            '%d reservation line(s) in %s; %d number(s) below %d not examined%s'
            % (len(numbers), floor, len(rows), ledger_path, len(below), floor,
               '' if owner else '; --owner not given, so a number reserved to ANOTHER lane is not distinguished')]
@@ -260,7 +277,11 @@ def self_test():
         cases.append(('a number below the floor is green', code, 0))
         cases.append(('and the run says it did not examine it',
                       any('not examined' in l and '424a' in l for l in lines), True))
-        cases.append(('and the first line names the floor', 'floor 1002' in lines[0], True))
+        # The first line now names the tree sha it read, so the floor is named on line two.
+        # Both are the header: what was read and how much of it.
+        cases.append(('and the header names the floor', 'floor 1002' in '\n'.join(lines[:2]), True))
+        cases.append(('and the header names the tree sha it read',
+                      bool(re.search(r'\b[0-9a-f]{40}\b', lines[0])) or 'no git tree' in lines[0], True))
         # 9. a number at the floor, unreserved, is red
         d = os.path.join(tmp, 'i'); tree(d, ['1002'], block_rows='1001 APPLIED keeper 2026-12-09T00:00Z seed')
         code, lines = check(d, 'docs/MIGRATION_NUMBERS.md')

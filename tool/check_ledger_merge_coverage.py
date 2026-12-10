@@ -84,6 +84,10 @@ NUM_RE = re.compile(r'^(\d+[a-z]*)_')
 MIGRATIONS = 'supabase/migrations'
 OK_STATES = ('RESERVED', 'MERGED', 'APPLIED')
 PREFIX = 'check_ledger_merge_coverage:'
+# A row whose source is one of these names a pull request, not a branch: there is no branch to
+# compare, and a reservation recorded against a pull request cannot be tied to the ref that carries
+# the file. Kept as a shape rather than a list because the ledger spells it PR-1494, PR1494 and #1494.
+PR_SOURCE_RE = re.compile(r'^(PR-?\d+|#\d+)$', re.I)
 
 
 def read_block(text, mark):
@@ -105,7 +109,8 @@ def read_block(text, mark):
         parts = line.split()
         if len(parts) < 4:
             continue
-        rows[parts[0]] = (parts[1].upper(), parts[2], parts[3], line)
+        rows[parts[0]] = (parts[1].upper(), parts[2], parts[3], line,
+                          parts[4] if len(parts) > 4 else '')
     return rows
 
 
@@ -163,7 +168,7 @@ def added_paths(root, head, base_ref=None, since=None):
     return paths, None
 
 
-def check(root, ledger_path, base_ref=None, since=None, head='HEAD'):
+def check(root, ledger_path, base_ref=None, since=None, head='HEAD', head_ref=None):
     """Return (code, lines)."""
     if not base_ref and not since:
         return 2, ['%s REFUSED - neither --base-ref nor --since was given, so there is no range '
@@ -236,9 +241,13 @@ def check(root, ledger_path, base_ref=None, since=None, head='HEAD'):
             continue
         numbers.setdefault(key, []).append(name)
 
-    out_lines = ['%s %d number(s) added to %s in %s checked against %d reservation row(s) and %d '
-                 'catch-up row(s) in %s'
-                 % (PREFIX, len(numbers), MIGRATIONS, range_desc, n_register, n_catchup, ledger_path)]
+    out_lines = ['%s read the tree at %s (head %s)'
+                 % (PREFIX, head_sha, head)]
+    out_lines.append('%s %d number(s) added to %s in %s checked against %d reservation row(s) and %d '
+                 'catch-up row(s) in %s%s'
+                 % (PREFIX, len(numbers), MIGRATIONS, range_desc, n_register, n_catchup, ledger_path,
+                    '' if head_ref else '; --head-ref not given, so a number reserved to ANOTHER BRANCH '
+                                        'is not distinguished'))
     out_lines.append('%s read: %d migration file(s) added and present at the head; %d added and since '
                      'removed (not counted); %d non-.sql file(s) added and not migration numbers%s'
                      % (PREFIX, len(sql_added), len(gone), len(other_added),
@@ -260,6 +269,34 @@ def check(root, ledger_path, base_ref=None, since=None, head='HEAD'):
         elif row[0] not in OK_STATES:
             bad.append('%s (%s): the ledger records it as %s at %s, so a file carrying it is a collision'
                        % (num, ', '.join(numbers[num]), row[0], row[2]))
+        elif row[0] == 'RESERVED' and head_ref:
+            # WHOSE BRANCH IS IT. --owner in check_number_free needs a lane name, and a lane name is
+            # not on the branch: the branches in flight are db/, lane/, captain/, muse/, ci/ and fix/,
+            # and a prefix-to-lane table would be a second registry that drifts like the first. The
+            # ledger row already records a source, so the comparison is against a recorded fact.
+            src = (row[4] if len(row) > 4 else '').strip()
+            norm = src[7:] if src.startswith('origin/') else src
+            href = head_ref[7:] if head_ref.startswith('origin/') else head_ref
+            if not norm:
+                bad.append('%s (%s): reserved to %s at %s and its row records no branch and no pull '
+                           'request, so the branch holding this number cannot be compared with this '
+                           "pull request's head %s"
+                           % (num, ', '.join(numbers[num]), row[1], row[2], href))
+            elif PR_SOURCE_RE.match(norm):
+                bad.append('%s (%s): reserved to %s at %s, and its row names a pull request (%s), not a '
+                           'branch, so the branch that holds this number cannot be compared with this '
+                           "pull request's head %s"
+                           % (num, ', '.join(numbers[num]), row[1], row[2], norm, href))
+            elif '/' in norm and norm != href:
+                # The row's source as it is recorded, not as it was normalised: a message that
+                # rewrites the fact it is complaining about is one the reader has to re-derive.
+                bad.append("%s (%s): reserved to %s at %s, and its row names %s, not this pull request's "
+                           'head %s - a number reserved to another branch is not free on this one'
+                           % (num, ', '.join(numbers[num]), row[1], row[2], src, head_ref))
+            elif '/' not in norm:
+                bad.append('%s (%s): reserved to %s at %s, and its row names %s, which is neither a branch '
+                           "nor a pull request, so it cannot be compared with this pull request's head %s"
+                           % (num, ', '.join(numbers[num]), row[1], row[2], norm, href))
     if bad:
         out_lines.append('%s %d problem(s) in the range:' % (PREFIX, len(bad)))
         out_lines.extend('  ' + b for b in bad)
@@ -474,6 +511,41 @@ def self_test():
         cases.append(('an empty catch-up block does not refuse',
                       check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base)[0], 0))
 
+        # 22. PLANT C, in the tool: a number reserved to another branch is green bare and red with
+        #     --head-ref. This is the case the workflow could not see before the wiring.
+        root, base = _repo(tmp, 'pc', {}, {'%s/1355_x.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed\n'
+                                '1355 RESERVED money-chain-lane 2026-12-10T20:29+02:00 origin/lane/class-13 (n)')
+        cases.append(('a number reserved to another branch is green without --head-ref',
+                      check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base)[0], 0))
+        code, lines = check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base, head_ref='db/another-lane')
+        cases.append(('and red with --head-ref naming another branch', code, 1))
+        cases.append(('and the message names the number, the lane and both refs',
+                      int(any('1355' in l and 'money-chain-lane' in l and 'origin/lane/class-13' in l
+                              and 'db/another-lane' in l for l in lines)), 1))
+        cases.append(("and the row's own branch is green",
+                      check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base,
+                            head_ref='lane/class-13')[0], 0))
+        cases.append(('and origin/ on the row does not make its own branch a stranger',
+                      check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base,
+                            head_ref='origin/lane/class-13')[0], 0))
+
+        # 23. a row that names a pull request cannot be compared with a branch, and says so
+        root, base = _repo(tmp, 'pr', {}, {'%s/1356_x.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed\n'
+                                '1356 RESERVED money-chain-lane 2026-12-10T20:29+02:00 PR-1770 (n)')
+        code, lines = check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base, head_ref='lane/class-13')
+        cases.append(('a row naming a pull request is red with --head-ref', code, 1))
+        cases.append(('and the message says the row names a pull request, not a branch',
+                      int(any('pull request' in l and 'not a' in l and '1356' in l for l in lines)), 1))
+
+        # 24. the first line names the tree sha that was read
+        root, base = _repo(tmp, 'sha', {}, {'%s/1200_x.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed')
+        code, lines = check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base)
+        cases.append(('the first line names the tree sha it read',
+                      int(any(re.search(r'\b[0-9a-f]{40}\b', l) for l in lines[:1])), 1))
+
         # 21. a catch-up marker whose fence never closes refuses rather than reading a partial block
         root, base = _repo(tmp, 's', {}, {'%s/999_x.sql' % MIGRATIONS: '-- x\n'},
                            rows='1200 APPLIED keeper 2026-12-09T00:00Z seed',
@@ -504,6 +576,9 @@ def main(argv=None):
     ap.add_argument('--since', default=None,
                     help='read the range as git log --since; use it to sweep a window of merges')
     ap.add_argument('--head', default='HEAD')
+    ap.add_argument('--head-ref', default=None,
+                    help="the pull request's head branch (github.event.pull_request.head.ref); a number "
+                         "RESERVED to a different branch is red when this is given")
     ap.add_argument('--self-test', action='store_true')
     args = ap.parse_args(argv)
     if args.self_test:
@@ -511,7 +586,8 @@ def main(argv=None):
     if args.base_ref and args.since:
         print('%s REFUSED - give --base-ref or --since, not both' % PREFIX)
         return 2
-    code, lines = check(args.root, args.ledger, base_ref=args.base_ref, since=args.since, head=args.head)
+    code, lines = check(args.root, args.ledger, base_ref=args.base_ref, since=args.since,
+                        head=args.head, head_ref=args.head_ref)
     for line in lines:
         print(line)
     return code

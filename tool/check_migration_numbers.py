@@ -43,6 +43,7 @@ itself, or a start script that stopped calling the chain tool, fails here.
 
 import argparse
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -50,23 +51,22 @@ from pathlib import Path
 NUMBER_RE = re.compile(r"^(\d+)([A-Za-z]*)_")
 
 MERGE_RULE = """
-Migration numbers are assigned at merge time, by whoever merges, in merge order:
-the highest number on live master plus one, skipping numbers already claimed by
-open PRs. Same rule as ADRs, for the same reason.
+Migration numbers are assigned BEFORE the file is cut, by the keeper, from the
+ledger in docs/MIGRATION_NUMBERS.md. Ask for a number, the keeper records the
+reservation against your lane, and the file carries that number from its first
+commit. Same rule as ADRs, for the same reason.
 
-There is no allocation list to read. Nothing records a number as promised to a
-PR in advance, and an allocation is not a thing anyone holds: a number is
-claimed by a pushed migration file on an open PR, and assigned at the merge. To
-find what is claimed today, list the migration files on open PRs (the command in
-CONTRIBUTING's "Migration numbers" section) and skip those.
+There IS an allocation list to read, and this is the one sentence that used to
+say there was not: the RESERVATIONS block in docs/MIGRATION_NUMBERS.md. Two
+lanes cannot both hold a number there, and a number another lane holds is not
+free because its file is not visible on an open PR yet - "pick the next number
+above master's top" understates the claims above it by more than thirty numbers,
+which is how 1286 and 1314 were each claimed twice.
 
-A PR body that says "this is 820" is telling you what the file is called today,
-not what it will be called on master - the rename is part of the merge. Two open
-PRs claiming one number is not a conflict to resolve; neither keeps it.
-
-This guard fires only on two files that would both exist in supabase/migrations
-after the merge. A file numbered below master's high-water mark is not a
-duplicate and is not reported.
+This guard fires on two files that would both exist in supabase/migrations after
+the merge. A file numbered below master's high-water mark is not a duplicate and
+is not reported here - but it still needs a ledger row, which
+tool/check_number_free.py and tool/check_ledger_merge_coverage.py ask about.
 """
 
 
@@ -163,7 +163,22 @@ def render(key):
     return f"{number}{letters}" if letters else str(number)
 
 
+def tree_sha(path):
+    """The commit this run read, or '' when the tree is not a git checkout."""
+    try:
+        p = subprocess.run(("git", "-C", str(path), "rev-parse", "HEAD"),
+                           capture_output=True, text=True)
+    except OSError:
+        return ""
+    return p.stdout.strip() if p.returncode == 0 else ""
+
+
 def check(directory, out=sys.stdout, root=None):
+    print(
+        "migration number guard: read the tree at %s"
+        % (tree_sha(root or directory) or "no git tree at %s" % (root or directory)),
+        file=out,
+    )
     if not sorted(Path(directory).glob("*.sql")):
         print(
             "migration number guard: no .sql file was found under %s, so nothing was "

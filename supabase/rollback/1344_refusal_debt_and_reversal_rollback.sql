@@ -249,41 +249,64 @@ REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text) FROM P
 GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text) TO authenticated;
 DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, text);
 
--- _mwallet_post back as it was before 1344: 533's body with 749's grace snapshot
--- (grace_hours_at_start). Byte for byte the pre-image 1344 pins by md5
--- (10b0362e3b21f2fbb7da423532599b4f), so re-applying 1344 passes its own gate.
-CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid)
- RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER
- SET search_path TO 'public','pg_temp'
-AS $function$
-DECLARE a public.merchant_commission_accounts%ROWTYPE; v_new numeric; v_buf numeric; v_id bigint;
+-- _mwallet_post back as it was before 1344, without deciding for the database which
+-- of the two pre-1344 bodies it holds. 533 wrote the body, 749 patched it to snapshot
+-- the grace, and 1320_money_funnels_reject_nan spliced a non-finite-amount guard into
+-- it; 1320 sits above production's 1290, so at the moment 1344 is applied the body is
+-- either the 749 text (10b0362e, 1791 bytes) or the 749+1320 text (896f0e21, 2560
+-- bytes). Writing one fixed text here would delete 1320's guard on every database that
+-- has it, and rolling back this file is not rolling back 1320. So this block reverts
+-- 1344's own delta from the live body - the DECLARE reformat, the refusal SELECT and
+-- v_cbal - and nothing else. The result must hash to one of the two known pre-images
+-- or the block aborts having changed nothing. Both branches are proven offline: the
+-- c011b1c9 body reverts to 896f0e21 at 2560 bytes, and the body this file carried
+-- before 1320's guard was ported into it (32497c2f) reverts to 10b0362e at 1791.
+DO $rb_mw$
+DECLARE
+  v_def text; v_out text; v_md5 text;
+  v_decl_old constant text := $q$DECLARE
+  a public.merchant_commission_accounts%ROWTYPE;
+  v_new numeric; v_buf numeric; v_id bigint;
+  v_refusal numeric; v_cbal numeric;$q$;
+  v_decl_new constant text := $q$DECLARE a public.merchant_commission_accounts%ROWTYPE; v_new numeric; v_buf numeric; v_id bigint;$q$;
+  v_ref_old constant text := $q$  -- 1344: what the clock is allowed to see. A refusal fee is a penalty for a
+  -- wasted trip, not commission the platform is owed, so the clock reads the
+  -- commission-only balance: the raw balance plus the unreversed refusal fees.
+  -- It starts when that is negative and ends when it reaches the unlock buffer,
+  -- so a shop at -15 raw after a 15 fee, 10 commission and its reversal is clear.
+  SELECT GREATEST(COALESCE(-SUM(l.amount), 0), 0) INTO v_refusal
+    FROM public.merchant_commission_ledger l
+   WHERE l.merchant_id = p_merchant
+     AND l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
+  v_cbal := v_new + COALESCE(v_refusal, 0);
+$q$;
 BEGIN
-  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
-  INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
-  SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant FOR UPDATE;
-  v_new := a.balance + p_amount;
-  INSERT INTO public.merchant_commission_ledger (merchant_id, kind, order_id, amount, balance_after, reason, actor_id)
-  VALUES (p_merchant, p_kind, p_order, p_amount, v_new, p_reason, p_actor)
-  ON CONFLICT (order_id, kind) WHERE order_id IS NOT NULL DO NOTHING
-  RETURNING id INTO v_id;
-  IF v_id IS NULL THEN RETURN NULL; END IF;
-  SELECT unlock_buffer INTO v_buf FROM public.merchant_wallet_settings WHERE id = 1;
-  UPDATE public.merchant_commission_accounts SET
-    balance = v_new,
-    grace_started_at = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN now()
-                            WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_started_at END,
-    -- 749: snapshot the grace at episode start (§4f2, LESSON-033 — the
-    -- resolver value NOW); clear it when the episode clears; keep it
-    -- while it runs.
-    grace_hours_at_start = CASE WHEN v_new < 0 AND grace_started_at IS NULL THEN public._resolve_grace_hours('merchant', p_merchant, public._merchant_region(p_merchant))
-                                WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE grace_hours_at_start END,
-    locked_at = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE locked_at END,
-    override_until = CASE WHEN v_new >= COALESCE(v_buf, 0) THEN NULL ELSE override_until END,
-    updated_at = now()
-  WHERE merchant_id = p_merchant;
-  RETURN v_new;
-END;
-$function$;
+  SELECT prosrc INTO v_def FROM pg_proc
+   WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure;
+  IF v_def IS NULL THEN
+    RAISE EXCEPTION '1344 rollback: public._mwallet_post is missing; 533 must be present';
+  END IF;
+  v_md5 := md5(v_def);
+  IF v_md5 IN ('10b0362e3b21f2fbb7da423532599b4f', '896f0e21cc62314a4926da489d1f2915') THEN
+    RAISE NOTICE '1344 rollback: public._mwallet_post is already a pre-1344 body (md5 %)', v_md5;
+    RETURN;
+  END IF;
+  IF v_md5 <> 'c011b1c94b2e00a476087010de070238' THEN
+    RAISE EXCEPTION '1344 rollback: public._mwallet_post md5 is %, expected this file''s post-image c011b1c94b2e00a476087010de070238 or a pre-image 10b0362e3b21f2fbb7da423532599b4f / 896f0e21cc62314a4926da489d1f2915; nothing has been changed by this attempt', v_md5;
+  END IF;
+  v_out := replace(v_def, v_decl_old, v_decl_new);
+  IF position(v_ref_old in v_out) <> 1 THEN
+    RAISE EXCEPTION '1344 rollback: the refusal block is not where this rollback expects it in public._mwallet_post; nothing has been changed by this attempt';
+  END IF;
+  v_out := replace(v_out, v_ref_old, '');
+  v_out := replace(v_out, 'v_cbal', 'v_new');
+  IF md5(v_out) NOT IN ('10b0362e3b21f2fbb7da423532599b4f', '896f0e21cc62314a4926da489d1f2915') THEN
+    RAISE EXCEPTION '1344 rollback: the reverted body hashes to %, which is neither pre-image; nothing has been changed by this attempt', md5(v_out);
+  END IF;
+  EXECUTE 'CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid) RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''public'',''pg_temp'' AS $f$' || v_out || '$f$;';
+  RAISE NOTICE '1344 rollback: public._mwallet_post restored to the pre-1344 body, md5 %', md5(v_out);
+END
+$rb_mw$;
 REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 
 -- 533's lock state, restored exactly.

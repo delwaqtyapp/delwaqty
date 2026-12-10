@@ -42,8 +42,11 @@
 --     * A0 accepts captain_report_customer_refused in either form - the 2-arg
 --       alone (before this file) or the 3-arg alone (after it). Both at once, or
 --       neither, still aborts.
---     * the _mwallet_post pin accepts the 533+749 pre-image or this file's own
---       post-image, and nothing else. A later patch of that body still aborts.
+--     * the _mwallet_post pin accepts either pre-image (533+749, or 533+749+1320)
+--       or this file's own post-image, and nothing else. A later patch of that body
+--       still aborts. Measured at master df6c4a83c; the block above the pin names
+--       1320_money_funnels_reject_nan as the third author of that body and says why
+--       both pre-images are accepted.
 --   Everything else here is CREATE OR REPLACE, IF NOT EXISTS, or a state
 --   postcheck, so a second apply writes the same objects with the same text and
 --   changes no row. The one statement that is not conditional is the CREATE OR
@@ -351,21 +354,47 @@ ALTER TABLE public.merchant_commission_ledger
 -- The clock is recomputed here from the balance minus the unreversed refusal
 -- fees, so the two paths - the clock and the lock state - answer the same
 -- question with the same arithmetic.
--- The body is pinned by md5, not by resemblance. _mwallet_post has exactly two
--- authors before this file: 533 wrote it and 749 (P-MWALLET2) patched it to snapshot
--- the grace at episode start (grace_hours_at_start). This file replaces the whole body,
--- so it must replace that body and no other: 10b0362e is 533's body with 749's patch,
--- and 32497c2f is this file's own body, the text between the $function$ tags a few
--- lines below (md5 of that literal, 2506 bytes, computed from this file by md5sum of
--- the bytes between the tags - not read off a failure message). Either is accepted,
--- because a second apply finds its own post-image and must not refuse itself; any
--- third body - a later patch of this function - aborts here instead of being
--- overwritten. If it aborts, read the live body, port the new lines into the body
--- below, and re-pin both constants. The rollback restores the 10b0362e pre-image text.
--- The constant is derived from the bytes between the tags in the file that is applied,
--- not from its ancestor: taken off the pre-renumbering text it came out 771819d1 at
--- 2505 bytes, because the body carries a comment naming this file's number, and a pin
--- that describes its ancestor refuses the body it was written to protect.
+-- The body is pinned by md5, not by resemblance. _mwallet_post has three authors
+-- before this file: 533 wrote it, 749 (P-MWALLET2) patched it to snapshot the grace
+-- at episode start (grace_hours_at_start), and 1320_money_funnels_reject_nan spliced
+-- a non-finite-amount guard in after the zero check. This file replaces the whole
+-- body, so it must replace the body as those three left it and no other. Two
+-- pre-images are accepted, and both were measured on the bytes at master df6c4a83c:
+--   10b0362e (1791 bytes)  533 + 749, i.e. a database where 1320 has not run.
+--                          Production is at 1290, so production is such a database.
+--   896f0e21 (2560 bytes)  533 + 749 + 1320, the chain's state on master.
+-- c011b1c9 (3275 bytes) is this file's own body, the text between the $function$
+-- tags a few lines below - md5 of that literal, computed from this file by md5sum of
+-- the bytes between the tags, not read off a failure message. Any other body - a
+-- later patch of this function - aborts here instead of being overwritten.
+--
+-- A PIN IS A STATEMENT ABOUT A BODY AT A POINT IN THE CHAIN, NOT A CONSTANT OF THE
+-- FUNCTION. 10b0362e was the chain's body when this file was cut and stopped being
+-- it the moment 1320 landed above this file: the returns chain found 896f0e21 here
+-- and refused, which is the pin doing its job. The lesson is the ledger floor's,
+-- applied to a function body - read the chain to its end state and pin the last
+-- writer, not the creator. Re-pinning to 896f0e21 alone would have been the wrong
+-- fix: this file carries its own copy of the body, and that copy was derived from the
+-- 749 text, so it did not contain 1320's guard, and a re-pin with no port would have
+-- deleted a live guard on the next apply. The body below therefore carries 1320's
+-- guard verbatim, comment and all, in the position 1320 puts it.
+--
+-- THIS GUARD ACCEPTS TWO PRE-IMAGES. That is safe only because the body below is a
+-- literal that does not depend on which one was seen. If this body ever becomes
+-- conditional on the pre-image, the set is unsafe and must be cut to one.
+--
+-- 10b0362e is still accepted, and the reason is not symmetry. 1320 sits above
+-- production's 1290, so a database that has not applied 1320 still has the 749 body,
+-- and this file has to apply there without importing 1320's guard ahead of 1320.
+-- Accepting that pre-image is safe because 1320's apply is idempotent by anchor and
+-- not by md5: it looks for 'abs(p_amount) < ' in the definition and, finding it,
+-- raises a NOTICE and returns. So a 10b0362e database that applies this file and
+-- later applies 1320 neither double-guards nor aborts.
+--
+-- If the pin aborts, read the live body, port the new lines into the body below, and
+-- re-pin all three constants. The rollback reverts this file's own delta from the
+-- live body instead of writing one fixed text, so 1320's guard survives a rollback of
+-- this file.
 DO $w912$
 DECLARE
   v_md5 text;
@@ -376,8 +405,9 @@ BEGIN
     RAISE EXCEPTION '1344 aborted: _mwallet_post is missing (533 not applied)';
   END IF;
   IF v_md5 IS DISTINCT FROM '10b0362e3b21f2fbb7da423532599b4f'
-     AND v_md5 IS DISTINCT FROM '32497c2fb4329d93304ac5eb563fa466' THEN
-    RAISE EXCEPTION '1344 aborted: _mwallet_post md5 is %, expected the 533+749 pre-image 10b0362e3b21f2fbb7da423532599b4f or this file''s post-image 32497c2fb4329d93304ac5eb563fa466; re-pin before applying', v_md5;
+     AND v_md5 IS DISTINCT FROM '896f0e21cc62314a4926da489d1f2915'
+     AND v_md5 IS DISTINCT FROM 'c011b1c94b2e00a476087010de070238' THEN
+    RAISE EXCEPTION '1344 aborted: _mwallet_post md5 is %, expected one of the two pre-images 10b0362e3b21f2fbb7da423532599b4f (533+749, 1320 not applied) or 896f0e21cc62314a4926da489d1f2915 (533+749+1320), or this file''s post-image c011b1c94b2e00a476087010de070238; re-pin before applying', v_md5;
   END IF;
 END
 $w912$;
@@ -392,6 +422,16 @@ DECLARE
   v_refusal numeric; v_cbal numeric;
 BEGIN
   IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;
+  -- 1320: a post is signed, so this guard cannot be `> 0`: a negative amount is a debit and is
+  -- legitimate here, and zero is the no-op the line above already answers. What is not legitimate
+  -- is a value that is not a finite number at all, and abs() is the form that leaves the sign
+  -- alone: abs('NaN') is NaN and `NaN < 'Infinity'` is FALSE, so NaN and both infinities are
+  -- refused while every finite value of either sign passes. It refuses loudly instead of returning
+  -- NULL the way zero does, because a caller that computed a NaN has a bug and a silent no-op
+  -- would let it believe the money moved.
+  IF NOT (abs(p_amount) < 'Infinity'::numeric) THEN
+    RAISE EXCEPTION '1320: this post refuses an amount that is not a finite number';
+  END IF;
   INSERT INTO public.merchant_commission_accounts (merchant_id) VALUES (p_merchant) ON CONFLICT (merchant_id) DO NOTHING;
   SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant FOR UPDATE;
   v_new := a.balance + p_amount;

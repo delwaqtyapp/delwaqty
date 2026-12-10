@@ -40,7 +40,7 @@ TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
 NOVERDICT=0
 
-norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
+norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; return 0; }
 
 # The lane a producer string names, as one comparable key. The registry lists the strings verdicts
 # have actually used, and one lane can appear under more than one of them: `ci lane`, `delwaqty CI`
@@ -65,6 +65,7 @@ norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ */
 lane_canon() {
   if [ "$MUTANT" = "no_lane_canon_fold" ]; then norm "$1" | sed 's/^delwaqty //'; return 0; fi
   norm "$1" | tr '_-' '  ' | tr -s ' ' | sed -e 's/^delwaqty //' -e 's/ *$//' -e 's/ lane$//'
+  return 0
 }
 
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
@@ -86,6 +87,7 @@ canon_set() {
     s=""; for (i=0;i<n;i++) s = s (i ? " | " : "") out[i]
     print s
   }'
+  return 0
 }
 
 # producers_at_head <comments.json> <head> -> the PRODUCED BY values of the GO verdicts that name
@@ -106,6 +108,7 @@ producers_at_head() {
           h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
       | select($mut == "producer_from_any_head" or (.h | names_head($head)))
       | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+  return 0
 }
 
 # names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
@@ -150,6 +153,7 @@ lane_marker_errors() { # -> one line per marker that does not parse
       if (line ~ /^\[section:/ && line !~ /^\[section:[ \t]*(lanes|producers-only)[ \t]*\]$/) print line
     }
   ' "$LANE_LIST"
+  return 0
 }
 
 lane_section_entries() { # -> "<section><TAB><entry>" per entry, comments stripped
@@ -165,6 +169,7 @@ lane_section_entries() { # -> "<section><TAB><entry>" per entry, comments stripp
       printf "%s\t%s\n", sec, line
     }
   ' "$LANE_LIST"
+  return 0
 }
 
 # lane_registered <value> [approver|producer] -> 0 when the registry lists that lane.
@@ -224,6 +229,7 @@ approver_lanes() {
   done < <(printf '%s\n' "$1" | tr '|' '\n')
   [ "${#parts[@]}" -gt 0 ] || return 0
   printf '%s\n' "${parts[@]}"
+  return 0
 }
 
 money_paths_hit() {
@@ -231,11 +237,91 @@ money_paths_hit() {
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
     case "$f" in "$p"*) echo "  $f   (matched $p)"; break ;; esac
   done; done
+  return 0
 }
 # Not "money_paths_hit | grep -q .": grep -q exits at its first match, the writer can take SIGPIPE,
 # and under pipefail that reads as "no match" - a money diff classed non-money once it names more
 # than ~20 files. Capture first, then test; no pipe, so nothing can be cut off.
-is_money() { [ -n "$(money_paths_hit "$@")" ]; }
+is_money() { [ -n "$(money_paths_hit "$@")" ]; return $?; }
+
+# rpc_hits_from <hits.tsv> <out> -> the distinct money-RPC hits, or a refusal.
+#
+# The hits are collected as tab-separated text and turned into JSON here, so a filename that
+# contains a double quote cannot produce invalid JSON: it used to be printf'd straight into a JSON
+# object, and one quote in a path took the read into its default branch.
+rpc_hits_from() {
+  local raw=$1 out=$2
+  if [ "$MUTANT" = "hits_default_empty" ]; then
+    jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {file: .[0], rpc: .[1]}) | unique' "$raw" > "$out" 2>/dev/null || echo '[]' > "$out"
+    return 0
+  fi
+  if ! jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {file: .[0], rpc: .[1]}) | unique' "$raw" > "$out"; then
+    echo "REFUSED: the money-RPC hit list could not be read, so the gate cannot tell whether this pull request touches a money RPC"
+    return 1
+  fi
+  if ! jq -e 'type == "array"' "$out" > /dev/null 2>&1; then
+    echo "REFUSED: the money-RPC hit list is not a JSON array, so the gate cannot tell whether this pull request touches a money RPC"
+    return 1
+  fi
+  return 0
+}
+
+# read_changed_files <api-base> <pr> <dir> -> the changed-file pages, or a refusal.
+#
+# The page loop broke on `jq 'length' -gt 0`, and an error body is an object whose length is its key
+# count: {"message":..., "documentation_url":...} is 2, not 0. So a 403 rate limit did not break the
+# loop, it was written as page 1 and read as "fewer than 100, so that was the last page". The add
+# that followed then failed over [array, object], files.json ended up empty, and every later step
+# read "this pull request touches no lib/ or pos/ path": a money change judged as non-money, in the
+# read that decides whether the money rules apply at all.
+#
+# "The API stopped answering" and "there are no more files" are different facts and only one of them
+# is a reason to judge the pull request. Each page must be an array or the run refuses naming the
+# page; the assembled list must be an array before anything reads it; and the page cap refuses
+# rather than breaking, because a truncated list is a partial list.
+read_changed_files() {
+  local base=$1 n=$2 dir=$3 page=1 pg cnt got=0
+  if [ "$MUTANT" = "files_error_body" ]; then
+    # the old loop, kept so a case can go red without it
+    while :; do
+      pg=$(api "$base/pulls/$n/files?per_page=100&page=$page")
+      [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
+      printf '%s' "$pg" > "$dir/page_$page.json"
+      [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
+      page=$((page+1)); [ "$page" -gt 30 ] && break
+    done
+    jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json" 2>/dev/null || true
+    return 0
+  fi
+  while :; do
+    pg=$(api "$base/pulls/$n/files?per_page=100&page=$page")
+    if ! printf '%s' "$pg" | jq -e 'type == "array"' > /dev/null 2>&1; then
+      echo "REFUSED: page $page of the changed-file list on #$n is not a JSON array, so the gate cannot tell what this pull request touches"
+      return 1
+    fi
+    cnt=$(printf '%s' "$pg" | jq 'length')
+    printf '%s' "$pg" > "$dir/page_$page.json"; got=$((got + 1))
+    [ "$cnt" -lt 100 ] && break
+    page=$((page + 1))
+    if [ "$page" -gt 30 ]; then
+      echo "REFUSED: more than 3000 changed files on #$n, so the changed-file list cannot be read in one pass"
+      return 1
+    fi
+  done
+  if [ "$got" = 0 ]; then
+    echo "REFUSED: no page of the changed-file list on #$n could be read, so the gate cannot tell what it touches"
+    return 1
+  fi
+  if ! jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"; then
+    echo "REFUSED: the changed-file list on #$n could not be assembled from its pages"
+    return 1
+  fi
+  if ! jq -e 'type == "array"' "$dir/files.json" > /dev/null 2>&1; then
+    echo "REFUSED: the changed-file list on #$n is not a JSON array, so the gate cannot tell what this pull request touches"
+    return 1
+  fi
+  return 0
+}
 
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
@@ -261,6 +347,7 @@ verdict_of() {
       esac ;;
     *) echo OTHER ;;
   esac
+  return 0
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
@@ -273,6 +360,7 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
     f == 1 { next }
     /^[[:space:]]*>/ { next }
     { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+  return 0
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -592,8 +680,31 @@ gate() {
           else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
             | (($s | length) >= 7) and ($h | startswith($s))
           end;
+        # A12. The GO that answers a HOLD has to BE a verdict, and a verdict is what a comment says
+        # after fenced blocks and blockquotes are removed - the rule stated in the header of this
+        # file, and the rule verdict_of() has always applied. This filter tested the RAW body, so a lane could clear
+        # its own HOLD by posting a comment that quoted a GO inside a fence: `VERDICT: GO`, `HEAD:`,
+        # `APPROVED BY:`, all of it in a quotation and none of it a verdict. The rule protecting HOLDs
+        # was weaker than the rule reading GOs, which is the wrong way round.
+        def unquoted:
+          ( split("\n")
+            | reduce .[] as $l ({ fence: false, keep: [] };
+                if ($l | test("^[[:space:]]*```")) then .fence = (.fence | not)
+                elif .fence then .
+                elif ($l | test("^[[:space:]]*>")) then .
+                else .keep += [$l] end)
+            | .keep | join("\n") );
+        # Opening lines only, the shape verdict_of() reads: VERDICT: GO, or a HEAD: line and then
+        # VERDICT: GO. A GO mentioned in the middle of a paragraph is a mention, not a verdict.
+        def opens_go:
+          ( unquoted | split("\n") | map(select(test("\\S"))) ) as $l
+          | ( (($l[0] // "") | ascii_downcase) | test("^verdict:[[:space:]]*go") )
+            or ( (($l[0] // "") | ascii_downcase | test("^head:"))
+                 and ((($l[1] // "") | ascii_downcase) | test("^verdict:[[:space:]]*go")) );
         [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
-          | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
+          | select(if $mut == "raw_fence_hold"
+                   then (($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
+                   else ($b | opens_go) end)
           | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
           | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
         ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
@@ -652,6 +763,7 @@ job_block() { # <workflow> <job id> -> that job's lines
     /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { name=$0; sub(/^  /,"",name); sub(/:.*/,"",name); inblk=(name==want) }
     inblk { print }
   ' "$1"
+  return 0
 }
 
 assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate is anchored
@@ -709,6 +821,63 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
 
   if [ "$bad" = 0 ]; then echo "anchored: the gate job reads the registry and the script from the pull request's base commit"; fi
   return "$bad"
+}
+
+# --- every function answers with its own status ----------------------------------------------
+# A function whose last statement is a cleanup returns the cleanup's status. fetch_comments ended
+# with `rm -rf "$ftmp"`, so a jq that failed to write the verdict list left the function reporting
+# success and the caller's `if ! fetch_comments` could not fire. The rule is not about that one
+# function: no function in this file may end on a statement whose status is not its own answer.
+assert_explicit_returns() { # <script> [min functions] -> 0 when every function ends with a return
+  local script=$1 min=${2:-27}
+  if [ "$MUTANT" = "no_return_rule" ]; then return 0; fi
+  if [ ! -r "$script" ]; then
+    echo "REFUSED: $script is not readable, so the functions in it cannot be checked"
+    return 1
+  fi
+  local report nfuncs nbad
+  report=$(awk '
+    /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/ {
+      name=$0; sub(/\(.*/, "", name); lineno=NR
+      if ($0 ~ /\}[ \t]*$/) {
+        n++
+        body=$0; sub(/^[^{]*\{/, "", body); sub(/\}[ \t]*$/, "", body); sub(/[ \t]+$/, "", body)
+        if (body !~ /return[ \t]+[^ \t]/) { nbad++; printf "BAD %s (line %d): a one-line body with no return status\n", name, lineno }
+        next
+      }
+      inblk=1; last=""; ref=0; zret=1; next
+    }
+    inblk && /^}[ \t]*$/ {
+      inblk=0; n++
+      if (last !~ /^return[ \t]+[^ \t]/) { nbad++; printf "BAD %s (line %d): last statement is %s\n", name, lineno, (last == "" ? "empty" : last) }
+      if (last !~ /^return([ \t;]|$)/) { nbad++; printf "BAD %s (line %d): last statement is %s\n", name, lineno, (last == "" ? "empty" : last) }
+      if (ref && zret) { nbad++; printf "BAD %s (line %d): prints a refusal and every return in it is return 0\n", name, lineno }
+      next
+    }
+    inblk {
+      line=$0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
+      if (line == "" || line ~ /^#/) next
+      if (line ~ /echo[^|;]*REFUSED/) ref=1
+      if (line ~ /(^|[^a-z])return[ \t]/) { if (line ~ /return[ \t]+[^0 \t;]/) zret=0 }
+      last=line
+    }
+    END { printf "functions %d\n", n }
+  ' "$script")
+  nfuncs=$(printf '%s\n' "$report" | sed -n 's/^functions //p')
+  nbad=$(printf '%s\n' "$report" | grep -c '^BAD' || true)
+  # A scanner that finds nothing agrees with everything, so a scan that comes back short is a
+  # refusal rather than a pass. The floor is the number of functions the file has.
+  if [ "${nfuncs:-0}" -lt "$min" ]; then
+    echo "REFUSED: the function scan found only ${nfuncs:-0} functions in $script, so this check cannot be trusted"
+    return 1
+  fi
+  if [ "$nbad" != 0 ]; then
+    printf '%s\n' "$report" | grep '^BAD'
+    echo "REFUSED: $nbad function(s) in $script end on a statement that is not an explicit return"
+    return 1
+  fi
+  echo "every one of $nfuncs functions in $script ends with an explicit return"
+  return 0
 }
 
 self_test() {
@@ -1077,9 +1246,182 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- A12: a fenced quote is not a verdict, and it must not clear a HOLD ---------------------
+  # The holding lane posts a comment that quotes a GO inside a fence, HEAD and APPROVED BY and all.
+  # The raw-body test read that as an answering GO and lifted the HOLD; the answer has to be a
+  # verdict, and a verdict is what the comment says after the fences and quotes are removed.
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 1)" \
+    "$(cmt "Reviewed. For reference, my earlier verdict was:
+
+\`\`\`
+HEAD: $head
+VERDICT: GO
+APPROVED BY: security reviewer
+PRODUCED BY: ci lane
+\`\`\`" 3)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 4)" > "$tmp/zph1.json"
+  run_case "zph1 a fenced GO quoted by the holding lane does not answer its own HOLD" 2 "$tmp/money.json" "ci lane" "" "$tmp/zph1.json" "" "posted a HOLD"
+
+  # --- A11: every page of comments is read ---------------------------------------------------
+  # One page of 100 returns the OLDEST hundred, so a HOLD posted after them is invisible and the
+  # gate decides on the GOs above it. 120 comments: 119 GOs and one security HOLD at position 119.
+  # Read only the first page and the HOLD is not in the list at all.
+  page_cmt() { jq -nc --arg b "$1" --argjson at "$2" '{user:{login:"delwaqtyapp"}, body:$b, created_at:"2026-12-10T10:00:00Z", id:$at}'; }
+  { for i in $(seq 1 100); do page_cmt "$(body "$head" GO 'code reviewer' 'ci lane')" "$i"; done; } | jq -s . > "$tmp/page1.json"
+  { for i in $(seq 101 118); do page_cmt "$(body "$head" GO 'code reviewer' 'ci lane')" "$i"; done
+    page_cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 119
+    page_cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 120; } | jq -s . > "$tmp/page2.json"
+  # The stub answers page 1 and page 2 however many times it is asked, and an empty array after that.
+  api() {
+    # The page number is the last thing in the URL, so read it off the end: `*page=1*` would also
+    # match `page=10` and the loop would run to its guard instead of stopping at the short page.
+    local pg=${1##*page=}
+    case "$pg" in
+      1) cat "$tmp/page1.json" ;;
+      2) cat "$tmp/page2.json" ;;
+      *) printf '[]' ;;
+    esac
+  }
+  local paged_out paged_rc paged_go paged_hold paged_ok=1
+  paged_out=$(fetch_comments "https://api.github.com/repos/x/y" 7 "$tmp/paged.json" 2>&1); paged_rc=$?
+  paged_go=$(jq '[.[] | select(.body|test("(?m)^VERDICT: GO"))] | length' "$tmp/paged.json" 2>/dev/null || echo 0)
+  paged_hold=$(jq '[.[] | select(.body|test("(?m)^VERDICT: HOLD"))] | length' "$tmp/paged.json" 2>/dev/null || echo 0)
+  [ "$paged_rc" = 0 ] && [ "${paged_go:-0}" = 119 ] && [ "${paged_hold:-0}" = 1 ] || paged_ok=0
+  if [ "$paged_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zpg1 every page of comments is read (exit $paged_rc, $paged_go GO and $paged_hold HOLD)"
+  else failn=$((failn+1)); echo "FAIL  zpg1 every page of comments is read (exit $paged_rc, $paged_go GO and $paged_hold HOLD, wanted 119 GO and 1 HOLD)"; fi
+  printf '%s\n' "$paged_out" | sed 's/^/      /'
+
+  # --- the read's status is the read's, not the cleanup's -------------------------------------
+  # fetch_comments ended with `rm -rf "$ftmp"` and no return, so its status was rm's. A jq that
+  # failed to write the verdict list left a 0-byte file, the caller's `if ! fetch_comments` never
+  # fired, and the gate judged a head with no verdicts on it. Nothing to judge publishes nothing,
+  # so an earlier success at that head stands and the HOLD posted after it is outvoted.
+  jq -nc --arg b "$(body "$head" GO 'code reviewer' 'ci lane')" '{user:{login:"delwaqtyapp"}, body:$b, created_at:"2026-12-10T10:00:00Z", id:1}' | jq -s . > "$tmp/one.json"
+  api() { cat "$tmp/one.json"; }
+  local sw_out sw_rc sw_n sw_ok=1
+  sw_out=$(fetch_comments "https://api.github.com/repos/x/y" 7 "$tmp/good.json" 2>&1); sw_rc=$?
+  sw_n=$(jq 'length' "$tmp/good.json" 2>/dev/null || echo -1)
+  [ "$sw_rc" = 0 ] && [ "${sw_n:-0}" = 1 ] || sw_ok=0
+  if [ "$sw_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zsw1a a comment list that could be written is reported as read (exit $sw_rc, $sw_n entries)"
+  else failn=$((failn+1)); echo "FAIL  zsw1a a comment list that could be written is reported as read (exit $sw_rc, $sw_n entries, wanted 0 and 1)"; fi
+  printf '%s\n' "$sw_out" | sed 's/^/      /'
+
+  sw_ok=1
+  sw_out=$(fetch_comments "https://api.github.com/repos/x/y" 7 "$tmp/no-such-dir/comments.json" 2>&1); sw_rc=$?
+  [ "$sw_rc" != 0 ] || sw_ok=0
+  printf '%s' "$sw_out" | grep -q 'verdicts are not all here' || sw_ok=0
+  if [ "$sw_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zsw1b a verdict list that could not be written is a refusal, not a success"
+  else failn=$((failn+1)); echo "FAIL  zsw1b a verdict list that could not be written is a refusal, not a success (exit $sw_rc)"; fi
+  printf '%s\n' "$sw_out" | sed 's/^/      /'
+
+  # --- a hit list that cannot be read is not an empty hit list ---------------------------------
+  # The read defaulted to '[]', which the gate reads as "no money RPC here", with 2>/dev/null
+  # hiding why. A money change then dropped to the weaker path.
+  local h_rc h_n h_file h_ok
+  printf 'lib/features/customer/wallet/presentation/wallet_page.dart\twallet_topup\n' > "$tmp/hits.tsv"
+  rpc_hits_from "$tmp/hits.tsv" "$tmp/hits.json"; h_rc=$?
+  h_n=$(jq 'length' "$tmp/hits.json" 2>/dev/null || echo -1)
+  h_file=$(jq -r '.[0].file // ""' "$tmp/hits.json" 2>/dev/null)
+  h_ok=1; [ "$h_rc" = 0 ] && [ "${h_n:-0}" = 1 ] && [ "$h_file" = "lib/features/customer/wallet/presentation/wallet_page.dart" ] || h_ok=0
+  if [ "$h_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zsw2a a readable hit list becomes the money-RPC list (exit $h_rc, $h_n hit)"
+  else failn=$((failn+1)); echo "FAIL  zsw2a a readable hit list becomes the money-RPC list (exit $h_rc, $h_n hit, file '$h_file')"; fi
+
+  printf 'lib/a"b.dart\twallet_topup\n' > "$tmp/hits_q.tsv"
+  rpc_hits_from "$tmp/hits_q.tsv" "$tmp/hits_q.json"; h_rc=$?
+  h_file=$(jq -r '.[0].file // ""' "$tmp/hits_q.json" 2>/dev/null)
+  if [ "$h_rc" = 0 ] && [ "$h_file" = 'lib/a"b.dart' ]; then pass=$((pass+1)); echo "PASS  zsw2b a filename containing a double quote survives as a filename"
+  else failn=$((failn+1)); echo "FAIL  zsw2b a filename containing a double quote survives as a filename (exit $h_rc, file '$h_file')"; fi
+
+  sw_out=$(rpc_hits_from "$tmp/no-such-hits.tsv" "$tmp/hits2.json" 2>&1); h_rc=$?
+  h_ok=1; [ "$h_rc" != 0 ] || h_ok=0
+  printf '%s' "$sw_out" | grep -q 'money-RPC hit list could not be read' || h_ok=0
+  if [ "$h_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zsw2c a hit list that cannot be read is a refusal, not an empty list"
+  else failn=$((failn+1)); echo "FAIL  zsw2c a hit list that cannot be read is a refusal, not an empty list (exit $h_rc)"; fi
+  printf '%s\n' "$sw_out" | sed 's/^/      /'
+
+  # --- every function answers with its own status ----------------------------------------------
+  # The rule is checked on the file, and the check is checked on a function that breaks it: an
+  # assertion that has never been red is an assertion about nothing.
+  ret_case() { # name want script min
+    local name=$1 want=$2 rs=$3 rmin=$4 rout rgot rok=1
+    rout=$(assert_explicit_returns "$rs" "$rmin" 2>&1); rgot=$?
+    [ "$rgot" = "$want" ] || rok=0
+    if [ "$rok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $rgot)"; else failn=$((failn+1)); echo "FAIL  $name (exit $rgot, wanted $want)"; fi
+    printf '%s\n' "$rout" | sed 's/^/      /'
+  }
+  printf 'f() {\n  rm -rf /tmp/x\n}\n' > "$tmp/noret.sh"
+  ret_case "zsw3 every function in the gate ends with an explicit return, and a function that ends on its cleanup is caught" 0 "$GS" 27
+  ret_case "zsw3b the same scan over one function that ends on its cleanup reports it" 1 "$tmp/noret.sh" 1
+  printf 'g() {\n  rm -rf /tmp/x\n  return\n}\n' > "$tmp/bare.sh"
+  ret_case "zsw3c a bare return, which answers with the previous status, is caught too" 1 "$tmp/bare.sh" 1
+
+  # --- the read that decides whether the money rules apply at all -------------------------------
+  # api is curl -sS, so a 403 rate limit returns an error OBJECT, and jq 'length' on an object is its
+  # key count: {"message":..,"documentation_url":..} is 2, not 0. The loop did not break on that; it
+  # wrote the error body as page 1, read "2 < 100, so that was the last page", and the add that
+  # followed failed over [array, object]. files.json ended up empty and a money pull request was
+  # judged as touching no lib/ or pos/ path.
+  local fd="$tmp/fd" rf_out rf_rc rf_ok rf_n
+  mkdir -p "$fd"
+  api() { printf '%s' '{"message":"API rate limit exceeded","documentation_url":"https://docs.github.com"}'; }
+  rf_out=$(read_changed_files "https://api.github.com/repos/x/y" 7 "$fd" 2>&1); rf_rc=$?
+  rf_ok=1; [ "$rf_rc" != 0 ] || rf_ok=0
+  printf '%s' "$rf_out" | grep -q 'page 1 of the changed-file list on #7 is not a JSON array' || rf_ok=0
+  if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf1 an error body on the changed-file read is a refusal, not an empty file list"
+  else failn=$((failn+1)); echo "FAIL  zrf1 an error body on the changed-file read is a refusal, not an empty file list (exit $rf_rc)"; fi
+  printf '%s\n' "$rf_out" | sed 's/^/      /'
+
+  rm -rf "$fd"; mkdir -p "$fd"
+  jq -n '[range(1;101) | {filename:"lib/x\(.).dart"}]' > "$tmp/f1.json"
+  jq -n '[{filename:"pos/a.cs"},{filename:"pos/b.cs"}]' > "$tmp/f2.json"
+  api() { case "${1##*page=}" in 1) cat "$tmp/f1.json" ;; 2) cat "$tmp/f2.json" ;; *) printf '[]' ;; esac; }
+  rf_out=$(read_changed_files "https://api.github.com/repos/x/y" 7 "$fd" 2>&1); rf_rc=$?
+  rf_n=$(jq 'length' "$fd/files.json" 2>/dev/null || echo -1)
+  rf_ok=1; [ "$rf_rc" = 0 ] && [ "${rf_n:-0}" = 102 ] || rf_ok=0
+  if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf2 two array pages become one list of 102 files (exit $rf_rc, $rf_n files)"
+  else failn=$((failn+1)); echo "FAIL  zrf2 two array pages become one list of 102 files (exit $rf_rc, $rf_n files, wanted 0 and 102)"; fi
+
+  rm -rf "$fd"; mkdir -p "$fd"
+  api() { cat "$tmp/f1.json"; }
+  rf_out=$(read_changed_files "https://api.github.com/repos/x/y" 7 "$fd" 2>&1); rf_rc=$?
+  rf_ok=1; [ "$rf_rc" != 0 ] || rf_ok=0
+  printf '%s' "$rf_out" | grep -q 'more than 3000 changed files on #7' || rf_ok=0
+  if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf3 a page cap that is reached is a refusal, not a short list"
+  else failn=$((failn+1)); echo "FAIL  zrf3 a page cap that is reached is a refusal, not a short list (exit $rf_rc)"; fi
+  printf '%s\n' "$rf_out" | sed 's/^/      /'
+  # The arm zsw3 and zsw3b do not cover: fetch_comments printed its refusal and returned 0, so the
+  # refusal was written and the caller's `if !` could not fire. A function whose last statement is a
+  # return is still wrong when that return is the only status it can ever answer with.
+  printf 'f() {\n  if [ -z "$1" ]; then echo "REFUSED: there is nothing to read"; fi\n  return 0\n}\n' > "$tmp/fallthrough.sh"
+  ret_case "zft a refusal that can only reach return 0 is a finding, even though the last statement is a return" 1 "$tmp/fallthrough.sh" 1
+  printf 'f() {\n  if [ -z "$1" ]; then echo "REFUSED: there is nothing to read"; return 1; fi\n  echo ok\n  return 0\n}\n' > "$tmp/refok.sh"
+  ret_case "zfu a refusal with its own return, and a closing return 0, is clean" 0 "$tmp/refok.sh" 1
+
+  # --- a missing registry is not an empty one ---------------------------------------------------
+  # The registry is the file beside this script (assert_gate_anchoring requires it to be), so a copy
+  # run from a temp directory has none. It used to run anyway: the whole suite against no registered
+  # lanes, 23 cases failing with messages about verdicts instead of the missing file. The copy must
+  # refuse once, name the path, and stop before any case runs.
+  # A nested run must not recurse: without this guard, a broken refusal would spawn a full suite
+  # inside a full suite, which is exactly what the mutant run does.
+  if [ "${GATE_SELFTEST_NESTED:-0}" = 1 ]; then
+    echo "SKIP  zrg1 a copy with no registry refuses (this run is the nested copy)"
+  else
+    cp "$GS" "$tmp/copy.sh"
+    local rg_out rg_rc rg_ok=1
+    rg_out=$(cd "$tmp" && GATE_SELFTEST_NESTED=1 bash "$tmp/copy.sh" --self-test 2>&1); rg_rc=$?
+    [ "$rg_rc" != 0 ] || rg_ok=0
+    printf '%s' "$rg_out" | grep -qF "the lane registry at $tmp/lanes.txt could not be read" || rg_ok=0
+    printf '%s' "$rg_out" | grep -q '^self-test:' && rg_ok=0
+    if [ "$rg_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrg1 a copy with no registry refuses, names the path and stops (exit $rg_rc)"
+    else failn=$((failn+1)); echo "FAIL  zrg1 a copy with no registry refuses, names the path and stops (exit $rg_rc)"; fi
+    printf '%s\n' "$rg_out" | head -3 | sed 's/^/      /'
+  fi
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
+  return $?
 }
 
 # --- mutation driver ----------------------------------------------------------
@@ -1126,6 +1468,15 @@ mutations() {
   mutate no_headless_nogo zpg
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
+  # A11 and A12: the two holes the review found in the comment read.
+  mutate no_paginate zpg1
+  mutate raw_fence_hold zph1
+  # The two holes the review found in the comment read, and the rule that keeps the class out.
+  mutate swallow_read_status zsw1b
+  mutate hits_default_empty zsw2c
+  mutate no_return_rule zsw3b
+  mutate no_registry_refusal zrg1
+  mutate files_error_body zrf1 zrf3
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
@@ -1134,7 +1485,67 @@ mutations() {
 # --- live mode ---------------------------------------------------------------
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
-api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; return $?; }
+
+# fetch_comments <api-base> <pr> <out> -> every comment on the pull request, oldest first.
+#
+# A11. One page of 100 is not the comment list. The API returns comments OLDEST first, so
+# `?per_page=100` on its own drops the NEWEST verdicts on exactly the pull requests that have been
+# argued over most - and the verdict that goes missing first is a late HOLD, while the GOs it answers
+# stay visible. The gate then merges on what it can still see. Measured on the gate as it shipped at
+# 1a765ecb: one call, no page parameter, comments read oldest first.
+#
+# Every page is read until a short one arrives, the result is sorted by (at, id) so the order the
+# reduction depends on is the gate's and not the API's default, and any page that cannot be read or
+# is not a JSON array is a refusal: a partial comment list is a partial verdict list, and the gate
+# must not decide on one.
+fetch_comments() {
+  local base=$1 n=$2 out=$3 page=1 cnt files=()
+  # Named ftmp, not tmp: bash locals are dynamically scoped, so a `local tmp` here would be the
+  # variable an `api()` stub in the suite writes its pages to, and the two would collide.
+  local ftmp; ftmp=$(mktemp -d)
+  while :; do
+    if [ "$MUTANT" = "no_paginate" ] && [ "$page" -gt 1 ]; then break; fi
+    if ! api "$base/issues/$n/comments?per_page=100&page=$page" > "$ftmp/p$page.json"; then
+      echo "REFUSED: page $page of the comments on #$n could not be read, so the verdicts are not all here"
+      rm -rf "$ftmp"; return 1
+    fi
+    if ! jq -e 'type == "array"' "$ftmp/p$page.json" > /dev/null 2>&1; then
+      echo "REFUSED: page $page of the comments on #$n is not a JSON array, so the verdicts are not all here"
+      rm -rf "$ftmp"; return 1
+    fi
+    cnt=$(jq 'length' "$ftmp/p$page.json")
+    files+=("$ftmp/p$page.json")
+    [ "$cnt" -lt 100 ] && break
+    page=$((page + 1))
+    if [ "$page" -gt 100 ]; then
+      echo "REFUSED: more than 10000 comments on #$n, so the verdicts cannot be read in one pass"
+      rm -rf "$ftmp"; return 1
+    fi
+  done
+  # The reduction's status is the reduction's, not the cleanup's. This function used to end with
+  # `rm -rf "$ftmp"`, so its status was rm's: a jq that failed wrote a 0-byte verdict list, the
+  # caller's `if ! fetch_comments` never fired, and the gate judged a head with no verdicts on it.
+  # Nothing to judge publishes nothing, so an earlier success at that same head stands - and a HOLD
+  # posted after it is outvoted by the GO it answers.
+  local jrc=0
+  jq -s --arg login "$VERDICT_LOGIN" 'add // []
+    | [ .[] | select(.user.login == $login)
+        | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]
+    | sort_by(.at, .id)' "${files[@]}" > "$out" || jrc=$?
+  if [ "$MUTANT" != "swallow_read_status" ]; then
+    if [ "$jrc" != 0 ]; then
+      echo "REFUSED: the comments on #$n could not be reduced to a verdict list (jq exited $jrc), so the verdicts are not all here"
+      rm -rf "$ftmp"; return 1
+    fi
+    if ! jq -e 'type == "array"' "$out" > /dev/null 2>&1; then
+      echo "REFUSED: the verdict list for #$n is not a JSON array, so the verdicts are not all here"
+      rm -rf "$ftmp"; return 1
+    fi
+  fi
+  rm -rf "$ftmp"
+  return 0
+}
 
 conclusion_for() {
   # The conclusion a required context may carry for this outcome. A required status check is
@@ -1147,6 +1558,7 @@ conclusion_for() {
     4) echo absent ;;
     *) echo failure ;;
   esac
+  return 0
 }
 
 # gos_at_head <comments.json> <head> -> how many GO verdicts name that head. Same reader as
@@ -1162,6 +1574,7 @@ gos_at_head() {
       | select(.body|test("(?m)^VERDICT:\\s*GO"))
       | ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // ""))
       | select(names_head($head)) ] | length' "$1" 2>/dev/null || echo 0
+  return 0
 }
 
 # --- one entry point for "who approved this head" ------------------------------
@@ -1191,6 +1604,7 @@ judge_head() { # <dir> [approved] [produced_raw]
     return 4
   fi
   gate "$dir" "$produced" "$approved" "$produced_raw"
+  return $?
 }
 
 live() {
@@ -1204,21 +1618,11 @@ live() {
   mergeable=$(printf '%s' "$pr" | jq -r '.mergeable')
   if [ -z "$head" ] || [ -z "$base_sha" ]; then echo "REFUSED: could not read the head and base of #$n"; return 2; fi
 
-  local page=1 pg
-  while :; do
-    pg=$(api "$api/pulls/$n/files?per_page=100&page=$page")
-    [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
-    printf '%s' "$pg" > "$dir/page_$page.json"
-    [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
-    page=$((page+1)); [ "$page" -gt 30 ] && break
-  done
-  if [ ! -f "$dir/page_1.json" ]; then
-    echo "REFUSED: the changed-file list could not be read for #$n, so the gate cannot tell what it touches"
+  if ! read_changed_files "$api" "$n" "$dir"; then
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
-  jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
 
-  local hits="$dir/hits.jsonl"; : > "$hits"
+  local hits="$dir/hits.tsv"; : > "$hits"
   jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$dir/files.json" |
   while IFS=$(printf '\t') read -r fname b64; do
     [ -n "$fname" ] || continue
@@ -1226,12 +1630,17 @@ live() {
       case "$line" in +++*|---*|@@*) continue ;; +*|-[!-]*) ;; *) continue ;; esac
       for r in "${MONEY_RPCS[@]}"; do
         if grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)" <<<"$line"; then
-          printf '{"file":"%s","rpc":"%s"}\n' "$fname" "$r"
+          printf '%s\t%s\n' "$fname" "$r"
         fi
       done
     done
   done > "$hits"
-  jq -s 'unique' "$hits" > "$dir/rpc_hits.json" 2>/dev/null || echo '[]' > "$dir/rpc_hits.json"
+  # A hit list that cannot be read is not an empty hit list. This read used to default to '[]' with
+  # 2>/dev/null, and the gate reads '[]' as "this pull request touches no money RPC": a money change
+  # dropped to the weaker path and the reason was thrown away.
+  if ! rpc_hits_from "$hits" "$dir/rpc_hits.json"; then
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
 
   # staleness: commits on the base branch since the merge-base that touch a file this PR changes
   local cmp mb touched
@@ -1248,9 +1657,11 @@ live() {
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
-  api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
-    > "$dir/comments.json"
+  # A11: every page, not the first hundred. fetch_comments() carries the measurement and why the
+  # verdicts a single page loses are the newest ones.
+  if ! fetch_comments "$api" "$n" "$dir/comments.json"; then
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
@@ -1267,11 +1678,30 @@ live() {
   return $rc
 }
 
+# A missing registry is not an empty one.
+#
+# LANE_LIST is the file beside this script, and assert_gate_anchoring() requires it to be: the
+# registry and the gate must come from the same checkout. So a copy of this file run from anywhere
+# else has no registry at all, and running anyway means every lane is unregistered - the suite runs
+# 85 cases against nothing and 23 of them fail naming verdicts rather than the missing file, and the
+# gate itself refuses every GO for a reason that is not the reviewer's fault. Refuse once, name the
+# path, and say what to do about it.
+require_registry() {
+  if [ "$MUTANT" = "no_registry_refusal" ]; then return 0; fi
+  if [ ! -r "$LANE_LIST" ]; then
+    echo "REFUSED: the lane registry at $LANE_LIST could not be read; this is not an empty registry and the gate will not run against one. Run this script from the tool/ directory it was checked out in, or restore that file." >&2
+    return 1
+  fi
+  return 0
+}
+
 case "${1:-}" in
   --self-test)
+    require_registry || exit 2
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;
   --pr)
+    require_registry || exit 2
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
     while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;

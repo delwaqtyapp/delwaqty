@@ -38,7 +38,13 @@ jobs:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
     name: merge gate
-    if: github.event_name == 'pull_request'
+    # A GO is an issue comment, so a gate that only runs on pull_request events is permanently one
+    # event behind: the check it writes describes the head as it was before the signature existed,
+    # and every merge in this repository needs someone to manufacture a pull_request event (the
+    # gate-rerun label) to make the gate notice something that already happened. The trigger was
+    # always there - issue_comment has been in this workflow - but this job was conditioned away
+    # from it, so a comment only ever reached the report job below.
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -48,9 +54,39 @@ jobs:
       issues: read
       checks: write
     steps:
+      # The number, head and base are resolved here, from the event where it carries them and from
+      # the API where it does not. On an issue_comment event `github.event.pull_request.base.sha` is
+      # empty, and a gate that fell through to an empty base would check out an empty tree, find
+      # nothing to object to and write a GATE PASS. That is a check that passes because it checked
+      # nothing, so an unresolvable base is a hard failure here, never a warning and never a skip.
+      - name: Resolve the pull request, its head and its base
+        id: pr
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          number="$EVENT_NUMBER"; head="$EVENT_HEAD"; base="$EVENT_BASE"
+          if [ -z "${number:-}" ]; then echo "::error::no pull request number in the event payload"; exit 1; fi
+          if [ -z "${head:-}" ] || [ -z "${base:-}" ]; then
+            api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+            pr=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls/$number") || true
+            head=$(printf '%s' "$pr" | jq -r '.head.sha // empty' 2>/dev/null || true)
+            base=$(printf '%s' "$pr" | jq -r '.base.sha // empty' 2>/dev/null || true)
+          fi
+          if [ -z "${head:-}" ] || [ -z "${base:-}" ]; then
+            echo "::error::could not resolve the head and base of #$number, so there is nothing to judge. Refusing rather than judging an empty tree."
+            exit 1
+          fi
+          echo "resolved #$number head $head base $base"
+          { echo "number=$number"; echo "head_sha=$head"; echo "base_sha=$base"; } >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ steps.pr.outputs.base_sha }}
           persist-credentials: false
           fetch-depth: 1
       - name: The gate must exist on the base branch
@@ -64,11 +100,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
           # The head this run was created for, from the event rather than read live: a run that
           # reads the head at the end of its work can post a conclusion about a commit it never
           # looked at, which is the same defect in a new place.
-          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_HEAD: ${{ steps.pr.outputs.head_sha }}
         run: |
           set +e
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
@@ -77,6 +113,18 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head in the event payload"; exit 1; fi
+
+          # The head moved while this run was working: the comment that started it named a tree that
+          # is no longer the one on the branch. Refuse rather than stamp a conclusion about a commit
+          # this run never looked at - that is the stale-verdict problem coming back through a
+          # comment-triggered door.
+          now=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
+          if [ -z "$now" ]; then echo "::error::could not re-read the head of #$PR_NUMBER"; exit 1; fi
+          if [ "$now" != "$head" ]; then
+            echo "::error::the head moved from $head to $now while this run was judging it; refusing to write a conclusion about a commit it did not judge"
+            exit 1
+          fi
 
           # Is there a GO naming this head? That is the one question that separates "nobody has
           # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
@@ -101,6 +149,20 @@ jobs:
           existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          # A comment-triggered run must never weaken a verdict already written at this head. For a
+          # fixed head the answer is a function of the check runs and the verdict comments at it, so
+          # a second run computes the same conclusion - except in the window where a required
+          # context is being re-run and reports in_progress, which would turn a GATE PASS into a
+          # failure because somebody commented while CI restarted. That would make a mergeable PR
+          # unmergeable for saying thank you, so a success is never downgraded here.
+          if [ -n "$existing" ]; then
+            prev=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" | jq -r '.conclusion // empty')
+            if [ "$prev" = "success" ] && [ "$concl" != "success" ]; then
+              echo "verdict-lanes $existing is already success at $head and this run computed $concl; not downgrading"
+              exit 0
+            fi
+          fi
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "$existing" ]; then
             jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json

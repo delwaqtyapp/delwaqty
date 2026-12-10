@@ -21,6 +21,7 @@ on:
       - '.github/workflows/**'
       - 'tool/check_ci_lists.py'
       - 'tool/check_rollback_coverage.py'
+      - 'tool/check_marker_agreement.py'
       # The rollback directory still triggers this job because deleting a
       # rollback file is how a migration stops being checked.
       - 'supabase/rollback/**'
@@ -48,6 +49,16 @@ jobs:
         # make is gone with the list itself, because check_rollback_coverage.py
         # now sweeps every migration that ships a rollback. See the header.
         run: python3 tool/check_ci_lists.py
+      - name: Self-test the marker agreement checker
+        run: python3 tool/check_marker_agreement.py --self-test
+      - name: Every marker a check looks for is a marker its own file writes
+        # A marker is a contract between the place that inserts it and the place
+        # that looks for it, and nothing made the two ends agree. 1274 asked for
+        # "/* 1274 A */" while writing "/* 1274 A: ... */": its guard could never
+        # fire, its postcheck failed a correct chain in CI after the review had
+        # passed, and its rollback precheck refused every time, which nobody would
+        # have found until someone needed to undo it under pressure.
+        run: python3 tool/check_marker_agreement.py
       - name: Self-test the rollback coverage checker
         run: python3 tool/check_rollback_coverage.py --self-test
       - name: A rollback on the base branch is still here, or its migration went with it

@@ -380,6 +380,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The merge gate's own rules, in a REQUIRED context. merge-gate-tests.yml already runs this
+      # suite, but that workflow is not a required status check, so a red self-test there cannot
+      # block a merge - a rule with a test that cannot stop anything. This is the same suite in the
+      # context the gate requires, and it carries the assertion that the gate reads its registry
+      # from the pull request's base commit. No fixture can express that one: gate() cannot see the
+      # pull request's registry at all, so it is asserted against .github/workflows/merge-gate.yml
+      # itself and proved by copies of that file with each property removed.
+      - name: The merge gate's own rules, and the anchoring of the workflow that runs it
+        run: bash tool/merge_gate.sh --self-test
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}

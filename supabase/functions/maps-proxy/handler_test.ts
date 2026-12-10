@@ -138,3 +138,185 @@ Deno.test("handler: sessiontoken is forwarded to Google unchanged", async () => 
     Deno.env.delete("GOOGLE_MAPS_SERVER_KEY");
   }
 });
+
+// TEST 4 — attribution: a call carrying a session token is recorded as
+// belonging to its owner. The handler reads sub/role from the JWT for
+// attribution and logging, never for rejection: guest search stays open
+// (anon is what delivers it), and signed-in traffic must still be
+// attributable so abuse can be traced to an account. Without this test, a
+// refactor could drop the claim reading while every other test stays green
+// and signed-in calls would stop being attributable. The fake JWT below is
+// built locally in the test (no real key, no real secret): the gateway
+// already verified the signature before the handler runs, so the handler
+// only decodes the payload — it never verifies a signature itself.
+function fakeJwt(payload: Record<string, unknown>): string {
+  const b64url = (s: string) =>
+    btoa(s).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  return `${b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${
+    b64url(JSON.stringify(payload))
+  }.fakesignature`;
+}
+
+function captureLogs(): { lines: string[]; restore: () => void } {
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => {
+    lines.push(args.map(String).join(" "));
+  };
+  return {
+    lines,
+    restore: () => {
+      console.log = original;
+    },
+  };
+}
+
+function authedPost(token: string) {
+  return handleRequest(
+    new Request("http://localhost/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`,
+        "x-forwarded-for": "5.6.7.8",
+      },
+      body: JSON.stringify({ kind: "autocomplete", params: { input: "cai" } }),
+    }),
+  );
+}
+
+Deno.test("handler: a call with a session token is attributed to its owner", async () => {
+  Deno.env.set("GOOGLE_MAPS_SERVER_KEY", SERVER_KEY);
+  const captured = { url: null as string | null };
+  const restoreFetch = stubFetch(captured);
+  const logs = captureLogs();
+  try {
+    const res = await authedPost(
+      fakeJwt({ sub: "user-123", role: "authenticated" }),
+    );
+    if (res.status !== 200) {
+      throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    }
+    const attribution = logs.lines.join("\n");
+    if (!attribution.includes("user-123")) {
+      throw new Error(
+        `session call was not attributed to its owner; logs:\n${attribution}`,
+      );
+    }
+  } finally {
+    logs.restore();
+    restoreFetch();
+    Deno.env.delete("GOOGLE_MAPS_SERVER_KEY");
+  }
+});
+
+Deno.test("handler: a call without a session token is served as anon", async () => {
+  Deno.env.set("GOOGLE_MAPS_SERVER_KEY", SERVER_KEY);
+  const captured = { url: null as string | null };
+  const restoreFetch = stubFetch(captured);
+  const logs = captureLogs();
+  try {
+    const res = await handleRequest(
+      new Request("http://localhost/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "5.6.7.9",
+        },
+        body: JSON.stringify({
+          kind: "autocomplete",
+          params: { input: "cai" },
+        }),
+      }),
+    );
+    if (res.status !== 200) {
+      throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    }
+    const attribution = logs.lines.join("\n");
+    if (!attribution.includes("caller=anon")) {
+      throw new Error(
+        `anon call was not recorded as anon; logs:\n${attribution}`,
+      );
+    }
+  } finally {
+    logs.restore();
+    restoreFetch();
+    Deno.env.delete("GOOGLE_MAPS_SERVER_KEY");
+  }
+});
+
+// TEST 5 — IP rate limit: repeated calls from one IP are capped, other IPs
+// are unaffected. The realistic abuse is a script pulling the anon key from
+// the APK and hammering autocomplete — the limit is per-IP inside the
+// handler because that is where the hammering lands. Without this test, a
+// refactor could drop the limiter while every other test stays green and
+// the proxy would answer every hammered call. The test fires calls until
+// a 429 appears (at most 70 attempts) and asserts it appears after real
+// successes — so a limiter that blocks everything also fails.
+Deno.test("handler: repeated calls from one IP are rate limited", async () => {
+  Deno.env.set("GOOGLE_MAPS_SERVER_KEY", SERVER_KEY);
+  const captured = { url: null as string | null };
+  const restore = stubFetch(captured);
+  try {
+    let successes = 0;
+    let limited = false;
+    for (let i = 0; i < 70; i++) {
+      const res = await handleRequest(
+        new Request("http://localhost/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "1.2.3.4",
+          },
+          body: JSON.stringify({
+            kind: "autocomplete",
+            params: { input: "cai" },
+          }),
+        }),
+      );
+      if (res.status === 200) {
+        successes++;
+        continue;
+      }
+      if (res.status === 429) {
+        const body = await res.json() as Record<string, unknown>;
+        if (body["error"] !== "rateLimited") {
+          throw new Error(`429 without rateLimited: ${JSON.stringify(body)}`);
+        }
+        limited = true;
+        break;
+      }
+      throw new Error(`unexpected status ${res.status} on call ${i + 1}`);
+    }
+    if (!limited) {
+      throw new Error(
+        `rate limit never engaged: ${successes} calls from one IP all succeeded`,
+      );
+    }
+    if (successes < 10) {
+      throw new Error(
+        `limiter blocks too early: only ${successes} calls succeeded`,
+      );
+    }
+    // A different IP is unaffected.
+    const other = await handleRequest(
+      new Request("http://localhost/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "9.9.9.9",
+        },
+        body: JSON.stringify({
+          kind: "autocomplete",
+          params: { input: "cai" },
+        }),
+      }),
+    );
+    if (other.status !== 200) {
+      throw new Error(`other IP: expected 200, got ${other.status}`);
+    }
+  } finally {
+    restore();
+    Deno.env.delete("GOOGLE_MAPS_SERVER_KEY");
+  }
+});

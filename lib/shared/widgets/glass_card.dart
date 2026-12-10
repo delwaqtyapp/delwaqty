@@ -15,6 +15,7 @@ class GlassCard extends StatelessWidget {
     this.backgroundColor,
     this.borderWidth = 1,
     this.boxShadow = AppElevation.shadowCard,
+    this.innerHighlight = false,
   });
 
   final Widget child;
@@ -25,6 +26,10 @@ class GlassCard extends StatelessWidget {
   final Color? backgroundColor;
   final double borderWidth;
   final List<BoxShadow> boxShadow;
+
+  /// A 1px lighter line along the top edge, so the pane reads as a lit surface
+  /// instead of a flat tint.
+  final bool innerHighlight;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +58,24 @@ class GlassCard extends StatelessWidget {
               border: Border.all(color: effectiveBorder, width: borderWidth),
             ),
             padding: padding,
-            child: child,
+            child: innerHighlight
+                ? Stack(
+                    children: [
+                      child,
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: IgnorePointer(
+                          child: Container(
+                            height: 1,
+                            color: Colors.white.withValues(alpha: 0.55),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : child,
           ),
         ),
       ),

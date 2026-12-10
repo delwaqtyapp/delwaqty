@@ -8,9 +8,60 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 
-/// Admin queue for customer refund requests. Approving credits the customer's
-/// wallet (admin_review_refund); the server enforces the review_refund
-/// permission, so a non-reviewer only sees the error.
+/// What the queue may offer on one row.
+///
+/// A customer's request: approve or reject, exactly as before.
+/// An obligation the platform filed: withdraw it (asking, with a reason), or - once
+/// someone has asked - confirm that withdrawal, unless the person looking is the
+/// person who asked. Never reject, and never approve: approval would credit a wallet
+/// that no longer accepts customer credits.
+enum AdminRefundAction { approve, reject, withdraw, confirmWithdraw }
+
+List<AdminRefundAction> adminRefundActions(
+  Map<String, dynamic> row,
+  String? currentUserId,
+) {
+  final platformFiled = row['platform_filed'];
+  // Fail closed. Only an explicit `false` says "this is a customer's request" and
+  // unlocks reject. An absent key - the app shipping before 1005 does, and the first
+  // admin to open the queue is on the old server - or a value this build does not
+  // recognise means the row's kind is unknown, and a reject on an obligation erases
+  // the record of a debt the platform still owes. A customer's request can wait one
+  // deploy for its reject button; a debt cannot come back once the row is gone.
+  // Approve stays: it either credits the customer or is refused by name, so it
+  // cannot destroy anything.
+  if (platformFiled == false) {
+    return const [AdminRefundAction.approve, AdminRefundAction.reject];
+  }
+  if (platformFiled != true) return const [AdminRefundAction.approve];
+  final askedBy = row['cancel_requested_by'] as String?;
+  if (askedBy == null) return const [AdminRefundAction.withdraw];
+  if (currentUserId != null && currentUserId == askedBy) {
+    // The requester sees the state, not a button the server refuses.
+    return const [];
+  }
+  return const [AdminRefundAction.confirmWithdraw];
+}
+
+/// The new refusals 1005 can answer with, in words an admin can act on.
+String? adminRefundRefusal(AppLocalizations l10n, String code) =>
+    switch (code) {
+      'PLATFORM_OBLIGATION_NOT_REJECTABLE' => l10n.adminRefundNotRejectable,
+      'SECOND_APPROVER_REQUIRED' => l10n.adminRefundSecondApprover,
+      'CANCEL_NOT_REQUESTED' => l10n.adminRefundNotRequested,
+      'NOT_AN_OBLIGATION' => l10n.adminRefundNotAnObligation,
+      _ => null,
+    };
+
+/// Admin queue for refunds. Two kinds of row arrive here and they are not the same
+/// thing: a request the customer filed, which is approved or rejected, and an
+/// obligation the platform filed itself (977, 978), which is settled in cash or
+/// withdrawn. 1005: an obligation is never rejected - rejecting one would take the
+/// record of a debt out of the live set and tell a customer his request was
+/// rejected when he never made one - and withdrawing one takes two people.
+///
+/// The server enforces all of it; this screen only declines to offer a button the
+/// server would refuse. `platform_filed` comes from admin_list_refund_requests.
 class AdminRefundRequestsPage extends StatefulWidget {
   const AdminRefundRequestsPage({super.key});
 
@@ -111,6 +162,87 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
     await _review(row, approve: false, note: text);
   }
 
+  Future<void> _withdraw(Map<String, dynamic> row) async {
+    final l10n = AppLocalizations.of(context);
+    final reason = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.adminRefundWithdraw),
+        content: TextField(
+          controller: reason,
+          maxLength: 500,
+          maxLines: 3,
+          decoration: InputDecoration(hintText: l10n.adminRefundWithdrawHint),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(reason.text.trim()),
+            child: Text(l10n.adminRefundWithdrawAsk),
+          ),
+        ],
+      ),
+    );
+    if (text == null || !mounted) return;
+    if (text.length < 3) {
+      context.showAppSnackBar(l10n.adminRefundNoteRequired, isError: true);
+      return;
+    }
+    try {
+      await _api.requestObligationCancel(
+        requestId: row['id'] as String,
+        reason: text,
+      );
+      if (!mounted) return;
+      context.showAppSnackBar(l10n.adminRefundWithdrawAsked);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        context.showAppSnackBar(
+          e is RefundException
+              ? (adminRefundRefusal(l10n, e.code) ??
+                    '${l10n.operationFailed} (${e.code})')
+              : appErrorText(context, e),
+          isError: true,
+        );
+      }
+      // A lost reply must not leave the queue showing what it showed before the
+      // action. The call may have landed on the server, and the next admin
+      // decides from what is on screen - so reload on failure too, not only on
+      // success. _load() keeps the rows it already has until the new ones arrive.
+      if (mounted) await _load();
+    }
+  }
+
+  Future<void> _confirmWithdraw(Map<String, dynamic> row) async {
+    final l10n = AppLocalizations.of(context);
+    try {
+      await _api.confirmObligationCancel(requestId: row['id'] as String);
+      if (!mounted) return;
+      context.showAppSnackBar(l10n.adminRefundWithdrawDone);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        context.showAppSnackBar(
+          e is RefundException
+              ? (adminRefundRefusal(l10n, e.code) ??
+                    '${l10n.operationFailed} (${e.code})')
+              : appErrorText(context, e),
+          isError: true,
+        );
+      }
+      // A lost reply must not leave the queue showing what it showed before the
+      // action. The call may have landed on the server, and the next admin
+      // decides from what is on screen - so reload on failure too, not only on
+      // success. _load() keeps the rows it already has until the new ones arrive.
+      if (mounted) await _load();
+    }
+  }
+
   Future<void> _review(
     Map<String, dynamic> row, {
     required bool approve,
@@ -132,11 +264,17 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
       if (mounted) {
         context.showAppSnackBar(
           e is RefundException
-              ? '${l10n.operationFailed} (${e.code})'
+              ? (adminRefundRefusal(l10n, e.code) ??
+                    '${l10n.operationFailed} (${e.code})')
               : appErrorText(context, e),
           isError: true,
         );
       }
+      // A lost reply must not leave the queue showing what it showed before the
+      // action. The call may have landed on the server, and the next admin
+      // decides from what is on screen - so reload on failure too, not only on
+      // success. _load() keeps the rows it already has until the new ones arrive.
+      if (mounted) await _load();
     }
   }
 
@@ -195,22 +333,56 @@ class _AdminRefundRequestsPageState extends State<AdminRefundRequestsPage> {
                           const SizedBox(height: 4),
                           Text(details),
                         ],
+                        if (r['platform_filed'] == true) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            l10n.adminRefundPlatformRow,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (r['cancel_requested_by'] != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              l10n.adminRefundWithdrawPending,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (((r['cancel_reason'] as String?) ?? '')
+                                .isNotEmpty)
+                              Text(
+                                r['cancel_reason'] as String,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                          ],
+                        ],
                         const SizedBox(height: 12),
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => _approve(r),
-                                child: Text(l10n.approve),
+                            for (final action in adminRefundActions(
+                              r,
+                              _api.currentUserId,
+                            ))
+                              OutlinedButton(
+                                onPressed: switch (action) {
+                                  AdminRefundAction.approve => () => _approve(
+                                    r,
+                                  ),
+                                  AdminRefundAction.reject => () => _reject(r),
+                                  AdminRefundAction.withdraw => () => _withdraw(
+                                    r,
+                                  ),
+                                  AdminRefundAction.confirmWithdraw =>
+                                    () => _confirmWithdraw(r),
+                                },
+                                child: Text(switch (action) {
+                                  AdminRefundAction.approve => l10n.approve,
+                                  AdminRefundAction.reject => l10n.reject,
+                                  AdminRefundAction.withdraw =>
+                                    l10n.adminRefundWithdraw,
+                                  AdminRefundAction.confirmWithdraw =>
+                                    l10n.adminRefundWithdrawConfirm,
+                                }),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: () => _reject(r),
-                                child: Text(l10n.reject),
-                              ),
-                            ),
                           ],
                         ),
                       ],

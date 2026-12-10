@@ -9188,13 +9188,20 @@ class AppLocalizationsAr extends AppLocalizations {
   String get refundRequestSent => 'تم إرسال طلب الاسترداد';
 
   @override
+  @override
+  String get refundStatusObligationOwed =>
+      'المنصة مدينة لك بالمبلغ ده، وبيتصرف نقدًا مش على المحفظة:';
+
   String get refundStatusPending => 'طلب الاسترداد قيد المراجعة';
 
   @override
-  String get refundStatusApproved => 'تمت إضافة المبلغ إلى محفظتك:';
+  String get refundStatusApproved => 'تمت الموافقة على الاسترداد:';
 
   @override
   String get refundStatusRejected => 'تم رفض طلب الاسترداد';
+
+  @override
+  String get refundStatusSettledCash => 'اتصرف ليك نقدًا:';
 
   @override
   String get refundErrorAlready => 'يوجد طلب استرداد لهذا الطلب بالفعل.';
@@ -9299,6 +9306,45 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get adminRefundNoteRequired => 'السبب مطلوب للرفض';
+
+  @override
+  String get adminRefundWithdraw => 'سحب الالتزام';
+
+  @override
+  String get adminRefundWithdrawHint => 'السبب (٣ حروف على الأقل)';
+
+  @override
+  String get adminRefundWithdrawAsk => 'اطلب السحب';
+
+  @override
+  String get adminRefundWithdrawAsked =>
+      'تم إرسال طلب السحب، مستني موافقة حد تاني';
+
+  @override
+  String get adminRefundWithdrawPending => 'مستني موافقة حد تاني على السحب';
+
+  @override
+  String get adminRefundWithdrawConfirm => 'تأكيد السحب';
+
+  @override
+  String get adminRefundWithdrawDone => 'تم سحب الالتزام';
+
+  @override
+  String get adminRefundPlatformRow => 'التزام من المنصة، مش طلب من العميل';
+
+  @override
+  String get adminRefundNotRejectable =>
+      'الالتزام ده من المنصة، مينفعش يترفض. اتصرف نقدًا أو اتسحب بسبب.';
+
+  @override
+  String get adminRefundSecondApprover => 'اللي طلب السحب ما ينفعش يأكده بنفسه';
+
+  @override
+  String get adminRefundNotRequested => 'مفيش طلب سحب على الالتزام ده';
+
+  @override
+  String get adminRefundNotAnObligation =>
+      'ده طلب من العميل، راجعه: اقبل أو ارفض';
 
   @override
   String get adminRefundApproved => 'تم قبول الاسترداد وإضافة المبلغ';

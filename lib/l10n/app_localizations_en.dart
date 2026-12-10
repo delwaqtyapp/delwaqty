@@ -9272,13 +9272,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get refundRequestSent => 'Refund request sent';
 
   @override
+  @override
+  String get refundStatusObligationOwed =>
+      'The platform owes you this amount. It is settled in cash, not to your wallet:';
+
   String get refundStatusPending => 'Refund request under review';
 
   @override
-  String get refundStatusApproved => 'Refund added to your wallet:';
+  String get refundStatusApproved => 'Refund approved:';
 
   @override
   String get refundStatusRejected => 'Refund request rejected';
+
+  @override
+  String get refundStatusSettledCash => 'Paid to you in cash:';
 
   @override
   String get refundErrorAlready =>
@@ -9388,6 +9395,48 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get adminRefundNoteRequired => 'A reason is required to reject';
+
+  @override
+  String get adminRefundWithdraw => 'Withdraw the obligation';
+
+  @override
+  String get adminRefundWithdrawHint => 'Reason (at least 3 characters)';
+
+  @override
+  String get adminRefundWithdrawAsk => 'Ask to withdraw';
+
+  @override
+  String get adminRefundWithdrawAsked =>
+      'Withdrawal sent, waiting for a second approver';
+
+  @override
+  String get adminRefundWithdrawPending => 'Waiting for a second approver';
+
+  @override
+  String get adminRefundWithdrawConfirm => 'Confirm withdrawal';
+
+  @override
+  String get adminRefundWithdrawDone => 'Obligation withdrawn';
+
+  @override
+  String get adminRefundPlatformRow =>
+      'Filed by the platform, not a customer request';
+
+  @override
+  String get adminRefundNotRejectable =>
+      'The platform filed this obligation, so it cannot be rejected. Settle it in cash, or withdraw it with a reason.';
+
+  @override
+  String get adminRefundSecondApprover =>
+      'The admin who asked for the withdrawal cannot confirm it';
+
+  @override
+  String get adminRefundNotRequested =>
+      'No withdrawal was asked for on this obligation';
+
+  @override
+  String get adminRefundNotAnObligation =>
+      'This is the customer\'s own request. Review it: approve or reject.';
 
   @override
   String get adminRefundApproved => 'Refund approved and credited';

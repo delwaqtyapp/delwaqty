@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/features/customer/commerce/data/refund_requests_api.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
@@ -7,8 +8,12 @@ import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
-final refundRequestForOrderProvider =
-    FutureProvider.family<RefundRequest?, String>(
+/// Screen-scoped on purpose: the answer is cached for as long as the page that
+/// shows it lives, and no longer. A refund row can be written after the first
+/// read returns null, so the cache is bounded to the screen and invalidated at
+/// the two moments a row can appear (a cancellation completing, a refresh).
+final refundRequestForOrderProvider = FutureProvider.autoDispose
+    .family<RefundRequest?, String>(
       (ref, orderId) => RefundRequestsApi().latestForOrder(orderId),
     );
 
@@ -31,6 +36,34 @@ String refundReasonLabel(AppLocalizations l10n, String code) => switch (code) {
   'damaged' => l10n.refundReasonDamaged,
   _ => l10n.refundReasonOther,
 };
+
+/// The one line a customer sees for a refund request.
+///
+/// Only two statuses say money is owed: `approved` (the review credited it) and
+/// `settled_cash` (the handover was recorded). `pending` is a decision nobody has
+/// made yet - showing it as money owed promises a customer something no one
+/// approved - and any status this build does not know reads the same way, never
+/// as a refusal.
+///
+/// One pending row is different, and it is the platform's own: a cancellation
+/// refund the platform filed carries `obligation_kind` (978), so nobody is
+/// deciding it - the platform already owes it and it is settled in cash. That row
+/// says so. A customer's own pending request keeps saying it is under review,
+/// because that is what it is.
+String refundStatusText(AppLocalizations l10n, RefundRequest r) {
+  final value = r.approvedAmount ?? r.amount;
+  final amount = value.toStringAsFixed(2);
+  return switch (r.status) {
+    'approved' => '${l10n.refundStatusApproved} $amount',
+    'settled_cash' => '${l10n.refundStatusSettledCash} $amount',
+    // The platform filed this one: it is owed, and it is not under review.
+    'pending' when r.isPlatformObligation =>
+      '${l10n.refundStatusObligationOwed} $amount',
+    'rejected' =>
+      '${l10n.refundStatusRejected}${(r.reviewNote ?? '').isEmpty ? '' : ': ${r.reviewNote}'}',
+    _ => l10n.refundStatusPending,
+  };
+}
 
 String refundErrorText(AppLocalizations l10n, Object e) {
   final code = e is RefundException ? e.code : '';
@@ -138,20 +171,32 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final order = widget.order;
-    if (order.status != OrderStatus.delivered) return const SizedBox.shrink();
-    final latest = ref
-        .watch(refundRequestForOrderProvider(order.id))
-        .asData
-        ?.value;
+    // The owed line is not tied to a delivered order: a cancelled paid order is
+    // exactly where the platform owes the customer money. Only the request
+    // button needs the delivered state.
+    final request = ref.watch(refundRequestForOrderProvider(order.id));
+    final latest = request.asData?.value;
     final lines = <Widget>[];
+    // A failed read renders nothing, and nothing is what a customer who is owed
+    // nothing sees. So the failure says so, and says it where the refund line
+    // would have been - with the way to ask again.
+    if (request.hasError) {
+      lines.add(
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.error_outline_rounded),
+            title: Text(appErrorText(context, request.error)),
+            trailing: TextButton(
+              onPressed: () =>
+                  ref.invalidate(refundRequestForOrderProvider(order.id)),
+              child: Text(l10n.retry),
+            ),
+          ),
+        ),
+      );
+    }
     if (latest != null) {
-      final text = switch (latest.status) {
-        'pending' => l10n.refundStatusPending,
-        'approved' =>
-          '${l10n.refundStatusApproved} ${(latest.approvedAmount ?? latest.amount).toStringAsFixed(2)}',
-        _ =>
-          '${l10n.refundStatusRejected}${(latest.reviewNote ?? '').isEmpty ? '' : ': ${latest.reviewNote}'}',
-      };
+      final text = refundStatusText(l10n, latest);
       lines.add(
         Card(
           child: ListTile(
@@ -161,7 +206,7 @@ class _RefundRequestSectionState extends ConsumerState<RefundRequestSection> {
         ),
       );
     }
-    if (canRequestRefund(order, latest)) {
+    if (!request.hasError && canRequestRefund(order, latest)) {
       lines.add(
         OutlinedButton.icon(
           onPressed: _busy ? null : _submit,

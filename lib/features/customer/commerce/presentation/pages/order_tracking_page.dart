@@ -84,6 +84,12 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(_orderFutureProvider(widget.orderId));
+              // A refund row can appear while this page sits open - the platform
+              // files one when a paid order is cancelled, and a review can land
+              // at any time. The refund read caches its answer, including "no
+              // row", so refreshing the order alone leaves a stale empty refund
+              // section for as long as the widget lives.
+              ref.invalidate(refundRequestForOrderProvider(widget.orderId));
             },
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.d16),
@@ -121,8 +127,17 @@ class _OrderTrackingPageState extends ConsumerState<OrderTrackingPage>
                 RefundRequestSection(order: order),
                 CancelOrderButton(
                   order: order,
-                  onCancelled: () =>
-                      ref.invalidate(_orderFutureProvider(widget.orderId)),
+                  onCancelled: () {
+                    ref.invalidate(_orderFutureProvider(widget.orderId));
+                    // Cancelling a paid order is the moment the platform files
+                    // the obligation that says money is coming back. The refund
+                    // read has already cached "no row" by then, so it has to be
+                    // asked again - otherwise the customer sees nothing right
+                    // after the one action that created the debt.
+                    ref.invalidate(
+                      refundRequestForOrderProvider(widget.orderId),
+                    );
+                  },
                 ),
                 const SizedBox(height: 24),
                 if (order.status == OrderStatus.inTransit)

@@ -49,6 +49,14 @@
 -- fails a hand-made one. It reads ownership and the catalog, not privileges: a postgres-owned
 -- table granted to anon is 1309's subject, not this file's.
 
+-- ON_ERROR_STOP TRAVELS WITH THE FILE, NOT WITH THE CALLER. CI supplies it; a person running
+-- this by hand on production at night does not, and without it a failed assertion prints its
+-- error, psql carries on to the last line, and that line says ENFORCED. A check that prints its
+-- own success after its own failure is worse than no check. This is a psql meta-command, so it
+-- takes effect for `psql -f`; the last line also refuses to claim anything unless the block above
+-- reached its end, which covers the same hole if this line is ever stripped.
+\set ON_ERROR_STOP on
+
 DO $public_owner_assertion$
 DECLARE
   v_has_role boolean;
@@ -62,6 +70,7 @@ BEGIN
 
   IF NOT v_has_role THEN
     RAISE NOTICE 'SKIP (UNPROVEN): role supabase_admin does not exist on this database, so ownership by it cannot occur here and none of these three assertions proves anything. This is not a pass. Run this file against a database that has the role; production does.';
+    PERFORM set_config('zz000.public_owner_assertion', 'skip', false);
     RETURN;
   END IF;
 
@@ -118,10 +127,15 @@ BEGIN
    WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p');
 
   RAISE NOTICE 'OK: 3 of 3 public owner assertions held on a database that has the role (% ordinary tables in public, exception spatial_ref_sys present: %).', v_tables, v_srs;
+  PERFORM set_config('zz000.public_owner_assertion', 'ok', false);
 END
 $public_owner_assertion$;
 
-SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_admin')
-            THEN 'ENFORCED: 3 of 3 public owner assertions held'
-            ELSE 'UNPROVEN: role supabase_admin is absent, nothing was asserted'
+-- The last line may only claim what the block above actually did. It reads the marker the block
+-- sets on its last statement, not the presence of the role: a run that failed an assertion never
+-- reaches the marker, so it can never print ENFORCED, whether or not ON_ERROR_STOP was in force.
+SELECT CASE coalesce(current_setting('zz000.public_owner_assertion', true), '')
+         WHEN 'ok'   THEN 'ENFORCED: 3 of 3 public owner assertions held'
+         WHEN 'skip' THEN 'UNPROVEN: role supabase_admin is absent, nothing was asserted'
+         ELSE 'NOT ENFORCED: the assertion block did not reach its end, so an assertion above failed or the block never ran. If you are reading this line, psql ran without ON_ERROR_STOP and the exit status is not the gate.'
        END AS result;

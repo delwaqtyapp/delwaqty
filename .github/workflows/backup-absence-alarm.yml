@@ -211,6 +211,39 @@ jobs:
       actions: read
       contents: read
     steps:
+      - name: The dump workflow is not disabled
+        # A WORKFLOW DISABLED AT THE REPOSITORY LEVEL IS INVISIBLE IN EVERY OTHER SIGNAL. It
+        # produces no run, no skipped row and no error; as far as the scheduler is concerned it
+        # does not exist. That is the one explanation that fits a cron present on the default
+        # branch, BACKUP_ENABLED true, an active-looking workflow, and days of silence - so it is
+        # checked first and named, rather than left to the freshness step to report as "the newest
+        # run is old", which is true but sends the next person looking at the dump instead of at
+        # the switch somebody turned off.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/nightly-pg-dump.yml
+        run: |
+          set -euo pipefail
+          if ! json=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API"); then
+            echo "::error title=Backup schedule::cannot answer: the workflow API call failed. This is a broken check, not a missing backup."
+            exit 1
+          fi
+          state=$(printf '%s' "$json" | jq -r 'if .state then .state else "unreadable" end')
+          case "$state" in
+            active)
+              echo "the dump workflow is active, so the scheduler will create its runs if it creates any at all"
+              ;;
+            unreadable)
+              echo "::error title=Backup schedule::cannot answer: the response carries no state field."
+              printf '%s' "$json" | head -c 300
+              echo
+              exit 1
+              ;;
+            *)
+              echo "::error title=Backup schedule::the dump workflow is '$state'. A disabled workflow produces no run, no skipped row and no error - it simply never fires. That is a switch, not a failure of the dump. Re-enable it with: gh workflow enable nightly-pg-dump.yml --repo ${GITHUB_REPOSITORY}"
+              exit 1
+              ;;
+          esac
       - name: The newest completed scheduled dump run is under 26 hours old
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

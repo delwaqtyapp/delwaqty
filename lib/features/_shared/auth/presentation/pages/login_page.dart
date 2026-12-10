@@ -264,11 +264,16 @@ class _LoginPageState extends ConsumerState<LoginPage>
       // Old password-based entries are deleted on the next successful login.
       await _dropLegacyEntry(user.id);
       if (await store.isSaved(user.id)) return;
-      if (svc.needsPassword && mounted) {
-        final set = await showSetPasswordSheet(context, ref);
-        if (set && mounted) {
-          context.showAppSnackBar(
-            AppLocalizations.of(context).passwordSetOthersSignedOut,
+      // The same window as the save offer below, and the same answer: this
+      // prompt is shown from the navigator's context, not the page's, because
+      // the router has usually replaced the page by the time the
+      // secure-storage read returns. A set-password prompt that never appears
+      // is the same failure as the save offer that never appeared.
+      if (svc.needsPassword && host.mounted) {
+        final set = await showSetPasswordSheet(host, ref);
+        if (set && host.mounted) {
+          host.showAppSnackBar(
+            AppLocalizations.of(host).passwordSetOthersSignedOut,
           );
         }
       }

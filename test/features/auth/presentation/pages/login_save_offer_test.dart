@@ -170,4 +170,48 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
   });
+
+  // A dismissal is not an answer. Before this change a sheet dismissed with
+  // the back button or a tap outside it switched the feature off for good,
+  // which is a decision the member never made - and nothing tested it, so the
+  // next person to tidy this function would have restored it.
+  testWidgets('a dismissed save offer is still offered on the next sign-in', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    Future<void> signIn(_GatedStore store) async {
+      await tester.pumpWidget(
+        buildApp(nav: GlobalKey<NavigatorState>(), store: store),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).at(0), 'ops');
+      await tester.enterText(find.byType(TextFormField).at(1), 'pw-12345');
+      await tester.tap(find.text('Sign In').first);
+      await tester.pumpAndSettle();
+    }
+
+    // First sign-in: the sheet is up, and it is dismissed by tapping the
+    // barrier, which is not the "Not now" button.
+    await signIn(_GatedStore()..release());
+    expect(find.text('Turn on fingerprint login?'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Turn on fingerprint login?'), findsNothing);
+    // The stored preference is what carries the answer across a sign-in, so
+    // it is the thing that must not have been written.
+    expect(prefsService.getBool(key: 'save_account_off_v1'), isFalse);
+
+    // Second sign-in, on a page that reads that preference at init: the offer
+    // is still there.
+    await tester.pumpWidget(const SizedBox());
+    await signIn(_GatedStore()..release());
+    expect(find.text('Turn on fingerprint login?'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
 }

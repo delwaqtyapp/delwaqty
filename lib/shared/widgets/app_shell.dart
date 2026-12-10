@@ -159,7 +159,7 @@ class AppShell extends ConsumerWidget {
                           horizontal: 8,
                           vertical: 12,
                         );
-                        const minButton = Size(0, 48);
+                        const minButton = Size(0, AppSpacing.d48);
                         final buttonShape = RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(
                             AppSpacing.radiusServiceCard,

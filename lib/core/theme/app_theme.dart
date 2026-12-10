@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import 'app_font_family.dart';
 import 'app_spacing.dart';
 import 'app_text_styles.dart';
 import '../../features/admin/floating_sidebar/sidebar_theme.dart';
+
+export 'app_font_family.dart';
 
 /// Builds the complete [ThemeData] for both light and dark modes.
 ///
@@ -211,7 +214,13 @@ abstract final class AppTheme {
           color: colorScheme.inverseSurface,
           borderRadius: BorderRadius.circular(8),
         ),
-        textStyle: TextStyle(color: colorScheme.onInverseSurface, fontSize: 12),
+        // A tooltip paints its label from this style alone - it inherits no
+        // DefaultTextStyle - so the family has to be on it, or a price written
+        // in Arabic-Indic digits comes out as notdef boxes.
+        textStyle: AppTextStyles.labelSmall.copyWith(
+          color: colorScheme.onInverseSurface,
+          fontSize: 12,
+        ),
         waitDuration: const Duration(milliseconds: 400),
       ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -333,14 +342,6 @@ abstract final class AppElevationValues {
   static const double none = 0;
   static const double xs = 1;
   static const double lg = 8;
-}
-
-/// The primary brand font family used across the app.
-///
-/// Cairo is loaded through `google_fonts` and provides a native Arabic
-/// typeface with Latin support, improving legibility for both locales.
-abstract final class AppFontFamily {
-  static const String cairo = 'Cairo';
 }
 
 const String _defaultFontFamily = AppFontFamily.cairo;

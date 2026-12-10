@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_font_family.dart';
+
 /// Typography design tokens for the Delwaqty platform.
 ///
 /// Provides a set of pre-defined [TextStyle]s based on Material 3 type scale.
@@ -12,6 +14,7 @@ abstract final class AppTextStyles {
 
   /// Display large — 57sp, -0.25px letter spacing.
   static const TextStyle displayLarge = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 57,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
@@ -20,6 +23,7 @@ abstract final class AppTextStyles {
 
   /// Display medium — 45sp.
   static const TextStyle displayMedium = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 45,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
@@ -28,6 +32,7 @@ abstract final class AppTextStyles {
 
   /// Display small — 36sp.
   static const TextStyle displaySmall = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 36,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
@@ -40,6 +45,7 @@ abstract final class AppTextStyles {
 
   /// Headline large — 32sp.
   static const TextStyle headlineLarge = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 32,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -48,6 +54,7 @@ abstract final class AppTextStyles {
 
   /// Headline medium — 28sp.
   static const TextStyle headlineMedium = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 28,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -56,6 +63,7 @@ abstract final class AppTextStyles {
 
   /// Headline small — 24sp.
   static const TextStyle headlineSmall = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 24,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -68,6 +76,7 @@ abstract final class AppTextStyles {
 
   /// Title large — 22sp.
   static const TextStyle titleLarge = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 22,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -76,6 +85,7 @@ abstract final class AppTextStyles {
 
   /// Title medium — 16sp, 0.15px letter spacing.
   static const TextStyle titleMedium = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 16,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -84,6 +94,7 @@ abstract final class AppTextStyles {
 
   /// Title small — 14sp, 0.1px letter spacing.
   static const TextStyle titleSmall = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     letterSpacing: 0,
@@ -96,6 +107,7 @@ abstract final class AppTextStyles {
 
   /// Body large — 16sp, 0.5px letter spacing.
   static const TextStyle bodyLarge = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 16,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
@@ -104,6 +116,7 @@ abstract final class AppTextStyles {
 
   /// Body medium — 14sp, 0.25px letter spacing.
   static const TextStyle bodyMedium = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 14,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
@@ -112,6 +125,7 @@ abstract final class AppTextStyles {
 
   /// Body small — 12sp, 0.4px letter spacing.
   static const TextStyle bodySmall = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 12,
     fontWeight: FontWeight.w400,
     letterSpacing: 0,
@@ -124,6 +138,7 @@ abstract final class AppTextStyles {
 
   /// Label large — 14sp, 0.1px letter spacing.
   static const TextStyle labelLarge = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 14,
     fontWeight: FontWeight.w500,
     letterSpacing: 0,
@@ -132,6 +147,7 @@ abstract final class AppTextStyles {
 
   /// Label medium — 12sp, 0.5px letter spacing.
   static const TextStyle labelMedium = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 12,
     fontWeight: FontWeight.w500,
     letterSpacing: 0,
@@ -140,6 +156,7 @@ abstract final class AppTextStyles {
 
   /// Label small — 11sp, 0.5px letter spacing.
   static const TextStyle labelSmall = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 11,
     fontWeight: FontWeight.w500,
     letterSpacing: 0,
@@ -149,6 +166,7 @@ abstract final class AppTextStyles {
   /// Label extra small — 10sp, 0.5px letter spacing. Dense secondary text,
   /// e.g. the search panel's subtitles, section headers and ratings.
   static const TextStyle labelXSmall = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 10,
     fontWeight: FontWeight.w500,
     letterSpacing: 0,
@@ -161,6 +179,7 @@ abstract final class AppTextStyles {
 
   /// Price — 16sp, extra-bold, tabular figures so numbers align in lists.
   static const TextStyle price = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 16,
     fontWeight: FontWeight.w800,
     letterSpacing: 0,
@@ -170,6 +189,7 @@ abstract final class AppTextStyles {
 
   /// Hero money figure (driver offer sheet, dashboard hero) — 32sp.
   static const TextStyle priceHero = TextStyle(
+    fontFamily: AppFontFamily.cairo,
     fontSize: 32,
     fontWeight: FontWeight.w800,
     letterSpacing: 0,

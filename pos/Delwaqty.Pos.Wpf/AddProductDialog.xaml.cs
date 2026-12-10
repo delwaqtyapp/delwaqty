@@ -22,6 +22,12 @@ namespace Delwaqty.Pos.Wpf
         {
             _ensureSession = ensureSession;
             InitializeComponent();
+            // SizeToContent="Height" means the window grows to whatever the card
+            // needs, and the card is taller than a small screen: on a 768-high
+            // machine the action buttons sat under the taskbar. Cap it at the
+            // working area and let the ScrollViewer in the XAML take the rest.
+            var work = SystemParameters.WorkArea;
+            MaxHeight = work.Height > 200 ? work.Height - 40 : work.Height;
             // Shared brushes, so the dialog matches whatever the till is showing.
             ThemeManager.InitForStartup();
             _creator = creator;

@@ -27,6 +27,10 @@
         </Style>
     </Window.Resources>
 
+<!-- The card is taller than a 768-high screen, so it scrolls inside a window
+         that never grows past the working area: the buttons at the bottom have to
+         be reachable on the machine it is installed on. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <Grid>
         <Rectangle Fill="{DynamicResource SaleBg}" Stretch="UniformToFill">
             <Rectangle.Effect>
@@ -115,4 +119,5 @@
             </StackPanel>
         </Border>
     </Grid>
+    </ScrollViewer>
 </Window>

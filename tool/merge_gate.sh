@@ -1259,9 +1259,19 @@ live() {
 
   # The verdict decision - nothing to judge, who produced this head, whether the verdicts disagree
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
-  local rc; judge_head "$dir"; rc=$?
+  #
+  # Its output is captured once and used twice: printed to the job log, and pasted into the step
+  # summary. It used to be called a second time for the summary, which read the pull request, the
+  # verdicts and the checks twice for one answer - and the summary line interpolated the sha inside
+  # backticks, so bash ran the sha as a command, the heading printed "#1691 at" with nothing after
+  # it, and "command not found" was published into the step summary of a required check where any
+  # reader of the checks tab could see it. Backticks inside a double-quoted string are command
+  # substitution; the sha is printed, never executed.
+  local rc out
+  out=$(judge_head "$dir" 2>&1); rc=$?
+  printf '%s\n' "$out"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at $head"; echo '```'; printf '%s\n' "$out"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

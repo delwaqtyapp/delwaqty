@@ -109,14 +109,41 @@ class GlassDialog extends StatelessWidget {
                     const SizedBox(height: AppSpacing.d12),
                   ],
                   Flexible(
-                    child: SingleChildScrollView(
-                      child: DefaultTextStyle(
-                        style:
-                            theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ) ??
-                            const TextStyle(),
-                        child: content,
+                    // A body that overflows fades out at the fold instead of
+                    // being sliced through a glyph: at 2x text a line cut by a
+                    // hard edge reads as a rendering bug, a fade reads as "there
+                    // is more below". The trailing padding keeps a body that
+                    // fits out of the fade band, so nothing legible is dimmed
+                    // when there is nothing to scroll.
+                    child: ShaderMask(
+                      shaderCallback: (rect) {
+                        final fade = rect.height <= 0
+                            ? 0.0
+                            : (AppSpacing.d20 / rect.height).clamp(0.0, 0.5);
+                        return LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: const [
+                            Colors.white,
+                            Colors.white,
+                            Colors.transparent,
+                          ],
+                          stops: [0.0, 1.0 - fade, 1.0],
+                        ).createShader(rect);
+                      },
+                      blendMode: BlendMode.dstIn,
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.only(
+                          bottom: AppSpacing.d20,
+                        ),
+                        child: DefaultTextStyle(
+                          style:
+                              theme.textTheme.bodyMedium?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ) ??
+                              const TextStyle(),
+                          child: content,
+                        ),
                       ),
                     ),
                   ),
@@ -179,39 +206,65 @@ class GlassDialogActions extends StatelessWidget {
 
   final List<Widget> actions;
 
-  static const _patch = ButtonStyle(
-    minimumSize: WidgetStatePropertyAll(Size(0, AppSpacing.d48)),
-    padding: WidgetStatePropertyAll(
-      EdgeInsetsDirectional.symmetric(horizontal: AppSpacing.d8),
-    ),
-  );
+  /// The patch scales with the text: a label at 2x is twice as tall, and a
+  /// pill whose padding stayed at 1x leaves a descender sitting across its
+  /// lower edge. Capped at 2x so a 3x system setting does not turn the row
+  /// into a column of towers.
+  static ButtonStyle _patchOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    return ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, AppSpacing.d48 * scale)),
+      padding: WidgetStatePropertyAll(
+        EdgeInsetsDirectional.symmetric(
+          horizontal: AppSpacing.d8,
+          vertical: AppSpacing.d8 * scale,
+        ),
+      ),
+    );
+  }
 
-  static ButtonStyle _merge(ButtonStyle? base) =>
-      base == null ? _patch : base.merge(_patch);
+  static ButtonStyle _merge(ButtonStyle? base, ButtonStyle patch) =>
+      base == null ? patch : base.merge(patch);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final patch = _patchOf(context);
     return Theme(
       data: theme.copyWith(
         textButtonTheme: TextButtonThemeData(
-          style: _merge(theme.textButtonTheme.style),
+          style: _merge(theme.textButtonTheme.style, patch),
         ),
         filledButtonTheme: FilledButtonThemeData(
-          style: _merge(theme.filledButtonTheme.style),
+          style: _merge(theme.filledButtonTheme.style, patch),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
-          style: _merge(theme.outlinedButtonTheme.style),
+          style: _merge(theme.outlinedButtonTheme.style, patch),
         ),
       ),
-      child: Row(
-        children: [
-          for (var i = 0; i < actions.length; i++) ...[
-            if (i > 0) const SizedBox(width: AppSpacing.d12),
-            Expanded(child: actions[i]),
-          ],
-        ],
-      ),
+      // Two labels stop sharing the width once the text is large: "Confirm"
+      // beside "Back" at 2x on a 320dp dialog wraps inside its pill and the
+      // pill collapses around it, on the one button that commits the action.
+      // Past 1.3x the row becomes a column of full-width buttons instead -
+      // nothing shrunk to fit, nothing wrapped inside a shape.
+      child: MediaQuery.textScalerOf(context).scale(1.0) > 1.3
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(height: AppSpacing.d8),
+                  actions[i],
+                ],
+              ],
+            )
+          : Row(
+              children: [
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: AppSpacing.d12),
+                  Expanded(child: actions[i]),
+                ],
+              ],
+            ),
     );
   }
 }

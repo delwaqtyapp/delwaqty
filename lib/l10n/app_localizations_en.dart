@@ -13230,4 +13230,48 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'What changed since the refusal? This is recorded in the audit.';
+
+  @override
+  String get adminRoleFlowTitle => 'Role and branch';
+
+  @override
+  String get adminRoleFlowPerson => 'Member';
+
+  @override
+  String get adminRoleFlowRole => 'Role';
+
+  @override
+  String get adminRoleFlowBranchStep => '1. The branch this admin runs';
+
+  @override
+  String get adminRoleFlowConfirmStep => '2. Confirm';
+
+  @override
+  String get adminRoleFlowBranchHintNew =>
+      'No branch is chosen for you. Pick the branch this admin will run; only branches inside your own scope can be picked.';
+
+  @override
+  String get adminRoleFlowBranchHintExisting =>
+      'This is their branch today. Pick another one to move them, or keep it.';
+
+  @override
+  String adminRoleConfirmSentence(String member, String role, String branch) {
+    return '$member will be $role for $branch.';
+  }
+
+  @override
+  String get adminRoleConfirmNote =>
+      'The role and the branch are saved together, and nothing changes until you confirm.';
+
+  @override
+  String get adminRegionRequiredSentence =>
+      'This member needs a branch before they can become an admin. Pick the branch they will run, then confirm again.';
+
+  @override
+  String get posStockOptionalHint =>
+      'Leave it empty if the product is not stock-tracked: an untracked product is always sellable and its quantity is never decremented.';
+
+  @override
+  String get invalidQuantity =>
+      'Please enter a whole number of units, or leave it empty';
 }

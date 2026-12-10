@@ -8,9 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/features/admin/presentation/providers/platform_intelligence_providers.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_role_assignment_flow.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/scoped_region_picker.dart';
 import 'package:delwaqty/features/admin_management/presentation/providers/admin_management_providers.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
@@ -3147,15 +3148,44 @@ class MemberAdminRoleAndPermissionsSectionState
     final basic = widget.profile['basic'] as Map<String, dynamic>? ?? {};
     final email = (basic['email'] as String?)?.trim() ?? '';
     final identifier = email.isNotEmpty ? email : widget.memberId;
+    final currentRole =
+        _localRoleOverride ?? (basic['role'] as String? ?? 'customer');
+    final isPromotion = !_isAdminRole(currentRole, basic['user_type'] as String?);
+    final regionMap = widget.profile['region'] as Map<String, dynamic>? ?? {};
+    final currentRegionId =
+        _localRegionIdOverride ??
+        (regionMap['region_id'] as String?) ??
+        (basic['region_id'] as String?);
+    final fullName = (basic['full_name'] as String?)?.trim() ?? '';
 
     setState(() => _isUpdatingRole = true);
     try {
       final client = ref.read(supabaseClientProvider);
-      await client.rpc(
-        'assign_admin_role',
-        params: {'p_email': identifier, 'p_role': newRole},
+      // 1303: a promotion carries the branch the admin will run, picked in the
+      // flow and bounded by this admin's own scope. A re-role carries none -
+      // the server ignores the region on that path - and the flow moves an
+      // existing admin's branch through its own call when it changes.
+      final saved = await showAdminRoleAssignmentFlow(
+        context,
+        ref: ref,
+        memberLabel: fullName.isEmpty ? identifier : fullName,
+        roleDb: newRole,
+        isPromotion: isPromotion,
+        currentRegionId: currentRegionId,
+        assignRole: (role, regionId) => client.rpc(
+          'assign_admin_role',
+          params: {
+            'p_email': identifier,
+            'p_role': role,
+            'p_region_id': ?regionId,
+          },
+        ),
+        assignRegion: (regionId) => client.rpc(
+          'admin_assign_region_by_id',
+          params: {'p_email': identifier, 'p_region_id': regionId},
+        ),
       );
-      if (!mounted) return;
+      if (!saved || !mounted) return;
       setState(() => _localRoleOverride = newRole);
       ref.invalidate(memberOpsProfileProvider(widget.memberId));
       ref.invalidate(memberOpsProvider);
@@ -3185,8 +3215,9 @@ class MemberAdminRoleAndPermissionsSectionState
 
   Future<void> _pickAndAssignRegion(String? currentRegionId) async {
     final l10n = AppLocalizations.of(context);
-    final region = await RegionPickerSheet.show(
+    final region = await showScopedRegionPicker(
       context,
+      ref,
       selectedRegionId: currentRegionId,
     );
     if (region == null || !mounted) return;

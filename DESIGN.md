@@ -8,8 +8,15 @@ document disagree, the screen is wrong.
 
 1. **Arabic first.** The default reading experience is Egyptian Arabic in RTL.
    Latin is the secondary script. Typeset for Arabic; Latin inherits.
-2. **Solid surfaces, real contrast.** No glassmorphism over content. Cards and
-   sheets are solid; scrims are flat (`Colors.black` at 55%), never blur.
+2. **Glass, on every screen.** Sheets, dialogs and floating panels are
+   translucent glass over the live page: blurred, tinted from the app's own
+   colours, and showing what is behind them. Owner decision, 2026-12-06:
+   "نعتمد الجلاسس فى كل تصاميم البرنامج" - done properly rather than as blur and
+   transparency alone, and day mode reads even glassier. `GlassDialog`,
+   `GlassCard` and the glass sheets are the primitives; a flat opaque surface is
+   the exception and needs a reason. The earlier wording on this line ("no
+   glassmorphism over content", solid cards, flat scrims) predates that decision
+   and is superseded by it - do not restore it.
 3. **Content over chrome.** No photographic heroes behind UI. Color blocks and
    photography are for content (store photos, offers), never behind text or
    navigation. Exception (owner-approved 2026-11-30): the customer home panorama

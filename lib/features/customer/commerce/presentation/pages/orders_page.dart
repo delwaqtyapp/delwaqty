@@ -17,7 +17,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 
 final _ordersFutureProvider = FutureProvider<List<Order>>((ref) async {
   final repo = ref.watch(orderRepositoryProvider);
@@ -207,8 +207,9 @@ class _OrderCard extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                     ],
-                    Text(
-                      '${formatMoney(order.total)} ${l10n.currencySymbol}',
+                    MoneyText(
+                      amount: order.total,
+                      currencySymbol: l10n.currencySymbol,
                       style: textTheme.bodySmall?.copyWith(
                         color: AppColors.brandPurple,
                         fontWeight: FontWeight.w700,

@@ -29,7 +29,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 
 class MerchantDetailPage extends ConsumerStatefulWidget {
   const MerchantDetailPage({required this.merchantId, super.key});
@@ -1608,8 +1608,10 @@ class _OfferCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        Text(
-                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
+                        MoneyText(
+                          amount: product.price,
+                          currencySymbol: AppLocalizations.of(context)
+                              .currencySymbol,
                           style: context.textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w700,
                             color: context.colorScheme.primary,
@@ -1617,8 +1619,8 @@ class _OfferCard extends StatelessWidget {
                         ),
                         if (discount > 0) ...[
                           const SizedBox(width: 4),
-                          Text(
-                            formatMoney(product.originalPrice),
+                          MoneyText(
+                            amount: product.originalPrice,
                             style: context.textTheme.labelSmall?.copyWith(
                               decoration: TextDecoration.lineThrough,
                               color: context.colorScheme.onSurfaceVariant,
@@ -1948,8 +1950,9 @@ class _StickyCartBar extends ConsumerWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Text(
-                    '${formatMoney(cart?.total ?? otherTotal)} ${AppLocalizations.of(context).currencySymbol}',
+                  MoneyText(
+                    amount: cart?.total ?? otherTotal,
+                    currencySymbol: AppLocalizations.of(context).currencySymbol,
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: context.colorScheme.primary,

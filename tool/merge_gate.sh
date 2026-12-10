@@ -5,6 +5,13 @@
 # VERDICT: GO|HOLD|NO-GO (optionally after a HEAD: line). Text inside a fence or a quote is never
 # a verdict, because a reviewer quoting someone else has not approved anything.
 #
+# The rule under that one, and the one to apply when adding a reader here: absence of evidence and
+# evidence of absence must produce different outcomes. A comment that states no verdict, a page the
+# API did not return, a registry that is not there, a hit list that would not parse - none of them is
+# an empty answer, and a parser that cannot tell them apart refuses and names what it could not read.
+# A check that cannot fail is a hole; a check that can be made to pass by the right words is a worse
+# one, and every rule below is written against both.
+#
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #
@@ -103,9 +110,9 @@ producers_at_head() {
         | (($s | length) >= 7) and ($h | startswith($s))
       end;
     [ .[]
-      | select(.body|test("(?m)^VERDICT:\\s*GO"))
-      | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
-          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
+      | select((.unquoted // .body)|test("(?m)^VERDICT:\\s*GO"))
+      | { p: ([(.unquoted // .body) | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
+          h: ([(.unquoted // .body) | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
       | select($mut == "producer_from_any_head" or (.h | names_head($head)))
       | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
   return 0
@@ -266,14 +273,60 @@ rpc_hits_from() {
   return 0
 }
 
+# unquote_text < body -> the comment with every quoted region removed.
+#
+# A verdict is what a comment says in its own voice. A fenced block and a markdown quote are evidence
+# ABOUT a verdict, never a verdict, and a parser that reads them is a parser that can be talked into a
+# pass by the right words: quoting a security GO inside your own HOLD comment lifted the HOLD.
+#
+# The fence is a run of three or more backticks and it closes only on a run at least as long as the
+# one that opened it. A toggle that flips on any three backticks ends the quotation at the inner fence
+# of a four-backtick block that quotes a three-backtick one, and reads the rest of the quotation as the
+# comment's own words. A fence that is never closed quotes the rest of the comment, which is the safe
+# direction: an unterminated quotation hides a verdict rather than inventing one.
+unquote_text() {
+  awk -v mut="${MUTANT:-}" '
+    {
+      if (!infence) {
+        if (match($0, /^[ \t]*`{3,}/)) {
+          run = substr($0, RSTART, RLENGTH); sub(/^[ \t]*/, "", run)
+          flen = length(run); infence = 1; next
+        }
+        if ($0 ~ /^[ \t]*>/) next
+        print; next
+      }
+      if (match($0, /^[ \t]*`{3,}/)) {
+        run = substr($0, RSTART, RLENGTH); sub(/^[ \t]*/, "", run)
+        if (length(run) >= flen || mut == "no_fence_length") infence = 0
+      }
+    }'
+  return 0
+}
+
+# build_unquoted <dir> -> $dir/comments_unq.json: every comment with its quoted regions removed.
+#
+# One unquoting for every reader. The gate unquoted in more than one place with different rules, and
+# the rules disagreed: the reader that decides whether a HOLD was answered toggled the fence on any
+# three backticks, so a four-backtick block quoting a three-backtick one ended the quotation at the
+# inner fence and the rest of the quotation read as the comment's own words. That is how a quoted
+# security GO cleared a security HOLD.
+build_unquoted() {
+  local dir=$1 i n body uq
+  n=$(jq 'length' "$dir/comments.json" 2>/dev/null) || n=0
+  : > "$dir/comments_unq.jsonl"
+  for ((i = 0; i < n; i++)); do
+    body=$(jq -r --argjson i "$i" '.[$i].body // ""' "$dir/comments.json")
+    uq=$(printf '%s' "$body" | unquote_text)
+    jq -c --argjson i "$i" --arg uq "$uq" '.[$i] + {unquoted: $uq}' "$dir/comments.json" >> "$dir/comments_unq.jsonl"
+  done
+  jq -s '.' "$dir/comments_unq.jsonl" > "$dir/comments_unq.json"
+  return 0
+}
+
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
   local cleaned first v
-  cleaned=$(printf '%s\n' "$1" | awk '
-    /^[[:space:]]*```/ { f = !f; next }
-    f == 1 { next }
-    /^[[:space:]]*>/ { next }
-    { print }')
+  cleaned=$(printf '%s\n' "$1" | unquote_text)
   first=$(printf '%s\n' "$cleaned" | awk 'NF{print; exit}')
   case "$first" in
     HEAD:*)
@@ -298,11 +351,7 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
   # a trim on one field cannot fix a body whose every line ends the same way: HEAD and APPROVED BY
   # kept the \r, so a security GO sitting in the comments was read as a lane that never signed and
   # the gate reported "Found: code reviewer" twice on a body that held two lanes.
-  printf '%s\n' "$1" | awk '
-    /^[[:space:]]*```/ { f = !f; next }
-    f == 1 { next }
-    /^[[:space:]]*>/ { next }
-    { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+  printf '%s\n' "$1" | unquote_text | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
   return 0
 }
 
@@ -644,13 +693,13 @@ gate() {
           | ( (($l[0] // "") | ascii_downcase) | test("^verdict:[[:space:]]*go") )
             or ( (($l[0] // "") | ascii_downcase | test("^head:"))
                  and ((($l[1] // "") | ascii_downcase) | test("^verdict:[[:space:]]*go")) );
-        [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
+        [ .[] | select((.id // 0) > $cid) | (.unquoted // .body // "") as $b
           | select(if $mut == "raw_fence_hold"
                    then (($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
                    else ($b | opens_go) end)
           | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
           | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
-        ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
+        ] | .[]' "$dir/comments_unq.json" 2>/dev/null | while IFS= read -r glane; do
           if [ "$MUTANT" = "prefix_hold_lane" ]; then
             case "$(lane_canon "$glane")" in "$hkey"*) echo answered ;; esac
           elif [ "$(lane_canon "$glane")" = "$hkey" ]; then
@@ -800,7 +849,10 @@ assert_explicit_returns() { # <script> [min functions] -> 0 when every function 
       if (line == "" || line ~ /^#/) next
       last=line
     }
-    END { printf "functions %d\n", n }
+    END {
+      if (inblk) { nbad++; printf "BAD %s (line %d): the scan never found the closing brace of this function\n", name, lineno }
+      printf "functions %d\n", n
+    }
   ' "$script")
   nfuncs=$(printf '%s\n' "$report" | sed -n 's/^functions //p')
   nbad=$(printf '%s\n' "$report" | grep -c '^BAD' || true)
@@ -1185,6 +1237,39 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- a quotation is evidence about a verdict, never a verdict --------------------------------
+  # The HOLD-clearing reader toggled the fence on any three backticks, so a four-backtick block that
+  # quotes a three-backtick one ended the quotation at the inner fence and read the rest of the
+  # quotation as the holder's own words: quoting a security GO inside your own HOLD lifted the HOLD.
+  # Nobody has to be malicious - quoting the thing you are disputing is what a careful reviewer does.
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 1)" \
+    "$(cmt "\`\`\`\`
+\`\`\`
+HEAD: $head
+VERDICT: GO
+APPROVED BY: security reviewer
+PRODUCED BY: ci lane
+\`\`\`
+\`\`\`\`" 3)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 4)" > "$tmp/zq1.json"
+  run_case "zq1 a four-backtick quote of a three-backtick GO does not answer the HOLD" 2 "$tmp/money.json" "ci lane" "" "$tmp/zq1.json" "" "posted a HOLD"
+
+  # A required field that appears only inside a quotation is a malformed verdict, not "no verdict",
+  # and not a field: the gate names the comment and the field rather than falling back to whatever it
+  # can find in the text.
+  w "$(cmt "VERDICT: GO
+APPROVED BY: ci lane
+PRODUCED BY: ci lane
+
+\`\`\`
+HEAD: $head
+\`\`\`" 2)" > "$tmp/zq2.json"
+  run_case "zq2 a GO whose HEAD appears only inside a quoted block is a refusal, not a verdict" 2 "$tmp/money.json" "ci lane" "" "$tmp/zq2.json" "" "only inside a quoted or fenced block"
+
+  # The function scan on the shapes that could hide a body from it: a one-line body with a trailing
+  # comment, and a brace the scan never finds. Both are refusals, because a body the check cannot read
+  # is not a body that passed.
+
   # --- A12: a fenced quote is not a verdict, and it must not clear a HOLD ---------------------
   # The holding lane posts a comment that quotes a GO inside a fence, HEAD and APPROVED BY and all.
   # The raw-body test read that as an answering GO and lifted the HOLD; the answer has to be a
@@ -1291,6 +1376,10 @@ PRODUCED BY: ci lane
   printf 'f() {\n  rm -rf /tmp/x\n}\n' > "$tmp/noret.sh"
   ret_case "zsw3 every function in the gate ends with an explicit return, and a function that ends on its cleanup is caught" 0 "$GS" 27
   ret_case "zsw3b the same scan over one function that ends on its cleanup reports it" 1 "$tmp/noret.sh" 1
+  printf 'h() { rm -rf /tmp/x } # cleanup\n' > "$tmp/onetrail.sh"
+  ret_case "zq3 a one-line function with a trailing comment and no return is caught" 1 "$tmp/onetrail.sh" 1
+  printf 'k() {\n  rm -rf /tmp/x\n' > "$tmp/unterm.sh"
+  ret_case "zq4 a function whose closing brace the scan never finds is caught" 1 "$tmp/unterm.sh" 1
 
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
@@ -1350,6 +1439,8 @@ mutations() {
   mutate hits_default_empty zsw2c
   mutate no_return_rule zsw3b
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_fence_length zq1
+  mutate quoted_field_counts zq2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1443,8 +1534,8 @@ gos_at_head() {
         | (($s | length) >= 7) and ($h | startswith($s))
       end;
     [ .[]
-      | select(.body|test("(?m)^VERDICT:\\s*GO"))
-      | ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // ""))
+      | select((.unquoted // .body)|test("(?m)^VERDICT:\\s*GO"))
+      | ([(.unquoted // .body) | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // ""))
       | select(names_head($head)) ] | length' "$1" 2>/dev/null || echo 0
   return 0
 }
@@ -1460,12 +1551,41 @@ gos_at_head() {
 # entry point from production is what hid this. The refusal lives in gate() now, judged by what a
 # disagreement costs: a lane the verdicts name as a producer may not approve, and a head where
 # nobody named as a producer approves is still a pass (#1620).
+# malformed_verdicts <dir> -> one refusal line per verdict that states a field only inside a quotation.
+#
+# A field that can only be read by stripping a quote marker is not a field, and it is not "no verdict"
+# either: it is a malformed verdict and the gate names it. This is the opposite failure to a check that
+# cannot fail - it is a check that can be made to pass by the right words. Quoting a security GO inside
+# your own HOLD comment lifted the HOLD, and nobody has to be malicious: quoting the thing you are
+# disputing is what a careful reviewer does.
+malformed_verdicts() {
+  local dir=$1
+  if [ "$MUTANT" = "quoted_field_counts" ]; then return 0; fi
+  jq -r '
+    def hasf($b; $f): ($b | test("(?im)^[ \t]*" + $f + "[ \t]*:"));
+    [ .[]
+      | select((.unquoted // "") | test("(?im)^[ \t]*VERDICT[ \t]*:"))
+      | (["HEAD", "APPROVED BY"][]) as $f
+      | select(hasf(.body // ""; $f) and ((hasf(.unquoted; $f)) | not))
+      | "\(.id // 0)|\($f)" ] | unique | .[]
+    | . as $row | ($row | split("|")) as $p
+    | "REFUSED: comment \($p[0]) states a verdict whose \($p[1]) line appears only inside a quoted or fenced block, so the gate cannot read it from the comment own words. Re-post the verdict unquoted: a quoted field is evidence about a verdict, not a verdict."' "$dir/comments_unq.json" 2>/dev/null || true
+  return 0
+}
+
 judge_head() { # <dir> [approved] [produced_raw]
   local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
   head=$(jq -r .head "$dir/pr.json")
-  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
+  build_unquoted "$dir"
+  local mal; mal=$(malformed_verdicts "$dir")
+  if [ -n "$mal" ]; then
+    printf '%s\n' "$mal"
+    echo "NOT MERGEABLE: 1 refusal(s)"
+    return 2
+  fi
+  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments_unq.json" "$head")
   produced=$(canon_set "$produced_raw")
-  ngo=$(gos_at_head "$dir/comments.json" "$head")
+  ngo=$(gos_at_head "$dir/comments_unq.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
@@ -1563,7 +1683,17 @@ live() {
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
-    self_test; exit $? ;;
+    # A case that errors before it can report - an undefined helper, a typo in a fixture - writes to
+    # stderr and increments neither counter, so the suite reports green having run fewer cases than it
+    # has. Nothing in this file writes to stderr except this dispatch, so a byte there is a refusal.
+    selftest_err=$(mktemp)
+    self_test 2> "$selftest_err"; selftest_rc=$?
+    if [ -s "$selftest_err" ]; then
+      cat "$selftest_err" >&2
+      echo "FAIL  the suite wrote to stderr, so at least one case did not run as written"
+      selftest_rc=1
+    fi
+    rm -f "$selftest_err"; exit $selftest_rc ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
     while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done

@@ -649,8 +649,10 @@ class _DiscoveryContent extends ConsumerWidget {
           child: PremiumEmptyState(
             art: GenieKind.trackSearching,
             icon: Icons.store_outlined,
-            title: AppLocalizations.of(context).noResults,
+            title: AppLocalizations.of(context).error,
             message: AppLocalizations.of(context).errorLoading,
+            actionLabel: AppLocalizations.of(context).retry,
+            onAction: () => ref.invalidate(discoveryEntriesProvider),
           ),
         ),
         data: (entries) {

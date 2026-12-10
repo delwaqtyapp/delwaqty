@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(90);
+SELECT plan(94);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -657,6 +657,29 @@ SELECT throws_like($immutable$
   DELETE FROM public._1344_refusal_refund_remainders
    WHERE order_id=(SELECT oid FROM zz1344_partial);
 $immutable$,'WALLET_LEDGER_GUARD:%','the order-to-remainder mapping is append-only like its wallet credit');
+
+-- Seed the actual ledger key with a different shop and amount. Without the
+-- fail-closed trigger the refund and cancellation commit even though the wallet
+-- writer cannot insert the intended debit.
+CREATE TEMP TABLE zz1344_conflict AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_conflict p CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT p.ride,t.d1,p.oid,'inTrip',30,31,30.1,31.1 FROM zz1344_conflict p CROSS JOIN _t912 t;
+SELECT public._mwallet_post(t.m2,'refusal_delivery_fee',-7,p.oid,'fixture wrong shop and amount',NULL)
+FROM zz1344_conflict p CROSS JOIN _t912 t;
+SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l JOIN zz1344_conflict p ON p.oid=l.order_id
+  CROSS JOIN _t912 t WHERE l.merchant_id=t.m2 AND l.kind='refusal_delivery_fee' AND l.amount=-7),
+  1::bigint,'fixture: a different shop and amount already occupy the real ledger key');
+SELECT throws_like($conflict$
+  SELECT pg_temp.t912_report((SELECT oid FROM zz1344_conflict),'occupied fee fixture','wrong');
+$conflict$,'REFUSAL_FEE_POST_FAILED:%','an occupied merchant fee key refuses the whole cancellation');
+SELECT is(public._order_refund_credited((SELECT oid FROM zz1344_conflict)),0::numeric,
+  'the credit attempted before the charge was rolled back');
+SELECT ok((SELECT status='delivering' AND payment_status='paid' FROM public.orders WHERE id=(SELECT oid FROM zz1344_conflict))
+  AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l JOIN zz1344_conflict p ON p.oid=l.order_id
+    CROSS JOIN _t912 t WHERE l.merchant_id=t.m1 AND l.kind='refusal_delivery_fee'),
+  'the order stayed open and no fee was silently charged to this shop');
 
 SELECT * FROM finish();
 ROLLBACK;

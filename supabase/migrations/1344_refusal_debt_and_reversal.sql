@@ -758,6 +758,9 @@ DO $refund_cap$
 DECLARE
   v_def text;
   v_old constant text := $span$                                    WHERE r.order_id = p_order_id))$span$;
+  -- wallet_transactions.user_id is nullable. The 1166 _wallet_credit writer
+  -- carries 610's INSERT of user_id. Reverting it to the baseline writer would
+  -- make the join miss these credits and undercount the lifetime refund cap.
   v_new constant text := $span$                                    WHERE r.order_id = p_order_id))
        OR (wt.reference_type = 'refusal_refund_remainder'
            AND wt.reference_id IN (SELECT r.id FROM public._1344_refusal_refund_remainders r
@@ -1250,39 +1253,49 @@ BEGIN
     -- wallet ledger he already has. 533's _mwallet_post is the only writer of
     -- that balance, and (order_id, kind) makes this once per order.
     IF NEW.merchant_id IS NOT NULL AND v_fee > 0 THEN
-    IF NEW.payment_status IN ('paid', 'refunded') AND coalesce(NEW.total_amount,0) > 0
-       AND coalesce((SELECT sum(wt.amount) FROM public.wallet_transactions wt
-                     WHERE wt.type='credit' AND wt.user_id=NEW.user_id AND (
-                       (wt.reference_type='refund' AND wt.reference_id=NEW.id) OR
-                       (wt.reference_type='refund_request' AND EXISTS (SELECT 1 FROM public.refund_requests rr
-                         WHERE rr.id=wt.reference_id AND rr.order_id=NEW.id)) OR
-                       (wt.reference_type='refusal_refund_remainder' AND EXISTS (SELECT 1 FROM public._1344_refusal_refund_remainders rr
-                         WHERE rr.id=wt.reference_id AND rr.order_id=NEW.id AND rr.user_id=wt.user_id))
-                     )),0) < round(NEW.total_amount,2) THEN
-      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant fee cannot post before the customer refund reaches its ceiling';
-    END IF;
+      -- Under orders_payment_status_check, paid and refunded are the two
+      -- statuses that mean money was collected. Update this guard if another
+      -- collected-money status is added.
+      -- Merchant fault currently makes the RPC ceiling equal to total_amount.
+      -- If they diverge, this ledger guard wins: fail the cancellation with
+      -- REFUND_CREDIT_FAILED rather than charge a fee on a partial refund.
+      IF NEW.payment_status IN ('paid', 'refunded') AND coalesce(NEW.total_amount,0) > 0
+         AND coalesce((SELECT sum(wt.amount) FROM public.wallet_transactions wt
+                       WHERE wt.type='credit' AND wt.user_id=NEW.user_id AND (
+                         (wt.reference_type='refund' AND wt.reference_id=NEW.id) OR
+                         (wt.reference_type='refund_request' AND EXISTS (SELECT 1 FROM public.refund_requests rr
+                           WHERE rr.id=wt.reference_id AND rr.order_id=NEW.id)) OR
+                         (wt.reference_type='refusal_refund_remainder' AND EXISTS (SELECT 1 FROM public._1344_refusal_refund_remainders rr
+                           WHERE rr.id=wt.reference_id AND rr.order_id=NEW.id AND rr.user_id=wt.user_id))
+                       )),0) < round(NEW.total_amount,2) THEN
+        RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant fee cannot post before the customer refund reaches its ceiling';
+      END IF;
       v_balance := public._mwallet_post(
         NEW.merchant_id, 'refusal_delivery_fee', -v_fee, NEW.id,
         'delivery fee for a refused delivery (' || v_reason || ')', NULL);
-      IF v_balance IS NOT NULL THEN
-        v_reason_ar := CASE v_reason WHEN 'short' THEN 'ناقص'
-                                     WHEN 'wrong' THEN 'غلط'
-                                     ELSE 'تالف' END;
-        SELECT m.owner_user_id INTO v_owner
-          FROM public.merchants m WHERE m.id = NEW.merchant_id;
-        IF v_owner IS NOT NULL THEN
-          -- Named, with the order, the reason and the amount: never a dip he has
-          -- to guess at, and it says where the appeal lives.
-          INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-          VALUES (v_owner, 'خصم رسوم توصيل',
-                  format('الطلب رقم %s اترفض استلامه لأن الطلب %s، واتخصم من محفظتك رسوم التوصيل %s جنيه. لو الطلب كان سليم، اعترض على الخصم من محفظتك وهنراجعه.',
-                         left(NEW.id::text, 8), v_reason_ar, v_fee),
-                  'merchant',
-                  jsonb_build_object('event', 'refusal_fee_charged',
-                                     'order_id', NEW.id, 'amount', v_fee,
-                                     'refusal_reason_code', v_reason),
-                  true);
-        END IF;
+      -- A conflict only proves the order/kind key is occupied, not that this
+      -- cancellation posted its fee to this shop. Refusal fees are once per
+      -- order; a repeated RPC already returns ALREADY_REPORTED before here.
+      IF v_balance IS NULL THEN
+        RAISE EXCEPTION 'REFUSAL_FEE_POST_FAILED: merchant fee did not post; cancellation and refund were not committed';
+      END IF;
+      v_reason_ar := CASE v_reason WHEN 'short' THEN 'ناقص'
+                                   WHEN 'wrong' THEN 'غلط'
+                                   ELSE 'تالف' END;
+      SELECT m.owner_user_id INTO v_owner
+        FROM public.merchants m WHERE m.id = NEW.merchant_id;
+      IF v_owner IS NOT NULL THEN
+        -- Named, with the order, the reason and the amount: never a dip he has
+        -- to guess at, and it says where the appeal lives.
+        INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+        VALUES (v_owner, 'خصم رسوم توصيل',
+                format('الطلب رقم %s اترفض استلامه لأن الطلب %s، واتخصم من محفظتك رسوم التوصيل %s جنيه. لو الطلب كان سليم، اعترض على الخصم من محفظتك وهنراجعه.',
+                       left(NEW.id::text, 8), v_reason_ar, v_fee),
+                'merchant',
+                jsonb_build_object('event', 'refusal_fee_charged',
+                                   'order_id', NEW.id, 'amount', v_fee,
+                                   'refusal_reason_code', v_reason),
+                true);
       END IF;
     END IF;
     RETURN NULL;

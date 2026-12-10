@@ -947,7 +947,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchRestaurants => 'Search restaurants...';
 
   @override
-  String get searchProducts => 'Search products...';
+  String get searchProducts => 'Search items';
 
   @override
   String get filters => 'Filters';
@@ -4652,11 +4652,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reviewPlaceholder => 'Share your experience...';
-
-  @override
-  String searchInMerchant(Object name) {
-    return 'Search in $name...';
-  }
 
   @override
   String showingNProducts(Object count) {

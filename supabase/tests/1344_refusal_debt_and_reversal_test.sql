@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(81);
+SELECT plan(90);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -622,6 +622,41 @@ SELECT is((SELECT count(*) FROM public.platform_borne_refusal_costs), (SELECT co
   'a second apply records no platform cost');
 SELECT is((SELECT count(*) FROM public.driver_earnings), (SELECT earnings FROM _reapply_before),
   'a second apply pays the captain nothing and takes nothing back');
+
+-- 85/100 was already refunded on the canonical order UUID. Use the real
+-- wallet writer to seed that credit, then report as the authenticated captain.
+CREATE TEMP TABLE zz1344_partial AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
+SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_partial p CROSS JOIN _t912 t;
+INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
+SELECT p.ride,t.d1,p.oid,'inTrip',30,31,30.1,31.1 FROM zz1344_partial p CROSS JOIN _t912 t;
+SELECT set_config('delwaqty.wallet_credit_internal','on',true);
+SELECT public._wallet_credit(t.cust,85,'fixture original refund','refund',p.oid)
+FROM zz1344_partial p CROSS JOIN _t912 t;
+SELECT is(public._order_refund_credited((SELECT oid FROM zz1344_partial)),85::numeric,
+  'fixture: 85 is already credited under the order UUID');
+SELECT is((pg_temp.t912_report((SELECT oid FROM zz1344_partial),'partial refund fixture','wrong')->>'refunded')::numeric,
+  15::numeric,'merchant fault credits exactly the 15 remainder');
+SELECT is(public._order_refund_credited((SELECT oid FROM zz1344_partial)),100::numeric,
+  'the lifetime refund cap sees the original 85 and the new 15');
+SELECT is((SELECT w.amount FROM public.wallet_transactions w
+            JOIN public._1344_refusal_refund_remainders r ON w.reference_id=r.id AND w.user_id=r.user_id
+            JOIN zz1344_partial p ON p.oid=r.order_id
+           WHERE w.type='credit' AND w.reference_type='refusal_refund_remainder'),15::numeric,
+  'the 15 is in a real credit with a distinct, order-linked identity');
+SELECT is((SELECT l.amount FROM public.merchant_commission_ledger l JOIN zz1344_partial p ON p.oid=l.order_id
+  WHERE l.kind='refusal_delivery_fee'),-15::numeric,'the merchant is charged only with the full customer refund');
+SELECT is((pg_temp.t912_report((SELECT oid FROM zz1344_partial),'repeat','wrong')->>'code'),
+  'ALREADY_REPORTED','a retry does not write a second refund');
+SELECT is(public._order_refund_credited((SELECT oid FROM zz1344_partial)),100::numeric,
+  'a retry does not exceed the 100 lifetime cap');
+SELECT is((SELECT payment_status FROM public.orders WHERE id=(SELECT oid FROM zz1344_partial)),
+  'refunded','the order reflects the full lifetime refund');
+
+SELECT throws_like($immutable$
+  DELETE FROM public._1344_refusal_refund_remainders
+   WHERE order_id=(SELECT oid FROM zz1344_partial);
+$immutable$,'WALLET_LEDGER_GUARD:%','the order-to-remainder mapping is append-only like its wallet credit');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -154,40 +154,25 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- ══ the order the two account locks are taken ══════════════════════════════
--- A settlement touches two accounts: the captain's commission account, through
--- _dwallet_post inside _749_settle_obligation, and his insurance account,
--- through _driver_insurance_release. The QR path takes insurance first and
--- commission second, so the handoff has to take them in that same order or the
--- two paths deadlock on two rows that have nothing to do with each other.
---
--- This one is structural, and that is deliberate: lock order is not visible from
--- a single session, and a pgTAP file runs in one. What proves it is a two
--- session experiment, run against this branch and against the same branch
--- without the fix: with the insurance account held by a second session, a third
--- session can take the commission account at once after the fix, and times out
--- on it before. That experiment is recorded in the PR. This assertion is the
--- tripwire that keeps the order from drifting back in a later edit.
---
--- So a green run here is not the statement that the deadlock is impossible. The
--- assertion reads the installed body: it catches a body that no longer contains
--- the sequence, not a body that contains it and still deadlocks, and it says
--- nothing about a change made elsewhere that takes these two rows in another
--- order. The behavioural proof is the two-session run, and it is not in CI
--- because a pgTAP file is one session.
+-- Single-session tripwire for 1347's installed lock order. The separate
+-- two-session harness verifies how this order behaves under contention.
 BEGIN;
+SET LOCAL plpgsql.check_asserts = on;
 DO $$
 DECLARE
   v_h text := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
-  v_ins integer := position('driver_insurance_accounts WHERE driver_id = v_drv FOR UPDATE' in v_h);
-  v_settle integer := position('public._749_settle_obligation' in v_h);
-  v_rel integer := position('public._driver_insurance_release' in v_h);
+  v_order integer := strpos(v_h, 'PERFORM 1 FROM public.orders o WHERE o.id = p_order_id FOR UPDATE');
+  v_ob integer := strpos(v_h, 'ORDER BY due_at, created_at, id FOR UPDATE');
+  v_ins integer := strpos(v_h, 'WHERE a.driver_id = v_account_id FOR UPDATE');
+  v_res integer := strpos(v_h, 'WHERE r.order_id = p_order_id FOR UPDATE');
+  v_handoff integer := strpos(v_h, 'SELECT * INTO h FROM public.direct_handoffs WHERE order_id = p_order_id FOR UPDATE');
+  v_settle integer := strpos(v_h, 'PERFORM public._749_settle_obligation');
+  v_rel integer := strpos(v_h, 'PERFORM public._driver_insurance_release');
 BEGIN
-  ASSERT v_settle > 0, '894: confirm_handoff no longer settles through _749_settle_obligation';
-  ASSERT v_ins > 0, '894: confirm_handoff does not lock the captain''s insurance account before it settles';
-  ASSERT v_ins < v_settle,
-    '894: confirm_handoff takes the commission account first (insurance at ' || v_ins ||
-    ', settle at ' || v_settle || '), the opposite of the QR path';
-  ASSERT v_rel > 0, '894: confirm_handoff no longer releases the captain''s insurance hold';
+  ASSERT 0 < v_order AND v_order < v_ob AND v_ob < v_ins AND v_ins < v_res
+    AND v_res < v_handoff AND v_handoff < v_settle AND v_handoff < v_rel,
+    '894: expected order, goods obligations, all insurance accounts, reservation, handoff, then settle/release';
+  ASSERT strpos(substr(v_h, v_handoff), 'driver_insurance_accounts') = 0,
+    '894: an insurance account is locked after the handoff';
 END $$;
 ROLLBACK;

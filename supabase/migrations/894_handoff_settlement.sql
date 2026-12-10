@@ -48,17 +48,27 @@
 -- Lock order (review on #759). Two pairs of functions took the same two rows in
 -- opposite order, which is a deadlock, and a deadlock in settlement holds a
 -- wallet lock while it hangs. One global order, highest first:
---   driver_obligations, driver_insurance_accounts,
+--   orders, driver_obligations, driver_insurance_accounts,
 --   driver_insurance_reservations, direct_handoffs,
 --   merchant_commission_accounts, driver_commission_accounts,
 --   platform_commissions.
+-- The orders row is the head of the list because the reassignment trigger
+-- forces it: ab_order_driver_insurance_reserve is an AFTER trigger on
+-- public.orders (749:4401), so the transaction that fires it already holds that
+-- orders row and takes the obligation second (907:519). A settlement that took
+-- the obligation first and reached the orders row later, through the commission
+-- post (616:195), would meet that trigger head on.
 -- The settlement paths take it in that order: captain_confirm_remittance_qr,
 -- merchant_stop_remittance, admin_settle_from_insurance and
 -- captain_confirm_delivery_code each take the obligations row, then the
 -- insurance pair, then the handoff row. A path that takes the handoff row
 -- before the insurance pair is the reversal this order exists to prevent.
--- This order is not yet taken by confirm_handoff (it takes the handoff row
--- before the insurance pair); the fix is in flight, and this line goes with it.
+-- confirm_handoff took the handoff row before the insurance pair when this file
+-- was written, and 1347 replaced its body so that it takes this order too: the
+-- orders row, the obligation, the account, the reservation, then the handoff
+-- row. This paragraph said the fix was in flight; it is installed, and the
+-- sentence that said so is gone rather than left standing next to a body that
+-- no longer needs it.
 -- Inside the insurance pair the account row comes before the reservation row:
 -- 749's rule for every helper in it, and 877's for the release. This list had
 -- those two the wrong way round until it was corrected here.

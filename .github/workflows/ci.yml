@@ -1169,3 +1169,113 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+
+  settlement-wait-order-1347:
+    # The runtime proof behind 1347, not a text-position proof.
+    #
+    # The pgTAP file 1347_handoff_without_insurance_test.sql compares strpos offsets
+    # between statements inside four function bodies. That is a sound proxy for
+    # acquisition order in straight-line plpgsql, and it cannot see inside a callee:
+    # a lock taken inside _749_settle_obligation, or a body restructured so the
+    # runtime order differs while the text positions still hold, passes every
+    # assertion in that file. supabase/harness/1347_settlement_wait_order_harness.py
+    # is the half that observes the order instead of reading it, and until this job
+    # existed it ran nowhere.
+    #
+    # What it does: opens real sessions, holds the order row and then a released
+    # holder's account, calls the installed RPCs, and asks pg_blocking_pids which
+    # backend the caller is actually waiting on. It prints the wait it observed at
+    # each barrier. A green here means the harness reached both barriers and settled
+    # the rows; the PASS lines in the log and the step summary say which locks and
+    # which order, so the green can be read rather than trusted.
+    #
+    # Not a required context, and conditional on purpose: a required context that a
+    # diff can skip is one a pull request can make vanish, and this is not required,
+    # so it is allowed to be absent on a diff that cannot reach the database. It is
+    # also deliberately NOT named like a required check.
+    name: 1347 settlement wait order
+    needs: changes
+    if: ${{ needs.changes.outputs.db != 'false' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Migration filenames the CLI will apply
+        run: python3 tool/check_migration_filenames.py
+      - name: Install the SQL parser and the driver the harness needs
+        # pglast is what apply_migration_chain.py refuses to run without; psycopg2 is
+        # what the harness opens its sessions with.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9' psycopg2-binary
+      - name: Start local database
+        # Same script the pgTAP job uses. `supabase db start` brings up the database
+        # container only, so no PostgREST, studio or realtime session is holding the
+        # template open when the harness clones it - CREATE DATABASE ... TEMPLATE
+        # fails if any other session is connected.
+        run: tool/start_local_db.sh --debug
+      - name: The template has registered 1347
+        # The harness checks this itself and refuses, but a refusal two layers down
+        # reads as a harness bug. This says plainly which fact was missing.
+        run: |
+          set -euo pipefail
+          version=$(psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -At -v ON_ERROR_STOP=1 \
+            -c "select version from supabase_migrations.schema_migrations where version='1347'")
+          echo "1347 registered in the template: ${version:-NO}"
+          [ "$version" = "1347" ] || { echo "::error::the chain did not register 1347, so there is no installed function to observe"; exit 1; }
+      - name: What the harness is handed
+        # A read, not a change. The previous version tried to move the image's two
+        # background backends off /postgres by appending cron.database_name and
+        # pg_net.database_name to $PGDATA/postgresql.conf and restarting the
+        # container; after the restart both were still attached (job 149365402593,
+        # pg_net worker pid 214 and pg_cron launcher pid 215), so the config file
+        # that container actually reads is not the one that step wrote. The quieting
+        # now happens where the clone is attempted, in the harness, where
+        # datallowconn=false can hold the door shut for the length of the copy.
+        # This step only records what was there, so a refusal downstream can be read
+        # against it instead of guessed at.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          psql "$DB" -At -c "select format('  session before the harness: pid=%s user=%s type=%s', pid, usename, coalesce(backend_type,'client backend')) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()" | sed '/^$/d' || true
+          echo "the harness quiets the source itself; a refusal there says 'the runner could not give me a clean database'"
+      - name: Observe the real wait order
+        # PG* is unset in this step on purpose: the harness refuses to run with any PG
+        # variable set, because a libpq default is how a harness quietly points at the
+        # wrong database. PGOPTIONS in particular is exported by other steps in this
+        # workflow, and it must not leak into the clone.
+        run: |
+          set -uo pipefail
+          for v in $(compgen -v | grep -E '^PG' || true); do unset "$v"; done
+          set -o pipefail
+          HARNESS_CONFIRM_DISPOSABLE=yes python3 supabase/harness/1347_settlement_wait_order_harness.py \
+            postgresql://postgres:postgres@127.0.0.1:54322/postgres 2>&1 | tee /tmp/wait-order.log
+      - name: The waits the harness says it observed
+        # Exit 0 from the harness is not the result: the result is which locks it saw
+        # the caller wait on. Both barriers must have been reached and named. A run that
+        # returns before either barrier prints neither line and fails here.
+        if: ${{ always() }}
+        run: |
+          set -uo pipefail
+          log=/tmp/wait-order.log
+          if [ ! -f "$log" ]; then
+            echo "::error::the harness produced no log, so nothing about the wait order is known"
+            exit 1
+          fi
+          echo "--- harness output ---"
+          cat "$log"
+          {
+            echo "## 1347 settlement wait order - what the harness observed"
+            echo
+            echo '```'
+            cat "$log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          missing=0
+          grep -q '^PASS: QR waited for the order, then the released holder, then settled 100$' "$log" \
+            || { echo "::error::the QR barrier was not reached and named in the log"; missing=1; }
+          grep -q '^PASS: handoff refreshed after waiting for the order and left reservation and handoff rows free while waiting for the account$' "$log" \
+            || { echo "::error::the handoff barrier was not reached and named in the log"; missing=1; }
+          [ "$missing" = 0 ] || exit 1
+          echo "both barriers were reached and named"

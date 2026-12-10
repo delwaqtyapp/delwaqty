@@ -98,25 +98,27 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- ══ the tripwire on the body ═══════════════════════════════════════════════
--- Lock order inside a function is not observable from one session, so this part
--- reads the installed body. It is not a proof of the fix - the two-session
--- experiment is - but it is what fails if the order drifts back in a later edit,
--- and it fails loudly rather than quietly.
+-- Single-session tripwire for 1347: lock orders first, then compute the
+-- total directly from the locked obligations before validating the token.
 BEGIN;
+SET LOCAL plpgsql.check_asserts = on;
 DO $$
 DECLARE
   v_qr text := pg_get_functiondef('public.captain_confirm_remittance_qr(text)'::regprocedure);
-  v_lock integer := position('lock the obligation set BEFORE reading the total' in v_qr);
-  v_spend integer := position('UPDATE public.merchant_remittance_tokens SET used_at' in v_qr);
-  v_refuse integer := position('applied to nothing; the scan is refused' in v_qr);
-  v_loop integer := position('END LOOP;' in v_qr);
+  v_order integer := strpos(v_qr, 'ORDER BY o.id FOR UPDATE');
+  v_total integer := strpos(v_qr, 'INTO v_ob_row_ids, v_total FROM (');
+  v_ob integer := strpos(v_qr, 'ORDER BY due_at ASC, created_at ASC, id ASC FOR UPDATE) s');
+  v_validate integer := strpos(v_qr, 'IF tok.amount > v_total');
+  v_spend integer := strpos(v_qr, 'UPDATE public.merchant_remittance_tokens SET used_at');
+  v_refuse integer := strpos(v_qr, 'applied to nothing; the scan is refused');
+  v_loop integer := strpos(v_qr, 'END LOOP;');
 BEGIN
-  ASSERT v_spend > 0, '896: the scan no longer spends the token';
-  ASSERT v_lock > 0, '896: the scan does not lock the obligation set before it reads the total';
-  ASSERT v_lock < v_spend,
-    '896: the scan spends the token (at ' || v_spend || ') before it locks the obligations (at ' || v_lock || ')';
+  ASSERT 0 < v_order AND v_order < v_total AND v_total < v_ob
+    AND v_ob < v_validate AND v_validate < v_spend
+    AND strpos(substr(v_qr, 1, v_order - 1), 'ORDER BY due_at ASC, created_at ASC') = 0
+    AND strpos(v_qr, 'FOR UPDATE LOOP') = 0,
+    '896: expected order locks, total from one locked open set, then token validation and use';
   ASSERT v_refuse > 0, '896: a token that applies to nothing is no longer a refusal';
-  ASSERT v_refuse > v_loop, '896: the leftover refusal is not after the settlement loop';
+  ASSERT 0 < v_loop AND v_loop < v_refuse, '896: the leftover refusal is not after the settlement loop';
 END $$;
 ROLLBACK;

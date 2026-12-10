@@ -1,0 +1,163 @@
+name: Lane push route
+
+# A lane with a patch and no push credential sends it here. The route applies it to the base branch,
+# commits it under the producing lane's own name, pushes it to a branch under that lane's namespace,
+# and opens the pull request. Nothing this route pushes can be master, and nothing it does merges.
+#
+# WHY THIS EXISTS. Until 2026-12-10 every lane reached the repository through one shared token, so
+# one agent was the throat every other lane breathed through, and every commit it produced said
+# "Delwaqty Agent". The second half is the worse one: the merge gate decides who produced a change
+# from a PRODUCED BY line a human writes, so under one shared identity that line is a claim and not a
+# fact. #1749 is the live example - unsigned, authored and committed as the generic agent, and it
+# names no accountable producer.
+#
+# THE RULE THIS ROUTE ENFORCES, in tool/lane_push.py, where it can be tested without a network:
+#   - the lane must be in tool/lanes.txt, asked through `merge_gate.sh --lane-registered` so the
+#     registry has one reader;
+#   - the branch must live under lane/<the lane's own slug>/, so one lane cannot rewrite another
+#     lane's branch;
+#   - the patch must apply to the base branch as fetched, and must stage a change;
+#   - the patch must be non-empty and under 60,000 bytes, refused by name rather than by timeout.
+# The commit author and committer are the lane, at <slug>@lanes.delwaqty.invalid - an address in the
+# reserved .invalid domain, so nobody can mistake a lane for a person who could be written to.
+#
+# WHAT IT CANNOT DO YET, stated here rather than discovered later: a pull request opened with the
+# repository's GITHUB_TOKEN does not trigger pull_request workflows - GitHub suppresses events caused
+# by that token. So the branch and the pull request appear, and the gate can be started by dispatch
+# (below), but the CI required contexts (Analyze & Format, Test, Secret scan, pgTAP, adr-convention,
+# Harness suites) will not run until a pull request event happens for another reason. The last step
+# of this job prints exactly that, so a lane is never left guessing why a head is not being checked.
+# The follow-up that closes it is a workflow_dispatch trigger on CI/CD; that is a trigger change to
+# an existing workflow and is not made here.
+on:
+  workflow_dispatch:
+    inputs:
+      patch_b64:
+        description: 'base64 of a git diff to apply (max 60,000 characters)'
+        required: true
+      branch:
+        description: 'lane/<lane-slug>/<name>'
+        required: true
+      lane:
+        description: 'the producing lane, exactly as tool/lanes.txt spells it'
+        required: true
+      title:
+        description: 'commit subject, optional'
+        required: false
+        default: ''
+      base:
+        description: 'base branch'
+        required: false
+        default: 'master'
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: lane-push-${{ inputs.branch }}
+  cancel-in-progress: false
+
+jobs:
+  push:
+    name: apply, commit, push, open the pull request
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Apply the patch under the lane's identity
+        id: apply
+        env:
+          PATCH_B64: ${{ inputs.patch_b64 }}
+          LANE: ${{ inputs.lane }}
+          BRANCH: ${{ inputs.branch }}
+          BASE: ${{ inputs.base }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -eu
+          if [ -n "${TITLE:-}" ]; then
+            python3 tool/lane_push.py --lane "$LANE" --branch "$BRANCH" --base "$BASE" \
+              --patch-b64 "$PATCH_B64" --title "$TITLE" | tee /tmp/route.txt
+          else
+            python3 tool/lane_push.py --lane "$LANE" --branch "$BRANCH" --base "$BASE" \
+              --patch-b64 "$PATCH_B64" | tee /tmp/route.txt
+          fi
+          # The commit sha and the patch digest go out as outputs so the pull request body records
+          # what was applied, not what someone said was applied.
+          sed -n 's/^commit=//p' /tmp/route.txt | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
+          sed -n 's/^patch_sha256=//p' /tmp/route.txt | sed 's/^/patch_sha256=/' >> "$GITHUB_OUTPUT"
+          sed -n 's/^subject=//p' /tmp/route.txt | sed 's/^/subject=/' >> "$GITHUB_OUTPUT"
+      - name: Push the branch
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          set -eu
+          git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/${BRANCH}"
+      - name: Open or update the pull request
+        id: pr
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LANE: ${{ inputs.lane }}
+          BRANCH: ${{ inputs.branch }}
+          BASE: ${{ inputs.base }}
+          SHA: ${{ steps.apply.outputs.sha }}
+          PATCH_SHA256: ${{ steps.apply.outputs.patch_sha256 }}
+          SUBJECT: ${{ steps.apply.outputs.subject }}
+        run: |
+          set -eu
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          body=$(jq -n --arg lane "$LANE" --arg sha "$SHA" --arg digest "$PATCH_SHA256" \
+                 --arg run "$GITHUB_RUN_ID" --arg subject "$SUBJECT" '
+            "Produced by lane: \($lane)\n\n"
+            + "Applied by the lane push route (run \($run)). Commit \($sha), patch sha256 \($digest).\n\n"
+            + "The commit author and committer are the lane itself, so this pull request'"'"'s producer "
+            + "is a fact in the tree rather than a line in a comment.\n\n"
+            + "Subject: \($subject)"' | jq -Rs .)
+          existing=$(curl -sS -H "Authorization: Bearer $TOKEN" \
+            "$api/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" | jq -r '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            number=$existing
+            curl -sS -X PATCH -H "Authorization: Bearer $TOKEN" "$api/pulls/$number" \
+              -d "{\"body\":$body}" > /dev/null
+            echo "updated pull request #$number"
+          else
+            number=$(curl -sS -X POST -H "Authorization: Bearer $TOKEN" "$api/pulls" \
+              -d "{\"title\":\"$SUBJECT\",\"head\":\"$BRANCH\",\"base\":\"$BASE\",\"body\":$body}" \
+              | jq -r '.number // empty')
+            if [ -z "$number" ]; then echo "::error::the pull request was not created"; exit 1; fi
+            echo "opened pull request #$number"
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+      - name: Start the gate on the head this route just pushed
+        # The gate accepts workflow_dispatch with the pull request and the exact head, which is the
+        # path the gate-rerun label uses. This is what makes the new head judged without a human.
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.apply.outputs.sha }}
+        run: |
+          set -eu
+          curl -sS -X POST -H "Authorization: Bearer $TOKEN" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/merge-gate.yml/dispatches" \
+            -d "{\"ref\":\"master\",\"inputs\":{\"pr\":\"${NUMBER}\",\"head\":\"${SHA}\"}}" \
+            -w 'merge gate dispatch HTTP %{http_code}\n'
+      - name: Say what is still missing, so nobody guesses
+        if: always()
+        env:
+          NUMBER: ${{ steps.pr.outputs.number }}
+          SHA: ${{ steps.apply.outputs.sha }}
+        run: |
+          echo "pull request: #${NUMBER:-not created}"
+          echo "head: ${SHA:-no commit}"
+          echo "The gate was dispatched on this head. The CI required contexts (Analyze & Format, Test,"
+          echo "Secret scan, pgTAP RLS negative tests, adr-convention, Harness suites) do NOT start by"
+          echo "themselves: GitHub does not trigger pull_request workflows for events caused by"
+          echo "GITHUB_TOKEN, and CI/CD has no workflow_dispatch trigger. A head from this route is"
+          echo "therefore judged by the gate and not yet built. Do not read the missing contexts as a"
+          echo "failure of the patch."

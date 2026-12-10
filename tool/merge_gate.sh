@@ -1424,6 +1424,13 @@ live() {
 }
 
 case "${1:-}" in
+  --lane-registered)
+    # The registry check, for callers outside the gate. The lane push route refuses a patch whose
+    # author is not a lane this file lists, and it asks this reader rather than parsing the file.
+    shift
+    [ -n "${1:-}" ] || { echo "usage: merge_gate.sh --lane-registered <name>" >&2; exit 2; }
+    if lane_registered "$1" producer; then echo registered; exit 0; fi
+    echo unregistered; exit 1 ;;
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;

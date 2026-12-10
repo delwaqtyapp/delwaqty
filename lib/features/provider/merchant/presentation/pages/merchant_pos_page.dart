@@ -1084,7 +1084,7 @@ class _CartPanel extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    '${subtotal.toStringAsFixed(2)} ${l10n.currencySymbol}',
+                    '${payable.toStringAsFixed(2)} ${l10n.currencySymbol}',
                     style: AppTextStyles.titleLarge.copyWith(
                       fontWeight: FontWeight.w800,
                     ),

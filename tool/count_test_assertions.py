@@ -25,9 +25,19 @@ What can honestly be counted, and where each number comes from:
   * A file with neither is mode=none, reported as such rather than as zero, because
     zero would read as "ran and checked nothing".
 
+  * The count is also a gate. tool/test_assert_count_baseline.tsv records every
+    assert-mode file's count, and --baseline fails the run when a file's count falls
+    below its line, when a new assert-mode file has no line, or when a line went
+    stale. Without that, "the suite is green" says the files were handed to psql
+    and says nothing about whether the assertions are still in them: deleting an
+    assert from a passing file changes nothing but a number in a log nobody reads.
+
 Usage:
   count_test_assertions.py --output <captured psql output> [--record <tsv>] <test file>
   count_test_assertions.py --summarize <tsv>
+  count_test_assertions.py --mode-only <test file>
+  count_test_assertions.py --baseline <baseline.tsv> --tests-dir <dir> [--exclude <path>]...
+  count_test_assertions.py --write-baseline <out.tsv> --tests-dir <dir> [--exclude <path>]...
   count_test_assertions.py --self-test
 """
 
@@ -122,6 +132,88 @@ def record_row(test_file, c):
     return "\t".join(["none", test_file, "", "", ""])
 
 
+def parse_baseline(text):
+    base = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, _, n = line.partition("\t")
+        try:
+            base[name.strip()] = int(n.strip())
+        except ValueError:
+            return None
+    return base
+
+
+def baseline_problems(baseline_text, generated_text):
+    """Every way the tree's assert counts disagree with the committed baseline.
+
+    The baseline is a claim about the files, so the comparison is between the
+    committed file and a fresh walk of the tree, not between the committed file and
+    one run: an assert-mode file's count is its assert statements, and that number
+    does not depend on a database being reachable. A count that fell is the defect
+    this file exists for. A count that rose is a line that must be raised in the same
+    commit, or the baseline rots downward and the next deletion goes unnoticed.
+    """
+    base = parse_baseline(baseline_text)
+    if base is None:
+        return ["BAD BASELINE LINE: every line must be path<TAB>count"]
+    gen = parse_baseline(generated_text)
+    if gen is None:
+        return ["BAD GENERATED LINE: every line must be path<TAB>count"]
+    problems = []
+    for name in sorted(base):
+        if name not in gen:
+            problems.append(
+                "MISSING %s: baselined at %d assert statement(s) and the file no longer "
+                "holds any, so its assertions are gone or commented out" % (name, base[name])
+            )
+    for name in sorted(gen):
+        if name not in base:
+            problems.append(
+                "NEW %s: %d assert statement(s) and no baseline line; add one to "
+                "tool/test_assert_count_baseline.tsv in this commit" % (name, gen[name])
+            )
+        elif gen[name] < base[name]:
+            problems.append(
+                "DROPPED %s: %d assert statement(s) where the baseline says %d"
+                % (name, gen[name], base[name])
+            )
+        elif gen[name] > base[name]:
+            problems.append(
+                "RAISED %s: %d assert statement(s) where the baseline says %d; raise the "
+                "line in tool/test_assert_count_baseline.tsv in this commit"
+                % (name, gen[name], base[name])
+            )
+    return problems
+
+
+def write_baseline(tests_dir, excludes):
+    """One `path<TAB>count` line per assert-mode file, from the files alone.
+
+    Nothing here reads a run: an assert-mode file's count is its assert statements,
+    which is why the line says source=file. The exclusion set is the workflow's own
+    list, passed in, so the baseline covers exactly the population the job runs.
+    """
+    import os
+
+    skip = set(excludes or [])
+    rows = []
+    for root, dirs, files in os.walk(tests_dir):
+        dirs[:] = [d for d in dirs if d != "vendor"]
+        for name in sorted(files):
+            if not name.endswith(".sql"):
+                continue
+            path = os.path.join(root, name).replace(os.sep, "/")
+            if path in skip:
+                continue
+            c = classify(path, None)
+            if c["mode"] == "assert":
+                rows.append((path, c["asserts"]))
+    return "".join("%s\t%d\n" % (p, n) for p, n in sorted(rows))
+
+
 def summarize(path):
     text = read_text(path)
     if not text:
@@ -208,6 +300,32 @@ def self_test():
                 "verdict is the exit code")
         cases.append((got, want))
 
+        # the count is a gate, not a log line: a file that lost an assert has to fail
+        # the run and name itself, and a file that gained one has to raise its line in
+        # the same commit or the baseline rots downward
+        base_tsv = "a.sql\t2\n"
+        cases.append(("; ".join(baseline_problems(base_tsv, "a.sql\t2\n")), ""))
+
+        cases.append(("; ".join(baseline_problems(base_tsv, "a.sql\t1\n")),
+                      "DROPPED a.sql: 1 assert statement(s) where the baseline says 2"))
+
+        cases.append(("; ".join(baseline_problems(base_tsv, "a.sql\t3\n")),
+                      "RAISED a.sql: 3 assert statement(s) where the baseline says 2; raise "
+                      "the line in tool/test_assert_count_baseline.tsv in this commit"))
+
+        cases.append(("; ".join(baseline_problems(base_tsv, "")),
+                      "MISSING a.sql: baselined at 2 assert statement(s) and the file no "
+                      "longer holds any, so its assertions are gone or commented out"))
+
+        cases.append(("; ".join(baseline_problems(base_tsv, "a.sql\t2\nn.sql\t2\n")),
+                      "NEW n.sql: 2 assert statement(s) and no baseline line; add one to "
+                      "tool/test_assert_count_baseline.tsv in this commit"))
+
+        # the mode is decided from the file before the run, so the loop can keep the
+        # NOTICEs of an assert-mode file and drop psql's quiet flag for exactly those
+        cases.append((classify(assert_src, None)["mode"], "assert"))
+        cases.append((classify(plain_src, None)["mode"], "none"))
+
     failed = 0
     for got, want in cases:
         if got != want:
@@ -228,11 +346,46 @@ def main():
     ap.add_argument("--output", default=None)
     ap.add_argument("--record", default=None)
     ap.add_argument("--summarize", default=None)
+    ap.add_argument("--mode-only", default=None)
+    ap.add_argument("--baseline", default=None)
+    ap.add_argument("--write-baseline", dest="write_baseline_path", default=None)
+    ap.add_argument("--tests-dir", default=None)
+    ap.add_argument("--exclude", action="append", default=[])
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+    if args.mode_only:
+        # The mode before the run, so the loop can decide whether to keep psql's
+        # NOTICEs: an assert-mode file prints nothing on success, and its notices are
+        # the only line in the log that says which case it checked.
+        print(classify(args.mode_only, None)["mode"])
+        return 0
+    if args.write_baseline_path:
+        if not args.tests_dir:
+            ap.error("--write-baseline needs --tests-dir")
+        text = write_baseline(args.tests_dir, args.exclude)
+        with open(args.write_baseline_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print("baseline: %d assert-mode file(s) written to %s"
+              % (text.count("\n"), args.write_baseline_path))
+        return 0
+    if args.baseline:
+        text = read_text(args.baseline)
+        if text is None:
+            print("baseline: %s could not be read" % args.baseline)
+            return 1
+        if not args.tests_dir:
+            ap.error("--baseline needs --tests-dir")
+        problems = baseline_problems(text, write_baseline(args.tests_dir, args.exclude))
+        for line in problems:
+            print("BASELINE %s" % line)
+        if problems:
+            print("baseline: %d file(s) disagree with %s" % (len(problems), args.baseline))
+            return 1
+        print("baseline: every assert-mode file matches %s" % args.baseline)
+        return 0
     if args.summarize:
         print(summarize(args.summarize))
         return 0

@@ -40,61 +40,10 @@ jobs:
           fi
           echo "pr-base-guard.yml matches ${base}"
       - name: Parse each workflow file strictly
+        # The check itself lives in tool/check_workflows_parse.py so tool/preflight.sh can run the
+        # same one before a push. A second copy would be a preflight that goes green while this
+        # job goes red.
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check pyyaml
-          python3 - <<'PY'
-          import glob, sys, yaml
-
-          class Strict(yaml.SafeLoader):
-              pass
-
-          def mapping(loader, node, deep=False):
-              seen = set()
-              out = {}
-              for key_node, value_node in node.value:
-                  key = loader.construct_object(key_node, deep=deep)
-                  if key in seen:
-                      raise yaml.YAMLError(
-                          "duplicate key %r at line %d" % (key, key_node.start_mark.line + 1))
-                  seen.add(key)
-                  out[key] = loader.construct_object(value_node, deep=deep)
-              return out
-
-          Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
-
-          files = sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml"))
-          if not files:
-              print("::error::no workflow files found")
-              sys.exit(1)
-          bad = 0
-          for path in files:
-              try:
-                  doc = yaml.load(open(path, encoding="utf-8"), Loader=Strict)
-              except Exception as exc:
-                  print("::error file=%s::%s" % (path, exc))
-                  bad += 1
-                  continue
-              if not isinstance(doc, dict):
-                  print("::error file=%s::not a mapping" % path)
-                  bad += 1
-                  continue
-              # PyYAML reads YAML 1.1, where the bare key `on` is the boolean
-              # True. Either spelling is the same key to GitHub.
-              triggers = "on" in doc or True in doc
-              missing = [k for k in ("jobs",) if k not in doc]
-              if not triggers:
-                  missing.append("on")
-              if missing:
-                  print("::error file=%s::missing top-level key(s): %s" % (path, ", ".join(missing)))
-                  bad += 1
-                  continue
-              for name, job in (doc.get("jobs") or {}).items():
-                  if not isinstance(job, dict) or not job.get("steps"):
-                      print("::error file=%s::job %r has no steps" % (path, name))
-                      bad += 1
-              print("ok %s (%d jobs)" % (path, len(doc.get("jobs") or {})))
-          if bad:
-              print("::error::%d workflow file(s) would not load on GitHub" % bad)
-              sys.exit(1)
-          PY
+          python3 tool/check_workflows_parse.py

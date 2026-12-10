@@ -68,7 +68,7 @@
 DO $gate$
 DECLARE
   v_missing text[] := '{}';
-  v_def text;
+  v_body text;
 BEGIN
   IF to_regprocedure('public._region_in_scope(uuid,uuid)') IS NULL THEN
     v_missing := v_missing || '_region_in_scope(uuid,uuid) is missing';
@@ -87,16 +87,90 @@ BEGIN
     v_missing := v_missing || 'admin_assign_region_by_id(text,uuid,text) is missing';
   END IF;
 
-  -- The two bodies this file rewrites are read first: if either has moved since,
-  -- the rewrite below is written against a body that is not there any more.
-  v_def := pg_get_functiondef('public._region_in_scope(uuid,uuid)'::regprocedure);
-  IF position('RETURN true;' in v_def) = 0
-     OR position('admin_region_assignments' in v_def) = 0 THEN
-    v_missing := v_missing || '_region_in_scope no longer has the shape this file rewrites';
+  -- The two bodies this file rewrites are compared with the text they are
+  -- expected to have, not probed for substrings. The previous version of this
+  -- gate accepted a body if it contained 'RETURN true;' and
+  -- 'admin_region_assignments', so a body carrying both and something extra
+  -- passed - the same proxy a substring check always is. `prosrc` is the text
+  -- between the dollar tags, so the comparison does not depend on how the catalog
+  -- renders a definition.
+  --
+  -- This is stricter than it was, deliberately: the file replaces both bodies
+  -- wholesale, so a pre-image that has drifted - even by a comment - is a body
+  -- this file would silently discard. It refuses and prints the actual body
+  -- instead.
+  SELECT prosrc INTO v_body
+    FROM pg_proc WHERE oid = 'public._region_in_scope(uuid,uuid)'::regprocedure;
+  IF regexp_replace(v_body, '\s+', ' ', 'g')
+     IS DISTINCT FROM regexp_replace($x$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'owner') THEN
+    RETURN true;
   END IF;
-  v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
-  IF position('Cannot change your own scope' in v_def) = 0 THEN
-    v_missing := v_missing || '_admin_exec_region no longer refuses a self-target where this file expects it';
+  IF p_uid IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'admin')
+     AND NOT EXISTS (
+       SELECT 1 FROM public.admin_region_assignments
+       WHERE admin_id = p_uid
+     ) THEN
+    RETURN true;
+  END IF;
+  RETURN EXISTS (
+    SELECT 1 FROM public.admin_region_assignments a
+    WHERE a.admin_id = p_uid
+      AND (
+        (a.scope = 'self' AND a.region_id = p_region_id)
+        OR (a.scope = 'descendants' AND p_region_id IN (
+          WITH RECURSIVE covered AS (
+            SELECT id FROM public.regions WHERE id = a.region_id
+            UNION ALL
+            SELECT r.id FROM public.regions r
+            JOIN covered c ON r.parent_region_id = c.id
+          )
+          SELECT id FROM covered
+        ))
+      )
+  );
+END;
+$x$, '\s+', ' ', 'g') THEN
+    v_missing := v_missing || format('_region_in_scope is not the body 1303 rewrites (000_baseline.sql:2937); it reads: %s', left(v_body, 400));
+  END IF;
+
+  SELECT prosrc INTO v_body
+    FROM pg_proc WHERE oid = 'public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure;
+  IF regexp_replace(v_body, '\s+', ' ', 'g')
+     IS DISTINCT FROM regexp_replace($x$
+BEGIN
+  IF p_admin_id = p_actor THEN
+    RAISE EXCEPTION 'Cannot change your own scope';
+  END IF;
+  IF NOT (public._is_owner_uid(p_actor) OR public.is_supervisor_of(p_actor, p_admin_id)) THEN
+    RAISE EXCEPTION 'Not authorized for this admin';
+  END IF;
+  IF p_scope NOT IN ('self','descendants') THEN
+    RAISE EXCEPTION 'Invalid scope';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.regions WHERE id = p_region_id) THEN
+    RAISE EXCEPTION 'Region not found';
+  END IF;
+  -- (b) region containment: the assigning actor must hold the region in scope
+  IF NOT public._is_owner_uid(p_actor)
+     AND NOT public._region_in_scope(p_actor, p_region_id) THEN
+    RAISE EXCEPTION 'Region outside your scope';
+  END IF;
+
+  INSERT INTO public.admin_region_assignments (admin_id, region_id, scope, created_by)
+  VALUES (p_admin_id, p_region_id, p_scope, p_actor)
+  ON CONFLICT (admin_id, region_id)
+  DO UPDATE SET scope = EXCLUDED.scope, created_by = EXCLUDED.created_by;
+
+  PERFORM public.write_audit(
+    'ADMIN_REGION_CHANGED', 'admin_region_assignments', p_admin_id::text,
+    jsonb_build_object('actor', p_actor::text, 'region_id', p_region_id,
+                       'scope', p_scope));
+END;
+$x$, '\s+', ' ', 'g') THEN
+    v_missing := v_missing || format('_admin_exec_region is not the body 1303 rewrites (000_baseline.sql:1116); it reads: %s', left(v_body, 400));
   END IF;
 
   IF array_length(v_missing, 1) IS NOT NULL THEN

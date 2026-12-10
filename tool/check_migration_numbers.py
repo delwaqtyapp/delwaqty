@@ -77,6 +77,12 @@ which is silent until the chain tries to apply. On 2026-12-10 that happened thre
 times - 1275 with three claimants, 971 with two, 1311 with two - and none of the
 three was visible until an apply failed.
 
+The state a landed file carries is `merged`, not `applied`, and the difference is the
+point: `merged` says the file is on master under this number, and it says nothing about
+any database. A merge is not an apply. The apply needs its own GO and the restore-first
+rule has no exception for a migration that is already merged, so a block that said
+`applied` would tell a reader the opposite of the truth.
+
 The rule has two limits, recorded rather than discovered later:
 
   1. It cannot see a branch that was never pushed. A file written on a laptop and
@@ -182,7 +188,7 @@ def render(key):
 
 RESERVATION_FILE = "RESERVATIONS.txt"
 RESERVATION_FLOOR = 1297
-RESERVATION_STATES = ("reserved", "applied", "released")
+RESERVATION_STATES = ("reserved", "merged", "released")
 
 
 def parse_reservations(directory):
@@ -333,8 +339,12 @@ def self_test():
          ["1297_a.sql"], "1297 held by someone\n", 1),
         ("a line with no state is reported",
          ["1297_a.sql"], "1297\n", 1),
-        ("an applied line is a reservation",
-         ["1297_a.sql"], "1297 applied security reviewer what landed\n", 0),
+        ("a merged line is a reservation",
+         ["1297_a.sql"], "1297 merged security reviewer what landed\n", 0),
+        # `applied` was the first spelling and it said the wrong thing: a reader took it for "on a
+        # database". It is not a state any more, so a line that still says it is a finding.
+        ("applied is not a state: a merge is not an apply",
+         ["1297_a.sql"], "1297 applied security reviewer what landed\n", 1),
         ("a released line beside a live file disagrees with the tree",
          ["1297_a.sql"], "1297 released ci lane given back\n", 1),
     ]

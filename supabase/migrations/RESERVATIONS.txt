@@ -11,7 +11,10 @@
 #   <number> <state> <lane> <what it is>
 #
 #   reserved   a branch holds this number and the file is not on master yet
-#   applied    the file is on master under this number
+#   merged     the file is on master under this number, and nothing more than that: it is NOT
+#              applied to any database. A merge is not an apply. The apply needs its own GO for
+#              the apply, and the restore-first rule has no exception for a migration that is
+#              already merged, so a line here says only that the file landed in the tree.
 #   released   the number was held and given back; it may be taken again
 #
 # Comments and blank lines are ignored. A line that does not start with a number, or whose
@@ -29,5 +32,5 @@
 # Numbering history that made this necessary, 2026-12-10: 1275 was claimed by three branches,
 # 971 by two, and 1311 by two. None of the three collisions was visible until an apply failed.
 
-1304 applied security reviewer revoke the dead admin RPCs (#1656)
-1314 applied security reviewer revoke the captain-documents predicate from the client roles (#1678)
+1304 merged security reviewer revoke the dead admin RPCs (#1656)
+1314 merged security reviewer revoke the captain-documents predicate from the client roles (#1678)

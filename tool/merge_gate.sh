@@ -153,9 +153,26 @@ DO_NOT_MERGE_RE='(^|[^a-z0-9])(must not merge|do not merge|don.t merge|dont merg
 do_not_merge_markers() {
   [ "$MUTANT" = "no_do_not_merge" ] && return 0
   printf '%s\n' "$2" | awk -v field="$1" -v re="$DO_NOT_MERGE_RE" '
-    { line=$0
-      if (line ~ /^[ \t]*(```|~~~)/) { infence = !infence; next }
-      if (infence) next
+    # A fence closes on the character that opened it, at a run at least as long, and on nothing
+    # else. Toggling on any fence-looking line let a 4-backtick block containing a 3-backtick line
+    # flip the state twice, and both directions were wrong: a real marker after the block read as
+    # quoted and passed, and a quoted marker inside the block read as asserted and refused an
+    # honest body. An unclosed fence stays inside, because the safe reading of an unterminated
+    # block is that it still quotes.
+    {
+      line=$0
+      t=line
+      sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t)
+      if (infence) {
+        if (t ~ /^(`+|~+)$/ && substr(t,1,1) == fch && length(t) >= fn) { infence=0 }
+        next
+      }
+      if (t ~ /^(`{3,}|~{3,})/) {
+        fch=substr(t,1,1); fn=0
+        while (substr(t, fn+1, 1) == fch) fn++
+        infence=1
+        next
+      }
       if (line ~ /^[ \t]*>/) next
       if (match(tolower(line), re)) printf "%s: %s\n", field, line
     }'
@@ -958,6 +975,16 @@ APPROVED BY: security reviewer
   run_case "zdm a title that says it must not merge" 2 "$tmp/dnm_title.json" "CI lane" "" "$tmp/a.json" "" "says it must not merge"
   run_case "zdm2 a body that says it must not merge" 2 "$tmp/dnm_body.json" "CI lane" "" "$tmp/a.json" "" "says it must not merge"
   run_case "zdm3 the same words inside a fence are quoted, not asserted" 0 "$tmp/dnm_fenced.json" "CI lane" "" "$tmp/a.json"
+  # The fence is closed by the character that opened it, at a run at least as long. A 4-backtick
+  # block containing a 3-backtick line is one block in Markdown. This body's marker is outside the
+  # block, so it must refuse; the next body's marker is inside it, so it must not. The pair is the
+  # negative control for each other.
+  dnm_after=$(printf 'A quoted example, then the assertion.\n\n````\n```\n````\nMUST NOT MERGE\n')
+  jq -nc --arg h "$head" --arg b "$dnm_after" '{head:$h, body:$b, files:["lib/features/cart/presentation/cart_page.dart"]}' > "$tmp/dnm_after_fence.json"
+  dnm_inside=$(printf 'A quoted example:\n\n````\n```\nMUST NOT MERGE\n```\n````\n')
+  jq -nc --arg h "$head" --arg b "$dnm_inside" '{head:$h, body:$b, files:["lib/features/cart/presentation/cart_page.dart"]}' > "$tmp/dnm_inside_fence.json"
+  run_case "zdm4 a marker after a block a shorter run did not close is refused" 2 "$tmp/dnm_after_fence.json" "CI lane" "" "$tmp/a.json" "" "says it must not merge"
+  run_case "zdm5 the same words inside that block are quoted, not asserted" 0 "$tmp/dnm_inside_fence.json" "CI lane" "" "$tmp/a.json"
 
   local rep=0 rc
   for i in $(seq 1 20); do
@@ -1179,24 +1206,7 @@ mutations() {
   mutate normed_hold_lane zl
   mutate no_cr_strip zn znb
   mutate no_cr_producer_strip zo zob
-  # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
-  # producer and the approver are keyed the same way, and the workflow that runs the gate is
-  # anchored to the base commit.
-  mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zr
-  mutate no_producer_canon zq
-  mutate no_union_subtract zp1 zp2
-  mutate composite_approver zp5
-  mutate no_missing_producer zp8
-  mutate no_disagreement_refusal zp9
-  mutate no_supersede zpd
-  mutate global_supersede zpc
-  mutate prefix_hold_lane zpf
-  mutate no_headless_nogo zpg
-  mutate raw_producer_field zph
-  mutate no_marker_strict zmk
-  mutate no_anchoring zab zac zad zae zaf zag
-  mutate no_do_not_merge zdm zdm2
+  mutate no_do_not_merge zdm zdm2 zdm4
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

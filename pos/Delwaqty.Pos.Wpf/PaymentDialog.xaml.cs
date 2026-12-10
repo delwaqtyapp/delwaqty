@@ -44,6 +44,31 @@ namespace Delwaqty.Pos.Wpf
             PaymentsList.ItemsSource = labels;
             if (!string.IsNullOrEmpty(_sale.CustomerName))
                 Title = "الدفع - العميل: " + _sale.CustomerName;
+
+            // Confirm closes the sale whatever is in the box: SaleBuilder.Close
+            // adds a cash payment for any uncovered remainder. That is the fast
+            // path a cashier wants, and it is invisible unless it is said, so it
+            // is said here and only when there is something left to cover.
+            var remainder = _sale.DeferredAmount;
+            if (remainder > 0)
+            {
+                CashNote.Text = "لو ختمت البيع كده، الباقي " + MoneyText.Money(remainder) +
+                    " ج.م هيتسجل كاش.";
+                CashNote.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                CashNote.Visibility = Visibility.Collapsed;
+            }
+
+            // Nothing selected, nothing to delete: the button was live in the
+            // empty state and did nothing when pressed.
+            RemoveButton.IsEnabled = PaymentsList.SelectedIndex >= 0;
+        }
+
+        private void PaymentsList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (RemoveButton != null) RemoveButton.IsEnabled = PaymentsList.SelectedIndex >= 0;
         }
 
         /// <summary>Pick the customer's transfer picture and keep a private copy for the upload.</summary>

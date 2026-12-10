@@ -4,23 +4,26 @@
 -- WHY. Both are SECURITY DEFINER functions granted to `authenticated` and both
 -- write something only a definer path should reach:
 --
---   * `admin_apply_role_template(uuid, text, text)` guards on
---     `_is_owner_uid(auth.uid()) OR has_permission('ADMIN_ROLE_ASSIGN', NULL)`.
---     `has_permission` counts the default matrix (651:127), and ADMIN_ROLE_ASSIGN
---     is in the default list every active admin gets (651:34) - while
---     `_admin_exec_role` deliberately requires an explicit grant row for the
---     same permission name ("the explicit grant is the only source; the default
---     matrix does not count", 658:143). So any active admin with one region
---     assignment could rewrite any user's `users.role_key`, including their own,
---     with no supervisor check and no row scope. Two functions, one permission
---     name, two authorities; this removes the one nobody calls.
+--   * `admin_apply_role_template(uuid, text, text)` is granted to `authenticated`
+--     and writes `users.role_key`. The guard at `000_baseline:3826-3828`
+--     (`_is_owner_uid(auth.uid()) OR has_permission('ADMIN_ROLE_ASSIGN', NULL)`)
+--     is a real body and it is not this function's live one: 534 renamed that
+--     body to `_legacy_admin_apply_role_template` and replaced it, and 885
+--     replaced the replacement. What runs calls `_assert_may_appoint` and does
+--     enforce a level check (`APPOINT_NOT_BELOW`) and a region scope
+--     (`APPOINT_OUTSIDE_REGION`). The revoke does not rest on that guard being
+--     weak; it rests on the call sites, below. Dead surface that writes
+--     `users.role_key` should not be reachable at all.
 --   * `create_admin_account(uuid, uuid, uuid, text)` is a one-line wrapper over
 --     `_admin_exec_create`, which 658:251-252 already revoked from
 --     `authenticated`. The wrapper left the same door open one level up.
 --
--- CALL SITES, checked across `lib/`, `pos/` and `web/` at 30817523: neither
--- function is called anywhere in the app. The only mentions outside
--- `supabase/` are `SESSION_STATUS.md:858` (which records
+-- CALL SITES, grep over `lib/`, `pos/`, `web/` and `test/` for both names in
+-- `.dart`, `.ts` and `.js` at 30817523: zero hits. The claim is the narrow one -
+-- no call site in the app names either function. That rules out a literal call
+-- site in those trees; it does not rule out a computed RPC name, or a caller
+-- outside the repo such as an edge function or a script. The only mentions
+-- outside `supabase/` are `SESSION_STATUS.md:858` (which records
 -- `admin_apply_role_template` as a kept RPC) and
 -- `docs/security/advisors-2026-11-26-security.json`. That is the whole argument
 -- for a revoke rather than a guard fix: there is no screen to move, and dead

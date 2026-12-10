@@ -39,6 +39,7 @@ DECLARE
   v_probe uuid := gen_random_uuid();
   v_state text;
   v_err   text;
+  v_def   text;
   v_bad   text[] := '{}';
 BEGIN
   -- ── half 1: the ACL, from the catalog ──────────────────────────────────────
@@ -146,6 +147,26 @@ BEGIN
 
   IF has_function_privilege('authenticated', 'public.create_admin_account(uuid,uuid,uuid,text)', 'EXECUTE') THEN
     v_bad := v_bad || '1304: the probe''s grant is still in place - the revoke above did not take';
+  END IF;
+
+  -- ── body pins: the definition, not only the message ───────────────────────
+  -- The message assertions above separate the two functions only because the
+  -- two raise different strings, so a body rewritten from 534's text would pass
+  -- by luck. These read the definition itself, the way 885:243-259 postchecks.
+  v_def := pg_get_functiondef('public.admin_apply_role_template(uuid,text,text)'::regprocedure);
+  IF position('_assert_may_appoint' in v_def) = 0 THEN
+    v_bad := v_bad || '1304: admin_apply_role_template lost 885''s gate - the body no longer calls _assert_may_appoint';
+  END IF;
+  IF position('forbidden: owner only' in v_def) > 0 THEN
+    v_bad := v_bad || '1304: admin_apply_role_template is back on 534''s owner-only guard';
+  END IF;
+
+  v_def := pg_get_functiondef('public.create_admin_account(uuid,uuid,uuid,text)'::regprocedure);
+  IF position('forbidden: owner only' in v_def) = 0 THEN
+    v_bad := v_bad || '1304: create_admin_account lost 534''s owner-only guard';
+  END IF;
+  IF position('_assert_may_appoint' in v_def) > 0 THEN
+    v_bad := v_bad || '1304: create_admin_account carries 885''s gate - it is owner-only, with no gate';
   END IF;
 
   IF array_length(v_bad, 1) IS NOT NULL THEN

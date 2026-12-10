@@ -1224,64 +1224,22 @@ jobs:
             -c "select version from supabase_migrations.schema_migrations where version='1347'")
           echo "1347 registered in the template: ${version:-NO}"
           [ "$version" = "1347" ] || { echo "::error::the chain did not register 1347, so there is no installed function to observe"; exit 1; }
-      - name: The runner gives the harness a quiet template
-        # CREATE DATABASE ... TEMPLATE fails if any other session is attached to the
-        # source, and the Supabase image attaches two of its own: the pg_cron launcher
-        # and pg_net's worker both connect to /postgres at postmaster start. They
-        # reconnect if terminated, so terminating is not a fix - they are pointed at a
-        # scratch database and the container is restarted once, which is a runner
-        # preparation, not a retry of the harness.
-        #
-        # If the template is still busy after that, this fails and says so. The failure
-        # a red X cannot distinguish is "the runner could not give me a clean database"
-        # from "the lock order is wrong", and they mean opposite things, so this step
-        # names the first and leaves the barriers untouched.
+      - name: What the harness is handed
+        # A read, not a change. The previous version tried to move the image's two
+        # background backends off /postgres by appending cron.database_name and
+        # pg_net.database_name to $PGDATA/postgresql.conf and restarting the
+        # container; after the restart both were still attached (job 149365402593,
+        # pg_net worker pid 214 and pg_cron launcher pid 215), so the config file
+        # that container actually reads is not the one that step wrote. The quieting
+        # now happens where the clone is attempted, in the harness, where
+        # datallowconn=false can hold the door shut for the length of the copy.
+        # This step only records what was there, so a refusal downstream can be read
+        # against it instead of guessed at.
         run: |
           set -uo pipefail
           DB="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
-          others() {
-            psql "$DB" -At -v ON_ERROR_STOP=1 -c \
-              "select count(*) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()"
-          }
-          wait_ready() {
-            for i in $(seq 1 90); do
-              psql "$DB" -At -c 'select 1' >/dev/null 2>&1 && return 0
-              sleep 2
-            done
-            return 1
-          }
-          n=$(others) || { echo "::error::the runner could not give me a clean database: the template could not be queried at all"; exit 1; }
-          echo "sessions on the template besides this one: $n"
-          if [ "$n" != "0" ]; then
-            psql "$DB" -At -c "select format('  session: pid=%s user=%s type=%s', pid, usename, coalesce(backend_type,'client backend')) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()" | sed '/^$/d'
-            name=$(docker ps --format '{{.Names}}' | grep -m1 '^supabase_db_' || true)
-            if [ -z "$name" ]; then
-              echo "::error::the runner could not give me a clean database: no supabase_db_ container to restart, so the background workers cannot be moved off the template"
-              exit 1
-            fi
-            psql "$DB" -At -c "select 1 from pg_database where datname='background_scratch'" | grep -q 1 \
-              || psql "$DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE background_scratch" >/dev/null
-            # The GUCs are written to the container's own postgresql.conf rather than
-            # through ALTER SYSTEM: cron.database_name is superuser-only and the
-            # `postgres` role in this image is refused it (measured: "permission denied
-            # to set parameter cron.database_name", job 149361861487). Editing the file
-            # inside the container is the same change without needing that privilege.
-            printf "cron.database_name = 'background_scratch'\npg_net.database_name = 'background_scratch'\n" > /tmp/background_workers.conf
-            docker cp /tmp/background_workers.conf "$name":/tmp/background_workers.conf >/dev/null
-            docker exec "$name" bash -lc 'cat /tmp/background_workers.conf >> "$PGDATA/postgresql.conf"'
-            docker exec "$name" bash -lc 'tail -2 "$PGDATA/postgresql.conf"'
-            echo "restarting $name so pg_cron and pg_net reconnect to background_scratch"
-            docker restart "$name" >/dev/null
-            wait_ready || { echo "::error::the runner could not give me a clean database: the database did not come back after the restart"; exit 1; }
-            n=$(others)
-            echo "sessions on the template after the restart: $n"
-          fi
-          if [ "$n" != "0" ]; then
-            echo "::error::the runner could not give me a clean database: $n session(s) still attached to /postgres, so the clone would fail for a reason that is not the lock order"
-            exit 1
-          fi
-          echo "the template is quiet: no session other than this one is attached to /postgres"
-
+          psql "$DB" -At -c "select format('  session before the harness: pid=%s user=%s type=%s', pid, usename, coalesce(backend_type,'client backend')) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()" | sed '/^$/d' || true
+          echo "the harness quiets the source itself; a refusal there says 'the runner could not give me a clean database'"
       - name: Observe the real wait order
         # PG* is unset in this step on purpose: the harness refuses to run with any PG
         # variable set, because a libpq default is how a harness quietly points at the

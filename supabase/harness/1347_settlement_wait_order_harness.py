@@ -2,8 +2,17 @@
 """Exercise installed 1347 with real sessions, not extracted/rebuilt SQL.
 
 Run after the full-chain bootstrap. Pass only the disposable stack's literal
-127.0.0.1 URL, with callbacks stopped and no other sessions on the template DB.
-Makes and drops a private clone. Requires psycopg2. No writes to the template.
+127.0.0.1 URL, with callbacks stopped. Makes and drops a private clone. Requires
+psycopg2. No writes to the template.
+
+The clone needs a source with no other session attached, and the Supabase image
+attaches two of its own at postmaster start (pg_cron's launcher and pg_net's
+worker). They reconnect within a second of being terminated, so this closes the
+source to new connections for the length of the copy instead: datallowconn=false,
+the two sessions ended once, CREATE DATABASE ... TEMPLATE, then the source is
+reopened in a finally whatever happens. A source that cannot be quieted is
+reported as "the runner could not give me a clean database" - never as a finding
+about lock order.
 
     HARNESS_CONFIRM_DISPOSABLE=yes python3 \
       supabase/harness/1347_settlement_wait_order_harness.py \
@@ -183,10 +192,28 @@ def main():
     # fails loudly on that instead of blaming the lock order.
     admin = psycopg2.connect(dsn, dbname='template1', connect_timeout=5, options='')
     admin.autocommit = True
+    source = u.path[1:]
     created = False
+    quieted = False
     try:
-        execute(admin, sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(dbname), sql.Identifier(u.path[1:])))
-        created = True
+        # Preparation, once, not a retry. A failure here is the runner's, and it is
+        # named as such: CREATE DATABASE ... TEMPLATE failing for a reason that is not
+        # the lock order used to read exactly like the lock order being wrong.
+        try:
+            execute(admin, sql.SQL('ALTER DATABASE {} WITH ALLOW_CONNECTIONS false').format(sql.Identifier(source)))
+            quieted = True
+            sessions = execute(admin, sql.SQL(
+                'SELECT pid, usename, coalesce(backend_type, {}) FROM pg_stat_activity '
+                'WHERE datname = {} AND pid <> pg_backend_pid()').format(
+                    sql.Literal('client backend'), sql.Literal(source))) or []
+            for pid, usename, backend in sessions:
+                print(f'ending a session on the source: pid={pid} user={usename} type={backend}')
+                execute(admin, sql.SQL('SELECT pg_terminate_backend({})').format(sql.Literal(pid)))
+            execute(admin, sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(
+                sql.Identifier(dbname), sql.Identifier(source)))
+            created = True
+        except psycopg2.Error as exc:
+            raise SystemExit(f'the runner could not give me a clean database: {str(exc).strip()}')
         def connect():
             return psycopg2.connect(dsn, dbname=dbname, connect_timeout=5, options='')
         initial = connect()
@@ -200,7 +227,13 @@ def main():
             if created:
                 execute(admin, sql.SQL('DROP DATABASE {} WITH (FORCE)').format(sql.Identifier(dbname)))
         finally:
-            admin.close()
+            try:
+                # Reopened even when the run failed above: the source is the stack's
+                # real database, and leaving it closed would break every later step.
+                if quieted:
+                    execute(admin, sql.SQL('ALTER DATABASE {} WITH ALLOW_CONNECTIONS true').format(sql.Identifier(source)))
+            finally:
+                admin.close()
 
 
 if __name__ == '__main__':

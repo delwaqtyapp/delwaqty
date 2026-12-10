@@ -777,292 +777,394 @@ BEGIN
 END
 $refund_cap$;
 
-DO $captain$
-DECLARE v_def text;
-  v_old_1 constant text := $span$  v_driver uuid;
-  v_note text := nullif(btrim(coalesce(p_note, '')), '');
-  v_fee numeric := 0;
-  v_refund numeric := 0;
-  v_already numeric := 0;
-  v_credited numeric := 0;
-  v_paid boolean := false;
-  v_incident uuid;
-  v_credit jsonb;
-  v_existing uuid;
+-- ─────────── the captain says why, in the same call that closes it ────────
+-- 1344 recut, 2026-12-10. This file used to transform the installed refusal RPC:
+-- it pinned 1234's two-argument body by md5 and spliced six spans into it. 1338
+-- replaces that body with its own before this file runs, so the pin named a
+-- writer that was right when it was written and stale one writer later, and the
+-- chain could never reach this file with the pin satisfied. A body that belongs
+-- to 1338 cannot be spliced from here either: the money inside it is 1338's.
+--
+-- What this file does instead:
+--   * captain_report_customer_refused(uuid, text, text, boolean) asks the door's
+--     question - why, and did he collect the fee - and delegates every money
+--     decision to 1338's boolean route. It stamps the reason and applies that
+--     reason's effects. It computes no amount of its own.
+--   * _merchant_fault_refund(uuid) owns the ceiling difference for a merchant
+--     fault: the customer is made whole to total_amount, the top-up goes through
+--     the one remainder identity, and the ceiling guard travels with the code.
+--   * _refusal_reason_effects(uuid) is the trigger's body, lifted out so the RPC
+--     and the trigger share one implementation of the customer's debt and the
+--     merchant's charge. The trigger keeps its place and calls it.
+--
+-- The doors compose in one order and only one. The boolean route first, because
+-- it is what cancels the order and refunds the part this path keeps the fee out
+-- of; then the reason is stamped on the incident; then the merchant-fault door
+-- tops the customer up to total_amount; then the effects post the merchant's
+-- charge or the customer's debt. Reversed, the trigger's own guard - a merchant
+-- charge may not post before the customer's refund reaches its ceiling - aborts
+-- the whole transaction, which is exactly what that order avoids.
+
+CREATE OR REPLACE FUNCTION public._refusal_reason_effects(p_order_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_order public.orders%rowtype;
+  v_fee numeric;
+  v_reason text;
+  v_debt uuid;
+  v_balance numeric;
+  v_owner uuid;
+  v_reason_ar text;
 BEGIN
-  IF v_uid IS NULL THEN
-$span$;
-  v_new_1 constant text := $span$  v_driver uuid;
-  v_note text := nullif(btrim(coalesce(p_note, '')), '');
-  v_reason_code text := nullif(btrim(coalesce(p_reason_code, '')), '');
-  v_fee numeric := 0;
-  v_refund numeric := 0;
-  v_ceiling numeric := 0;
-  v_already numeric := 0;
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  IF v_order.status <> 'cancelled' OR v_order.cancelled_by IS DISTINCT FROM 'customer' THEN
+    RETURN;
+  END IF;
+  IF v_order.user_id IS NULL THEN
+    RETURN;
+  END IF;
+  -- Only a door refusal recorded through the incident flow counts. A customer's
+  -- own cancellation sets the same cancelled_by and owes nothing.
+  SELECT i.refusal_reason_code INTO v_reason
+    FROM public.delivery_incidents i
+   WHERE i.order_id = v_order.id AND i.kind = 'customer_refused'
+   ORDER BY i.created_at
+   LIMIT 1;
+  IF v_reason IS NULL THEN
+    -- No incident, or an incident with no reason. Either way the customer's
+    -- word stands and nothing is owed.
+    RETURN;
+  END IF;
+
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+
+  IF v_reason IN ('short', 'wrong', 'damaged') THEN
+    -- The merchant's fault: the customer owes nothing (his refund included the
+    -- fee) and the merchant bears the wasted trip, as a named charge on the
+    -- wallet ledger he already has. 533's _mwallet_post is the only writer of
+    -- that balance, and (order_id, kind) makes this once per order.
+    IF v_order.merchant_id IS NOT NULL AND v_fee > 0 THEN
+      -- Under orders_payment_status_check, paid and refunded are the two
+      -- statuses that mean money was collected. Update this guard if another
+      -- collected-money status is added.
+      -- Merchant fault makes the RPC ceiling equal to total_amount. If they
+      -- diverge, this ledger guard wins: fail the cancellation with
+      -- REFUND_CREDIT_FAILED rather than charge a fee on a partial refund.
+      IF v_order.payment_status IN ('paid', 'refunded') AND coalesce(v_order.total_amount,0) > 0
+         AND coalesce((SELECT sum(wt.amount) FROM public.wallet_transactions wt
+                       WHERE wt.type='credit' AND wt.user_id=v_order.user_id AND (
+                         (wt.reference_type='refund' AND wt.reference_id=v_order.id) OR
+                         (wt.reference_type='refund_request' AND EXISTS (SELECT 1 FROM public.refund_requests rr
+                           WHERE rr.id=wt.reference_id AND rr.order_id=v_order.id)) OR
+                         (wt.reference_type='refusal_refund_remainder' AND EXISTS (SELECT 1 FROM public._1344_refusal_refund_remainders rr
+                           WHERE rr.id=wt.reference_id AND rr.order_id=v_order.id AND rr.user_id=wt.user_id))
+                       )),0) < round(v_order.total_amount,2) THEN
+        RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant fee cannot post before the customer refund reaches its ceiling';
+      END IF;
+      v_balance := public._mwallet_post(
+        v_order.merchant_id, 'refusal_delivery_fee', -v_fee, v_order.id,
+        'delivery fee for a refused delivery (' || v_reason || ')', NULL);
+      -- A matching active charge is a no-op, with no second notification.
+      -- A conflicting row alone does not prove who was charged, or how much.
+      IF v_balance IS NULL THEN
+        IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                    WHERE l.order_id = v_order.id AND l.kind = 'refusal_delivery_fee'
+                      AND l.merchant_id = v_order.merchant_id AND l.amount = -v_fee)
+           AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
+                            WHERE l.order_id = v_order.id AND l.kind = 'refusal_delivery_fee_reversal') THEN
+          RETURN;
+        END IF;
+        RAISE EXCEPTION 'REFUSAL_FEE_POST_FAILED: no matching unreversed merchant fee; cancellation and refund were not committed';
+      END IF;
+      v_reason_ar := CASE v_reason WHEN 'short' THEN 'ناقص'
+                                   WHEN 'wrong' THEN 'غلط'
+                                   ELSE 'تالف' END;
+      SELECT m.owner_user_id INTO v_owner
+        FROM public.merchants m WHERE m.id = v_order.merchant_id;
+      IF v_owner IS NOT NULL THEN
+        -- Named, with the order, the reason and the amount: never a dip he has
+        -- to guess at, and it says where the appeal lives.
+        INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+        VALUES (v_owner, 'خصم رسوم توصيل',
+                format('الطلب رقم %s اترفض استلامه لأن الطلب %s، واتخصم من محفظتك رسوم التوصيل %s جنيه. لو الطلب كان سليم، اعترض على الخصم من محفظتك وهنراجعه.',
+                       left(v_order.id::text, 8), v_reason_ar, v_fee),
+                'merchant',
+                jsonb_build_object('event', 'refusal_fee_charged',
+                                   'order_id', v_order.id, 'amount', v_fee,
+                                   'refusal_reason_code', v_reason),
+                true);
+      END IF;
+    END IF;
+    RETURN;
+  END IF;
+
+  IF v_reason <> 'not_wanted' THEN
+    RETURN;
+  END IF;
+  -- When the order was paid, 849 keeps the fee and refunds the goods only: the
+  -- fee was collected, so there is nothing owed. A debt exists only where
+  -- nobody paid the fee at all.
+  IF v_order.payment_status IN ('paid', 'refunded') THEN
+    RETURN;
+  END IF;
+  IF v_fee <= 0 THEN
+    RETURN;
+  END IF;
+  -- The customer may have paid the shop directly, in a transfer the shop
+  -- CONFIRMED. Then the fee was collected and a debt would charge him twice for
+  -- one delivery. 'paid_marked' is only the customer saying he paid: if the shop
+  -- never confirms, the deadline sweep marks it disputed and this never runs
+  -- again, so skipping on the claim would let a customer refuse goods unpaid and
+  -- order again. An unconfirmed claim therefore does not skip; the debt is
+  -- created, and _void_debt_on_direct_confirm voids it if the shop confirms later.
+  IF EXISTS (SELECT 1 FROM public.order_direct_payments d
+              WHERE d.order_id = v_order.id
+                AND d.state = 'confirmed') THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO public.customer_delivery_debts (user_id, order_id, amount)
+  VALUES (v_order.user_id, v_order.id, v_fee)
+  ON CONFLICT (order_id) DO NOTHING
+  RETURNING id INTO v_debt;
+
+  IF v_debt IS NOT NULL THEN
+    -- The sentence the customer reads at the moment it applies. No score, no
+    -- warning ladder: he owes the fee, and here is what it stops.
+    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
+    VALUES (v_order.user_id,
+            'رسوم توصيل مستحقة',
+            format('الطلب رقم %s اترفض استلامه، ورسوم التوصيل %s جنيه لسه متدفعتش. المبلغ ده بقى مستحق عليك، ولحد ما يتسدد أو حد من الدعم يشيله مش هتقدر تعمل طلب جديد.',
+                   left(v_order.id::text, 8), v_fee),
+            'account',
+            jsonb_build_object('event', 'delivery_debt_created',
+                               'order_id', v_order.id, 'debt_id', v_debt, 'amount', v_fee),
+            true);
+  END IF;
+  RETURN;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._refusal_reason_effects(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The ceiling difference a merchant fault owes the customer. 849 and 1338 keep
+-- the delivery fee and refund total - fee; when the fault is the merchant's the
+-- customer pays nothing, so the ceiling is the whole order. The top-up is the
+-- only money this file adds, and it is bounded by the same cumulative cap as
+-- every other refund on the order.
+CREATE OR REPLACE FUNCTION public._merchant_fault_refund(p_order_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_order public.orders%rowtype;
+  v_fee numeric;
+  v_ceiling numeric;
+  v_already numeric;
+  v_refund numeric;
   v_credited numeric := 0;
-  v_paid boolean := false;
-  v_merchant_fault boolean := false;
-  v_incident uuid;
   v_credit jsonb;
-  v_canonical_credit boolean;
   v_refund_ref uuid;
-  v_existing uuid;
-  v_door jsonb;
-  v_at_door boolean := false;
-  v_captain_paid numeric := 0;
+  v_canonical_credit boolean;
 BEGIN
-  IF v_uid IS NULL THEN
-$span$;
-  v_old_2 constant text := $span$  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
   END IF;
 
-$span$;
-  v_new_2 constant text := $span$  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
-  END IF;
-  -- A reason that is not one of the four is refused outright: it would decide
-  -- money, and 'other' is not a decision anyone can price.
-  IF v_reason_code IS NOT NULL
-     AND v_reason_code NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON',
-                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
-  END IF;
-
-$span$;
-  v_old_3 constant text := $span$
-  -- Idempotent: a second tap answers the first report instead of paying twice.
-  SELECT i.id INTO v_existing
-    FROM public.delivery_incidents i
-$span$;
-  v_new_3 constant text := $span$
-  -- Idempotent: a second tap answers the first report instead of paying twice.
-  -- It also does not rewrite the reason: the report is what it was.
-  SELECT i.id INTO v_existing
-    FROM public.delivery_incidents i
-$span$;
-  v_old_4 constant text := $span$
   v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
-  v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
-  v_paid := v_order.payment_status = 'paid';
+  v_ceiling := round(coalesce(v_order.total_amount, 0), 2);
 
-  INSERT INTO public.delivery_incidents
-    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status)
-  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
-          coalesce(v_note, 'Customer did not take the delivery'), 'open')
-  RETURNING id INTO v_incident;
+  -- Nothing was collected, so there is nothing to give back: the merchant still
+  -- bears the fee, and the customer owes nothing because he never paid.
+  IF v_order.payment_status NOT IN ('paid', 'refunded') THEN
+    RETURN jsonb_build_object('ok', true, 'collected', false,
+                              'ceiling', v_ceiling, 'refunded', 0);
+  END IF;
 
-  -- The goods do not come back to the shop's shelf: they left with the captain.
-$span$;
-  v_new_4 constant text := $span$
-  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
-  -- The customer pays nothing when the fault is the merchant's, so on a paid
-  -- order the fee comes back with the goods. The merchant bears it instead (the
-  -- capture trigger posts the charge). On 'not_wanted' the fee stays behind, as
-  -- it did in 849.
-  v_merchant_fault := coalesce(v_reason_code IN ('short', 'wrong', 'damaged'), false);
-  v_ceiling := round(coalesce(v_order.total_amount, 0)
-                     - CASE WHEN v_merchant_fault THEN 0 ELSE v_fee END, 2);
-  v_paid := v_order.payment_status = 'paid';
-
-  INSERT INTO public.delivery_incidents
-    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status,
-     refusal_reason_code)
-  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
-          coalesce(v_note, 'Customer did not take the delivery'), 'open',
-          v_reason_code)
-  RETURNING id INTO v_incident;
-
-  -- This RPC holds the order lock. Read the cumulative cap over every refund
-  -- identity before paying. The merchant-fault remainder must reach the wallet
-  -- before the finalizer can fire the merchant-charge trigger.
+  -- This function holds the order lock. Read the cumulative cap over every
+  -- refund identity before paying: the remainder must reach the wallet before
+  -- the merchant's charge can post, because the effects guard reads it.
   v_already := public._order_refund_credited(p_order_id);
   v_refund := greatest(round(v_ceiling - v_already, 2), 0);
-  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
-    IF v_merchant_fault THEN
+
+  IF v_refund > 0 THEN
+    IF v_order.user_id IS NULL THEN
       RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant-fault order has no customer wallet';
     END IF;
-    PERFORM public.write_audit('REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
-      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
-  ELSIF v_paid AND v_refund > 0 THEN
+    -- A canonical refund already owns this order's reference under 558's
+    -- (user_id, type, reference_id) uniqueness, so the top-up cannot reuse it.
+    -- One immutable order-linked identity carries the remainder instead.
     SELECT EXISTS (SELECT 1 FROM public.wallet_transactions wt
-                    JOIN public.wallets w ON w.id=wt.wallet_id
-                   WHERE wt.reference_type='refund' AND wt.reference_id=p_order_id
-                     AND wt.type='credit' AND w.user_id=v_order.user_id) INTO v_canonical_credit;
-    IF NOT v_canonical_credit OR v_merchant_fault THEN
-      IF v_canonical_credit THEN
-        INSERT INTO public._1344_refusal_refund_remainders(order_id, user_id)
-        VALUES (p_order_id, v_order.user_id)
-        RETURNING id INTO v_refund_ref;
+                    JOIN public.wallets w ON w.id = wt.wallet_id
+                   WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
+                     AND wt.type = 'credit' AND w.user_id = v_order.user_id)
+      INTO v_canonical_credit;
+    IF v_canonical_credit THEN
+      INSERT INTO public._1344_refusal_refund_remainders(order_id, user_id)
+      VALUES (p_order_id, v_order.user_id)
+      ON CONFLICT (order_id) DO NOTHING
+      RETURNING id INTO v_refund_ref;
+      IF v_refund_ref IS NULL THEN
+        SELECT r.id INTO v_refund_ref
+          FROM public._1344_refusal_refund_remainders r WHERE r.order_id = p_order_id;
       END IF;
-      PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-      v_credit := public._wallet_credit(
-        p_user_id := v_order.user_id,
-        p_amount := v_refund,
-        p_description := 'Refund for refused order ' || p_order_id::text,
-        p_reference_type := CASE WHEN v_refund_ref IS NULL THEN 'refund' ELSE 'refusal_refund_remainder' END,
-        p_reference_id := coalesce(v_refund_ref, p_order_id));
-      IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
-         OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
-        RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
-      END IF;
-      v_credited := v_refund;
-      v_already := public._order_refund_credited(p_order_id);
     END IF;
-  END IF;
-  IF v_paid AND v_merchant_fault AND v_already < v_ceiling THEN
-    RAISE EXCEPTION 'REFUND_CREDIT_FAILED: order refund ceiling was not reached';
-  END IF;
-  IF v_paid AND (v_credited > 0 OR v_merchant_fault) AND v_already >= v_ceiling THEN
-    UPDATE public.orders SET payment_status='refunded', updated_at=now() WHERE id=p_order_id;
-  END IF;
-
-  -- The goods do not come back to the shop's shelf: they left with the captain.
-$span$;
-  v_old_5 constant text := $span$    false, false, true, 'customer');
-
-  -- 1229: what is still owed after every door's refunds, under this path's
-  -- own ceiling - it keeps the delivery fee, so it can refund at most
-  -- total - fee. The cap is summed over the order; the duplicate guard is per
-  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
-  -- one row per customer per order and a row another customer holds cannot
-  -- collide with this one. When this customer's row exists this path credits
-  -- nothing and says so instead of reporting a refund.
-  v_already := public._order_refund_credited(p_order_id);
-  v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
-  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
-    -- The same state the cancel documents: no path produces it, a legacy row
-    -- can still be one, and the money stays visibly owed rather than the
-    -- captain's report failing on an order he cannot close. Nothing is
-    -- credited, and 'refunded' below reports 0.
-    PERFORM public.write_audit(
-      'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
-      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
-  ELSIF v_paid AND v_refund > 0
-     AND NOT EXISTS (SELECT 1
-                       FROM public.wallet_transactions wt
-                       JOIN public.wallets w ON w.id = wt.wallet_id
-                      WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
-                        AND wt.type = 'credit'
-                        AND w.user_id = v_order.user_id) THEN
     PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
     v_credit := public._wallet_credit(
       p_user_id := v_order.user_id,
       p_amount := v_refund,
-      p_description := 'Refund for order ' || p_order_id::text
-                       || ' not taken (delivery fee ' || v_fee::text || ' kept)',
-      p_reference_type := 'refund',
-      p_reference_id := p_order_id
-    );
+      p_description := 'Refund for refused order ' || p_order_id::text
+                       || ' (merchant fault: the delivery fee is refunded too)',
+      p_reference_type := CASE WHEN v_refund_ref IS NULL THEN 'refund' ELSE 'refusal_refund_remainder' END,
+      p_reference_id := coalesce(v_refund_ref, p_order_id));
     IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
        OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
       RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
     END IF;
     v_credited := v_refund;
-    v_already := round(v_already + v_refund, 2);
-    -- 1229: refunded only when the customer has everything except the fee.
-    IF v_already >= round(coalesce(v_order.total_amount, 0) - v_fee, 2) THEN
-      UPDATE public.orders
-         SET payment_status = 'refunded', updated_at = now()
-       WHERE id = p_order_id;
+    v_already := public._order_refund_credited(p_order_id);
+  END IF;
+
+  -- The guard travels with the code that could break it: a merchant-fault
+  -- refund that stopped short of the ceiling must fail here, not charge him.
+  IF v_already < v_ceiling THEN
+    RAISE EXCEPTION 'REFUND_CREDIT_FAILED: order refund ceiling was not reached';
+  END IF;
+
+  UPDATE public.orders
+     SET payment_status = 'refunded', updated_at = now()
+   WHERE id = p_order_id AND payment_status <> 'refunded';
+
+  RETURN jsonb_build_object('ok', true, 'collected', true,
+                            'ceiling', v_ceiling, 'refunded', v_credited,
+                            'credited_total', v_already);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public._merchant_fault_refund(uuid) FROM PUBLIC, anon, authenticated;
+
+-- The door's four answers, and the arrival gate in front of the payment.
+--
+-- The gate is 1344's own feature and it is evaluated before anything is
+-- delegated, so the payment step is either reached or never reached: a captain
+-- who claims a refusal without being at the address is not paid, and nothing is
+-- paid that would then have to be taken back. The gate's switch defaults false,
+-- and 1344 has never been applied anywhere, so this is the only shape of the
+-- feature that has ever existed in the tree.
+--
+-- Held means 1338's two-argument route: it closes the order and records the
+-- incident with the collection unrecorded, and it moves no money at all. 1351's
+-- trigger then marks the fee held on that incident, and an admin releases it.
+-- Paid means 1338's boolean route, which owns every amount.
+--
+-- The boolean argument matters: 1351 installs a text overload that refuses to
+-- pay without a collection answer, so a bare literal in that position would
+-- reach the wrong function.
+CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
+  p_order_id uuid, p_note text, p_reason_code text, p_fee_collected boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_reason text := nullif(btrim(coalesce(p_reason_code, '')), '');
+  v_result jsonb;
+  v_incident uuid;
+  v_driver uuid;
+  v_ride uuid;
+  v_door jsonb;
+  v_held boolean := false;
+BEGIN
+  IF v_reason IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED',
+                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
+  END IF;
+  -- A reason that is not one of the four is refused outright: it would decide
+  -- money, and 'other' is not a decision anyone can price.
+  IF v_reason NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON',
+                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
+  END IF;
+
+  -- The gate, before anything is delegated. It reads the order and the ride the
+  -- way 1338's route does; the route itself is still what decides whether this
+  -- caller may report at all, so a read here grants nothing.
+  IF coalesce((SELECT arrival_gate_enabled FROM public._1344_refusal_rollout WHERE id = 1), false) THEN
+    SELECT o.driver_id INTO v_driver FROM public.orders o WHERE o.id = p_order_id;
+    SELECT r.id INTO v_ride
+      FROM public.rides r
+     WHERE r.order_id = p_order_id
+     ORDER BY r.created_at DESC
+     LIMIT 1;
+    IF v_driver IS NOT NULL AND v_ride IS NOT NULL THEN
+      v_door := public._refusal_fee_at_door(v_driver, v_ride);
+      v_held := NOT coalesce((v_door ->> 'at_door')::boolean, false);
     END IF;
   END IF;
 
-  -- The captain is paid the fee by the platform, and it is a ledger row so the
-  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
-  IF v_fee > 0 THEN
-    INSERT INTO public.driver_earnings
-      (driver_id, ride_id, order_id, type, amount, currency, description)
-    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
-            'Platform-borne trip compensation: the customer did not take the delivery (order '
-            || left(p_order_id::text, 8) || ')');
-  END IF;
-
-$span$;
-  v_new_5 constant text := $span$    false, false, true, 'customer');
-
-  -- The captain is paid the fee by the platform, and it is a ledger row so the
-  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
-  -- Unconditional on the reason: the fee pays for the trip he made.
-  -- The refusal stands either way; the fee is what the trip has to earn.
-  IF coalesce((SELECT arrival_gate_enabled FROM public._1344_refusal_rollout WHERE id = 1), false) THEN
-    v_door := public._refusal_fee_at_door(v_driver, v_ride);
-    v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  IF v_held THEN
+    -- Held: the two-argument route. No payment is reached, so nothing is paid
+    -- and nothing has to be reversed; the collection stays unrecorded and 1351
+    -- marks the fee held on the incident it inserts.
+    v_result := public.captain_report_customer_refused(p_order_id, p_note);
   ELSE
-    -- Old installed clients promise payment on every successful report.
-    v_at_door := true;
+    -- Paid: 1338's boolean route, which owns every amount.
+    v_result := public.captain_report_customer_refused(p_order_id, p_note, p_fee_collected);
   END IF;
-  IF v_fee > 0 AND v_at_door THEN
-    INSERT INTO public.driver_earnings
-      (driver_id, ride_id, order_id, type, amount, currency, description)
-    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
-            'Platform-borne trip compensation: the customer did not take the delivery (order '
-            || left(p_order_id::text, 8) || ')')
-    RETURNING amount INTO v_captain_paid;
-  ELSIF v_fee > 0 THEN
-    -- Held, not refused and not paid. An admin releases or drops it after
-    -- reading the trip; the customer is told nothing about it.
+  IF coalesce((v_result ->> 'ok')::boolean, false) IS NOT TRUE THEN
+    RETURN v_result;
+  END IF;
+
+  v_incident := nullif(v_result ->> 'incident_id', '')::uuid;
+  IF v_incident IS NULL THEN
+    RETURN v_result;
+  END IF;
+
+  -- A second tap answers the first report and does not rewrite its reason: the
+  -- report is what it was. Only a report with no reason yet is stamped.
+  UPDATE public.delivery_incidents
+     SET refusal_reason_code = v_reason
+   WHERE id = v_incident AND refusal_reason_code IS NULL;
+
+  -- The gate's own sentence, so the admin who releases the fee reads why it was
+  -- held rather than a generic "nobody asked".
+  IF v_held THEN
     UPDATE public.delivery_incidents
        SET refusal_fee_held = true,
            refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
      WHERE id = v_incident;
   END IF;
 
-$span$;
-  v_old_6 constant text := $span$    'ok', true, 'code', 'OK', 'status', 'cancelled',
-    'incident_id', v_incident,
-    'fee_collected', v_paid,
-    'refunded', v_credited,
-    'delivery_fee_kept', case when v_paid then v_fee else 0 end,
-    'captain_compensation', v_fee,
-    'driver_id', v_driver);
-END;
-$span$;
-  v_new_6 constant text := $span$    'ok', true, 'code', 'OK', 'status', 'cancelled',
-    'incident_id', v_incident,
-    'refusal_reason_code', v_reason_code,
-    'fee_collected', v_paid,
-    'refunded', v_credited,
-    'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
-    'captain_compensation', v_captain_paid,
-    'captain_fee_paid', (v_captain_paid > 0),
-    'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
-    'driver_id', v_driver);
-END;
-$span$;
-BEGIN
-  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NOT NULL THEN
-    IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM 'f448336be12a1151dc58a0c1f9eae6b9'
-       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM '18b18be798df603bc753eb296ad3c9ce' THEN RETURN; END IF;
-    RAISE EXCEPTION '1344: either refusal overload has drifted; refusing to replace it';
+  -- A repeat tap changed nothing above, so it applies nothing twice. The effects
+  -- are idempotent anyway (one debt row per order, one charge per order), and
+  -- the merchant-fault door recomputes the cap rather than paying a fixed sum.
+  IF coalesce((v_result ->> 'duplicate')::boolean, false) IS NOT TRUE THEN
+    IF v_reason IN ('short', 'wrong', 'damaged') THEN
+      v_result := v_result || public._merchant_fault_refund(p_order_id);
+    END IF;
+    PERFORM public._refusal_reason_effects(p_order_id);
   END IF;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' THEN
-    RAISE EXCEPTION '1344: captain refusal RPC does not match the installed 1234 body';
-  END IF;
-  v_def := pg_get_functiondef('public.captain_report_customer_refused(uuid,text)'::regprocedure);
-  v_def := public._1344_exact_splice(v_def, 'p_order_id uuid, p_note text DEFAULT NULL::text)', 'p_order_id uuid, p_note text, p_reason_code text)', 'captain RPC signature');
-  v_def := public._1344_exact_splice(v_def, v_old_1, v_new_1, 'captain_report_customer_refused span 1');
-  v_def := public._1344_exact_splice(v_def, v_old_2, v_new_2, 'captain_report_customer_refused span 2');
-  v_def := public._1344_exact_splice(v_def, v_old_3, v_new_3, 'captain_report_customer_refused span 3');
-  v_def := public._1344_exact_splice(v_def, v_old_4, v_new_4, 'captain_report_customer_refused span 4');
-  v_def := public._1344_exact_splice(v_def, v_old_5, v_new_5, 'captain_report_customer_refused span 5');
-  v_def := public._1344_exact_splice(v_def, v_old_6, v_new_6, 'captain_report_customer_refused span 6');
-  EXECUTE v_def;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '18b18be798df603bc753eb296ad3c9ce' THEN
-    RAISE EXCEPTION '1344: captain refusal splice failed its post-image';
-  END IF;
-  EXECUTE $delegate_ddl$CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text DEFAULT NULL)
-RETURNS jsonb LANGUAGE sql SECURITY DEFINER
-SET search_path TO 'public', 'pg_temp'
-AS $delegate$
-  SELECT public.captain_report_customer_refused(p_order_id, p_note, NULL::text);
-$delegate$;$delegate_ddl$;
+
+  RETURN v_result || jsonb_build_object('refusal_reason_code', v_reason,
+                                       'captain_fee_held', v_held,
+                                       'at_door', CASE WHEN v_door IS NULL THEN NULL
+                                                       ELSE coalesce((v_door ->> 'at_door')::boolean, false) END);
 END;
-$captain$;
-REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text) TO authenticated;
-REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, text) TO authenticated;
+$function$;
+
+REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean) TO authenticated;
 DROP FUNCTION public._1344_exact_splice(text,text,text,text);
 
 
@@ -1215,141 +1317,18 @@ CREATE OR REPLACE FUNCTION public._capture_customer_refusal_debt()
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE
-  v_fee numeric;
-  v_reason text;
-  v_debt uuid;
-  v_balance numeric;
-  v_owner uuid;
-  v_reason_ar text;
 BEGIN
+  -- The reason's effects live in one place so the RPC and this trigger cannot
+  -- drift: the customer's debt for 'not_wanted', the merchant's charge for his
+  -- own fault. This trigger is what catches a cancellation that did not come
+  -- through the RPC - an admin path, a sweep, a replay.
   IF NEW.status <> 'cancelled' OR NEW.cancelled_by IS DISTINCT FROM 'customer' THEN
     RETURN NULL;
   END IF;
   IF OLD.status = 'cancelled' THEN
     RETURN NULL;
   END IF;
-  IF NEW.user_id IS NULL THEN
-    RETURN NULL;
-  END IF;
-  -- Only a door refusal recorded through the incident flow counts. A customer's
-  -- own cancellation sets the same cancelled_by and owes nothing.
-  SELECT i.refusal_reason_code INTO v_reason
-    FROM public.delivery_incidents i
-   WHERE i.order_id = NEW.id AND i.kind = 'customer_refused'
-   ORDER BY i.created_at
-   LIMIT 1;
-  IF v_reason IS NULL THEN
-    -- No incident, or an incident with no reason. Either way the customer's
-    -- word stands and nothing is owed.
-    RETURN NULL;
-  END IF;
-
-  v_fee := greatest(coalesce(NEW.delivery_fee, 0), 0);
-
-  IF v_reason IN ('short', 'wrong', 'damaged') THEN
-    -- The merchant's fault: the customer owes nothing (his refund included the
-    -- fee) and the merchant bears the wasted trip, as a named charge on the
-    -- wallet ledger he already has. 533's _mwallet_post is the only writer of
-    -- that balance, and (order_id, kind) makes this once per order.
-    IF NEW.merchant_id IS NOT NULL AND v_fee > 0 THEN
-      -- Under orders_payment_status_check, paid and refunded are the two
-      -- statuses that mean money was collected. Update this guard if another
-      -- collected-money status is added.
-      -- Merchant fault currently makes the RPC ceiling equal to total_amount.
-      -- If they diverge, this ledger guard wins: fail the cancellation with
-      -- REFUND_CREDIT_FAILED rather than charge a fee on a partial refund.
-      IF NEW.payment_status IN ('paid', 'refunded') AND coalesce(NEW.total_amount,0) > 0
-         AND coalesce((SELECT sum(wt.amount) FROM public.wallet_transactions wt
-                       WHERE wt.type='credit' AND wt.user_id=NEW.user_id AND (
-                         (wt.reference_type='refund' AND wt.reference_id=NEW.id) OR
-                         (wt.reference_type='refund_request' AND EXISTS (SELECT 1 FROM public.refund_requests rr
-                           WHERE rr.id=wt.reference_id AND rr.order_id=NEW.id)) OR
-                         (wt.reference_type='refusal_refund_remainder' AND EXISTS (SELECT 1 FROM public._1344_refusal_refund_remainders rr
-                           WHERE rr.id=wt.reference_id AND rr.order_id=NEW.id AND rr.user_id=wt.user_id))
-                       )),0) < round(NEW.total_amount,2) THEN
-        RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant fee cannot post before the customer refund reaches its ceiling';
-      END IF;
-      v_balance := public._mwallet_post(
-        NEW.merchant_id, 'refusal_delivery_fee', -v_fee, NEW.id,
-        'delivery fee for a refused delivery (' || v_reason || ')', NULL);
-      -- A matching active charge is a no-op, with no second notification.
-      -- A conflicting row alone does not prove who was charged, or how much.
-      IF v_balance IS NULL THEN
-        IF EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
-                    WHERE l.order_id = NEW.id AND l.kind = 'refusal_delivery_fee'
-                      AND l.merchant_id = NEW.merchant_id AND l.amount = -v_fee)
-           AND NOT EXISTS (SELECT 1 FROM public.merchant_commission_ledger l
-                            WHERE l.order_id = NEW.id AND l.kind = 'refusal_delivery_fee_reversal') THEN
-          RETURN NULL;
-        END IF;
-        RAISE EXCEPTION 'REFUSAL_FEE_POST_FAILED: no matching unreversed merchant fee; cancellation and refund were not committed';
-      END IF;
-      v_reason_ar := CASE v_reason WHEN 'short' THEN 'ناقص'
-                                   WHEN 'wrong' THEN 'غلط'
-                                   ELSE 'تالف' END;
-      SELECT m.owner_user_id INTO v_owner
-        FROM public.merchants m WHERE m.id = NEW.merchant_id;
-      IF v_owner IS NOT NULL THEN
-        -- Named, with the order, the reason and the amount: never a dip he has
-        -- to guess at, and it says where the appeal lives.
-        INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-        VALUES (v_owner, 'خصم رسوم توصيل',
-                format('الطلب رقم %s اترفض استلامه لأن الطلب %s، واتخصم من محفظتك رسوم التوصيل %s جنيه. لو الطلب كان سليم، اعترض على الخصم من محفظتك وهنراجعه.',
-                       left(NEW.id::text, 8), v_reason_ar, v_fee),
-                'merchant',
-                jsonb_build_object('event', 'refusal_fee_charged',
-                                   'order_id', NEW.id, 'amount', v_fee,
-                                   'refusal_reason_code', v_reason),
-                true);
-      END IF;
-    END IF;
-    RETURN NULL;
-  END IF;
-
-  IF v_reason <> 'not_wanted' THEN
-    RETURN NULL;
-  END IF;
-  -- When the order was paid, 849 keeps the fee and refunds the goods only: the
-  -- fee was collected, so there is nothing owed. A debt exists only where
-  -- nobody paid the fee at all.
-  IF NEW.payment_status IN ('paid', 'refunded') THEN
-    RETURN NULL;
-  END IF;
-  IF v_fee <= 0 THEN
-    RETURN NULL;
-  END IF;
-  -- The customer may have paid the shop directly, in a transfer the shop
-  -- CONFIRMED. Then the fee was collected and a debt would charge him twice for
-  -- one delivery. 'paid_marked' is only the customer saying he paid: if the shop
-  -- never confirms, the deadline sweep marks it disputed and this trigger never
-  -- runs again, so skipping on the claim would let a customer refuse goods unpaid
-  -- and order again. An unconfirmed claim therefore does not skip; the debt is
-  -- created, and _void_debt_on_direct_confirm voids it if the shop confirms later.
-  IF EXISTS (SELECT 1 FROM public.order_direct_payments d
-              WHERE d.order_id = NEW.id
-                AND d.state = 'confirmed') THEN
-    RETURN NULL;
-  END IF;
-
-  INSERT INTO public.customer_delivery_debts (user_id, order_id, amount)
-  VALUES (NEW.user_id, NEW.id, v_fee)
-  ON CONFLICT (order_id) DO NOTHING
-  RETURNING id INTO v_debt;
-
-  IF v_debt IS NOT NULL THEN
-    -- The sentence the customer reads at the moment it applies. No score, no
-    -- warning ladder: he owes the fee, and here is what it stops.
-    INSERT INTO public.notifications (user_id, title, body, type, data, send_push)
-    VALUES (NEW.user_id,
-            'رسوم توصيل مستحقة',
-            format('الطلب رقم %s اترفض استلامه، ورسوم التوصيل %s جنيه لسه متدفعتش. المبلغ ده بقى مستحق عليك، ولحد ما يتسدد أو حد من الدعم يشيله مش هتقدر تعمل طلب جديد.',
-                   left(NEW.id::text, 8), v_fee),
-            'account',
-            jsonb_build_object('event', 'delivery_debt_created',
-                               'order_id', NEW.id, 'debt_id', v_debt, 'amount', v_fee),
-            true);
-  END IF;
+  PERFORM public._refusal_reason_effects(NEW.id);
   RETURN NULL;
 END;
 $function$;
@@ -2092,21 +2071,50 @@ GRANT EXECUTE ON FUNCTION public.admin_list_disputed_refusal_fees(integer) TO au
 -- ───────────────────────────── postcheck ─────────────────────────────────
 DO $post$
 BEGIN
+  -- This file no longer writes the two-argument body; it must still be there,
+  -- and it must be the one 1338 installs rather than a copy pinned here.
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
-    RAISE EXCEPTION '1344 postcheck: the two-argument delegate is missing';
+    RAISE EXCEPTION '1344 postcheck: the two-argument refusal route is missing';
   END IF;
-  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
-    RAISE EXCEPTION '1344 postcheck: the 3-arg report was not created';
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text,boolean)') IS NULL THEN
+    RAISE EXCEPTION '1344 postcheck: the four-argument report was not created';
   END IF;
   IF position('refusal_reason_code' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) = 0 THEN
+                WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1344 postcheck: the report does not record the reason';
   END IF;
-  IF has_function_privilege('anon', 'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE') THEN
+  IF position('_merchant_fault_refund' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1344 postcheck: a merchant fault no longer reaches the ceiling door';
+  END IF;
+  IF position('arrival_gate_enabled' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1344 postcheck: the report stopped asking whether he was at the door';
+  END IF;
+  -- The wrapper delegates the money. If it ever grows an amount of its own, the
+  -- equality test in supabase/tests would keep passing on one branch while the
+  -- second copy drifted, which is the defect this file was re-cut to remove.
+  IF position('INSERT INTO public.driver_earnings' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure)) > 0 THEN
+    RAISE EXCEPTION '1344 postcheck: the four-argument report writes the captain''s earnings itself';
+  END IF;
+  IF to_regprocedure('public._merchant_fault_refund(uuid)') IS NULL
+     OR to_regprocedure('public._refusal_reason_effects(uuid)') IS NULL THEN
+    RAISE EXCEPTION '1344 postcheck: the merchant-fault door or the reason effects are missing';
+  END IF;
+  IF position('_refusal_reason_effects' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1344 postcheck: the trigger no longer calls the shared reason effects';
+  END IF;
+  IF has_function_privilege('anon', 'public.captain_report_customer_refused(uuid,text,text,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION '1344 postcheck: anon can report a refusal';
   END IF;
-  IF NOT has_function_privilege('authenticated', 'public.captain_report_customer_refused(uuid,text,text)', 'EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated', 'public.captain_report_customer_refused(uuid,text,text,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION '1344 postcheck: authenticated cannot report a refusal';
   END IF;
   IF to_regprocedure('public.get_my_order_block()') IS NULL
@@ -2182,12 +2190,12 @@ BEGIN
   END IF;
   IF position('not_wanted' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+                WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1344 postcheck: the debt no longer depends on the reason';
   END IF;
   IF position('refusal_delivery_fee' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+                WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION '1344 postcheck: a merchant-fault refusal charges the merchant nothing';
   END IF;
   IF position('refusal_delivery_fee_reversal' in
@@ -2256,7 +2264,7 @@ BEGIN
   END IF;
   IF position('order_direct_payments' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+                WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'the debt path does not check a confirmed direct transfer');
   END IF;
   IF position('customer_delivery_debts' in
@@ -2275,10 +2283,10 @@ BEGIN
   END IF;
   IF position('''paid_marked''' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) > 0
+                WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure)) > 0
      AND position('d.state = ''confirmed''' in
               (SELECT prosrc FROM pg_proc
-                WHERE oid = 'public._capture_customer_refusal_debt()'::regprocedure)) = 0 THEN
+                WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure)) = 0 THEN
     v_bad := array_append(v_bad, 'the debt path skips on an unconfirmed paid_marked claim');
   END IF;
   IF array_length(v_bad, 1) > 0 THEN

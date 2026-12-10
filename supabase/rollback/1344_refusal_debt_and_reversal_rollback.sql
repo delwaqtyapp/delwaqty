@@ -44,9 +44,19 @@
 --    close existing open debts, and settled debts still refuse duplicate payment.
 --    New debt creation, checkout enforcement, and the debt collector come out.
 --
--- 3. IT RESTORES THE INSTALLED 1234 TWO-ARGUMENT CAPTAIN RPC.
---    It inverts the checked spans from the live three-argument body and preserves
---    the original identity and refund invariant.
+-- 3. IT DROPS ONLY WHAT 1344 ADDED, AND PROVES IT LEFT THE OTHER ROUTES ALONE.
+--    1344 no longer writes the two-argument refusal body and no longer creates a
+--    three-argument text route: 1338 owns the first, 1351 owns the second. So this
+--    rollback pins both of 1338's bodies before it touches anything, drops the
+--    four-argument report and its two helpers, and never restores a body it did
+--    not write. The version this replaces did the opposite - it inverted spans in
+--    the live three-argument body - which only worked while 1344 owned that body.
+--
+--    KNOWN GAP THIS ROLLBACK RETURNS TO, stated rather than hidden: after it runs,
+--    a door refusal records its fee collection with no reason code, so nothing
+--    decides who pays and nothing creates the customer's debt or the merchant's
+--    charge. That is exactly the state 1338 leaves, which is the state this file
+--    was applied to, and it is why the debt table and its receipt triggers stay.
 --
 -- No BEGIN/COMMIT: the applier wraps a rollback in its own transaction.
 
@@ -114,280 +124,51 @@ $splice$;
 REVOKE ALL ON FUNCTION public._1344_exact_splice(text,text,text,text) FROM PUBLIC, anon, authenticated;
 
 DO $captain$
-DECLARE v_def text;
-  v_old_1 constant text := $span$  v_driver uuid;
-  v_note text := nullif(btrim(coalesce(p_note, '')), '');
-  v_reason_code text := nullif(btrim(coalesce(p_reason_code, '')), '');
-  v_fee numeric := 0;
-  v_refund numeric := 0;
-  v_ceiling numeric := 0;
-  v_already numeric := 0;
-  v_credited numeric := 0;
-  v_paid boolean := false;
-  v_merchant_fault boolean := false;
-  v_incident uuid;
-  v_credit jsonb;
-  v_canonical_credit boolean;
-  v_refund_ref uuid;
-  v_existing uuid;
-  v_door jsonb;
-  v_at_door boolean := false;
-  v_captain_paid numeric := 0;
+DECLARE
+  v_md5 text; v_len integer;
 BEGIN
-  IF v_uid IS NULL THEN
-$span$;
-  v_new_1 constant text := $span$  v_driver uuid;
-  v_note text := nullif(btrim(coalesce(p_note, '')), '');
-  v_fee numeric := 0;
-  v_refund numeric := 0;
-  v_already numeric := 0;
-  v_credited numeric := 0;
-  v_paid boolean := false;
-  v_incident uuid;
-  v_credit jsonb;
-  v_existing uuid;
-BEGIN
-  IF v_uid IS NULL THEN
-$span$;
-  v_old_2 constant text := $span$  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  -- Pre-images first: the two routes 1338 installs. If either has moved, this
+  -- rollback is running around a body 1344 never owned, and it stops.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '5ce33defba6b7e229cd0595197799c09' OR v_len IS DISTINCT FROM 7978 THEN
+    RAISE EXCEPTION '1344 rollback: the two-argument refusal route is md5 % length %, not the body 1338 installs (5ce33defba6b7e229cd0595197799c09 / 7978); refusing to roll back around a body this file never wrote', v_md5, v_len;
   END IF;
-  -- A reason that is not one of the four is refused outright: it would decide
-  -- money, and 'other' is not a decision anyone can price.
-  IF v_reason_code IS NOT NULL
-     AND v_reason_code NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON',
-                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
+    RAISE EXCEPTION '1344 rollback: the boolean refusal route is md5 % length %, not the body 1338 installs (b4921c92efc6946561812c3288d9b3f2 / 11931); refusing to roll back around a body this file never wrote', v_md5, v_len;
   END IF;
 
-$span$;
-  v_new_2 constant text := $span$  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
+  -- Post-images: the three bodies this file wrote, matched before they are
+  -- dropped, so a route another migration has since replaced is not dropped
+  -- under the wrong name.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '3f2bb91797b377e5106bd3218f0073e2' OR v_len IS DISTINCT FROM 3763 THEN
+    RAISE EXCEPTION '1344 rollback: the four-argument report is md5 % length %, not the body 1344 wrote; refusing to drop it', v_md5, v_len;
+  END IF;
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public._merchant_fault_refund(uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '231d52e217aab95c340d63a6cb18f8ea' OR v_len IS DISTINCT FROM 3758 THEN
+    RAISE EXCEPTION '1344 rollback: the merchant-fault door is md5 % length %, not the body 1344 wrote; refusing to drop it', v_md5, v_len;
+  END IF;
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM 'a41b4ce5904b5de67b89bab55c2427e6' OR v_len IS DISTINCT FROM 6975 THEN
+    RAISE EXCEPTION '1344 rollback: the shared reason effects are md5 % length %, not the body 1344 wrote; refusing to drop them', v_md5, v_len;
   END IF;
 
-$span$;
-  v_old_3 constant text := $span$
-  -- Idempotent: a second tap answers the first report instead of paying twice.
-  -- It also does not rewrite the reason: the report is what it was.
-  SELECT i.id INTO v_existing
-    FROM public.delivery_incidents i
-$span$;
-  v_new_3 constant text := $span$
-  -- Idempotent: a second tap answers the first report instead of paying twice.
-  SELECT i.id INTO v_existing
-    FROM public.delivery_incidents i
-$span$;
-  v_old_4 constant text := $span$
-  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
-  -- The customer pays nothing when the fault is the merchant's, so on a paid
-  -- order the fee comes back with the goods. The merchant bears it instead (the
-  -- capture trigger posts the charge). On 'not_wanted' the fee stays behind, as
-  -- it did in 849.
-  v_merchant_fault := coalesce(v_reason_code IN ('short', 'wrong', 'damaged'), false);
-  v_ceiling := round(coalesce(v_order.total_amount, 0)
-                     - CASE WHEN v_merchant_fault THEN 0 ELSE v_fee END, 2);
-  v_paid := v_order.payment_status = 'paid';
+  DROP FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean);
+  DROP FUNCTION public._merchant_fault_refund(uuid);
+  DROP FUNCTION public._refusal_reason_effects(uuid);
 
-  INSERT INTO public.delivery_incidents
-    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status,
-     refusal_reason_code)
-  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
-          coalesce(v_note, 'Customer did not take the delivery'), 'open',
-          v_reason_code)
-  RETURNING id INTO v_incident;
-
-  -- This RPC holds the order lock. Read the cumulative cap over every refund
-  -- identity before paying. The merchant-fault remainder must reach the wallet
-  -- before the finalizer can fire the merchant-charge trigger.
-  v_already := public._order_refund_credited(p_order_id);
-  v_refund := greatest(round(v_ceiling - v_already, 2), 0);
-  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
-    IF v_merchant_fault THEN
-      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: merchant-fault order has no customer wallet';
-    END IF;
-    PERFORM public.write_audit('REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
-      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
-  ELSIF v_paid AND v_refund > 0 THEN
-    SELECT EXISTS (SELECT 1 FROM public.wallet_transactions wt
-                    JOIN public.wallets w ON w.id=wt.wallet_id
-                   WHERE wt.reference_type='refund' AND wt.reference_id=p_order_id
-                     AND wt.type='credit' AND w.user_id=v_order.user_id) INTO v_canonical_credit;
-    IF NOT v_canonical_credit OR v_merchant_fault THEN
-      IF v_canonical_credit THEN
-        INSERT INTO public._1344_refusal_refund_remainders(order_id, user_id)
-        VALUES (p_order_id, v_order.user_id)
-        RETURNING id INTO v_refund_ref;
-      END IF;
-      PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-      v_credit := public._wallet_credit(
-        p_user_id := v_order.user_id,
-        p_amount := v_refund,
-        p_description := 'Refund for refused order ' || p_order_id::text,
-        p_reference_type := CASE WHEN v_refund_ref IS NULL THEN 'refund' ELSE 'refusal_refund_remainder' END,
-        p_reference_id := coalesce(v_refund_ref, p_order_id));
-      IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
-         OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
-        RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
-      END IF;
-      v_credited := v_refund;
-      v_already := public._order_refund_credited(p_order_id);
-    END IF;
+  -- What is left must still be 1338's, which is the whole point of the re-cut.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '5ce33defba6b7e229cd0595197799c09' OR v_len IS DISTINCT FROM 7978 THEN
+    RAISE EXCEPTION '1344 rollback: the two-argument route changed while this rollback ran';
   END IF;
-  IF v_paid AND v_merchant_fault AND v_already < v_ceiling THEN
-    RAISE EXCEPTION 'REFUND_CREDIT_FAILED: order refund ceiling was not reached';
-  END IF;
-  IF v_paid AND (v_credited > 0 OR v_merchant_fault) AND v_already >= v_ceiling THEN
-    UPDATE public.orders SET payment_status='refunded', updated_at=now() WHERE id=p_order_id;
-  END IF;
-
-  -- The goods do not come back to the shop's shelf: they left with the captain.
-$span$;
-  v_new_4 constant text := $span$
-  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
-  v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
-  v_paid := v_order.payment_status = 'paid';
-
-  INSERT INTO public.delivery_incidents
-    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status)
-  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
-          coalesce(v_note, 'Customer did not take the delivery'), 'open')
-  RETURNING id INTO v_incident;
-
-  -- The goods do not come back to the shop's shelf: they left with the captain.
-$span$;
-  v_old_5 constant text := $span$    false, false, true, 'customer');
-
-  -- The captain is paid the fee by the platform, and it is a ledger row so the
-  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
-  -- Unconditional on the reason: the fee pays for the trip he made.
-  -- The refusal stands either way; the fee is what the trip has to earn.
-  IF coalesce((SELECT arrival_gate_enabled FROM public._1344_refusal_rollout WHERE id = 1), false) THEN
-    v_door := public._refusal_fee_at_door(v_driver, v_ride);
-    v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
-  ELSE
-    -- Old installed clients promise payment on every successful report.
-    v_at_door := true;
-  END IF;
-  IF v_fee > 0 AND v_at_door THEN
-    INSERT INTO public.driver_earnings
-      (driver_id, ride_id, order_id, type, amount, currency, description)
-    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
-            'Platform-borne trip compensation: the customer did not take the delivery (order '
-            || left(p_order_id::text, 8) || ')')
-    RETURNING amount INTO v_captain_paid;
-  ELSIF v_fee > 0 THEN
-    -- Held, not refused and not paid. An admin releases or drops it after
-    -- reading the trip; the customer is told nothing about it.
-    UPDATE public.delivery_incidents
-       SET refusal_fee_held = true,
-           refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
-     WHERE id = v_incident;
-  END IF;
-
-$span$;
-  v_new_5 constant text := $span$    false, false, true, 'customer');
-
-  -- 1229: what is still owed after every door's refunds, under this path's
-  -- own ceiling - it keeps the delivery fee, so it can refund at most
-  -- total - fee. The cap is summed over the order; the duplicate guard is per
-  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
-  -- one row per customer per order and a row another customer holds cannot
-  -- collide with this one. When this customer's row exists this path credits
-  -- nothing and says so instead of reporting a refund.
-  v_already := public._order_refund_credited(p_order_id);
-  v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
-  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
-    -- The same state the cancel documents: no path produces it, a legacy row
-    -- can still be one, and the money stays visibly owed rather than the
-    -- captain's report failing on an order he cannot close. Nothing is
-    -- credited, and 'refunded' below reports 0.
-    PERFORM public.write_audit(
-      'REFUND_OWED_NO_CUSTOMER', 'orders', p_order_id::text,
-      jsonb_build_object('reason', 'customer_refused', 'amount_owed', v_refund));
-  ELSIF v_paid AND v_refund > 0
-     AND NOT EXISTS (SELECT 1
-                       FROM public.wallet_transactions wt
-                       JOIN public.wallets w ON w.id = wt.wallet_id
-                      WHERE wt.reference_type = 'refund' AND wt.reference_id = p_order_id
-                        AND wt.type = 'credit'
-                        AND w.user_id = v_order.user_id) THEN
-    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-    v_credit := public._wallet_credit(
-      p_user_id := v_order.user_id,
-      p_amount := v_refund,
-      p_description := 'Refund for order ' || p_order_id::text
-                       || ' not taken (delivery fee ' || v_fee::text || ' kept)',
-      p_reference_type := 'refund',
-      p_reference_id := p_order_id
-    );
-    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE
-       OR coalesce((v_credit ->> 'duplicate')::boolean, false) THEN
-      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
-    END IF;
-    v_credited := v_refund;
-    v_already := round(v_already + v_refund, 2);
-    -- 1229: refunded only when the customer has everything except the fee.
-    IF v_already >= round(coalesce(v_order.total_amount, 0) - v_fee, 2) THEN
-      UPDATE public.orders
-         SET payment_status = 'refunded', updated_at = now()
-       WHERE id = p_order_id;
-    END IF;
-  END IF;
-
-  -- The captain is paid the fee by the platform, and it is a ledger row so the
-  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
-  IF v_fee > 0 THEN
-    INSERT INTO public.driver_earnings
-      (driver_id, ride_id, order_id, type, amount, currency, description)
-    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
-            'Platform-borne trip compensation: the customer did not take the delivery (order '
-            || left(p_order_id::text, 8) || ')');
-  END IF;
-
-$span$;
-  v_old_6 constant text := $span$    'ok', true, 'code', 'OK', 'status', 'cancelled',
-    'incident_id', v_incident,
-    'refusal_reason_code', v_reason_code,
-    'fee_collected', v_paid,
-    'refunded', v_credited,
-    'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
-    'captain_compensation', v_captain_paid,
-    'captain_fee_paid', (v_captain_paid > 0),
-    'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
-    'driver_id', v_driver);
-END;
-$span$;
-  v_new_6 constant text := $span$    'ok', true, 'code', 'OK', 'status', 'cancelled',
-    'incident_id', v_incident,
-    'fee_collected', v_paid,
-    'refunded', v_credited,
-    'delivery_fee_kept', case when v_paid then v_fee else 0 end,
-    'captain_compensation', v_fee,
-    'driver_id', v_driver);
-END;
-$span$;
-BEGIN
-  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
-    IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM '1260eca8284cfbf61708b88f71557887' THEN RETURN; END IF;
-    RAISE EXCEPTION '1344 rollback: existing captain refusal RPC is not the 1234 body';
-  END IF;
-  IF NOT (md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM 'f448336be12a1151dc58a0c1f9eae6b9'
-       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM '18b18be798df603bc753eb296ad3c9ce') THEN
-    RAISE EXCEPTION '1344 rollback: refusal RPC post-image drifted';
-  END IF;
-  v_def := pg_get_functiondef('public.captain_report_customer_refused(uuid,text,text)'::regprocedure);
-  v_def := public._1344_exact_splice(v_def, 'p_order_id uuid, p_note text, p_reason_code text)', 'p_order_id uuid, p_note text DEFAULT NULL::text)', 'captain RPC signature');
-  v_def := public._1344_exact_splice(v_def, v_old_1, v_new_1, 'captain_report_customer_refused span 1');
-  v_def := public._1344_exact_splice(v_def, v_old_2, v_new_2, 'captain_report_customer_refused span 2');
-  v_def := public._1344_exact_splice(v_def, v_old_3, v_new_3, 'captain_report_customer_refused span 3');
-  v_def := public._1344_exact_splice(v_def, v_old_4, v_new_4, 'captain_report_customer_refused span 4');
-  v_def := public._1344_exact_splice(v_def, v_old_5, v_new_5, 'captain_report_customer_refused span 5');
-  v_def := public._1344_exact_splice(v_def, v_old_6, v_new_6, 'captain_report_customer_refused span 6');
-  EXECUTE v_def;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' THEN
-    RAISE EXCEPTION '1344 rollback: refusal RPC did not revert to 1234';
-  END IF;
-  DROP FUNCTION public.captain_report_customer_refused(uuid,text,text);
 END;
 $captain$;
 DROP FUNCTION IF EXISTS public.owner_set_refusal_arrival_gate(boolean,text);

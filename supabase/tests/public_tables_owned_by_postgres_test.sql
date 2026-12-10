@@ -32,6 +32,21 @@
 --     (`ALTER TABLE ... OWNER TO postgres`) and find what created it.
 -- A red naming both at once is the second case; the first case can only ever name one table.
 --
+-- THE EXCEPTION IS A FACT WITH A DATE, NOT A PERMANENT EXEMPTION. It was measured on production
+-- 2026-12-10: spatial_ref_sys is supabase_admin-owned because PostGIS was created by whichever
+-- role ran CREATE EXTENSION, and nothing we hold can revoke it. Re-measure before you touch this
+-- line: SELECT n.nspname, c.relname, pg_get_userbyid(c.relowner) FROM pg_class c JOIN
+-- pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER
+-- BY 3, 2; against production, and against any database where the extension's schema has moved.
+-- Supabase support wrote on 7 Dec (ticket SU-585324) that a support-run PostGIS relocation would
+-- move spatial_ref_sys, geometry_columns and geography_columns into the extensions schema. That
+-- was a description of a possible job, not a performed change, and nothing was confirmed. If it
+-- ever happens, this exception goes stale in one of two ways: spatial_ref_sys leaves public (and
+-- the exception then names a table that is not there, which is harmless but should be re-measured),
+-- or the relocation is done by a role whose default ACLs are supabase_admin's, which would create
+-- exactly the object this test exists to catch. Either way the answer is a re-measurement and a
+-- restated exception, never a widened predicate.
+--
 -- WIRED BY DISCOVERY, NOT BY A LIST. The pgTAP job runs `find supabase/tests -name '*.sql'` minus the
 -- vendor and quarantine directories and minus the exclusion table, so this file runs without anyone
 -- adding it to a manifest. Nothing to register, and nothing to forget.

@@ -233,3 +233,11 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1315 rewrites the three money bodies that take an amount, and adds two NOT VALID table checks
+# under the two columns they credit. create_topup_request carries two acceptable pre-images:
+# production still has the body 1266 was written against, because 1266 is numbered below the
+# applied high-water there and has never run, while a fresh chain build carries 1266's output.
+# The file installs one body whichever it finds, so the chain and production converge on it.
+1315 requires 1266

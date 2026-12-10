@@ -212,13 +212,23 @@ jobs:
             if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
             echo "head resolved from the pull request at comment time: $head"
           fi
-          # The comment path acts only on a comment that names this head. An ordinary reply on the
-          # pull request must not complete the run either way - a chatty comment is not a refusal
-          # and not a signature.
+          # The comment path acts on a comment that names this head. An ordinary reply on the pull
+          # request is not a refusal and not a signature, so it must not complete the run either
+          # way - but it must not exit over a verdict either. It used to exit here, and that is the
+          # hole this flag closes: GitHub cancels a PENDING run when a newer run enters the
+          # concurrency group, and no workflow setting prevents that, so a run created by a HOLD
+          # comment can be replaced by a run created by a chatty one. If the chatty run then exits
+          # silently, nothing ever publishes the HOLD and the head stays green. A run whose body
+          # does not name the head now reconciles instead: it evaluates the live verdicts like any
+          # other run and publishes only when the conclusion differs from what the run already says.
+          names_head=1
           if [ "$EVENT_NAME" = "issue_comment" ]; then
             case "${COMMENT_BODY:-}" in
               *"$head"*) : ;;
-              *) echo "this comment does not name $head; leaving the verdict-lanes run as it is"; exit 0 ;;
+              *)
+                names_head=0
+                echo "this comment does not name $head: this run reconciles the live verdicts and publishes only if the conclusion changes"
+                ;;
             esac
           fi
 
@@ -345,6 +355,23 @@ jobs:
             # must be able to see what happened to it without opening the job log.
             withdrawal=$(printf 'A verdict named this head and no longer does: the run here was %s, completed at %s, and no verdict comment names %s now. The head needs a new verdict; this run stays unfinished until one lands.' "${existing_concl:-unknown}" "${existing_done_at:-an unrecorded time}" "$head")
             echo "verdict-lanes $existing at $head was ${existing_concl:-unknown} (completed ${existing_done_at:-unknown}) and nothing names the head now: back to waiting, withdrawal recorded in the run"
+          fi
+
+          # The reconciliation a comment that does not name the head owes. Nothing to reconcile when
+          # no verdict names the head (waiting) or when the run is still a placeholder: those are the
+          # cases line 212's early exit used to cover, and they are still covered - by not touching a
+          # run that already says the right thing. Everything else is a verdict the run does not
+          # carry yet, and that is published.
+          if [ "$names_head" = 0 ]; then
+            if [ "$want" = waiting ]; then
+              echo "this comment does not name $head and no verdict names it either: nothing to reconcile"
+              exit 0
+            fi
+            if [ "$existing_status" = completed ] && [ "$existing_concl" = "$want" ]; then
+              echo "this comment does not name $head, and the run at $head already says $want: nothing to reconcile"
+              exit 0
+            fi
+            echo "this comment does not name $head, and the run at $head says ${existing_concl:-nothing} while the live verdicts say $want: reconciling"
           fi
 
           summary=$(printf '%s' "$out" | head -c 60000)

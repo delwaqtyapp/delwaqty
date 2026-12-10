@@ -506,6 +506,101 @@ class GroupK(unittest.TestCase):
         with self.assertRaises(sb.SqlBodyError):
             sb.resolve(tempfile.mkdtemp(), "f")
 
+class GroupK(unittest.TestCase):
+    """The four Major findings on #1739's resolver, each written to be RED on this head.
+
+    CodeRabbit's four Majors are one class: the resolver certifying a digest it did not
+    compute. Each fixture below is the smallest tree that shows one of them, and each
+    asserts the answer the resolver SHOULD give. They are added red on purpose - a
+    resolver suite that has never been red is a suite nobody knows runs - and the fix
+    turns them green without editing the expectation.
+    """
+
+    CREATE_4 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid)\n"
+                " RETURNS int LANGUAGE sql AS $f$ SELECT 1 $f$;\n")
+    CREATE_5 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b integer)\n"
+                " RETURNS int LANGUAGE sql AS $f$ SELECT 2 $f$;\n")
+    DROP_5 = "DROP FUNCTION public.f(uuid, integer);\n"
+
+    # A block that rewrites the body through a value this module cannot read: the call to
+    # replace() is assembled at runtime, so there is no anchor argument to read. The body
+    # may or may not have changed and nothing here can say which.
+    OPAQUE = ("DO $m$ DECLARE v_def text; v_fn text; BEGIN\n"
+              "  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);\n"
+              "  v_fn := 'replace';\n"
+              "  EXECUTE v_fn || '(' || quote_literal(v_def) || ', ''SELECT 1'', ''SELECT 9'')';\n"
+              "END $m$;\n")
+
+    # A readable rewrite that changes only part of the body - it does not replace it in full,
+    # so it cannot clear an earlier uncertainty.
+    PARTIAL = ("DO $m$ DECLARE v_def text; BEGIN\n"
+               "  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);\n"
+               "  EXECUTE replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+               "END $m$;\n")
+
+    # Two rewrites in one block where the second anchor only exists after the first has been
+    # applied. Applied against the original body the second pair matches nothing.
+    CHAINED = ("DO $m$ DECLARE v_def text; BEGIN\n"
+               "  v_def := pg_get_functiondef('public.f(uuid)'::regprocedure);\n"
+               "  v_def := replace(v_def, 'SELECT 1', 'SELECT 2');\n"
+               "  v_def := replace(v_def, 'SELECT 2', 'SELECT 3');\n"
+               "  EXECUTE v_def;\n"
+               "END $m$;\n")
+
+    def _tree(self, files):
+        import tempfile
+        directory = tempfile.mkdtemp()
+        for name, body in files.items():
+            with open(os.path.join(directory, name), "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return directory
+
+    def test_major_1_an_unrecognised_executable_rewrite_refuses(self):
+        # A rewrite the module cannot read must not certify the previous digest. Reporting
+        # "unchanged" after reading something that says it changed is a checker answering
+        # about input it could not parse.
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.OPAQUE})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertIsNone(resolution.md5,
+                          "it certified a digest while a rewrite it could not read was in "
+                          "the tree")
+        self.assertFalse(resolution.proven)
+        self.assertTrue(" ".join(resolution.unproven_reasons + [str(x) for x in resolution.unattributable]),
+                        "an unreadable rewrite must say so, not pass silently")
+
+    def test_major_2_a_drop_of_another_overload_is_not_this_functions_drop(self):
+        # f(uuid) is installed and f(uuid,integer) is dropped in a later file. Asking for the
+        # one-argument body must answer with it, not report the function gone.
+        tree = self._tree({"001_a.sql": self.CREATE_4 + self.CREATE_5,
+                           "002_b.sql": self.DROP_5})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertFalse(resolution.dropped,
+                         "a drop of the two-argument overload was read as a drop of the "
+                         "one-argument function")
+        self.assertIsNotNone(resolution.md5)
+
+    def test_major_3_a_partial_rewrite_does_not_clear_earlier_uncertainty(self):
+        # 001 leaves a rewrite nobody can read; 002 rewrites part of the body. The body is not
+        # replaced in full by 002, so what 001 did is still unknown and the answer is unproven.
+        tree = self._tree({"001_a.sql": self.CREATE_4,
+                           "002_b.sql": self.OPAQUE,
+                           "003_c.sql": self.PARTIAL})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertFalse(resolution.proven,
+                         "a readable partial rewrite cleared an earlier unreadable one")
+        self.assertIsNone(resolution.md5)
+
+    def test_major_4_pairs_apply_sequentially_so_a_later_anchor_sees_the_earlier_result(self):
+        # The second replace's anchor exists only after the first one ran. Applied to the
+        # original body both, neither, or the wrong one wins.
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CHAINED})
+        resolution = sb.resolve(tree, "f", arity=1)
+        self.assertTrue(resolution.proven)
+        expected = sb.md5_of(" SELECT 3 ")
+        self.assertEqual(expected, resolution.md5,
+                         "the chained rewrites did not resolve to the twice-rewritten body")
+
+
 def main():
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])

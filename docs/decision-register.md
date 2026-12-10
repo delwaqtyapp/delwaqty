@@ -13,6 +13,13 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 10:18. OmniRoute dev-gateway key: delete the text AND rotate the key (order 2 of 3)
+- **Decision:** order 2 of the three: delete the plaintext key from `SESSION_STATUS.md` and `docs/DECISION_LOG.md`, AND rotate the OmniRoute dev-gateway key. Order 1 (delete only) is rejected. Order 3 (delete + rotate + rewrite history) is not taken.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 10:18 EET.
+- **Rests on:** warning from the Founder's office, 10 Dec 10:18 EET: a real OmniRoute dev-gateway key in plaintext in two documentation files in the public repo — the only real finding of 43 in a secret scan of the full history. The office does not write the key itself in any message, PR, or commit; it is described by file and line as the scan does.
+- **Why:** deleting the text only removes the key from the tree and leaves it in git history, in every clone and every fork — and does not stop the key from working. A working key stays working no matter how much it is deleted from files. Rotation is the only thing that ends the exposure. History rewrite on a public repo someone else cloned breaks every clone, and is not recommended unless the key cannot be rotated for some reason — no such reason is in evidence here; it is a dev-gateway key, and rotation is the standard remediation. Once rotated, the old value in history is useless: it cannot authenticate anything. So order 2 ends the exposure and cleans the tree, without breaking clones for no additional security benefit.
+- **What happens next:** the lanes delete the plaintext from the two files and rotate the key. Nothing in the repo is touched before this decision — the decision is the order, and the lanes execute after it. The scan fix itself (baseline and range) is separate work, running with the CI lane, and does not wait on this decision.
+
 ## 10 Dec 09:55. Correction: "zero GOs on every open PR" was wrong at 09:30
 - **Decision:** correct the record. At 09:30 EET, #1570 carried two signatures and #1585 carried two. The 09:30 entry's claim "zero GOs on every open PR (verified live 09:30 EET)" was a number without the query that produced it, and it was wrong.
 - **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.

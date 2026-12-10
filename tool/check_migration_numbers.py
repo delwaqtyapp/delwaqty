@@ -68,7 +68,7 @@ This guard fires only on two files that would both exist in supabase/migrations
 after the merge. A file numbered below master's high-water mark is not a
 duplicate and is not reported.
 
-What this DOES report, third rule: a number at or above 1297 with no line in
+What this DOES report, third rule: a number in the tree with no line in
 supabase/migrations/RESERVATIONS.txt. A number is chosen on a branch, before
 anything merges, and this is where that choice is written down; the line rides the
 same commit as the file, so two lanes taking one number collide in the block, which
@@ -77,20 +77,20 @@ which is silent until the chain tries to apply. On 2026-12-10 that happened thre
 times - 1275 with three claimants, 971 with two, 1311 with two - and none of the
 three was visible until an apply failed.
 
-The state a landed file carries is `merged`, not `applied`, and the difference is the
-point: `merged` says the file is on master under this number, and it says nothing about
-any database. A merge is not an apply. The apply needs its own GO and the restore-first
-rule has no exception for a migration that is already merged, so a block that said
-`applied` would tell a reader the opposite of the truth.
+A landed file carries `merged`, not `applied`, and the difference is the point: `merged`
+says the file is in the tree under this number and says nothing about any database. A merge
+is not an apply, and the apply needs its own GO. `applied` is a separate state for the
+opposite reason: it says a migration is applied to production, which is a fact about a
+database and can only come from the applied high-water, never from a merge.
 
 The rule has two limits, recorded rather than discovered later:
 
   1. It cannot see a branch that was never pushed. A file written on a laptop and
      never committed is outside every check a tree can run; that is how 1311 was
      lost, and no rule here reaches it.
-  2. The block is enforced from 1297 upward. Below that the file is not yet
-     consistent and rebuilding it from 1002 is owed rather than done. A rule that is
-     true where it is checked beats one that waits to be true everywhere.
+  2. The block was enforced from 1297 upward until it was generated from the tree on
+     2026-12-10. It now covers every number in the tree, so the floor is gone and a file
+     anywhere needs a line.
 """
 
 
@@ -187,8 +187,21 @@ def render(key):
     return f"{number}{letters}" if letters else str(number)
 
 RESERVATION_FILE = "RESERVATIONS.txt"
-RESERVATION_FLOOR = 1297
-RESERVATION_STATES = ("reserved", "merged", "released")
+# Every number in the tree needs a line, not only those above a floor: the block was generated
+# from the tree on 2026-12-10 (tool/gen_migration_reservations.py), so "below the floor is not
+# consistent yet" is no longer true, and a rule that holds everywhere is worth more than one that
+# holds where it was checked.
+RESERVATION_FLOOR = 0
+# The four states, and what each one is a claim about:
+#   reserved  a branch holds the number; the file has not landed
+#   merged    the file is in the tree under this number and applied nowhere
+#   applied   the migration is applied to production - a fact about a database, assigned from the
+#             applied high-water, never from the merge
+#   vacated   the number was held and given back; it may be taken again
+# `released` was the earlier spelling of `vacated` and `applied` was refused outright on the ground
+# that "a merge is not an apply". Both changed together: a merge is still not an apply, which is
+# exactly why `applied` is a state of its own and is not what a landed file gets by default.
+RESERVATION_STATES = ("reserved", "merged", "applied", "vacated")
 
 
 def parse_reservations(directory):
@@ -243,15 +256,14 @@ def reservation_findings(directory):
                 "reserved in the block in the same commit as the file, so two lanes cannot take "
                 "one number without the second one seeing the first"
                 % (path.name, number, RESERVATION_FILE, number, RESERVATION_FLOOR))
-        elif all(state == "released" for state, _rest in entries[number]):
-            # `released` means the number was given back and may be taken again. A file under it
-            # in the same tree says it was taken after all, so the line and the file disagree -
-            # and a block whose states do not have to match the tree is a block that records
-            # nothing.
+        elif all(state == "vacated" for state, _rest in entries[number]):
+            # `vacated` means the number was given back and may be taken again. A file under it in
+            # the same tree says it was taken after all, so the line and the file disagree - and a
+            # block whose states do not have to match the tree is a block that records nothing.
             findings.append(
-                "%s carries number %d and %s releases it: every line for %d is in state "
-                "'released', which says the number was given back. A file under a released number "
-                "means the line was not updated when it was taken again"
+                "%s carries number %d and %s vacates it: every line for %d is in state 'vacated', "
+                "which says the number was given back. A file under a vacated number means the "
+                "line was not updated when it was taken again"
                 % (path.name, number, RESERVATION_FILE, number))
     return findings
 
@@ -317,6 +329,14 @@ def self_test():
         with tempfile.TemporaryDirectory() as tmp:
             for name in names:
                 (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
+            # These cases are about duplicate numbers, and every number now needs a reservation
+            # line - the floor is gone, so a tree with no block would fail for the reservation rule
+            # instead of for the thing the case is asking about. The block is planted to cover the
+            # fixtures, and the reservation rule keeps its own cases below.
+            block = "".join(
+                "%d reserved test fixture\n" % (number_key(n) or (None,))[0]
+                for n in names if (number_key(n) or (None,))[0] is not None)
+            (Path(tmp) / RESERVATION_FILE).write_text(block, encoding="utf-8")
             got = check(tmp, out=open("/dev/null", "w"))
             status = "ok" if got == expected else "FAIL"
             if got != expected:
@@ -326,13 +346,16 @@ def self_test():
     # the rule is "a number at or above the floor has a line", so the three ways it can be wrong
     # are a missing line, a line that is not a reservation, and a state nobody defined.
     reservation_cases = [
-        ("a number at or above the floor with a reservation line",
+        ("a number with a reservation line",
          ["1297_a.sql"], "1297 reserved ci lane the first one\n", 0),
-        ("a number at or above the floor with no line",
+        ("a number with no line at all",
          ["1297_a.sql"], None, 1),
-        ("a number below the floor needs no line",
-         ["1296_a.sql"], None, 0),
-        ("the floor itself needs a line", ["1297_a.sql"], "1296 reserved ci lane below the floor\n", 1),
+        # The floor is gone, so the bottom of the range is not exempt: a generated block covers
+        # every number, and a rule that stops at a threshold is a rule with a hole below it.
+        ("a number at the bottom of the range needs a line too",
+         ["0_a.sql"], None, 1),
+        ("the first number is covered by a line for it",
+         ["0_a.sql"], "0 applied backfill 000_baseline.sql\n", 0),
         ("a comment is not a reservation",
          ["1297_a.sql"], "# 1297 reserved ci lane\n", 1),
         ("a state nobody defined is reported",
@@ -341,12 +364,15 @@ def self_test():
          ["1297_a.sql"], "1297\n", 1),
         ("a merged line is a reservation",
          ["1297_a.sql"], "1297 merged security reviewer what landed\n", 0),
-        # `applied` was the first spelling and it said the wrong thing: a reader took it for "on a
-        # database". It is not a state any more, so a line that still says it is a finding.
-        ("applied is not a state: a merge is not an apply",
-         ["1297_a.sql"], "1297 applied security reviewer what landed\n", 1),
-        ("a released line beside a live file disagrees with the tree",
+        # `applied` is a state now, and it means applied to production - not "this file merged".
+        # The old rule refused the word outright; the new one refuses it as a description of a
+        # merge, which is what the state assignment is for.
+        ("an applied line is a reservation: applied to production is a state",
+         ["1297_a.sql"], "1297 applied backfill 1297_a.sql\n", 0),
+        ("released is not a state any more: the state is vacated",
          ["1297_a.sql"], "1297 released ci lane given back\n", 1),
+        ("a vacated line beside a live file disagrees with the tree",
+         ["1297_a.sql"], "1297 vacated ci lane given back\n", 1),
     ]
     for label, names, block, expected in reservation_cases:
         with tempfile.TemporaryDirectory() as tmp:

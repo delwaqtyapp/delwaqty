@@ -12267,8 +12267,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get customerRefusedNoteHint => 'ملاحظة (اختياري، 300 حرف كحد أقصى)';
 
   @override
-  String get customerRefusedRecorded =>
-      'اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.';
+  String get customerRefusedRecorded => 'تم تسجيل الرفض.';
+
+  @override
+  String get customerRefusedFeeHeld =>
+      'تم تسجيل الرفض. رسوم التوصيل قيد المراجعة.';
 
   @override
   String get customerRefusedAlready =>

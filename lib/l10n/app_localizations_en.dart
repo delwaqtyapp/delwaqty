@@ -12405,8 +12405,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get customerRefusedNoteHint => 'Note (optional, up to 300 characters)';
 
   @override
-  String get customerRefusedRecorded =>
-      'Recorded. The delivery fee is counted for you and the platform pays it.';
+  String get customerRefusedRecorded => 'Refusal recorded.';
+
+  @override
+  String get customerRefusedFeeHeld =>
+      'Refusal recorded. The delivery fee is under review.';
 
   @override
   String get customerRefusedAlready =>

@@ -40,11 +40,8 @@
 --   instead of refusing the second apply:
 --     * The captain RPC and merchant lock splice accept only their pinned original
 --       and installed bodies. The two-argument captain RPC delegates with NULL.
---     * the _mwallet_post pin accepts either pre-image (533+749, or 533+749+1320)
---       or this file's own post-image, and nothing else. A later patch of that body
---       still aborts. Measured at master df6c4a83c; the block above the pin names
---       1320_money_funnels_reject_nan as the third author of that body and says why
---       both pre-images are accepted.
+--     * _mwallet_post accepts only the 1320 pre-image or this file's post-image.
+--       1320 must already be recorded in the migration registry, on replay too.
 --   Everything else here is CREATE OR REPLACE, IF NOT EXISTS, or a state
 --   postcheck, so a second apply writes the same objects with the same text and
 --   changes no row. The one statement that is not conditional is the CREATE OR
@@ -78,15 +75,14 @@
 --   change (see THE APP SIDE below).
 --
 -- THE GUARANTEE IS NOT CONDITIONAL ON THE REASON
---   849 pays the captain the delivery fee at the door on a confirmed refusal,
---   and this file does not touch that: the fee is for the trip he made, not for
---   the customer's decision, so he is paid on all four reasons and on a refusal
---   with no reason at all. The reason decides the customer's debt, never the
---   captain's pay. If a future edit makes the pay depend on the reason, that is
---   a bug: the test asserts the payout on each of the four.
+--   The arrival gate is OFF by default and owner-only. Keep it off until the
+--   updated app is the installed baseline on captains' phones; older screens
+--   promise payment for every recorded refusal. When enabled, the fee is posted
+--   for measured arrival and otherwise held for review, regardless of reason.
+--   captain_compensation reports only the amount actually posted.
 --
 -- WHO BEARS THE FEE ON A MERCHANT-FAULT REFUSAL
---   The captain is paid on every refusal (above). The customer pays nothing when
+--   The customer pays nothing when
 --   the fault is the merchant's, so on a paid order the fee comes back to him
 --   with the goods: the refund is the full total, not total minus fee, because
 --   otherwise he pays for the merchant's mistake. The merchant bears the fee as
@@ -240,6 +236,12 @@ DO $a0$
 DECLARE
   v_missing text;
 BEGIN
+  IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
+    RAISE EXCEPTION '1344 A0: migration 1320 must already be applied (registry missing)';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '1320') THEN
+    RAISE EXCEPTION '1344 A0: migration 1320 must already be applied (registry entry missing)';
+  END IF;
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text)') IS NULL THEN
     RAISE EXCEPTION '1344 A0: two-argument captain refusal RPC is missing';
   END IF;
@@ -346,54 +348,11 @@ ALTER TABLE public.merchant_commission_ledger
 -- question with the same arithmetic.
 -- The body is pinned by md5, not by resemblance. _mwallet_post has three authors
 -- before this file: 533 wrote it, 749 (P-MWALLET2) patched it to snapshot the grace
--- at episode start (grace_hours_at_start), and 1320_money_funnels_reject_nan spliced
--- a non-finite-amount guard in after the zero check. This file replaces the whole
--- body, so it must replace the body as those three left it and no other. Two
--- pre-images are accepted, and both were measured on the bytes at master df6c4a83c:
---   10b0362e (1791 bytes)  533 + 749, i.e. a database where 1320 has not run.
---                          Production is at 1290, so production is such a database.
---   896f0e21 (2560 bytes)  533 + 749 + 1320, the chain's state on master.
--- c011b1c9 (3275 bytes) is this file's own body, the text between the $function$
--- tags a few lines below - md5 of that literal, computed from this file by md5sum of
--- the bytes between the tags, not read off a failure message. Any other body - a
--- later patch of this function - aborts here instead of being overwritten.
---
--- A PIN IS A STATEMENT ABOUT A BODY AT A POINT IN THE CHAIN, NOT A CONSTANT OF THE
--- FUNCTION. 10b0362e was the chain's body when this file was cut and stopped being
--- it the moment 1320 landed above this file: the returns chain found 896f0e21 here
--- and refused, which is the pin doing its job. The lesson is the ledger floor's,
--- applied to a function body - read the chain to its end state and pin the last
--- writer, not the creator. Re-pinning to 896f0e21 alone would have been the wrong
--- fix: this file carries its own copy of the body, and that copy was derived from the
--- 749 text, so it did not contain 1320's guard, and a re-pin with no port would have
--- deleted a live guard on the next apply. The body below therefore carries 1320's
--- guard verbatim, comment and all, in the position 1320 puts it.
---
--- THIS GUARD ACCEPTS TWO PRE-IMAGES. That is safe only because the body below is a
--- literal that does not depend on which one was seen. If this body ever becomes
--- conditional on the pre-image, the set is unsafe and must be cut to one.
---
--- THE SAME RULE RUNS BACKWARDS, AND THIS FILE'S ROLLBACK WAS BREAKING IT. Whatever
--- writes a body must carry forward every fix that came after the text it was derived
--- from, and a rollback must revert its own delta rather than restore a remembered
--- text. The forward path here re-emitted a body derived from pre-1320 text and would
--- have deleted 1320's guard; the rollback was about to do the same thing on the way
--- back, by writing the 10b0362e text onto a database that holds 896f0e21. Rolling
--- back this file is not rolling back 1320, so the rollback reverts this file's own
--- delta from the live body and refuses unless the result is a known pre-image.
---
--- 10b0362e is still accepted, and the reason is not symmetry. 1320 sits above
--- production's 1290, so a database that has not applied 1320 still has the 749 body,
--- and this file has to apply there without importing 1320's guard ahead of 1320.
--- Accepting that pre-image is safe because 1320's apply is idempotent by anchor and
--- not by md5: it looks for 'abs(p_amount) < ' in the definition and, finding it,
--- raises a NOTICE and returns. So a 10b0362e database that applies this file and
--- later applies 1320 neither double-guards nor aborts.
---
--- If the pin aborts, read the live body, port the new lines into the body below, and
--- re-pin all three constants. The rollback reverts this file's own delta from the
--- live body instead of writing one fixed text, so 1320's guard survives a rollback of
--- this file.
+-- at episode start (grace_hours_at_start), and 1320 installed the non-finite
+-- amount guard. 1344 requires 1320. Accepting the earlier 749 body would map two
+-- distinct inputs to one output and make rollback unable to restore them both.
+-- No change from 1320 is applied or removed here. The only inverse is to the
+-- 533 + 749 + 1320 body (896f0e21) from the 1344 post-image (c011b1c9).
 DO $w912$
 DECLARE
   v_md5 text;
@@ -403,10 +362,9 @@ BEGIN
   IF v_md5 IS NULL THEN
     RAISE EXCEPTION '1344 aborted: _mwallet_post is missing (533 not applied)';
   END IF;
-  IF v_md5 IS DISTINCT FROM '10b0362e3b21f2fbb7da423532599b4f'
-     AND v_md5 IS DISTINCT FROM '896f0e21cc62314a4926da489d1f2915'
+  IF v_md5 IS DISTINCT FROM '896f0e21cc62314a4926da489d1f2915'
      AND v_md5 IS DISTINCT FROM 'c011b1c94b2e00a476087010de070238' THEN
-    RAISE EXCEPTION '1344 aborted: _mwallet_post md5 is %, expected one of the two pre-images 10b0362e3b21f2fbb7da423532599b4f (533+749, 1320 not applied) or 896f0e21cc62314a4926da489d1f2915 (533+749+1320), or this file''s post-image c011b1c94b2e00a476087010de070238; re-pin before applying', v_md5;
+    RAISE EXCEPTION '1344 aborted: _mwallet_post md5 is %, expected the 1320 pre-image 896f0e21cc62314a4926da489d1f2915 or the 1344 post-image c011b1c94b2e00a476087010de070238; 1320 must already be applied', v_md5;
   END IF;
 END
 $w912$;
@@ -693,6 +651,33 @@ ALTER TABLE public.financial_permissions ADD CONSTRAINT financial_permissions_pe
 -- ─────────── was he at the door? one question, one function ───────────────
 -- Split out so the answer can be asserted directly: a test moves the fix and
 -- asks, without inventing an order for every case.
+-- Separate private configuration so existing platform_settings write policies
+-- cannot turn on fee holds. Default OFF until all captains have the new client.
+CREATE TABLE IF NOT EXISTS public._1344_refusal_rollout (
+  id integer PRIMARY KEY CHECK (id = 1),
+  arrival_gate_enabled boolean NOT NULL DEFAULT false
+);
+ALTER TABLE public._1344_refusal_rollout ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public._1344_refusal_rollout FROM PUBLIC, anon, authenticated;
+INSERT INTO public._1344_refusal_rollout (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE OR REPLACE FUNCTION public.owner_set_refusal_arrival_gate(p_enabled boolean, p_reason text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $toggle$
+BEGIN
+  IF auth.uid() IS NULL OR NOT public._is_owner_uid(auth.uid()) THEN RAISE EXCEPTION 'FORBIDDEN'; END IF;
+  IF p_enabled IS NULL OR char_length(btrim(coalesce(p_reason, ''))) NOT BETWEEN 3 AND 300 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID');
+  END IF;
+  INSERT INTO public._1344_refusal_rollout(id, arrival_gate_enabled) VALUES (1, p_enabled)
+    ON CONFLICT (id) DO UPDATE SET arrival_gate_enabled = EXCLUDED.arrival_gate_enabled;
+  PERFORM public.write_audit('REFUSAL_ARRIVAL_GATE_TOGGLE', '_1344_refusal_rollout', '1',
+    jsonb_build_object('enabled', p_enabled, 'reason', btrim(p_reason)));
+  RETURN jsonb_build_object('ok', true, 'arrival_gate_enabled', p_enabled);
+END;
+$toggle$;
+REVOKE ALL ON FUNCTION public.owner_set_refusal_arrival_gate(boolean,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.owner_set_refusal_arrival_gate(boolean,text) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public._refusal_fee_at_door(p_driver uuid, p_ride uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -780,6 +765,7 @@ $span$;
   v_existing uuid;
   v_door jsonb;
   v_at_door boolean := false;
+  v_captain_paid numeric := 0;
 BEGIN
   IF v_uid IS NULL THEN
 $span$;
@@ -906,8 +892,13 @@ $span$;
   -- cost can be totalled: SUM(amount) over this type is what the platform bore.
   -- Unconditional on the reason: the fee pays for the trip he made.
   -- The refusal stands either way; the fee is what the trip has to earn.
-  v_door := public._refusal_fee_at_door(v_driver, v_ride);
-  v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  IF coalesce((SELECT arrival_gate_enabled FROM public._1344_refusal_rollout WHERE id = 1), false) THEN
+    v_door := public._refusal_fee_at_door(v_driver, v_ride);
+    v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  ELSE
+    -- Old installed clients promise payment on every successful report.
+    v_at_door := true;
+  END IF;
   IF v_fee > 0 AND v_at_door THEN
     INSERT INTO public.driver_earnings
       (driver_id, ride_id, order_id, type, amount, currency, description)
@@ -918,7 +909,8 @@ $span$;
 
 $span$;
   v_new_10 constant text := $span$            'Platform-borne trip compensation: the customer did not take the delivery (order '
-            || left(p_order_id::text, 8) || ')');
+            || left(p_order_id::text, 8) || ')')
+    RETURNING amount INTO v_captain_paid;
   ELSIF v_fee > 0 THEN
     -- Held, not refused and not paid. An admin releases or drops it after
     -- reading the trip; the customer is told nothing about it.
@@ -944,8 +936,8 @@ $span$;
     'fee_collected', v_paid,
     'refunded', v_credited,
     'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
-    'captain_compensation', v_fee,
-    'captain_fee_paid', (v_fee > 0 AND v_at_door),
+    'captain_compensation', v_captain_paid,
+    'captain_fee_paid', (v_captain_paid > 0),
     'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
     'driver_id', v_driver);
 END;
@@ -953,7 +945,7 @@ $span$;
 BEGIN
   IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NOT NULL THEN
     IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM 'f448336be12a1151dc58a0c1f9eae6b9'
-       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM 'a16198bb163fc95d4ee338f8688084ba' THEN RETURN; END IF;
+       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM '90af7fab101707b7f59be529688e8418' THEN RETURN; END IF;
     RAISE EXCEPTION '1344: either refusal overload has drifted; refusing to replace it';
   END IF;
   IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' THEN
@@ -973,7 +965,7 @@ BEGIN
   v_def := public._1344_exact_splice(v_def, v_old_10, v_new_10, 'captain_report_customer_refused span 10');
   v_def := public._1344_exact_splice(v_def, v_old_11, v_new_11, 'captain_report_customer_refused span 11');
   EXECUTE v_def;
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS DISTINCT FROM 'a16198bb163fc95d4ee338f8688084ba' THEN
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS DISTINCT FROM '90af7fab101707b7f59be529688e8418' THEN
     RAISE EXCEPTION '1344: captain refusal splice failed its post-image';
   END IF;
   EXECUTE $delegate_ddl$CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(p_order_id uuid, p_note text DEFAULT NULL)

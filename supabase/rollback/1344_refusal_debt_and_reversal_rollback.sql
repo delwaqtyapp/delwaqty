@@ -118,6 +118,7 @@ DECLARE v_def text;
   v_existing uuid;
   v_door jsonb;
   v_at_door boolean := false;
+  v_captain_paid numeric := 0;
 BEGIN
   IF v_uid IS NULL THEN
 $span$;
@@ -251,8 +252,13 @@ $span$;
   -- cost can be totalled: SUM(amount) over this type is what the platform bore.
   -- Unconditional on the reason: the fee pays for the trip he made.
   -- The refusal stands either way; the fee is what the trip has to earn.
-  v_door := public._refusal_fee_at_door(v_driver, v_ride);
-  v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  IF coalesce((SELECT arrival_gate_enabled FROM public._1344_refusal_rollout WHERE id = 1), false) THEN
+    v_door := public._refusal_fee_at_door(v_driver, v_ride);
+    v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  ELSE
+    -- Old installed clients promise payment on every successful report.
+    v_at_door := true;
+  END IF;
   IF v_fee > 0 AND v_at_door THEN
     INSERT INTO public.driver_earnings
       (driver_id, ride_id, order_id, type, amount, currency, description)
@@ -264,7 +270,8 @@ $span$;
       (driver_id, ride_id, order_id, type, amount, currency, description)
 $span$;
   v_old_10 constant text := $span$            'Platform-borne trip compensation: the customer did not take the delivery (order '
-            || left(p_order_id::text, 8) || ')');
+            || left(p_order_id::text, 8) || ')')
+    RETURNING amount INTO v_captain_paid;
   ELSIF v_fee > 0 THEN
     -- Held, not refused and not paid. An admin releases or drops it after
     -- reading the trip; the customer is told nothing about it.
@@ -286,8 +293,8 @@ $span$;
     'fee_collected', v_paid,
     'refunded', v_credited,
     'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
-    'captain_compensation', v_fee,
-    'captain_fee_paid', (v_fee > 0 AND v_at_door),
+    'captain_compensation', v_captain_paid,
+    'captain_fee_paid', (v_captain_paid > 0),
     'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
     'driver_id', v_driver);
 END;
@@ -307,7 +314,7 @@ BEGIN
     RAISE EXCEPTION '1344 rollback: existing captain refusal RPC is not the 1234 body';
   END IF;
   IF NOT (md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM 'f448336be12a1151dc58a0c1f9eae6b9'
-       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM 'a16198bb163fc95d4ee338f8688084ba') THEN
+       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM '90af7fab101707b7f59be529688e8418') THEN
     RAISE EXCEPTION '1344 rollback: refusal RPC post-image drifted';
   END IF;
   v_def := pg_get_functiondef('public.captain_report_customer_refused(uuid,text,text)'::regprocedure);
@@ -330,19 +337,11 @@ BEGIN
   DROP FUNCTION public.captain_report_customer_refused(uuid,text,text);
 END;
 $captain$;
+DROP FUNCTION IF EXISTS public.owner_set_refusal_arrival_gate(boolean,text);
+DROP TABLE IF EXISTS public._1344_refusal_rollout;
 
--- _mwallet_post back as it was before 1344, without deciding for the database which
--- of the two pre-1344 bodies it holds. 533 wrote the body, 749 patched it to snapshot
--- the grace, and 1320_money_funnels_reject_nan spliced a non-finite-amount guard into
--- it; 1320 sits above production's 1290, so at the moment 1344 is applied the body is
--- either the 749 text (10b0362e, 1791 bytes) or the 749+1320 text (896f0e21, 2560
--- bytes). Writing one fixed text here would delete 1320's guard on every database that
--- has it, and rolling back this file is not rolling back 1320. So this block reverts
--- 1344's own delta from the live body - the DECLARE reformat, the refusal SELECT and
--- v_cbal - and nothing else. The result must hash to one of the two known pre-images
--- or the block aborts having changed nothing. Both branches are proven offline: the
--- c011b1c9 body reverts to 896f0e21 at 2560 bytes, and the body this file carried
--- before 1320's guard was ported into it (32497c2f) reverts to 10b0362e at 1791.
+-- _mwallet_post back to the single pre-image with 1320 already applied.
+-- The body pins cover prosrc, not owner, security mode, search_path or ACL.
 DO $rb_mw$
 DECLARE
   v_def text; v_out text; v_md5 text;
@@ -369,23 +368,22 @@ BEGIN
     RAISE EXCEPTION '1344 rollback: public._mwallet_post is missing; 533 must be present';
   END IF;
   v_md5 := md5(v_def);
-  IF v_md5 IN ('10b0362e3b21f2fbb7da423532599b4f', '896f0e21cc62314a4926da489d1f2915') THEN
+  IF v_md5 = '896f0e21cc62314a4926da489d1f2915' THEN
     RAISE NOTICE '1344 rollback: public._mwallet_post is already a pre-1344 body (md5 %)', v_md5;
     RETURN;
   END IF;
   IF v_md5 <> 'c011b1c94b2e00a476087010de070238' THEN
-    RAISE EXCEPTION '1344 rollback: public._mwallet_post md5 is %, expected this file''s post-image c011b1c94b2e00a476087010de070238 or a pre-image 10b0362e3b21f2fbb7da423532599b4f / 896f0e21cc62314a4926da489d1f2915; nothing has been changed by this attempt', v_md5;
+    RAISE EXCEPTION '1344 rollback: public._mwallet_post md5 is %, expected this file''s post-image c011b1c94b2e00a476087010de070238 or the 1320 pre-image 896f0e21cc62314a4926da489d1f2915; nothing has been changed by this attempt', v_md5;
   END IF;
-  v_out := replace(v_def, v_decl_old, v_decl_new);
-  IF position(v_ref_old in v_out) <> 1 THEN
-    RAISE EXCEPTION '1344 rollback: the refusal block is not where this rollback expects it in public._mwallet_post; nothing has been changed by this attempt';
-  END IF;
-  v_out := replace(v_out, v_ref_old, '');
+  v_out := public._1344_exact_splice(v_def, v_decl_old, v_decl_new, '_mwallet_post declaration');
+  v_out := public._1344_exact_splice(v_out, v_ref_old, '', '_mwallet_post refusal block');
   v_out := replace(v_out, 'v_cbal', 'v_new');
-  IF md5(v_out) NOT IN ('10b0362e3b21f2fbb7da423532599b4f', '896f0e21cc62314a4926da489d1f2915') THEN
-    RAISE EXCEPTION '1344 rollback: the reverted body hashes to %, which is neither pre-image; nothing has been changed by this attempt', md5(v_out);
+  IF md5(v_out) IS DISTINCT FROM '896f0e21cc62314a4926da489d1f2915' THEN
+    RAISE EXCEPTION '1344 rollback: the reverted body hashes to %, not the 1320 pre-image; nothing has been changed by this attempt', md5(v_out);
   END IF;
-  EXECUTE 'CREATE OR REPLACE FUNCTION public._mwallet_post(p_merchant uuid, p_kind text, p_amount numeric, p_order uuid, p_reason text, p_actor uuid) RETURNS numeric LANGUAGE plpgsql SECURITY DEFINER SET search_path TO ''public'',''pg_temp'' AS $f$' || v_out || '$f$;';
+  EXECUTE public._1344_exact_splice(
+    pg_get_functiondef('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure),
+    v_def, v_out, '_mwallet_post live body');
   RAISE NOTICE '1344 rollback: public._mwallet_post restored to the pre-1344 body, md5 %', md5(v_out);
 END
 $rb_mw$;
@@ -477,7 +475,7 @@ BEGIN
   -- merchant_commission_ledger is append-only (533: mcl_append_only raises on
   -- UPDATE and DELETE), so the refusal rows cannot be removed and are not. Each
   -- affected merchant gets one 'adjust' row that cancels their net, through the
-  -- restored pre-1344 _mwallet_post (533 + 749), which recomputes the clock and
+  -- restored pre-1344 _mwallet_post (533 + 749 + 1320), which recomputes the clock and
   -- its grace snapshot from the new balance by 749's own rule. This file never
   -- writes grace_started_at itself. History stays whole.
   -- The account rows are locked FIRST, in merchant order, and the net is summed

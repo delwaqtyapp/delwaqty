@@ -235,3 +235,8 @@
 1290 requires 449 451
 
 1293 requires 624 637 638
+
+# 1344 requires the installed 1234 refund invariant and 1320 merchant-wallet
+# body. It refuses a missing 1320 rather than folding two pre-images into one.
+1344 requires 1234 1320
+1345 requires 1344

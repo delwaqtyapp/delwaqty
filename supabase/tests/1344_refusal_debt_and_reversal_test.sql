@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(78);
+SELECT plan(81);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -162,8 +162,16 @@ END
 $fn$;
 
 -- ── 'not_wanted': the customer keeps paying the fee, and owes it if unpaid ──
-SELECT is((pg_temp.t912_report((SELECT o_paid FROM _t912), 'مش عايزه', 'not_wanted') ->> 'ok'),
+-- With the rollout switch still off, an old client is not held even without a fix.
+DELETE FROM public.driver_locations WHERE driver_id = (SELECT d1 FROM _t912);
+CREATE TEMP TABLE zz1344_paid AS
+SELECT pg_temp.t912_report((SELECT o_paid FROM _t912), 'مش عايزه', 'not_wanted') AS result;
+SELECT is((SELECT result->>'ok' FROM zz1344_paid),
   'true', 'a not_wanted refusal on a paid order is recorded');
+SELECT is((SELECT (result->>'captain_compensation')::numeric FROM zz1344_paid),
+  15::numeric, 'with the gate off, the paid response reports the posted amount without arrival');
+INSERT INTO public.driver_locations(driver_id,latitude,longitude,updated_at)
+SELECT d1,30.1,31.1,now() FROM _t912;
 SELECT is((SELECT e.type || '/' || e.amount::text FROM public.driver_earnings e, _t912 t
             WHERE e.order_id = t.o_paid),
   'cancellation_compensation/15.00', 'the captain is paid the fee as one ledger row');
@@ -493,6 +501,31 @@ SELECT is((SELECT c.amount::text FROM public.platform_borne_refusal_costs c, _t9
             WHERE c.order_id = t.o_paidshort),
   '15.00', 'the platform carries that fee on the named line');
 
+SELECT ok((SELECT arrival_gate_enabled IS FALSE FROM public._1344_refusal_rollout WHERE id = 1),
+  'hold gate defaults off for installed legacy clients');
+SELECT lives_ok($flag$
+DO $f$
+DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM public.owner_set_refusal_arrival_gate(true, 'fixture nonowner');
+    RAISE EXCEPTION 'the nonowner switched the fee gate';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF;
+  END;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', t.own::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.owner_set_refusal_arrival_gate(true, 'fixture owner');
+  RESET ROLE;
+  IF v->>'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION '%', v; END IF;
+END;
+$f$;
+$flag$, 'only an owner can switch the hold gate on');
+
 -- ── the arrival check: a payment guard, in both directions ───────────────
 SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
   'true', 'a fresh fix at the dropoff point is the door');
@@ -513,6 +546,7 @@ BEGIN
   v := public.captain_report_customer_refused(p_order_id => t.o_invalid, p_note => 'held arrival fixture');
   RESET ROLE;
   IF v ->> 'ok' IS DISTINCT FROM 'true'
+     OR (v ->> 'captain_compensation')::numeric IS DISTINCT FROM 0
      OR v ->> 'captain_fee_paid' IS DISTINCT FROM 'false'
      OR v ->> 'captain_fee_held' IS DISTINCT FROM 'true'
      OR NOT EXISTS (SELECT 1 FROM public.delivery_incidents WHERE id = (v ->> 'incident_id')::uuid AND refusal_fee_held)

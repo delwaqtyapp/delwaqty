@@ -85,7 +85,9 @@ class _CustomerRefusedButtonState extends State<CustomerRefusedButton> {
         icon: Icons.check_circle_outline,
         color: AppColors.successLight,
         text: answer.recorded
-            ? l10n.customerRefusedRecorded
+            ? (answer.captainFeeHeld
+                  ? l10n.customerRefusedFeeHeld
+                  : l10n.customerRefusedRecorded)
             : l10n.customerRefusedAlready,
       );
     }

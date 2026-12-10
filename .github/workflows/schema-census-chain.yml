@@ -57,11 +57,20 @@ jobs:
             PostgreSQL\ 17.*) echo "version guard: 17.x, the same major as production" ;;
             *) echo "::error::the local stack is '$v' and production is PostgreSQL 17.11. Every format_type and pg_get_constraintdef row would differ for formatting reasons, so no artifact is produced."; exit 1 ;;
           esac
-      - name: Apply the chain
+      - name: Record what the stack built
+        # tool/start_local_db.sh already applies the chain: it stages the migration files out of the
+        # CLI's filename walk for `supabase db start`, puts them back, and applies them with
+        # tool/apply_migration_chain.py in numeric order. Running the applier a second time here
+        # failed at 1/478 on 000_baseline, because the objects were already there - the first run of
+        # this workflow proved it. So this step records the state rather than rebuilding it.
         run: |
           set -euo pipefail
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
-          python3 tool/apply_migration_chain.py --target "$DB" 2>&1 | tee chain-apply.log
+          {
+            echo "chain as built by tool/start_local_db.sh"
+            echo "applied migration rows: $(psql "$DB" -X -q -A -t -c 'select count(*) from supabase_migrations.schema_migrations')"
+            echo "highest numeric version: $(psql "$DB" -X -q -A -t -c "select max(version) from supabase_migrations.schema_migrations where version ~ '^[0-9]+$'")"
+          } | tee chain-apply.log
       - name: Run the census
         run: |
           set -euo pipefail

@@ -24159,8 +24159,20 @@ abstract class AppLocalizations {
   /// No description provided for @adminPayoutCapsLine.
   ///
   /// In en, this message translates to:
-  /// **'Limit: {perRequest} per request, {perDay} per day.'**
+  /// **'Platform policy: {perRequest} per request, {perDay} per day.'**
   String adminPayoutCapsLine(String perRequest, String perDay);
+
+  /// No description provided for @adminPayoutEnforcedCap.
+  ///
+  /// In en, this message translates to:
+  /// **'This merchant can be paid at most {cap}.'**
+  String adminPayoutEnforcedCap(String cap);
+
+  /// No description provided for @adminPayoutRowCap.
+  ///
+  /// In en, this message translates to:
+  /// **'cap {cap}'**
+  String adminPayoutRowCap(String cap);
 
   /// No description provided for @supplyReceiptsTotalLabel.
   ///

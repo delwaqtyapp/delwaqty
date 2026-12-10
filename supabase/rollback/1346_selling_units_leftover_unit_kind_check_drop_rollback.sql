@@ -12,8 +12,12 @@
 --
 -- The backup table is dropped at the end. It exists to carry one definition across one migration,
 -- and a rollback that leaves a scratch table behind is a rollback that needs a second rollback.
+--
+-- NO TRANSACTION OF ITS OWN. The runner opens the transaction and owns it: a file that issues its
+-- own BEGIN;/COMMIT; closes the runner's transaction early and leaves everything after it outside
+-- one, which is the defect the runner exists to end. Do not add them back, and do not hand-run this
+-- as its own transaction - tool/check_rollback_file.py refuses it if you do.
 
-BEGIN;
 
 DO $r$
 DECLARE
@@ -96,4 +100,3 @@ BEGIN
 END
 $c$;
 
-COMMIT;

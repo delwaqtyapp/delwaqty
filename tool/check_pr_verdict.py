@@ -58,6 +58,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -429,6 +430,62 @@ SELF_TEST_CASES = [
 ]
 
 
+def self_test_carry_path():
+    """Run the carry path end to end against a stub gate; return (ok, detail).
+
+    The table cases pin classify() with the gate's answer handed in, so they never
+    call gate_carry() - and the NameError this file shipped with (subprocess used
+    at gate_carry, never imported) passed every one of them. This case runs the
+    real path: carry_needed, gate_carry, classify, against a stub merge_gate.sh
+    in a temp dir, with a GO on an old head and a base that moved. A missing
+    `import subprocess` raises NameError inside gate_carry instead of passing
+    silently the way the table cases did.
+    """
+    import importlib.util
+    import shutil
+    import tempfile
+    old_head = 'b' * 40
+    new_head = 'a' * 40
+    tmp = tempfile.mkdtemp(prefix='check-pr-verdict-carry-')
+    try:
+        stub = os.path.join(tmp, 'merge_gate.sh')
+        with open(stub, 'w', encoding='utf-8') as fh:
+            fh.write('#!/bin/bash\n')
+            fh.write('echo "CARRIED: the verdict at $6 covers this head"\n')
+            fh.write('exit 0\n')
+        os.chmod(stub, 0o755)
+        # The module under test, loaded from a copy next to the stub, so gate_carry()
+        # finds the stub the way it finds the real gate next to the real file.
+        src = os.path.abspath(__file__)
+        copy = os.path.join(tmp, 'check_pr_verdict.py')
+        shutil.copyfile(src, copy)
+        spec = importlib.util.spec_from_file_location('check_pr_verdict_carry_fixture', copy)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        pr = {'number': 1, 'head': {'sha': new_head}, 'base': {'ref': 'master'}, 'draft': False}
+        comments = [{'id': 1, 'created_at': '2026-12-08T00:00:00Z',
+                     'user': {'login': 'delwaqtyapp', 'type': 'User'},
+                     'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % old_head}]
+        body = 'CARRY-FROM: %s' % old_head
+        carry = mod.carry_needed(pr, comments, body)
+        if carry != old_head:
+            return False, 'carry path: carry_needed returned %r, wanted the old head' % carry
+        try:
+            carry_ok, carry_note = mod.gate_carry(1, 'owner/name', '', carry)
+        except NameError as e:
+            return False, 'carry path: gate_carry raised NameError: %s' % e
+        if carry_ok is not True:
+            return False, ('carry path: gate_carry returned (%r, %r), wanted (True, ...)'
+                           % (carry_ok, carry_note))
+        code, lines = mod.classify(pr, comments, body, carry_ok=carry_ok, carry_note=carry_note)
+        text = '\n'.join(lines)
+        if code != 0 or ('carried to %s' % new_head) not in text:
+            return False, 'carry path: classify returned %d, output was:\n%s' % (code, text)
+        return True, ''
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def self_test():
     # The failures list is read once, at the end, after every check has run. It used to be read
     # in the middle: the argument case was added below that return, so its failure was appended,
@@ -467,13 +524,22 @@ def self_test():
     if not ok:
         failures.append('an empty --pr returned %d, wanted 3' % code)
 
+    # The carry path, end to end: the table cases never call gate_carry(), so the
+    # NameError this file shipped with passed them all. This case runs the real path
+    # against a stub gate, so a missing import fails here instead of in production.
+    checks += 1
+    ok, detail = self_test_carry_path()
+    print('%-4s %-46s' % ('ok' if ok else 'FAIL', 'the carry path runs end to end'))
+    if not ok:
+        failures.append(detail)
+
     if failures:
         print('\nSELF-TEST FAILED - %d of %d checks did not fire as expected:\n%s'
               % (len(failures), checks, '\n'.join(failures)))
         return 1
 
-    print('\nself-test: %d table cases, %d red and %d green, plus the argument case: '
-          '%d checks, every one fired as expected'
+    print('\nself-test: %d table cases, %d red and %d green, plus the argument case and '
+          'the carry-path case: %d checks, every one fired as expected'
           % (len(SELF_TEST_CASES),
              sum(1 for c in SELF_TEST_CASES if c[4] != 0),
              sum(1 for c in SELF_TEST_CASES if c[4] == 0),

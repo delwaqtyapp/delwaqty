@@ -62,9 +62,46 @@ norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ */
 #     approver key was this one, so one lane was two keys and signed its own change twice;
 #   - a leading `delwaqty ` and a trailing ` lane` are dropped, so `Delwaqty DB lane` and `db` are
 #     one lane, and `merge lane` and `Delwaqty merge lane` are one lane.
+lane_fold() {  # the fold on its own: case, separators, the delwaqty prefix, a trailing ` lane`
+  norm "$1" | tr '_-' '  ' | tr -s ' ' | sed -e 's/^delwaqty //' -e 's/ *$//' -e 's/ lane$//'
+}
+
+# The alias map, read once from [section: aliases] into two arrays a subshell inherits. lane_canon
+# is called for every verdict field and every registry entry, so the lookup is a shell loop over two
+# arrays rather than a read of the registry per call. An alias maps a spelling onto ONE lane; it
+# never creates a lane, which is why it is not an entry in [section: lanes] - two keys for one lane
+# would let that lane satisfy a money path's two-lane rule by itself.
+LANE_ALIAS_FROM=()
+LANE_ALIAS_TO=()
+lane_alias_load() {
+  local sec e
+  LANE_ALIAS_FROM=(); LANE_ALIAS_TO=()
+  while IFS=$'\t' read -r sec e; do
+    [ "$sec" = "aliases" ] || continue
+    case "$e" in *=*) ;; *) continue ;; esac
+    LANE_ALIAS_FROM+=("$(lane_fold "${e%%=*}")")
+    LANE_ALIAS_TO+=("$(lane_fold "${e#*=}")")
+  done < <(lane_section_entries)
+}
+
+# lane_alias_hit <value> -> 0 and the lane the map resolves it to, when the folded value is an alias.
+lane_alias_hit() {
+  local key i
+  key=$(lane_fold "$1")
+  for i in "${!LANE_ALIAS_FROM[@]}"; do
+    if [ "${LANE_ALIAS_FROM[$i]}" = "$key" ]; then printf '%s' "${LANE_ALIAS_TO[$i]}"; return 0; fi
+  done
+  return 1
+}
+
 lane_canon() {
   if [ "$MUTANT" = "no_lane_canon_fold" ]; then norm "$1" | sed 's/^delwaqty //'; return 0; fi
-  norm "$1" | tr '_-' '  ' | tr -s ' ' | sed -e 's/^delwaqty //' -e 's/ *$//' -e 's/ lane$//'
+  local key hit
+  key=$(lane_fold "$1")
+  if [ "$MUTANT" != "no_lane_alias" ]; then
+    if hit=$(lane_alias_hit "$1"); then key=$hit; fi
+  fi
+  printf '%s' "$key"
 }
 
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
@@ -147,7 +184,7 @@ lane_marker_errors() { # -> one line per marker that does not parse
     {
       line = $0
       gsub(/^[ \t]+|[ \t]+$/, "", line)
-      if (line ~ /^\[section:/ && line !~ /^\[section:[ \t]*(lanes|producers-only)[ \t]*\]$/) print line
+      if (line ~ /^\[section:/ && line !~ /^\[section:[ \t]*(lanes|aliases|producers-only)[ \t]*\]$/) print line
     }
   ' "$LANE_LIST"
 }
@@ -160,6 +197,7 @@ lane_section_entries() { # -> "<section><TAB><entry>" per entry, comments stripp
       gsub(/^[ \t]+|[ \t]+$/, "", line)
       if (line == "") next
       if (line ~ /^\[section:[ \t]*lanes[ \t]*\]$/) { sec = "lanes"; next }
+      if (line ~ /^\[section:[ \t]*aliases[ \t]*\]$/) { sec = "aliases"; next }
       if (line ~ /^\[section:[ \t]*producers-only[ \t]*\]$/) { sec = "producers"; next }
       if (sec == "") sec = "lanes"
       printf "%s\t%s\n", sec, line
@@ -738,14 +776,18 @@ self_test() {
   # text by that same function, so a case cannot pass by supplying a producer its comments do not
   # name; $produced is the case's label, and the ninth argument overrides the derived producer only
   # where a case is about the producer itself.
-  run_case() { # name want dir produced approved commentsfile [checks] [text] [produced_raw]
+  run_case() { # name want dir produced approved commentsfile [checks] [text] [produced_raw] [must-not-contain]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
+    local nottext=${10:-}
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
     out=$(judge_head "$d2" "$approved" "${9:-}" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
+    # A case can also name a refusal it must NOT get: where two different refusals both exit 2 and one
+    # of them is the one the case exists to rule out, the exit code alone cannot tell them apart.
+    if [ -n "$nottext" ] && grep -qF -- "$nottext" <<<"$out"; then ok=0; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
     printf '%s\n' "$out" | sed 's/^/      /'
     rm -rf "$d2"
@@ -889,6 +931,26 @@ APPROVED BY: security reviewer
   # case, #1570 at 331de9d1.
   w "$(cmt "$(body "$head" GO 'code reviewer' 'DB lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty DB lane')" 3)" > "$tmp/zdb.json"
   run_case "zdb one lane written two ways, the prefixed spelling on the registry" 0 "$tmp/money.json" "db lane" "" "$tmp/zdb.json" "" "GATE PASS" "DB lane | Delwaqty DB lane"
+  # An alias is ONE lane, never two. `security lane` folds to `security`, the registry lists the lane
+  # as `security reviewer`, and until now the gate had no way to say the two spellings are the same
+  # lane: #1761's producer could not be looked up at all. The alias maps the spelling onto the lane,
+  # so the name becomes usable - and it must not turn one reviewer into the two lanes a money path
+  # needs. These three cases are that pair of properties: the alias counts as the lane, and it counts
+  # once.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security lane' 'CI lane')" 3)" > "$tmp/zal.json"
+  run_case "zal an alias and its own lane are one lane, and do not carry a money path's two" 2 "$tmp/money.json" "CI lane" "" "$tmp/zal.json" "" "needs two distinct APPROVED BY values" "" "is not a registered approving lane"
+  # The producer side of the same name. #1761's head commit is authored `security reviewer` and its
+  # body says `Produced by lane: security lane`, and the registry check reads the spelling a verdict
+  # wrote, so without the alias this head is refused as a producer nobody can look up.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'security lane')" 2)" > "$tmp/zal2.json"
+  run_case "zal2 a producer spelled with its alias is the registered lane" 0 "$tmp/code.json" "security lane" "" "$tmp/zal2.json" "" "GATE PASS" "" "is not a registered lane"
+  w "$(cmt "$(body "$head" GO 'security lane' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 3)" > "$tmp/zal3.json"
+  run_case "zal3 the honest control: the alias spelling beside code is two lanes" 0 "$tmp/money.json" "CI lane" "" "$tmp/zal3.json" "" "GATE PASS"
+  # The resolution is printed, not silent. A run that quietly accepts both spellings teaches nobody
+  # the canonical one; the line is the difference between a fix and a permanent workaround. Same
+  # fixture as zal2 on purpose: zal2 asks whether the lane is recognised, this one asks whether the
+  # run says so.
+  run_case "zal4 a producer resolved through the alias map says so in the run" 0 "$tmp/code.json" "security lane" "" "$tmp/zal2.json" "" "resolved to 'security reviewer' via alias"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -1182,6 +1244,7 @@ mutations() {
   # anchored to the base commit.
   mutate no_approver_registry zp zs
   mutate no_lane_canon_fold zr
+  mutate no_lane_alias zal zal2 zal4
   mutate no_producer_canon zq
   mutate no_union_subtract zp1 zp2
   mutate composite_approver zp5
@@ -1331,6 +1394,19 @@ judge_head() { # <dir> [approved] [produced_raw]
   ngo=$(gos_at_head "$dir/comments.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
+  # A producer spelling the alias map resolved is printed, not absorbed. The ambiguity stays visible
+  # in the run, and the lanes get a signal that converges them on the canonical spelling without
+  # anyone having to issue a rule: a mechanism that quietly tolerates both spellings forever never
+  # stops needing the mechanism.
+  if [ "$MUTANT" != "no_lane_alias" ]; then
+    local ap ares
+    while IFS= read -r ap; do
+      [ -n "$ap" ] || continue
+      if ares=$(lane_alias_hit "$ap"); then
+        echo "ALIAS: producer '$ap' resolved to '$ares' via alias (tool/lanes.txt [section: aliases])"
+      fi
+    done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  fi
   if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
@@ -1422,6 +1498,8 @@ live() {
   rm -rf "$dir"
   return $rc
 }
+
+lane_alias_load
 
 case "${1:-}" in
   --self-test)

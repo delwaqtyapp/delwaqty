@@ -319,7 +319,7 @@
                         <Border Grid.Column="1" CornerRadius="18" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorder}"
                                 BorderThickness="1" Padding="14">
                             <DockPanel LastChildFill="True">
-                                <Border DockPanel.Dock="Top" CornerRadius="26" Background="{DynamicResource SearchPillBg}" BorderBrush="{StaticResource Gold}"
+                                <Border DockPanel.Dock="Top" CornerRadius="26" Background="{DynamicResource FieldBg}" BorderBrush="{DynamicResource FieldBorder}"
                                         BorderThickness="1.5" Padding="18,4">
                                     <TextBox x:Name="SearchBox" FontSize="22" Padding="6" Foreground="{DynamicResource TextMain}" CaretBrush="{DynamicResource TextMain}"
                                              Background="Transparent" BorderThickness="0"
@@ -420,9 +420,12 @@
                                         </DockPanel>
                                     </Border>
                                     <DockPanel Grid.Row="0" Margin="0,2">
-                                        <TextBox x:Name="DiscountBox" DockPanel.Dock="Left" Text="0" Width="110" Height="38" Padding="6,4" FontSize="18" VerticalContentAlignment="Center"
-                                                 Background="{DynamicResource SearchPillBg}" Foreground="{DynamicResource TextMain}" CaretBrush="{DynamicResource TextMain}" BorderBrush="{StaticResource Gold}"
-                                                 TextChanged="Discount_Changed"/>
+                                        <Border DockPanel.Dock="Left" Height="38" CornerRadius="12" Background="{DynamicResource FieldBg}"
+                                                BorderBrush="{DynamicResource FieldBorder}" BorderThickness="1.5" Padding="8,0">
+                                            <TextBox x:Name="DiscountBox" Text="0" Width="94" Padding="0" FontSize="18" VerticalContentAlignment="Center"
+                                                     Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMain}" CaretBrush="{DynamicResource TextMain}"
+                                                     TextChanged="Discount_Changed"/>
+                                        </Border>
                                         <TextBlock Text="خصم:" Foreground="{DynamicResource TextMain}" FontSize="17" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                     </DockPanel>
                                     </Grid>

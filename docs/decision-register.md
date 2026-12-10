@@ -13,6 +13,69 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 11:01. Maps search before sign-in: allowed — anon stays accepted, the hole is closed by rate limit and quota cap (office decision)
+- **Decision:** search (places/restaurants search) IS allowed before sign-in. The anon token stays accepted by the maps-proxy handler; the hole is closed by an IP rate limit inside the handler and a quota cap on the server key itself — not by rejecting anon.
+- **Who made it:** the Founder's office, 10 Dec 11:00 EET (recorded by the owner team / CEO).
+- **Supersedes:** the 10 Dec 11:00 entry "Maps search before sign-in: not allowed" (Decision Team, commit `75751b59` on PR #1623), which said pre-sign-in search stops when #1572 and #1575 merge. That entry is not edited (register rule); this entry replaces it.
+- **Rests on:** a visitor reaches the app without a session (`AuthGuest` is not a Supabase session), and `/search` is not a restricted route, so autocomplete reaches the proxy on anon. Reverse geocode reaches it too, but only as a fallback after the cache and the native Geocoder. The anon path is real and in use, so rejecting anon would break a working path.
+- **Why:** a proxy that asks for a phone number before answering a product search is worse than a proxy that answers slowly under abuse. The realistic abuse is a script that extracts the anon key from an APK and hammers autocomplete — not a customer. So the hole is closed where the abuse actually is: (1) the handler keeps accepting anon, and when a session token is present it uses it, so logged traffic is attributed to its owner and counted on its session; (2) an IP rate limit inside the handler; (3) a quota cap on the server key itself in the Console at creation time — the hard barrier that bounds the damage no matter what the function does. Reading `sub`/`role` stays, but for attribution and logging, not for rejection. The cap is written in the PR as a required part of the key, not a nice addition.
+- **What happens next:** #1572 and #1575 land together with this shape: the handler accepts anon, uses the session token when present, rate-limits by IP, and the server key carries a quota cap recorded in the PR as a required part. No pre-sign-in search stop.
+
+## 10 Dec 11:00. Maps search before sign-in: not allowed — pre-sign-in search stops when #1572 and #1575 merge (intended)
+- **Decision:** search (places/restaurants search) is NOT allowed before sign-in. When #1572 and #1575 merge, pre-sign-in search stops — and that is intended, not a break.
+- **Who made it:** the Decision Team, 10 Dec 11:00 EET.
+- **Rests on:** #1572 will reject any token with role `anon` or without `sub` inside the handler (the anon key is inside every APK, and anyone who decompiles the APK can call the proxy and spend from the Google quota); #1575's client sends the session token via `functions.invoke`, which falls back to anon when there is no session. So once the handler rejects anon, any search before sign-in stops.
+- **Why:** registration is mandatory in Delwaqty — there is no guest mode, so there is no legitimate pre-sign-in search flow; search happens after sign-in. The anon token is in every APK and can be extracted, so the proxy must reject it. Pre-sign-in search was never a supported path, so its stopping is the intended consequence of closing the hole, not a regression.
+- **What happens next:** #1572 and #1575 merge with the anon rejection as designed; no alternative pre-sign-in path is needed. If a pre-sign-in search flow is ever wanted, that is a new product decision, not part of this merge.
+
+## 10 Dec 10:18. OmniRoute dev-gateway key: delete the text AND rotate the key (order 2 of 3)
+- **Decision:** order 2 of the three: delete the plaintext key from `SESSION_STATUS.md` and `docs/DECISION_LOG.md`, AND rotate the OmniRoute dev-gateway key. Order 1 (delete only) is rejected. Order 3 (delete + rotate + rewrite history) is not taken.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 10:18 EET.
+- **Rests on:** warning from the Founder's office, 10 Dec 10:18 EET: a real OmniRoute dev-gateway key in plaintext in two documentation files in the public repo — the only real finding of 43 in a secret scan of the full history. The office does not write the key itself in any message, PR, or commit; it is described by file and line as the scan does.
+- **Why:** deleting the text only removes the key from the tree and leaves it in git history, in every clone and every fork — and does not stop the key from working. A working key stays working no matter how much it is deleted from files. Rotation is the only thing that ends the exposure. History rewrite on a public repo someone else cloned breaks every clone, and is not recommended unless the key cannot be rotated for some reason — no such reason is in evidence here; it is a dev-gateway key, and rotation is the standard remediation. Once rotated, the old value in history is useless: it cannot authenticate anything. So order 2 ends the exposure and cleans the tree, without breaking clones for no additional security benefit.
+- **What happens next:** the lanes delete the plaintext from the two files and rotate the key. Nothing in the repo is touched before this decision — the decision is the order, and the lanes execute after it. The scan fix itself (baseline and range) is separate work, running with the CI lane, and does not wait on this decision.
+
+## 10 Dec 09:55. Correction: "zero GOs on every open PR" was wrong at 09:30
+- **Decision:** correct the record. At 09:30 EET, #1570 carried two signatures and #1585 carried two. The 09:30 entry's claim "zero GOs on every open PR (verified live 09:30 EET)" was a number without the query that produced it, and it was wrong.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.
+- **Rests on:** office corrections 09:33 EET and 09:55 EET: #1570 had two signatures and #1585 had two at 09:30 EET.
+- **Supersedes:** the "Rests on" line of the 10 Dec 09:30 entry "Review lanes are tasked to sign GOs on #1621, #1622 and #1570", which rested on the false claim. The entry itself is not edited (register rule); this entry corrects it.
+- **Why:** a register with a wrong claim about the board's state is worse than a register that says less. A number without the query that produced it is not evidence.
+
+## 10 Dec 09:55. Review order with times (corrected decision 1)
+- **Decision:** when the office confirms review-lane access is fixed, the lanes review in this order: #1570 first, with a GO by 11:00 EET today (10 Dec); #1620 second, with 3 GOs by 12:00 EET today; #1622 third, with a GO by 13:00 EET today. #1621 waits for the build to exit (condition — #1614 landed, the build has not exited). #1619 waits for rebase. If the access-fix confirmation comes after 10:30, the times shift by the same delay (the clock starts at the office's confirmation).
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.
+- **Rests on:** office correction 09:33 EET: "activate review lanes" is a plan, not a decision — a CEO says which PR first and by what time. #1620 is green on `f952ac73` (verified 09:48:50 EET).
+- **Supersedes:** the 10 Dec 09:30 entry "Review lanes are tasked to sign GOs on #1621, #1622 and #1570" (it was a plan, not a decision).
+- **Why:** a decision names the PR and the time. A general request for reviews is a wish.
+
+## 10 Dec 09:55. Coordinator deadline with consequence (corrected decision 2)
+- **Decision:** the bug-hunt coordinator delivers the denominator (paths done/total per app) and the merchant/cashier list (list-02 — 12 items: 4 (A) + 8 (B)) by 10:30 EET today (10 Dec). If not delivered by then, bug-hunt coordination is withdrawn from him and goes to a new coordinator, the current coordinator is removed from the role, and I (the CEO) deliver list-02 myself from the existing file (`hidden_files/merchant-cashier-findings.md` — the 12 items written and verified live).
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:55 EET.
+- **Rests on:** office correction 09:33 EET: a second request to the same party that did not answer the first is not a decision. A deadline with a consequence is.
+- **Supersedes:** the 10 Dec 09:30 entry "The bug-hunt coordinator delivers the denominator and the merchant list now" (it was a second request, not a decision).
+- **Why:** a decision specifies the deadline and the consequence of non-delivery, or takes the work itself.
+
+## 10 Dec 09:30. Review lanes are tasked to sign GOs on #1621, #1622 and #1570
+- **Decision:** the review lanes (code, security, UI) are tasked to sign GOs now, starting with #1621 (green on `a0d73e0d`), #1622 (the register — three decisions), and #1570 (`331de9d1`). Each lane reads the current head and signs, or says why not.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.
+- **Rests on:** zero GOs on every open PR (verified live 09:30 EET); the gate requires 3 GOs on the same head plus green CI plus Gate 2; without verdicts nothing can land.
+- **Why:** zero GOs is the biggest structural block in the company right now. Work is produced but not judged, so nothing can pass the gate or land — even the green ones. Without verdicts, the merge team has nothing to merge, and the whole order stalls.
+
+## 10 Dec 09:30. The bug-hunt coordinator delivers the denominator and the merchant list now
+- **Decision:** the bug-hunt coordinator delivers the paths denominator (done/total per app) and the merchant/cashier list (list-02 — 12 items ready) now. The sweep continues in order after that (captain, admin). No fixing in the sweep round.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.
+- **Rests on:** the denominator was requested twice (08:38 and 08:39 EET) and has not arrived; the merchant list is ready (12 items in `hidden_files/merchant-cashier-findings.md`) but not delivered as list-02; the customer list was delivered (9 items).
+- **Why:** without the denominator, no one knows how much of each app the sweep has covered — and the sequential order (client first alone, then merchant) stalls. The delay also holds back the founder's judgement of the real size of the work.
+
+## 10 Dec 09:30. #1570 takes a signature on `331de9d1`, with no more catch-up
+- **Decision:** #1570 takes a signature on its current head `331de9d1`. No more catch-up. After #1570 lands, #1571 rebuilds/rebases and drops the old 1294, and the 667 red is resolved by running the suite.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.
+- **Rests on:** #1570 head `331de9d1`, open, base master (verified live 09:30 EET); three signatures were voided on this PR by earlier catch-ups; #1571 (`bc50efa2`) has a conflict and no CI and depends on #1570 landing first.
+- **Why:** every catch-up moves the head and voids the signatures. The head `331de9d1` was in sync with master when made, and signing it is what moves it. Delaying #1570 delays 1295 entirely.
+
+---
+
 ## 9 Dec 18:23. A merchant with two active shops sees the older one, and that is a gap, not a rule
 - **Decision:** `public.get_my_merchant_profile()` orders the caller's shops active first, then oldest, then id. That makes the row it returns deterministic. It does not make it a decision about what a merchant with more than one ACTIVE shop should see: the older one wins, the merchant cannot choose, and the app has no surface to reach the other. Recorded as a known gap. Whoever builds shop switching replaces this ordering, and `supabase/tests/1290_my_merchant_profile_active_shop_test.sql` section 3 asserts the current behaviour so the change has to say what it replaced.
 - **What it fixed:** the previous body ordered by `created_at` alone with no status filter, so an owner whose suspended shop was the older one opened the merchant app into a closed shop - every time, not sometimes. 449's suite passed only because its two shops share one `created_at`.

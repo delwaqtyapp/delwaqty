@@ -41,6 +41,16 @@ KEY_RE = re.compile(
 )
 
 
+def age_text(age):
+    """Ages as a person reads them: 14d04h, not "14 days" for something 14.2 days old.
+
+    The delete list prints ages, and an age that rounds down to the window it was deleted
+    past reads as a bug in the program rather than a boundary in the policy.
+    """
+    hours = int(age.total_seconds() // 3600)
+    return "%dd%02dh" % (hours // 24, hours % 24)
+
+
 class Refusal(Exception):
     """The listing or the resulting plan is not something this program will act on."""
 
@@ -136,21 +146,21 @@ def select(objects, now):
         if week_newest[week] is dump:
             if age <= timedelta(days=WEEKLY_DAYS):
                 keep.append(
-                    (dump, "newest of ISO week %d-W%02d, %d days old (weekly window %d)"
-                     % (week[0], week[1], age.days, WEEKLY_DAYS))
+                    (dump, "newest of ISO week %d-W%02d, %s old (weekly window %dd)"
+                     % (week[0], week[1], age_text(age), WEEKLY_DAYS))
                 )
             else:
                 delete.append(
-                    (dump, "newest of ISO week %d-W%02d but %d days old (weekly window %d)"
-                     % (week[0], week[1], age.days, WEEKLY_DAYS))
+                    (dump, "newest of ISO week %d-W%02d but %s old (weekly window %dd)"
+                     % (week[0], week[1], age_text(age), WEEKLY_DAYS))
                 )
         else:
             if age <= timedelta(days=NIGHTLY_DAYS):
-                keep.append((dump, "%d days old (nightly window %d)" % (age.days, NIGHTLY_DAYS)))
+                keep.append((dump, "%s old (nightly window %dd)" % (age_text(age), NIGHTLY_DAYS)))
             else:
                 delete.append(
-                    (dump, "%d days old and not its week's newest (nightly window %d)"
-                     % (age.days, NIGHTLY_DAYS))
+                    (dump, "%s old and not its week's newest (nightly window %dd)"
+                     % (age_text(age), NIGHTLY_DAYS))
                 )
 
     for dump, _ in delete:

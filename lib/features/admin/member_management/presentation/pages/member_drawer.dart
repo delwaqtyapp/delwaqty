@@ -3150,7 +3150,10 @@ class MemberAdminRoleAndPermissionsSectionState
     final identifier = email.isNotEmpty ? email : widget.memberId;
     final currentRole =
         _localRoleOverride ?? (basic['role'] as String? ?? 'customer');
-    final isPromotion = !_isAdminRole(currentRole, basic['user_type'] as String?);
+    final isPromotion = !_isAdminRole(
+      currentRole,
+      basic['user_type'] as String?,
+    );
     final regionMap = widget.profile['region'] as Map<String, dynamic>? ?? {};
     final currentRegionId =
         _localRegionIdOverride ??

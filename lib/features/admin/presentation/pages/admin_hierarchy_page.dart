@@ -515,7 +515,8 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
           params: {
             'p_email': identifier,
             'p_role': result['role'],
-            if (regionId != null && regionId.isNotEmpty) 'p_region_id': regionId,
+            if (regionId != null && regionId.isNotEmpty)
+              'p_region_id': regionId,
           },
         );
         if (regionId != null && regionId.isNotEmpty) {
@@ -609,11 +610,7 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
         currentRegionId: admin['region_id'] as String?,
         assignRole: (role, regionId) => Supabase.instance.client.rpc(
           'assign_admin_role',
-          params: {
-            'p_email': email,
-            'p_role': role,
-            'p_region_id': ?regionId,
-          },
+          params: {'p_email': email, 'p_role': role, 'p_region_id': ?regionId},
         ),
         assignRegion: (regionId) => Supabase.instance.client.rpc(
           'admin_assign_region_by_id',

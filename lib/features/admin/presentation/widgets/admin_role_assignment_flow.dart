@@ -17,19 +17,20 @@ import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 ///
 /// One mapping for every screen that has to name a role inside a sentence, so
 /// the confirm step and the roster cannot disagree about what a role is called.
-String adminRoleInWords(String dbRole, AppLocalizations l10n) => switch (dbRole) {
-  'owner' => l10n.ownerFullAccess,
-  'super_admin' => l10n.superAdmin,
-  'country_admin' => l10n.countryAdmin,
-  'governorate_admin' => l10n.governorateAdmin,
-  'center_admin' => l10n.centerAdmin,
-  'village_admin' => l10n.villageAdmin,
-  'admin' => l10n.roleAdmin,
-  'driver' => l10n.driver,
-  'merchant' => l10n.merchant,
-  'provider' => l10n.chatOriginProvider,
-  _ => l10n.customer,
-};
+String adminRoleInWords(String dbRole, AppLocalizations l10n) =>
+    switch (dbRole) {
+      'owner' => l10n.ownerFullAccess,
+      'super_admin' => l10n.superAdmin,
+      'country_admin' => l10n.countryAdmin,
+      'governorate_admin' => l10n.governorateAdmin,
+      'center_admin' => l10n.centerAdmin,
+      'village_admin' => l10n.villageAdmin,
+      'admin' => l10n.roleAdmin,
+      'driver' => l10n.driver,
+      'merchant' => l10n.merchant,
+      'provider' => l10n.chatOriginProvider,
+      _ => l10n.customer,
+    };
 
 /// One flow for changing an admin's role: the person and the role are already
 /// settled when this opens, so it asks for the branch the admin will run and
@@ -169,9 +170,7 @@ class _RoleAssignmentFlowController extends ChangeNotifier {
       // Moving an existing admin's branch is its own server call, and it goes
       // first: if it is refused, the role has not changed either.
       final movingBranch =
-          !isPromotion &&
-          assignRegion != null &&
-          branch.id != currentRegionId;
+          !isPromotion && assignRegion != null && branch.id != currentRegionId;
       if (movingBranch) {
         await assignRegion!(branch.id);
       }
@@ -293,22 +292,20 @@ class _RoleAssignmentFlowBodyState
     String? regionName,
   ) {
     final c = widget.controller;
-    final hasBranch = c.currentRegionId != null && c.currentRegionId!.isNotEmpty;
+    final hasBranch =
+        c.currentRegionId != null && c.currentRegionId!.isNotEmpty;
     return [
       Text(
         l10n.adminRoleFlowBranchStep,
-        style: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        style: Theme.of(context).textTheme.titleSmall
+            ?.copyWith(fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: AppSpacing.d8),
       RegionSelectorButton(
         key: const Key('admin-role-flow-branch'),
         label: l10n.adminMgmtSelectRegion,
         selectedName: regionName,
-        onTap: c.busy
-            ? () {}
-            : () => unawaited(c.chooseBranch(context, ref)),
+        onTap: c.busy ? () {} : () => unawaited(c.chooseBranch(context, ref)),
       ),
       if (c.loadingCurrentRegion)
         const Padding(
@@ -333,9 +330,8 @@ class _RoleAssignmentFlowBodyState
   ) => [
     Text(
       l10n.adminRoleFlowConfirmStep,
-      style: Theme.of(
-        context,
-      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w800),
     ),
     const SizedBox(height: AppSpacing.d8),
     Container(
@@ -416,9 +412,7 @@ class _RoleAssignmentFlowActions extends ConsumerWidget {
           child: Text(l10n.cancel),
         ),
         FilledButton(
-          onPressed: controller.region == null
-              ? null
-              : controller.goToConfirm,
+          onPressed: controller.region == null ? null : controller.goToConfirm,
           child: Text(l10n.next),
         ),
       ],

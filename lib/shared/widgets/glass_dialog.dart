@@ -133,9 +133,7 @@ class GlassDialog extends StatelessWidget {
                       },
                       blendMode: BlendMode.dstIn,
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.only(
-                          bottom: AppSpacing.d20,
-                        ),
+                        padding: const EdgeInsets.only(bottom: AppSpacing.d20),
                         child: DefaultTextStyle(
                           style:
                               theme.textTheme.bodyMedium?.copyWith(

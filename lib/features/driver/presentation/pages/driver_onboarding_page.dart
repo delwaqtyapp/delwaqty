@@ -328,12 +328,13 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               label: Text(l10n.vehicleManagement),
             ),
             const SizedBox(height: 40),
-            // The 328x56dp box is kept in both states, so starting or
-            // finishing the upload moves nothing on the screen: the spinner
-            // takes the button's place inside the same box.
-            SizedBox(
-              width: 328,
-              height: 56,
+            // 328x56dp is the floor, not the size. A fixed height clips the
+            // label when the text scale is large, and this screen is used by
+            // people who set one; a floor keeps the measured box at normal
+            // scale and lets the button grow with its label. Both states share
+            // the box, so starting or finishing the upload moves nothing.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 328, minHeight: 56),
               child: _isUploading
                   ? const Center(child: CircularProgressIndicator())
                   : ElevatedButton(

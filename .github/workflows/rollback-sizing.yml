@@ -1,0 +1,52 @@
+name: Rollback sizing pass
+
+# One-off instrument, dispatched by hand: run every rollback in supabase/rollback/
+# against a chain-built database and list the ones that refuse. It exists because
+# 210 rollback files are parsed by CI and none of them is ever applied, so nobody
+# knows how many are broken. It is deliberately NOT a pull_request trigger - it
+# takes a full database build and it answers a one-time question.
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Lowest migration number to sweep (blank = all)'
+        required: false
+        default: ''
+      end:
+        description: 'Highest migration number to sweep (blank = all)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  sizing:
+    name: Every rollback against the chain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+      - name: Install the SQL parser
+        run: python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+      - name: Start local database
+        run: tool/start_local_db.sh --debug
+      - name: Run every rollback and record the refusals
+        # timeout-minutes is the guard, not the plan: a GitHub job is killed at six
+        # hours and a sweep that reaches that wall produces a timeout and nothing
+        # else. The script prints an elapsed/projected line after every file, so the
+        # first ten files say whether the whole range fits.
+        timeout-minutes: 300
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: tool/rollback_sizing_pass.sh
+      - name: Upload the lists
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rollback-sizing
+          path: /tmp/rollback-sizing

@@ -28,7 +28,9 @@
 -- a dead end is a refusal that gets worked around.
 --
 -- THE PRE-IMAGE, AND THE RULE. admin_settle_for_shop is 1174's own body and nothing patches it
--- afterwards: 3890 characters, prosrc md5 3ae3214610c2fd2c6fcbb56d233c5486. That is the exception,
+-- afterwards: 3890 characters, prosrc md5 3ae3214610c2fd2c6fcbb56d233c5486. That pin was re-derived
+-- from the chain rather than remembered: 1174's prosrc hashed directly, and grepping every migration
+-- for a later writer of this function returns none. That is the exception,
 -- not the rule - three of the four functions this lane has pinned today were rewritten after
 -- creation (_mwallet_post by 749, driver_confirm_settlement by 570 and 1289,
 -- merchant_confirm_obligation_paid by 1289), so before pinning any body in this chain, find the

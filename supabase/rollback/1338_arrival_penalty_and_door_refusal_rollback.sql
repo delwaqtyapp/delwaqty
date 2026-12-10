@@ -47,7 +47,13 @@ BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)');
   IF v_md5 IS NULL THEN
-    RAISE EXCEPTION '1338 rollback: the 3-arg refusal report is not installed, so 1338 is not applied; there is nothing to undo';
+    -- Absent splits in two, because "1338 is not applied" is a lie about a database
+    -- where half of it is: the action (refuse) is the same, but the sentence decides
+    -- what an operator goes looking for in a money rollback.
+    IF to_regclass('public.merchant_penalties') IS NULL THEN
+      RAISE EXCEPTION '1338 rollback: neither merchant_penalties nor the 3-arg refusal report is installed, so 1338 is not applied; there is nothing to undo';
+    END IF;
+    RAISE EXCEPTION '1338 rollback: merchant_penalties is installed but the 3-arg refusal report is missing, so 1338 is only partly applied - the missing part is captain_report_customer_refused(uuid,text,boolean); refusing to finish an undo whose other half is gone';
   END IF;
   IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
     RAISE EXCEPTION '1338 rollback: the installed 3-arg refusal report is md5 % length %, not the body 1338 wrote (b4921c92 / 11931); 1339 patches that body in place, so run 1339''s rollback first', v_md5, v_len;

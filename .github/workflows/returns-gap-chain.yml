@@ -318,6 +318,13 @@ jobs:
               # cannot answer for it.
               1252_pos_sync_payment_sum.sql)
                 echo "case when position('PAYMENT_SUM_SHORT' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a short payment sum' end" ;;
+              # 1340's claim is one new function and nothing else: a paged, searchable inventory
+              # read installed beside cashier_inventory_board and get_my_products, which it does
+              # not touch. Certified by the full signature, so an overload cannot answer for it,
+              # and by the function's own existence rather than by the plan - the file applied and
+              # created it, and until this entry existed the run had nothing to say about it.
+              1340_merchant_inventory_page.sql)
+                echo "case when to_regprocedure('public.merchant_inventory_page(uuid,integer,integer,text)') is not null then 'merchant_inventory_page installed with its four-argument signature' end" ;;
               *)
                 echo "" ;;
             esac
@@ -406,6 +413,13 @@ jobs:
           check 'public.cashier_return_undo(uuid,uuid,uuid)' 'a9239208/8447'
           check 'public._pos_return_commission(uuid,numeric,numeric,numeric)' 'b3ca700f/3499'
           check 'public._pos_block_void_returned()' '55c3d194/582'
+          #   merchant_inventory_page     1340 (only body)      3b8e4575 / 2933
+          # This one is not a migration post-check but the first use of a DERIVED pin:
+          # check_chain_registry.py --emit-missing read the body out of the file and hashed
+          # it, and the same extractor reproduces a9239208/8447 for 1247 and 55c3d194/582
+          # for 999 above. This run is what proves it: a pin that is wrong fails here in one
+          # line, before any file relies on a derived pin being right.
+          check 'public.merchant_inventory_page(uuid,integer,integer,text)' '3b8e4575/2933'
 
       - name: Gap seed counts against production
         # NOT A GATE. Production at 2026-12-07 had geo_places 237, geo_aliases 11322,

@@ -82,8 +82,16 @@ namespace Delwaqty.Pos.Core.Sales
 
         public void AddPayment(string method, decimal amount)
         {
-            if (!Methods.Contains(method)) throw new ArgumentException("unknown method " + method);
-            if (amount <= 0) throw new ArgumentOutOfRangeException("amount");
+            // The two states the owner named on 8 December that are refused here,
+            // at entry, before anything is recorded: a method the app does not know
+            // and a payment line of zero. Both used to surface as an English
+            // ArgumentException inside an Arabic wrapper.
+            if (!Methods.Contains(method))
+                throw new SaleEntryRefused(SaleEntryCodes.UnknownMethod,
+                    "طريقة الدفع دي مش معروفة للتطبيق. اختار كاش أو إنستاباي أو فودافون كاش أو كارت أو آجل.");
+            if (amount <= 0)
+                throw new SaleEntryRefused(SaleEntryCodes.PaymentZeroRow,
+                    "الدفعة لازم تكون أكبر من صفر. اكتب المبلغ أو امسح الدفعة.");
             _payments.Add(new Payment(method, Math.Round(amount, 2, MidpointRounding.AwayFromZero)));
         }
 
@@ -170,14 +178,21 @@ namespace Delwaqty.Pos.Core.Sales
             if (_lines.Count == 0) throw new InvalidOperationException("sale has no lines");
             var remainder = DeferredAmount;
             var declaredDeferred = _payments.Where(p => p.Method == "deferred").Sum(p => p.Amount);
-            if (declaredDeferred > remainder + 0.001m)
-                throw new InvalidOperationException("deferred exceeds uncovered remainder");
+            // Only a sale that actually declares a deferred part can have too much of
+            // it. Without this guard an overpayment - cash 150 on a 100 bill, no
+            // deferred part at all - took remainder negative and fired this branch,
+            // telling the owner his deferred amount was too large when he had not
+            // deferred anything.
+            if (declaredDeferred > 0 && declaredDeferred > remainder + 0.001m)
+                throw new SaleEntryRefused(SaleEntryCodes.DeferredAboveTotal,
+                    "المبلغ الآجل أكبر من الباقي على الفاتورة. قلّل المبلغ الآجل أو سجّل الفرق كاش.");
             if (remainder > 0)
             {
                 if (declaredDeferred > 0 || CustomerId != null)
                 {
                     if (CustomerId == null)
-                        throw new InvalidOperationException("deferred sale requires a customer");
+                        throw new SaleEntryRefused(SaleEntryCodes.CustomerRequired,
+                            "البيع الآجل محتاج عميل مسجّل. اختار العميل أو سجّل الباقي كاش.");
                     // Add the part of the remainder that is still uncovered, not the whole
                     // remainder: the declared deferred amount is already inside it. Adding
                     // the whole remainder counted the deferral twice, so a 100 bill with
@@ -191,8 +206,17 @@ namespace Delwaqty.Pos.Core.Sales
                     _payments.Add(new Payment("cash", remainder));
                 }
             }
-            if (Math.Abs(_payments.Sum(p => p.Amount) - Total) > 0.011m)
-                throw new InvalidOperationException("payments do not cover total");
+            // Name the direction rather than one message for both: the till balances
+            // an uncovered remainder to cash, so a short total is not reachable from
+            // the dialog today - but a code that says "over" while the sum is under
+            // would be a lie waiting for the first caller that gets there.
+            var paid = _payments.Sum(p => p.Amount);
+            if (paid > Total + 0.011m)
+                throw new SaleEntryRefused(SaleEntryCodes.PaymentOver,
+                    "الدفعات المسجّلة أكبر من إجمالي الفاتورة. عدّل مبلغ الدفعة أو امسحها وسجّلها من جديد.");
+            if (paid < Total - 0.011m)
+                throw new SaleEntryRefused(SaleEntryCodes.PaymentShort,
+                    "الدفعات أقل من إجمالي الفاتورة. سجّل الفرق أو امسح الدفعة وسجّلها صح.");
         }
     }
 }

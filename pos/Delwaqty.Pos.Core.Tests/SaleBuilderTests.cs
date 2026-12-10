@@ -57,7 +57,10 @@ namespace Delwaqty.Pos.Core.Tests
             s.AddLine(Line("انالجين", 1, 30));
             s.AddPayment("cash", 10);
             s.AddPayment("deferred", 20);
-            Assert.Throws<InvalidOperationException>(() => s.Close()); // deferred without customer
+            // Deferred without a customer is still refused; the refusal is now named,
+            // so the assertion reads the code instead of the base type.
+            var refused = Assert.Throws<SaleEntryRefused>(() => s.Close());
+            Assert.Equal(SaleEntryCodes.CustomerRequired, refused.Code);
             s.CustomerId = Guid.NewGuid().ToString();
             s.Close();
             Assert.Equal(20, s.DeferredAmount);

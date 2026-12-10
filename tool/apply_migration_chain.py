@@ -27,6 +27,24 @@ database gets the treatment it has always had for them. A failure here fails the
 job and the whole database is discarded, so there is no half-applied state for the
 registry to disagree with.
 
+A file that carries its own transaction is not the same as a file whose whole
+body is inside it. 000_baseline.sql opens its transaction at the fourth
+statement, and the three ALTER DEFAULT PRIVILEGES before it autocommit, so a
+rollback of the baseline's transaction would leave that default-ACL change
+behind. "One transaction per file" is a claim about this wrapper, not about
+every file's body.
+
+A note on the other pin in this tree, because two variants exist and only one is
+right. A function's prosrc is the text between the dollar quotes, including the
+newline after the opening tag and the newline before the closing one. Reading a
+body by splitting on "AS $function$\n" and dropping that newline gives a length
+one character short and a different md5. On 2026-12-08 that made 1151's postcheck
+refuse the body it had just installed: the pin was wrong, not the body, and the
+postcheck was right to stop it. The pin exists to prove the file that installed is
+the file that was written, not to prove the author was careful. Two published pins
+to check a reader against: 881's body is 9eefe3f5d4983c5801d31aaa22a4a7f1 / 32534,
+and 1115's is 96bd192dcf027a7e07e33eb1ffd9032c / 39744.
+
 The registry table is created here when the CLI did not get to create it, in
 production's shape (version text primary key, statements text[], name text). One
 psql process for the whole chain: psql runs each file's transaction as it reaches

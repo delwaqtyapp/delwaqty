@@ -1292,6 +1292,27 @@ PRODUCED BY: ci lane
   ret_case "zsw3 every function in the gate ends with an explicit return, and a function that ends on its cleanup is caught" 0 "$GS" 27
   ret_case "zsw3b the same scan over one function that ends on its cleanup reports it" 1 "$tmp/noret.sh" 1
 
+  # --- a missing registry is not an empty one ---------------------------------------------------
+  # The registry is the file beside this script (assert_gate_anchoring requires it to be), so a copy
+  # run from a temp directory has none. It used to run anyway: the whole suite against no registered
+  # lanes, 23 cases failing with messages about verdicts instead of the missing file. The copy must
+  # refuse once, name the path, and stop before any case runs.
+  # A nested run must not recurse: without this guard, a broken refusal would spawn a full suite
+  # inside a full suite, which is exactly what the mutant run does.
+  if [ "${GATE_SELFTEST_NESTED:-0}" = 1 ]; then
+    echo "SKIP  zrg1 a copy with no registry refuses (this run is the nested copy)"
+  else
+    cp "$GS" "$tmp/copy.sh"
+    local rg_out rg_rc rg_ok=1
+    rg_out=$(cd "$tmp" && GATE_SELFTEST_NESTED=1 bash "$tmp/copy.sh" --self-test 2>&1); rg_rc=$?
+    [ "$rg_rc" != 0 ] || rg_ok=0
+    printf '%s' "$rg_out" | grep -qF "the lane registry at $tmp/lanes.txt could not be read" || rg_ok=0
+    printf '%s' "$rg_out" | grep -q '^self-test:' && rg_ok=0
+    if [ "$rg_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrg1 a copy with no registry refuses, names the path and stops (exit $rg_rc)"
+    else failn=$((failn+1)); echo "FAIL  zrg1 a copy with no registry refuses, names the path and stops (exit $rg_rc)"; fi
+    printf '%s\n' "$rg_out" | head -3 | sed 's/^/      /'
+  fi
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1349,6 +1370,7 @@ mutations() {
   mutate swallow_read_status zsw1b
   mutate hits_default_empty zsw2c
   mutate no_return_rule zsw3b
+  mutate no_registry_refusal zrg1
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
@@ -1560,11 +1582,30 @@ live() {
   return $rc
 }
 
+# A missing registry is not an empty one.
+#
+# LANE_LIST is the file beside this script, and assert_gate_anchoring() requires it to be: the
+# registry and the gate must come from the same checkout. So a copy of this file run from anywhere
+# else has no registry at all, and running anyway means every lane is unregistered - the suite runs
+# 85 cases against nothing and 23 of them fail naming verdicts rather than the missing file, and the
+# gate itself refuses every GO for a reason that is not the reviewer's fault. Refuse once, name the
+# path, and say what to do about it.
+require_registry() {
+  if [ "$MUTANT" = "no_registry_refusal" ]; then return 0; fi
+  if [ ! -r "$LANE_LIST" ]; then
+    echo "REFUSED: the lane registry at $LANE_LIST could not be read; this is not an empty registry and the gate will not run against one. Run this script from the tool/ directory it was checked out in, or restore that file." >&2
+    return 1
+  fi
+  return 0
+}
+
 case "${1:-}" in
   --self-test)
+    require_registry || exit 2
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;
   --pr)
+    require_registry || exit 2
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
     while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;

@@ -161,7 +161,12 @@ BEGIN
           LEFT JOIN public.orders o ON o.id = i.order_id
           LEFT JOIN public.rides r ON r.id = i.ride_id
           LEFT JOIN public.drivers d ON d.id = coalesce(o.driver_id, r.driver_id)
+          -- 361's scope, the same one 1344's admin lists apply: the permission says
+          -- he may reverse a captain's compensation, the region says for whom. A
+          -- holder scoped to one region reads his own queue, not the country's.
+          JOIN public.users cu ON cu.id = o.user_id
          WHERE i.kind = 'customer_refused'
+           AND public._admin_scope_allows(cu.region_id)
            AND i.refusal_fee_held
            AND greatest(coalesce(o.delivery_fee, 0), 0) > 0
            AND NOT EXISTS (
@@ -214,6 +219,11 @@ BEGIN
   -- the held fee can be found without its incident id
   IF to_regprocedure('public.admin_list_held_refusal_fees(integer)') IS NULL THEN
     RAISE EXCEPTION '1351 postcheck: admin_list_held_refusal_fees is missing';
+  END IF;
+  IF position('_admin_scope_allows' in
+              (SELECT prosrc FROM pg_proc
+                WHERE oid = 'public.admin_list_held_refusal_fees(integer)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1351 postcheck: the held-fee list does not apply the admin region scope';
   END IF;
   IF has_function_privilege('anon', 'public.admin_list_held_refusal_fees(integer)', 'EXECUTE') THEN
     RAISE EXCEPTION '1351 postcheck: anon can list held refusal fees';

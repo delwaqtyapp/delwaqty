@@ -1237,6 +1237,13 @@ namespace Delwaqty.Pos.Wpf
                               _localDb.Outbox.Rejected(1)[0].Type, _localDb.Outbox.Rejected(1)[0].Reason)
                         : "");
             }
+            catch (PullApplier.PullFigureUnreadable ex)
+            {
+                // The server sent a figure this till cannot read. It refuses rather than guess:
+                // a price written as 0.00 is a product the shop gives away. The message names
+                // the row and the column, because a stale till with no name in it is a dead end.
+                SyncDetailText.Text = ex.Message;
+            }
             catch (Exception)
             {
                 SyncDetailText.Text = "تعذرت المزامنة — سيُعاد تلقائياً. البيع يستمر بدون اتصال.";
@@ -1361,6 +1368,12 @@ namespace Delwaqty.Pos.Wpf
             {
                 if (!await EnsureSession()) return;
                 ApplyPullUi(await PullOnceAsync());
+            }
+            catch (PullApplier.PullFigureUnreadable ex)
+            {
+                // Named, on screen: the tick is where the shop first meets this, so the sentence
+                // has to say which product and which column, not just "sync failed".
+                SyncDetailText.Text = ex.Message;
             }
             catch (Exception)
             {

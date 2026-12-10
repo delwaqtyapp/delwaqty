@@ -1506,7 +1506,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at '$head'"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

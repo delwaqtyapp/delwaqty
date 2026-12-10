@@ -510,8 +510,8 @@ jobs:
               | .id ] | .[]')
           seen=0; closed=0; notclosed=""
           for id in $open_ids; do
-            seen=$((seen+1))
             [ "$id" = "${existing:-none}" ] && continue
+            seen=$((seen+1))
             printf '%s' "$payload" > /tmp/check.json
             if curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/check-runs/$id" -d @/tmp/check.json >/dev/null; then
@@ -856,8 +856,8 @@ jobs:
               | .id ] | .[]')
           seen=0; closed=0; notclosed=""
           for id in $open_ids; do
-            seen=$((seen+1))
             [ "$id" = "${existing:-none}" ] && continue
+            seen=$((seen+1))
             printf '%s' "$payload" > /tmp/check.json
             if curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/check-runs/$id" -d @/tmp/check.json >/dev/null; then

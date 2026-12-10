@@ -13,6 +13,27 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 09:00. The decision team decides the work, not only the governance around it
+- **Decision:** product behaviour, UX and design implementation, engineering approach, migration and sequencing calls, priorities, ship order, and how a conflict between two of the owner's own rules resolves inside the scope those rules cover are decided by the decision team and reported as decided. They are not proposed and approved. Before this entry the team settled governance and passed those calls up.
+- **What the message says, and what it does not.** His instruction at 09:00 on 2026-12-10 was that the team be strong and free and able to take real decisions. That is the whole of the widening, and it is what this entry cites him for. The boundary below is not his sentence: it is the team's reading of his standing rules, which already name the things that stay his, and it is marked that way rather than attributed to a message that does not draw it.
+- **What it does not widen, as the team reads his standing rules:** money, publishing a build, Google Play, his accounts, and anything that changes what he asked for stay his, and reach him through Main.
+- **Decided by:** the owner, 2026-12-10 09:00 EET.
+- **Owner verification:** Main confirmed the message `37e408ce43aa` on 10 Dec 2026, checked against the owner's own conversation. The message id itself is not in this file: the register forbids message ids in a public repository, so the entry carries a fingerprint of the id instead, and the gate compares the fingerprint a pull request cites against this line.
+
+---
+
+---
+
+## 9 Dec 20:04. A new table is client-readable the moment it exists, and nobody decided that
+- **Decision:** the applier's own table defaults grant `SELECT` to `authenticated` on every table it creates in `public` and in `storage`. They were written by `000_baseline.sql` and nothing has taken them back. A table created today is readable by a signed-in user unless the migration that creates it remembers to enable row level security, so the only thing between a new table and customer data is whether somebody remembered. This is recorded as a gap, not as a rule: no ADR, register entry or owner message makes it a choice, and none is claimed here.
+- **The fix in flight, and what it does not cover:** PR 1570 adds a detector that names every client-granting default and a guard that refuses to create a table under one; PR 1571 revokes the applier's own table default, stacked on 1570. Neither is merged as this is written. After them, `postgres`'s SEQUENCE and FUNCTION defaults still grant to a client role and are visible only through the wider detector, and `supabase_admin`'s defaults in `public`, `graphql` and `graphql_public` cannot be revoked by anything this repository can reach - 1294's header measures that wall rather than assuming it.
+- **Who made it:** nobody. The defaults came in with the baseline and survived a hardening pass that named the wrong role: 906 revoked with `current_user` and asserted the result against `current_user`, and an assertion filtered that way cannot see a default held by another role, so it reported a clean database while the rows it was meant to remove were still there. The gap was measured on 2026-12-09 and this entry records the state rather than attributing a choice to anyone.
+- **Rests on:** the `ALTER DEFAULT PRIVILEGES` block in `supabase/migrations/000_baseline.sql`, "The default-ACL census, measured on production 2026-12-09" in `docs/MIGRATION_NUMBERS.md`, the headers of `1294_table_default_acl_guard.sql` and `1295_revoke_applier_client_table_defaults.sql` (both on their branches, neither on master), and PR 1570 / PR 1571.
+
+---
+
+---
+
 ## 9 Dec 18:23. A merchant with two active shops sees the older one, and that is a gap, not a rule
 - **Decision:** `public.get_my_merchant_profile()` orders the caller's shops active first, then oldest, then id. That makes the row it returns deterministic. It does not make it a decision about what a merchant with more than one ACTIVE shop should see: the older one wins, the merchant cannot choose, and the app has no surface to reach the other. Recorded as a known gap. Whoever builds shop switching replaces this ordering, and `supabase/tests/1290_my_merchant_profile_active_shop_test.sql` section 3 asserts the current behaviour so the change has to say what it replaced.
 - **What it fixed:** the previous body ordered by `created_at` alone with no status filter, so an owner whose suspended shop was the older one opened the merchant app into a closed shop - every time, not sometimes. 449's suite passed only because its two shops share one `created_at`.
@@ -23,6 +44,15 @@ in the `pgTAP RLS negative tests` job at that head, which concluded failure at l
 revision, with the chain 476 migrations deep and 449's body still live. The `Test` run at that head
 concluded `cancelled` and is evidence of nothing either way.
 - **And the first version of that second correction was itself wrong.** It said no CI run observed the red, having read a `cancelled` `Test` run and inferred from it, when this file runs in the pgTAP job and not in `Test`. A correction that is itself wrong is worse than the original, because it reads as considered and nobody re-checks it. Both versions are recorded rather than only the right one.
+
+## 9 Dec 17:01. Production runs 1285, so master carries 1285: the ledger is the authority, not the tree
+- **Decision:** production's migration ledger is the record of what ran, and it holds 1285 with a name and a digest of its statements. The file at that number lives only on `feat/1285-compensations-bucket-map`, so it merges at 1285 rather than being re-cut above the high-water. A number production has applied and master cannot explain leaves the tree unable to rebuild production, and leaves every later reader comparing two records that disagree.
+- **Why not a re-cut above the high-water:** a renumbered file differs from what ran by construction - 1291 differs in its pre-image and in how it adds the constraints - so it records what should have run rather than what did. That is the same defect as an owner-approval label with no message behind it. It also spends a production money apply to fix a filing problem, and leaves two numbers for one change permanently.
+- **What the merge must be:** the exact blob production ran, unedited. A defect found in review is fixed forward at a number above the high-water; an applied number is a historical fact and is never edited or renumbered. Before the merge the ledger's own record decides: `tool/apply_migration.py` stores a name and `md5(statements[1])` per version, so the recorded pair is compared against the branch blob. If they differ, the branch is corrected to match what production recorded, and it still lands at 1285.
+- **Decided by:** decision team, 10 Dec 2026. No owner message is behind it and none is claimed: this is a ledger and sequencing call, not money, publishing, Play or his accounts.
+- **Rests on:** the production registry read (high-water 1285, with its name and digest), `tool/apply_migration.py` (the recorded name and digest, and the refusal when a file's checksum does not match), PR 1479 (1285 at the branch blob) and PR 1513 (1291, superseded by this entry).
+
+---
 
 ## 7 Dec 00:20. CI runs every test under supabase/tests by discovery. This supersedes the 5 Dec rule
 - **Decision:** `ci.yml` runs every `.sql` file under `supabase/tests` because the file exists. A new test needs no CI entry. The 5 Dec rule in the standing-rules entry ("a test not named in `ci.yml` does not run") is superseded: it was true on 5 Dec, when the workflow carried a hand-written `files=(` array, and it stopped being true when master moved to discovery. The 5 Dec entry is left as written, because that is what the rule was then.

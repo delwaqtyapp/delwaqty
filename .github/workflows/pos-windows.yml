@@ -251,47 +251,29 @@ jobs:
           $count = (Get-ChildItem screenshots\*.png).Count
           if ($count -lt 14) { throw "expected at least 14 screenshots, got $count" }
 
-      - name: Add the first-run README to the net8 build
+      - name: Check the first-run README against the build it ships in
+        # The text lives in pos/installer/README-FIRST-RUN.txt so this check reads
+        # the same file the installer carries. Every "what works" and "not there
+        # yet" claim in it has a probe in tool/check_first_run_readme.py, and a new
+        # tab fails the check until the file names it: that is what keeps a
+        # sentence like "there are no returns" from outliving the returns.
+        run: |
+          python tool/check_first_run_readme.py
+          python -m unittest discover -s tool -p "test_first_run_readme.py" -v
+
+      - name: Stamp the first-run README with this commit
         shell: pwsh
         run: |
           $sha = (git rev-parse HEAD)
-          @"
-          Delwaqty Cashier (Windows) - EXPERIMENTAL FIRST-RUN BUILD
-          ==========================================================
-          Built from commit: $sha
-          This is the first Windows build of the Delwaqty shop cashier.
-          It compiles and passes its unit tests, but it has NOT yet completed
-          the manual Windows proof checklist.
+          # Stamp, never edit: the wording is checked above, so it is not written
+          # here. Editing it inline is how the old copy drifted from the app.
+          (Get-Content pos\installer\README-FIRST-RUN.txt -Raw).Replace('{{SHA}}', $sha) |
+            Out-File -Encoding utf8 publish\shop-net8\README-FIRST-RUN.txt
+          if (-not (Select-String -Path publish\shop-net8\README-FIRST-RUN.txt -Pattern ([regex]::Escape($sha)) -SimpleMatch -Quiet)) {
+            throw "README-FIRST-RUN.txt was not stamped with $sha"
+          }
+          "stamped README-FIRST-RUN.txt with $sha"
 
-          - Run it on a real Windows 10/11 machine.
-          - Use TEST DATA ONLY. Do not run a real shop day on this build.
-          - After installing, run through pos/docs/windows-proof-checklist.md
-            in the repo (cross-user protection, copy-to-another-PC,
-            uninstall/reinstall recovery) and report anything unexpected.
-
-          Start: DelwaqtyShopPos.exe
-          Data dir: C:\ProgramData\DelwaqtyPos
-          Update: Settings > "Check for app update" (or run a newer installer over this one)
-          (the data folder is kept).
-
-          ----------------------------------------------------------
-          كاشير دلوقتي (ويندوز) - نسخة تجريبية أولى
-          ----------------------------------------------------------
-          الرقم المرجعي للنسخة: $sha
-          دي أول نسخة ويندوز من كاشير المحلات والمطاعم. اتبنت واتجربت بالاختبارات
-          الآلية بس، لكن لسه محدش جربها على جهاز ويندوز حقيقي.
-
-          - شغّلها على جهاز ويندوز 10 أو 11 حقيقي.
-          - استخدم بيانات تجريبية فقط. ماتشغّلهاش في يوم شغل حقيقي.
-          - بعد التثبيت، اتبع الملف pos/docs/windows-proof-checklist.md
-            وقول لنا على أي حاجة غريبة.
-          - التحديث: من الإعدادات زر "التحقق من تحديث التطبيق" (أو ثبّت النسخة الجديدة فوق القديمة)
-            ومجلد البيانات بيفضل زي ما هو.
-          - مفيش مرتجعات في النسخة دي (إلغاء فاتورة كاملة بس).
-
-          التشغيل: DelwaqtyShopPos.exe
-          مجلد البيانات: C:\ProgramData\DelwaqtyPos
-          "@ | Out-File -Encoding utf8 publish/shop-net8/README-FIRST-RUN.txt
 
       - name: Install Inno Setup 6
         run: choco install innosetup --version=6.7.1 --no-progress -y

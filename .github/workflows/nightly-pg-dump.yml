@@ -64,6 +64,13 @@ name: Nightly prod dump (encrypted)
 # Actions tab. The schedule returns in the same commit that records a green run.
 on:
   workflow_dispatch:
+  # Restored on 2026-12-09 with the commit that records the first green run on the new role:
+  # run 48314723702 on chore/nightly-r2-second-destination, which dumped, encrypted, uploaded
+  # the artifact and wrote three objects to R2 with sizes verified on the far side. The header
+  # rule was "the schedule returns in the same commit that records a green run"; this is it.
+  # The dump job's own guard (vars.BACKUP_ENABLED) still decides whether it runs.
+  schedule:
+    - cron: '0 3 * * *'
 
 permissions:
   contents: read
@@ -201,3 +208,48 @@ jobs:
             prod_*.sha256
           retention-days: 30
           if-no-files-found: error
+
+      # The off-project copy. The GitHub artifact above and the Supabase Storage bucket both
+      # live inside the thing a backup is meant to survive; this is the only copy that does
+      # not. The artifact step stays: if this one fails, the in-project copy still exists and
+      # the run is red, which is the correct shape - a run that reports green while the
+      # off-project copy is missing is worse than no copy at all, because it is the same
+      # absence with more confidence behind it.
+      - name: Copy the encrypted dump to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          for v in R2_ENDPOINT R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [ -z "${!v:-}" ]; then
+              echo "refusing: $v is not set in the backup environment." >&2
+              exit 1
+            fi
+          done
+          DUMP_FILE=$(ls prod_*.dump.age)
+          STAMP=${DUMP_FILE#prod_}
+          STAMP=${STAMP%.dump.age}
+          DEST="s3://${R2_BUCKET}/db-backups/${STAMP}"
+          echo "R2 destination ${DEST}"
+          for f in prod_*.dump.age prod_*.counts.age prod_*.sha256; do
+            aws --endpoint-url "$R2_ENDPOINT" s3 cp "$f" "${DEST}/$(basename "$f")" --only-show-errors
+          done
+          # Read back what was written. An upload that exits 0 and stored nothing is the exact
+          # failure this step exists to catch, so the size on the far side is compared with the
+          # size here rather than trusted.
+          for f in prod_*.dump.age prod_*.counts.age prod_*.sha256; do
+            local_size=$(wc -c < "$f" | tr -d ' ')
+            remote_size=$(aws --endpoint-url "$R2_ENDPOINT" s3api head-object \
+              --bucket "$R2_BUCKET" --key "db-backups/${STAMP}/$(basename "$f")" \
+              --query ContentLength --output text)
+            if [ "$local_size" != "$remote_size" ]; then
+              echo "refusing to report success: $(basename "$f") is $local_size bytes here and $remote_size bytes in R2." >&2
+              exit 1
+            fi
+            echo "verified $(basename "$f") ${remote_size} bytes in R2"
+          done
+          echo "R2_COPY_WRITTEN ${DEST}/"

@@ -225,6 +225,15 @@
 
 1256 requires 749 896 595 908
 
+1286 requires 749 896 1256
+
+1289 requires 749 1174 1256 1286
+
+#
+# 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
+# id-taking overload 451 added is still present. It does not touch either of them otherwise.
+1290 requires 449 451
+
 # ─── 1122 needs 533, 489 and 907, and it names all three ─────────────────────────────────────
 #
 # 533: 1122 adds direct_handoffs.complaint_side to the table 533 creates (:104-118) and

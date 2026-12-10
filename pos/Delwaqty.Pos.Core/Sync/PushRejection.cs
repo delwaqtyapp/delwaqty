@@ -32,6 +32,26 @@ namespace Delwaqty.Pos.Core.Sync
         /// </summary>
         public const string ShiftNotOpen = "SHIFT_NOT_OPEN";
 
+        /// <summary>
+        /// Nothing was sent: the sale's shift has not reached the server yet, so pushing now
+        /// would strand the sale with an id the server cannot resolve. Waiting is the answer,
+        /// not a refusal.
+        /// </summary>
+        public const string ShiftNotSynced = "SHIFT_NOT_SYNCED";
+
+        /// <summary>
+        /// The server answered that the sale a void is for does not exist. No number of
+        /// retries makes it exist, so this is not "unconfirmed" - it is a definite no.
+        /// </summary>
+        public const string VoidSaleNotOnServer = "VOID_SALE_NOT_ON_SERVER";
+
+        /// <summary>
+        /// The server could not confirm the sale's state, so the void was not sent. A requeue
+        /// ships only when the prior reversal is proven to still stand; "I could not ask" is
+        /// not proof, and the op stays refused for the cashier to press again.
+        /// </summary>
+        public const string VoidStateUnknown = "VOID_STATE_UNKNOWN";
+
         /// <summary>The server refused, and it will refuse the same way on every retry.</summary>
         public const string KindRefused = "refused";
 
@@ -42,6 +62,9 @@ namespace Delwaqty.Pos.Core.Sync
         /// one.
         /// </summary>
         public const string KindUnconfirmed = "unconfirmed";
+
+        /// <summary>Not a refusal the till can retry: nothing was refused, or it was unconfirmed.</summary>
+        public const string NotRetryable = "NOT_RETRYABLE";
 
         /// <summary>
         /// True when the answer leaves the queue but cannot say whether the write landed: a
@@ -108,6 +131,10 @@ namespace Delwaqty.Pos.Core.Sync
             // The close branch comes first on purpose: it is also terminal, and the
             // sale-void text below would tell the owner about a return that does not
             // exist on this op.
+            if (string.Equals((reason ?? "").Trim(), VoidSaleNotOnServer, StringComparison.Ordinal))
+                return "الفاتورة اللي بتحاول تلغيها مش موجودة على الخادم خالص، فمش هينفع تلغيها من هنا. كلّم الدعم وهما يظبطوها معاك.";
+            if (string.Equals((reason ?? "").Trim(), VoidStateUnknown, StringComparison.Ordinal))
+                return "ما قدرناش نتأكد من حالة الفاتورة على الخادم، فما اتبعتش الإلغاء. جرّب تاني لما النت يرجع.";
             if (IsUnconfirmed(opType, reason))
                 // The close may have LANDED: the server refuses a repeat close of a shift it
                 // already closed with the same answer it gives for one that was never open.

@@ -559,6 +559,25 @@
                                 <DataGridTextColumn Header="الإجمالي" Width="*" Binding="{Binding Total}"/>
                                 <DataGridTextColumn Header="العميل" Width="*" Binding="{Binding CustomerName}"/>
                                 <DataGridTextColumn Header="الحالة" Width="*" Binding="{Binding StatusAr}"/>
+                                <!-- A sale the server booked while this till never saw the figures it
+                                     decided with. Grey and wordless on purpose: it is not a failure, it
+                                     is not actionable, and a red mark on a sale that actually landed is
+                                     how a cashier learns to ignore red. -->
+                                <!-- Fixed width, not a star column: a fifth star takes its share
+                                     from the four that are already there, and a wrapped Arabic
+                                     sentence in a squeezed column is how a table becomes
+                                     unreadable. 200 fits this sentence on two lines at the window's
+                                     16px font. Collapsed until a row actually carries a note, so an
+                                     ordinary shift pays nothing for a column it never uses. -->
+                                <DataGridTextColumn x:Name="FiguresNoteColumn" Header="ملاحظة" Width="200"
+                                                    Visibility="Collapsed" Binding="{Binding FiguresNote}">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="#6B6B6B"/>
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
                             </DataGrid.Columns>
                         </DataGrid>
                         <Button Content="إلغاء الفاتورة كلها (عملية بالخطأ)" Padding="14,8" HorizontalAlignment="Left"

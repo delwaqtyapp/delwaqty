@@ -71,6 +71,14 @@ namespace Delwaqty.Pos.Wpf
         private readonly ObservableCollection<SaleLine> _cart = new ObservableCollection<SaleLine>();
         private List<PullApplier.PosCustomer> _customers = new List<PullApplier.PosCustomer>();
         private string _currentShiftId;   // local grouping id (op id until adopted)
+        /// <summary>
+        /// The shift whose sales list decided the note column's visibility. Decided once per
+        /// shift, not per refresh: a column that appears under the cashier's cursor mid-scroll
+        /// moves four columns sideways, which is worse than a note waiting for the next open of
+        /// the shift. When a note arrives after the decision, the row shows it in the column that
+        /// exists - or shows nothing until the list is rebuilt for this shift.
+        /// </summary>
+        private string _figuresColumnShift;
         private string _serverShiftId;    // real pos_shifts id once the shift_open synced
         private decimal _currentFloat;
         private readonly DispatcherTimer _syncTimer;
@@ -124,7 +132,7 @@ namespace Delwaqty.Pos.Wpf
             // record is the only copy until the cashier acknowledges it.
             foreach (var e in _localDb.CommissionMissing.All())
                 _commissionMissingSales.Add(new KeyValuePair<string, string>(e.SaleId, e.OpId));
-            _engine = new SyncEngine(_localDb.Outbox, _sync, state.MerchantId);
+            _engine = new SyncEngine(_localDb.Outbox, _sync, state.MerchantId, _localDb.Sales);
             _licenseRefresher = new LicenseRefresher(activation, _sync);
             _mode = LicenseGuard.Evaluate(state, DateTimeOffset.UtcNow);
 
@@ -931,6 +939,13 @@ namespace Delwaqty.Pos.Wpf
             public string Total { get; set; }
             public string CustomerName { get; set; }
             public string StatusAr { get; set; }
+            /// <summary>
+            /// Empty for every ordinary sale. Set only when the server answered this sale as a
+            /// replay: it is booked, and the figures the server decided with never came back to
+            /// this till. A statement about what we know, never a failure and never a prompt to
+            /// press anything.
+            /// </summary>
+            public string FiguresNote { get; set; }
         }
 
         private void RefreshShiftSales()
@@ -943,8 +958,22 @@ namespace Delwaqty.Pos.Wpf
                     Total = MoneyText.Money(s.Total),
                     CustomerName = s.CustomerName,
                     StatusAr = s.Status == "voided" ? "ملغاة" : "مكتملة",
+                    FiguresNote = s.FiguresUnconfirmed ? "اتسجلت على الخادم، والأرقام ما اتأكدتش من عندنا" : "",
                 }).ToList();
             ShiftSalesGrid.ItemsSource = rows;
+            // The note column is decided once for this shift and then left alone. A star column
+            // would take its share from the four beside it on every screen; a fixed one costs
+            // nothing while it is collapsed. Deciding it on every refresh would make it appear
+            // under the cashier's cursor when a sync brought a replayed sale, and shift four
+            // columns sideways while he was reading them.
+            var shiftKey = _currentShiftId ?? "";
+            if (!string.Equals(_figuresColumnShift, shiftKey, StringComparison.Ordinal))
+            {
+                _figuresColumnShift = shiftKey;
+                FiguresNoteColumn.Visibility = rows.Any(r => !string.IsNullOrEmpty(r.FiguresNote))
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
         }
 
         private async void VoidSale_Click(object sender, RoutedEventArgs e)

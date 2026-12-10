@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using Delwaqty.Pos.Core.Sync;
 using Xunit;
@@ -81,6 +82,77 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Null(PushRejection.SaleOpIdOf("{\"payload\":{}}"));
             Assert.Null(PushRejection.SaleOpIdOf("not json"));
             Assert.Null(PushRejection.SaleOpIdOf(null));
+        }
+
+        [Fact]
+        public void A_Cleared_Refusal_Returns_To_The_Queue_And_An_Unconfirmed_One_Does_Not()
+        {
+            using (var store = new OutboxStore(_path))
+            {
+                var refused = OutboxPayloads.SaleVoid("sale-1", "خطأ في الإدخال");
+                var unconfirmed = OutboxPayloads.DailyClose("shift-1", 100m);
+                store.Enqueue(refused);
+                store.Enqueue(unconfirmed);
+                store.MarkRejected(refused.OpId, "NON_POSITIVE_QTY:9f2c-11", DateTimeOffset.UtcNow);
+                store.MarkUnconfirmed(unconfirmed.OpId, PushRejection.ShiftNotOpen, DateTimeOffset.UtcNow);
+                Assert.Equal(0, store.PendingCount());
+                Assert.Equal(2, store.RejectedCount());
+
+                // The cashier dealt with the cause and asks for one more attempt.
+                Assert.True(store.ClearRejection(refused.OpId));
+                Assert.Equal(1, store.PendingCount());
+                Assert.True(store.IsPending(refused.OpId));
+
+                // A second press is a no-op, not a second queue entry.
+                Assert.False(store.ClearRejection(refused.OpId));
+                Assert.Equal(1, store.PendingCount());
+
+                // A close the server answered SHIFT_NOT_OPEN is not retryable: the answer
+                // cannot change, so a resend would turn "I cannot tell" into "try again".
+                Assert.False(store.ClearRejection(unconfirmed.OpId));
+                Assert.Equal(1, store.PendingCount());
+
+                // What is left among refusals is the unconfirmed close, not the op the
+                // cashier resent: clearing puts it back in the queue, it does not make it
+                // look refused again.
+                Assert.Equal(1, store.RejectedCount());
+                Assert.Equal(unconfirmed.OpId, store.Rejected(10).Single().OpId);
+            }
+        }
+
+        [Fact]
+        public void A_Legacy_Refusal_Can_Be_Resent_Unless_It_Is_A_Close()
+        {
+            // Rows written before rejected_kind existed carry NULL in it. They are listed as
+            // refusals, so they have to be resendable - except a close, where the server's
+            // SHIFT_NOT_OPEN cannot be told apart from a close that landed.
+            using (var store = new OutboxStore(_path))
+            {
+                var sale = OutboxPayloads.SaleVoid("sale-1", "خطأ في الإدخال");
+                var close = OutboxPayloads.DailyClose("shift-1", 500m);
+                store.Enqueue(sale);
+                store.Enqueue(close);
+                store.MarkRejected(sale.OpId, "SALE_HAS_RETURNS", DateTimeOffset.UtcNow);
+                store.MarkRejected(close.OpId, PushRejection.ShiftNotOpen, DateTimeOffset.UtcNow);
+                using (var raw = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + _path))
+                {
+                    raw.Open();
+                    using (var cmd = raw.CreateCommand())
+                    {
+                        cmd.CommandText = "UPDATE outbox SET rejected_kind = NULL;";
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                Assert.Equal(2, store.RejectedCount());
+
+                Assert.True(store.ClearRejection(sale.OpId));
+                Assert.Equal(1, store.PendingCount());          // back in the queue
+                // The close stays refused: the list still holds it and a second press does
+                // nothing, so it cannot be sent by a button that cannot tell what it is.
+                Assert.False(store.ClearRejection(close.OpId));
+                Assert.Equal(1, store.RejectedCount());
+                Assert.Equal(close.OpId, store.Rejected(10).Single().OpId);
+            }
         }
 
         [Fact]

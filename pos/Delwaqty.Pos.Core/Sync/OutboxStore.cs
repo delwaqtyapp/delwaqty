@@ -189,6 +189,29 @@ namespace Delwaqty.Pos.Core.Sync
             return list;
         }
 
+        /// <summary>One queued op by id, or null when it is not waiting to be uploaded.</summary>
+        public OutboxOp Get(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return null;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT op_id, type, payload, created_offline_at, attempts FROM outbox" +
+                    " WHERE op_id = $id AND synced = 0;";
+                cmd.Parameters.AddWithValue("$id", opId);
+                using (var r = cmd.ExecuteReader())
+                {
+                    if (!r.Read()) return null;
+                    return new OutboxOp(r.GetString(1), r.GetString(2))
+                    {
+                        OpId = r.GetString(0),
+                        CreatedOfflineAt = DateTimeOffset.Parse(r.GetString(3)),
+                        Attempts = r.GetInt32(4),
+                    };
+                }
+            }
+        }
+
         /// <summary>
         /// True while the op is still waiting to be uploaded. A synced op can no
         /// longer be corrected, and UpdatePayload refuses to touch it.
@@ -413,6 +436,72 @@ namespace Delwaqty.Pos.Core.Sync
                 cmd.Parameters.AddWithValue("$k", kind);
                 cmd.Parameters.AddWithValue("$id", opId);
                 cmd.ExecuteNonQuery();
+            }
+        }
+
+        /// <summary>
+        /// Put a refused op back in the queue, one operation at a time, for a cashier who
+        /// has dealt with the cause and wants it tried again. Nothing else moves: the op
+        /// keeps its id, so the server answers a replay as a duplicate rather than booking
+        /// a second time.
+        ///
+        /// Only a refused op can be cleared. An unconfirmed one - a close answered
+        /// SHIFT_NOT_OPEN - is not retryable: the server repeats that answer whether the
+        /// close landed or not, so a resend would turn "I cannot tell whether this landed"
+        /// into "try again".
+        ///
+        /// The reason stays on the row, so what the server said is not erased by trying
+        /// again, but the op is no longer listed among refusals: it is back in the queue.
+        /// Returns false when there was nothing to clear, which makes a second press a
+        /// no-op instead of a second queue entry.
+        /// </summary>
+        public bool ClearRejection(string opId)
+        {
+            using (var cmd = Cmd())
+            {
+                // Rows written before rejected_kind existed carry NULL there. Matching only
+                // 'refused' left them listed as refusals and impossible to resend - a legacy
+                // row the cashier could see and could not act on.
+                //
+                // Which legacy shape may be resent is decided by the op type, not by the
+                // column happening to be null: a SALE or SALE_VOID carries the server's
+                // answer for that op, and that answer is the same on every attempt, so a
+                // resend asks the same question again. A CLOSE answered SHIFT_NOT_OPEN is
+                // not like that - it is also what a close that landed looks like once its
+                // reply is lost - so a legacy close stays excluded. Requeueing it could close
+                // a shift twice, or re-close one already closed.
+                cmd.CommandText =
+                    "UPDATE outbox SET rejected_at = NULL" +
+                    " WHERE op_id = $id AND synced = 0 AND rejected_at IS NOT NULL" +
+                    " AND (rejected_kind = $k" +
+                    "      OR (rejected_kind IS NULL AND type <> $close));";
+                cmd.Parameters.AddWithValue("$k", PushRejection.KindRefused);
+                cmd.Parameters.AddWithValue("$close", ShiftAdoption.DailyCloseOpType);
+                cmd.Parameters.AddWithValue("$id", opId);
+                return cmd.ExecuteNonQuery() > 0;
+            }
+        }
+
+        /// <summary>
+        /// True when this row is a refusal the cashier may send again. Not an unconfirmed one:
+        /// a close answered SHIFT_NOT_OPEN may have landed, and asking again cannot tell.
+        /// A legacy row with no kind follows the same split as ClearRejection: a sale or a void
+        /// may be resent, a close may not.
+        /// </summary>
+        public bool IsResendable(string opId)
+        {
+            if (string.IsNullOrWhiteSpace(opId)) return false;
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox" +
+                    " WHERE op_id = $id AND synced = 0 AND rejected_at IS NOT NULL" +
+                    "   AND (rejected_kind = $k" +
+                    "        OR (rejected_kind IS NULL AND type <> $close));";
+                cmd.Parameters.AddWithValue("$k", PushRejection.KindRefused);
+                cmd.Parameters.AddWithValue("$close", ShiftAdoption.DailyCloseOpType);
+                cmd.Parameters.AddWithValue("$id", opId);
+                return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
             }
         }
 

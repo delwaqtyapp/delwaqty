@@ -48,10 +48,20 @@ namespace Delwaqty.Pos.Core.Sync
         private readonly SyncClient _client;
         private readonly string _merchantId;
 
-        public SyncEngine(OutboxStore store, SyncClient client, string merchantId)
+        public SyncEngine(OutboxStore store, SyncClient client, string merchantId,
+                          Sales.LocalSalesLog sales = null)
         {
-            _store = store; _client = client; _merchantId = merchantId;
+            _store = store; _client = client; _merchantId = merchantId; _sales = sales;
         }
+
+        /// <summary>
+        /// The device's own sales journal, when the caller has one. A sale the server
+        /// answers as a duplicate is marked there as booked-with-figures-unconfirmed,
+        /// because the duplicate answer carries only the sale id. Null in callers that
+        /// only exercise the queue; the marker is a statement about a sale, so a caller
+        /// with no journal has nothing to mark.
+        /// </summary>
+        private readonly Sales.LocalSalesLog _sales;
 
         public sealed class OpFailure
         {
@@ -192,6 +202,152 @@ namespace Delwaqty.Pos.Core.Sync
         /// committed, before the map was saved; older server build) keeps the
         /// op queued — never adopted from an arbitrary open shift (#117b).
         /// </summary>
+        /// <summary>
+        /// Try one refused op again, once, and only that op. A flush sends everything queued;
+        /// this sends the row the cashier picked and nothing else, so the answer on the screen
+        /// is the answer to his press.
+        ///
+        /// The op keeps its id, which is the whole safety argument: the server answers a replay
+        /// of a sale it already booked as a duplicate and books nothing. An op that was never
+        /// refused, or one whose refusal was unconfirmed, is not retryable and nothing is sent -
+        /// a close answered SHIFT_NOT_OPEN may have landed, and resending it would turn "I
+        /// cannot tell whether this landed" into "try again".
+        /// </summary>
+        public async Task<FlushResult> ResendOneAsync(string opId)
+        {
+            var result = new FlushResult();
+            // The row is NOT put back in the queue before the send. Clearing the refusal first
+            // published the op as pending, and a flush running at that moment could pick it up
+            // as well - two pushes for one press, or a NOT_RETRYABLE answer racing a send that
+            // did go. It is sent from where it is: still refused, still out of the flush's
+            // reach, and only the outcome changes its state.
+            var op = _store.Get(opId);
+            if (op == null || !_store.IsResendable(opId))
+            {
+                result.Error = PushRejection.NotRetryable;
+                return result;
+            }
+            // The ordinary flush prepares a sale before pushing it: it rewrites a local shift
+            // id to the server's and blocks a sale whose shift never synced. A resend went
+            // straight to the wire without that, so a stale local id reached the server and
+            // died on its ::uuid cast - a raw error that is not a refusal code, so the op
+            // stayed queued and retried forever without saying why.
+            PrepareSale(op, new HashSet<string>());
+            // Remapped if the shift is known. If it is not, the payload may still be carrying
+            // the LOCAL shift id, and the server would die on its ::uuid cast with an error that
+            // is not a refusal code - queued forever and silent. The one case that can be told
+            // apart from "a sale made online, which already carries a server id" is a shift_open
+            // still sitting in the outbox under that same id: then the shift is not on the
+            // server yet, and waiting is the answer.
+            var shiftRef = ShiftIdOf(op);
+            if (!string.IsNullOrEmpty(shiftRef) && _store.GetServerId("shift", shiftRef) == null)
+            {
+                var shiftOp = _store.Get(shiftRef);
+                if (shiftOp != null && shiftOp.Type == "shift_open")
+                {
+                    result.Error = PushRejection.ShiftNotSynced;
+                    result.Blocked++;
+                    return result;
+                }
+            }
+            // A requeued void ships only when the server confirms the prior reversal still
+            // stands. The server is idempotent by SALE, so a double reversal is unreachable
+            // through this path anyway - but sending a void for a sale that is already voided
+            // produces a "replayed" that reads to the cashier as a second cancellation, and a
+            // void for a sale that has returns would be refused after the round trip. One read
+            // in the same call answers both, and a read that fails answers nothing: then the
+            // void is not sent, because "I could not ask" is not proof.
+            if (string.Equals(op.Type, "sale_void", System.StringComparison.Ordinal))
+            {
+                var saleRef = PushRejection.SaleOpIdOf(op.PayloadJson);
+                if (string.IsNullOrEmpty(saleRef))
+                {
+                    result.Error = PushRejection.VoidStateUnknown;
+                    return result;
+                }
+                string state;
+                try
+                {
+                    state = await _client.SaleReturnable(_merchantId, saleRef).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    result.Error = PushRejection.VoidStateUnknown;
+                    return result;
+                }
+                using (var doc = System.Text.Json.JsonDocument.Parse(state))
+                {
+                    var root = doc.RootElement;
+                    var ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == System.Text.Json.JsonValueKind.True;
+                    var status = root.TryGetProperty("status", out var st) && st.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? st.GetString() : null;
+                    decimal returned = 0;
+                    if (root.TryGetProperty("returned_total", out var rt) && rt.ValueKind == System.Text.Json.JsonValueKind.Number)
+                        returned = rt.GetDecimal();
+                    var code = root.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == System.Text.Json.JsonValueKind.String
+                        ? codeEl.GetString() : null;
+                    if (!ok && string.Equals(code, "SALE_NOT_FOUND", System.StringComparison.Ordinal))
+                    {
+                        // A definite answer, not an unknown one: the sale this void is for is
+                        // not on the server. No retry can make it exist, so it must not be
+                        // dressed up as "try again when the connection is back".
+                        result.Error = PushRejection.VoidSaleNotOnServer;
+                        return result;
+                    }
+                    if (!ok || string.IsNullOrEmpty(status))
+                    {
+                        result.Error = PushRejection.VoidStateUnknown;
+                        return result;
+                    }
+                    if (string.Equals(status, "voided", System.StringComparison.Ordinal))
+                    {
+                        // The sale is already voided, which is the whole of what this op asked
+                        // for. Retire it instead of refusing it: a refusal here is one the till
+                        // cannot clear - there is no dismiss - so it would sit in the refused
+                        // count and hold the shift open over a cancellation that is already
+                        // done. Nothing is sent; the server would only answer "replayed".
+                        _store.MarkSynced(op.OpId);
+                        result.Synced++;
+                        return result;
+                    }
+                    if (returned > 0)
+                    {
+                        result.Error = PushRejection.SaleHasReturns;
+                        return result;
+                    }
+                }
+            }
+            await PushBatch(new List<OutboxOp> { op }, result, new HashSet<string>()).ConfigureAwait(false);
+            return result;
+        }
+
+        /// <summary>
+        /// A replay is answered with the sale id and nothing else, so the till cannot claim
+        /// the server's figures match its own. This marks the sale "booked, figures not
+        /// confirmed" - and clears it when a later answer does carry the figures, because
+        /// that answer is exactly what the marker was waiting for.
+        /// </summary>
+        private void MarkReplay(string opId, JsonElement r, bool dup, bool ok)
+        {
+            var op = _store.Get(opId);
+            if (op == null) return;
+            if (op.Type == "sale" && dup)
+            {
+                _sales.SetFiguresUnconfirmed(opId, !r.TryGetProperty("total", out var t) || t.ValueKind != JsonValueKind.Number);
+                return;
+            }
+            // A void answered as replayed means the sale was already voided when this push
+            // landed - voided between the guard's read and the wire, or by another device.
+            // The till must not call that settled: the reversal's figures were decided
+            // without it seeing the answer. Same marker, not a second state.
+            if (op.Type == "sale_void" && ok &&
+                r.TryGetProperty("replayed", out var rep) && rep.ValueKind == JsonValueKind.True)
+            {
+                var saleRef = PushRejection.SaleOpIdOf(op.PayloadJson);
+                if (!string.IsNullOrEmpty(saleRef)) _sales.SetFiguresUnconfirmed(saleRef, true);
+            }
+        }
+
         private async Task FlushShiftOpen(OutboxOp op, FlushResult result,
             HashSet<string> failedIds, HashSet<string> unresolvedShifts)
         {
@@ -375,6 +531,7 @@ namespace Delwaqty.Pos.Core.Sync
                         if (ok || dup)
                         {
                             if (opId != null) done.Add(opId);
+                            if (opId != null && _sales != null) MarkReplay(opId, r, dup, ok);
                             // shift_open results carry the server shift id
                             // (migration 340) — feed the explicit shift map.
                             if (opId != null &&

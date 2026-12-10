@@ -8,6 +8,7 @@ import 'package:delwaqty/core/utils/public_config.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_service.dart';
 import 'package:delwaqty/features/_shared/auth/data/saved_session_store.dart';
 import 'package:delwaqty/services/supabase/logout_guard_client.dart';
+import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/data/datasources/local/biometric_auth_store.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -43,10 +44,16 @@ class AuthMethods {
   final bool google;
 }
 
+/// The raw `auth_methods` call. It sits behind a provider so a test can drive a
+/// hanging or failing lookup while the provider's own rules - the per-attempt
+/// deadline, the payload check, the retry cap - are the ones that run.
+final authMethodsRpcProvider = Provider<Future<dynamic> Function()>((ref) {
+  final client = ref.watch(supabaseClientProvider);
+  return () => client.rpc('auth_methods');
+});
+
 final authMethodsProvider = FutureProvider<AuthMethods>(
-  (ref) async => fetchAuthMethods(
-    () => Supabase.instance.client.rpc('auth_methods'),
-  ),
+  (ref) async => fetchAuthMethods(ref.watch(authMethodsRpcProvider)),
   // Riverpod's default retry is 10 attempts with backoff up to 6.4s
   // (38.2s of waiting before the user sees anything). This lookup is the
   // register screen: cap it at 2 automatic retries (300ms, then 600ms),
@@ -55,12 +62,16 @@ final authMethodsProvider = FutureProvider<AuthMethods>(
   retry: authMethodsRetry,
 );
 
-/// Automatic retries for [authMethodsProvider]: two more attempts, then
-/// stop and let the retry card take over. Returning null ends retrying
-/// (Riverpod `ProviderContainer.defaultRetry` in riverpod 3.4.3).
+/// Automatic retries for [authMethodsProvider]: one more attempt, then stop and
+/// let the retry card take over. Returning null ends retrying (Riverpod
+/// `ProviderContainer.defaultRetry` in riverpod 3.4.3).
+///
+/// One retry is deliberate: two attempts at six seconds each plus the 300ms
+/// pause is about 12.3s before the customer sees the card, and a tap is a
+/// better third try than a spinner he cannot act on.
 Duration? authMethodsRetry(int retryCount, Object error) {
-  if (retryCount >= 2) return null;
-  return Duration(milliseconds: 300 * (retryCount + 1));
+  if (retryCount >= 1) return null;
+  return const Duration(milliseconds: 300);
 }
 
 /// One attempt at the `auth_methods` lookup, bounded end to end.
@@ -86,8 +97,7 @@ class AuthMethodsInvalidPayload implements Exception {
   final String receivedType;
 
   @override
-  String toString() =>
-      'AuthMethodsInvalidPayload(received: $receivedType)';
+  String toString() => 'AuthMethodsInvalidPayload(received: $receivedType)';
 }
 
 /// Reads the `auth_methods` reply as feature flags.

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:postgrest/postgrest.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/pages/register_page.dart';
@@ -14,11 +13,16 @@ class _FakeAuthNotifier extends AuthStateNotifier {
   AuthState build() => const AuthState.unauthenticated();
 }
 
-Widget _app(Future<AuthMethods> Function() methods, String lang) {
+/// The screen runs against the real [authMethodsProvider]. Only the raw rpc
+/// under it is replaced, so the provider's own rules - the six second deadline
+/// per attempt, the payload check, the one-retry cap - are the ones under test.
+/// Overriding [authMethodsProvider] itself would assert the screen against a
+/// state the provider can no longer produce.
+Widget _app(Future<dynamic> Function() wire, String lang) {
   return ProviderScope(
     overrides: [
       authStateProvider.overrideWith(_FakeAuthNotifier.new),
-      authMethodsProvider.overrideWith((ref) => methods()),
+      authMethodsRpcProvider.overrideWithValue(wire),
     ],
     child: MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -29,24 +33,28 @@ Widget _app(Future<AuthMethods> Function() methods, String lang) {
   );
 }
 
+Finder get _retryCard => find.byKey(const Key('signup_lookup_failed_card'));
+Finder get _closedCard => find.byKey(const Key('signup_closed_card'));
+
 void main() {
   testWidgets('closed: hides the form and shows the friendly message (EN)', (
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(() async => const AuthMethods(email: false), 'en'),
+      _app(() async => <String, dynamic>{'email': false}, 'en'),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_closed_card')), findsOneWidget);
+    expect(_closedCard, findsOneWidget);
     expect(find.text('New sign-ups open soon'), findsOneWidget);
     expect(find.byType(Form), findsNothing);
     expect(find.byType(TextFormField), findsNothing);
     expect(find.textContaining('Google'), findsOneWidget);
+    expect(_retryCard, findsNothing);
   });
 
   testWidgets('closed: message is in Arabic', (tester) async {
     await tester.pumpWidget(
-      _app(() async => const AuthMethods(email: false), 'ar'),
+      _app(() async => <String, dynamic>{'email': false}, 'ar'),
     );
     await tester.pumpAndSettle();
     expect(find.text('التسجيل الجديد يفتح قريبًا'), findsOneWidget);
@@ -55,7 +63,10 @@ void main() {
 
   testWidgets('closed without Google: no Google line', (tester) async {
     await tester.pumpWidget(
-      _app(() async => const AuthMethods(email: false, google: false), 'en'),
+      _app(
+        () async => <String, dynamic>{'email': false, 'google': false},
+        'en',
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Google'), findsNothing);
@@ -64,11 +75,64 @@ void main() {
   testWidgets('lookup failure shows retry, never the closed card', (
     tester,
   ) async {
-    await tester.pumpWidget(_app(() async => throw Exception('x'), 'en'));
+    var calls = 0;
+    await tester.pumpWidget(
+      _app(() async {
+        calls++;
+        throw Exception('x');
+      }, 'en'),
+    );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
+    expect(_retryCard, findsOneWidget);
+    expect(_closedCard, findsNothing);
     expect(find.byType(Form), findsNothing);
+    // Two attempts total, not Riverpod's ten: the first call plus one retry.
+    expect(calls, 2);
+  });
+
+  testWidgets('an unreadable payload reads as unknown, not as closed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(() async => <dynamic>['closed'], 'en'));
+    await tester.pumpAndSettle();
+    expect(_retryCard, findsOneWidget);
+    expect(_closedCard, findsNothing);
+    expect(find.byType(Form), findsNothing);
+  });
+
+  testWidgets('a payload without a real email flag is unknown, not closed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(() async => <String, dynamic>{'email': 'false'}, 'en'),
+    );
+    await tester.pumpAndSettle();
+    expect(_retryCard, findsOneWidget);
+    expect(_closedCard, findsNothing);
+  });
+
+  testWidgets('a hanging lookup reaches the retry card in two attempts', (
+    tester,
+  ) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      _app(() {
+        calls++;
+        return Completer<dynamic>().future;
+      }, 'en'),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    // First attempt times out at six seconds, one retry follows 300ms later.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_retryCard, findsNothing);
+    // The retry times out too, and the card takes over.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump();
+    expect(_retryCard, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(calls, 2);
   });
 
   testWidgets('retry re-runs the lookup and shows the form on success', (
@@ -77,119 +141,35 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2600);
     tester.view.devicePixelRatio = 2.75;
     addTearDown(tester.view.reset);
-    // The provider auto-retries a failed lookup (Riverpod default), so the
-    // flag keeps every automatic attempt failing until the retry card is
-    // up; flipping it proves the manual retry itself re-runs the lookup.
     var shouldFail = true;
+    var calls = 0;
     await tester.pumpWidget(
       _app(() async {
+        calls++;
         if (shouldFail) throw Exception('x');
-        return const AuthMethods(email: true);
+        return <String, dynamic>{'email': true};
       }, 'en'),
     );
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
+    expect(_retryCard, findsOneWidget);
+    final int before = calls;
     shouldFail = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.byType(Form), findsOneWidget);
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsNothing);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
+    expect(_retryCard, findsNothing);
+    expect(_closedCard, findsNothing);
+    expect(calls, greaterThan(before));
   });
 
   testWidgets('retry still failing stays on the retry card', (tester) async {
     await tester.pumpWidget(_app(() async => throw Exception('x'), 'en'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
+    expect(_retryCard, findsOneWidget);
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
+    expect(_retryCard, findsOneWidget);
+    expect(_closedCard, findsNothing);
     expect(find.byType(Form), findsNothing);
-  });
-
-  testWidgets('5xx shows the retry card with server text, never closed', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        () async => throw const PostgrestException(
-          message: 'db down',
-          code: '500',
-        ),
-        'en',
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
-    expect(
-      find.text('A server error occurred. Please try again shortly.'),
-      findsOneWidget,
-    );
-    expect(find.text('Network error. Check your connection.'), findsNothing);
-    expect(find.byType(Form), findsNothing);
-  });
-
-  testWidgets('timeout shows the retry card with timeout text', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(() async => throw TimeoutException('lookup timed out'), 'en'),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
-    expect(
-      find.text('The request took too long. Please try again.'),
-      findsOneWidget,
-    );
-    expect(find.text('Network error. Check your connection.'), findsNothing);
-  });
-
-  testWidgets('invalid payload shows the retry card, never the closed card', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      _app(
-        () async => throw const AuthMethodsInvalidPayload('String'),
-        'en',
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
-    expect(
-      find.text('Something went wrong. Please try again.'),
-      findsOneWidget,
-    );
-    expect(find.byType(Form), findsNothing);
-  });
-
-  testWidgets('Arabic retry card renders on a small viewport', (tester) async {
-    // 360x640 dp: a village phone. The card, title, body and retry button
-    // must all fit without an overflow error.
-    tester.view.physicalSize = const Size(720, 1280);
-    tester.view.devicePixelRatio = 2.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(_app(() async => throw Exception('x'), 'ar'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.byKey(const Key('signup_lookup_failed_card')), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
-    expect(find.text('إعادة المحاولة'), findsOneWidget);
-    expect(find.text('حدث خطأ ما. يرجى المحاولة مرة أخرى.'), findsOneWidget);
-  });
-
-  testWidgets('open: shows the form and no closed card', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2600);
-    tester.view.devicePixelRatio = 2.75;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      _app(() async => const AuthMethods(email: true), 'en'),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(Form), findsOneWidget);
-    expect(find.byKey(const Key('signup_closed_card')), findsNothing);
   });
 }

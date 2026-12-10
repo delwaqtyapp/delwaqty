@@ -6,6 +6,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/router/post_auth_route.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/utils/validators.dart';
@@ -273,7 +274,7 @@ class _SignupLookupFailedCard extends StatelessWidget {
         color: tone.dark
             ? Colors.black.withValues(alpha: 0.35)
             : Colors.white.withValues(alpha: 0.82),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPanel),
       ),
       child: Column(
         children: [
@@ -282,13 +283,13 @@ class _SignupLookupFailedCard extends StatelessWidget {
           Text(
             l10n.failedToLoad,
             textAlign: TextAlign.center,
-            style: AppTextStyles.titleLarge.copyWith(color: tone.title),
+            style: AppTextStyles.titleEmphasis.copyWith(color: tone.title),
           ),
           const SizedBox(height: 8),
           Text(
             appErrorMessage(l10n, error),
             textAlign: TextAlign.center,
-            style: AppTextStyles.bodyLarge.copyWith(color: tone.title),
+            style: AppTextStyles.bodyTight.copyWith(color: tone.title),
           ),
           const SizedBox(height: 16),
           AuthGradientButton(
@@ -320,7 +321,7 @@ class _SignupClosedCard extends StatelessWidget {
         color: tone.dark
             ? Colors.black.withValues(alpha: 0.35)
             : Colors.white.withValues(alpha: 0.82),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppSpacing.radiusPanel),
       ),
       child: Column(
         children: [
@@ -329,20 +330,20 @@ class _SignupClosedCard extends StatelessWidget {
           Text(
             l10n.authSignupClosedTitle,
             textAlign: TextAlign.center,
-            style: AppTextStyles.titleLarge.copyWith(color: tone.title),
+            style: AppTextStyles.titleEmphasis.copyWith(color: tone.title),
           ),
           const SizedBox(height: 8),
           Text(
             l10n.authSignupClosedBody,
             textAlign: TextAlign.center,
-            style: AppTextStyles.bodyLarge.copyWith(color: tone.title),
+            style: AppTextStyles.bodyTight.copyWith(color: tone.title),
           ),
           if (google) ...[
             const SizedBox(height: 8),
             Text(
               l10n.authSignupClosedGoogle,
               textAlign: TextAlign.center,
-              style: AppTextStyles.bodyLarge.copyWith(color: tone.title),
+              style: AppTextStyles.bodyTight.copyWith(color: tone.title),
             ),
           ],
         ],

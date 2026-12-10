@@ -82,6 +82,22 @@ abstract final class AppTextStyles {
     height: 1.35,
   );
 
+  /// Title, emphasised — 20sp at weight 800 with the font's own leading. The
+  /// approved design sets a notice panel's title at this size, so it is a token
+  /// rather than a literal wherever a notice needs to be emphatic.
+  static const TextStyle titleEmphasis = TextStyle(
+    fontSize: 20,
+    fontWeight: FontWeight.w800,
+  );
+
+  /// Body at 16sp with the font's own leading, for the line under a
+  /// [titleEmphasis]. [bodyLarge] carries 1.55 leading, which is right for
+  /// reading text and too loose inside a short notice.
+  static const TextStyle bodyTight = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w400,
+  );
+
   /// Title small — 14sp, 0.1px letter spacing.
   static const TextStyle titleSmall = TextStyle(
     fontSize: 14,

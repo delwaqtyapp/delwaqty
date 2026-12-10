@@ -169,6 +169,9 @@ abstract final class AppSpacing {
   /// Double extra large border radius — 24px.
   static const double radiusXxl = d24;
 
+  /// The radius of a notice panel: 20dp, between [radiusXl] and [radiusXxl].
+  static const double radiusPanel = 20;
+
   /// Fully rounded border radius — 999px (used for pills / circles).
   static const double radiusFull = 999;
 

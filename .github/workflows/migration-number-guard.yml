@@ -16,6 +16,9 @@ on:
       # The guard reads migrations only. Test filenames are descriptive and are
       # not policed here: see the note in tool/test_number_collisions.txt.
       - 'tool/check_migration_numbers.py'
+      # The block it checks is written by this generator, and a change to the generator can
+      # change what "agrees with the tree" means, so a PR that edits it re-runs the guard.
+      - 'tool/gen_migration_reservations.py'
       - '.github/workflows/migration-number-guard.yml'
 
 permissions:

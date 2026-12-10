@@ -24,6 +24,22 @@
 # cannot be seen from here, and neither can a number given back: a line in those states is
 # written by the lane that holds or releases the number, and this generator leaves it alone.
 #
+# THE HIGH-WATER IS A FACT ABOUT PRODUCTION, AND PRODUCTION MOVES. Re-read it and regenerate
+# with `python3 tool/gen_migration_reservations.py --high-water <n>` whenever the applied set
+# changes. Nothing in the tree can see that move: on the day production applies past
+# 1290, every `merged` line above the old line is really `applied`, and a block that
+# still says `merged` says the opposite of the truth with nothing failing to notice. That is
+# why the rule is written here rather than left to be inferred from the word GENERATED.
+#
+# What `--check` holds: the tree this block was generated from, recorded on the line below.
+# It fails when a number in the tree carries the other state, when a `merged` or `applied` line
+# has no file behind it, or when the tree's highest number has moved since generation. A
+# generated file with nothing checking it is a document; one that fails when reality moves is a
+# baseline. What it cannot check is production, because production is not in the tree - which
+# is the paragraph above, and why the paragraph above exists.
+#
+# generated: date=2026-12-10 high_water=1290 tree_top=1320
+#
 # What made this necessary, 2026-12-10: 1275 was claimed by three branches, 971 by two, and
 # 1311 by two, and none of the three collisions was visible until an apply failed. Two files
 # with one number look exactly like two files with two numbers until the chain runs.

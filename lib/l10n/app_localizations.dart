@@ -21468,6 +21468,18 @@ abstract class AppLocalizations {
   /// **'This delivery fee record already changed. Showing the latest state.'**
   String get handoffErrState;
 
+  /// No description provided for @handoffErrComplaintOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'This order cannot be completed yet. The captain who handed it over has an open complaint about it, so the handover stays with him until support closes the complaint. Nothing has been charged.'**
+  String get handoffErrComplaintOpen;
+
+  /// No description provided for @handoffErrCaptainChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'This order was handed to a different captain than the one who confirmed the handover, so this confirmation cannot complete it. Nothing has been charged. Contact support so the order and its handover name the same captain.'**
+  String get handoffErrCaptainChanged;
+
   /// No description provided for @handoffReasonShort.
   ///
   /// In en, this message translates to:

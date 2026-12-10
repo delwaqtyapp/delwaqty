@@ -11579,6 +11579,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'This delivery fee record already changed. Showing the latest state.';
 
   @override
+  String get handoffErrComplaintOpen =>
+      'This order cannot be completed yet. The captain who handed it over has an open complaint about it, so the handover stays with him until support closes the complaint. Nothing has been charged.';
+
+  @override
+  String get handoffErrCaptainChanged =>
+      'This order was handed to a different captain than the one who confirmed the handover, so this confirmation cannot complete it. Nothing has been charged. Contact support so the order and its handover name the same captain.';
+
+  @override
   String get handoffReasonShort => 'At least 3 characters.';
 
   @override

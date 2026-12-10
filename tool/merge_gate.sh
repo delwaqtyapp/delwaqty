@@ -845,16 +845,20 @@ assert_explicit_returns() { # <script> [min functions] -> 0 when every function 
         if (body !~ /return[ \t]+[^ \t]/) { nbad++; printf "BAD %s (line %d): a one-line body with no return status\n", name, lineno }
         next
       }
-      inblk=1; last=""; next
+      inblk=1; last=""; ref=0; zret=1; next
     }
     inblk && /^}[ \t]*$/ {
       inblk=0; n++
       if (last !~ /^return[ \t]+[^ \t]/) { nbad++; printf "BAD %s (line %d): last statement is %s\n", name, lineno, (last == "" ? "empty" : last) }
+      if (last !~ /^return([ \t;]|$)/) { nbad++; printf "BAD %s (line %d): last statement is %s\n", name, lineno, (last == "" ? "empty" : last) }
+      if (ref && zret) { nbad++; printf "BAD %s (line %d): prints a refusal and every return in it is return 0\n", name, lineno }
       next
     }
     inblk {
       line=$0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line)
       if (line == "" || line ~ /^#/) next
+      if (line ~ /echo[^|;]*REFUSED/) ref=1
+      if (line ~ /(^|[^a-z])return[ \t]/) { if (line ~ /return[ \t]+[^0 \t;]/) zret=0 }
       last=line
     }
     END { printf "functions %d\n", n }
@@ -1385,6 +1389,13 @@ PRODUCED BY: ci lane
   if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf3 a page cap that is reached is a refusal, not a short list"
   else failn=$((failn+1)); echo "FAIL  zrf3 a page cap that is reached is a refusal, not a short list (exit $rf_rc)"; fi
   printf '%s\n' "$rf_out" | sed 's/^/      /'
+  # The arm zsw3 and zsw3b do not cover: fetch_comments printed its refusal and returned 0, so the
+  # refusal was written and the caller's `if !` could not fire. A function whose last statement is a
+  # return is still wrong when that return is the only status it can ever answer with.
+  printf 'f() {\n  if [ -z "$1" ]; then echo "REFUSED: there is nothing to read"; fi\n  return 0\n}\n' > "$tmp/fallthrough.sh"
+  ret_case "zft a refusal that can only reach return 0 is a finding, even though the last statement is a return" 1 "$tmp/fallthrough.sh" 1
+  printf 'f() {\n  if [ -z "$1" ]; then echo "REFUSED: there is nothing to read"; return 1; fi\n  echo ok\n  return 0\n}\n' > "$tmp/refok.sh"
+  ret_case "zfu a refusal with its own return, and a closing return 0, is clean" 0 "$tmp/refok.sh" 1
 
   # --- a missing registry is not an empty one ---------------------------------------------------
   # The registry is the file beside this script (assert_gate_anchoring requires it to be), so a copy

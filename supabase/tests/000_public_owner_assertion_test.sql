@@ -8,12 +8,20 @@
 -- with nothing in the tree saying so. This test is the half that catches that, with no human
 -- reading a diff.
 --
--- MEASURED, production bttnlkmwhorjamzemwda, 2026-12-10, read-only: 266 ordinary tables in
--- public, 265 owned by postgres, and exactly one owned by supabase_admin - spatial_ref_sys,
--- installed by postgis 3.3.7, 8,500 rows, no RLS, ACL arwdDxtm to anon and authenticated.
--- Nothing we hold can revoke it: postgres is not a member of supabase_admin and not a
--- superuser, so table REVOKE, RLS and ALTER DEFAULT PRIVILEGES all fail 42501. It is a
--- Supabase support action, and it is the one exception this test names.
+-- MEASURED, production bttnlkmwhorjamzemwda, 2026-12-10, read-only, and this file was RUN there
+-- on that date: 266 ordinary tables in public, 265 owned by postgres, and exactly one owned by
+-- supabase_admin - spatial_ref_sys, installed by postgis 3.3.7, 8,500 rows, no RLS, ACL
+-- arwdDxtm to anon and authenticated. Nothing we hold can revoke it: postgres is not a member
+-- of supabase_admin and not a superuser, so table REVOKE, RLS and ALTER DEFAULT PRIVILEGES all
+-- fail 42501. It is a Supabase support action, and it is the one table exception this test names.
+--
+-- AND TWO RELATIONS THAT ARE NOT TABLES: public.geography_columns and public.geometry_columns,
+-- both views, both owned by supabase_admin, both members of the postgis extension. The first
+-- version of this file required that no sequence, view or materialized view be owned by
+-- supabase_admin and production failed it - correctly, because the clause had no exception for
+-- what an extension installs. So for those relkinds the rule is extension membership, not a
+-- second list of names: whatever an installed extension legitimately owns is accepted, and a
+-- hand-made object is not. A name list would go stale the moment an extension was upgraded.
 --
 -- THE ASSERTION IS ON THE EXCEPTION, NOT ON A COUNT. "Only spatial_ref_sys may be
 -- supabase_admin-owned" fails the moment a second appears. "The count is 1" passes when one
@@ -36,9 +44,10 @@
 --
 -- WHAT IT DOES NOT DO. The exception is by NAME, so a table deliberately named
 -- spatial_ref_sys and owned by supabase_admin would pass the first assertion; the second
--- narrows that by requiring PostGIS to be installed whenever the name is present. It reads
--- ownership and the catalog, not privileges: a postgres-owned table granted to anon is 1309's
--- subject, not this file's.
+-- narrows that by requiring PostGIS to be installed whenever the name is present. The third
+-- assertion accepts any sequence, view or materialized view an installed extension owns and
+-- fails a hand-made one. It reads ownership and the catalog, not privileges: a postgres-owned
+-- table granted to anon is 1309's subject, not this file's.
 
 DO $public_owner_assertion$
 DECLARE
@@ -83,7 +92,10 @@ BEGIN
     RAISE EXCEPTION 'public owner assertion 2 of 3 failed: public.spatial_ref_sys exists but postgis is not installed, so the named exception is not PostGIS''s own table and the first assertion no longer means what it says';
   END IF;
 
-  -- 3 of 3: the same defect with a different relkind, and no exception at all.
+  -- 3 of 3: a sequence, view or materialized view owned by supabase_admin that is NOT a member
+  -- of an installed extension. Membership comes from pg_depend, not from a list of names: postgis
+  -- owns geography_columns and geometry_columns on production and either may change at upgrade,
+  -- while a view somebody creates by hand is not an extension member and fails here.
   SELECT string_agg(format('%s (%s, owner %s)', c.relname, c.relkind,
                            pg_get_userbyid(c.relowner)), ', ' ORDER BY c.relname)
     INTO v_kind
@@ -91,10 +103,14 @@ BEGIN
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'public'
      AND c.relkind IN ('S', 'v', 'm')
-     AND pg_get_userbyid(c.relowner) = 'supabase_admin';
+     AND pg_get_userbyid(c.relowner) = 'supabase_admin'
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d
+                      WHERE d.classid = 'pg_class'::regclass
+                        AND d.objid = c.oid
+                        AND d.deptype = 'e');
 
   IF v_kind IS NOT NULL THEN
-    RAISE EXCEPTION 'public owner assertion 3 of 3 failed: sequence, view or materialized view in public owned by supabase_admin: %', v_kind;
+    RAISE EXCEPTION 'public owner assertion 3 of 3 failed: sequence, view or materialized view in public owned by supabase_admin that is not a member of an installed extension: %', v_kind;
   END IF;
 
   SELECT count(*) INTO v_tables

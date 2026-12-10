@@ -277,6 +277,12 @@ jobs:
           # the default branch and can never hold a run for a pull request head. They take the newest
           # suite at the head, which is the one a merge reads, and they may complete a run but not
           # create one.
+          #
+          # The push path filters to its own suite, and that is only sound because a run's suite is the
+          # one its own trigger just created: a pull_request run can never land in a suite older than
+          # one that already exists. If anything ever makes this path reuse an existing suite, the
+          # filter must go - it would then address a suite that is not the newest, which is the defect
+          # this whole block exists to remove.
           suite=0
           if [ "$EVENT_NAME" = "pull_request" ]; then
             suite=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \

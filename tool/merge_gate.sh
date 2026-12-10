@@ -108,6 +108,34 @@ producers_at_head() {
       | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
 }
 
+# rationale_at_head <comments.json> <head> <producer lane> -> the SECURITY RATIONALE of the newest GO
+# at this head whose PRODUCED BY resolves to that lane, or nothing. A money-path change produced by
+# the security lane cannot be approved by it, so what replaces that signature is its own account of
+# the risk. The field is read from the producing lane's verdict, not from an approver's, and from the
+# newest such verdict because that is the one the winning-verdict rule already trusts.
+rationale_at_head() {
+  local n i body cid praw rat best="" bestid=-1
+  n=$(jq 'length' "$1")
+  for ((i=0; i<n; i++)); do
+    body=$(jq -r --argjson i "$i" '.[$i].body // ""' "$1")
+    [ "$(verdict_of "$body")" = "GO" ] || continue
+    names_tree "$(field_of "$body" "HEAD" | tr -d ' ')" "$2" || continue
+    # The producing lane's OWN verdict: APPROVED BY is that lane, and PRODUCED BY names it too. A
+    # rationale written on an approver's verdict is not this field - the approvers' judgement is the
+    # signature itself, and this is the account the lane that wrote the change owes.
+    [ "$(lane_canon "$(norm "$(field_of "$body" "APPROVED BY")")")" = "$(lane_canon "$3")" ] || continue
+    praw=$(field_of "$body" "PRODUCED BY")
+    [ -n "$praw" ] || continue
+    printf '%s\n' "$(canon_set "$praw")" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+      | grep -qxF -- "$(lane_canon "$3")" || continue
+    rat=$(field_of "$body" "SECURITY RATIONALE")
+    [ -n "$rat" ] || continue
+    cid=$(jq -r --argjson i "$i" '(.[$i].id // ($i + 1))' "$1")
+    if [ "${cid:-0}" -gt "$bestid" ]; then bestid=$cid; best=$rat; fi
+  done
+  printf '%s' "$best"
+}
+
 # names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
 # One reader for both sides of the comparison. A HEAD line is read the way
 # check_pr_verdict.py's names_head() reads it: backticks and asterisks stripped, lower-cased, a
@@ -541,9 +569,34 @@ gate() {
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
     fi
+    local sec_key prod_sec=0 p
+    sec_key=$(lane_canon "$SECURITY_LANE")
+    for p in "${pset[@]:-}"; do
+      if [ "$MUTANT" != "no_security_producer" ] && [ -n "$p" ] && [ "$p" = "$sec_key" ]; then prod_sec=1; fi
+    done
     if [ "$MUTANT" = "no_security" ]; then
       :
-    elif grep -qx "$(lane_canon "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
+    elif [ "$prod_sec" = 1 ]; then
+      # When the producing lane IS the security lane it cannot be the GO that satisfies this rule: it
+      # produced the change, and the subtraction above removes it from the approving set. What replaces
+      # that signature is two lanes that did not produce it (the count above, unchanged) plus the
+      # producer's own account of the risk, carried on its verdict as SECURITY RATIONALE:. The rule
+      # this replaces is the one that required a security GO even when the security lane was the
+      # producer, which refused every money change that lane authored - #1761 had no way through.
+      # Whether the rationale says anything is the two approvers' judgement; the gate only checks that
+      # one was written, and that it is long enough not to be a single word.
+      local rat; rat=$(rationale_at_head "$dir/comments.json" "$head" "$SECURITY_LANE")
+      echo "SECURITY RATIONALE (from the producing lane's own GO at this head): ${rat:-absent}"
+      if [ "$MUTANT" != "no_security_rationale" ]; then
+        if [ -z "$rat" ]; then
+          echo "REFUSED: this money-path change is produced by $SECURITY_LANE, and the producing lane's own GO at this head carries no SECURITY RATIONALE: line. The lane that produced it cannot approve it, so the change has to say what the risk is and what controls it: add SECURITY RATIONALE: to the verdict that lane posts."
+          fails=$((fails+1))
+        elif [ "${#rat}" -lt 120 ]; then
+          echo "REFUSED: the SECURITY RATIONALE: on the producing lane's own GO is ${#rat} characters. The floor of 120 is not a quality check - the two approvers judge what it says - but a rationale naming the failure mode and the control does not fit in fewer, while 'safe' and 'reviewed' do."
+          fails=$((fails+1))
+        fi
+      fi
+    elif grep -qx "$sec_key" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
     else
       echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
@@ -759,7 +812,6 @@ self_test() {
   w "$(cmt "$(body "$head" HOLD 'security reviewer' 'CI lane')" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/e.json"
   w "$(cmt "VERDICT: HOLD
 PRODUCED BY: CI lane" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/g.json"
-  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'migration keeper' 'security reviewer')" 3)" > "$tmp/h.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')" 3)" > "$tmp/i.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'migration keeper' 'CI lane')" 3)" > "$tmp/l.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/bp.json"
@@ -786,8 +838,7 @@ APPROVED BY: security reviewer
   # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
   run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "NO VERDICT YET"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
-  run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
-  run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
+  run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "needs two distinct APPROVED BY values"
   run_case "j 1256 as it merged: four real paths, one code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "matched supabase/migrations/"
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
@@ -1138,6 +1189,34 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- a money-path change produced by the security lane (rule of 2026-12-10) -------------------
+  # WHAT CHANGED, AND WHY. Until this rule, a money-path change produced by the security lane could
+  # never pass: the rule required a GO naming the head with APPROVED BY: security reviewer, and the
+  # producing lane is subtracted from the approving set, so that signature was impossible. Case `h`
+  # pinned the refusal. The rule now is two lanes that did not produce the change, neither of them the
+  # producing lane, plus a SECURITY RATIONALE: on the producing lane's own verdict at this head. `h`
+  # is rewritten to pass on that rule. This comment stays so nobody restores the old expectation in
+  # six months as though it had been a bug.
+  local RAT="The failure mode is a shortfall between a recorded payment and the wallet balance it settles, which the ledger absorbs silently today. The control is the closed-shortfall migration with its rollback and its test, so a shortfall is recorded and reversible rather than lost. Residual risk is a backfill running while the QR path is live, which the migration ordering and the nightly re-read both cover."
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zsec_h.json"
+  run_case "h security produced it: two non-producing lanes sign it and the producer gives its rationale" 0 "$tmp/money.json" "security reviewer" "" "$tmp/zsec_h.json" "" "GATE PASS"
+  # The rationale is not a substitute for the second lane. One approver and a full rationale still
+  # refuses, which is the floor of the rule that the security signature used to be.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" > "$tmp/zsec2.json"
+  run_case "zsec2 security produced it, one lane signs it, and a rationale is not a second lane" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zsec2.json" "" "needs two distinct APPROVED BY values"
+  # The field is the refusal, and it is named. Without this case the rule would be a rule nobody has
+  # watched fire; `no_security_rationale` is the mutant that proves it.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zsec1.json"
+  run_case "zsec1 security produced it, two lanes sign it, and the rationale is absent" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zsec1.json" "" "carries no SECURITY RATIONALE:"
+  # 120 characters is a floor and not a quality check - the two approvers still judge what the
+  # rationale says. It exists because 'safe' and 'reviewed' pass a sentence test and cannot pass 120
+  # characters, and a field that a single word satisfies is a field nobody had to think about.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: Looks safe." 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zsec3.json"
+  run_case "zsec3 a one-word rationale is refused, and the refusal says the floor" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zsec3.json" "" "The floor of 120 is not a quality check"
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1194,6 +1273,11 @@ mutations() {
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_security_rationale zsec1 zsec3
+  # The relaxation itself. With this mutant the producer-is-security branch never runs, the old rule
+  # applies, and a money change the security lane produced is refused again - which is what case h
+  # exists to catch. A rule that only ever adds a case is a rule nobody has watched revert.
+  mutate no_security_producer h
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

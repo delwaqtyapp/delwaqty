@@ -84,6 +84,23 @@
 -- from #845 is carried in place, and the "fix is in flight" sentence is deleted
 -- rather than left standing next to a body that no longer needs it.
 --
+-- THE GUARD'S PROOF DOES NOT YET TARGET THIS FILE, AND THAT IS A DEBT.
+--
+-- 1316's carried-shortfall guard arrives here from #1675, and its proof that the
+-- guard can fire lives on #1676 - a mutant whose target is the body 1316 would
+-- have installed. That body is not the one this file deploys, so the moment this
+-- file lands, #1676 mutates nothing. The guard is therefore carried unproven: its
+-- logic is unchanged from 1316, but nothing has yet been seen to make it fail in
+-- the body installed here. #1676 is re-cut against this file and stays open until
+-- it is, and until then "the carried guard works" is a claim with no mutant
+-- behind it.
+--
+-- What this file does change about that guard is where it lives and what locks it
+-- takes, and that is where a review of this file should spend its attention: the
+-- five locks in the order 894's header states, the carried check reading
+-- carried_at with the row it locks, and the ordinary handoff still settling.
+--
+--
 --
 -- THE TEST. supabase/tests/1347_confirm_handoff_lock_order_test.sql builds a
 -- handoff on the real path and asserts four things: the order the rows are taken

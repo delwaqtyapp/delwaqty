@@ -304,6 +304,29 @@ jobs:
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
 
+          # A verdict-lanes run inside a cancelled check suite is a green GitHub does not count: the
+          # merge answers 405 "Required status check verdict-lanes is expected" while the check reads
+          # success at this head, and mergeable_state stays blocked. Writing to it again would make
+          # another green nobody can count, so this stops and says so. A silent blocked merge costs
+          # the same as a red one and teaches nobody. Measured at 16c1c1f1 (run 148930286131
+          # completed/success in suite 131055769187, completed/cancelled) and at 41a89e10 (run
+          # 148924869123 in suite 131049954567, completed/cancelled).
+          if [ -n "$existing" ]; then
+            existing_suite=$(printf '%s' "$runs_json" | jq -r --arg id "$existing" '.check_runs[]? | select((.id|tostring)==$id) | .check_suite.id // empty')
+            if [ -n "$existing_suite" ]; then
+              if ! suite_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/check-suites/$existing_suite"); then
+                echo "::error::could not read check suite $existing_suite for verdict-lanes $existing at $head, so its verdict cannot be trusted: $suite_json"
+                exit 1
+              fi
+              suite_concl=$(printf '%s' "$suite_json" | jq -r '.conclusion // empty')
+              if [ "$suite_concl" = "cancelled" ]; then
+                echo "::error::verdict-lanes $existing at $head sits in check suite $existing_suite, which is cancelled. GitHub does not count a check from a cancelled suite, so the merge answers 405 while this check reads success. Refusing to write over it: this head needs a new run."
+                exit 1
+              fi
+            fi
+          fi
+
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
           stale_success=0
@@ -443,10 +466,28 @@ jobs:
               "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
           fi
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::could not read the check runs at $head, so there is no way to tell whether one exists to conclude: $runs_json"
+            exit 1
+          fi
+          existing=$(printf '%s' "$runs_json" | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
+          # A run in a cancelled suite cannot be counted, so concluding it as failure would write a
+          # verdict GitHub ignores. Leave it exactly as it is; the gate job's own failure is the
+          # visible signal.
+          existing_suite=$(printf '%s' "$runs_json" | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .check_suite.id // empty')
+          if [ -n "$existing_suite" ]; then
+            if ! suite_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/check-suites/$existing_suite"); then
+              echo "::error::could not read check suite $existing_suite for verdict-lanes $existing at $head: $suite_json"
+              exit 1
+            fi
+            suite_concl=$(printf '%s' "$suite_json" | jq -r '.conclusion // empty')
+            if [ "$suite_concl" = "cancelled" ]; then
+              echo "verdict-lanes $existing at $head is in cancelled suite $existing_suite; nothing written to it can be counted, leaving it exactly as it is"
+              exit 0
+            fi
+          fi
           jq -n '{status:"completed", conclusion:"failure", output:{title:"merge gate: did not finish", summary:"The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."}}' > /tmp/check.json
           if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/check-runs/$existing" -d @/tmp/check.json); then
@@ -592,6 +633,29 @@ jobs:
           case "$runs" in
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
+
+          # A verdict-lanes run inside a cancelled check suite is a green GitHub does not count: the
+          # merge answers 405 "Required status check verdict-lanes is expected" while the check reads
+          # success at this head, and mergeable_state stays blocked. Writing to it again would make
+          # another green nobody can count, so this stops and says so. A silent blocked merge costs
+          # the same as a red one and teaches nobody. Measured at 16c1c1f1 (run 148930286131
+          # completed/success in suite 131055769187, completed/cancelled) and at 41a89e10 (run
+          # 148924869123 in suite 131049954567, completed/cancelled).
+          if [ -n "$existing" ]; then
+            existing_suite=$(printf '%s' "$runs_json" | jq -r --arg id "$existing" '.check_runs[]? | select((.id|tostring)==$id) | .check_suite.id // empty')
+            if [ -n "$existing_suite" ]; then
+              if ! suite_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/check-suites/$existing_suite"); then
+                echo "::error::could not read check suite $existing_suite for verdict-lanes $existing at $head, so its verdict cannot be trusted: $suite_json"
+                exit 1
+              fi
+              suite_concl=$(printf '%s' "$suite_json" | jq -r '.conclusion // empty')
+              if [ "$suite_concl" = "cancelled" ]; then
+                echo "::error::verdict-lanes $existing at $head sits in check suite $existing_suite, which is cancelled. GitHub does not count a check from a cancelled suite, so the merge answers 405 while this check reads success. Refusing to write over it: this head needs a new run."
+                exit 1
+              fi
+            fi
+          fi
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then

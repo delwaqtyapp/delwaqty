@@ -29,6 +29,7 @@ import tempfile
 from pathlib import Path
 
 BASELINE = Path(__file__).with_name("required_contexts_baseline.txt")
+GATE = Path(__file__).with_name("merge_gate.sh")
 REPO = os.environ.get("GITHUB_REPOSITORY", "delwaqtyapp/delwaqty")
 BRANCH = os.environ.get("BASE_BRANCH", "master")
 
@@ -70,6 +71,32 @@ def fetch_live(repo, branch):
     return sorted(contexts), None
 
 
+def gate_contexts(path=GATE):
+    """The contexts tool/merge_gate.sh requires on a head, read out of its own array.
+
+    This is a DIFFERENT list from the baseline beside it, and the difference is deliberate: the
+    baseline records what branch protection requires on the base branch, while the gate's array is
+    what the gate itself checks on the head it judges. They agree on the first five and differ on
+    the sixth - protection requires `verdict-lanes`, which the gate publishes, and the gate
+    requires `Harness suites`, which protection does not. Nothing compares them; this function
+    exists so a reader of a refusal can see both lists in one place and stop assuming one of them
+    is wrong. Returns [] when the array cannot be read, and that is reported rather than hidden.
+    """
+    try:
+        text = path.read_text()
+    except OSError:
+        return []
+    import re
+    for line in text.splitlines():
+        if line.startswith("REQUIRED_CONTEXTS=("):
+            inner = line.split("(", 1)[1].rsplit(")", 1)[0]
+            # Quoted entries, because half of these names have a space or an ampersand in them and
+            # splitting on whitespace turned "Analyze & Format" into three contexts.
+            quoted = re.findall(r'"([^"]*)"', inner)
+            return quoted if quoted else [p for p in inner.split() if p]
+    return []
+
+
 def self_test():
     failures = 0
 
@@ -96,6 +123,20 @@ def self_test():
     # check is run inside the window, so the live list is what it is at that moment.
     case("the #1411 window is a refusal", ["Analyze & Format", "Test"], base, ["verdict-lanes"], [])
 
+    # The gate's own array is read, not guessed. If merge_gate.sh loses the line this returns []
+    # and main() says so, rather than printing an empty requirement as if it were none.
+    got = gate_contexts()
+    if got and "Harness suites" in got and "verdict-lanes" not in got:
+        print("self-test ok: the gate's array is read from merge_gate.sh and is not the protection list")
+    else:
+        failures += 1
+        print("self-test FAIL: gate_contexts read %r" % (got,))
+    if gate_contexts(Path("/nonexistent/merge_gate.sh")) == []:
+        print("self-test ok: an unreadable merge_gate.sh reads as [] and is reported")
+    else:
+        failures += 1
+        print("self-test FAIL: an unreadable merge_gate.sh did not read as []")
+
     # A baseline that is missing or empty must not pass silently.
     with tempfile.TemporaryDirectory() as tmp:
         empty = Path(tmp) / "required_contexts_baseline.txt"
@@ -118,7 +159,7 @@ def self_test():
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: %d case(s) ok" % 8)
+    print("self-test: %d case(s) ok" % 10)
     return 0
 
 
@@ -156,6 +197,14 @@ def main(argv):
         print("\n".join(live))
         return 0
     missing, added = compare(live, baseline)
+    # Printed on every run, pass or refusal, so nobody has to discover the second list from a
+    # refusal: merge_pr.sh consults this check (protection against the baseline) and never reads
+    # merge_gate.sh's array, which is what judges a head. Two lists, two questions.
+    gate = gate_contexts()
+    if gate:
+        print("  gate requires on a head (tool/merge_gate.sh, not this comparison): " + ", ".join(gate))
+    else:
+        print("  gate requires on a head: could not read REQUIRED_CONTEXTS from tool/merge_gate.sh")
     if not missing and not added:
         print("required contexts on %s: %d, identical to the baseline" % (BRANCH, len(live)))
         return 0

@@ -1,8 +1,13 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -33,27 +38,121 @@ class _FakeLocationNotifier extends UserLocationNotifier {
 class _MockCachedServiceRepo extends Mock
     implements CachedServiceBookingRepository {}
 
-Widget _buildTestApp() {
+Future<void> _loadCairo() async {
+  final loader = FontLoader('Cairo');
+  for (final path in const [
+    'assets/fonts/Cairo-300.ttf',
+    'assets/fonts/Cairo-400.ttf',
+    'assets/fonts/Cairo-500.ttf',
+    'assets/fonts/Cairo-600.ttf',
+    'assets/fonts/Cairo-700.ttf',
+    'assets/fonts/Cairo-800.ttf',
+    'assets/fonts/Cairo-900.ttf',
+  ]) {
+    final bytes = File(path).readAsBytesSync();
+    loader.addFont(
+      Future.value(ByteData.view(Uint8List.fromList(bytes).buffer)),
+    );
+  }
+  await loader.load();
+}
+
+Widget _buildTestApp({
+  String locale = 'en',
+  double textScale = 1.0,
+  ThemeData? theme,
+  List<PlatformCategory> categories = const <PlatformCategory>[],
+  List<DiscoveryEntry> discovery = const <DiscoveryEntry>[],
+}) {
   return ProviderScope(
     overrides: [
       authStateProvider.overrideWith(_FakeAuthNotifier.new),
       userLocationProvider.overrideWith(_FakeLocationNotifier.new),
       nearbyMerchantsProvider.overrideWith((_) async => <Merchant>[]),
-      activeCategoriesProvider.overrideWith((_) async => <PlatformCategory>[]),
-      discoveryEntriesProvider.overrideWith((_) async => <DiscoveryEntry>[]),
+      activeCategoriesProvider.overrideWith((_) async => categories),
+      discoveryEntriesProvider.overrideWith((_) async => discovery),
       activeCampaignsProvider.overrideWith((_) async => <Campaign>[]),
       unreadCountProvider.overrideWith((_) async => 0),
     ],
-    child: const MaterialApp(
+    child: MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      locale: Locale('en'),
-      home: HomePage(),
+      locale: Locale(locale),
+      theme: theme,
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: const HomePage(),
+        ),
+      ),
     ),
   );
 }
 
+// The 320dp fixture is deliberately non-empty: the overflow this guards
+// against only appears once a discovery card has a name, a status badge, a
+// type pill and a rating competing for the same row.
+const _floorCategories = <PlatformCategory>[
+  PlatformCategory(
+    id: 'c1',
+    name: 'مطاعم',
+    nameAr: 'مطاعم',
+    nameEn: 'Restaurants',
+    sortOrder: 1,
+  ),
+  PlatformCategory(
+    id: 'c2',
+    name: 'بقالة',
+    nameAr: 'بقالة',
+    nameEn: 'Grocery',
+    sortOrder: 2,
+  ),
+  PlatformCategory(
+    id: 'c3',
+    name: 'مخبوزات',
+    nameAr: 'مخبوزات',
+    nameEn: 'Bakery',
+    sortOrder: 3,
+  ),
+];
+
+final _floorDiscovery = <DiscoveryEntry>[
+  MerchantDiscoveryEntry(
+    Merchant(
+      id: 'm1',
+      name: 'مطعم النيل للمأكولات الشعبية',
+      type: MerchantType.restaurant,
+      latitude: 30.04,
+      longitude: 31.24,
+      rating: 4.8,
+      ratingCount: 340,
+      isOpenNow: true,
+      city: 'القاهرة',
+      createdAt: DateTime(2024),
+    ),
+  ),
+  ProviderDiscoveryEntry(
+    ServiceProvider(
+      id: 'p1',
+      userId: 'u1',
+      name: 'د/ أحمد عبد الرحمن محمد على',
+      categoryType: ServiceCategoryType.doctor,
+      rating: 4.9,
+      ratingCount: 88,
+      isVerified: false,
+      city: 'القاهرة',
+      createdAt: DateTime(2024),
+    ),
+  ),
+];
+
 void main() {
+  // The 320dp tests assert with the app's own font: the default test font is
+  // far wider than Cairo, and asserting on it would report overflows the
+  // product never shows.
+  setUpAll(_loadCairo);
+
   const sizes = <(double, double)>[
     (360, 640),
     (360, 800),
@@ -343,4 +442,59 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     },
   );
+
+  // 320dp is the low-end floor the app has to run on. The suite used to start
+  // at 360, which is how a discovery card came to overflow by up to 129px on
+  // master
+  // while CI stayed green. This test is the guard, so it fails on any overflow
+  // instead of warning.
+  for (final locale in ['ar', 'en']) {
+    for (final scale in [1.0, 2.0]) {
+      testWidgets(
+        'HomePage renders without overflow at 320dp, $locale, text scale '
+        '${scale.toInt()}',
+        (tester) async {
+          tester.view.physicalSize = const Size(320, 800);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final trapped = <FlutterErrorDetails>[];
+          final prevHandler = FlutterError.onError;
+          FlutterError.onError = (details) => trapped.add(details);
+
+          await tester.pumpWidget(
+            _buildTestApp(
+              locale: locale,
+              textScale: scale,
+              theme: AppTheme.lightTheme(fontFamily: 'Cairo'),
+              categories: _floorCategories,
+              discovery: _floorDiscovery,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump(const Duration(seconds: 1));
+
+          FlutterError.onError = prevHandler;
+
+          for (final details in trapped) {
+            debugPrint(
+              '=====DETAILS-START=====\n$details\n=====DETAILS-END=====',
+            );
+          }
+          expect(
+            trapped,
+            isEmpty,
+            reason:
+                'Home must not overflow at 320dp ($locale, text scale $scale)',
+          );
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 500));
+          await tester.pump(const Duration(milliseconds: 500));
+        },
+      );
+    }
+  }
 }

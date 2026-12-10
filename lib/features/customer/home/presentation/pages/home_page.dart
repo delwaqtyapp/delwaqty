@@ -1229,6 +1229,97 @@ class _HomeDiscoveryListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // At 320dp the fixed 108pt thumbnail plus the status badge leave the
+    // name two characters wide, so the thumbnail yields a little and the
+    // header wraps instead of squeezing the name.
+    // Width alone is not the question. The same 360dp screen has a ~182dp
+    // text column, and at text scale 2 the name and the status badge cannot
+    // share it, so the header must wrap there even though the screen is wide
+    // enough at scale 1. Measured on the discovery fixtures at 320, 360, 393
+    // and 412dp across scales 1, 1.5 and 2: the header overflows from 1.5
+    // upward at every one of those widths.
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final compact = MediaQuery.sizeOf(context).width < 360 || textScale > 1.3;
+    final thumbSize = compact ? 92.0 : 108.0;
+    final countFits = !compact;
+
+    // The header and the meta row keep their original shape at every width
+    // where they already fit. Below 360dp the badge cannot sit beside a real
+    // merchant name and the type pill cannot sit beside the rating, so both
+    // rows wrap instead of squeezing the name to two characters.
+    final headerName = Text(
+      isolateLtr(name),
+      style: context.textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final statusBadge = _StatusBadge(open: open, label: openLabel);
+    final typePill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        typeLabel,
+        style: AppTextStyles.labelSmall.copyWith(
+          fontSize: 10,
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    final ratingPill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.rating.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.star_rounded, size: 14, color: AppColors.rating),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              rating.toStringAsFixed(1),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: 11,
+              ),
+            ),
+          ),
+          if (ratingCount > 0 && countFits) ...[
+            const SizedBox(width: 2),
+            Flexible(
+              child: Text(
+                '($ratingCount)',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.textTheme.bodySmall?.copyWith(
+                  color: context.colorScheme.onSurfaceVariant,
+                  fontSize: 10,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+    final favorite = favoriteId == null
+        ? null
+        : FavoriteButton(
+            targetId: favoriteId!,
+            type: FavoriteType.merchant,
+            size: 18,
+          );
+
     return PremiumCard(
       onTap: onTap,
       radius: 22,
@@ -1239,8 +1330,8 @@ class _HomeDiscoveryListCard extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: 108,
-              height: 108,
+              width: thumbSize,
+              height: thumbSize,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(color: color.withValues(alpha: 0.18)),
@@ -1263,91 +1354,51 @@ class _HomeDiscoveryListCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // Row at every width where it fits: the badge sits beside
+                  // the name. Below 360dp it becomes a Wrap, because the badge
+                  // label may not shrink or soften and the name must keep its
+                  // width; the badge drops to its own line instead.
+                  if (compact)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [headerName, statusBadge],
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(child: headerName),
+                        const SizedBox(width: 8),
+                        statusBadge,
+                      ],
+                    ),
+                  const SizedBox(height: 8),
+                  // Same rule on the meta row, cheapest sacrifice first: the
+                  // review count drops on narrow screens, then the row wraps.
+                  // The type pill and the rating number never shrink; inside a
+                  // Wrap the pill keeps its intrinsic width, so it can no
+                  // longer collapse to an empty chip.
+                  // Flexible, not a Spacer: the pills sit on one line whenever
+                  // they fit and wrap when they do not, so the row degrades by
+                  // wrapping instead of overflowing. A screen-width threshold
+                  // cannot decide this: the same 360dp screen has a 182dp
+                  // column at scale 1 and needs far more pill at scale 2.
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          isolateLtr(name),
-                          style: context.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [typePill, ratingPill],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      _StatusBadge(open: open, label: openLabel),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          typeLabel,
-                          style: AppTextStyles.labelSmall.copyWith(
-                            fontSize: 10,
-                            color: color,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.rating.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: AppColors.rating,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              rating.toStringAsFixed(1),
-                              style: context.textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 11,
-                              ),
-                            ),
-                            if (ratingCount > 0) ...[
-                              const SizedBox(width: 2),
-                              Text(
-                                '($ratingCount)',
-                                style: context.textTheme.bodySmall?.copyWith(
-                                  color: context.colorScheme.onSurfaceVariant,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      if (favoriteId != null)
-                        FavoriteButton(
-                          targetId: favoriteId!,
-                          type: FavoriteType.merchant,
-                          size: 18,
-                        ),
+                      if (favorite != null) ...[
+                        const SizedBox(width: 4),
+                        favorite,
+                      ],
                     ],
                   ),
                   if (subtitle != null) ...[
@@ -1410,12 +1461,16 @@ class _StatusBadge extends StatelessWidget {
             decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: AppTextStyles.labelSmall.copyWith(
-              fontSize: 10,
-              color: dotColor,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              label,
+              style: AppTextStyles.labelSmall.copyWith(
+                fontSize: 10,
+                color: dotColor,
+                fontWeight: FontWeight.w700,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],

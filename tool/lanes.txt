@@ -20,12 +20,6 @@
 #
 #   [section: producers-only]
 
-# `CEO development team` produces documentation changes - AGENTS.md, the file that governs every
-# lane. It is registered in this section and not in the lanes section on purpose: being able to
-# produce a change is not the same as being able to approve one, and a producer registration that
-# silently buys approval power is the defect the registry split exists to stop. A verdict naming it
-# as PRODUCED BY is accepted; a verdict with it in APPROVED BY is refused.
-CEO development team
 #       A historical appendix. Usable as PRODUCED BY only, and refused as APPROVED BY. Every entry
 #       here exists so an old verdict, or a pull request reopened after its head moved, keeps the
 #       meaning it had when it was written. None of them can approve anything: a change produced
@@ -106,6 +100,13 @@ Instinct Builder
 Delwaqty Platform
 
 [section: producers-only]
+
+# `CEO development team` produces documentation changes - AGENTS.md, the file that governs every
+# lane. It is registered in this section and not in the lanes section on purpose: being able to
+# produce a change is not the same as being able to approve one, and a producer registration that
+# silently buys approval power is the defect the registry split exists to stop. A verdict naming it
+# as PRODUCED BY is accepted; a verdict with it in APPROVED BY is refused.
+CEO development team
 
 # `delwaqtyapp` is not a lane. It is the account that posts the verdicts through the API, and
 # twelve verdict comments on six pull requests have carried it as a PRODUCED BY. It is listed so

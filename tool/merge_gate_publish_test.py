@@ -83,7 +83,8 @@ for a in "$@"; do
 done
 case "$url" in
   */pulls/*)
-    printf '{"head":{"sha":"%s"},"base":{"sha":"%s"}}\n' "$SIM_HEAD" "$SIM_HEAD"; exit 0 ;;
+    bjson=${SIM_BODY_JSON:-'""'}
+    printf '{"head":{"sha":"%s"},"base":{"sha":"%s"},"body":%s}\n' "$SIM_HEAD" "$SIM_HEAD" "$bjson"; exit 0 ;;
   */comments*)
     n=$(cat "$SIM_DIR/ncomments" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$SIM_DIR/ncomments"
     IFS='|' read -r -a lists <<< "$SIM_COMMENTS_SEQ"
@@ -126,6 +127,10 @@ def invoke(step_script, work, env):
     full.update(env)
     full["PATH"] = run_block(os.path.join(work, "bin"))
     full["SIM_DIR"] = work
+    # The step writes the gate output to $RUNNER_TEMP and the guard reads it back from there.
+    # Unset, the path is /gate-output.txt, which the sandbox cannot write, and the guard reads
+    # nothing and allows - a guard that passes for the wrong reason in every case at once.
+    full["RUNNER_TEMP"] = work
     return subprocess.run(["bash", path], cwd=work, env=full, capture_output=True, text=True)
 
 
@@ -188,6 +193,11 @@ def comments(*pairs):
     """A comment list, each entry with the id the snapshot reads: (id, body)."""
     return json.dumps([{"id": i, "body": b} for i, b in pairs])
 
+
+CARRY = "3333333333333333333333333333333333333333"
+CARRY_OTHER = "4444444444444444444444444444444444444444"
+# The gate's own line, in the form the guard reads it back out of the gate output file.
+CARRY_OUT = "carry: CARRY-FROM " + CARRY + ", read from the pull request body\n" + PASSED
 
 GO_COMMENTS = comments((5, GO))
 HOLD_COMMENTS = comments((6, HOLD))
@@ -352,7 +362,30 @@ CASES = [
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
              GATE_RC_SEQ="4", GATE_OUT_SEQ="HEAD 21cd2e0e: no GO verdict states PRODUCED BY a registered lane"),
          patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
+    # The publish step calls tool/gate_publish_guard.sh before it publishes anything. Three cases
+    # pin that call: the same carry publishes, a carry the body no longer states publishes nothing,
+    # and an unreadable body publishes nothing. The first is the control - without it, a step that
+    # published nothing at all would pass the other two. The last two are the ones that go red when
+    # the call is removed, and main() proves that by running them against the step with it cut out.
+    case("a body-backed carry the body still states publishes",
+         env(SIM_RUNS=json.dumps(RUN["placeholder"]),
+             SIM_BODY_JSON=json.dumps("CARRY-FROM: " + CARRY),
+             GATE_RC_SEQ="0", GATE_OUT_SEQ=CARRY_OUT),
+         patched_with(conclusion="success")),
+    case("a body whose carry changed publishes nothing",
+         env(SIM_RUNS=json.dumps(RUN["placeholder"]),
+             SIM_BODY_JSON=json.dumps("CARRY-FROM: " + CARRY_OTHER),
+             GATE_RC_SEQ="0", GATE_OUT_SEQ=CARRY_OUT),
+         nothing),
+    case("an unreadable body publishes nothing",
+         env(SIM_RUNS=json.dumps(RUN["placeholder"]),
+             SIM_BODY_JSON=json.dumps(""),
+             GATE_RC_SEQ="0", GATE_OUT_SEQ=CARRY_OUT),
+         nothing),
 ]
+
+GUARD_CASES = {"a body whose carry changed publishes nothing",
+               "an unreadable body publishes nothing"}
 
 RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",
               "a GO is present and the second read still refuses: the push run may say no",
@@ -369,6 +402,12 @@ def prepare(tmp):
     with open(os.path.join(tmp, "tool", "merge_gate.sh"), "w") as fh:
         fh.write(STUB_GATE)
     os.chmod(os.path.join(tmp, "tool", "merge_gate.sh"), 0o755)
+    # The publish step calls the guard by its own path, so the sandbox has to hold the real one.
+    # A sandbox that stubbed the guard would go green on a step that never calls it, which is the
+    # exact blindness this file exists to prevent.
+    shutil.copyfile(os.path.join(ROOT, "tool", "gate_publish_guard.sh"),
+                    os.path.join(tmp, "tool", "gate_publish_guard.sh"))
+    os.chmod(os.path.join(tmp, "tool", "gate_publish_guard.sh"), 0o755)
 
 
 def fresh(tmp, tag):
@@ -411,12 +450,23 @@ def main():
     end = gate.index("\nfi\n", start) + len("\nfi\n")
     mutant = gate[:start] + gate[end:]
 
+    # The same step with the guard call cut out. The two guard cases must publish when it is gone,
+    # or they are not testing the call - a case that cannot fail is a case that proves nothing.
+    guard_marker = 'if ! bash tool/gate_publish_guard.sh'
+    if guard_marker not in gate:
+        raise SystemExit("the publish step does not call the guard, so this test cannot check it")
+    gstart = gate.index(guard_marker)
+    gend = gate.index("\nfi\n", gstart) + len("\nfi\n")
+    no_guard = gate[:gstart] + gate[gend:]
+
     tmp = tempfile.mkdtemp(prefix="merge-gate-publish-")
     try:
         print("the step as written: %d cases" % len(CASES))
         bad = run_suite(gate, tmp, "real")
         print("the step with the re-read removed: the race cases must go red")
         mutant_bad = run_suite(mutant, tmp, "mutant")
+        print("the step with the guard call removed: the guard cases must go red")
+        guard_bad = run_suite(no_guard, tmp, "noguard")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -424,11 +474,17 @@ def main():
     for name in sorted(survived):
         print("FAIL  %s stayed green without the re-read, so it does not test it" % name)
 
-    if bad or survived:
-        print("merge gate publication: %d case(s) failed, %d race case(s) unguarded" % (len(bad), len(survived)))
+    unguarded = GUARD_CASES - set(guard_bad)
+    for name in sorted(unguarded):
+        print("FAIL  %s stayed green without the guard call, so it does not test it" % name)
+
+    if bad or survived or unguarded:
+        print("merge gate publication: %d case(s) failed, %d race case(s) unguarded, "
+              "%d guard case(s) unguarded" % (len(bad), len(survived), len(unguarded)))
         return 1
-    print("merge gate publication: %d cases green, and the %d race cases go red without the re-read"
-          % (len(CASES), len(RACE_CASES)))
+    print("merge gate publication: %d cases green, the %d race cases go red without the re-read, "
+          "and the %d guard cases go red without the guard call"
+          % (len(CASES), len(RACE_CASES), len(GUARD_CASES)))
     return 0
 
 

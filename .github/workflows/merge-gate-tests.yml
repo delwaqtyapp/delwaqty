@@ -44,6 +44,13 @@ jobs:
         run: bash tool/merge_gate.sh --self-test
       - name: A dispatch naming a moved head is refused
         run: bash tool/gate_dispatch_guard.sh --self-test
+      - name: The publication guard, its own four behaviours
+        # The guard runs inside both publish steps, and the publication test above copies the real
+        # one into its sandbox, so it is executed there. What nothing ran until now is its own
+        # --self-test: the same carry publishes, a carry the body no longer states publishes
+        # nothing, an unreadable body publishes nothing, and a flag carry is not re-read at all.
+        # Those four passed locally and had never been executed by CI.
+        run: bash tool/gate_publish_guard.sh --self-test
       - name: The publication step, case by case
         # Extracts the run: block out of merge-gate.yml and drives it with curl and merge_gate.sh
         # stubbed, then does it again with the re-read removed and requires the race cases to go red.

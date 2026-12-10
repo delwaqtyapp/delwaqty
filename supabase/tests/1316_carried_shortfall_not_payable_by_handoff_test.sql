@@ -167,13 +167,9 @@ BEGIN
   v_tap := public.confirm_handoff(v_o_short);
   PERFORM set_config('role', 'postgres', true);
 
-  ASSERT coalesce((v_tap->>'ok')::boolean, false),
-    '1316: confirming the handoff of an order that carries a shortfall must still answer ok, got ' || v_tap::text;
-  ASSERT v_tap ? 'settled' AND (v_tap->>'settled')::boolean IS FALSE,
-    '1316: the answer claims a settlement the call did not make, got ' || v_tap::text;
-  ASSERT (v_tap->>'carried_shortfall_open')::numeric = 40,
-    '1316: the answer must name the 40 still owed, got ' || v_tap::text;
-
+  -- The row state first: a mutant that leaves the guard dead must fail HERE, on the money, not on
+  -- the wording of the answer. The payload assertions come second, so a red names the defect
+  -- rather than the sentence that describes it.
   SELECT * INTO v_carry FROM public.driver_obligations WHERE id = v_carry_id;
   ASSERT v_carry.status = 'open',
     '1316: the carried 40 is no longer owed after confirm_handoff: the carry row is '
@@ -190,6 +186,13 @@ BEGIN
    WHERE order_id = v_o_short AND kind = 'goods' AND status = 'open' AND amount = 40;
   ASSERT n = 1,
     '1316: the open obligation on the order must be the carried 40; ' || n || ' open row(s) hold 40';
+
+  ASSERT coalesce((v_tap->>'ok')::boolean, false),
+    '1316: confirming the handoff of an order that carries a shortfall must still answer ok, got ' || v_tap::text;
+  ASSERT v_tap ? 'settled' AND (v_tap->>'settled')::boolean IS FALSE,
+    '1316: the answer claims a settlement the call did not make, got ' || v_tap::text;
+  ASSERT (v_tap->>'carried_shortfall_open')::numeric = 40,
+    '1316: the answer must name the 40 still owed, got ' || v_tap::text;
 
   SELECT * INTO v_row FROM public.driver_obligations WHERE id = v_ob_short;
   ASSERT v_row.status = 'settled' AND v_row.settled_amount = 60,

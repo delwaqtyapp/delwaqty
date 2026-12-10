@@ -20,7 +20,15 @@
 -- only thing broken is the read. So each call is made as the admin and the inspection between them
 -- is made as the owner. Nothing is granted here; the tables stay closed to the client roles.
 --
--- UNEXECUTED. Nothing in this file has been run.
+-- WHAT HAS AND HAS NOT HAPPENED TO THIS FILE. Two claims, and both are true at
+-- once. It HAS been run: pgTAP runs this file against a database built by the
+-- migration chain, and it is green at the head it ships on, in the same run that
+-- applied 1324 and proved the refusal. It has NOT been run against production,
+-- and nothing in this file has touched a database outside a CI run. The line
+-- that used to stand here said "UNEXECUTED. Nothing in this file has been run",
+-- which was true when it was written and stopped being true at the first green
+-- run: a sentence about the state of the work is only true at the moment it is
+-- written, and every head after that is a chance for it to be false.
 
 BEGIN;
 

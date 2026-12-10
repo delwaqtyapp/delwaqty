@@ -52,6 +52,71 @@ REVOKE ALL ON FUNCTION public.driver_application_documents_ready(uuid) FROM PUBL
 DROP FUNCTION IF EXISTS public.set_require_captain_vehicle_documents(boolean);
 ALTER TABLE public.platform_settings DROP COLUMN IF EXISTS require_captain_vehicle_documents;
 
+-- The third body: guard_platform_settings_owner_fields, restored to 443's text verbatim, because a
+-- rollback that left the captain branch in place would keep a control the migration was rolled back
+-- for. The postcheck below requires the pre-image digest, so a restore that did not take cannot pass.
+CREATE OR REPLACE FUNCTION public.guard_platform_settings_owner_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    IF TG_OP = 'UPDATE' AND NEW.require_provider_documents IS DISTINCT FROM OLD.require_provider_documents THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change provider document requirements';
+      END IF;
+    ELSIF TG_OP = 'INSERT' AND NEW.require_provider_documents IS TRUE THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change provider document requirements';
+      END IF;
+    END IF;
+    -- 393: cancellation/refusal suspension durations are owner-only.
+    IF NEW.cancel_suspension_days IS DISTINCT FROM OLD.cancel_suspension_days THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the cancellation suspension duration';
+      END IF;
+    END IF;
+    IF NEW.refusal_suspension_days IS DISTINCT FROM OLD.refusal_suspension_days THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the refusal suspension duration';
+      END IF;
+    END IF;
+    -- 443: the WhatsApp OTP destination is owner-only.
+    IF NEW.whatsapp_otp_number IS DISTINCT FROM OLD.whatsapp_otp_number THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the WhatsApp OTP destination';
+      END IF;
+    END IF;
+    -- 442/S4 (preserved by the 443 rebase): feature flags are owner-only.
+    IF TG_OP = 'UPDATE' AND NEW.feature_flags IS DISTINCT FROM OLD.feature_flags THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change feature flags';
+      END IF;
+    ELSIF TG_OP = 'INSERT' AND NEW.feature_flags IS DISTINCT FROM '{}'::jsonb THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can set feature flags';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DO $post_guard1314$
+DECLARE
+  v_md5 text;
+BEGIN
+  SELECT md5(p.prosrc) INTO v_md5
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'guard_platform_settings_owner_fields';
+  IF v_md5 IS DISTINCT FROM '074e58ae24b148f7441b91c8db05d45e' THEN
+    RAISE EXCEPTION '1314 rollback: guard_platform_settings_owner_fields is md5 %, not the 443 pre-image 074e58ae24b148f7441b91c8db05d45e; the restore did not take', coalesce(v_md5,'absent');
+  END IF;
+END
+$post_guard1314$;
+
 DO $post1314$
 DECLARE
   v_ready text;

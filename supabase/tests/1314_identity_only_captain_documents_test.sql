@@ -10,7 +10,7 @@
 -- proves the flip is read at call time: the same session sees the new answer on the next call with
 -- no reconnect, no deploy and no re-created function.
 BEGIN;
-SELECT plan(7);
+SELECT plan(9);
 
 INSERT INTO storage.objects (bucket_id, name) VALUES ('identity-documents', 'test/id-1314.jpg');
 
@@ -65,6 +65,32 @@ SELECT is(
   public.driver_application_documents_ready('00000000-0000-0000-0000-000000001401'),
   true,
   'switched back off: the captain passes again, so the flip takes effect on the next call rather than at deploy');
+
+-- THE SWITCH IS OWNER-ONLY AT THE TABLE, WHICH IS THE ASSERTION THE RPC DOES NOT COVER. platform_settings
+-- carries an admin UPDATE policy (_is_country_admin_uid since 367:104), so a country admin passes the
+-- row check and guard_platform_settings_owner_fields is the only thing between them and this column.
+-- A direct UPDATE with a country admin's claims must raise; the owner's must be allowed.
+INSERT INTO public.users (id, email, role) VALUES
+  ('00000000-0000-0000-0000-0000000014b1', 'owner-1314@test.invalid', 'owner'),
+  ('00000000-0000-0000-0000-0000000014b2', 'country-admin-1314@test.invalid', 'admin')
+ON CONFLICT (id) DO NOTHING;
+
+SELECT set_config('request.jwt.claims',
+                  json_build_object('sub','00000000-0000-0000-0000-0000000014b2','role','authenticated')::text,
+                  true);
+SELECT throws_ok(
+  $$ UPDATE public.platform_settings SET require_captain_vehicle_documents = true WHERE id = 'default' $$,
+  'P0001',
+  'Only the platform owner can change captain document requirements',
+  'a country admin cannot set the captain switch with a direct UPDATE: the RPC is not the attack surface');
+
+SELECT set_config('request.jwt.claims',
+                  json_build_object('sub','00000000-0000-0000-0000-0000000014b1','role','authenticated')::text,
+                  true);
+SELECT lives_ok(
+  $$ UPDATE public.platform_settings SET require_captain_vehicle_documents = true WHERE id = 'default' $$,
+  'the platform owner can set it, so the refusal above is the role and not a broken trigger');
+SELECT set_config('request.jwt.claims', '', true);
 
 SELECT * FROM finish();
 ROLLBACK;

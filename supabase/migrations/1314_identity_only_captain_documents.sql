@@ -61,6 +61,95 @@
 ALTER TABLE public.platform_settings
   ADD COLUMN IF NOT EXISTS require_captain_vehicle_documents boolean NOT NULL DEFAULT false;
 
+-- THE SWITCH IS OWNER-ONLY AT THE TABLE, NOT ONLY AT THE RPC. guard_platform_settings_owner_fields
+-- (live body 443_whatsapp_otp_number_rebased.sql, BEFORE INSERT OR UPDATE) refuses a non-owner on
+-- five columns and knows nothing about a sixth. platform_settings' admin UPDATE policy is
+-- USING (public._is_country_admin_uid(auth.uid())) since 367:104, so any active country admin
+-- passes the row check and the trigger is the only thing between them and a column write. An
+-- owner-gated setter beside a column any country admin can set is not owner-only, so the branch
+-- below is part of this file and the RPC is not the whole control.
+--
+-- The branch mirrors the provider one, including its TG_OP shape: an UPDATE compares against OLD,
+-- an INSERT has no OLD, so an INSERT is judged on the value alone. Three other branches in this
+-- trigger read OLD with no TG_OP guard and therefore raise 'record "old" is not assigned yet' for
+-- any authenticated INSERT - a separate defect, already recorded elsewhere, and deliberately not
+-- carried by this file.
+--
+-- PIN. The body replaced here is md5 074e58ae24b148f7441b91c8db05d45e length 2005, measured on
+-- PG 17 on 2026-12-10 by installing 443's text and reading prosrc back.
+DO $guard1314$
+DECLARE
+  v_md5 text;
+  v_len integer;
+BEGIN
+  SELECT md5(p.prosrc), length(p.prosrc) INTO v_md5, v_len
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname = 'guard_platform_settings_owner_fields';
+  IF v_md5 IS DISTINCT FROM '074e58ae24b148f7441b91c8db05d45e' OR v_len IS DISTINCT FROM 2005 THEN
+    RAISE EXCEPTION '1314: guard_platform_settings_owner_fields is md5 % length %, not the body this file was written against (074e58ae24b148f7441b91c8db05d45e / 2005); refusing to patch a body it was not written against', coalesce(v_md5,'absent'), coalesce(v_len::text,'absent');
+  END IF;
+END
+$guard1314$;
+
+CREATE OR REPLACE FUNCTION public.guard_platform_settings_owner_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+  IF auth.uid() IS NOT NULL THEN
+    IF TG_OP = 'UPDATE' AND NEW.require_provider_documents IS DISTINCT FROM OLD.require_provider_documents THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change provider document requirements';
+      END IF;
+    ELSIF TG_OP = 'INSERT' AND NEW.require_provider_documents IS TRUE THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change provider document requirements';
+      END IF;
+    END IF;
+    -- 393: cancellation/refusal suspension durations are owner-only.
+    IF NEW.cancel_suspension_days IS DISTINCT FROM OLD.cancel_suspension_days THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the cancellation suspension duration';
+      END IF;
+    END IF;
+    IF NEW.refusal_suspension_days IS DISTINCT FROM OLD.refusal_suspension_days THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the refusal suspension duration';
+      END IF;
+    END IF;
+    -- 443: the WhatsApp OTP destination is owner-only.
+    IF NEW.whatsapp_otp_number IS DISTINCT FROM OLD.whatsapp_otp_number THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change the WhatsApp OTP destination';
+      END IF;
+    END IF;
+    -- 1314: the captain vehicle-document switch is owner-only, at the table and not only at the RPC.
+    IF TG_OP = 'UPDATE' AND NEW.require_captain_vehicle_documents IS DISTINCT FROM OLD.require_captain_vehicle_documents THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change captain document requirements';
+      END IF;
+    ELSIF TG_OP = 'INSERT' AND NEW.require_captain_vehicle_documents IS TRUE THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change captain document requirements';
+      END IF;
+    END IF;
+    -- 442/S4 (preserved by the 443 rebase): feature flags are owner-only.
+    IF TG_OP = 'UPDATE' AND NEW.feature_flags IS DISTINCT FROM OLD.feature_flags THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can change feature flags';
+      END IF;
+    ELSIF TG_OP = 'INSERT' AND NEW.feature_flags IS DISTINCT FROM '{}'::jsonb THEN
+      IF NOT public._is_owner_uid(auth.uid()) THEN
+        RAISE EXCEPTION 'Only the platform owner can set feature flags';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
 DO $m1314$
 DECLARE
   v_md5  text;
@@ -189,6 +278,14 @@ BEGIN
   END IF;
   IF v_col.is_nullable <> 'NO' OR v_col.column_default IS DISTINCT FROM 'false' THEN
     RAISE EXCEPTION '1314: the switch must be NOT NULL DEFAULT false, found nullable=% default=%', v_col.is_nullable, coalesce(v_col.column_default,'none');
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public' AND p.proname = 'guard_platform_settings_owner_fields'
+       AND position('require_captain_vehicle_documents' in p.prosrc) > 0
+  ) THEN
+    RAISE EXCEPTION '1314: guard_platform_settings_owner_fields does not guard the captain switch, so any country admin could set it through a direct UPDATE';
   END IF;
 
   RAISE NOTICE '1314: both gates now read one rule; the vehicle papers are % (platform_settings.require_captain_vehicle_documents)', CASE WHEN (SELECT require_captain_vehicle_documents FROM public.platform_settings WHERE id='default') THEN 'REQUIRED' ELSE 'optional' END;

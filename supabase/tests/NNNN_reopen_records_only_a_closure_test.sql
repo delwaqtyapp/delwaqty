@@ -194,6 +194,13 @@ BEGIN
    WHERE action = 'OBLIGATION_REOPENED_WITHOUT_CLOSURE' AND resource_id = ob_closed::text;
   ASSERT n = 0,
     format('the control wrote %s without-closure audit row(s) on a row that HAD a closure, so the line no longer means what it says', n);
+  -- The two paths must disagree about the reopen record and agree about the case: a ruling closes the
+  -- case it was made on whichever shape the obligation had, and a queue row left disputed after a
+  -- ruling is a case a human has to find twice.
+  SELECT * INTO q FROM public.cash_settlement_queue WHERE id = q_closed;
+  ASSERT q.state = 'resolved' AND q.resolution = 'shop_refunded' AND q.resolved_at IS NOT NULL,
+    format('the control case is %s / %s with resolved_at %s: the two paths must agree about what happens to the case',
+           q.state, coalesce(q.resolution, 'null'), coalesce(q.resolved_at::text, 'null'));
 END
 $$;
 

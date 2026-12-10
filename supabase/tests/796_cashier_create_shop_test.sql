@@ -95,7 +95,13 @@ BEGIN
     '796 j: the refused call still created a shop';
 END $$;
 
--- 6: an unknown type falls back instead of failing the whole call
+-- 6: a type the constraint does not allow is refused, and nothing is created
+--
+-- This block used to assert the opposite: that an unknown type fell back to 'general'. That
+-- fallback was the defect 1082 removed - it rewrote thirty-one of the constraint's forty-five
+-- legal values, and merchants.type is the key get_commission_rate() looks up. A test that
+-- keeps asserting the old behaviour is how the defect comes back, so it now asserts the
+-- refusal and that the refusal left no shop behind.
 SET LOCAL ROLE authenticated;
 DO $$
 DECLARE
@@ -105,18 +111,20 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
 
   r := public.cashier_create_shop('محل', 'not_a_real_type');
-  ASSERT (r->>'ok')::boolean, '796 k: an unknown type failed the whole call: ' || r::text;
-  PERFORM set_config('z796.other_shop', r->>'shop_id', true);
+  ASSERT (r->>'ok')::boolean = false, '796 k: an unknown type was accepted: ' || r::text;
+  ASSERT r->>'reason' = 'TYPE_NOT_ALLOWED', '796 l: an unknown type was refused for the wrong reason: ' || r::text;
+  ASSERT r->>'type' = 'not_a_real_type', '796 p: the refusal did not name the value the caller sent: ' || r::text;
 END $$;
 RESET ROLE;
 
 DO $$
-DECLARE
-  v_type text;
 BEGIN
-  SELECT type INTO v_type FROM public.merchants
-   WHERE id = current_setting('z796.other_shop')::uuid;
-  ASSERT v_type = 'general', '796 l: an unknown type must fall back to general, got ' || coalesce(v_type, 'null');
+  ASSERT NOT EXISTS (SELECT 1 FROM public.merchants
+                      WHERE owner_user_id = current_setting('z796.other')::uuid),
+    '796 q: a refused type still created a shop';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_accounts
+                      WHERE user_id = current_setting('z796.other')::uuid),
+    '796 r: a refused type still created a cashier account';
 END $$;
 
 -- 7: a suspended account names nothing

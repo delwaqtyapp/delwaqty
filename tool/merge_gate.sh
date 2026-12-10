@@ -49,6 +49,11 @@ norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ */
 # signed by both lanes in front of the owner was refused on a capital letter and a prefix. So the
 # comparison is on this key, while what the verdicts actually said is still printed verbatim.
 lane_canon() { norm "$1" | sed 's/^delwaqty //'; }
+# lane_canon strips a leading `delwaqty ` and normalises case and spacing. It deliberately does not
+# turn a hyphen into a space, because `cashier lane` and `cashier-lane` are two different strings and
+# collapsing them would merge lanes that are genuinely different. So a lane that signs with a spaced
+# form of a hyphenated name is refused until a line for that spelling is added to tool/lanes.txt.
+# That is a known refusal waiting to happen, recorded here rather than silently generalised.
 
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
 canon_set() {
@@ -72,12 +77,33 @@ canon_set() {
 # to judge yet" the gate is supposed to post for a head nobody has reviewed.
 producers_at_head() {
   jq -r --arg head "$2" --arg mut "$MUTANT" '
+    def names_head($h):
+      if $mut == "strict_head" then . == $h
+      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+        | (($s | length) >= 7) and ($h | startswith($s))
+      end;
     [ .[]
       | select(.body|test("(?m)^VERDICT:\\s*GO"))
       | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
-          h: ([.body | scan("(?m)^HEAD:[ ]*([0-9a-fA-F]+)")] | (.[0][0] // "")) }
-      | select($mut == "producer_from_any_head" or .h == $head)
+          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
+      | select($mut == "producer_from_any_head" or (.h | names_head($head)))
       | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+}
+
+# names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
+# One reader for both sides of the comparison. A HEAD line is read the way
+# check_pr_verdict.py's names_head() reads it: backticks and asterisks stripped, lower-cased, a
+# prefix of at least seven characters. If the approver path accepted `3bca70d3` while the producer
+# path counted no producer for the same comment, a head whose verdicts all carry an abbreviated HEAD
+# line would read NO VERDICT YET and post neutral - the signed pull request that looks unreviewed.
+names_tree() {
+  local s=$1 head=$2
+  if [ "$MUTANT" = "strict_head" ]; then [ "$s" = "$head" ] && return 0; return 1; fi
+  [ -n "$s" ] || return 1
+  s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
+  [ "${#s}" -ge 7 ] || return 1
+  case "$head" in "$s"*) return 0 ;; esac
+  return 1
 }
 
 # The lane registry: the only producer and approver names the gate will accept. Read from the same
@@ -195,9 +221,16 @@ gate() {
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
+    # The approving set is compared against a canonical producer, so the lane a GO names is
+    # canonicalised here too. Comparing a canonical producer against a normed approver used two
+    # alphabets: `delwaqty ci lane` became `ci lane` on the producing side and stayed
+    # `delwaqty ci lane` on the approving side, so the producing lane was never subtracted and its
+    # own GO counted as one of the two lanes a money path needs. The HOLD path below keeps the
+    # normed spelling, because there it matches the text a lane wrote rather than the lane's key.
+    lane_key=$(lane_canon "$lane")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && [ "$ch" = "$head" ] && [ -n "$lane" ] && go_lanes+=("$lane") ;;
+      GO) [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ] && go_lanes+=("$lane_key") ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
@@ -245,7 +278,7 @@ gate() {
   fi
 
   if [ -n "$approved" ]; then
-    if grep -qx "$(norm "$approved")" <<<"$(printf '%s\n' "${go_lanes[@]:-}")"; then :; else
+    if grep -qx "$(lane_canon "$(norm "$approved")")" <<<"$(printf '%s\n' "${go_lanes[@]:-}")"; then :; else
       echo "APPROVER CONTRADICTION: no GO naming this head names '$approved'"; fails=$((fails+1))
     fi
   fi
@@ -412,10 +445,26 @@ APPROVED BY: security reviewer
   pc=$(canon_set "$(producers_at_head "$tmp/zspell.json" "$head")")
   if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zf two lanes naming one producer two ways agree at the head"
   else failn=$((failn+1)); echo "FAIL  zf producers at the head said '$pc', wanted 'ci lane'"; fi
+  # The producing lane's own GO is not a second lane, however that lane spells itself. Before the
+  # approving set was canonicalised, `delwaqty ci lane` was subtracted as `ci lane` while its own GO
+  # stayed `delwaqty ci lane`, so a money change carried by one lane counted that lane twice and
+  # passed on a single independent review. This case is red on the old code and green on the fix.
+  w "$(cmt "$(body "$head" GO 'delwaqty ci lane' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 3)" > "$tmp/zh.json"
+  run_case "zh the producing lane's own GO, spelled with the prefix, is not a second lane" 2 "$tmp/money.json" "ci lane" "" "$tmp/zh.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$other" GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zold.json"
   pc=$(producers_at_head "$tmp/zold.json" "$head")
   if [ -z "$pc" ]; then pass=$((pass+1)); echo "PASS  zg a GO naming an older head contributes no producer at this one"
   else failn=$((failn+1)); echo "FAIL  zg an older GO supplied producer '$pc' at a head it does not name"; fi
+  # One reader for both sides: an abbreviated, backticked HEAD line names the same head whether the
+  # gate is counting an approver or reading the producer, so a head whose verdicts all abbreviate
+  # reads as reviewed rather than as NO VERDICT YET.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body '`1111111`' GO 'code reviewer' 'ci lane')" 3)" > "$tmp/zi.json"
+  run_case "zi an abbreviated, backticked HEAD line counts as an approver at this head" 0 "$tmp/money.json" "ci lane" "" "$tmp/zi.json"
+  w "$(cmt "$(body '`1111111`' GO 'code reviewer' 'ci lane')" 2)" > "$tmp/zj.json"
+  pc=$(producers_at_head "$tmp/zj.json" "$head")
+  if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zj producers_at_head reads the same abbreviated HEAD line"
+  else failn=$((failn+1)); echo "FAIL  zj producers_at_head said '$pc' for an abbreviated HEAD line, wanted 'ci lane'"; fi
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -462,6 +511,7 @@ mutations() {
   mutate no_staleness u
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
+  mutate strict_head zi zj
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

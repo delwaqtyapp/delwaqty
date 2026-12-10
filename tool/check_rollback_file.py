@@ -52,6 +52,52 @@ With no argument it checks every file under `supabase/rollback`, which is how CI
 runs it. Until that was added, CI only ever ran `--self-test`: the scanner was
 proven and no file in this repository was ever read by it, so a rollback with a
 top-level BEGIN went green and the runner refused it at apply time instead.
+
+## The shape of a reversal
+
+The standard is four parts, decided 2026-12-10 and written out in
+`docs/rollback-standard.md`:
+
+  1. A rollback reverses a function by restoring a full known-good body with
+     CREATE OR REPLACE. Never by surgery on the live body: no grepping for a
+     comment, no anchored string replacement, no counting occurrences.
+  2. It carries a drift pin: before it replaces, it asserts the body it is
+     replacing is the one it expected.
+  3. It asserts the shape of what it restored: contains the guard it must have,
+     does not contain the one it must not.
+  4. Every rollback file gets one execution in CI - apply, rollback, reapply.
+     That half is a separate child and is not checked here; a file can satisfy
+     every rule below and still be one nobody has ever run.
+
+Parts 1 to 3 are checked here, per file, as four findings:
+
+  surgery         reads the installed definition and executes a modified copy of
+                  it (EXECUTE replace(<body>, ...), or EXECUTE of a variable
+                  built from the body). The failure this hides: when the anchor
+                  is absent the file either raises or, worse, skips that one
+                  patch and does the rest of its work anyway.
+  fragment-guard  tests a fragment against the installed body - position(...),
+                  strpos(...), or the length(x)-length(replace(...)) count - and
+                  branches on it. Correct only while the function's wording
+                  never changes, and nothing detects when it does.
+  no-pin          restores with CREATE OR REPLACE and never asserts that the
+                  body it is replacing is the expected one, so a later edit to
+                  that function turns the rollback into a silent reversal of the
+                  wrong thing. 1305 did exactly that: it restored
+                  admin_set_user_role with the new body, wider than the one it
+                  was meant to put back.
+  no-shape-assert restores and then asserts nothing about what it restored.
+
+Every finding is baselined in `tool/rollback_shape_baseline.txt` for the files
+that were written before the standard, one line per file and class with the
+exact count, so this check is green on today's corpus and red on the next file
+that adds one. The counts can only come down: a file whose count falls below its
+line fails until the line is edited, which is what makes the list shrink.
+
+What a checker cannot see, and a reviewer must: whether the restored body is the
+*right* known-good body. A full CREATE OR REPLACE of the wrong text passes all
+four findings. Part 4 is the only thing that catches it, and until that child
+exists the answer to "was this rollback ever run" is still no.
 """
 
 import argparse
@@ -638,6 +684,7 @@ def self_test():
             failures += 1
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
+    failures += shape_self_test()
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, len(cases)))
         return 1
@@ -645,10 +692,326 @@ def self_test():
     return 0
 
 
+SHAPE_BASELINE = Path(__file__).resolve().parent / "rollback_shape_baseline.txt"
+
+BODY_READ = re.compile(r"(pg_get_functiondef|pg_get_viewdef)\s*\(|\bprosrc\b", re.I)
+DECLARE_WORD = re.compile(r"\bdeclare\b", re.I)
+BEGIN_WORD = re.compile(r"\bbegin\b", re.I)
+INTO_VAR = re.compile(r"\binto\s+([A-Za-z_]\w*)", re.I)
+REPLACE_OF = re.compile(r"replace\s*\(\s*([A-Za-z_]\w*)", re.I)
+EXEC_REPLACE = re.compile(r"execute\s+replace\s*\(\s*([A-Za-z_]\w*)", re.I)
+EXEC_VAR = re.compile(r"execute\s+([A-Za-z_]\w*)\s*;", re.I)
+EXEC_FORMAT = re.compile(r"execute\s+format\s*\(([^;]{0,900}?)\)\s*;", re.I | re.S)
+FRAGMENT_TEST = re.compile(
+    r"\b(?:position|strpos)\s*\([^;]{0,900}?\bin\s+([A-Za-z_]\w*)\s*\)", re.I | re.S)
+FRAGMENT_TEST_ALT = re.compile(r"\bstrpos\s*\(\s*([A-Za-z_]\w*)\s*,", re.I)
+COUNT_IDIOM = re.compile(
+    r"length\s*\(\s*([A-Za-z_]\w*)\s*\)\s*-\s*length\s*\(\s*replace\s*\(\s*\1\s*,", re.I)
+RESTORE = re.compile(r"create\s+or\s+replace\s+(?:function|procedure|view)", re.I)
+PIN_DIRECT = re.compile(
+    r"(?:md5|digest)\s*\(\s*(?:pg_get_functiondef|pg_get_viewdef)\s*\("
+    r"|(?:pg_get_functiondef|pg_get_viewdef)\s*\([^()]*\)\s*(?:<>|!=|\bis\s+distinct\s+from\b)",
+    re.I)
+PIN_SITE = re.compile(
+    r"(?:md5|digest)\s*\(\s*([A-Za-z_]\w*)\s*[,)]|[^A-Za-z_]([A-Za-z_]\w*)\s*(?:<>|!=|\bis\s+distinct\s+from\b)",
+    re.I)
+SHAPE_ASSERT = re.compile(r"\bassert\b|raise\s+exception", re.I)
+IDENT = re.compile(r"[A-Za-z_]\w*")
+SHAPE_CLASSES = ("surgery", "fragment-guard", "no-pin", "one-sided-pin",
+                 "pin-not-both-ways", "no-shape-assert")
+SHAPE_REASONS = {
+    "surgery": "reverses a function by editing the live body instead of restoring a full one (standard part 1)",
+    "fragment-guard": "decides or verifies a reversal by grepping a fragment of the installed body (standard part 1)",
+    "no-pin": "restores a body with no drift pin on the body being replaced (standard part 2)",
+    "one-sided-pin": "pins the body it replaces but not the body it installs, so a later patch is undone silently (standard part 5)",
+    "pin-not-both-ways": "carries both pins but never compares the installed body against them after the restore, so the restore is unverified (standard part 5)",
+    "no-shape-assert": "restores a body and asserts nothing about what it restored (standard part 3)",
+}
+
+
+def _line(code, offset):
+    return code.count("\n", 0, offset) + 1
+
+
+def declared_names(code):
+    """Every variable a DECLARE block declares, lowercased.
+
+    Read from the DECLARE block rather than from the assignment, because the
+    assignment is ambiguous: `v text := pg_get_functiondef(...)` has two
+    identifiers before the `:=`, and a pattern that starts at the first of them
+    walks back into the statement before it and captures `DO`. The name is the
+    first identifier of its own declaration, and that is where it is read.
+    """
+    names = set()
+    for m in DECLARE_WORD.finditer(code):
+        tail = code[m.end():]
+        begin = BEGIN_WORD.search(tail)
+        block = tail[:begin.start()] if begin else tail
+        for decl in block.split(";"):
+            name = re.match(r"\s*([A-Za-z_]\w*)", decl)
+            if name:
+                names.add(name.group(1).lower())
+    return names
+
+
+def assignments(code, declared):
+    """[(name, text)] for every := or INTO whose left side is a declared variable."""
+    pairs = []
+    for m in re.finditer(r":=", code):
+        end = code.find(";", m.end())
+        end = len(code) if end == -1 else end
+        rhs = code[m.end():end]
+        lhs = code[max(0, m.start() - 120):m.start()]
+        for candidate in reversed(IDENT.findall(lhs)):
+            if candidate.lower() in declared:
+                pairs.append((candidate.lower(), rhs))
+                break
+    for m in INTO_VAR.finditer(code):
+        name = m.group(1).lower()
+        if name not in declared:
+            continue
+        seg_start = max(code.rfind(";", 0, m.start()), code.rfind("begin", 0, m.start()))
+        pairs.append((name, code[seg_start + 1:m.end() + 400]))
+    return pairs
+
+
+def body_variables(code):
+    """The declared variables whose value is an installed definition, or derived from one."""
+    declared = declared_names(code)
+    pairs = assignments(code, declared)
+    body = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, rhs in pairs:
+            if name in body:
+                continue
+            if BODY_READ.search(rhs) or any(
+                    g.lower() in body for g in REPLACE_OF.findall(rhs)):
+                body.add(name)
+                changed = True
+    return body
+
+
+def shape_findings(text):
+    """[(class, line)] for the five findings this file can see.
+
+    Comments are blanked first, and that is load bearing in both directions: a
+    rollback that *talks about* position() in a header comment must not be
+    flagged, and a rollback that hides a fragment guard behind a comment must
+    still be read. String literals are blanked with them, because the fragment
+    being grepped for is a literal and a literal that begins with `--` - every
+    comment marker this rule exists for - would otherwise be read as a comment
+    and blank the rest of its line.
+    """
+    code = mask(text)
+    if not code.strip():
+        return []
+
+    body = body_variables(code)
+    found = []
+    if body:
+        for m in EXEC_REPLACE.finditer(code):
+            if m.group(1).lower() in body:
+                found.append(("surgery", _line(code, m.start())))
+        for m in EXEC_VAR.finditer(code):
+            if m.group(1).lower() in body:
+                found.append(("surgery", _line(code, m.start())))
+        for m in EXEC_FORMAT.finditer(code):
+            if any(i.lower() in body for i in IDENT.findall(m.group(1))):
+                found.append(("surgery", _line(code, m.start())))
+        for rx in (FRAGMENT_TEST, FRAGMENT_TEST_ALT):
+            for m in rx.finditer(code):
+                if m.group(1).lower() in body:
+                    found.append(("fragment-guard", _line(code, m.start())))
+        for m in COUNT_IDIOM.finditer(code):
+            if m.group(1).lower() in body:
+                found.append(("fragment-guard", _line(code, m.start())))
+
+    restores = list(RESTORE.finditer(code))
+    if restores:
+        sites = [m.start() for m in PIN_DIRECT.finditer(code)]
+        for m in PIN_SITE.finditer(code):
+            name = (m.group(1) or m.group(2) or "").lower()
+            if name in body:
+                sites.append(m.start())
+        before = [s for s in sites if s < restores[0].start()]
+        after = [s for s in sites if s > restores[-1].end()]
+        if not sites:
+            found.append(("no-pin", _line(code, restores[0].start())))
+        elif len(sites) == 1:
+            found.append(("one-sided-pin", _line(code, restores[0].start())))
+        elif not before or not after:
+            found.append(("pin-not-both-ways", _line(code, restores[0].start())))
+        tail = code[restores[-1].end():]
+        if not (SHAPE_ASSERT.search(tail) and (BODY_READ.search(tail) or body)):
+            found.append(("no-shape-assert", _line(code, restores[-1].start())))
+    return found
+
+
+def read_shape_baseline(path):
+    """{file: {class: (count, reason)}} from the baseline file."""
+    entries = {}
+    if not path.exists():
+        return entries
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.rstrip("\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 3:
+                raise SystemExit("::error::%s: not a baseline line: %r" % (path, line))
+            name, cls, count = parts[0].strip(), parts[1].strip(), parts[2].strip()
+            if cls not in SHAPE_CLASSES:
+                raise SystemExit("::error::%s: unknown class %r" % (path, cls))
+            try:
+                entries.setdefault(name, {})[cls] = (int(count),
+                                                     parts[3].strip() if len(parts) > 3 else "")
+            except ValueError:
+                raise SystemExit("::error::%s: count is not a number: %r" % (path, line))
+    return entries
+
+
+def shape_check(paths, baseline_path, out=sys.stdout):
+    """Report the shape census and return the number of un-baselined findings."""
+    baseline = read_shape_baseline(baseline_path)
+    if not baseline:
+        print("::error::%s is missing or empty, so every file with a finding fails. "
+              "An absent baseline is not a pass." % baseline_path)
+    seen = set()
+    unbaselined = 0
+    totals = dict.fromkeys(SHAPE_CLASSES, 0)
+    files_with = 0
+    for path in paths:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        findings = shape_findings(text)
+        if not findings:
+            continue
+        files_with += 1
+        per = {}
+        for cls, line in findings:
+            per.setdefault(cls, []).append(line)
+        for cls, lines in sorted(per.items()):
+            totals[cls] += len(lines)
+            entry = baseline.get(path.name, {}).get(cls)
+            if entry is None:
+                unbaselined += 1
+                print("::error::%s:%d %s - %s, and the file is not in %s"
+                      % (path.name, lines[0], cls, SHAPE_REASONS[cls], baseline_path.name),
+                      file=out)
+            elif entry[0] != len(lines):
+                unbaselined += 1
+                print("::error::%s:%d %s - the baseline says %d and the file has %d"
+                      % (path.name, lines[0], cls, entry[0], len(lines)), file=out)
+        seen.add(path.name)
+    for name, classes in sorted(baseline.items()):
+        if name not in seen:
+            unbaselined += 1
+            print("::error::%s is in %s with %d finding(s) and has none now, or is gone - "
+                  "delete the line so the list shrinks" % (name, baseline_path.name,
+                                                           sum(c[0] for c in classes.values())),
+                  file=out)
+    print("shape census: %d rollback files, %d with a finding - surgery %d, fragment-guard %d, "
+          "no-pin %d, one-sided-pin %d, pin-not-both-ways %d, no-shape-assert %d; %d un-baselined"
+          % (len(paths), files_with, totals["surgery"], totals["fragment-guard"],
+             totals["no-pin"], totals["one-sided-pin"], totals["pin-not-both-ways"],
+             totals["no-shape-assert"], unbaselined),
+          file=out)
+    return unbaselined
+
+
+def shape_self_test():
+    """Prove each rule fires, and that it does not fire on the shapes it must not."""
+    failures = 0
+    cases = [
+        ("a full-body restore with both pins and a shape assertion",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "BEGIN\n"
+         "  IF md5(v) <> 'abc' THEN RAISE EXCEPTION 'drift'; END IF;\n"
+         "END $d$;\n"
+         "CREATE OR REPLACE FUNCTION public.f() RETURNS void LANGUAGE sql AS $q$ SELECT 1 $q$;\n"
+         "DO $e$ BEGIN\n"
+         "  IF md5(pg_get_functiondef('public.f()'::regprocedure)) <> 'def' THEN RAISE EXCEPTION 'not restored'; END IF;\n"
+         "  ASSERT position('guard' in pg_get_functiondef('public.f()'::regprocedure)) > 0;\n"
+         "END $e$;\n", []),
+        ("surgery: EXECUTE replace over the installed body",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "BEGIN EXECUTE replace(v, 'a', 'b'); END $d$;\n", ["surgery"]),
+        ("surgery: EXECUTE of a variable built from the body",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "  w text;\n"
+         "BEGIN w := replace(v, 'a', 'b'); EXECUTE w; END $d$;\n", ["surgery"]),
+        ("fragment-guard: position on the installed body",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "BEGIN IF position('-- 566: a key is mandatory' in v) = 0 THEN RAISE EXCEPTION 'gone'; END IF; END $d$;\n",
+         ["fragment-guard"]),
+        ("fragment-guard: the count idiom",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure); n int;\n"
+         "BEGIN n := (length(v) - length(replace(v, 'x', ''))) / length('x');\n"
+         "  IF n <> 1 THEN RAISE EXCEPTION 'n=%', n; END IF; END $d$;\n", ["fragment-guard"]),
+        ("no-pin and no-shape-assert: a restore with neither",
+         "CREATE OR REPLACE FUNCTION public.f() RETURNS void LANGUAGE sql AS $q$ SELECT 1 $q$;\n",
+         ["no-pin", "no-shape-assert"]),
+        ("one-sided-pin: one pin and no pin on what it installs",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "BEGIN\n"
+         "  IF md5(v) <> 'abc' THEN RAISE EXCEPTION 'drift'; END IF;\n"
+         "END $d$;\n"
+         "CREATE OR REPLACE FUNCTION public.f() RETURNS void LANGUAGE sql AS $q$ SELECT 1 $q$;\n"
+         "DO $e$ BEGIN\n"
+         "  ASSERT position('guard' in pg_get_functiondef('public.f()'::regprocedure)) > 0;\n"
+         "END $e$;\n", ["one-sided-pin"]),
+        ("pin-not-both-ways: both pins before the restore and none after",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "BEGIN\n"
+         "  IF md5(v) <> 'abc' THEN RAISE EXCEPTION 'drift'; END IF;\n"
+         "  IF md5(v) <> 'abd' THEN RAISE EXCEPTION 'drift'; END IF;\n"
+         "END $d$;\n"
+         "CREATE OR REPLACE FUNCTION public.f() RETURNS void LANGUAGE sql AS $q$ SELECT 1 $q$;\n"
+         "DO $e$ BEGIN\n"
+         "  ASSERT position('guard' in pg_get_functiondef('public.f()'::regprocedure)) > 0;\n"
+         "END $e$;\n", ["pin-not-both-ways"]),
+        ("a fragment test in a comment is not a finding",
+         "DO $d$ DECLARE v text := pg_get_functiondef('public.f()'::regprocedure);\n"
+         "BEGIN\n"
+         "  -- position('x' in v) was the old shape, and this file no longer does it\n"
+         "  /* EXECUTE replace(v, 'a', 'b') */\n"
+         "  IF md5(v) <> 'abc' THEN RAISE EXCEPTION 'drift'; END IF;\n"
+         "END $d$;\n"
+         "CREATE OR REPLACE FUNCTION public.f() RETURNS void LANGUAGE sql AS $q$ SELECT 1 $q$;\n"
+         "DO $e$ BEGIN\n"
+         "  IF md5(pg_get_functiondef('public.f()'::regprocedure)) <> 'def' THEN RAISE EXCEPTION 'no'; END IF;\n"
+         "  ASSERT position('guard' in pg_get_functiondef('public.f()'::regprocedure)) > 0;\n"
+         "END $e$;\n", []),
+        ("a fragment test on a value that is not an installed body is not a finding",
+         "DO $d$ DECLARE v_payload text := 'a b a';\n"
+         "BEGIN IF position('b' in v_payload) = 0 THEN RAISE EXCEPTION 'no b'; END IF; END $d$;\n", []),
+        ("a file with no body read and no restore is not a finding",
+         "DROP TABLE IF EXISTS public.t;\n", []),
+    ]
+    for label, text, want in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "999_x_rollback.sql"
+            path.write_text(text, encoding="utf-8")
+            got = sorted({cls for cls, _line in shape_findings(text)})
+        ok = got == sorted(want)
+        if not ok:
+            failures += 1
+        print("shape self-test %s: %s (expected %s, got %s)"
+              % ("ok" if ok else "FAIL", label, sorted(want), got))
+    if failures:
+        print("shape self-test: %d of %d cases wrong" % (failures, len(cases)))
+    else:
+        print("shape self-test: %d cases ok" % len(cases))
+    return failures
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("file", nargs="?")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--shape-baseline", default=str(SHAPE_BASELINE),
+                        help="baseline of the shape findings this repository already has")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
@@ -666,8 +1029,13 @@ def main():
         print("::error::%d of %d rollback files would defeat the runner's transaction "
               "or state a ledger fact they never read" % (failed, len(paths)))
         return 1
-    print("%d rollback files checked, none would defeat the runner's transaction and "
-          "none states a ledger fact it never read" % len(paths))
+    unbaselined = shape_check(paths, Path(args.shape_baseline))
+    if unbaselined:
+        print("::error::%d shape finding(s) are not in %s, or a baseline line has drifted"
+              % (unbaselined, Path(args.shape_baseline).name))
+        return 1
+    print("%d rollback files checked, none would defeat the runner's transaction, none states "
+          "a ledger fact it never read, and none adds a shape finding" % len(paths))
     return 0
 
 

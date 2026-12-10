@@ -2,6 +2,11 @@
 
 A rollback is not the migration read backwards. It is a second program, written against a database that the forward file has already changed, and it has to be reviewed as one.
 
+The five rules a rollback has to satisfy before it is written are in
+[rollback-standard.md](rollback-standard.md), and `tool/check_rollback_file.py`
+enforces the parts of them a file can be read for. This document is the review:
+the questions to ask about a rollback that already exists.
+
 **A rollback is judged by what it leaves behind when one anchor does not match.**
 
 Every finding below came from asking that question, or from the one question that is not about the file at all.

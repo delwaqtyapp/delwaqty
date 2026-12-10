@@ -43,17 +43,29 @@ NOVERDICT=0
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
 
 # The lane a producer string names, as one comparable key. The registry lists the strings verdicts
-# have actually used, and one lane can appear under more than one of them: `ci lane` and
-# `delwaqty CI lane` are the same lane, and `tool/lanes.txt` carries both. Comparing the raw strings
-# made two verdicts that agree about who produced a change read as a disagreement - a head that was
-# signed by both lanes in front of the owner was refused on a capital letter and a prefix. So the
-# comparison is on this key, while what the verdicts actually said is still printed verbatim.
-lane_canon() { norm "$1" | sed 's/^delwaqty //'; }
-# lane_canon strips a leading `delwaqty ` and normalises case and spacing. It deliberately does not
-# turn a hyphen into a space, because `cashier lane` and `cashier-lane` are two different strings and
-# collapsing them would merge lanes that are genuinely different. So a lane that signs with a spaced
-# form of a hyphenated name is refused until a line for that spelling is added to tool/lanes.txt.
-# That is a known refusal waiting to happen, recorded here rather than silently generalised.
+# have actually used, and one lane can appear under more than one of them: `ci lane`, `delwaqty CI`
+# and `delwaqty-ci` are one lane. Comparing the raw strings made two verdicts that agree about who
+# produced a change read as a disagreement - a head that was signed by both lanes in front of the
+# owner was refused on a capital letter and a prefix. So the comparison is on this key, while what
+# the verdicts actually said is still printed verbatim.
+#
+# One key per lane, whatever the spelling:
+#   - case and runs of spaces are folded;
+#   - a hyphen or an underscore is a space, so `delwaqty-bot` and `Delwaqty Bot` are one lane. This
+#     was deliberately not done at first, on the argument that `cashier lane` and `cashier-lane` are
+#     different strings. They are the same lane, and the argument had a cost nobody measured: a lane
+#     could produce under one spelling and approve under the other, was not subtracted as the
+#     producing lane, and counted as one of the two approvals a money path needs. Measured on
+#     2026-12-10 at 7dcf2d14: PRODUCED BY `Delwaqty Bot` with APPROVED BY `delwaqty-bot` and the
+#     security GO was GATE PASS. PRODUCED BY `Delwaqty CI` with APPROVED BY `Delwaqty CI` - the
+#     identical string - was GATE PASS as well, because the producer key was norm() and the
+#     approver key was this one, so one lane was two keys and signed its own change twice;
+#   - a leading `delwaqty ` and a trailing ` lane` are dropped, so `Delwaqty DB lane` and `db` are
+#     one lane, and `merge lane` and `Delwaqty merge lane` are one lane.
+lane_canon() {
+  if [ "$MUTANT" = "no_lane_canon_fold" ]; then norm "$1" | sed 's/^delwaqty //'; return 0; fi
+  norm "$1" | tr '_-' '  ' | tr -s ' ' | sed -e 's/^delwaqty //' -e 's/ *$//' -e 's/ lane$//'
+}
 
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
 canon_set() {
@@ -118,11 +130,40 @@ names_tree() {
 # whose rules can be pointed at another file by an environment variable is a gate that will be
 # pointed at another file, by someone who believes they are fixing something.
 LANE_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt"
+# The registry is read in two sections, and the gate reads them differently:
+#   [section: lanes]            a lane: usable as PRODUCED BY and as APPROVED BY
+#   [section: producers-only]   a historical appendix: usable as PRODUCED BY, refused as APPROVED BY
+# An entry before the first marker is a lane, so a file whose markers are lost or mistyped behaves as
+# it did before the sections existed. The failure mode of a marker typo must not be "every producer
+# is unregistered" or "every name is accepted".
+lane_section_entries() { # -> "<section><TAB><entry>" per entry, comments stripped
+  awk '
+    { sub(/#.*/, "") }
+    {
+      line = $0
+      gsub(/^[ \t]+|[ \t]+$/, "", line)
+      if (line == "") next
+      if (line ~ /^\[section:[ \t]*lanes[ \t]*\]$/) { sec = "lanes"; next }
+      if (line ~ /^\[section:[ \t]*producers-only[ \t]*\]$/) { sec = "producers"; next }
+      if (sec == "") sec = "lanes"
+      printf "%s\t%s\n", sec, line
+    }
+  ' "$LANE_LIST"
+}
+
+# lane_registered <value> [approver|producer] -> 0 when the registry lists that lane.
+# The default is producer, because a producer is what a caller means when it does not say.
 lane_registered() {
-  local want; want=$(norm "$1")
+  local want mode sec e
+  want=$(lane_canon "$1"); mode=${2:-producer}
   [ -n "$want" ] || return 1
   [ -r "$LANE_LIST" ] || return 1
-  awk '{ sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); print tolower($0) }' "$LANE_LIST" | tr -s ' ' | grep -qxF -- "$want"
+  while IFS=$'\t' read -r sec e; do
+    [ -n "$e" ] || continue
+    [ "$mode" = "approver" ] && [ "$sec" != "lanes" ] && continue
+    [ "$(lane_canon "$e")" = "$want" ] && return 0
+  done < <(lane_section_entries)
+  return 1
 }
 
 # lane_registered_any <list joined by " | "> -> 0 when at least one of the spellings it carries is a
@@ -134,13 +175,13 @@ lane_registered() {
 # GOs named that producer as `DB lane` and `Delwaqty DB lane` and the gate refused the head as
 # unregistered. A head whose verdicts name two different lanes is caught by the disagreement test
 # before this, on the canonical form, so accepting any registered spelling cannot merge two lanes.
-lane_registered_any() {
-  local s
+lane_registered_any() { # <list joined by " | "> [approver|producer]
+  local s mode=${2:-producer}
   # The trailing newline is load-bearing: read returns non-zero at EOF without one, the while body
   # never runs, and every producer reads as unregistered.
   while IFS= read -r s; do
     [ -n "$(norm "$s")" ] || continue
-    lane_registered "$s" && return 0
+    lane_registered "$s" "$mode" && return 0
   done < <(printf '%s\n' "$1" | tr '|' '\n')
   return 1
 }
@@ -202,7 +243,28 @@ gate() {
   local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2}
   local head; head=$(jq -r .head "$dir/pr.json")
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
-  local pnorm; pnorm=$(norm "$produced")
+  # The producer is keyed the same way an approver is. Keying it with norm() made `Delwaqty CI`
+  # produce as `delwaqty ci` and approve as `ci`, so the producing lane was never subtracted and its
+  # own GO counted as one of the two lanes a money path needs.
+  # EVERY lane named as a producer at this head is subtracted, not the newest one. A verdict's
+  # PRODUCED BY is a field two lanes can disagree about, and the safe reading of a disagreement is
+  # that all the lanes it names are suspect as approvers - not that the last one to speak is the one
+  # to trust. Newest-wins was tried in #1632 and the code reviewer broke it with a fixture: the
+  # security GO names cashier-lane as producer, cashier-lane then posts its own GO naming ci lane,
+  # and with only the newest subtracted the producing lane's own signature counts as one of the two
+  # approvals. Measured here: GATE PASS on a money path where one lane approved its own change.
+  local pset=() p
+  if [ "$MUTANT" = "no_union_subtract" ]; then
+    # The rule as it shipped at 7dcf2d14: one key, and it is the whole raw string. With two lanes
+    # named as producers that key matches neither, so neither is subtracted and the producing
+    # lane's own GO counts as an approval. This is the mutant that makes zp1 and zp2 red.
+    pset=("$(norm "$produced")")
+  else
+    while IFS= read -r p; do
+      p=$(norm "$p"); [ -n "$p" ] || continue
+      if [ "$MUTANT" = "no_producer_canon" ]; then pset+=("$p"); else pset+=("$(lane_canon "$p")"); fi
+    done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  fi
   local fails=0
 
   # 0a. an unregistered producer is a refusal, never "no lane conflict". The two-lane rule subtracts
@@ -260,7 +322,22 @@ gate() {
     lane_key=$(lane_canon "$lane")
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
-      GO) [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ] && go_lanes+=("$lane_key") ;;
+      GO)
+        if [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ]; then
+          # An approver is a lane the registry lists, or it is not an approval. The header of
+          # tool/lanes.txt has always said so - "a PRODUCED BY or APPROVED BY value that is not on
+          # this list is a refusal in the gate" - and the gate checked only the producer, which is
+          # worse than not saying it: a money path was carried by one real lane and any string.
+          # Measured on 2026-12-10 at 7dcf2d14, APPROVED BY `ghost lane` beside the security GO was
+          # GATE PASS. A producers-only appendix entry is refused here too: it can produce, it
+          # cannot approve.
+          if [ "$MUTANT" != "no_approver_registry" ] && ! lane_registered_any "$lane" approver; then
+            echo "REFUSED: a GO at this head names APPROVED BY '$lane', which is not a registered approving lane (tool/lanes.txt). An approval by a name the registry does not list is an approval by nobody, and the two-lane rule would count it."
+            fails=$((fails+1))
+          else
+            go_lanes+=("$lane_key")
+          fi
+        fi ;;
       HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
       NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
       *) ;;
@@ -270,7 +347,11 @@ gate() {
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
   local nonproducing=()
-  for d in "${distinct[@]:-}"; do [ -n "$d" ] && [ "$d" != "$pnorm" ] && nonproducing+=("$d"); done
+  for d in "${distinct[@]:-}"; do
+    [ -n "$d" ] || continue
+    printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d" && continue
+    nonproducing+=("$d")
+  done
 
   local rpc_rows=(); mapfile -t rpc_rows < <(jq -r '(.rpc_hits // [])[] | "\(.file)|\(.rpc)"' "$dir/pr.json" | sed '/^$/d')
   local money=0
@@ -293,7 +374,7 @@ gate() {
     fi
     if [ "$MUTANT" = "no_security" ]; then
       :
-    elif grep -qx "$(norm "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
+    elif grep -qx "$(lane_canon "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
     else
       echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
@@ -374,6 +455,83 @@ gate() {
 }
 
 # --- self-test ----------------------------------------------------------------
+# --- the gate's own anchoring -------------------------------------------------
+# The registry and this script are read from the tree the merge-gate workflow checks out, so a pull
+# request that adds a lane to tool/lanes.txt and then relies on it is judged against the base
+# commit's registry and refused. That property is not in gate(): gate() cannot see the pull
+# request's registry at all, so no fixture can express the difference, and a fixture that tried
+# would prove nothing. The property lives in one line of .github/workflows/merge-gate.yml, and this
+# asserts that line. Each rule below is proved by a copy of the real workflow with exactly that rule
+# removed, in the self-test, because an assertion that has never been red is an assertion about
+# nothing.
+#
+# What it does not prove: that the workflow file on GitHub is the one in this checkout. A change to
+# this workflow is a tool/ and .github/workflows/ change, which the gate treats as money, so it
+# needs two lanes and the security lane before it lands.
+job_block() { # <workflow> <job id> -> that job's lines
+  awk -v want="$2" '
+    /^  [A-Za-z0-9_.-]+:[[:space:]]*$/ { name=$0; sub(/^  /,"",name); sub(/:.*/,"",name); inblk=(name==want) }
+    inblk { print }
+  ' "$1"
+}
+
+assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate is anchored
+  local wf=$1 script=$2 gjob rjob base bad=0 nco nref
+  if [ "$MUTANT" = "no_anchoring" ]; then return 0; fi
+  if [ ! -r "$wf" ]; then echo "REFUSED: $wf is not readable, so the anchoring of the gate cannot be checked"; return 1; fi
+  if [ ! -r "$script" ]; then echo "REFUSED: $script is not readable, so the registry it reads cannot be checked"; return 1; fi
+
+  gjob=$(job_block "$wf" gate)
+  if [ -z "$gjob" ]; then
+    echo "REFUSED: $wf has no 'gate' job, so there is nothing whose checkout can be pinned"; bad=1
+  elif ! printf '%s\n' "$gjob" | grep -q 'check-runs'; then
+    echo "REFUSED: the 'gate' job in $wf does not write a check run, so it is not the job that sets the verdict. This would be pinning a job that decides nothing"; bad=1
+  else
+    nco=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*actions/checkout@' || true)
+    if [ "${nco:-0}" -ne 1 ]; then
+      echo "REFUSED: the 'gate' job in $wf has ${nco:-0} actions/checkout steps. A second checkout is a second tree, and the registry is read from whichever tree the job runs in"; bad=1
+    fi
+    nref=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' || true)
+    if [ "${nref:-0}" -ne 1 ]; then
+      echo "REFUSED: the checkout in the 'gate' job of $wf does not pin ref: \${{ steps.base.outputs.sha }}. The registry and this script are read from that checkout, so a checkout of any other commit lets a pull request extend the registry that judges it"; bad=1
+    fi
+    # The ref is pinned to an output, so the output is what matters. A step that resolves the base
+    # from a head makes the pinned ref a checkout of the head, with every rule above still satisfied.
+    base=$(printf '%s\n' "$gjob" | awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}')
+    if [ -z "$base" ]; then
+      echo "REFUSED: the 'gate' job in $wf has no step with id: base, so the ref it checks out is an output nothing produces"; bad=1
+    else
+      if ! printf '%s\n' "$base" | grep -q '\.base\.sha'; then
+        echo "REFUSED: the step that resolves the base in $wf does not read .base.sha, so what it resolves is not the base"; bad=1
+      fi
+      if printf '%s\n' "$base" | grep -qE '\.head\.sha|pull_request\.head'; then
+        echo "REFUSED: the step that resolves the base in $wf reads a head. The checkout is pinned to this step's output, so a base resolved from a head is a checkout of the head"; bad=1
+      fi
+    fi
+  fi
+
+  # No ref anywhere in the file may be a head. Comments are stripped first: a note about the head
+  # sha is not a checkout of it.
+  if sed 's/#.*//' "$wf" | grep -qE '^[[:space:]]+ref:.*(pull_request\.head\.sha|pull_request\.merge_commit_sha|github\.head_ref|refs/pull/|github\.sha[^a-z])'; then
+    echo "REFUSED: $wf checks out a pull request head in a ref:. The tree that judges a pull request must not be the pull request's own"; bad=1
+  fi
+
+  rjob=$(job_block "$wf" verdict-report-on-comment)
+  if printf '%s\n' "$rjob" | grep -q 'check-runs'; then
+    echo "REFUSED: the report job in $wf writes a check run. It checks out the default branch, so it must not be able to set the verdict"; bad=1
+  fi
+
+  if grep -qE '^LANE_LIST="\$\{LANE_LIST|^LANE_LIST="\$\{LANES_FILE' "$script"; then
+    echo "REFUSED: $script takes the registry path from the environment. A gate whose rules can be pointed at another file is a gate that will be pointed at another file"; bad=1
+  fi
+  if ! grep -qF 'LANE_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt"' "$script"; then
+    echo "REFUSED: $script does not read its registry from the directory it lives in, so the registry and the script can come from different trees"; bad=1
+  fi
+
+  if [ "$bad" = 0 ]; then echo "anchored: the gate job reads the registry and the script from the pull request's base commit"; fi
+  return "$bad"
+}
+
 self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
@@ -554,7 +712,6 @@ APPROVED BY: security reviewer
   if [ "$rep" = 0 ] && ! is_money lib/features/cart/presentation/cart_page.dart; then pass=$((pass+1)); echo "  OK:  is_money answers money for 300 paths 20 of 20 times, and non-money for a client path"
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
-  rm -rf "$tmp"
   # The mapping the required check depends on. A refusal and a run that could not judge are
   # failures; nothing to judge yet publishes nothing at all, because a required check is satisfied
   # by success, skipped or neutral and only absence blocks.
@@ -565,6 +722,71 @@ APPROVED BY: security reviewer
   done
   if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, could-not-judge failure, nothing-to-judge absent, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
 
+  # --- the registry, on both fields --------------------------------------------
+  # Every case below was GATE PASS before this change, measured against the shipped gate() at
+  # 7dcf2d14 with a money-path fixture and all six required contexts green.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'ghost lane' 'ci lane')" 3)" > "$tmp/zp.json"
+  run_case "zp an APPROVED BY that is not a registered lane is a refusal" 2 "$tmp/money.json" "ci lane" "" "$tmp/zp.json" "" "is not a registered approving lane"
+
+  w "$(cmt "$(body "$head" GO 'Delwaqty CI' 'Delwaqty CI')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty CI')" 3)" > "$tmp/zq.json"
+  run_case "zq the producing lane's own GO, the same prefixed spelling on both sides" 2 "$tmp/money.json" "Delwaqty CI" "" "$tmp/zq.json" "" "needs two distinct APPROVED BY values"
+
+  w "$(cmt "$(body "$head" GO 'delwaqty-bot' 'Delwaqty Bot')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty Bot')" 3)" > "$tmp/zr.json"
+  run_case "zr a hyphen and a space are one lane, producing and approving" 2 "$tmp/money.json" "Delwaqty Bot" "" "$tmp/zr.json" "" "needs two distinct APPROVED BY values"
+
+  w "$(cmt "$(body "$head" GO 'delwaqtyapp' 'ci lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 3)" > "$tmp/zs.json"
+  run_case "zs a producers-only appendix entry cannot approve" 2 "$tmp/money.json" "ci lane" "" "$tmp/zs.json" "" "is not a registered approving lane"
+
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'instinct')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'instinct')" 3)" > "$tmp/zt.json"
+  run_case "zt a producers-only appendix entry is still a producer" 0 "$tmp/money.json" "instinct" "" "$tmp/zt.json" "" "GATE PASS"
+
+  # --- every producer named at the head is subtracted, not the newest -------------------
+  # The reviewer's fixture against #1632. Two GOs at the head on a money path: the security GO
+  # names cashier-lane as the producer, then cashier-lane posts its own GO naming ci lane. Under
+  # newest-wins only ci lane is subtracted, cashier-lane is not, and the producing lane's own
+  # signature counts as one of the two approvals. Under the union both are subtracted.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'cashier-lane' 'ci lane')" 3)" > "$tmp/zp1.json"
+  run_case "zp1 the producing lane signs its own change, second GO renaming the producer" 2 "$tmp/money.json" "cashier lane | ci lane" "" "$tmp/zp1.json" "" "needs two distinct APPROVED BY values"
+  # The same two comments in the other order. Newest-wins decides a different lane here, which is
+  # the point: a rule whose answer depends on which lane posted last is not a rule about who
+  # produced the change.
+  w "$(cmt "$(body "$head" GO 'cashier-lane' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'cashier-lane')" 3)" > "$tmp/zp2.json"
+  run_case "zp2 the same two GOs in the other order are refused the same way" 2 "$tmp/money.json" "ci lane | cashier lane" "" "$tmp/zp2.json" "" "needs two distinct APPROVED BY values"
+  # #1620's real shape, and the reason #1632 existed: two lanes name the producer differently and
+  # both of them approve. Neither named lane is an approver, so both approvals stand.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'Elsayed Mohamed')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'delwaqty ci lane')" 3)" > "$tmp/zp3.json"
+  run_case "zp3 two lanes disagree about the producer and both approve it: still a pass" 0 "$tmp/money.json" "Elsayed Mohamed | delwaqty ci lane" "" "$tmp/zp3.json" "" "GATE PASS"
+
+  # --- the anchoring of the gate, which no fixture can express -----------------
+  local root; root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  anchor_case() { # name want workflow script
+    local name=$1 want=$2 aw=$3 as=$4 out got ok=1
+    out=$(assert_gate_anchoring "$aw" "$as" 2>&1); got=$?
+    [ "$got" = "$want" ] || ok=0
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want)"; fi
+    printf '%s\n' "$out" | sed 's/^/      /'
+  }
+  local GW="$root/.github/workflows/merge-gate.yml" GS="$root/tool/merge_gate.sh"
+  anchor_case "zaa the real merge-gate.yml reads its rules from the pull request's base commit" 0 "$GW" "$GS"
+  sed 's/steps\.base\.outputs\.sha/github.event.pull_request.head.sha/' "$GW" > "$tmp/wf_head.yml"
+  anchor_case "zab a checkout of the pull request head is refused" 1 "$tmp/wf_head.yml" "$GS"
+  sed 's/steps\.base\.outputs\.sha/github.sha/' "$GW" > "$tmp/wf_sha.yml"
+  anchor_case "zac a checkout of the event's sha instead of the resolved base is refused" 1 "$tmp/wf_sha.yml" "$GS"
+  sed 's|^      - uses: actions/checkout@v4$|      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4|' "$GW" > "$tmp/wf_two.yml"
+  anchor_case "zad a second checkout in the gate job is refused" 1 "$tmp/wf_two.yml" "$GS"
+  sed 's/^  gate:$/  not-gate:/' "$GW" > "$tmp/wf_nogate.yml"
+  anchor_case "zae a workflow with no gate job is refused" 1 "$tmp/wf_nogate.yml" "$GS"
+  sed 's/\.base\.sha/.head.sha/' "$GW" > "$tmp/wf_basehead.yml"
+  anchor_case "zah a base resolved from a head is refused, though the ref line is unchanged" 1 "$tmp/wf_basehead.yml" "$GS"
+  cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
+  anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
+  sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
+  anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
+
+  rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -597,6 +819,14 @@ mutations() {
   mutate normed_hold_lane zl
   mutate no_cr_strip zn znb
   mutate no_cr_producer_strip zo zob
+  # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
+  # producer and the approver are keyed the same way, and the workflow that runs the gate is
+  # anchored to the base commit.
+  mutate no_approver_registry zp zs
+  mutate no_lane_canon_fold zr
+  mutate no_producer_canon zq
+  mutate no_union_subtract zp1 zp2
+  mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

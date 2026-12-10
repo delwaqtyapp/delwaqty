@@ -16,8 +16,26 @@ register, not a permission slip: it holds the gaps that existed before the
 sweep, each described, and a new migration cannot enter it without an edit here
 that a reviewer sees.
 
+Why the identity rule is scoped to overloads, and not to every function. The strict form of it was
+run over the whole tree as a read-only sweep on 2026-12-10: 87 functions that BASELINE does not
+already excuse. They are not 87 incomplete rollbacks. Three files list their names in a string array
+and drop them in a dynamic loop, which no argument-list comparison can read: 749_settlement_fix
+(lines 229 and 1085), 1168_coupon_remittance_bases (line 461, whose header says in capitals that
+_order_platform_coupon stays on purpose), and 604_platform_top_vulns (whose header states it restores
+the 11-parameter version and drops the 10-parameter one). The rest of the 87 are the same idiom.
+A name-based check also cannot prove a file ran. The DB keeper measured that production's registry
+holds no row for 851 and 856, which ran, and none for 1190, which did not: the absence of a row is
+not evidence either way. That is why this file compares what a rollback names, and why the loose
+rule is kept where identity cannot be read.
+
 What is compared, per migration:
-  - every function it creates (CREATE [OR REPLACE] FUNCTION public.x)
+  - every function it creates, by name and identity arguments: CREATE [OR REPLACE]
+    FUNCTION public.x(args) is compared as x(type, type), the shape
+    pg_get_function_identity_arguments reports, so two overloads of one name are two objects.
+    The name alone was the old key, and it collapsed them: a migration creating f(uuid) and
+    f(text) with a rollback that restores only f(uuid) reported no gap, because the name was
+    present. A single overload keeps the older, looser rule (any mention of the name in the
+    rollback is coverage), so this cannot invent gaps in migrations that were already correct.
   - every trigger it creates (CREATE TRIGGER t)
   - every table it creates (CREATE TABLE [IF NOT EXISTS] public.t)
   - every cron job it schedules (cron.schedule('name', ...))
@@ -130,7 +148,8 @@ def sweep_targets() -> list:
     return sorted(p.stem for p in MIG.glob('*.sql') if (RB / f'{p.stem}_rollback.sql').exists())
 
 
-CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)', re.I)
+CREATE_FN = re.compile(r'CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)\s*\(', re.I)
+DROP_FN = re.compile(r'DROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?public\.([a-z0-9_]+)\s*(\(|;|$)', re.I)
 CREATE_TRG = re.compile(r'CREATE\s+TRIGGER\s+([a-z0-9_]+)[\s\S]{0,600}?\bON\s+public\.([a-z0-9_]+)', re.I)
 CREATE_TBL = re.compile(r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?public\.([a-z0-9_]+)', re.I)
 CREATE_CRON = re.compile(r"cron\.schedule\(\s*'([a-z0-9_-]+)'", re.I)
@@ -145,6 +164,141 @@ UNSCHEDULE = re.compile(
     r"|cron\.unschedule\(\s*jobid\s*\)[\s\S]{0,200}?jobname\s*=\s*'([a-z0-9_-]+)'",
     re.I,
 )
+
+
+# Spellings PostgreSQL's format_type prints differently from how a migration writes them. The
+# keeper's pg_get_function_identity_arguments reports format_type output, so both sides are folded
+# to that spelling before comparison: `int` and `integer` are one identity, and so are
+# `timestamptz` and `timestamp with time zone`. Without the fold the Python key would differ from
+# the keeper's by a spelling and the checker would be true-red on a clean file.
+TYPE_CANON = {
+    'int': 'integer', 'int4': 'integer', 'integer': 'integer',
+    'int2': 'smallint', 'smallint': 'smallint', 'int8': 'bigint', 'bigint': 'bigint',
+    'bool': 'boolean', 'boolean': 'boolean',
+    'timestamptz': 'timestamp with time zone',
+    'timestamp': 'timestamp without time zone',
+    'varchar': 'character varying', 'character varying': 'character varying',
+    'float8': 'double precision', 'double precision': 'double precision',
+    'float4': 'real', 'real': 'real', 'decimal': 'numeric', 'numeric': 'numeric',
+}
+MODE_WORDS = ('in', 'out', 'inout', 'variadic')
+# The first token of a parameter is its name unless it is one of these, which is how an unnamed
+# parameter (`f(uuid, text)`) keeps its type instead of losing it to the name stripper.
+TYPE_START = set(TYPE_CANON) | {
+    'uuid', 'jsonb', 'json', 'text', 'date', 'time', 'timetz', 'bytea', 'oid', 'interval',
+    'inet', 'cidr', 'macaddr', 'citext', 'record', 'void', 'money', 'point', 'trigger',
+    'anyelement', 'anyarray', 'regclass', 'regproc', 'regprocedure', 'serial', 'bigserial',
+}
+
+
+def _balanced(sql, i):
+    """The text inside the parentheses that start at sql[i]."""
+    depth = 0
+    for j in range(i, len(sql)):
+        if sql[j] == '(':
+            depth += 1
+        elif sql[j] == ')':
+            depth -= 1
+            if depth == 0:
+                return sql[i + 1:j]
+    return sql[i + 1:]
+
+
+def _split_args(text):
+    out, depth, cur = [], 0, []
+    for c in text:
+        if c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+        if c == ',' and depth == 0:
+            out.append(''.join(cur))
+            cur = []
+        else:
+            cur.append(c)
+    if ''.join(cur).strip():
+        out.append(''.join(cur))
+    return out
+
+
+def identity_args(argtext):
+    """The argument list in the shape pg_get_function_identity_arguments reports it: types only,
+    no parameter names, no defaults, no OUT parameters, the mode word kept for INOUT and
+    VARIADIC."""
+    out = []
+    for part in _split_args(argtext):
+        a = ' '.join(part.split())
+        if not a:
+            continue
+        a = re.split(r'\bDEFAULT\b', a, flags=re.I)[0].strip()
+        toks = a.split(' ')
+        mode = ''
+        if toks and toks[0].lower() in MODE_WORDS:
+            mode = toks[0].lower()
+            toks = toks[1:]
+        if mode == 'out':
+            continue
+        if len(toks) >= 2:
+            first = toks[0].lower().strip('"')
+            if first not in TYPE_START and not first.endswith('[]'):
+                toks = toks[1:]
+        typ = ' '.join(toks).lower()
+        base = TYPE_CANON.get(typ, typ)
+        if mode in ('inout', 'variadic'):
+            base = mode + ' ' + base
+        out.append(base)
+    return ', '.join(out)
+
+
+def created_functions(sql):
+    """[(name, 'name(args)')] for every CREATE [OR REPLACE] FUNCTION public.x(...) in sql."""
+    out = []
+    for m in CREATE_FN.finditer(sql):
+        name = m.group(1).lower()
+        args = _balanced(sql, m.end() - 1)
+        out.append((name, '%s(%s)' % (name, identity_args(args))))
+    return out
+
+
+def dropped_functions(sql):
+    """(names dropped with no argument list, {(name, identity)} dropped with one). A DROP with no
+    argument list removes every overload, so it covers them all."""
+    every, exact = set(), set()
+    for m in DROP_FN.finditer(sql):
+        name = m.group(1).lower()
+        if m.group(2) == '(':
+            args = _balanced(sql, m.end() - 1)
+            exact.add((name, '%s(%s)' % (name, identity_args(args))))
+        else:
+            every.add(name)
+    return every, exact
+
+
+def function_gaps(mig, rb):
+    """The function gaps in one migration/rollback pair, as messages without the stem.
+
+    One overload keeps the historical rule, so a rollback that names the function in any form is
+    still coverage and this change cannot invent a wave of false gaps in migrations that were
+    correct. Two or more overloads of one name must each be restored or dropped by identity."""
+    by_name = {}
+    for name, ident in created_functions(mig):
+        by_name.setdefault(name, []).append(ident)
+    dropped_every, dropped_exact = dropped_functions(rb)
+    restored = {ident for _, ident in created_functions(rb)}
+    gaps = []
+    for name in sorted(by_name):
+        idents = by_name[name]
+        if name in dropped_every:
+            continue
+        if len(idents) == 1:
+            if not re.search(r'\b' + re.escape(name) + r'\b', rb):
+                gaps.append('function %s is created and never removed or restored' % name)
+            continue
+        for ident in idents:
+            if ident in restored or (name, ident) in dropped_exact:
+                continue
+            gaps.append('function %s is created and never removed or restored' % ident)
+    return gaps
 
 
 def unscheduled_names(rb: str) -> set:
@@ -211,9 +365,8 @@ def check(stem: str) -> list:
     rb = strip_comments(rb_path.read_text())
     gaps = []
     tables = set(CREATE_TBL.findall(mig))
-    for name in sorted(set(CREATE_FN.findall(mig))):
-        if not re.search(r'\b' + re.escape(name) + r'\b', rb):
-            gaps.append(f'{stem}: function {name} is created and never removed or restored')
+    for gap in function_gaps(mig, rb):
+        gaps.append(f'{stem}: {gap}')
     for name, table in sorted(set(CREATE_TRG.findall(mig))):
         # A trigger on a table the rollback drops disappears with the table.
         if re.search(r'\b' + re.escape(name) + r'\b', rb):
@@ -235,7 +388,8 @@ def gap_key(line: str) -> str:
     identities, so a migration that starts leaking a new object cannot hide behind an entry."""
     msg = line.split(': ', 1)[1] if ': ' in line else line
     if msg.startswith('function '):
-        return 'function:' + msg.split()[1]
+        # The identity is in the message for a reader; the baseline excuses a function by name.
+        return 'function:' + msg.split()[1].split('(')[0]
     if msg.startswith('trigger '):
         return 'trigger:' + msg.split()[1]
     if msg.startswith('table '):
@@ -304,7 +458,62 @@ def self_test() -> int:
         ok = got == want
         failures += 0 if ok else 1
         print('self-test %s: gap key %r -> %s' % ('ok' if ok else 'FAIL', line[:40], got))
-    total = len(cases) + len(key_cases)
+    Q = chr(36) + chr(36)
+    fn_cases = [
+        # The false negative this change exists to close: two overloads of one name, the rollback
+        # restores one. The name is present, so the name-only rule reported no gap at all.
+        ('two overloads, rollback restores one',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
+         ['function f(text) is created and never removed or restored']),
+        ('two overloads, rollback restores both',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         []),
+        ('two overloads, rollback drops both by identity',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         'DROP FUNCTION IF EXISTS public.f(uuid); DROP FUNCTION IF EXISTS public.f(text);',
+         []),
+        ('a drop with no argument list covers every overload',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         'DROP FUNCTION IF EXISTS public.f;',
+         []),
+        # The spelling fold: the keeper reports format_type output, so these must be one identity.
+        ('int and integer are one identity',
+         'CREATE OR REPLACE FUNCTION public.f(p_a int) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         'CREATE OR REPLACE FUNCTION public.f(p_a integer) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         []),
+        ('timestamptz and timestamp with time zone are one identity',
+         'CREATE OR REPLACE FUNCTION public.f(p_a timestamptz) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         'CREATE OR REPLACE FUNCTION public.f(p_a timestamp with time zone) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+         'CREATE OR REPLACE FUNCTION public.f(p_b text) RETURNS int LANGUAGE sql AS $$ SELECT 2 $$;',
+         []),
+        ('one overload named anywhere in the rollback is still coverage',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;',
+         'DROP FUNCTION IF EXISTS public.f(uuid);',
+         []),
+        # The keeper shape: names and defaults stripped, spellings folded, on both sides.
+        ('parameter names, defaults and type spellings all fold to one identity',
+         'CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b text DEFAULT NULL) RETURNS int LANGUAGE sql AS ' + Q + ' SELECT 1 ' + Q + ';'
+         'CREATE OR REPLACE FUNCTION public.f(p_c int) RETURNS int LANGUAGE sql AS ' + Q + ' SELECT 2 ' + Q + ';',
+         'CREATE OR REPLACE FUNCTION public.f(x uuid, y text) RETURNS int LANGUAGE sql AS ' + Q + ' SELECT 1 ' + Q + ';'
+         'CREATE OR REPLACE FUNCTION public.f(z integer) RETURNS int LANGUAGE sql AS ' + Q + ' SELECT 2 ' + Q + ';',
+         []),
+    ]
+    for label, mig_sql, rb_sql, want in fn_cases:
+        got = function_gaps(mig_sql, rb_sql)
+        ok = got == want
+        failures += 0 if ok else 1
+        print('self-test %s: %s (want %r, got %r)' % ('ok' if ok else 'FAIL', label, want, got))
+    total = len(cases) + len(key_cases) + len(fn_cases)
     print('self-test: %d of %d cases ok' % (total - failures, total))
     return 1 if failures else 0
 

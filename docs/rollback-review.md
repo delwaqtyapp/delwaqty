@@ -50,6 +50,8 @@ A value can be written in two places by two replacements that each look right on
 
 The way to find it is to read two replacement texts against each other and ask what the branch looks like after both have run. That is slower than running the tests and it is the only way to catch a bug the tests are shaped to miss.
 
+The check has no instrument behind it. It is a manual read of two replacement texts against each other, so it is the step on this list most likely to be skipped, and whoever skips it should know they are the first one to.
+
 ## Two smaller rules
 
 **Anchors are only valid against the head they were read from.** A patch built at one head and re-sent at the next applies against a body that no longer exists, and the failure looks like a bad anchor rather than a stale one. Rebuild the strings from the head you are sending to.

@@ -438,6 +438,22 @@ jobs:
     # and stays red. Fifteen is the observed ten-minute queue delay plus a margin, not a round number
     # picked to make the red go away.
     #
+    # AN EMPTY WINDOW IS GREEN, AND THAT IS ONE JOB ASSERTING ONE THING. This job's purpose is a run
+    # that wrote its object and then died, which needs only the runs that exist. "Nothing has arrived
+    # yet" is a different question, and it is already asked twice: schedule-is-firing fails when the
+    # newest scheduled run is 30 hours old, and the bucket check above fails when the newest object is
+    # 26 hours old. Both thresholds are generous because this scheduler is measured 7 to 21 hours
+    # late. A third wall on the same question at thirty-four minutes was the tightest of the three and
+    # the least defensible: from 03:07Z until the day's first run exists the window is empty, and with
+    # four fires a night that is three reds before the dump is even due. A wall that goes red on a
+    # healthy system gets switched off, and this one would have done it three times a night.
+    #
+    # So an empty window prints a line saying it looked and found nothing, and passes. Everything
+    # else stays: every run that exists in the window must have concluded success, including after a
+    # later fire recovers, because the failed run may have written its object before it died and the
+    # taken-today check would then have let the next fire exit green without dumping. That is the
+    # case this job exists for and it is not weakened to quiet the empty one.
+    #
     # It does not filter by event. A dispatched dump writes the same object the bucket check is
     # satisfied by, so "did the run finish" has to cover the run that wrote it whatever started it;
     # whether the cron fired at all is the job above, and keeping the two questions apart is what
@@ -489,8 +505,20 @@ jobs:
             | @tsv')
 
           if [ -z "$rows" ]; then
-            echo "::error title=Backup run::no dump run has been created since the window opened at ${anchor}. The bucket check may still see an object, which would mean an object with no run behind it - either way this dump cannot be attributed to a run that finished."
-            exit 1
+            # Not a failure, and not silence. The question "has anything arrived" belongs to
+            # schedule-is-firing at 30h and to the bucket check at 26h; this job judges the runs that
+            # exist. Saying so out loud is the difference between a job that looked and found nothing
+            # and a job that did not look.
+            echo "no dump run has been created since the window opened at ${anchor} yet; absence is the cron job's question, so this job passes and judges nothing."
+            {
+              echo "## No dump run yet in this window"
+              echo
+              echo "Nothing has been created since \`${anchor}\` (the most recent 03:07Z). This job"
+              echo "judges the runs that exist - a dump that wrote its object and then died - so it"
+              echo "passes here and judges nothing. Whether a run should have arrived is"
+              echo "\`schedule-is-firing\` at 30h and the bucket check at 26h."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
           echo "dump runs created since ${anchor} (created_at | status | conclusion | id | event | age_min):"
@@ -504,12 +532,25 @@ jobs:
 
           bad=$(printf '%s\n' "$rows" | awk -F'\t' '($2 == "completed" && $3 != "success") || ($2 != "completed" && $7 + 0 >= 15)')
 
+          # WHICH KIND OF RED THIS IS, said in the message rather than left to the reader. A window
+          # with a failed run and a later success is a different fact from a window in which nothing
+          # succeeded, and the first one is the case this job exists for: the failed run may have
+          # written its object, and the taken-today check would then have let the next fire exit green
+          # without dumping. Text only - the predicate is the same for both, because a failed run in
+          # the window is a red either way.
+          last_success=$(printf '%s\n' "$rows" | awk -F'\t' '$2 == "completed" && $3 == "success" { print $1 "\t" $4 }' | tail -1)
+          if [ -n "$last_success" ]; then
+            recovery="A later run in this window concluded success ($(printf '%s' "$last_success" | cut -f2), created $(printf '%s' "$last_success" | cut -f1)), so the object in the bucket may be from that run - but the failed run may have written its own object before it died, and the taken-today check would then have let the later fire exit green without dumping. That is the case this job exists for, so this red stands."
+          else
+            recovery="No run created since ${anchor} concluded success, so the object in the bucket has no successful run behind it."
+          fi
+
           if [ -n "$bad" ]; then
             # One red per offending run, with its id and url, so the reader is not left to find it.
             while IFS=$'\t' read -r created status conclusion id event url age_min; do
               [ -n "${created:-}" ] || continue
               if [ "$status" = "completed" ]; then
-                echo "::error title=Backup run::the dump run created ${created} concluded '${conclusion}' rather than success (event '${event}'). Run ${id}: ${url}"
+                echo "::error title=Backup run::the dump run created ${created} concluded '${conclusion}' rather than success (event '${event}'). ${recovery} Run ${id}: ${url}"
               else
                 echo "::error title=Backup run::the dump run created ${created} is still '${status}' after ${age_min} minutes (event '${event}'). Fifteen minutes is the observed queue delay plus a margin; past that an unfinished run is the finding. Run ${id}: ${url}"
               fi
@@ -524,6 +565,8 @@ jobs:
               echo "| created | status | conclusion | event | age | run |"
               echo "|---|---|---|---|---|---|"
               printf '%s\n' "$bad" | awk -F'\t' '{ printf "| %s | %s | %s | %s | %sm | [%s](%s) |\n", $1, $2, $3, $5, $7, $4, $6 }'
+              echo
+              echo "$recovery"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

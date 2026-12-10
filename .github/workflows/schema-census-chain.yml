@@ -83,7 +83,9 @@ jobs:
             echo "select version(): $(psql "$DB" -X -q -A -t -c 'select version()')"
             echo "ran as: $(psql "$DB" -X -q -A -t -c 'select current_user')"
             echo "applied migration rows: $(psql "$DB" -X -q -A -t -c "select count(*) from supabase_migrations.schema_migrations" 2>/dev/null || echo 'no registry table')"
-            echo "master sha: ${GITHUB_SHA}"
+            echo "built from commit: ${GITHUB_SHA}"
+            echo "pull request base: ${{ github.event.pull_request.base.sha }}"
+            echo "workflow ref: ${GITHUB_REF}"
             echo "census query sha256: $(sha256sum tool/schema-census-merged.sql | cut -d' ' -f1)"
             echo
             echo "Expected difference, recorded before anyone reads a row: production's registry has 424a and 424b applied, and the applier's filename pattern matches neither, so a chain-built database does not carry them. The diff will show them first. It is a real difference and it is not the thirteen's doing."

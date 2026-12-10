@@ -1,4 +1,4 @@
--- 1314: the national ID is enough for a captain at BOTH gates while the switch is off, the two
+-- 1354: the national ID is enough for a captain at BOTH gates while the switch is off, the two
 -- vehicle papers are demanded by BOTH gates while it is on, and a captain with no documents passes
 -- neither gate in either state.
 --
@@ -17,7 +17,7 @@ SELECT plan(12);
 -- file reported plan 9, ok 0, not_ok 0, mismatch 1, and not one of the nine ever executed. A chain
 -- build seeds no buckets. Same idiom as 474:21 and 477:22, the two other tests that need this one.
 INSERT INTO storage.buckets(id, name) VALUES ('identity-documents', 'identity-documents') ON CONFLICT DO NOTHING;
-INSERT INTO storage.objects (bucket_id, name) VALUES ('identity-documents', 'test/id-1314.jpg');
+INSERT INTO storage.objects (bucket_id, name) VALUES ('identity-documents', 'test/id-1354.jpg');
 
 INSERT INTO public.drivers (id, user_id) VALUES
   ('00000000-0000-0000-0000-000000001401', '00000000-0000-0000-0000-0000000014a1'),
@@ -25,7 +25,7 @@ INSERT INTO public.drivers (id, user_id) VALUES
 
 INSERT INTO public.driver_documents (driver_id, doc_type, status, file_url, storage_bucket)
 VALUES ('00000000-0000-0000-0000-000000001401', 'identity', 'pending',
-        'test/id-1314.jpg', 'identity-documents');
+        'test/id-1354.jpg', 'identity-documents');
 
 -- Switch OFF, which is the state this migration lands in.
 UPDATE public.platform_settings SET require_captain_vehicle_documents = false WHERE id = 'default';
@@ -76,8 +76,8 @@ SELECT is(
 -- row check and guard_platform_settings_owner_fields is the only thing between them and this column.
 -- A direct UPDATE with a country admin's claims must raise; the owner's must be allowed.
 INSERT INTO public.users (id, email, role) VALUES
-  ('00000000-0000-0000-0000-0000000014b1', 'owner-1314@test.invalid', 'owner'),
-  ('00000000-0000-0000-0000-0000000014b2', 'country-admin-1314@test.invalid', 'admin')
+  ('00000000-0000-0000-0000-0000000014b1', 'owner-1354@test.invalid', 'owner'),
+  ('00000000-0000-0000-0000-0000000014b2', 'country-admin-1354@test.invalid', 'admin')
 ON CONFLICT (id) DO NOTHING;
 
 SELECT set_config('request.jwt.claims',
@@ -104,22 +104,22 @@ SELECT set_config('request.jwt.claims', '', true);
 -- the gate refuses every captain whose papers are incomplete, and the count must be that same set.
 INSERT INTO storage.buckets(id, name) VALUES ('driver-documents', 'driver-documents') ON CONFLICT DO NOTHING;
 INSERT INTO storage.objects(bucket_id, name) VALUES
-  ('driver-documents', 'test/1314-licence.jpg'),
-  ('driver-documents', 'test/1314-reg.jpg');
+  ('driver-documents', 'test/1354-licence.jpg'),
+  ('driver-documents', 'test/1354-reg.jpg');
 INSERT INTO public.drivers (id, user_id, status) VALUES
   ('00000000-0000-0000-0000-000000001403', '00000000-0000-0000-0000-0000000014a3', 'active'),
   ('00000000-0000-0000-0000-000000001404', '00000000-0000-0000-0000-0000000014a4', 'active'),
   ('00000000-0000-0000-0000-000000001405', '00000000-0000-0000-0000-0000000014a5', 'active'),
   ('00000000-0000-0000-0000-000000001406', '00000000-0000-0000-0000-0000000014a6', 'active');
 INSERT INTO public.driver_documents (driver_id, doc_type, status, file_url, storage_bucket) VALUES
-  ('00000000-0000-0000-0000-000000001403', 'identity',           'pending', 'test/id-1314.jpg',      'identity-documents'),
-  ('00000000-0000-0000-0000-000000001403', 'driving_license',    'pending', 'test/1314-licence.jpg', 'driver-documents'),
-  ('00000000-0000-0000-0000-000000001403', 'vehicle_registration','pending','test/1314-reg.jpg',     'driver-documents'),
-  ('00000000-0000-0000-0000-000000001404', 'identity',           'pending', 'test/id-1314.jpg',      'identity-documents'),
-  ('00000000-0000-0000-0000-000000001404', 'driving_license',    'pending', 'test/1314-licence.jpg', 'driver-documents'),
-  ('00000000-0000-0000-0000-000000001405', 'identity',           'pending', 'test/id-1314.jpg',      'identity-documents'),
-  ('00000000-0000-0000-0000-000000001405', 'vehicle_registration','pending','test/1314-reg.jpg',     'driver-documents'),
-  ('00000000-0000-0000-0000-000000001406', 'identity',           'pending', 'test/id-1314.jpg',      'identity-documents');
+  ('00000000-0000-0000-0000-000000001403', 'identity',           'pending', 'test/id-1354.jpg',      'identity-documents'),
+  ('00000000-0000-0000-0000-000000001403', 'driving_license',    'pending', 'test/1354-licence.jpg', 'driver-documents'),
+  ('00000000-0000-0000-0000-000000001403', 'vehicle_registration','pending','test/1354-reg.jpg',     'driver-documents'),
+  ('00000000-0000-0000-0000-000000001404', 'identity',           'pending', 'test/id-1354.jpg',      'identity-documents'),
+  ('00000000-0000-0000-0000-000000001404', 'driving_license',    'pending', 'test/1354-licence.jpg', 'driver-documents'),
+  ('00000000-0000-0000-0000-000000001405', 'identity',           'pending', 'test/id-1354.jpg',      'identity-documents'),
+  ('00000000-0000-0000-0000-000000001405', 'vehicle_registration','pending','test/1354-reg.jpg',     'driver-documents'),
+  ('00000000-0000-0000-0000-000000001406', 'identity',           'pending', 'test/id-1354.jpg',      'identity-documents');
 
 -- The caller for the count: the owner, because the count is owner-or-country-admin and this fixture
 -- has no country admin.

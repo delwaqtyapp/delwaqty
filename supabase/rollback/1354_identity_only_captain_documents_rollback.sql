@@ -1,4 +1,4 @@
--- Rollback for 1314. Restores both live bodies to the exact text this file replaced - quoted
+-- Rollback for 1354. Restores both live bodies to the exact text this file replaced - quoted
 -- verbatim from 000_baseline.sql:8195 and 790:443 rather than retyped, because prosrc includes
 -- whitespace and a retyped body restores the wrong bytes - and then REQUIRES the restore: the
 -- postcheck fails if either body is anything but the pinned pre-image, so a rollback that left the
@@ -111,7 +111,7 @@ BEGIN
 END;
 $function$;
 
-DO $post_guard1314$
+DO $post_guard1354$
 DECLARE
   v_md5 text;
 BEGIN
@@ -119,12 +119,12 @@ BEGIN
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname = 'guard_platform_settings_owner_fields';
   IF v_md5 IS DISTINCT FROM '074e58ae24b148f7441b91c8db05d45e' THEN
-    RAISE EXCEPTION '1314 rollback: guard_platform_settings_owner_fields is md5 %, not the 443 pre-image 074e58ae24b148f7441b91c8db05d45e; the restore did not take', coalesce(v_md5,'absent');
+    RAISE EXCEPTION '1354 rollback: guard_platform_settings_owner_fields is md5 %, not the 443 pre-image 074e58ae24b148f7441b91c8db05d45e; the restore did not take', coalesce(v_md5,'absent');
   END IF;
 END
-$post_guard1314$;
+$post_guard1354$;
 
-DO $post1314$
+DO $post1354$
 DECLARE
   v_ready text;
   v_miss  text;
@@ -134,7 +134,7 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'driver_application_documents_ready'
      AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_ready IS DISTINCT FROM '33925845726efeafd2ac624de3476f00' THEN
-    RAISE EXCEPTION '1314 rollback: driver_application_documents_ready is md5 %, not the pre-image 33925845726efeafd2ac624de3476f00; the restore did not take', coalesce(v_ready,'absent');
+    RAISE EXCEPTION '1354 rollback: driver_application_documents_ready is md5 %, not the pre-image 33925845726efeafd2ac624de3476f00; the restore did not take', coalesce(v_ready,'absent');
   END IF;
 
   SELECT md5(p.prosrc) INTO v_miss
@@ -142,13 +142,13 @@ BEGIN
    WHERE n.nspname = 'public' AND p.proname = 'driver_missing_documents_790'
      AND pg_get_function_identity_arguments(p.oid) = 'p_driver_id uuid';
   IF v_miss IS DISTINCT FROM '441f38402df407080ec543116d632896' THEN
-    RAISE EXCEPTION '1314 rollback: driver_missing_documents_790 is md5 %, not the pre-image 441f38402df407080ec543116d632896; the restore did not take', coalesce(v_miss,'absent');
+    RAISE EXCEPTION '1354 rollback: driver_missing_documents_790 is md5 %, not the pre-image 441f38402df407080ec543116d632896; the restore did not take', coalesce(v_miss,'absent');
   END IF;
 
   IF EXISTS (SELECT 1 FROM information_schema.columns
               WHERE table_schema='public' AND table_name='platform_settings'
                 AND column_name='require_captain_vehicle_documents') THEN
-    RAISE EXCEPTION '1314 rollback: the switch column still exists';
+    RAISE EXCEPTION '1354 rollback: the switch column still exists';
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -156,9 +156,9 @@ BEGIN
                 AND p.proname IN ('driver_missing_documents_790','admin_captains_affected_by_docs_switch')
                 AND pg_get_function_identity_arguments(p.oid)
                     IN ('p_driver_id uuid, p_include_vehicle boolean','')) THEN
-    RAISE EXCEPTION '1314 rollback: a function this migration added still exists; the rollback is not complete';
+    RAISE EXCEPTION '1354 rollback: a function this migration added still exists; the rollback is not complete';
   END IF;
 
-  RAISE NOTICE '1314 rollback: both bodies restored to their pre-image hashes, the setter dropped, the switch column dropped';
+  RAISE NOTICE '1354 rollback: both bodies restored to their pre-image hashes, the setter dropped, the switch column dropped';
 END
-$post1314$;
+$post1354$;

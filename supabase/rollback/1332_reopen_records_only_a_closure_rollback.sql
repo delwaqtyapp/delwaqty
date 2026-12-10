@@ -1,63 +1,30 @@
--- NNNN: a reopen records only a closure that happened.
+-- Rollback for 1332: restore admin_resolve_cash_dispute to the body 1325 installs.
 --
--- THE DEFECT. admin_resolve_cash_dispute rules on a disputed cash settlement. Its reopen branch
--- (1174:371, rewritten by 1289:661-670, guarded by 1325:207-216) stamps `reopened_at = now()` on the
--- row it reopens and derives prior_settled_at, prior_settled_via and prior_settled_amount from
--- settled_at, settled_via and settled_amount. On a row that was never settled those are all NULL, so
--- the row it writes carries a reopen record and no prior closure, and 1289's own constraint refuses
--- it (1289:315-318):
---   CHECK (reopened_at IS NULL OR prior_settled_at IS NOT NULL OR prior_settled_via IS NOT NULL)
--- The UPDATE raises, and the admin's ruling cannot complete at all.
+-- Restored whole, not by reversing a string. Pre-image: 9701 characters, prosrc md5
+-- 966b1af899bc71adb835b9b80954ff87. Post-image: 10929, md5 871d8f450461e7795570180915de6f71.
 --
--- WHO IT HITS, ON MASTER, WITHOUT THIS LANE'S OTHER FILES. _cash_settlement_queue_sweep
--- (1174:148-170) opens a queue row for every obligation that is status = 'open' and 72 hours
--- overdue; merchant_dispute_admin_settlement moves such a row to 'disputed'; and from there
--- admin_resolve_cash_dispute(q, false, ...) is the only door that resolves the case for the shop.
--- It throws. The case cannot be closed by anyone, and the row it failed on is left untouched.
---
--- WHY THE BRANCH MOVES AND NOT THE CONSTRAINT. 1289 is right that nothing was reopened on a row
--- that was never closed. Relaxing the check would let a real reopen be recorded with no attribution,
--- which is the thing 1289 exists to prevent. So the branch records a reopen only when there was a
--- closure, and on a never-settled row the closure fields are left alone while due_at and updated_at
--- still move, because the ruling does give the captain a new window.
---
--- WHAT THE FIX COSTS, PAID IN THIS FILE. After it, a never-settled row that went through a ruling
--- has reopened_at NULL and prior_settled_* NULL, which is indistinguishable from a row that never
--- went through one: the resolution is invisible on the row. So the audit row becomes the whole
--- record of the event, and the branch writes one that names the absence -
--- OBLIGATION_REOPENED_WITHOUT_CLOSURE with prior_closure false - and the test asserts the payload
--- says so, not merely that some row exists.
---
--- A FIX THAT PASSES BECAUSE THE BRANCH STOPPED RUNNING PROVES NOTHING. The test carries a control:
--- a row that WAS settled, then disputed, then reopened still records reopened_at, keeps the closure
--- it overturned in prior_settled_at, and writes no without-closure line.
---
--- THE PRE-IMAGE AND THE POST-IMAGE ARE BOTH PINNED. Pre-image: the body 1325 installs, 9701
--- characters, prosrc md5 966b1af899bc71adb835b9b80954ff87. Post-image: 10929, md5 871d8f450461e7795570180915de6f71. Both were
--- derived by hashing the composed text - 1174's prosrc, then 1289's anchors in order, then 1325's
--- CREATE OR REPLACE - and not read off a failure message.
---
--- ORDER. This file lands after 1325 and after 1328, and before the lock-order reorder, which
--- rewrites the same function and must therefore pin THIS file's post-image.
---
--- ONE DEFECT PER FILE. This file changes one thing: when the reopen record is written. It does not
--- touch the carry guard (1325), the queue settlement (1324), the merchant's confirmation (1322) or
--- the captain's code (1321).
---
--- UNEXECUTED. Nothing in this file has been run.
+-- TWO BODIES ARE ACCEPTABLE HERE AND NO THIRD ONE IS. The pre-image is what 1332 replaced; the
+-- post-image is what 1332 installed. A body that is neither belongs to a later change that patched
+-- this function after 1332 ran - the lock-order reorder is the next one in the train, and it rewrites
+-- this same function. Restoring the pre-image over such a body would silently un-apply that change
+-- and then report success, because the restore would find exactly the text it pinned. So the guard
+-- refuses the third case and says so, rather than rolling back something it does not own.
 
 DO $pre$
-DECLARE v_src text; v_md5 text; v_len integer;
+DECLARE v_src text; v_md5 text;
 BEGIN
-  SELECT p.prosrc, length(p.prosrc) INTO v_src, v_len FROM pg_proc p
+  SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure;
   IF v_src IS NULL THEN
-    RAISE EXCEPTION 'NNNN: public.admin_resolve_cash_dispute(uuid,boolean,text) does not exist';
+    RAISE EXCEPTION '1332 rollback: public.admin_resolve_cash_dispute(uuid,boolean,text) does not exist';
   END IF;
   v_md5 := md5(v_src);
-  IF v_md5 <> '966b1af899bc71adb835b9b80954ff87' OR v_len <> 9701 THEN
-    RAISE EXCEPTION 'NNNN: admin_resolve_cash_dispute is not the body this file was written against (prosrc md5 %, length %, expected 966b1af899bc71adb835b9b80954ff87 and 9701). Nothing has been changed by this attempt.',
-      v_md5, v_len;
+  IF v_md5 = '966b1af899bc71adb835b9b80954ff87' THEN
+    RAISE NOTICE '1332 rollback: the installed body is already the pre-image, so this file is not applied; nothing to roll back';
+    RETURN;
+  END IF;
+  IF v_md5 <> '871d8f450461e7795570180915de6f71' THEN
+    RAISE EXCEPTION '1332 rollback: the installed body is neither the pre-image (966b1af899bc71adb835b9b80954ff87) nor the post-image (871d8f450461e7795570180915de6f71), so a later change owns this function and rolling 1332 back would silently un-apply it. Nothing has been changed by this attempt.';
   END IF;
 END
 $pre$;
@@ -206,26 +173,11 @@ BEGIN
          prior_settled_at = COALESCE(prior_settled_at, settled_at),
          prior_settled_via = COALESCE(prior_settled_via, settled_via),
          prior_settled_amount = COALESCE(prior_settled_amount, settled_amount),
-         reopened_at = CASE WHEN settled_at IS NOT NULL THEN now() ELSE reopened_at END,
+         reopened_at = now(),
          reopened_satisfied_amount = v_satisfied,
          settled_at = NULL, settled_via = NULL, settled_amount = NULL,
          due_at = now() + interval '2 hours', updated_at = now()
    WHERE id = v_ob.id;
-  -- The row cannot say it was reopened when nothing was ever closed, so on that row the
-  -- resolution is invisible: reopened_at stays NULL and prior_settled_* stay NULL, and the row
-  -- that went through a ruling looks exactly like the row that never did. This audit line is
-  -- therefore the whole record of the event, and it names the absence instead of leaving it to
-  -- be inferred from a NULL. v_ob is the row as it was read FOR UPDATE, before this UPDATE, so
-  -- settled_at and settled_via below are what the closure would have been, and they are NULL.
-  IF v_ob.settled_at IS NULL AND v_ob.prior_settled_at IS NULL THEN
-    PERFORM public.log_admin_action('OBLIGATION_REOPENED_WITHOUT_CLOSURE', 'driver_obligation',
-      v_ob.id::text, NULL,
-      jsonb_build_object('queue_id', q.id, 'prior_closure', false,
-                         'settled_at', v_ob.settled_at, 'settled_via', v_ob.settled_via,
-                         'resolution', 'shop_refunded'),
-      'ruled for the shop on a case whose obligation had never been closed: there was no closure to record, so the row keeps no reopen record and this line is the record',
-      'GLOBAL');
-  END IF;
   IF v_ob.order_id IS NOT NULL THEN
     UPDATE public.direct_handoffs
        SET driver_confirmed_at = NULL,
@@ -254,44 +206,3 @@ BEGIN
                             'commission', v_comm);
 END;
 $function$;
-
-DO $pc$
-DECLARE v_def text; v_bare text; v_case integer; v_audit integer; v_write integer;
-  v_case_ref constant text := 'reopened_at = CASE WHEN settled_at IS NOT NULL THEN now() ELSE reopened_at END';
-BEGIN
-  v_def := pg_get_functiondef('public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure);
-
-  -- A count over the definition as text proves presence, not position, and a comment carrying the
-  -- line would satisfy it after the code was deleted. Strip the full-line comments first.
-  SELECT string_agg(l, E'\n') INTO v_bare
-    FROM unnest(string_to_array(v_def, E'\n')) AS l
-   WHERE btrim(l) NOT LIKE '--%';
-
-  IF position(v_case_ref in v_bare) = 0 THEN
-    RAISE EXCEPTION 'NNNN postcheck: the reopen records a reopen unconditionally again; the CASE is gone from the installed body';
-  END IF;
-  v_case := position(v_case_ref in v_bare);
-  v_audit := position('OBLIGATION_REOPENED_WITHOUT_CLOSURE' in v_bare);
-  IF v_audit = 0 THEN
-    RAISE EXCEPTION 'NNNN postcheck: the without-closure audit line is gone from the installed body, so a never-settled row keeps no record of the ruling';
-  END IF;
-  IF v_audit < v_case THEN
-    RAISE EXCEPTION 'NNNN postcheck: the audit line sits at % and the reopen record at %, so the record is written before the line that describes it', v_audit, v_case;
-  END IF;
-  -- The unconditional stamp must be gone, and it must not survive in a second copy of the UPDATE.
-  IF position('reopened_at = now(),' in v_bare) > 0 THEN
-    RAISE EXCEPTION 'NNNN postcheck: an unconditional reopened_at = now() survives in the installed body';
-  END IF;
-  IF position('prior_closure' in v_bare) = 0 THEN
-    RAISE EXCEPTION 'NNNN postcheck: the audit payload does not name the absence (prior_closure)';
-  END IF;
-
-  -- The post-image, not just "the CASE is in there somewhere". If this file's own text changes, the
-  -- literal changes with it; a later change patching this function makes the rollback see a body
-  -- that is neither image and refuse.
-  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure))
-     <> '871d8f450461e7795570180915de6f71' THEN
-    RAISE EXCEPTION 'NNNN postcheck: the installed body is not the post-image this file wrote (prosrc md5 %, expected 871d8f450461e7795570180915de6f71)', md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure));
-  END IF;
-END
-$pc$;

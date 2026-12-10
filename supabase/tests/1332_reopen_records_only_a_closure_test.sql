@@ -1,4 +1,4 @@
--- NNNN: a reopen records only a closure that happened.
+-- 1332: a reopen records only a closure that happened.
 --
 -- THE DEFECT THIS FILE PINS. On master, ruling for the shop on a disputed case whose obligation was
 -- never settled raises `23514 new row for relation "driver_obligations" violates check constraint
@@ -61,7 +61,7 @@ DECLARE
   q public.cash_settlement_queue%ROWTYPE;
   n integer;
 BEGIN
-  INSERT INTO public.regions(id, code, type, name_ar) VALUES (rg, 'TEST-NNNN-RG', 'governorate', 'TEST REGION');
+  INSERT INTO public.regions(id, code, type, name_ar) VALUES (rg, 'TEST-1332-RG', 'governorate', 'TEST REGION');
   INSERT INTO auth.users(id,email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[cu, mo, du, ow, ad, ad2]) z;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
     VALUES (cu, cu::text || '@example.invalid', 'customer', 'CN', '+2010605' || lpad((random()*99999)::int::text,5,'0'), NULL),
@@ -79,9 +79,9 @@ BEGIN
            (ad, 'ESCALATION_RESOLVE', ow, rg);
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
-    VALUES (m, mo, 'Fixture Shop NNNN', 'active', 20, 30.0, 31.0);
+    VALUES (m, mo, 'Fixture Shop 1332', 'active', 20, 30.0, 31.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
-    VALUES (d, du, 'Fixture Captain NNNN', 'online', true, true, true);
+    VALUES (d, du, 'Fixture Captain 1332', 'online', true, true, true);
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount,
                             total_amount, payment_method, delivery_latitude, delivery_longitude)
     VALUES (o_never, cu, m, d, 'delivered', 100, 20, 0, 120, 'cash', 30.1, 31.1),
@@ -108,7 +108,7 @@ BEGIN
   PERFORM public._cash_settlement_queue_sweep();
   SELECT id INTO q_never FROM public.cash_settlement_queue WHERE obligation_id = ob_never;
   IF q_never IS NULL THEN
-    RAISE EXCEPTION 'NNNN fixture: the sweep opened no case for the open, overdue obligation, so the defect this file pins was never reachable';
+    RAISE EXCEPTION '1332 fixture: the sweep opened no case for the open, overdue obligation, so the defect this file pins was never reachable';
   END IF;
   UPDATE public.cash_settlement_queue
      SET state = 'disputed', settled_by = ad2, settled_at = now() - interval '1 hour',
@@ -128,16 +128,16 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
 
   IF NOT public.has_permission('ESCALATION_RESOLVE', rg) THEN
-    RAISE EXCEPTION 'NNNN fixture: the admin does not hold ESCALATION_RESOLVE in the region, so every call below would be a FORBIDDEN';
+    RAISE EXCEPTION '1332 fixture: the admin does not hold ESCALATION_RESOLVE in the region, so every call below would be a FORBIDDEN';
   END IF;
   IF NOT public._admin_write_scope(rg) THEN
-    RAISE EXCEPTION 'NNNN fixture: the admin has no write scope in the region, so every call below would be a FORBIDDEN';
+    RAISE EXCEPTION '1332 fixture: the admin has no write scope in the region, so every call below would be a FORBIDDEN';
   END IF;
 
   -- ── the never-settled case: the ruling completes, and the row gains no closure ────────────────
   v := public.admin_resolve_cash_dispute(q_never, false, 'the cash never arrived');
   ASSERT coalesce((v->>'ok')::boolean, false) AND v->>'resolution' = 'shop_refunded',
-    format('ruling for the shop on a never-settled case must complete, it answered %s. Before NNNN this raised 23514 on driver_obligations_reopen_record_check and the case could not be closed at all', v::text);
+    format('ruling for the shop on a never-settled case must complete, it answered %s. Before 1332 this raised 23514 on driver_obligations_reopen_record_check and the case could not be closed at all', v::text);
 
   PERFORM set_config('role', 'postgres', true);
   SELECT * INTO r FROM public.driver_obligations WHERE id = ob_never;

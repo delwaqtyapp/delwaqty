@@ -26,7 +26,12 @@ void main() {
     });
 
     test('non-Map reply is invalid, never closed', () {
-      for (final reply in <dynamic>[null, 'ok', 42, ['email']]) {
+      for (final reply in <dynamic>[
+        null,
+        'ok',
+        42,
+        ['email'],
+      ]) {
         expect(
           () => parseAuthMethodsResponse(reply),
           throwsA(isA<AuthMethodsInvalidPayload>()),
@@ -70,10 +75,8 @@ void main() {
       Object? caught;
       try {
         await fetchAuthMethods(
-          () async => throw const PostgrestException(
-            message: 'db down',
-            code: '500',
-          ),
+          () async =>
+              throw const PostgrestException(message: 'db down', code: '500'),
         );
       } catch (e) {
         caught = e;
@@ -93,21 +96,20 @@ void main() {
   });
 
   group('authMethodsRetry', () {
-    test('two automatic retries, then stops', () {
+    test('one retry, then the budget is spent and retrying stops', () {
       final error = Exception('x');
       expect(authMethodsRetry(0, error), const Duration(milliseconds: 300));
-      expect(authMethodsRetry(1, error), const Duration(milliseconds: 600));
-      expect(authMethodsRetry(2, error), isNull);
+      expect(authMethodsRetry(1, error), isNull);
       expect(authMethodsRetry(9, error), isNull);
     });
 
-    test('worst-case wait is bounded under one second of backoff', () {
-      // 300ms + 600ms; the attempts themselves are bounded by the
-      // 6s fetch timeout, so the whole lookup ends in under ~19s even
-      // when every attempt hangs — against 38.2s of backoff alone before.
-      final backoff = authMethodsRetry(0, Exception('x'))! +
-          authMethodsRetry(1, Exception('x'))!;
-      expect(backoff, const Duration(milliseconds: 900));
+    test('no pause exceeds 300ms, so the wait stays bounded', () {
+      for (var attempt = 0; attempt < 4; attempt++) {
+        final pause = authMethodsRetry(attempt, Exception('x'));
+        if (pause != null) {
+          expect(pause, lessThanOrEqualTo(const Duration(milliseconds: 300)));
+        }
+      }
     });
   });
 }

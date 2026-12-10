@@ -36,7 +36,13 @@
 -- ONE DEFECT PER FILE. This is the code door. The merchant's own confirmation is 1322, the admin
 -- queue's settlement is 1324 and the dispute resolution is 1325.
 --
--- UNEXECUTED. Nothing in this file has been run.
+-- RUN ONCE, AND IT FAILED. The gap chain applied this file at 464/464 on head a94271497 and the
+-- postcheck raised: 'the carried-shortfall refusal is not in the installed body at all'. The cause
+-- was in the postcheck, not the migration: the guard constant was written as the IF and the RETURN
+-- with nothing between them, while the body this file writes puts the guard's comment and its audit
+-- call between them, so the constant appeared nowhere in the body it was asserted against. The raw
+-- assertion now names the RETURN line, which is contiguous in both, and the comment-stripped count
+-- names the guard as the body actually writes it. Neither has been executed since that change.
 
 -- ── the drift guard ─────────────────────────────────────────────────────────
 DO $pre$
@@ -120,7 +126,15 @@ $function$;
 -- have grown a second copy of the state check.
 DO $pc$
 DECLARE v_def text; v_n integer; v_bare text; v_guard integer; v_write integer;
+  v_return constant text := $q$    RETURN jsonb_build_object('ok', false, 'code', 'CARRIED_SHORTFALL_NOT_PAYABLE_BY_CODE', 'settled', false);$q$;
   v_ref constant text := $q$  IF v_ob.carried_at IS NOT NULL THEN
+    PERFORM public.log_admin_action(
+      'OBLIGATION_CARRY_NOT_PAYABLE_BY_CODE', 'driver_obligation',
+      v_ob.id::text, NULL,
+      jsonb_build_object('amount', v_ob.amount, 'carried_at', v_ob.carried_at,
+                         'caller', auth.uid()),
+      'the admin settlement code was presented on a carried shortfall and refused',
+      'GLOBAL');
     RETURN jsonb_build_object('ok', false, 'code', 'CARRIED_SHORTFALL_NOT_PAYABLE_BY_CODE', 'settled', false);
   END IF;$q$;
   v_state constant text := $q$  IF v_ob.status <> 'open' THEN$q$;
@@ -128,8 +142,12 @@ BEGIN
   v_def := pg_get_functiondef('public.driver_confirm_settlement(uuid,text)'::regprocedure);
 
   -- One assertion against the raw definition, so the postcheck checker can resolve it: the guard is
-  -- not in the pre-image, so finding it here can only be this file's doing.
-  IF position(v_ref in v_def) = 0 THEN
+  -- not in the pre-image, so finding it here can only be this file's doing. It asserts the RETURN
+  -- line, not the whole guard, because the guard's own comment and its audit call sit between the IF
+  -- and the RETURN: the guard as a block is not contiguous in the raw text, and the first version of
+  -- this postcheck asserted the block against the raw text and could therefore never pass. The chain
+  -- found it at 464/464 on the gap database, at head a94271497.
+  IF position(v_return in v_def) = 0 THEN
     RAISE EXCEPTION '1321 postcheck: the carried-shortfall refusal is not in the installed body at all';
   END IF;
 

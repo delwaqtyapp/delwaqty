@@ -555,14 +555,15 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
-  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
-  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  # The mapping the required check depends on. A refusal and a run that could not judge are
+  # failures; nothing to judge yet publishes nothing at all, because a required check is satisfied
+  # by success, skipped or neutral and only absence blocks.
   local m ok=1
-  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+  for pair in "0:success" "3:failure" "4:absent" "2:failure"; do
     m=$(conclusion_for "${pair%%:*}")
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
-  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, could-not-judge failure, nothing-to-judge absent, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -606,12 +607,14 @@ mutations() {
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
 
 conclusion_for() {
-  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # The conclusion a required context may carry for this outcome. A required status check is
+  # satisfied by success, skipped OR neutral, so neutral blocks nothing: nothing to judge yet (4)
+  # publishes NO check run at all, and the required context reads "Expected" and blocks. Could not
+  # judge (3) is an error and publishes failure, because publishing nothing there would leave an
+  # earlier success standing at a head this run could not read.
   case "$1" in
     0) echo success ;;
-    3|4) echo neutral ;;
+    4) echo absent ;;
     *) echo failure ;;
   esac
 }

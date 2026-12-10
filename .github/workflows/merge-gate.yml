@@ -13,9 +13,23 @@ name: Merge gate
 # clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
 # yet, failed, and the head was poisoned before anyone could review it.
 #
-# So the gate posts neutral when there is nothing to judge yet, success when the verdicts pass, and
-# failure only for a real refusal. Neutral does not satisfy a required check, so a head with no
-# verdicts still cannot merge.
+# So the gate publishes NOTHING when there is nothing to judge yet, success when the verdicts pass,
+# and failure for a refusal. Publishing nothing is the only state that blocks: a required status
+# check is satisfied by a `successful`, `skipped` OR `neutral` conclusion (GitHub's protected-branches
+# page, "Require status checks before merging"), so neutral does NOT block. This file said the
+# opposite from the day it was written, and the cost was live: at head 0055b7729 on 2026-12-10
+# verdict-lanes sat neutral from 04:20:52Z to 04:32:19Z while the pull request read
+# mergeable=true / unstable rather than blocked. The gate caught a HOLD and could not catch silence.
+# A head with no verdict now reads "Expected - waiting for status to be reported", which blocks and
+# cannot be misread as either broken or approved.
+#
+# Anything that reads check-runs must treat an ABSENT verdict-lanes as not-mergeable: a reader that
+# only walks the check-runs list sees nothing there, and nothing is not fine.
+#
+# A run cancelled after it published a failure leaves that failure behind, and only a later eligible
+# run can revise it; cancel-in-progress is harmless in the failure direction but it is not a clearing
+# mechanism. The clearing routes are a new push, the gate-rerun label, or an in-place PATCH of the
+# same check run by a later eligible run at the same head.
 #
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
@@ -107,21 +121,33 @@ jobs:
             "$api/issues/$PR_NUMBER/comments?per_page=100" \
             | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
 
-          if [ "$rc" = 0 ]; then
-            concl=success
-          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            # Nothing to judge yet. Neutral does not satisfy a required check, so the merge stays
-            # blocked; it is not a failure that sits on the head for good.
-            concl=neutral
-          else
-            concl=failure
-          fi
-
           # One check run per head, updated in place. A second check run under the same name is the
-          # thing that could never be cleared.
+          # thing that could never be cleared. The lookup comes before the conclusion is chosen,
+          # because publishing nothing is only safe when nothing is published at this head yet.
           existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+
+          if [ "$rc" = 0 ]; then
+            concl=success
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            # Nothing to judge yet, so the required context must be ABSENT rather than neutral: a
+            # required check is satisfied by success, skipped or neutral, so publishing neutral here
+            # would let an unreviewed head merge. Absent reads "Expected - waiting for status to be
+            # reported", which blocks and cannot be misread as approved or as broken.
+            if [ -z "$existing" ]; then
+              echo "no verdict names $head yet: publishing no verdict-lanes check run, so the required context stays Expected and the merge stays blocked"
+              exit 0
+            fi
+            # A conclusion is already published at this head and nothing names it now - the verdicts
+            # were withdrawn, or the comments changed. A check run cannot be deleted, and neutral
+            # would satisfy the required context, so the only honest conclusion left is failure,
+            # with the reason written into it.
+            echo "no verdict names $head any more, but verdict-lanes $existing is already published at this head: withdrawing it to failure"
+            concl=failure
+          else
+            concl=failure
+          fi
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "$existing" ]; then
             jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
@@ -207,16 +233,23 @@ jobs:
           has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/issues/$PR_NUMBER/comments?per_page=100" \
             | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
-          if [ "$rc" = 0 ]; then
-            concl=success
-          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            concl=neutral
-          else
-            concl=failure
-          fi
+          # The same publication rule as the gate job: the lookup first, then the conclusion, so
+          # that "publish nothing" is only used when nothing is published at this head.
           existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          if [ "$rc" = 0 ]; then
+            concl=success
+          elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
+            if [ -z "$existing" ]; then
+              echo "no verdict names $head yet: publishing no verdict-lanes check run (dispatch), so the required context stays Expected"
+              exit 0
+            fi
+            echo "no verdict names $head any more, but verdict-lanes $existing is already published here: withdrawing it to failure (dispatch)"
+            concl=failure
+          else
+            concl=failure
+          fi
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "$existing" ]; then
             jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json

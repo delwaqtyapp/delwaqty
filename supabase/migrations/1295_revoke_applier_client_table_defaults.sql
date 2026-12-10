@@ -16,7 +16,7 @@
 -- first request, which is a failure somebody fixes instead of a leak nobody notices.
 --
 -- THE RULE THIS FILE MAKES, and it is the rule and not a preference: **every new table declares its
--- own grants in the migration that creates it.** Nothing is inherited from a default any more. A
+-- own grants in the migration that creates it.** Nothing is inherited from a table default any more. A
 -- migration that creates a table and relies on the old default now produces a table no client can
 -- reach, and its test goes red - that redness is this file working, not this file breaking.
 --
@@ -32,7 +32,8 @@
 -- owner's rows before and after and refuses if the number moved. It does not change any grant on an
 -- existing table - only the default that future tables would inherit. It does not revoke anything
 -- from `anon`, which these defaults never granted to.
--- GAP, NAMED: only the TABLE default is revoked here. postgres's SEQUENCE and FUNCTION defaults are untouched; the sequence defaults are revoked by the follow-on migration (number assigned by the keeper), the function defaults by another after it.
+-- SCOPE, NAMED: this file and the detector it counts are table-scoped by nature. The revoke is `ON TABLES` only, and `client_granting_table_defaults()` filters `defaclobjtype = 'r'`, so the postcheck's "0 remain" means zero table rows. Neither covers sequences or functions.
+-- GAP, NAMED: postgres's SEQUENCE and FUNCTION defaults are untouched; they are visible only through 1294's wide detector `client_granting_default_privileges()`. The sequence defaults are revoked by the follow-on migration (number assigned by the keeper), the function defaults by another after it.
 --
 -- WHAT THIS CHANGES FOR EXISTING TABLES: nothing. Every table in production already carries a
 -- materialised ACL - 266 in `public` and 10 in `storage`, with `relacl` null on none of them, read

@@ -1180,6 +1180,14 @@ APPROVED BY: security reviewer
   run_case "c4 this head's diff is not the diff the verdict covers" 2 "$tmp/carry_paths.json" "CI lane" "" "$tmp/carry_go.json" "" "is not the diff the verdict at $other covers"
   run_case "c5 a covered path is not byte-identical at the two heads" 2 "$tmp/carry_moved.json" "CI lane" "" "$tmp/carry_go.json" "" "not byte-identical at $other"
   run_case "c6 a carry from a head with no GO on it is exit 12, not nothing-to-judge" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_elsewhere.json" "" "there is nothing to carry"
+  # The second reader of the same rule, and the reason the 9th argument exists: carry_resolve() has
+  # its own copy of "no GO on the carry head", and no head that reaches gate() gets to it, because a
+  # GO at this head clears the carry and no GO at this head is caught by judge_head's early return.
+  # So this case supplies the producer out of band to reach the function, and it proves the copy's
+  # own contract. The two readers are the same rule written twice - the sweep only found that when
+  # carry_any_go disabled one of them and nothing went red.
+  w "$(cmt "$(body "$head" 'NO-GO' 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_nogo.json"
+  run_case "c18 carry_resolve's own no-GO-on-the-carry-head refusal is exit 12 too" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_nogo.json" "" "there is nothing to carry" "CI lane"
   run_case "c7 a carry offered beside a GO at this head is not needed, and says so" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_head_go.json" "" "not needed"
   run_case "c8 a money migration does not carry across a base merge that moved the chain" 2 "$tmp/carry_money_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
   run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2_fresh.json" "" "CARRIED FROM $other"
@@ -1456,7 +1464,7 @@ mutations() {
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_carry c1 c8 c9
-  mutate carry_any_go c6
+  mutate carry_any_go c6 c18
   mutate carry_any_ancestor c3
   mutate carry_any_base c2
   mutate carry_any_paths c4
@@ -1558,7 +1566,11 @@ judge_head() { # <dir> [approved] [produced_raw]
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
   if [ -z "$produced" ] && [ "${ngo:-0}" = 0 ]; then
-    if [ -n "$carry_head" ]; then
+    # Two readers of this rule: this early return and carry_resolve() below. carry_any_go has to
+    # disable both, or a case proves one copy while the other stays unexercised - which is exactly
+    # what carry_any_go was doing: c6 hit this copy, the mutant only touched that one, and the
+    # sweep reported a rule with no red case. c6 covers this reader and c18 covers the other.
+    if [ -n "$carry_head" ] && [ "$MUTANT" != "carry_any_go" ]; then
       # R3's own exit code. A carry with no GO on the head it names is not "nothing to judge yet":
       # someone asserted a carry, and the assertion is what is false.
       echo "REFUSED: a carry was asked for from $carry_head, and no GO verdict names that head, so there is nothing to carry. (exit 12)"

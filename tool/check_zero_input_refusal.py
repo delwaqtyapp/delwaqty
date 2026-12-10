@@ -47,6 +47,12 @@ TABLE = {
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
+    # Reads every tool/*.sh line that mentions echo or printf and refuses one
+    # carrying an unescaped backtick, because bash runs it: the merge gate wrote
+    # a step-summary header that named no head and a "command not found" into its
+    # own log. Pointed at an empty tree it refuses rather than passing over
+    # nothing: "no tool/*.sh was found under <dir>, so nothing was read", exit 1.
+    'tool/check_echo_backticks.py': ['--root', '{root}'],
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],
     'tool/check_migration_numbers.py': ['--dir', '{root}'],

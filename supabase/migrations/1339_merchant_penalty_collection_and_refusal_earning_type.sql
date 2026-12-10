@@ -161,6 +161,13 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
   END IF;
+  -- 361's region scope on the row itself, the same test 1344's five admin functions
+  -- apply. is_admin() says he may settle a penalty; the region says whose. Without
+  -- it a scoped admin settles another region's penalty and collects a debt he has
+  -- no authority over - the same hole as an admin list that reads every region.
+  IF NOT public._admin_scope_allows(public._merchant_region(v_row.merchant_id)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'penalty_id', p_penalty_id);
+  END IF;
   IF v_row.state <> 'outstanding' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_OUTSTANDING',
                               'penalty_id', v_row.id, 'state', v_row.state);

@@ -384,12 +384,12 @@ run_case() { # $1 = migration|body, $2 = body file, $3 = case name, $4 = expect 
   done
 
   sed -i "s#^\\\\echo __SALE_DONE__#SELECT pg_advisory_lock($GATE_A); -- gate: blocks until the holder releases\n\\\\echo __SALE_DONE__#" "$WORK/a.sql"
-  PGAPPNAME=h945_a psql "$DB_URL" -X -q -At -f "$WORK/a.sql" > "$WORK/a.out" 2>&1 &
+  PGAPPNAME=h945_a psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/a.sql" > "$WORK/a.out" 2>&1 &
   local A=$!
   # A must now be holding its open transaction, waiting on the gate
   wait_for h945_a advisory 100 || { echo "--- A said:"; cat "$WORK/a.out"; kill "$A" "$HOLDER" 2>/dev/null; fail_case "$name: session A never reached the gate"; }
 
-  PGAPPNAME=h945_b psql "$DB_URL" -X -q -At -f "$WORK/b.sql" > "$WORK/b.out" 2>&1 &
+  PGAPPNAME=h945_b psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/b.sql" > "$WORK/b.out" 2>&1 &
   local B=$!
 
   if [ -n "$wantlock" ]; then
@@ -454,7 +454,7 @@ SELECT public.pos_create_sale(
 \echo __C4_DONE__
 ROLLBACK;
 SQL
-  psql "$DB_URL" -X -q -At -f "$WORK/c4.sql" > "$WORK/c4.out" 2>&1
+  psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/c4.sql" > "$WORK/c4.out" 2>&1
   grep -q 'OUT_OF_STOCK' "$WORK/c4.out" \
     || { echo "--- the call said:"; cat "$WORK/c4.out"; fail_case "$3: expected OUT_OF_STOCK"; }
   if grep -q '23505\|duplicate key' "$WORK/c4.out"; then

@@ -46,6 +46,20 @@ name: Returns chain against the production gap
 
 on:
   pull_request:
+    # Scoped to what this job reads. It builds a database from the migrations and
+    # runs the returns chain against it, so a change to a migration, a test, the
+    # skip list or the chain runner can move its verdict; nothing else can.
+    # A path filter can only stop it running, never make it pass: the failure
+    # direction is the safe one, and this job is informational rather than required.
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - 'tool/apply_migration.py'
+      - 'tool/apply_migration_chain.py'
+      - 'tool/prod_gap_skip_list.txt'
+      - 'tool/start_local_db.sh'
+      - 'supabase/config.toml'
+      - '.github/workflows/returns-gap-chain.yml'
   push:
     branches: [master]
   workflow_dispatch:

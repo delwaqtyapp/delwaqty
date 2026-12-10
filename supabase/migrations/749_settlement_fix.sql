@@ -1996,7 +1996,7 @@ BEGIN
   -- on the delivery fee. The scan debit above now uses that same base, so the
   -- charge and the recorded row agree. It is still not written twice: the row
   -- belongs to delivery, the debit to the scan.
-  -- [message id removed 2026-12-10]
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUM4MjU2MjUyOTBDQUI4NDc1Q0Q5NDdGN0ZGNDRBRDAA
   -- The direct-payments row, when it exists, is only confirmed (state
   -- machine) — it never gates the money (owner model 2026-12-05 12:19:44).
   -- The confirm is narrowed to the states that mean a payment is real or in
@@ -2200,7 +2200,7 @@ BEGIN
        WHERE order_id = ob.order_id AND state NOT IN ('both_confirmed', 'complaint', 'resolved');
       -- Merchant receipt confirmation → the merchant's 3% posts (§4c/§4e).
       -- Q2 (owner 2026-12-05 12:19:44,
-      -- [message id removed 2026-12-10]):
+      -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNDQ0U1QkZFMEIwMUVCRTJBQkY4QjI5N0Y3QkQwQjAA):
       -- the notification below must claim the deduction ONLY if it actually
       -- posted — read the returned merchant_commission, never assume it.
       v_comm := public._749_post_remittance_commissions(v_d, v_m, ob.order_id, ob.amount);
@@ -4599,8 +4599,8 @@ BEGIN
   -- Insurance ships OFF until the app can top a captain up (owner ruling
   -- 2026-12-05 20:29:06 and 20:42:55). If this ever fires, do not "fix" it by
   -- restoring the old ON assertion: the ON assertion was the bug.
-  -- [message id removed 2026-12-10]
-  -- [message id removed 2026-12-10]
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUMyOURCRDkzRDM3MzM2NDk3OUY5RjVGQTJBOTUwMTkA
+  -- wamid.HBgMMjAxMDY1ODcyMDcxFQIAEhggQUNGRTFENjIwQjVBRjY3OTBFODk3REJFRTY2MDg1MjQ0
   IF public._insurance_enabled() THEN
     RAISE EXCEPTION '749 postcheck: insurance toggle must be OFF by default - insurance ships off until the app can top a captain up (owner ruling 2026-12-05 20:42:55); restoring the old ON assertion would re-arm a guard nothing in the product can satisfy';
   END IF;

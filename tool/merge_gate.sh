@@ -32,7 +32,42 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
-REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
+# The required contexts are read from tool/required_contexts_baseline.txt - the same file
+# tool/check_required_contexts.py reconciles against live branch protection in the merge path
+# (tool/merge_pr.sh:97). The inline list this replaces was a different object from the thing GitHub
+# enforces: it required "Harness suites", which protection does not require, and it could not
+# require "verdict-lanes", which protection does. A second list is a list nobody compares, and the
+# two halves of tonight's failure were exactly those two differences.
+# The path is taken from the script's own directory and from nowhere else: a gate whose rules can be
+# pointed at another file is a gate that will be pointed at another file, which is the rule case zaf
+# already asserts about the registry.
+BASELINE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
+# The gate cannot check its own verdict, so its own name is dropped from the walk rather than
+# silently passing. The circular case - a verdict-lanes run in a cancelled check suite, which reads
+# success and is not counted - is refused before any write, in .github/workflows/merge-gate.yml.
+OWN_CONTEXT="verdict-lanes"
+REQUIRED_CONTEXTS=()
+
+# A baseline that cannot be read is a refusal, never an empty list: an empty list passes every head.
+load_required_contexts() { # [path] - the argument exists so the self-test can prove the refusal
+  local file=${1:-$BASELINE_FILE} line
+  REQUIRED_CONTEXTS=()
+  if [ ! -r "$file" ]; then
+    echo "REFUSED: $file is not readable, so the gate cannot tell which contexts this branch requires. An empty list would pass every head"
+    return 1
+  fi
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | sed 's/[[:space:]]*$//')
+    case "$line" in ''|'#'*) continue ;; esac
+    [ "$line" = "$OWN_CONTEXT" ] && continue
+    REQUIRED_CONTEXTS+=("$line")
+  done < "$file"
+  if [ "${#REQUIRED_CONTEXTS[@]}" -eq 0 ]; then
+    echo "REFUSED: $file lists no context this gate can check, so every head would pass"
+    return 1
+  fi
+  return 0
+}
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
@@ -325,6 +360,12 @@ gate() {
     fi
   fi
 
+  # 0b. the required contexts come from the baseline file, and a baseline that cannot be read is a
+  # refusal rather than an empty list.
+  if ! load_required_contexts; then
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
+
   # 0. an empty or unreadable file list is a refusal, never "not money"
   if [ "${#files[@]}" -eq 0 ]; then
     echo "REFUSED: the changed-file list is empty or unreadable, so the gate cannot tell what this PR touches"
@@ -344,11 +385,10 @@ gate() {
     case "$st|$cc" in
       completed\|success) ;;
       MISSING\|-)
-        if [ "$ctx" = "Harness suites" ]; then
-          local harness=0 f
-          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
-        fi
+        # "Harness suites" used to have a NOT APPLICABLE branch here, for a workflow that cannot
+        # start on a pull request with no supabase path. That branch is gone with the inline list:
+        # protection does not require that context, so with one list the walk never sees it, and a
+        # branch that can never fire is a rule wider than it is.
         echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
     esac
@@ -715,7 +755,10 @@ self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
-  local CH=( "Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites" )
+  # The fixture builds its context names from the baseline file, so this suite cannot drift from
+  # the list the gate walks either.
+  local CH=()
+  mapfile -t CH < <(grep -v '^[[:space:]]*#' "$BASELINE_FILE" | sed 's/[[:space:]]*$//' | grep -v '^$' | grep -vx "$OWN_CONTEXT")
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
@@ -723,7 +766,7 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
-  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" --arg foreign "${CH[0]}" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$foreign then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -792,6 +835,25 @@ APPROVED BY: security reviewer
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
+  # A list in the script is a list nobody compares. This fails if the gate names any baseline
+  # context as a literal, in quotes, anywhere in the file - the fixture builds its names from the
+  # baseline precisely so that this check can cover the whole file without tripping on itself.
+  local lit="" c
+  for c in "${CH[@]}"; do
+    if grep -qF "\"$c\"" "${BASH_SOURCE[0]}" || grep -qF "'$c'" "${BASH_SOURCE[0]}"; then lit="$lit $c"; fi
+  done
+  if [ -z "$lit" ]; then pass=$((pass+1)); echo "PASS  m2 the gate holds no literal required-context list"
+  else failn=$((failn+1)); echo "FAIL  m2 the gate names required contexts literally:$lit"; fi
+  # An unreadable baseline is a refusal, not an empty list. Called directly, because the path is
+  # fixed at the script's own directory and there is no environment override to misuse.
+  if load_required_contexts /nonexistent/required_contexts_baseline.txt >"$tmp/m3.out" 2>&1; then
+    failn=$((failn+1)); echo "FAIL  m3 an unreadable baseline is refused"
+  elif grep -qF "REFUSED: /nonexistent/required_contexts_baseline.txt is not readable" "$tmp/m3.out"; then
+    pass=$((pass+1)); echo "PASS  m3 an unreadable baseline is refused"
+  else
+    failn=$((failn+1)); echo "FAIL  m3 an unreadable baseline is refused (wrong message)"; sed 's/^/      /' "$tmp/m3.out"
+  fi
+  load_required_contexts || { failn=$((failn+1)); echo "FAIL  m3b the real baseline does not load"; }
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"

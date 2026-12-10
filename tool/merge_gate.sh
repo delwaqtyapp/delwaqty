@@ -32,7 +32,56 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
-REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
+# The required contexts are read from tool/required_contexts_baseline.txt - the same file
+# tool/check_required_contexts.py reconciles against live branch protection in the merge path
+# (tool/merge_pr.sh:97). The inline list this replaces was a different object from the thing GitHub
+# enforces: it could not require "verdict-lanes", which protection does require, because the gate
+# publishes that check rather than reading it. A second list is a list nobody compares, and that
+# difference was half of tonight's cancelled-suite failure.
+# The path is taken from the script's own directory and from nowhere else: a gate whose rules can be
+# pointed at another file is a gate that will be pointed at another file, which is the rule case zaf
+# already asserts about the registry.
+BASELINE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
+# The gate cannot check its own verdict, so its own name is dropped from the walk rather than
+# silently passing. The circular case - a verdict-lanes run in a cancelled check suite, which reads
+# success and is not counted - is refused before any write, in .github/workflows/merge-gate.yml.
+OWN_CONTEXT="verdict-lanes"
+# One context is required by this gate and not by protection, and it is required here on purpose:
+# `Harness suites` is required here and not in protection because protection cannot express a
+# path-scoped requirement, and `harness-suites.yml` runs only on `supabase/**` or its own file, so
+# the gate's `NOT APPLICABLE` branch is what makes the refusal precise rather than accidental.
+# This is the one difference between the two lists, written where the difference is decided. It is
+# not a second copy of the baseline: nothing here repeats a context the file already lists.
+GATE_ONLY_CONTEXTS=("Harness suites")
+REQUIRED_CONTEXTS=()
+
+# A baseline that cannot be read is a refusal, never an empty list: an empty list passes every head.
+load_required_contexts() { # [path] - the argument exists so the self-test can prove the refusal
+  local file=${1:-$BASELINE_FILE} line
+  REQUIRED_CONTEXTS=()
+  if [ ! -r "$file" ]; then
+    echo "REFUSED: $file is not readable, so the gate cannot tell which contexts this branch requires. An empty list would pass every head"
+    return 1
+  fi
+  # `|| [ -n "$line" ]`: a file whose last line carries no trailing newline still lists that
+  # context, and a loop that drops it checks one context fewer than the file names - the same defect
+  # as an empty list, one line at a time. Both ends are trimmed, because check_required_contexts.py
+  # trims both and an indented name would otherwise never match its own check.
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    case "$line" in ''|'#'*) continue ;; esac
+    [ "$line" = "$OWN_CONTEXT" ] && continue
+    REQUIRED_CONTEXTS+=("$line")
+  done < "$file"
+  if [ "${#REQUIRED_CONTEXTS[@]}" -eq 0 ]; then
+    echo "REFUSED: $file lists no context this gate can check, so every head would pass"
+    return 1
+  fi
+  # Added after the emptiness check, so an empty baseline stays the refusal it is: a gate left
+  # walking one context of its own choosing is not checking this branch.
+  if [ "${#GATE_ONLY_CONTEXTS[@]}" -gt 0 ]; then REQUIRED_CONTEXTS+=("${GATE_ONLY_CONTEXTS[@]}"); fi
+  return 0
+}
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
@@ -325,6 +374,12 @@ gate() {
     fi
   fi
 
+  # 0b. the required contexts come from the baseline file, and a baseline that cannot be read is a
+  # refusal rather than an empty list.
+  if ! load_required_contexts; then
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
+
   # 0. an empty or unreadable file list is a refusal, never "not money"
   if [ "${#files[@]}" -eq 0 ]; then
     echo "REFUSED: the changed-file list is empty or unreadable, so the gate cannot tell what this PR touches"
@@ -344,10 +399,34 @@ gate() {
     case "$st|$cc" in
       completed\|success) ;;
       MISSING\|-)
-        if [ "$ctx" = "Harness suites" ]; then
+        # `Harness suites` is the one context this gate requires that protection cannot: its workflow
+        # starts only on a supabase path or on its own file, so on a pull request that touches
+        # neither it can never report, and requiring it there would refuse every head over a check
+        # that was never going to run. The exemption is scoped to that path, so a context missing
+        # for any other reason is still pending.
+        # Membership of GATE_ONLY_CONTEXTS, not its first element: a second name added to that list
+        # is exempt by the same rule. Reading the array as a scalar would make the next gate-only
+        # context required on every pull request with no exemption, silently - the defect this PR
+        # exists to fix, one level down inside the fix. Case k3 puts two names in the list and
+        # asserts both are exempt, and the mutant below is what proves that case can fail.
+        local gate_only=0 gc
+        if [ "${#GATE_ONLY_CONTEXTS[@]}" -gt 0 ]; then
+          if [ "$MUTANT" = "gate_only_scalar" ]; then
+            [ "$ctx" = "${GATE_ONLY_CONTEXTS[0]}" ] && gate_only=1
+          else
+            for gc in "${GATE_ONLY_CONTEXTS[@]}"; do [ "$ctx" = "$gc" ] && gate_only=1; done
+          fi
+        fi
+        if [ "$gate_only" = 1 ]; then
           local harness=0 f
-          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
+          # The path test is harness-suites.yml's trigger. A context added to the list later needs
+          # its own, and case k3 is what will say so.
+          # The mutant skips the path test, so the exemption applies to every pull request and case
+          # k2 shows it: a supabase change with no Harness suites check would pass unnoticed.
+          if [ "$MUTANT" != "harness_exempt_always" ]; then
+            for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
+          fi
+          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: $ctx (no supabase path, workflow cannot start)"; continue; fi
         fi
         echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
@@ -715,15 +794,21 @@ self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
-  local CH=( "Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites" )
+  # The fixture builds its context names from the loader itself, so this suite cannot drift from the
+  # list the gate walks: the baseline contexts, the gate-only one, and no copy of either written here.
+  local CH=()
+  load_required_contexts || { echo "FAIL  fixture the real baseline does not load"; return 1; }
+  CH=("${REQUIRED_CONTEXTS[@]}")
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
+  # Every context but the gate-only one, which is the one protection does not require.
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" --arg skip "${GATE_ONLY_CONTEXTS[0]:-}" '$names|map(select(.!=$skip))|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_noharness.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
-  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" --arg foreign "${CH[0]}" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$foreign then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -785,13 +870,156 @@ APPROVED BY: security reviewer
   # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
   # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
   run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "NO VERDICT YET"
+  # ... and it says the reason is that no verdict names this head, not that a verdict is missing a
+  # field. The second reading sends a lane to fix a verdict that does not exist yet.
+  d4=$(mktemp -d); cp "$tmp/code.json" "$d4/pr.json"; cp "$tmp/f.json" "$d4/comments.json"; cp "$tmp/checks_ok.json" "$d4/checks.json"
+  out=$(judge_head "$d4" "" 2>&1); got=$?
+  if [ "$got" = 4 ] && grep -qF "no GO verdict names this head" <<<"$out" && ! grep -qi 'producing lane at this head' <<<"$out"; then
+    pass=$((pass+1)); echo "PASS  f2 no verdict names the head, and the message does not blame PRODUCED BY"
+  else
+    failn=$((failn+1)); echo "FAIL  f2 no verdict names the head, and the message does not blame PRODUCED BY (exit $got)"; printf '%s\n' "$out" | sed 's/^/      /'
+  fi
+  rm -rf "$d4"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
   run_case "j 1256 as it merged: four real paths, one code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "matched supabase/migrations/"
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
+  # The gate-only context, both directions: it cannot start on a pull request with no supabase path,
+  # so it is not applicable there, and it is still required on a pull request that has one.
+  run_case "k1 Harness suites missing, no supabase path" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "$tmp/checks_noharness.json" "NOT APPLICABLE: Harness suites"
+  run_case "k2 Harness suites missing, supabase path" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "PENDING: Harness suites (MISSING)"
+  # Two names in GATE_ONLY_CONTEXTS, and both must be exempt on a pull request with no supabase
+  # path. Written against the list rather than against one name, because the defect this guards
+  # against is the list being read as a scalar: the first name exempt, the second silently required.
+  local saved_go=("${GATE_ONLY_CONTEXTS[@]}") saved_req=("${REQUIRED_CONTEXTS[@]}")
+  GATE_ONLY_CONTEXTS=("Harness suites" "Second gate-only")
+  REQUIRED_CONTEXTS=("${saved_req[@]}" "Second gate-only")
+  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | jq -R . | jq -s .)" --arg a "${GATE_ONLY_CONTEXTS[0]}" --arg b "${GATE_ONLY_CONTEXTS[1]}" '$names|map(select(.!=$a and .!=$b))|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_nogateonly.json"
+  d3=$(mktemp -d); cp "$tmp/code.json" "$d3/pr.json"; cp "$tmp/a.json" "$d3/comments.json"; cp "$tmp/checks_nogateonly.json" "$d3/checks.json"
+  out=$(judge_head "$d3" "" 2>&1); got=$?
+  if [ "$got" = 0 ] && grep -qF "NOT APPLICABLE: Harness suites" <<<"$out" && grep -qF "NOT APPLICABLE: Second gate-only" <<<"$out"; then
+    pass=$((pass+1)); echo "PASS  k3 two gate-only contexts, both exempt"
+  else
+    failn=$((failn+1)); echo "FAIL  k3 two gate-only contexts, both exempt (exit $got)"; printf '%s\n' "$out" | sed 's/^/      /'
+  fi
+  rm -rf "$d3"
+  GATE_ONLY_CONTEXTS=("${saved_go[@]}"); REQUIRED_CONTEXTS=("${saved_req[@]}")
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
+  # A list in the script is a list nobody compares. This fails if the gate names any *baseline*
+  # context as a literal, in quotes, anywhere in the file. The gate-only context is not in this
+  # list: it is the one difference between the two lists and it is written where that difference is
+  # decided, which is the point - a baseline context written here would be a second copy of the file.
+  local lit="" c
+  local BASE=()
+  mapfile -t BASE < <(grep -v '^[[:space:]]*#' "$BASELINE_FILE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | grep -vx "$OWN_CONTEXT")
+  for c in "${BASE[@]}"; do
+    if grep -qF "\"$c\"" "${BASH_SOURCE[0]}" || grep -qF "'$c'" "${BASH_SOURCE[0]}"; then lit="$lit $c"; fi
+  done
+  if [ -z "$lit" ]; then pass=$((pass+1)); echo "PASS  m2 the gate holds no literal required-context list"
+  else failn=$((failn+1)); echo "FAIL  m2 the gate names required contexts literally:$lit"; fi
+  # An unreadable baseline is a refusal, not an empty list. Called directly, because the path is
+  # fixed at the script's own directory and there is no environment override to misuse.
+  if load_required_contexts /nonexistent/required_contexts_baseline.txt >"$tmp/m3.out" 2>&1; then
+    failn=$((failn+1)); echo "FAIL  m3 an unreadable baseline is refused"
+  elif grep -qF "REFUSED: /nonexistent/required_contexts_baseline.txt is not readable" "$tmp/m3.out"; then
+    pass=$((pass+1)); echo "PASS  m3 an unreadable baseline is refused"
+  else
+    failn=$((failn+1)); echo "FAIL  m3 an unreadable baseline is refused (wrong message)"; sed 's/^/      /' "$tmp/m3.out"
+  fi
+  load_required_contexts || { failn=$((failn+1)); echo "FAIL  m3b the real baseline does not load"; }
+
+  # A read that decides a write has to fail closed in the check, not only in the job. This is the
+  # dispatch's verdict-read failure: the comments could not be read, so the head's verdict state is
+  # unknown and the verdict-lanes run at that head must not go on reading success. A stub curl
+  # stands in for the API and records what was written, so each case asserts the state the check
+  # would carry rather than what the script says about itself.
+  local rf="$tmp/rf"; mkdir -p "$rf/bin"
+  cat > "$rf/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+url=""; method=GET; data=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    PATCH|POST|GET) method=$1 ;;
+    http*) url=$1 ;;
+    -d) shift; data=${1#@} ;;
+  esac
+  shift
+done
+printf '%s %s\n' "$method" "$url" >> "$RF_DIR/requests"
+[ -n "$data" ] && cp "$data" "$RF_DIR/body.$method.$(basename "$url")"
+case "$url" in
+  */check-runs/[0-9]*) printf '%s' "${RF_RUN_JSON:-{\}}" ;;
+  */commits/*/check-runs*)
+    [ "${RF_RUNS:-ok}" = fail ] && { printf 'the read failed'; exit 22; }
+    printf '%s' "$RF_RUNS_JSON" ;;
+  */check-suites/*)
+    [ "${RF_SUITE:-completed}" = fail ] && { printf 'the read failed'; exit 22; }
+    printf '{"conclusion":"%s"}' "$RF_SUITE" ;;
+  *) printf '{}' ;;
+esac
+STUB
+  chmod +x "$rf/bin/curl"
+  local runs_json='{"check_runs":[{"id":77,"name":"verdict-lanes","app":{"slug":"github-actions"},"started_at":"2026-12-10T00:00:00Z","check_suite":{"id":900}}]}'
+  rf_run() { # $1=label, rest = env assignments before the call. The failed read began at 11:59Z.
+    : > "$rf/requests"; rm -f "$rf"/body.*
+    env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo "$@" \
+      bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" 2026-12-10T11:59:00Z >"$rf/out" 2>&1
+    rf_rc=$?
+  }
+  rf_run_at() { # $1 = when the failed read began, rest = env assignments
+    local rs=$1; shift
+    : > "$rf/requests"; rm -f "$rf"/body.*
+    env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo "$@" \
+      bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" "$rs" >"$rf/out" 2>&1
+    rf_rc=$?
+  }
+  # rf1: the read failed, the run exists in a live suite. The state written must not be success.
+  rf_run RF_RUNS_JSON="$runs_json" RF_SUITE=completed
+  rf_concl=$(jq -r '.conclusion // "MISSING"' "$rf/body.PATCH.77" 2>/dev/null)
+  if [ "$rf_rc" = 0 ] && [ "$rf_concl" = "action_required" ]; then
+    pass=$((pass+1)); echo "PASS  rf1 a verdict-read failure leaves the check at action_required exactly"
+  else
+    failn=$((failn+1)); echo "FAIL  rf1 a verdict-read failure leaves the check at ${rf_concl:-nothing} (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"
+  fi
+  # rf2: a run in a cancelled suite is left alone - nothing written can be counted there.
+  rf_run RF_RUNS_JSON="$runs_json" RF_SUITE=cancelled
+  if [ "$rf_rc" = 0 ] && ! grep -q '^PATCH' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf2 a cancelled suite is left exactly as it is"
+  else failn=$((failn+1)); echo "FAIL  rf2 a cancelled suite is left exactly as it is (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf3: no run at the head - nothing is created, and the job's failure is the signal.
+  rf_run RF_RUNS_JSON='{"check_runs":[]}' RF_SUITE=completed
+  if [ "$rf_rc" != 0 ] && ! grep -qE '^(POST|PATCH)' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf3 no verdict-lanes run is created when none exists"
+  else failn=$((failn+1)); echo "FAIL  rf3 no verdict-lanes run is created when none exists (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf4: the check-run read fails too - nothing can be corrected, and that is said out loud.
+  rf_run RF_RUNS=fail RF_SUITE=completed
+  if [ "$rf_rc" != 0 ] && ! grep -qE '^(POST|PATCH)' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf4 a failed check-run read writes nothing and refuses"
+  else failn=$((failn+1)); echo "FAIL  rf4 a failed check-run read writes nothing and refuses (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf7: on the pull_request event, a failed verdict read with no run at the head must leave a run
+  # behind. Both publishers refuse to create outside that event, so without this the head is blocked
+  # by an absent context that no later comment and no dispatch can supply until the next push.
+  : > "$rf/requests"; rm -f "$rf"/body.*
+  env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo RF_RUNS_JSON='{"check_runs":[]}' RF_SUITE=completed \
+    bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" 2026-12-10T11:59:00Z --create >"$rf/out" 2>&1
+  rf_rc=$?
+  if [ "$rf_rc" = 0 ] && grep -q '^POST' "$rf/requests" && grep -q 'in_progress' "$rf"/body.POST.check-runs 2>/dev/null \
+     && grep -q 'could not be read' "$rf"/body.POST.check-runs 2>/dev/null; then
+    pass=$((pass+1)); echo "PASS  rf7 the pull_request path creates an unfinished run when the read fails"
+  else failn=$((failn+1)); echo "FAIL  rf7 the pull_request path creates an unfinished run when the read fails (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf5: a verdict published after this run began reading is newer than this run's failure to read.
+  # The run's own state is read again immediately before the write, and a conclusion that moved is
+  # left alone: overwriting it would turn a fresh success into action_required on a signed head.
+  rf_run_at 2026-12-10T12:00:00Z RF_RUNS_JSON="$runs_json" RF_SUITE=completed \
+    RF_RUN_JSON='{"id":77,"status":"completed","conclusion":"success","completed_at":"2026-12-10T12:00:30Z"}'
+  if [ "$rf_rc" = 0 ] && ! grep -q '^PATCH' "$rf/requests"; then
+    pass=$((pass+1)); echo "PASS  rf5 a conclusion published after the read began is left alone"
+  else failn=$((failn+1)); echo "FAIL  rf5 a conclusion published after the read began is left alone (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf6: the same run, but its conclusion predates the read - it is the one that must be corrected.
+  rf_run_at 2026-12-10T12:00:00Z RF_RUNS_JSON="$runs_json" RF_SUITE=completed \
+    RF_RUN_JSON='{"id":77,"status":"completed","conclusion":"success","completed_at":"2026-12-10T11:58:00Z"}'
+  if [ "$rf_rc" = 0 ] && grep -q '^PATCH' "$rf/requests"; then
+    pass=$((pass+1)); echo "PASS  rf6 a conclusion that predates the read is corrected"
+  else failn=$((failn+1)); echo "FAIL  rf6 a conclusion that predates the read is corrected (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
@@ -1194,6 +1422,14 @@ mutations() {
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
+  # The dispatch's read-failure publication: without it the check keeps an earlier success.
+  mutate readfail_success rf1
+  # The gate-only context is exempt from the walk only where its workflow cannot start.
+  mutate harness_exempt_always k2
+  # ... and the exemption is keyed on the whole list, not on its first element.
+  mutate gate_only_scalar k3
+  # ... and the no-verdict message states the timing fact, not a missing field on a verdict.
+  mutate noverdict_blames_producer f2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1336,7 +1572,16 @@ judge_head() { # <dir> [approved] [produced_raw]
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.
   if [ -z "$produced" ] && [ "${ngo:-0}" = 0 ]; then
-    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+    # The reason is that no verdict names this head, not that a verdict is missing a field. Those are
+    # two different refusals and only one of them is about the producer: a GO that names this head and
+    # states no PRODUCED BY is refused above, by comment id, because the producing lane cannot be
+    # subtracted. Measured at #1425 on 2026-12-09: the gate printed "no GO verdict states PRODUCED BY"
+    # at 12:58:28Z against head ec909245, and the first GO naming that head landed at 13:01:52Z - the
+    # message blamed a field on a verdict that did not exist yet, and a lane reading it would go and
+    # fix the wrong thing.
+    local why="no GO verdict names this head"
+    [ "$MUTANT" = "noverdict_blames_producer" ] && why="no GO verdict names a producing lane at this head"
+    echo "NO VERDICT YET: $why, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened. A GO that names this head and states no PRODUCED BY is a different case: that is refused by comment id, because the producing lane cannot be subtracted from the approvers."
     return 4
   fi
   gate "$dir" "$produced" "$approved" "$produced_raw"
@@ -1417,7 +1662,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at '$head'"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

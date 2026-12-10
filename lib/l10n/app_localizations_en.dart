@@ -8260,15 +8260,66 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewDriverDocuments => 'Review driver documents';
 
   @override
-  String get driverDocumentsReviewed => 'I reviewed both required documents';
+  String get driverDocumentsReviewedIdOnly => 'I reviewed the national ID';
+
+  @override
+  String get driverDocumentsReviewedAll =>
+      'I reviewed the national ID, the driving license and the vehicle registration';
 
   @override
   String get driverRequiredDocuments =>
-      'Upload a driving license and vehicle registration before submitting. Rejected or expired documents must be replaced.';
+      'Upload your national ID before submitting. The driving license and vehicle registration are optional.';
 
   @override
   String get driverActiveVehicleRequired =>
       'Add an active vehicle before submitting your application.';
+
+  @override
+  String get identityDocumentSubtitle => 'National ID card';
+
+  @override
+  String get documentRequiredLabel => 'Required';
+
+  @override
+  String get documentOptionalLabel => 'Optional';
+
+  @override
+  String get documentOptionalHint => 'Not required to activate your account';
+
+  @override
+  String get documentRequiredHint => 'Required to activate your account';
+
+  @override
+  String get documentUploadedShort => 'Uploaded';
+
+  @override
+  String get documentNotUploadedLabel => 'Not uploaded';
+
+  @override
+  String get documentsCompleteTitle => 'Your documents are complete';
+
+  @override
+  String get documentsCompleteBody =>
+      'Your national ID is required. The driving license and vehicle registration are optional, and so is every other document on this screen.';
+
+  @override
+  String get nationalIdUploadedShort => 'National ID uploaded.';
+
+  @override
+  String get onboardingDocumentsLead =>
+      'Your national ID is the only document required.';
+
+  @override
+  String get onboardingDocumentsLeadAll =>
+      'Your national ID, driving license and vehicle registration are required.';
+
+  @override
+  String get onboardingNoOtherDocuments =>
+      'No other document will be asked for';
+
+  @override
+  String get driverDocumentsMissingForReview =>
+      'This captain is missing a required document.';
 
   @override
   String get pickupHandoffCode => 'Pickup handoff code';

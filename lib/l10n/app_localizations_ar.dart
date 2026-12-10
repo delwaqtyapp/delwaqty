@@ -8193,14 +8193,63 @@ class AppLocalizationsAr extends AppLocalizations {
   String get reviewDriverDocuments => 'مراجعة مستندات السائق';
 
   @override
-  String get driverDocumentsReviewed => 'راجعت الرخصة ومستند ترخيص المركبة';
+  String get driverDocumentsReviewedIdOnly => 'راجعت بطاقة الرقم القومي';
+
+  @override
+  String get driverDocumentsReviewedAll =>
+      'راجعت بطاقة الرقم القومي ورخصة القيادة واستمارة المركبة';
 
   @override
   String get driverRequiredDocuments =>
-      'ارفع رخصة القيادة وترخيص المركبة قبل إرسال الطلب. لازم تبدل أي مستند مرفوض أو منتهي.';
+      'ارفع صورة بطاقة الرقم القومي قبل إرسال الطلب. رخصة القيادة واستمارة المركبة اختياريتان.';
 
   @override
   String get driverActiveVehicleRequired => 'أضف مركبة نشطة قبل إرسال طلبك.';
+
+  @override
+  String get identityDocumentSubtitle => 'بطاقة الرقم القومي';
+
+  @override
+  String get documentRequiredLabel => 'مطلوب';
+
+  @override
+  String get documentOptionalLabel => 'اختياري';
+
+  @override
+  String get documentOptionalHint => 'غير مطلوبة لتفعيل حسابك';
+
+  @override
+  String get documentRequiredHint => 'مطلوبة لتفعيل حسابك';
+
+  @override
+  String get documentUploadedShort => 'تم الرفع';
+
+  @override
+  String get documentNotUploadedLabel => 'غير مرفوع';
+
+  @override
+  String get documentsCompleteTitle => 'مستنداتك مكتملة';
+
+  @override
+  String get documentsCompleteBody =>
+      'بطاقة الرقم القومي مطلوبة. رخصة القيادة واستمارة المركبة اختياريتان، وأي مستند آخر في الشاشة اختياري.';
+
+  @override
+  String get nationalIdUploadedShort => 'تم رفع بطاقة الرقم القومي.';
+
+  @override
+  String get onboardingDocumentsLead =>
+      'بطاقة الرقم القومي هي المستند الوحيد المطلوب لتفعيل حسابك.';
+
+  @override
+  String get onboardingDocumentsLeadAll =>
+      'بطاقة الرقم القومي ورخصة القيادة واستمارة المركبة مطلوبة لتفعيل حسابك.';
+
+  @override
+  String get onboardingNoOtherDocuments => 'مفيش أي مستندات تانية مطلوبة';
+
+  @override
+  String get driverDocumentsMissingForReview => 'ناقص مستند مطلوب للكابتن ده.';
 
   @override
   String get pickupHandoffCode => 'كود استلام المندوب';

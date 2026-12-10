@@ -33,6 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The merge-coverage step below reads HISTORY (git log base..head), so the
+          # default depth of 1 truncates exactly the input it needs. At depth 1 the
+          # checker refuses with exit 2 rather than reporting a short log as clean -
+          # correct, but it would look like a broken workflow.
+          fetch-depth: 0
           # The steps below run tool/check_migration_numbers.py from the checked
           # out tree, which on a pull_request is the PR's merge commit, so the PR
           # author controls that code. Nothing in this job runs an authenticated
@@ -54,3 +59,12 @@ jobs:
         run: python3 tool/check_number_free.py --self-test
       - name: Every migration number is reserved in the ledger
         run: python3 tool/check_number_free.py
+      # The step above asks "is this number reserved", against the ledger's floor of
+      # 1002. This one asks the question a floor cannot fool: which numbers did the
+      # tree GAIN in this range, and does the ledger carry a row for each. It walks
+      # history rather than diffing two trees, because a tree diff cannot see a file
+      # added and then removed inside the range.
+      - name: Self-test the ledger merge-coverage guard
+        run: python3 tool/check_ledger_merge_coverage.py --self-test
+      - name: Every migration this pull request adds has a ledger row
+        run: python3 tool/check_ledger_merge_coverage.py --base-ref "${{ github.event.pull_request.base.sha }}"

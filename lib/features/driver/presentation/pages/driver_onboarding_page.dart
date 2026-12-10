@@ -328,21 +328,19 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               label: Text(l10n.vehicleManagement),
             ),
             const SizedBox(height: 40),
-            if (_isUploading)
-              const Center(child: CircularProgressIndicator())
-            else
-              // Size comes from the frames themselves (328x56dp).
-              // Layout change, not paint: the wrapper gives the button
-              // the explicit size the frames draw, so it can carry
-              // the image background. Do not change the size.
-              SizedBox(
-                width: 328,
-                height: 56,
-                child: ElevatedButton(
-                  onPressed: _completeOnboarding,
-                  child: Text(l10n.complete),
-                ),
-              ),
+            // The 328x56dp box is kept in both states, so starting or
+            // finishing the upload moves nothing on the screen: the spinner
+            // takes the button's place inside the same box.
+            SizedBox(
+              width: 328,
+              height: 56,
+              child: _isUploading
+                  ? const Center(child: CircularProgressIndicator())
+                  : ElevatedButton(
+                      onPressed: _completeOnboarding,
+                      child: Text(l10n.complete),
+                    ),
+            ),
           ],
         ),
       ),

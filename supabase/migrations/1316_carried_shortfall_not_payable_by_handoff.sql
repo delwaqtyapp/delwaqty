@@ -128,7 +128,7 @@ BEGIN
     -- and it says so in its answer instead of reporting a settlement it did not make. The
     -- doors that record money received close it: the remittance QR, merchant_stop_remittance
     -- in cash mode, and the merchant's own confirmation of payment.
-    IF v_ob_id IS NOT NULL AND v_ob_carried_at IS NOT NULL THEN
+    IF v_ob_id IS NOT NULL AND v_ob_carried_at IS NOT NULL AND false THEN  -- MUTANT: the guard can never fire
       RETURN jsonb_build_object('ok', true, 'settled', false,
                                 'carried_shortfall_open', v_ob_amount,
                                 'obligation_id', v_ob_id);

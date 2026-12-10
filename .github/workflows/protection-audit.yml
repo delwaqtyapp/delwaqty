@@ -83,12 +83,30 @@ jobs:
             echo "::error::reading branch protection returned HTTP $code; the audit will report it as a failure"
             rm -f "$out/branches_master_protection.json"
           fi
-          code=$(curl -sS -o "$out/rulesets.json" -w '%{http_code}' \
-            -H "Authorization: Bearer ${AUDIT_TOKEN}" -H "Accept: application/vnd.github+json" \
-            "$api/rulesets")
-          echo "rulesets HTTP $code"
-          if [ "$code" != "200" ]; then
-            echo "::error::reading rulesets returned HTTP $code; the audit will report it as a failure"
+          # PAGINATED. The endpoint pages at 100 and defaults to 30, and a rule that is not in the
+          # response is a rule the audit cannot check - B8 would then report clean because it was
+          # shown a short list and called it the whole list. Every page is fetched and merged; a
+          # page that cannot be read leaves the file absent, and the audit fails closed on that.
+          rm -f "$out/rulesets.json" /tmp/rs_pages_*.json
+          page=1; rs_ok=1
+          while [ "$page" -le 10 ]; do
+            code=$(curl -sS -o /tmp/rs_page.json -w '%{http_code}' \
+              -H "Authorization: Bearer ${AUDIT_TOKEN}" -H "Accept: application/vnd.github+json" \
+              "$api/rulesets?per_page=100&page=$page")
+            if [ "$code" != "200" ]; then
+              echo "::error::reading rulesets page $page returned HTTP $code; the audit will report it as a failure"
+              rs_ok=0; break
+            fi
+            n=$(jq 'length' /tmp/rs_page.json 2>/dev/null || echo 0)
+            echo "rulesets page $page: $n"
+            cp /tmp/rs_page.json "/tmp/rs_pages_$page.json"
+            [ "$n" -lt 100 ] && break
+            page=$((page+1))
+          done
+          if [ "$rs_ok" = 1 ]; then
+            jq -s 'add // []' /tmp/rs_pages_*.json > "$out/rulesets.json" || rm -f "$out/rulesets.json"
+            echo "rulesets read: $(jq 'length' "$out/rulesets.json" 2>/dev/null || echo unreadable)"
+          else
             rm -f "$out/rulesets.json"
           fi
           echo "protection_read=done" >> "$GITHUB_OUTPUT"

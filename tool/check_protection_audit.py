@@ -17,6 +17,7 @@ Usage:
   check_protection_audit.py --repin --root .
 """
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -26,6 +27,34 @@ import sys
 import tempfile
 
 PASS, FAIL, WARN = "PASS", "FAIL", "WARN"
+RULESET_PAGE_LIMIT = 100
+
+# Which branch a ruleset target names, when the target is a form this audit can read.
+# The default branch can be named as "master", "refs/heads/master", the selector
+# "~DEFAULT_BRANCH", or by a pattern that covers it ("*", "~ALL", "refs/heads/*",
+# "refs/heads/mas*"). Anything else is a form this audit does not understand, and it
+# refuses rather than skipping: the first version skipped every target that did not
+# literally contain "master", so a ruleset governing the default branch through a
+# selector was never checked and B8 could report clean on the branch that matters.
+DEFAULT_BRANCH_NAMES = ("master", "refs/heads/master", "~DEFAULT_BRANCH")
+ALL_REFS = ("*", "~ALL", "refs/heads/*")
+
+
+def target_covers_default_branch(target):
+    """True, False, or None when the target is a form this audit cannot read."""
+    if not isinstance(target, str):
+        return None
+    if target in DEFAULT_BRANCH_NAMES or target in ALL_REFS:
+        return True
+    if target.startswith("refs/tags/"):
+        return False
+    if target.startswith("refs/heads/"):
+        pattern = target[len("refs/heads/"):]
+        if not pattern:
+            return None
+        return fnmatch.fnmatchcase("master", pattern)
+    return None
+
 
 # Files whose presence is a control the audit reports on (spec F). Deleting one is not automatically
 # a security failure, but it must be visible by name.
@@ -404,8 +433,16 @@ def audit(root, actual_dir, residue_dir, baseline, sha="", run_gate_self_test=Fa
                     if rs.get("enforcement") != "active":
                         continue
                     targets = rs.get("conditions", {}).get("ref_name", {}).get("include") or []
-                    if targets and not any("master" in t for t in targets):
-                        continue
+                    if targets:
+                        coverage = [target_covers_default_branch(t) for t in targets]
+                        unreadable = [t for t, c in zip(targets, coverage) if c is None]
+                        if unreadable:
+                            problems.append(
+                                "ruleset %r targets %r, a form this audit cannot read, so it "
+                                "refuses rather than skipping the rule" % (rs.get("name"), unreadable))
+                            continue
+                        if not any(coverage):
+                            continue
                     if rs.get("bypass_actors"):
                         problems.append("ruleset %r bypass_actors=%r" % (rs.get("name"), rs.get("bypass_actors")))
                     rules = rs.get("rules") or []
@@ -415,8 +452,16 @@ def audit(root, actual_dir, residue_dir, baseline, sha="", run_gate_self_test=Fa
                 if problems:
                     add("B8", FAIL, "; ".join(problems))
                 else:
-                    add("B8", PASS, "%d ruleset(s) read, none active on master with a bypass actor or "
-                                    "a narrower status-check rule" % len(rulesets))
+                    if len(rulesets) >= RULESET_PAGE_LIMIT:
+                        # The API pages at 100. A response of exactly that size may be page one of
+                        # several, and an active ruleset on a later page would simply not be in the
+                        # list - which reads as "none" and is the badge problem in a new place.
+                        add("B8", FAIL, "%d ruleset(s) read, which is the size of one full page, so "
+                                        "the list may be truncated and a rule on a later page would "
+                                        "not be checked" % len(rulesets))
+                    else:
+                        add("B8", PASS, "%d ruleset(s) read, none active on master with a bypass actor or "
+                                        "a narrower status-check rule" % len(rulesets))
 
         conv = enabled(prot.get("required_conversation_resolution"))
         want_conv = baseline["protection"]["required_conversation_resolution"]

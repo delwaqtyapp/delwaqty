@@ -166,23 +166,23 @@ jobs:
         # functions could not run at all. Nothing executed those files, so
         # nothing noticed. Parse every rollback on every PR.
         run: |
-          python3 tool/check_rollback_sql.py --self-test
-          python3 tool/check_rollback_sql.py
+          python3 tool/ci_annotate.py -- python3 tool/check_rollback_sql.py --self-test
+          python3 tool/ci_annotate.py -- python3 tool/check_rollback_sql.py
           # The runner refuses a file that would end its transaction, and that
           # refusal is only as good as the scanner behind it: a nested comment,
           # an E-string or a dollar sign inside an identifier each hid a COMMIT
           # from it once. The self-test is the only thing that proves the
           # scanner still reads SQL the way PostgreSQL does.
-          python3 tool/check_rollback_file.py --self-test
+          python3 tool/ci_annotate.py -- python3 tool/check_rollback_file.py --self-test
           # The self-test proves the scanner and reads no file in this
           # repository, so a rollback with a top-level BEGIN went green here and
           # was refused by the runner at apply time instead. Run it over the
           # tree: 178 files at e0eeb1b7, none refused, so this cannot turn
           # master red today.
-          python3 tool/check_rollback_file.py
+          python3 tool/ci_annotate.py -- python3 tool/check_rollback_file.py
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
-          python3 tool/check_rollback_coverage.py
+          python3 tool/ci_annotate.py -- python3 tool/check_rollback_coverage.py
           # The chain job asks the registry for an assertion for every file it holds
           # out, and it asks at the end of a database build. Both of tonight's
           # failures - 1135 after a rename left the entry under the old stem, and
@@ -192,8 +192,8 @@ jobs:
           # entry names a file, unless tool/data/chain_registry_pending.tsv names
           # it with the PR that will bring it. It cannot tell whether an assertion
           # is the right one; only the chain's own run can.
-          python3 tool/check_chain_registry.py --self-test
-          python3 tool/check_chain_registry.py
+          python3 tool/ci_annotate.py -- python3 tool/check_chain_registry.py --self-test
+          python3 tool/ci_annotate.py -- python3 tool/check_chain_registry.py
 
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
@@ -427,6 +427,13 @@ jobs:
         run: python3 tool/test_shape_dump_booleans.py
       - name: Shape dump reloptions and ACL tests
         run: python3 tool/test_shape_dump.py
+      - name: A refusal becomes an annotation carrying its own sentence
+        # A red check that cannot say what failed costs a reviewer a night: #1750's
+        # two reds on 2026-12-10 both read "Process completed with exit code 1"
+        # while the logs held the cause. ci_annotate.py is what puts the cause in
+        # the annotation, and this case is what keeps it doing that - a refusal
+        # must produce an ::error:: line containing the refusing tool's sentence.
+        run: python3 tool/test_ci_annotate.py
       - name: Restore recipe tests
         # The recipe applies one file at a time in an order the applier can run -
         # ascending, because the applier refuses a file at or below the registry
@@ -691,8 +698,14 @@ jobs:
         run: |
           python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
 
-      - name: Start local database
+      - name: Build the chain and apply every migration in order
         if: ${{ needs.changes.outputs.db != 'false' }}
+        # The name is the sentence, because a failing step is the only thing a
+        # reviewer reads. This step does not start a database - it builds one, by
+        # applying every migration in the chain in order - and on 2026-12-10 a red
+        # here said "Start local database" and nothing else while its log held
+        # "ERROR: 1350 requires 1339: public.merchant_penalties does not exist".
+        #
         # --debug is not decoration: without it a migration that RAISEs a notice
         # about what it changed writes into silence, and the log says nothing.
         #
@@ -700,7 +713,7 @@ jobs:
         # loop retried a start that had left its own port reservation behind: on
         # 5c8c1310d the pgTAP job failed three times on a fresh runner with nothing
         # listening on 54322, and each attempt was colliding with the one before it.
-        run: tool/start_local_db.sh --debug
+        run: python3 tool/ci_annotate.py -- tool/start_local_db.sh --debug
       - name: The already-applied refusal fires on a second apply
         if: ${{ needs.changes.outputs.db != 'false' }}
         # The proof, not a nicety. The chain applies each migration once, so a second

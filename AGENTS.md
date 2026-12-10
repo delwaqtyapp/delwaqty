@@ -21,6 +21,14 @@ If any conflict exists between this file and the Constitution, **the Constitutio
 
 Every rule below names the check that fails when it is broken. Where no such check exists, the row says so and says why - those rows are notes, not rules, and nothing should be built on them. If you are about to add a rule here, add the check first.
 
+### What counts as done
+Four rules. They apply to every agent, every check and every report in this repository.
+1. **A green check is not evidence.** A passing suite, a merged pull request, a skipped job and a written claim all mean something was attempted. Evidence is: the test executed and its output was read; the guard was observed refusing a mutation; the number was measured from the artefact rather than computed from a design; the row count was read from the restored database.
+2. **A guard that has never refused anything is not a guard.** Before a check counts, feed it something it must catch and show it catching it. If no mutation can be produced that fails it, say the check is unproven rather than that it passes.
+3. **Absence is a failure.** A required check that never reports, a required job that skips with no declared reason, a workflow that has never run, a migration with no rollback file, an archive that was never written: worse than red, because red is visible. A job that is deliberately left out of an event is not absence when the workflow declares that omission where the job is defined, and a skip nobody declared still is. When reporting on a guard, say whether it ran, not only whether it passed.
+4. **The verifier reads the artefact, not the author's explanation.** Two readers of the same summary make the same mistake. Read the code, the database, the rendered pixels, the job log.
+Why these exist: on 2026-12-06 this repository had a branch guard that had run 208 times and never once checked anything, a nightly backup that had skipped seven times out of seven, 86 pgTAP files that had never executed, and a contrast test that measured its own scrim twice. None of them failed. All of them were absent.
+
 | # | Rule | What fails when it is broken |
 |---|------|------------------------------|
 | R1 | Every migration ships a rollback. | `tool/check_rollback_presence.py` fails on a migration with no `supabase/rollback/<stem>_rollback.sql` that is not named in `tool/rollback_presence_baseline.txt`. The baseline is the debt that existed at e43453b9 and it only shrinks. **Not on master yet: PR #1245.** Until it lands, nothing fails. |
@@ -36,6 +44,7 @@ Every rule below names the check that fails when it is broken. Where no such che
 | R11 | A money-path migration does not read `GET DIAGNOSTICS ... = ROW_COUNT`. | `tool/check_money_rowcount.py` reads the raw text of every migration whose name matches the money pattern, statement and string literal alike, and fails on a site that is not in `tool/check_money_rowcount_baseline.txt`. Fourteen sites in thirteen files, plus ten spliced sites in two files, each with an exact count and its reason, and the baseline only shrinks. **NOT ENFORCED:** a migration whose name does not match the money pattern, which is why the step prints both populations on every run instead of a number written here. At this head it prints `14 in scope (14 statement(s) in 13 money-path file(s)), 129 statement(s) across 39 of 448 migration file(s), 10 string literal(s) and 2 comment line(s) counted separately`, and 448 counts this change's own `1190_cashier_refusal_clearing.sql`: a checkout of the base has 447 and does not carry the tool at all, so the base is not a place this line can be reproduced. The out-of-scope total grows with every migration, so the run is the number and this row is not. Reasoning in `docs/RULE_R11.md`. |
 | R12 | A test that can pass or fail depending on when it runs is not a test. Pin the window, not the date. | `tool/check_test_clock_pins.py` fails on a file under `supabase/tests` that pins a date or timestamp and also reads a clock, unless the file is in `tool/check_test_clock_pins_baseline.txt`, and fails on a baseline line whose file is gone or no longer mixes, so the list only shrinks. It also fails on any file that writes a pinned value into a window key (`expires_at`, `valid_until`, `confirm_deadline`, `support_until`, `deadline`, `ends_at`, `end_at`, `expires_on`, `due_at`), which has no baseline: the first one is a failure to fix, not a line to add. **Does not enforce:** whether a pinned value meets a clock inside the function a test calls, which is why each baseline line says what its pin is for. There is no maximum-window bound to reason from either: a window is created by comparison or by arithmetic, the arithmetic ones can be longer than any comparison in the tree, and a bound taken from the largest number you can find is right about the tree and can be wrong about the file. Check the file, not the tree. |
 | R13 | Assert the behaviour or the ACL, never the source text of the object that implements it. | `tool/check_test_source_assertions.py` fails on a test file that takes an md5 of a source object (or pins a 32-hex hash beside a read of one), or asserts on a policy's qual text, unless the file is in `tool/check_test_source_assertions_baseline.txt`, and fails on a baseline line whose file is gone or no longer asserts on source text, so the list only shrinks. **Does not enforce:** the substring shape (a body searched with `position(... in prosrc)` or `LIKE`) and the constraint-list shape; the check counts those and prints the files instead of failing, because the fix is a decision about live tests rather than something a checker should take on its own. It also does not read what an assertion means: a baseline line says what the assertion is for, not that it is right. |
+| R14 | A push names the lane that made it. | **NOT ENFORCED by a check yet.** Lanes share one git identity - `agent@instinct.com`, `instinct@local` and `task-agent@instinct.local` all appear on the same day's commits from different lanes - so a commit does not say which lane pushed it. That is an integrity gap, not tidiness: when a head moves under a verified verdict, when a branch appears that nobody claims, or when a production change has to be attributed after the fact, the commit is the only durable record, and today it is silent. Every commit a lane pushes carries a trailer naming the lane, as the last line of the message: `Lane: <lane>`, for example `Lane: cashier`. A trailer rather than a per-lane git identity, because the forge knows one account and every worktree shares one config, so an identity per lane would be a fiction the forge rewrites anyway. Forward from the next push only: today's commits are not retro-fitted, because rewriting history on branches other lanes hold costs more than it buys, and the keeper's ledger is the record for anything older. The check that would enforce it is not written; until it is, a reviewer reads the trailer. |
 
 ### R7 in full
 
@@ -99,6 +108,15 @@ copy of the source with a verdict attached.**
 - **Why it is worse than a check that cannot fail.** A check that cannot fail is useless and quiet.
   A test that fails on a comment trains everyone to edit the test, and the edit is always to the
   expected value, which is how a real regression gets waved through.
+
+### R3 in full
+**A verdict names a tree, not a patch.** The head it names is the commit whose tree the reviewer read, and every claim in a verdict is a claim about that tree. The rule is written this way because a signature that outlives the tree it was written for is a signature on work nobody read: a GO at head N-1 surviving a push to head N was a real hole, and #1525 closes it - that pull request is open, not merged.
+**Two heads may carry a signature, and only two.** The head itself. Or, when the head is a merge commit, `parents[0]` - the branch head the reviewer read - but only if `parents[1]` is the base the pull request targets. A merge commit whose second parent is something else signs nothing: a GO naming the base is a GO about somebody else's tree that happened to land first. A single-parent head signs nothing from its parent, whatever the diff says, because on an ordinary branch the parent is the previous head and that is exactly the head that moved.
+**How a branch updates after the base moves: merge the base into it, never rebase it.**
+`git merge origin/master` on the branch, or the Update branch button, which does the same thing, makes the head a merge commit whose second parent is the base. Every GO that named the previous head still signs, and what it now covers beyond what the reviewer read is exactly the base's own commits, each already reviewed and gated on its own pull request. That is an attested tree with a nameable boundary.
+A rebase produces a new single-parent head whose diff text is identical and whose composition with the base nobody has read, and this rule refuses it. `git patch-id` was considered as a way to carry a signature across a rebase and rejected, because it identifies a patch and not what the patch now sits in. Two cases from this queue decide it. A migration-bearing branch keeps an identical patch-id when another pull request lands its number first, so the repository ends up with two migrations sharing one number and the verdict still says GO. And a verdict's evidence is usually counts over the base tree ("`lib/` has no `inherit: false`", "23 checkers probed, 1 missing an entry"), so a base commit can falsify every sentence of the reasoning without touching a byte of the patch. patch-id also produces nothing for a merge commit, so it does not even cover the shape this rule exists for.
+**Costs, stated rather than discovered:** the branch carries a merge commit, so the eventual merge to master is a real merge and not a fast-forward; the signature carries only while `parents[1]` is still the current base, so a second base move needs a second update and a second merge commit; and a hand rebase still voids every verdict, with re-signing the correct answer to it.
+**Not on master yet:** the parent rule above is in #1525, which is open. Until it lands, the gate on master accepts a GO that names a merge head and not its parents. The `HEAD:` line trimming and the `PRODUCED BY` carriage-return strip are already on master, in `names_head` and `field_of` of `tool/merge_gate.sh`; #1429 was closed without merging because that content arrived by another path. **Enforced outside this repository**, like the rest of R3: it binds merges made through the gate, and nothing here stops a merge made by hand.
 
 ### The honest state of this table
 
@@ -206,8 +224,16 @@ Keep GitHub synchronized after every stable milestone:
 ```bash
 git add .
 git commit -m "sprint N: <description>"
-git push origin master
+git push origin <sha>:refs/heads/<branch>
 ```
+
+A push goes to a branch, never to `master`; merging stays with the one merger.
+The sha is the one `git log` printed a moment earlier, and the branch is the one this work belongs to, not the upstream of whatever checkout the command runs in.
+
+### Push by sha, never by `HEAD`
+**`git push origin <sha>:refs/heads/<branch>`, with the sha printed by `git log` a moment earlier.** Never `git push origin HEAD:<branch>` from a helper checkout, and never a bare `git push` whose upstream you have not just read.
+`HEAD` is a pointer that is right most of the time, which is the shape of every failure on this repository: a check that looks like permission, a name that nearly matches. A helper checkout exists to hold a credential; the commit to push belongs to a worktree somewhere else, and the two are one `git checkout` apart from being different commits.
+The near miss, on 2026-12-09: a patch verified in a worktree at `a9e3bb13f` was pushed as `HEAD:refs/heads/ci/gate-verdict-by-diff` from the credential checkout, which was on `ci/lane-registry`. **Git rejected it as a non-fast-forward, and the rejection is the only reason a lane-registry commit did not land on a pull request about verdict counting.** Nothing in the process would have caught it after the push: the branch would have moved, the head would have changed, and every verdict on it would have been about a different change.
 
 ## 9. Source of Truth
 
@@ -273,6 +299,7 @@ sprint N: <description>
 - Use imperative mood ("add" not "added")
 - Keep description under 72 characters
 - Reference issues: `sprint 5: add login (#42)`
+- End with a `Lane: <lane>` trailer naming the lane that produced the commit (R14).
 
 ## 15. Branch Naming
 

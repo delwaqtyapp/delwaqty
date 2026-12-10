@@ -32,6 +32,7 @@
 -- owner's rows before and after and refuses if the number moved. It does not change any grant on an
 -- existing table - only the default that future tables would inherit. It does not revoke anything
 -- from `anon`, which these defaults never granted to.
+-- GAP, NAMED: only the TABLE default is revoked here. postgres's SEQUENCE and FUNCTION defaults are untouched; the sequence defaults are revoked by the follow-on migration (number assigned by the keeper), the function defaults by another after it.
 --
 -- WHAT THIS CHANGES FOR EXISTING TABLES: nothing. Every table in production already carries a
 -- materialised ACL - 266 in `public` and 10 in `storage`, with `relacl` null on none of them, read

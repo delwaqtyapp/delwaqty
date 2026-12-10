@@ -12413,6 +12413,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'This refusal was already reported. Nothing else was done.';
 
   @override
+  String get customerRefusedFeeHeld =>
+      'Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.';
+
+  @override
   String get customerRefusedDeliveryProven =>
       'The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.';
 

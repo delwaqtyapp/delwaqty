@@ -22974,6 +22974,12 @@ abstract class AppLocalizations {
   /// **'This refusal was already reported. Nothing else was done.'**
   String get customerRefusedAlready;
 
+  /// No description provided for @customerRefusedFeeHeld.
+  ///
+  /// In en, this message translates to:
+  /// **'Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.'**
+  String get customerRefusedFeeHeld;
+
   /// No description provided for @customerRefusedDeliveryProven.
   ///
   /// In en, this message translates to:

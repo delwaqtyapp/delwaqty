@@ -4417,6 +4417,7 @@
   "customerRefusedNoteHint": "ملاحظة (اختياري، 300 حرف كحد أقصى)",
   "customerRefusedRecorded": "اتسجل. رسوم التوصيل بتتحسب لك والمنصة بتدفعها.",
   "customerRefusedAlready": "الرفض متسجل قبل كده، ومفيش حاجة تانية اتعملت.",
+  "customerRefusedFeeHeld": "اتسجل. رسوم التوصيل متحجّزة لحد ما يتخد قرار فيها، فمش بتتحسب لك دلوقتي.",
   "customerRefusedDeliveryProven": "العميل مسح كود الاستلام، فالطلب اتسلم. مينفعش تسجل رفض.",
   "customerRefusedFailed": "مقدرناش نسجل الرفض. جرب تاني.",
   "insInsuranceIsStoppedRightNow": "التأمين واقف دلوقتي.",

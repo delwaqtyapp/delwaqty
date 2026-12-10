@@ -4687,6 +4687,7 @@
   "customerRefusedNoteHint": "Note (optional, up to 300 characters)",
   "customerRefusedRecorded": "Recorded. The delivery fee is counted for you and the platform pays it.",
   "customerRefusedAlready": "This refusal was already reported. Nothing else was done.",
+  "customerRefusedFeeHeld": "Reported. Your delivery fee is held pending a decision, so it is not counted for you yet.",
   "customerRefusedDeliveryProven": "The customer scanned the delivery code, so the order counts as delivered. A refusal cannot be reported.",
   "customerRefusedFailed": "Could not record the refusal. Try again.",
   "insInsuranceIsStoppedRightNow": "Insurance is stopped right now.",

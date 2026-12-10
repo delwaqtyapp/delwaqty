@@ -55,6 +55,20 @@ MUTANT=${MUTANT:-none}
 # at that head would read the refusal this one published. Branch protection is what requires
 # verdict-lanes; this list is the second lock on the five contexts the gate does not write.
 SELF_WRITTEN_CONTEXTS=("verdict-lanes")
+# Contexts this gate requires that the baseline does not name, each with the reason it is here.
+# `Harness suites` is a real job - .github/workflows/harness-suites.yml, workflow name at :1 and the
+# job name at :51 - that is path-filtered to supabase paths and to its own workflow file, so it does
+# not run on every pull request. Branch protection on master was read directly through the API on
+# 2026-12-11 01:00 EET and returned six required contexts - Analyze & Format, Test, Secret scan, pgTAP
+# RLS negative tests, adr-convention, verdict-lanes - with Harness suites not among them, so as of
+# that reading this script is its only enforcement that blocks a merge. That reading is a reading,
+# not a guarantee: re-read it before relying on it, and note the branch-protection audit workflow has
+# not yet produced a success. Dropping the name here would have removed a real control on
+# supabase-touching pull requests, so it stays, and it stays conditional: the loop below prints
+# NOT APPLICABLE when the diff cannot start that workflow. The follow-up that removes this special
+# case is to make harness-suites.yml report on every pull request and conclude success when not
+# applicable, after which it can go into the baseline and into protection like the rest.
+EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 
 # load_required_contexts <file> -> one context per line, comments and blank lines dropped, the
@@ -70,7 +84,11 @@ load_required_contexts() {
     return 2
   fi
   while IFS= read -r raw || [ -n "$raw" ]; do
-    line=${raw%%#*}
+    # A comment is a line that starts with #, not any line containing one: a context name may
+    # contain #, and truncating it here would make this reader disagree with
+    # check_required_contexts.py, which compares names literally.
+    if printf '%s' "$raw" | grep -q '^[[:space:]]*#'; then continue; fi
+    line=$raw
     line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
     [ -n "$line" ] || continue
     skip=0
@@ -99,6 +117,16 @@ elif [ "$MUTANT" = "baseline_missing_ok" ]; then
 else
   echo "REFUSED: the required contexts could not be read from $BASELINE_CONTEXTS, and this gate does not run without them" >&2
   exit 2
+fi
+# The extras are appended, and a name the baseline already lists is not added twice: the mutant path
+# that restores a hardcoded list contains one of them, and a duplicated requirement reads as a
+# two-context drift in the case that compares this list with the file.
+if [ "$MUTANT" != "no_harness_required" ]; then
+  for c in "${EXTRA_REQUIRED_CONTEXTS[@]}"; do
+    already=0
+    for have in "${REQUIRED_CONTEXTS[@]}"; do [ "$have" = "$c" ] && already=1; done
+    [ "$already" = 1 ] || REQUIRED_CONTEXTS+=("$c")
+  done
 fi
 NOVERDICT=0
 
@@ -443,7 +471,16 @@ gate() {
     fi
     case "$st|$cc" in
       completed\|success) ;;
-      MISSING\|-) echo "PENDING: $ctx (MISSING)"; missing=1 ;;
+      MISSING\|-)
+        # Harness suites is the one required context that can be absent because its workflow cannot
+        # start, not because it failed: it only runs when the diff touches supabase paths. Absent on
+        # such a diff is a refusal; absent on any other diff is not a signal at all.
+        if [ "$ctx" = "Harness suites" ]; then
+          local harness=0 f
+          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
+          if [ "$harness" = 0 ] && [ "$MUTANT" != "harness_always_required" ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
+        fi
+        echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
     esac
   done
@@ -1295,7 +1332,7 @@ PRODUCED BY: |" 2)" \
   # zctx2 is the drift case, and it is the reason for the change: what this gate enforces must be the
   # shipped file and not a copy of it. It goes red the moment a hardcoded list is restored, which is
   # how this script came to require `Harness suites` and not `verdict-lanes`.
-  local got2 want2; want2=$(load_required_contexts "$BASELINE_CONTEXTS"); got2=$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}")
+  local got2 want2; want2=$(load_required_contexts "$BASELINE_CONTEXTS"; printf '%s\n' "${EXTRA_REQUIRED_CONTEXTS[@]}"); got2=$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}")
   if [ "$got2" = "$want2" ]; then
     pass=$((pass+1)); echo "PASS  zctx2 the contexts this gate enforces are the ones the shipped baseline names"
   else
@@ -1318,7 +1355,29 @@ PRODUCED BY: |" 2)" \
   # zctx5: exactly one required context missing and the rest present is still a refusal. Case k covers
   # "none present"; a gate that only noticed an empty checks list would pass this head.
   jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]:1}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_short.json"
-  run_case "zctx5 one required context missing and the others present is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_short.json" "PENDING: Analyze & Format (MISSING)"
+  local first_ctx=${REQUIRED_CONTEXTS[0]}
+  run_case "zctx5 one required context missing and the others present is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_short.json" "PENDING: $first_ctx (MISSING)"
+  # zctx6: Harness suites is required on a diff that can start its workflow. It is not in branch
+  # protection, so this gate is its only pre-merge enforcement, and this is the case that says so.
+  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | grep -vxF 'Harness suites' | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_noharness.json"
+  run_case "zctx6 a supabase diff with no Harness suites check is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "PENDING: Harness suites (MISSING)"
+  # zctx7: the pass direction of the Harness suites exception. A diff that cannot start that workflow
+  # must not be blocked by its absence. One direction without the other is how a conditional control
+  # becomes a permanent block, and a case for one direction only is how it becomes nothing.
+  run_case "zctx7 a diff that cannot start Harness suites passes without it" 0 "$tmp/code.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_noharness.json" "NOT APPLICABLE: Harness suites"
+  # zctx8: the startup path. A baseline that cannot be read at startup must refuse the whole run
+  # rather than continue with an empty required list. This is a real invocation of the script in a
+  # directory with no baseline in it - the only way to reach the startup fallback, which until now had
+  # no case that reached it.
+  local sb out8 rc8
+  sb=$(mktemp -d); cp tool/merge_gate.sh "$sb/"; cp tool/lanes.txt "$sb/"
+  out8=$( cd "$sb" && bash merge_gate.sh 2>&1 ); rc8=$?
+  if [ "$rc8" = 2 ] && grep -qF 'could not be read from' <<<"$out8"; then
+    pass=$((pass+1)); echo "PASS  zctx8 a baseline missing at startup refuses the run instead of requiring nothing"
+  else
+    failn=$((failn+1)); echo "FAIL  zctx8 a baseline missing at startup exited $rc8 without the refusal message"
+  fi
+  rm -rf "$sb"
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1330,7 +1389,12 @@ mutations() {
   mutate() {
     local m=$1; shift
     local out reds want
-    out=$(MUTANT="$m" self_test 2>&1)
+    # Re-exec instead of calling self_test in process. A rule that is read at startup - the required
+    # context list is one - has already been read by the time this function runs, so an in-process
+    # mutant sets a variable that nothing will read again and the case stays green. That made a
+    # registration print BAD while the same mutant, run as its own process, killed its case. The
+    # runner must exercise the script the way it is invoked.
+    out=$(MUTANT="$m" "$0" --self-test 2>&1)
     reds=$(printf '%s\n' "$out" | grep -c '^FAIL')
     echo "=== MUTANT $m -> $reds case(s) red"
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
@@ -1378,6 +1442,8 @@ mutations() {
   mutate no_headless_nogo zpg
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
+  mutate no_harness_required zctx6
+  mutate harness_always_required zctx7
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1

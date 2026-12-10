@@ -1,0 +1,36 @@
+name: Merge gate flake loop
+
+# The self-test is a pure function over fixture JSON, so a case that fails on some runs and passes
+# on others is a race in the test itself. Fifty runs show it: a flake is a red here and a green in
+# a single run. The loop costs about fifteen minutes (one self-test measured at 18.9s), and it ran
+# on every PR that touched the gate, which made review wait on a race check that almost never had
+# anything to say. It runs nightly instead, plus on demand: the race lives in code that changes
+# only when the gate changes, and a night's notice is enough for it.
+#
+# The loop body is the one merge-gate-tests.yml used to run, verbatim. It ends on [ "$red" = 0 ],
+# so a run with any red fails this job and names the cases that went red.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flake:
+    name: Merge gate flake loop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The cases, fifty times - a race shows as a red on some run and not others
+        run: |
+          red=0
+          for i in $(seq 1 50); do
+            bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
+          done
+          echo "self-test loop: $red red of 50 runs"
+          [ "$red" = 0 ]

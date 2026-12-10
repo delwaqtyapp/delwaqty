@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -597,6 +599,97 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
     );
   }
 
+  /// Deliberate slack under the last line of every offer card.
+  ///
+  /// The measured height is the sum of the painted line boxes, and it lands
+  /// within a pixel of what the card needs on this renderer. A layout that
+  /// fits by one pixel breaks on the first device whose line metrics round
+  /// differently, and that failure would reach a merchant's phone rather than
+  /// a test, so the allowance is stated here and not left to rounding. Do not
+  /// remove it as waste: it is the margin between a card that fits here and a
+  /// card that fits everywhere.
+  static const double _offerCardSlack = 4;
+
+  /// The height the tallest card in [items] needs at the current text scale,
+  /// measured in the faces the card actually draws in.
+  ///
+  /// The card is a fixed 130dp wide with an 84dp image, so once the type is
+  /// large the money string wraps, and the height the content needs then grows
+  /// faster than any fixed slope: at 3x a price of 99999998.99 needs 310dp and
+  /// a stacked price with its struck original 402dp, against the 304dp the
+  /// linear formula gives. A fixed formula is a guess about the string; this
+  /// measures it, so a longer price cannot cut the card off.
+  double _offerCardContentHeight(
+    BuildContext context,
+    List<Product> items,
+    AppLocalizations l10n,
+  ) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    final TextStyle body = context.textTheme.bodySmall!;
+    final TextStyle label = context.textTheme.labelSmall!;
+    final bool stacked = scaler.scale(1.0) > 1.3;
+    // 130dp card, less the 1dp border and the 8dp the content padding takes
+    // on each side.
+    const double textWidth = 130 - 2 - 16;
+    double tallest = 0;
+    for (final Product product in items) {
+      // The image, the card's 1dp border top and bottom, then its 6dp top and
+      // 8dp bottom content padding.
+      double height = 84 + 2 + 6 + 8;
+      height += _paintedHeight(
+        product.name,
+        body.copyWith(fontWeight: FontWeight.w600),
+        scaler,
+        textWidth,
+        maxLines: 1,
+      );
+      height += 2;
+      final int discount =
+          product.originalPrice != null && product.originalPrice! > product.price
+          ? ((1 - product.price / product.originalPrice!) * 100).round()
+          : 0;
+      height += _paintedHeight(
+        '${formatMoney(product.price)} ${l10n.currencySymbol}',
+        body.copyWith(fontWeight: FontWeight.w700),
+        scaler,
+        textWidth,
+      );
+      if (discount > 0 && stacked) {
+        height += _paintedHeight(
+          formatMoney(product.originalPrice),
+          label,
+          scaler,
+          textWidth,
+        );
+      }
+      height += _offerCardSlack;
+      if (height > tallest) tallest = height;
+    }
+    return tallest;
+  }
+
+  /// How tall [text] paints in [style] when it is laid out [width] wide, the
+  /// same way the card lays it out.
+  double _paintedHeight(
+    String text,
+    TextStyle style,
+    TextScaler scaler,
+    double width, {
+    int? maxLines,
+  }) {
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      maxLines: maxLines,
+      textDirection: TextDirection.rtl,
+      textScaler: scaler,
+    )..layout(maxWidth: width);
+    // A laid-out line box is a whole number of pixels high, so a fractional
+    // measurement under-counts by up to a pixel per line.
+    final double height = painter.height.ceilToDouble();
+    painter.dispose();
+    return height;
+  }
+
   Widget _buildOffersAndPopular(Merchant merchant, AppLocalizations l10n) {
     return FutureBuilder<List<Product>>(
       future: _allProductsFuture,
@@ -618,6 +711,14 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
         final products = snap.data ?? [];
         if (products.isEmpty) return const SizedBox.shrink();
 
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        // The rail never gets shorter than the 140dp it has always been. The
+        // card's image and padding do not shrink with the text, so a
+        // scale-proportional height below 1x would cut the card instead of
+        // fitting it: at 0.8x it measured 123.6dp and overflowed by 6.4px.
+        // Only the height is clamped; the text is still drawn at the scale the
+        // user chose.
+        final railScale = textScale < 1 ? 1.0 : textScale;
         final offers = products
             .where((p) => p.originalPrice != null && p.originalPrice! > p.price)
             .toList();
@@ -649,7 +750,10 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 ),
               ),
               SizedBox(
-                height: 140,
+                height: math.max(
+                  140 + 82 * (railScale - 1),
+                  _offerCardContentHeight(context, offers, l10n),
+                ),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -684,7 +788,10 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 ),
               ),
               SizedBox(
-                height: 140,
+                height: math.max(
+                  140 + 82 * (railScale - 1),
+                  _offerCardContentHeight(context, popular, l10n),
+                ),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1606,27 +1713,50 @@ class _OfferCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Text(
-                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
-                          style: context.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: context.colorScheme.primary,
-                          ),
-                        ),
-                        if (discount > 0) ...[
-                          const SizedBox(width: 4),
+                    if (MediaQuery.textScalerOf(context).scale(1.0) > 1.3)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
                           Text(
-                            formatMoney(product.originalPrice),
-                            style: context.textTheme.labelSmall?.copyWith(
-                              decoration: TextDecoration.lineThrough,
-                              color: context.colorScheme.onSurfaceVariant,
+                            '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
+                            style: context.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: context.colorScheme.primary,
                             ),
                           ),
+                          if (discount > 0)
+                            Text(
+                              formatMoney(product.originalPrice),
+                              style: context.textTheme.labelSmall?.copyWith(
+                                decoration: TextDecoration.lineThrough,
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
                         ],
-                      ],
-                    ),
+                      )
+                    else
+                      Row(
+                        children: [
+                          Text(
+                            '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
+                            style: context.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: context.colorScheme.primary,
+                            ),
+                          ),
+                          if (discount > 0) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              formatMoney(product.originalPrice),
+                              style: context.textTheme.labelSmall?.copyWith(
+                                decoration: TextDecoration.lineThrough,
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                   ],
                 ),
               ),

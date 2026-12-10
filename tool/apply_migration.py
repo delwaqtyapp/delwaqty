@@ -40,6 +40,15 @@ THE GUARANTEES
     high-water is computed from the digits of `version`, not from max(version):
     as text, '877' sorts above '675' and below '945_x', so a text maximum is not
     an ordering at all.
+  * Refuses to apply a file while a LOWER-numbered file sits unapplied on the same
+    tree. The high-water refusal above stops one file going backwards; this one
+    protects the files ahead of it. Applying 1314 while 1296 and 1304 are on the
+    tree and absent from the registry moves the high-water past both of them, and
+    each becomes a file that can never apply as numbered - a renumbering job per
+    file, on whoever's branch it sits, for a mistake made in one command. It reads
+    the tree and the registry, never a pull request: a tool that writes to
+    production does not get to depend on a network call to a third party to decide
+    whether it may write. --allow-gap overrides it and names what it skipped.
   * Refuses a version that is already recorded, and re-checks that inside the
     transaction, so two operators running at once cannot both apply it.
   * Refuses a file whose checksum does not match the text recorded for that
@@ -841,6 +850,78 @@ def recorded(transport, versions, read_only=False):
     return {row[0]: (row[1], row[2] or None) for row in rows if len(row) >= 3}
 
 
+def tree_numbers(directory):
+    """{number: [filenames]} for every migration file in a tree directory.
+
+    The number is the leading digits, the same rule parse_filename applies, so
+    424a_x.sql counts under 424. A file that does not start with digits is skipped:
+    it is not part of the numeric order this check is about. None means the
+    directory could not be read at all, which is a different answer from empty.
+    """
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    found = {}
+    for name in names:
+        if not name.endswith(".sql"):
+            continue
+        match = re.match(r"[0-9]+", name)
+        if match:
+            found.setdefault(int(match.group(0)), []).append(name)
+    return found
+
+
+def recorded_numbers(transport, read_only=False):
+    """Every numeric version the registry records, as a set of ints."""
+    rows = read(transport,
+                "SELECT version FROM %s WHERE version ~ '^[0-9]+$'" % LEDGER,
+                read_only=read_only)
+    return {int(row[0]) for row in rows
+            if row and re.match(r"^[0-9]+$", str(row[0]))}
+
+
+def pending_above_high_water(tree, hw, recorded_nums):
+    """Numbers in the tree above the high-water that the registry does not record.
+
+    THE HIGH-WATER IS THE FLOOR ON PURPOSE. On 2026-12-10 this tree held 482 numeric
+    numbers and 122 of them were absent from the registry: 119 below the high-water,
+    migrations that never ran and never will, and 3 above it. A check that looked
+    below the high-water would have refused every apply on this repository from the
+    day it was written, which is a guard that gets deleted rather than obeyed. Above
+    the high-water there is no history to argue with: every file there is either the
+    next thing to apply or something somebody added and did not apply.
+    """
+    return sorted(n for n in tree if n > hw and n not in recorded_nums)
+
+
+def gap_refusal(pending, batch_numbers, tree):
+    """None when the batch is the lowest unapplied run on this tree, else the reason."""
+    order = []
+    for number in batch_numbers:
+        if not order or order[-1] != number:
+            order.append(number)
+    if not order:
+        return None
+    if pending[:len(order)] == order:
+        return None
+    lower = [n for n in pending if n < order[0]]
+    if lower:
+        named = ", ".join("%d (%s)" % (n, ", ".join(sorted(tree.get(n, []))))
+                          for n in lower)
+        return ("%d file(s) on this tree are numbered below %d and the registry does not "
+                "record them: %s. Applying %s first would move the registry's high-water "
+                "past them, and every one of them becomes a file that can never apply as "
+                "numbered - a renumbering job each, on whoever's branch it sits. Apply them "
+                "in order. If they are known not to apply on this target, --allow-gap "
+                "overrides this and prints what it skipped."
+                % (len(lower), order[0], named, ", ".join(str(n) for n in order)))
+    return ("this batch is not the lowest unapplied run on this tree: the registry does not "
+            "record %s, and %s is unapplied and lower. Apply in order, or pass --allow-gap."
+            % (", ".join(str(n) for n in order),
+               pending[0] if pending else "nothing"))
+
+
 def sql_literal(value):
     return "'" + value.replace("'", "''") + "'"
 
@@ -953,10 +1034,28 @@ def resolve_all(paths, allow_uncommitted, check_transactions=True, expect_md5=No
     return migrations
 
 
-def plan(transport, migrations):
+def plan(transport, migrations, migrations_dir=None, allow_gap=False):
     """Decide, before anything is written, what each file would do."""
     hw = high_water(transport)
     existing = recorded(transport, [m.version for m in migrations])
+    if migrations_dir is not None:
+        tree = tree_numbers(migrations_dir)
+        if tree is None:
+            raise Refused(
+                "cannot read the migrations directory %r, so the files below this one "
+                "cannot be counted. A gap check that cannot see the tree is not a check, "
+                "so the run stops rather than reporting clean." % migrations_dir)
+        if not tree:
+            raise Refused(
+                "%r holds no migration file, so this is not the tree these files belong "
+                "to and the gap check would be checking nothing. Nothing was written."
+                % migrations_dir)
+        pending = pending_above_high_water(tree, hw, recorded_numbers(transport))
+        gap = gap_refusal(pending, [m.digits for m in migrations], tree)
+        if gap and not allow_gap:
+            raise Refused(gap)
+        if gap:
+            print("WARNING --allow-gap: %s" % gap, file=sys.stderr)
     decisions = []
     for migration in migrations:
         reason = None
@@ -1671,6 +1770,61 @@ def self_test():
     case("a project target without a token is refused",
          (os.environ.pop("SUPABASE_ACCESS_TOKEN"), refused(lambda: transport_for("project:abc")))[1])
 
+    # The tree-side gap check: a batch may not strand a lower unapplied file.
+    counted = tree_numbers(tmp)
+    case("the tree is counted by leading digits, letter suffix included",
+         counted is not None and counted.get(424) == ["424a_x.sql"]
+         and counted.get(863) == ["0863_x.sql"])
+    case("an unreadable directory is None, not empty",
+         tree_numbers(tmp / "does-not-exist") is None)
+
+    tree = {1290: ["1290_a.sql"], 1296: ["1296_b.sql"],
+            1304: ["1304_c.sql"], 1314: ["1314_d.sql"]}
+    pending = pending_above_high_water(tree, 1290, {1290})
+    case("pending is the tree above the high-water minus the registry",
+         pending == [1296, 1304, 1314])
+    case("history below the high-water is not a gap",
+         pending_above_high_water({215: ["215_x.sql"], 1290: ["1290_a.sql"]},
+                                  1290, {1290}) == [])
+    case("the lowest pending file may apply", gap_refusal(pending, [1296], tree) is None)
+    case("the lowest run, in order, may apply",
+         gap_refusal(pending, [1296, 1304], tree) is None)
+    case("a lower unapplied file refuses the batch above it",
+         gap_refusal(pending, [1314], tree) is not None)
+    case("the refusal names the files it would strand",
+         "1296" in (gap_refusal(pending, [1314], tree) or "")
+         and "1304" in (gap_refusal(pending, [1314], tree) or ""))
+    case("a batch out of order is refused",
+         gap_refusal(pending, [1304, 1296], tree) is not None)
+    case("a lettered duplicate does not break the run",
+         gap_refusal(pending, [1296, 1296, 1304], tree) is None)
+
+    # The same check as plan() runs it, on a stub transport: the refusal has to
+    # happen before anything is written, so it is proven without a database.
+    class StubTransport:
+        target = "stub"
+
+        def rows(self, sql):
+            if sql is HIGH_WATER_SQL:
+                return [["1290"]]
+            if "SELECT version FROM" in sql:
+                return [["1290"], ["1296"], ["a_name_keyed_version"]]
+            return []
+
+    gap_dir = Path(tempfile.mkdtemp())
+    for name in ["1296_a.sql", "1304_b.sql", "1314_c.sql"]:
+        (gap_dir / name).write_text("SELECT 1;\n", encoding="utf-8")
+    stub = StubTransport()
+    case("plan refuses a file with an unapplied lower file on the tree",
+         refused(lambda: plan(stub, [Migration(gap_dir / "1314_c.sql")],
+                              migrations_dir=gap_dir)))
+    case("plan refuses a directory that holds no migration",
+         refused(lambda: plan(stub, [Migration(gap_dir / "1314_c.sql")],
+                              migrations_dir=tmp / "does-not-exist")))
+    case("--allow-gap lets the same batch plan",
+         isinstance(plan(stub, [Migration(gap_dir / "1314_c.sql")],
+                         migrations_dir=gap_dir, allow_gap=True), tuple))
+
     # The evasions a text scanner lost to, and the shapes that are not evasions.
     case("COMMIT/**/WORK is refused", refuses("SELECT 1;\nCOMMIT/**/WORK;\n"))
     case("PREPARE TRANSACTION is refused", refuses("PREPARE TRANSACTION 'x';\n"))
@@ -2018,6 +2172,9 @@ def main(argv):
     parser.add_argument("--expect-md5", metavar="HEX",
                         help="the md5 of the file text the caller validated; refuse, before "
                              "connecting, if the file on disk hashes to anything else")
+    parser.add_argument("--allow-gap", action="store_true",
+                        help="apply even though a lower-numbered file on this tree is not "
+                             "in the registry. The warning names every file it skips.")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
@@ -2050,6 +2207,20 @@ def main(argv):
                                  check_transactions=not args.verify,
                                  expect_md5=args.expect_md5)
         versions = [m.version for m in migrations]
+        # The gap check compares the batch against the tree its files come from, so
+        # the tree is settled before a connection exists. Files from two directories
+        # have no single tree to compare against, and guessing one would check the
+        # wrong files.
+        migrations_dir = None
+        if not args.verify:
+            dirs = sorted({str(Path(m.path).resolve().parent) for m in migrations})
+            if len(dirs) != 1:
+                raise Refused(
+                    "the named files sit in %d directories (%s). The gap check compares "
+                    "this batch against the tree its files come from, and there is no "
+                    "single tree here. Nothing was written."
+                    % (len(dirs), ", ".join(dirs)))
+            migrations_dir = dirs[0]
         transport = transport_for(args.target)
         database, server, _user = prove_target(transport)
         refuse_shape_dump_onto_source(transport, migrations, database, server)
@@ -2058,7 +2229,8 @@ def main(argv):
             return verify(transport, migrations, probe=not args.no_probe,
                           strict=args.strict)
 
-        hw, decisions = plan(transport, migrations)
+        hw, decisions = plan(transport, migrations, migrations_dir=migrations_dir,
+                             allow_gap=args.allow_gap)
         print("%s -> %s" % (attribution(), transport.target))
         print("registry high-water: %d" % hw)
         refused = [m for m, reason in decisions if reason]

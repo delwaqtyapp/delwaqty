@@ -107,6 +107,37 @@ def run_confirm(block, output, expected, base):
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
+CALL_SITES_EXPECTED = 5
+
+
+def call_site_report(text):
+    """Every evaluator call site must be followed by exactly one confirmation.
+
+    The identity check proves the two definitions agree; it does not prove either one is called.
+    A later edit can delete a `confirm_head` invocation and the checker would stay green while that
+    site publishes on the evaluator's exit code alone - the original defect, restored, with a green
+    light on it. So the number of sites is stated, the way the coverage tool states its denominator:
+    "5 call sites, 5 confirmed". A site that disappears is named rather than missed.
+    """
+    lines = text.splitlines()
+    sites = [i for i, l in enumerate(lines) if "out=$(bash tool/merge_gate.sh" in l]
+    problems = []
+    for n, i in enumerate(sites):
+        end = sites[n + 1] if n + 1 < len(sites) else len(lines)
+        for j in range(i + 1, end):
+            if re.match(r"^\s*- name: ", lines[j]):
+                end = j
+                break
+        window = lines[i + 1:end]
+        calls = sum(1 for l in window if "confirm_head \"" in l)
+        if calls != 1:
+            problems.append("line %d: %d confirmation call(s), wanted exactly 1" % (i + 1, calls))
+    if len(sites) != CALL_SITES_EXPECTED:
+        problems.append("%d evaluator call site(s), wanted %d - a site was added or removed and this "
+                        "checker's count must be updated with it" % (len(sites), CALL_SITES_EXPECTED))
+    return len(sites), problems
+
+
 def main():
     try:
         block = extract(WORKFLOW)
@@ -127,6 +158,12 @@ def main():
                 "%d of %d copies differ from the marked block" % (len(odd), len(defs)))
         else:
             ok("every copy of confirm_head is identical to the marked one (%d copies)" % len(defs))
+
+    nsites, problems = call_site_report(text)
+    if problems:
+        bad("every evaluator call site confirms the head it published", "; ".join(problems))
+    else:
+        ok("%d call sites, %d confirmed" % (nsites, nsites))
 
     rc, msg = run_confirm(block, "head: %s\nGATE PASS\n" % EXPECTED, EXPECTED, BASE)
     if rc == 0 and "confirmed it judged" in msg:
@@ -179,6 +216,22 @@ def main():
         else:
             bad("a stub evaluator that swallows --expected-head and exits 4 is refused",
                 "stub rc=%s publisher rc=%s msg=%s" % (p.returncode, rc, msg))
+
+    # The call-site count must be able to fail, or it is decoration: remove one confirmation and the
+    # report must name that site rather than stay green.
+    dropped = text.replace('            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then\n'
+                           '              echo "::error::$cmsg"\n'
+                           '              rc=2\n'
+                           "              out=$(printf '%s\\n%s' \"$out\" \"$cmsg\")\n"
+                           '            fi\n', '', 1)
+    if dropped == text:
+        bad("a deleted confirmation call is caught", "the fixture could not remove a call; the test proves nothing")
+    else:
+        _, probs = call_site_report(dropped)
+        if probs:
+            ok("a deleted confirmation call is caught, and the site is named")
+        else:
+            bad("a deleted confirmation call is caught", "the report stayed clean with a call removed")
 
     # A checker that cannot find its block must refuse, not pass. Three ways to be unreadable.
     with tempfile.TemporaryDirectory() as td:

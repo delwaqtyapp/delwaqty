@@ -56,6 +56,7 @@ names a different migration number than its own file.
 import argparse
 import datetime
 import re
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -243,12 +244,23 @@ def check(root, derived, today):
             "than held files means the parse or the registry lost something" % (len(entries), len(derived))
         )
 
+    final = None
     for name in derived:
         if name not in entries:
-            failures.append(
-                "%s: held and applied but there is no entry in registry_obj(), so the run would "
-                "certify nothing for it" % name
-            )
+            if final is None:
+                final = final_definitions(root, derived)
+            arm, _pin, why = emit_arm(root, name, final, entries)
+            if arm:
+                failures.append(
+                    "%s: held and applied but there is no entry in registry_obj(), so the run would "
+                    "certify nothing for it. The arm is derived from the file - paste it:\n%s" % (name, arm)
+                )
+            else:
+                failures.append(
+                    "%s: held and applied but there is no entry in registry_obj(), and no arm can be "
+                    "derived from the file: %s. This one needs a written assertion, and the entry is "
+                    "owed before the chain can certify it" % (name, why)
+                )
         elif not assertion_body(entries[name]):
             failures.append(
                 "%s: the entry exists and names no assertion, which reads as certified and is not" % name
@@ -306,6 +318,146 @@ def check(root, derived, today):
                 )
 
     return failures, warnings, len(entries), len(derived), len(pending)
+
+
+# ── deriving the arm that is owed, instead of only saying one is owed ────────────
+#
+# Three occurrences of "a held file applied with nothing registered to certify what it
+# installed" - 1135, 1142, 1340 - say the process is the problem, not the file. The
+# registry entry is a separate thing for a lane to remember, and forgetting it produced
+# a red two jobs later whose message was about the plan rather than about the omission.
+# So this section derives the arm from the file itself: the signatures it creates, the
+# body it installs, and the pin that body would carry.
+#
+# THE PIN IS A CLAIM ABOUT A BODY, SO IT IS ONLY EMITTED FOR A BODY THAT WAS READ, and
+# only for the file that is the last in the chain to define that signature. The registry
+# is evaluated against the database after the whole chain applies, so an earlier file's
+# pin would fail on a correct tree the moment a later file replaced the same function.
+# A file whose shape the extractor cannot name - no CREATE FUNCTION, two of them, a
+# table or a trigger instead - gets no generated arm at all: it fails and says what it
+# saw, because guessing which of two objects a file is "about" is how a registry starts
+# certifying the wrong thing.
+
+FUNC_RE = re.compile(
+    r"CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(public\.[a-z0-9_]+)\s*\(", re.I)
+
+
+def _split_top_level(text):
+    parts, depth, current = [], 0, []
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    if "".join(current).strip():
+        parts.append("".join(current))
+    return parts
+
+
+def _normalize_args(argtext):
+    """`p_limit integer DEFAULT 50` -> `integer`. Refuses what it cannot name."""
+    out = []
+    for raw in _split_top_level(argtext):
+        arg = raw.strip()
+        if not arg:
+            continue
+        arg = re.split(r"\s+DEFAULT\s+|\s*=\s*", arg, flags=re.I)[0].strip()
+        tokens = arg.split()
+        if not tokens:
+            continue
+        if tokens[0].upper() in ("IN", "OUT", "INOUT", "VARIADIC"):
+            raise ValueError("argument mode keyword in %r" % arg)
+        if len(tokens) == 1:
+            out.append(tokens[0].lower())
+        else:
+            out.append(" ".join(tokens[1:]).lower())
+    return ",".join(out)
+
+
+def extract_functions(root, name):
+    """[(signature, body)] for the CREATE FUNCTION statements in one held file."""
+    path = root / MIGRATIONS / name
+    if not path.exists():
+        return []
+    text = path.read_text(encoding="utf-8")
+    found = []
+    for match in FUNC_RE.finditer(text):
+        fn = match.group(1)
+        open_paren = match.end() - 1
+        depth, i = 0, open_paren
+        while i < len(text):
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        argtext = text[open_paren + 1:i]
+        try:
+            args = _normalize_args(argtext)
+        except ValueError:
+            continue
+        sig = "%s(%s)" % (fn, args)
+        as_match = re.search(r"\bAS\s+(\$[A-Za-z_]*\$)", text[i:], re.I)
+        if not as_match:
+            continue
+        tag = as_match.group(1)
+        body_start = i + as_match.end()
+        body_end = text.find(tag, body_start)
+        if body_end < 0:
+            continue
+        body = text[body_start:body_end]
+        found.append((sig, body))
+    return found
+
+
+def final_definitions(root, derived):
+    """signature -> the last held file in chain order that defines it."""
+    final = {}
+    for name in derived:
+        for sig, _body in extract_functions(root, name):
+            final[sig] = name
+    return final
+
+
+def emit_arm(root, name, final, entries):
+    """(registry arm, pin line or None, note) or (None, None, reason)."""
+    fns = extract_functions(root, name)
+    if not fns:
+        return None, None, ("no CREATE FUNCTION the extractor can name - a table, a trigger, "
+                            "a column change, or a shape it cannot read")
+    signatures = []
+    for sig, _body in fns:
+        if sig not in signatures:
+            signatures.append(sig)
+    if len(signatures) > 1:
+        return None, None, ("creates %d functions (%s) - which of them the file is \"about\" is a "
+                            "judgment, and a generated arm would be a guess"
+                            % (len(signatures), ", ".join(signatures)))
+    sig = signatures[0]
+    last = fns[-1]
+    body = last[1]
+    inner = sig[sig.index("(") + 1:sig.rindex(")")]
+    nargs = 0 if not inner else len(inner.split(","))
+    if final.get(sig) != name:
+        arm = ('              # %s installs %s, whose final body in the chain belongs to %s, so this\n'
+               '              # entry asserts the signature and not the body.\n'
+               '              %s)\n'
+               '                echo "case when to_regprocedure(\'%s\') is not null then \'%s installed with '
+               'its %d-argument signature\' end" ;;'
+               % (name, sig, final.get(sig, "another file"), name, sig, name, nargs))
+        return arm, None, None
+    arm = ('              %s)\n'
+           '                echo "case when to_regprocedure(\'%s\') is not null then \'%s installed with '
+           'its %d-argument signature\' end" ;;' % (name, sig, name, nargs))
+    pin = "          check '%s' '%s/%d'" % (sig, hashlib.md5(body.encode("utf-8")).hexdigest()[:8], len(body))
+    return arm, pin, None
 
 
 def self_test():
@@ -402,7 +554,67 @@ def self_test():
          ["984_a.sql", "985_b.sql"], ["984_a.sql", "985_b.sql"],
          [], 0, "names migration 985 in its expression")
 
+    # ── the derivation of an owed arm, run through the CLI the way a lane would ──
+    #
+    # These cases exist because the arm is a generated line and a generated line that is
+    # wrong is worse than a missing one: it certifies the wrong object, or pins a body
+    # that is not the one the database ends up with. Each case is a file the extractor
+    # has to read, and the expectations are the exact properties that make the arm safe.
+    derive_cases = []
+
+    def dcase(name, files, derived, entries, expect_code, expect_text):
+        derive_cases.append((name, files, derived, entries, expect_code, expect_text))
+
+    one_fn = "CREATE OR REPLACE FUNCTION public.zz_probe(p_a uuid, p_b integer DEFAULT 5)\nRETURNS int\nLANGUAGE sql\nAS $fn$\n select 1\n$fn$;\n"
+    body = "\n select 1\n"
+    pin = "%s/%d" % (hashlib.md5(body.encode("utf-8")).hexdigest()[:8], len(body))
+
+    dcase("a missing entry's arm is derived from the file",
+          {"984_a.sql": one_fn}, ["984_a.sql"], [], 0,
+          "to_regprocedure('public.zz_probe(uuid,integer)')")
+    dcase("a last-in-chain body is pinned, and the pin is the one the body hashes to",
+          {"984_a.sql": one_fn}, ["984_a.sql"], [], 0, pin)
+    dcase("a file that creates two functions gets no generated arm",
+          {"984_a.sql": one_fn + one_fn.replace("zz_probe", "zz_other")}, ["984_a.sql"], [], 2,
+          "NEEDS A WRITTEN ASSERTION")
+    dcase("a file with no function gets no generated arm",
+          {"984_a.sql": "ALTER TABLE public.x ADD COLUMN y int;\n"}, ["984_a.sql"], [], 2,
+          "NEEDS A WRITTEN ASSERTION")
+    dcase("an earlier body is not pinned when a later file defines the same signature",
+          {"984_a.sql": one_fn, "985_b.sql": one_fn},
+          ["984_a.sql", "985_b.sql"], ["985_b.sql"], 0,
+          "whose final body in the chain belongs to 985_b.sql")
+
     failures = 0
+    for name, files, derived, entries, expect_code, expect_text in derive_cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / WORKFLOW).parent.mkdir(parents=True, exist_ok=True)
+            labels = [label(e, "to_regprocedure('public.zz_probe(uuid,integer)')") for e in entries]
+            (root / WORKFLOW).write_text(base_workflow % "\n".join(labels), encoding="utf-8")
+            (root / MIGRATIONS).mkdir(parents=True, exist_ok=True)
+            for f, content in files.items():
+                (root / MIGRATIONS / f).write_text(content, encoding="utf-8")
+            (root / PENDING).parent.mkdir(parents=True, exist_ok=True)
+            (root / PENDING).write_text("# filename\tPR\tdate added\n", encoding="utf-8")
+            derived_file = root / "derived.txt"
+            derived_file.write_text("\n".join("supabase/migrations/" + d for d in derived) + "\n",
+                                    encoding="utf-8")
+            done = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve()), "--repo-root", str(root),
+                 "--derived-file", str(derived_file), "--today", "2026-12-08", "--emit-missing"],
+                capture_output=True, text=True,
+            )
+            blob = done.stdout + done.stderr
+            good = done.returncode == expect_code and expect_text in blob
+            if not good:
+                failures += 1
+                print("self-test %s: FAILED (expected exit %d and %r, got exit %d)"
+                      % (name, expect_code, expect_text, done.returncode))
+                print(blob.strip())
+            else:
+                print("self-test %s: ok" % name)
+
     for name, labels, tree, derived, pending, expect_code, expect_text in cases:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -431,8 +643,9 @@ def self_test():
                 print(blob.strip())
             else:
                 print("self-test %s: ok" % name)
-    print("self-test: %d of %d cases wrong" % (failures, len(cases)) if failures
-          else "self-test: %d cases ok" % len(cases))
+    total = len(cases) + len(derive_cases)
+    print("self-test: %d of %d cases wrong" % (failures, total) if failures
+          else "self-test: %d cases ok" % total)
     return 1 if failures else 0
 
 
@@ -443,6 +656,8 @@ def main():
                         help="read the required set from a file instead of running the derivation")
     parser.add_argument("--today", default=None, help="YYYY-MM-DD, for the pending age limit")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--emit-missing", action="store_true",
+                        help="print the registry arm owed for every held file that has none")
     args = parser.parse_args()
 
     if args.self_test:
@@ -451,6 +666,40 @@ def main():
     root = Path(args.repo_root).resolve() if args.repo_root else Path(__file__).resolve().parent.parent
     today = datetime.date.fromisoformat(args.today) if args.today else datetime.date.today()
     derived = derived_set(root, args.derived_file)
+
+    if args.emit_missing:
+        entries, _order, _dupes = parse_registry((root / WORKFLOW).read_text(encoding="utf-8"))
+        missing = [name for name in derived if name not in entries]
+        if not missing:
+            print("check_chain_registry: every one of the %d held files has an entry; nothing owed" % len(derived))
+            return 0
+        final = final_definitions(root, derived)
+        arms, pins, blocked = [], [], []
+        for name in missing:
+            arm, pin, why = emit_arm(root, name, final, entries)
+            if arm:
+                arms.append(arm)
+                if pin:
+                    pins.append((name, pin))
+            else:
+                blocked.append("%s: %s" % (name, why))
+        print("check_chain_registry: %d of %d held files have no entry; %d arm(s) derived below"
+              % (len(missing), len(derived), len(arms)))
+        if arms:
+            print("")
+            print("--- paste into registry_obj() in %s ---" % WORKFLOW)
+            for arm in arms:
+                print(arm)
+        if pins:
+            print("")
+            print("--- and into the pinned-bodies step, because these are the last body in the chain ---")
+            for name, pin in pins:
+                print("# %s" % name)
+                print(pin)
+        for line in blocked:
+            print("NEEDS A WRITTEN ASSERTION  " + line)
+        return 2 if blocked else 0
+
     failures, warnings, entries, held, pending = check(root, derived, today)
 
     for warning in warnings:

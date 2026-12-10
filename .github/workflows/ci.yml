@@ -1224,6 +1224,59 @@ jobs:
             -c "select version from supabase_migrations.schema_migrations where version='1347'")
           echo "1347 registered in the template: ${version:-NO}"
           [ "$version" = "1347" ] || { echo "::error::the chain did not register 1347, so there is no installed function to observe"; exit 1; }
+      - name: The runner gives the harness a quiet template
+        # CREATE DATABASE ... TEMPLATE fails if any other session is attached to the
+        # source, and the Supabase image attaches two of its own: the pg_cron launcher
+        # and pg_net's worker both connect to /postgres at postmaster start. They
+        # reconnect if terminated, so terminating is not a fix - they are pointed at a
+        # scratch database and the container is restarted once, which is a runner
+        # preparation, not a retry of the harness.
+        #
+        # If the template is still busy after that, this fails and says so. The failure
+        # a red X cannot distinguish is "the runner could not give me a clean database"
+        # from "the lock order is wrong", and they mean opposite things, so this step
+        # names the first and leaves the barriers untouched.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+          others() {
+            psql "$DB" -At -v ON_ERROR_STOP=1 -c \
+              "select count(*) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()"
+          }
+          wait_ready() {
+            for i in $(seq 1 90); do
+              psql "$DB" -At -c 'select 1' >/dev/null 2>&1 && return 0
+              sleep 2
+            done
+            return 1
+          }
+          n=$(others) || { echo "::error::the runner could not give me a clean database: the template could not be queried at all"; exit 1; }
+          echo "sessions on the template besides this one: $n"
+          if [ "$n" != "0" ]; then
+            psql "$DB" -At -c "select format('  session: pid=%s user=%s type=%s', pid, usename, coalesce(backend_type,'client backend')) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()" | sed '/^$/d'
+            psql "$DB" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET cron.database_name = 'background_scratch'" >/dev/null
+            if [ "$(psql "$DB" -At -c "select count(*) from pg_settings where name='pg_net.database_name'")" != "0" ]; then
+              psql "$DB" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET pg_net.database_name = 'background_scratch'" >/dev/null
+            fi
+            psql "$DB" -At -c "select 1 from pg_database where datname='background_scratch'" | grep -q 1 \
+              || psql "$DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE background_scratch" >/dev/null
+            name=$(docker ps --format '{{.Names}}' | grep -m1 '^supabase_db_' || true)
+            if [ -z "$name" ]; then
+              echo "::error::the runner could not give me a clean database: no supabase_db_ container to restart, so the background workers cannot be moved off the template"
+              exit 1
+            fi
+            echo "restarting $name so pg_cron and pg_net reconnect to background_scratch"
+            docker restart "$name" >/dev/null
+            wait_ready || { echo "::error::the runner could not give me a clean database: the database did not come back after the restart"; exit 1; }
+            n=$(others)
+            echo "sessions on the template after the restart: $n"
+          fi
+          if [ "$n" != "0" ]; then
+            echo "::error::the runner could not give me a clean database: $n session(s) still attached to /postgres, so the clone would fail for a reason that is not the lock order"
+            exit 1
+          fi
+          echo "the template is quiet: no session other than this one is attached to /postgres"
+
       - name: Observe the real wait order
         # PG* is unset in this step on purpose: the harness refuses to run with any PG
         # variable set, because a libpq default is how a harness quietly points at the

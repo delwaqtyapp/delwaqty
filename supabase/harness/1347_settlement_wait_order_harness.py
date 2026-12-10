@@ -166,12 +166,25 @@ def main():
     if any(key.startswith('PG') for key in os.environ):
         raise SystemExit('Unset all PG* environment variables before running the disposable harness')
     dbname = 'qa1347_' + uuid4().hex
-    admin = psycopg2.connect(dsn, connect_timeout=5, options='')
+    # The registry check gets its own connection, and that connection is closed before
+    # the clone is attempted. A session still open on the source is one of the reasons
+    # CREATE DATABASE ... TEMPLATE fails with ObjectInUse, and it would be this
+    # process's own - the harness refusing to run because the harness is connected.
+    probe = psycopg2.connect(dsn, connect_timeout=5, options='')
+    try:
+        check(execute(probe, 'SELECT version FROM supabase_migrations.schema_migrations WHERE version=%s',
+                      ('1347',)) == [('1347',)], 'template has not registered 1347')
+    finally:
+        probe.close()
+    # CREATE DATABASE cannot run inside a transaction block, and the connection that
+    # issues it must not be attached to the database being copied. template1 is a
+    # different database, so the clone is created from a session that is not on the
+    # source. What this cannot fix is a session this process does not own; the job
+    # fails loudly on that instead of blaming the lock order.
+    admin = psycopg2.connect(dsn, dbname='template1', connect_timeout=5, options='')
     admin.autocommit = True
     created = False
     try:
-        check(execute(admin, 'SELECT version FROM supabase_migrations.schema_migrations WHERE version=%s',
-                      ('1347',)) == [('1347',)], 'template has not registered 1347')
         execute(admin, sql.SQL('CREATE DATABASE {} TEMPLATE {}').format(sql.Identifier(dbname), sql.Identifier(u.path[1:])))
         created = True
         def connect():

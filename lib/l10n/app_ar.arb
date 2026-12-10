@@ -4084,6 +4084,9 @@
   "commissionTopupReplyChange": "غيّر السكرينشوت",
   "commissionTopupCreditedOf": "اتضاف {credited} من {requested} {symbol}",
   "commissionTopupPriorClaims": "{count, plural, one{نفس الرقم اتحط في طلب واحد قبل كده واتراجع} two{نفس الرقم اتحط في طلبين قبل كده واتراجعوا} few{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلبات قبل كده واتراجعت} many{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلب قبل كده واتراجعت} other{نفس الرقم اتحط في ‎⁦{count}⁩‎ طلب قبل كده واتراجعت}}",
+  "@commissionTopupPriorClaims": {
+    "description": "U+200E LRM + U+2066 LRI / U+2069 PDI: isolate the {count} number inside the Arabic plural so it renders in LTR order."
+  },
   "commissionTopupProofView": "شوف الإثبات",
   "commissionTopupProofTitle": "الإثبات",
   "commissionTopupCreditScale": "استخدم رقمين عشريين على الأكثر.",

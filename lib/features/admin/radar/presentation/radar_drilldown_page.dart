@@ -73,6 +73,7 @@ class _RowCard extends StatelessWidget {
     final theme = Theme.of(context);
     final who = [
       if ((row.firstName ?? '').isNotEmpty) row.firstName!,
+      // U+2066 LRI + U+2069 PDI: isolate the masked phone tail so it renders LTR in RTL.
       if ((row.phoneTail ?? '').isNotEmpty) '\u2066•••${row.phoneTail}\u2069',
     ].join('  ');
     final details = <(IconData, String)>[
@@ -82,6 +83,7 @@ class _RowCard extends StatelessWidget {
       if ((row.status ?? '').isNotEmpty)
         (Icons.flag_rounded, radarStatusLabel(l10n, row.status!)),
       if ((row.code ?? '').isNotEmpty)
+        // U+2066 LRI + U+2069 PDI: isolate the code so it renders LTR in RTL.
         (Icons.tag_rounded, '\u2066${row.code!}\u2069'),
     ];
     return PremiumCard(
@@ -91,6 +93,7 @@ class _RowCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
+            // U+2066 LRI + U+2069 PDI: isolate the ref so it renders LTR in RTL.
             l10n.problemRadarRef('\u2066${row.ref}\u2069'),
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,

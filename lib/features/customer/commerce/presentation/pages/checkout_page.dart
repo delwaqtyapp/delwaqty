@@ -679,6 +679,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                               case final phone?)
                             _SummaryRow(
                               label: l10n.phoneNumber,
+                              // U+2066 LRI + U+2069 PDI: isolate the phone number so it renders LTR in RTL.
                               value: '\u2066$phone\u2069',
                             ),
                           Divider(color: colorScheme.outlineVariant),

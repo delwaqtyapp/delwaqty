@@ -46,6 +46,7 @@ TABLE = {
     'tool/check_checker_wiring.py': ['--root', '{root}'],
     'tool/check_ci_lists.py': ['--workflow-dir', '{root}'],
     'tool/check_honest_state.py': ['--file', '{root}/AGENTS.md'],
+    'tool/check_invisible_characters.py': ['{root}'],
     'tool/check_cron_reschedule.py': ['--root', '{root}'],
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],

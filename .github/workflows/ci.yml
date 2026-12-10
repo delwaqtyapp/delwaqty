@@ -375,6 +375,16 @@ jobs:
         run: |
           python3 tool/check_test_source_assertions.py --self-test
           python3 tool/check_test_source_assertions.py
+      - name: No invisible characters in user-facing strings
+        # A zero-width space before @ in an email broke the address across two
+        # lines on the confirmation screen. That was one string; the class is
+        # every invisible character (ZWSP, LRM/RLM, bidi controls, isolates,
+        # BOM) inside an .arb value or a Dart string literal. A hit is a
+        # mistake, or it carries a comment naming the character and why it is
+        # there; the .arb form of that comment is the @key description.
+        run: |
+          python3 tool/check_invisible_characters.py --self-test
+          python3 tool/check_invisible_characters.py
   test:
     name: Test
     runs-on: ubuntu-latest

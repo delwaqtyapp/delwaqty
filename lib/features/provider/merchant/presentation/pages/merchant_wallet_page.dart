@@ -479,6 +479,8 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                           isolateLtr(
                             a.identifier.replaceAllMapped(
                               RegExp(r'[@.\-_]'),
+                              // U+200B ZERO WIDTH SPACE: break opportunity after @/./-/_ so a long identifier wraps without breaking mid-word.
+                              // Display only: the copy button takes the raw a.identifier, without this character. True only because this is a plain Text: wrap it in a SelectionArea and the ZWSP lands inside the selection.
                               (m) => '${m[0]}\u200B',
                             ),
                           ),

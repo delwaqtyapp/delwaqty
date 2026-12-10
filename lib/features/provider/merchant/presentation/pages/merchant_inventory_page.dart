@@ -147,7 +147,7 @@ class _InventoryBodyState extends ConsumerState<_InventoryBody> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // Which read this build is on. When 1311's function is not on the database yet the
+    // Which read this build is on. When 1340's function is not on the database yet the
     // screen is the board, unchanged; the fallback goes away the day it is live.
     final paged =
         ref.watch(merchantInventoryPageAvailableProvider).value ?? false;

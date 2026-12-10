@@ -141,12 +141,12 @@ MerchantStockPage stockPageFromPayload(Map<String, dynamic> payload) {
   );
 }
 
-/// Whether 1311's paged read exists on the database this app is talking to.
+/// Whether 1340's paged read exists on the database this app is talking to.
 ///
 /// The apps install from GitHub releases, so a build can reach a phone before the
 /// migration reaches the database. Rather than assume an order we cannot observe, ask
 /// once: the answer decides between the paged read and the board, and the board branch
-/// is deleted the day 1311 is live in production.
+/// is deleted the day 1340 is live in production.
 ///
 /// Only a missing function means "not yet". A probe that fails any other way is also
 /// false here, because the real read will fail loudly on its own rather than hide.
@@ -174,7 +174,7 @@ const int stockPageSize = 200;
 
 /// The rows the stock screen holds for one merchant and one search.
 ///
-/// Paged when 1311 is live, and exactly the board when it is not. The fallback keeps
+/// Paged when 1340 is live, and exactly the board when it is not. The fallback keeps
 /// today's behaviour whole: every row the board returns, filtered on the client.
 final merchantStockPageProvider = FutureProvider.autoDispose
     .family<MerchantStockPage, ({String merchantId, String query})>((

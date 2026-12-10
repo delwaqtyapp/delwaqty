@@ -18,6 +18,19 @@
 #   [section: lanes]
 #       A lane. Usable as PRODUCED BY and as APPROVED BY.
 #
+#   [section: reviewers]
+#       A lane allowed to SIGN (approve) a change. A verdict is a GO only when
+#       its APPROVED BY names one of these lanes. A fully-formatted verdict from
+#       a lane that is registered in [section: lanes] but not here - a producing
+#       lane like cashier-lane - is not a GO: it is a refusal, not an approval.
+#       (Founder's office gate decision, 2026-12-10: the gate matches the
+#       reviewer's identity against the list of lanes allowed to sign this type
+#       of change, because a fully-formatted verdict from a lane not allowed to
+#       sign is exactly the failure the format exists to prevent.) For a money
+#       path the signers are code reviewer and security reviewer; for any other
+#       change the signers are the review lanes (code reviewer, and the UI
+#       acceptance keeper where a screen renders).
+#
 #   [section: producers-only]
 #       A historical appendix. Usable as PRODUCED BY only, and refused as APPROVED BY. Every entry
 #       here exists so an old verdict, or a pull request reopened after its head moved, keeps the
@@ -50,6 +63,11 @@ ci lane
 delwaqty ci lane
 delwaqty fix lane
 code reviewer
+# `code-reviewer` is the hyphen spelling of the same lane. It is on the list so the folding rule
+# has a case on a lane that may sign: a producing lane's hyphen spelling is refused by the
+# reviewer check before the folding is read, so only a review lane's hyphen spelling proves the
+# fold. (Founder's office gate decision, 2026-12-10.)
+code-reviewer
 security reviewer
 
 # The strings verdicts and commits on this repository have actually used, kept as they were used.
@@ -141,3 +159,16 @@ Delwaqty keeper lane
 # Not added, deliberately: `root`, and any name that authors only commits that were never the head
 # of a pull request. A name this list does not know is refused, which is the safe direction; adding
 # one later is a line here.
+
+[section: reviewers]
+
+# The lanes allowed to SIGN (approve) a change. A verdict is a GO only when its APPROVED BY names
+# one of these lanes. These are the review lanes; every other lane in [section: lanes] is a
+# producing lane, and a fully-formatted verdict from one of those is not a GO - it is a refusal.
+# The names are duplicated from [section: lanes] on purpose: the lanes section says which names
+# the registry knows, this section says which of them may sign. A lane that stops reviewing is
+# removed from here, not from the lanes section, so its old verdicts keep their meaning.
+code reviewer
+security reviewer
+Delwaqty UI acceptance keeper
+

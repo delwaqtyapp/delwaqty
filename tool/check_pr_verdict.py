@@ -155,6 +155,14 @@ def classify(pr, comments, body=''):
         lines.append('  %s' % where)
         lines.append('  the verdict was written about a different tree; the head moved after it, '
                      'so it approves a change that is no longer this pull request')
+        # A stale verdict is two facts, not one, and saying only the first misleads the person who
+        # reads the red: "the head moved after it" invites re-posting the same verdict at the old
+        # head, and if that verdict was a HOLD, re-posting it clears nothing. The reader has to be
+        # told what the verdict said as well as where it pointed.
+        if not verdict_is_go(f.get('VERDICT', '')):
+            lines.append('  it also is %s, not GO, so a fresh verdict at head %s is needed and '
+                         're-posting this one would not clear the gate'
+                         % (f.get('VERDICT') or '(no VERDICT line)', head))
         return 1, lines
     if not verdict_is_go(f.get('VERDICT', '')):
         lines.append('the latest verdict on head %s is %s, not GO' % (head, f.get('VERDICT')))
@@ -249,6 +257,10 @@ SELF_TEST_CASES = [
      [{'id': 2, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'HEAD: %s\nVERDICT: GO\nSCOPE: full\nAPPROVED BY: code reviewer' % ('a' * 40)}],
      'PRODUCED BY: the lane', 0, 'GO, approved by code reviewer'),
+    ('HOLD at an older head', 1,
+     [{'id': 13, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: HOLD\nAPPROVED BY: code reviewer' % ('b' * 40)}],
+     '', 1, 'it also is HOLD, not GO'),
     ('GO at an older head', 1,
      [{'id': 3, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('b' * 40)}],

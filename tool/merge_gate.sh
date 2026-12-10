@@ -325,6 +325,12 @@ carry_line() {
 carry_resolve() {
   local dir=$1 carry=$2 head=$3 goes=$4
   local mb status
+  # THIS COPY IS BELIEVED UNREACHABLE IN PRODUCTION, and it stays anyway: a refusal is not deleted
+  # on a reading. Every head that reaches gate() either carries a GO, which clears the carry in
+  # gate()'s note branch, or carries none, which judge_head() refuses before gate() is called. c18
+  # exists to kill carry_any_go on this copy; it is not coverage of a live path. It becomes reachable
+  # if judge_head() is ever given a producer out of band (live() passes only the directory) or if the
+  # note branch that clears the carry on a head GO is removed. Open question, not a settled fact.
   if [ "$MUTANT" != "carry_any_go" ] && [ "$goes" = 0 ]; then
     echo "REFUSED: a carry was asked for from $carry, and no GO verdict names that head. A carry moves a signature from a head that was signed to one that was not; this head carries none, so there is nothing to carry. (exit 12)"
     return 12
@@ -1184,8 +1190,10 @@ APPROVED BY: security reviewer
   # its own copy of "no GO on the carry head", and no head that reaches gate() gets to it, because a
   # GO at this head clears the carry and no GO at this head is caught by judge_head's early return.
   # So this case supplies the producer out of band to reach the function, and it proves the copy's
-  # own contract. The two readers are the same rule written twice - the sweep only found that when
-  # carry_any_go disabled one of them and nothing went red.
+  # own contract, and it is not coverage of a live path: the copy is believed unreachable in
+  # production (see the note at the guard in carry_resolve), so this case proves the function works
+  # if reached and says nothing about whether it is. The two readers are the same rule written twice
+  # - the sweep only found that when carry_any_go disabled one of them and nothing went red.
   w "$(cmt "$(body "$head" 'NO-GO' 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_nogo.json"
   run_case "c18 carry_resolve's own no-GO-on-the-carry-head refusal is exit 12 too" 12 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_nogo.json" "" "there is nothing to carry" "CI lane"
   run_case "c7 a carry offered beside a GO at this head is not needed, and says so" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_head_go.json" "" "not needed"

@@ -75,10 +75,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.widgetWithText(TextField, 'الخصم'),
-        '20',
-      );
+      await tester.enterText(find.widgetWithText(TextField, 'الخصم'), '20');
       await tester.pumpAndSettle();
 
       // The charge bar is what the cashier collects on: it must show the

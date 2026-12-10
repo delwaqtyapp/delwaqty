@@ -15,7 +15,7 @@ DECLARE v_def text; v_n integer;
 BEGIN
   v_def := pg_get_functiondef('public._wallet_credit(uuid,numeric,text,text,uuid)'::regprocedure);
   IF position('p_amount is null or p_amount <= 0 then' in v_def) > 0 THEN
-    RAISE NOTICE '1320: public._wallet_credit(uuid,numeric,text,text,uuid) already refuses a value that is not a finite number';
+    RAISE NOTICE '1320: public._wallet_credit(uuid,numeric,text,text,uuid) still carries its zero-only test; nothing to roll back';
     RETURN;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
@@ -41,8 +41,11 @@ DECLARE v_def text; v_n integer;
   v_b constant text := $q$  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._dwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure);
-  IF position('IF NOT (abs(p_amount) < ' in v_def) > 0 THEN
-    RAISE NOTICE '1320: public._dwallet_post(uuid,text,numeric,uuid,text,uuid) already refuses a value that is not a finite number';
+  -- Nothing to undo unless the finite guard is actually installed. The old test asked whether the
+  -- guard was present and returned early when it was, which is the one state this rollback exists
+  -- to reverse.
+  IF position('IF NOT (abs(p_amount) < ' in v_def) = 0 THEN
+    RAISE NOTICE '1320: public._dwallet_post(uuid,text,numeric,uuid,text,uuid) carries no finite-number guard; nothing to roll back';
     RETURN;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);
@@ -68,8 +71,11 @@ DECLARE v_def text; v_n integer;
   v_b constant text := $q$  IF p_amount IS NULL OR p_amount = 0 THEN RETURN NULL; END IF;$q$;
 BEGIN
   v_def := pg_get_functiondef('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure);
-  IF position('IF NOT (abs(p_amount) < ' in v_def) > 0 THEN
-    RAISE NOTICE '1320: public._mwallet_post(uuid,text,numeric,uuid,text,uuid) already refuses a value that is not a finite number';
+  -- Nothing to undo unless the finite guard is actually installed. The old test asked whether the
+  -- guard was present and returned early when it was, which is the one state this rollback exists
+  -- to reverse.
+  IF position('IF NOT (abs(p_amount) < ' in v_def) = 0 THEN
+    RAISE NOTICE '1320: public._mwallet_post(uuid,text,numeric,uuid,text,uuid) carries no finite-number guard; nothing to roll back';
     RETURN;
   END IF;
   v_n := (length(v_def) - length(replace(v_def, v_a, ''))) / length(v_a);

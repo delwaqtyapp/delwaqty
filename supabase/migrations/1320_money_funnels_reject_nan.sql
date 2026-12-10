@@ -52,7 +52,15 @@
 -- same, but a pin taken from 601 would pin a body that is not installed.
 --   _wallet_credit   1166_wallet_credit_requires_reference.sql  len 4605  md5 6cce525b351e3293d9bee2b1bc455cdb
 --   _dwallet_post    749_settlement_fix.sql                     len 1766  md5 f6d1e769473380b526e73b819e85d2a5
---   _mwallet_post    533_merchant_commission_wallet.sql         len 1351  md5 57925a1203ec10440373eb2feb3bb0f4
+--   _mwallet_post    533 + 749 P-MWALLET2 patch (749:3996-4024)  len 1791  md5 10b0362e3b21f2fbb7da423532599b4f
+--
+-- HOW THESE PINS WERE TAKEN, AND THE RULE THAT COST ME A PUSH. A pin is only a pin if it is the
+-- body the chain installs. 533 creates _mwallet_post and 749's P-MWALLET2 block patches that body
+-- through pg_get_functiondef and replace, so the installed body is not the file that created it;
+-- a pin taken from 533 is a pin to a body that does not exist, and the chain proves it by refusing
+-- at this file. Before pinning a body, prove which migration LAST writes it: the creator is not
+-- the last writer, and a later patch is invisible in the creator's text. The same rule is why
+-- _wallet_credit's pin is 1166's body and not 601's.
 --
 -- ONE DEFECT PER FILE. This is the input-validation hole. The missing reconciliation steps for
 -- carried shortfalls are 1321 and 1322, and a rollback of this file must not restore those.
@@ -146,8 +154,8 @@ BEGIN
   IF v_src IS NULL THEN RAISE EXCEPTION '1320: public._mwallet_post(uuid,text,numeric,uuid,text,uuid) does not exist'; END IF;
   v_md5 := md5(v_src);
   v_fdef := md5(pg_get_functiondef('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure));
-  IF v_md5 <> '57925a1203ec10440373eb2feb3bb0f4' AND v_fdef <> '57925a1203ec10440373eb2feb3bb0f4' THEN
-    RAISE EXCEPTION '1320: public._mwallet_post(uuid,text,numeric,uuid,text,uuid) is not the body this file was written against (prosrc md5 %, functiondef md5 %, length %, expected 57925a1203ec10440373eb2feb3bb0f4 and 1351). Nothing has been changed by this attempt.',
+  IF v_md5 <> '10b0362e3b21f2fbb7da423532599b4f' AND v_fdef <> '10b0362e3b21f2fbb7da423532599b4f' THEN
+    RAISE EXCEPTION '1320: public._mwallet_post(uuid,text,numeric,uuid,text,uuid) is not the body this file was written against (prosrc md5 %, functiondef md5 %, length %, expected 10b0362e3b21f2fbb7da423532599b4f and 1791). Nothing has been changed by this attempt.',
       v_md5, v_fdef, v_len;
   END IF;
 END
@@ -186,7 +194,9 @@ BEGIN
   IF position('not (p_amount > 0 and p_amount < ''Infinity''::numeric)' in v_def) = 0 THEN
     RAISE EXCEPTION '1320 postcheck: _wallet_credit still cannot refuse NaN';
   END IF;
-  IF position('p_amount <= 0' in v_def) > 0 THEN
+  -- Match the guard statement, not the substring: the replacement body quotes the old test in a
+  -- comment, and a postcheck that matches its own explanatory text fails on nothing.
+  IF position('if p_amount is null or p_amount <= 0 then return' in v_def) > 0 THEN
     RAISE EXCEPTION '1320 postcheck: _wallet_credit still carries its zero-only test';
   END IF;
   v_def := pg_get_functiondef('public._dwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure);

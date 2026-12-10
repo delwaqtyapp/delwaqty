@@ -61,7 +61,10 @@ BEGIN
   ASSERT coalesce((v_res->>'ok')::boolean, true) = false,
     'a credit is money in: a negative amount must still be refused, or the strict form was replaced by the abs form';
 
-  v_res := public._wallet_credit(v_user, 10, '1320 ordinary', 'test_1320', NULL);
+  -- 1166 refuses a credit that cannot name its reference before it looks at anything else, so the
+  -- positive case has to carry a real reference_id. Without it the call answers REFERENCE_REQUIRED
+  -- and this assertion fails for a reason that has nothing to do with the guard.
+  v_res := public._wallet_credit(v_user, 10, '1320 ordinary', 'test_1320', gen_random_uuid());
   ASSERT coalesce((v_res->>'ok')::boolean, false),
     format('_wallet_credit must still credit 10, it answered %s', v_res::text);
 
@@ -92,18 +95,22 @@ BEGIN
     v_raised := true; v_msg := SQLERRM;
   END;
   ASSERT v_raised, '_mwallet_post must refuse NaN by raising';
+  ASSERT position('finite number' in coalesce(v_msg, '')) > 0,
+    format('_mwallet_post must refuse NaN at its own guard, not by failing something else: it said %s', coalesce(v_msg, '(no message)'));
 
   v_num := public._mwallet_post(v_merchant, 'test_1320', -5, NULL, '1320 debit', NULL);
   ASSERT v_num = -5,
     format('_mwallet_post must still post a debit of 5, it returned %s', coalesce(v_num::text, 'null'));
 
-  v_raised := false;
+  v_raised := false; v_msg := NULL;
   BEGIN
     v_num := public._mwallet_post(v_merchant, 'test_1320i', 'Infinity'::numeric, NULL, '1320 Infinity', NULL);
   EXCEPTION WHEN others THEN
-    v_raised := true;
+    v_raised := true; v_msg := SQLERRM;
   END;
   ASSERT v_raised, '_mwallet_post must refuse Infinity';
+  ASSERT position('finite number' in coalesce(v_msg, '')) > 0,
+    format('_mwallet_post must refuse Infinity at its own guard: it said %s', coalesce(v_msg, '(no message)'));
 END
 $$;
 

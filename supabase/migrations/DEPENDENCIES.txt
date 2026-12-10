@@ -233,3 +233,8 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1299 drops a constraint the substituted 704 left on production. Its post-check reads the per-kind
+# uniqueness indexes that 704 creates and 910 re-creates, so both must have run.
+1299 requires 704 910

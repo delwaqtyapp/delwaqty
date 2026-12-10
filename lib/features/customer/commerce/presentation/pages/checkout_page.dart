@@ -27,7 +27,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 
 class CheckoutPage extends ConsumerStatefulWidget {
   const CheckoutPage({super.key});
@@ -613,22 +613,28 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                             ],
                             _SummaryRow(
                               label: l10n.subtotal,
-                              value:
-                                  '${formatMoney(active[i].subtotal)} ${l10n.egp}',
+                              amount: active[i].subtotal,
+                              currencySymbol: l10n.egp,
                             ),
                             if (_storeFee(ref, active[i]) > 0)
                               _SummaryRow(
                                 label: l10n.deliveryFee,
                                 // Stores after the first show the
                                 // server-computed +5 (672) in their fee.
-                                value:
-                                    '${formatMoney(_storeFee(ref, active[i]) + (grouped && (i > 0 || persistedGroup != null) ? 5 : 0))} ${l10n.egp}',
+                                amount:
+                                    _storeFee(ref, active[i]) +
+                                    (grouped &&
+                                            (i > 0 || persistedGroup != null)
+                                        ? 5
+                                        : 0),
+                                currencySymbol: l10n.egp,
                               ),
                             if (active[i].discount > 0)
                               _SummaryRow(
                                 label: l10n.discount,
-                                value:
-                                    '-${formatMoney(active[i].discount)} ${l10n.egp}',
+                                amount: active[i].discount,
+                                prefix: '-',
+                                currencySymbol: l10n.egp,
                                 color: colorScheme.primary,
                               ),
                             if (active.length > 1) ...[
@@ -664,8 +670,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           if (creditApplied > 0)
                             _SummaryRow(
                               label: l10n.platformCredit,
-                              value:
-                                  '-${formatMoney(creditApplied)} ${l10n.egp}',
+                              amount: creditApplied,
+                              prefix: '-',
+                              currencySymbol: l10n.egp,
                               color: colorScheme.primary,
                             ),
                           if (active.length == 1)
@@ -684,7 +691,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           Divider(color: colorScheme.outlineVariant),
                           _SummaryRow(
                             label: l10n.total,
-                            value: '${formatMoney(orderTotal)} ${l10n.egp}',
+                            amount: orderTotal,
+                            currencySymbol: l10n.egp,
                             isBold: true,
                           ),
                           if (grouped) ...[
@@ -825,8 +833,11 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showTrackedSnackBar(
             SnackBar(
-              content: Text(
-                '${l10n.couponApplied} -${formatMoney(discount)} ${l10n.egp}',
+              content: MoneyText(
+                amount: discount,
+                label: l10n.couponApplied,
+                prefix: '-',
+                currencySymbol: l10n.egp,
               ),
               backgroundColor: colorScheme.primary,
             ),
@@ -1189,13 +1200,28 @@ class _SectionTitle extends StatelessWidget {
 class _SummaryRow extends StatelessWidget {
   const _SummaryRow({
     required this.label,
-    required this.value,
+    this.value,
+    this.amount,
+    this.prefix = '',
+    this.currencySymbol,
     this.color,
     this.isBold = false,
-  });
+  }) : assert(
+         value != null || amount != null,
+         'a summary row shows a value or an amount',
+       );
 
   final String label;
-  final String value;
+
+  /// Text that is not money: a delivery time, a phone number.
+  final String? value;
+
+  /// A money figure, which goes through [MoneyText] rather than being
+  /// formatted here.
+  final num? amount;
+  final String prefix;
+  final String? currencySymbol;
+
   final Color? color;
   final bool isBold;
 
@@ -1217,12 +1243,26 @@ class _SummaryRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            value,
-            style: textTheme.bodyMedium?.copyWith(
-              color: color,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            ),
+          Flexible(
+            child: amount != null
+                ? MoneyText(
+                    amount: amount,
+                    prefix: prefix,
+                    currencySymbol: currencySymbol,
+                    textAlign: TextAlign.end,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: color,
+                      fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  )
+                : Text(
+                    value!,
+                    textAlign: TextAlign.end,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: color,
+                      fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+                    ),
+                  ),
           ),
         ],
       ),
@@ -1518,8 +1558,9 @@ class _CheckoutActionBar extends StatelessWidget {
                               tween: Tween<double>(begin: 0, end: total),
                               duration: const Duration(milliseconds: 450),
                               curve: Curves.easeOutCubic,
-                              builder: (context, value, _) => Text(
-                                '${formatMoney(value)} ${l10n.egp}',
+                              builder: (context, value, _) => MoneyText(
+                                amount: value,
+                                currencySymbol: l10n.egp,
                                 style: tt.headlineSmall?.copyWith(
                                   color: AppColors.textPrimary,
                                   fontWeight: FontWeight.bold,
@@ -1551,8 +1592,9 @@ class _CheckoutActionBar extends StatelessWidget {
                           FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: AlignmentDirectional.centerEnd,
-                            child: Text(
-                              '${formatMoney(deliveryFee)} ${l10n.egp}',
+                            child: MoneyText(
+                              amount: deliveryFee,
+                              currencySymbol: l10n.egp,
                               style: tt.bodyLarge?.copyWith(
                                 color: AppColors.textPrimary,
                                 fontWeight: FontWeight.w600,

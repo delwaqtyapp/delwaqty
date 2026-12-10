@@ -11,7 +11,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
-import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/money_text.dart';
 
 class ProductDetailBottomSheet extends ConsumerStatefulWidget {
   const ProductDetailBottomSheet({
@@ -219,8 +219,9 @@ class _ProductDetailBottomSheetState
         const SizedBox(height: 12),
         Row(
           children: [
-            Text(
-              '${formatMoney(_unitPrice)} ${l10n.currencySymbol}',
+            MoneyText(
+              amount: _unitPrice,
+              currencySymbol: l10n.currencySymbol,
               style: context.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: context.colorScheme.primary,
@@ -229,8 +230,9 @@ class _ProductDetailBottomSheetState
             if (product.originalPrice != null &&
                 product.originalPrice! > product.price) ...[
               const SizedBox(width: 8),
-              Text(
-                '${formatMoney(product.originalPrice)} ${l10n.currencySymbol}',
+              MoneyText(
+                amount: product.originalPrice,
+                currencySymbol: l10n.currencySymbol,
                 style: context.textTheme.bodyMedium?.copyWith(
                   decoration: TextDecoration.lineThrough,
                   color: context.colorScheme.onSurfaceVariant,
@@ -325,8 +327,9 @@ class _ProductDetailBottomSheetState
                             : FontWeight.w500,
                       ),
                     ),
-                    Text(
-                      '${formatMoney(variant.price)} ${l10n.currencySymbol}',
+                    MoneyText(
+                      amount: variant.price,
+                      currencySymbol: l10n.currencySymbol,
                       style: context.textTheme.bodySmall?.copyWith(
                         color: isSelected
                             ? Colors.white.withValues(alpha: 0.8)
@@ -597,11 +600,13 @@ class _ProductDetailBottomSheetState
               }
             : null,
         icon: const Icon(Icons.shopping_cart_outlined, size: 20),
-        label: Text(
-          merchantOpen
-              ? '${l10n.addToCart} - ${formatMoney(_totalPrice)} ${l10n.currencySymbol}'
-              : l10n.closed,
-        ),
+        label: merchantOpen
+            ? MoneyText(
+                amount: _totalPrice,
+                label: '${l10n.addToCart} -',
+                currencySymbol: l10n.currencySymbol,
+              )
+            : Text(l10n.closed),
         style: FilledButton.styleFrom(
           padding: const EdgeInsets.symmetric(vertical: 14),
           shape: RoundedRectangleBorder(

@@ -34,11 +34,20 @@ name: Backup absence alarm
 
 on:
   schedule:
-    # 41 past, off-minute for the same cheap reason the dump's cron gives. This one has already
-    # missed a fire of its own: it landed on master at 2026-12-10 04:34Z under 0 6 * * *, the
-    # 06:00Z fire came 86 minutes later, and no run exists for it - the only run this workflow has
-    # is the 04:34Z dispatch. That is a second schedule on this repo to miss a fire today.
-    - cron: '41 6 * * *'
+    # EVERY TWO HOURS, NOT ONCE A DAY, AND THAT IS THE POINT. Measured on 2026-12-10 from the
+    # Actions API: this repository has 16 scheduled runs in its entire history, and Supabase
+    # keep-alive - cron 17 */6 * * *, four fires a day - has exactly four (12-08T10:55Z,
+    # 12-08T23:32Z, 12-09T11:20Z, 12-10T02:59Z), each 2h to 5h after its slot. So this repo's
+    # scheduler drops roughly three fires in four and delays the survivors by hours. A watchdog
+    # that fires once a day on that scheduler is asleep on the day it matters; at twelve fires a
+    # day the chance that every one of them is dropped in the same window is small, and the job is
+    # a read-only listing plus one API call, so the extra fires cost nothing worth counting.
+    #
+    # It has already missed a fire of its own: it landed on master at 2026-12-10 04:34Z under
+    # 0 6 * * *, the 06:00Z fire came 86 minutes later, and no run exists for it - the only run
+    # this workflow has is the 04:34Z dispatch. 41 past, off-minute, for the same reason the dump's
+    # cron is off-minute: :00 is the most contended minute there is.
+    - cron: '41 */2 * * *'
   workflow_dispatch:
 
 permissions:
@@ -205,6 +214,11 @@ jobs:
     # It reads the Actions API for runs of the dump with event=schedule. A skipped run counts as a
     # fire here and not as a dump: this job answers "is the cron alive", the bucket check answers
     # "did it produce anything", and keeping them apart is what stops one hiding the other.
+    #
+    # IT ASKS ABOUT AGE, NEVER ABOUT HOW MANY RUNS THERE WERE TODAY. The dump fires four times a
+    # night and the taken-today guard makes three of those skip on purpose, so "four runs today"
+    # is not a number any healthy day is guaranteed to produce - a check that counted them would
+    # alarm on the design working correctly.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -244,7 +258,7 @@ jobs:
               exit 1
               ;;
           esac
-      - name: The newest completed scheduled dump run is under 26 hours old
+      - name: The newest completed scheduled dump run is under 30 hours old
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           API: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/nightly-pg-dump.yml/runs?event=schedule&per_page=20
@@ -279,8 +293,8 @@ jobs:
           url=$(printf '%s' "$line" | cut -f4)
           age_h=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 3600 ))
           echo "newest scheduled dump run: $created ($conclusion), ${age_h}h ago - $url"
-          if [ "$age_h" -ge 26 ]; then
-            echo "::error title=Backup schedule::the newest completed scheduled run of the dump is ${age_h} hours old ($created, $conclusion). A dump produced by workflow_dispatch does not count - it proves a person pressed a button, not that the schedule exists. Note what this can and cannot tell you: fires on this repo have historically landed 7h to 21h after their cron time, so a red here is a demand for a look, not by itself proof of a dead cron. Last scheduled run: $url"
+          if [ "$age_h" -ge 30 ]; then
+            echo "::error title=Backup schedule::the newest completed scheduled run of the dump is ${age_h} hours old ($created, $conclusion). A dump produced by workflow_dispatch does not count - it proves a person pressed a button, not that the schedule exists. Thirty hours, not twenty-six: the dump fires four times a night and this repo's scheduler drops roughly three fires in four while delaying the rest by hours, so a tight wall would go red on a healthy system and get switched off. This is a demand for a look, not by itself proof of a dead cron. Last scheduled run: $url"
             exit 1
           fi
           echo "the cron fired ${age_h}h ago ($conclusion)"

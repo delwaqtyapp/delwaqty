@@ -77,24 +77,87 @@ on:
   #   12-02 22:44, 12-05 09:03, 12-06 08:51, all against a 01:17Z fire). So lateness on this repo is
   #   not a top-of-the-hour problem, and moving off :00 is not the fix for it.
   #
-  #   What is unexplained. The schedule was restored at 2026-12-09 15:45Z as 0 3 * * *, and the
-  #   2026-12-10 03:00Z fire produced NO RUN AT ALL - the dump that morning came from a manual
-  #   dispatch at 03:57Z. One missing fire is one data point, not a cause.
+  #   What the repo-wide measurement showed on 2026-12-10, which is the actual answer. This is not
+  #   a workflow with a broken cron; it is a workflow asking a scheduler that loses most of what it
+  #   is given. Read from the Actions API that afternoon: 16 scheduled runs in the ENTIRE history of
+  #   this repository, and Supabase keep-alive - cron 17 */6 * * *, four fires a day - with exactly
+  #   four scheduled runs in total (12-08T10:55Z, 12-08T23:32Z, 12-09T11:20Z, 12-10T02:59Z), each
+  #   2h to 5h after its slot. So roughly three fires in four are dropped and the survivors land
+  #   hours late. A single daily fire on the top of the hour is the shape most likely to be lost.
   #
-  # So this line is a cheap hedge and nothing more: it costs 17 minutes nobody waits on, and it
-  # removes one known source of contention. The thing that answers "is the cron alive" is the
-  # schedule-is-firing job in backup-absence-alarm.yml, which measures the fires instead of
-  # assuming them. Do not read this cron change as the fix for the dropped night.
+  #   SO: FOUR FIRES, NOT ONE, on non-round minutes - 03:07, 03:37, 04:07 and 04:37. Four samples of
+  #   a lossy scheduler make a whole lost day unlikely, and the taken-today job below means fires 2
+  #   to 4 cost nothing when the first one lands: they ask the bucket whether today's object already
+  #   exists and stop green with "already taken today" if it does. None of them sits on :00, because
+  #   four fires all on the hour would be four samples of the same bad shape.
+  #
+  #   THIS IS A HEDGE AGAINST A MEASURED LOSS RATE, NOT A DIAGNOSIS OF THE SCHEDULER. Drop-on-delay
+  #   is documented as possible under load and it leaves no run row, which is consistent with every
+  #   number above; nothing here proves it. The thing that answers "is the cron alive" is the
+  #   schedule-is-firing job in backup-absence-alarm.yml, which measures the fires instead of
+  #   assuming them. If a future reader is tempted to put this back to one fire a day because four
+  #   looks odd, the numbers above are why it is four.
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '7,37 3,4 * * *'
 
 permissions:
   contents: read
 
 jobs:
+  taken-today:
+    name: is today's dump already in the bucket
+    # THE FIRST OF THE FOUR FIRES TAKES THE DUMP; THE OTHER THREE STOP HERE. A fire that finds
+    # today's object already written exits green with the keys it found, so four fires cost one
+    # dump and three cheap listings. The listing is deliberately read-only and deliberately not
+    # fatal: if it cannot answer, this fire takes a dump anyway, because a second dump is harmless
+    # and skipping on an unreadable answer would be the one way this guard could lose a night.
+    if: vars.BACKUP_ENABLED == 'true'
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      taken: ${{ steps.probe.outputs.taken }}
+    steps:
+      - name: Ask the bucket whether an object for today already exists
+        id: probe
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          set -euo pipefail
+          echo "taken=false" >> "$GITHUB_OUTPUT"
+          TODAY=$(date -u +%Y%m%d)
+          err=$(mktemp)
+          if ! out=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
+                   --bucket "$R2_BUCKET" --prefix "db-backups/${TODAY}" \
+                   --query "Contents[?ends_with(Key,'.dump.age')].Key" --output text 2>"$err"); then
+            echo "::warning title=Backup::could not read the bucket to see whether today's dump already exists: $(tr '\n' ' ' < "$err"). A second dump is harmless, so this fire carries on instead of skipping."
+            exit 0
+          fi
+          # aws prints the literal word None when the query matches nothing, and a None read as a
+          # key would make this fire skip a dump that does not exist yet.
+          keys=$(printf '%s' "$out" | tr '\t' '\n' | grep -v '^$' | grep -v '^None$' || true)
+          if [ -n "$keys" ]; then
+            echo "taken=true" >> "$GITHUB_OUTPUT"
+            echo "already taken today: $keys"
+            {
+              echo "### today's dump already exists"
+              echo "A previous fire today wrote it, so this fire is done:"
+              echo '```'
+              printf '%s\n' "$keys"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "nothing under db-backups/${TODAY} yet; this fire takes the dump"
+          fi
+
   dump:
     name: pg_dump prod public (encrypted)
-    if: vars.BACKUP_ENABLED == 'true'
+    needs: taken-today
+    if: vars.BACKUP_ENABLED == 'true' && needs.taken-today.outputs.taken != 'true'
     environment: backup
     runs-on: ubuntu-latest
     timeout-minutes: 30

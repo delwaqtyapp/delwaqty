@@ -561,6 +561,7 @@ class _AdminProfilePageState extends ConsumerState<AdminManagementProfilePage> {
         Expanded(
           flex: 3,
           child: Text(
+            // U+200B ZERO WIDTH SPACE: break opportunity after @ so the email wraps without breaking mid-word.
             value.replaceAll('@', '@\u200B'),
             textScaler: TextScaler.linear(
               MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.5),

@@ -479,6 +479,7 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                           isolateLtr(
                             a.identifier.replaceAllMapped(
                               RegExp(r'[@.\-_]'),
+                              // U+200B ZERO WIDTH SPACE: break opportunity after @/./-/_ so a long identifier wraps without breaking mid-word.
                               (m) => '${m[0]}\u200B',
                             ),
                           ),

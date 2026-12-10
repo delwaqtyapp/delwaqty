@@ -125,6 +125,26 @@ lane_registered() {
   awk '{ sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); print tolower($0) }' "$LANE_LIST" | tr -s ' ' | grep -qxF -- "$want"
 }
 
+# lane_registered_any <list joined by " | "> -> 0 when at least one of the spellings it carries is a
+# lane the registry lists. The registry is the list of spellings verdicts actually used, so it is read
+# against the spelling a verdict wrote. canon_set is for comparing lanes to each other, not for asking
+# whether a name is known: it strips a leading `delwaqty `, and where the registry's only entry for a
+# lane is the prefixed form - `Delwaqty DB lane`, and there is no bare `db lane` line - a registry
+# check made on the canonical form refuses a lane that is on the list. Measured on #1570, where two
+# GOs named that producer as `DB lane` and `Delwaqty DB lane` and the gate refused the head as
+# unregistered. A head whose verdicts name two different lanes is caught by the disagreement test
+# before this, on the canonical form, so accepting any registered spelling cannot merge two lanes.
+lane_registered_any() {
+  local s
+  # The trailing newline is load-bearing: read returns non-zero at EOF without one, the while body
+  # never runs, and every producer reads as unregistered.
+  while IFS= read -r s; do
+    [ -n "$(norm "$s")" ] || continue
+    lane_registered "$s" && return 0
+  done < <(printf '%s\n' "$1" | tr '|' '\n')
+  return 1
+}
+
 money_paths_hit() {
   local f p
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
@@ -179,7 +199,7 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
 gate() {
-  local dir=$1 produced=$2 approved=${3:-}
+  local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2}
   local head; head=$(jq -r .head "$dir/pr.json")
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
@@ -188,8 +208,8 @@ gate() {
   # 0a. an unregistered producer is a refusal, never "no lane conflict". The two-lane rule subtracts
   # the producing lane from the approving set by name, so a producer outside the registry subtracts
   # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
-  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered "$produced"; then
-    echo "REFUSED: PRODUCED BY '$produced' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
+  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered_any "$produced_raw"; then
+    echo "REFUSED: PRODUCED BY '$produced_raw' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
     fails=$((fails+1))
   fi
 
@@ -379,7 +399,7 @@ self_test() {
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
-    out=$(gate "$d2" "$produced" "$approved" 2>&1); got=$?
+    out=$(gate "$d2" "$produced" "$approved" "${9:-$produced}" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
@@ -458,6 +478,12 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
   run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane"
+  # One lane, two spellings, and the registry carrying only the prefixed one. The registry check used
+  # to be made on the canonical form, which strips `delwaqty `, so the name it looked for was `db lane`
+  # and tool/lanes.txt has no such line: the gate refused a head whose producer is on the list. Real
+  # case, #1570 at 331de9d1.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'DB lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty DB lane')" 3)" > "$tmp/zdb.json"
+  run_case "zdb one lane written two ways, the prefixed spelling on the registry" 0 "$tmp/money.json" "db lane" "" "$tmp/zdb.json" "" "GATE PASS" "DB lane | Delwaqty DB lane"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -665,9 +691,9 @@ live() {
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced_raw"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
-  local rc; gate "$dir" "$produced"; rc=$?
+  local rc; gate "$dir" "$produced" "" "$produced_raw"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" "" "$produced_raw" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

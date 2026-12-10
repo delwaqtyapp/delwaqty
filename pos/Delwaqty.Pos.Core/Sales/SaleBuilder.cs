@@ -7,9 +7,12 @@ namespace Delwaqty.Pos.Core.Sales
     public sealed class SaleLine
     {
         public string ProductId;       // null for quick lines not in the store's products
-        public string Name;
-        public decimal Qty;
-        public decimal UnitPrice;
+        // WPF binds {Binding Name}/{Binding Qty}/{Binding UnitPrice} to
+        // these in the cart grid - bindings only see PROPERTIES, so fields
+        // here rendered as blank rows (only Total showed).
+        public string Name { get; set; }
+        public decimal Qty { get; set; }
+        public decimal UnitPrice { get; set; }
         public decimal DiscountAmount;
         public bool IsWeightBased;
 

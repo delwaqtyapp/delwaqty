@@ -77,6 +77,14 @@ jobs:
           today=$(date -u +%Y%m%d)
           today_human=$(date -u +%Y-%m-%d)
 
+          # stderr GOES TO A FILE, NEVER INTO THE CAPTURED VALUE. `2>&1` inside `$( )`
+          # makes a CLI warning part of the answer: a warning line in front of a prefix
+          # with no dump object inside it would mean `$key` never equals `None`, the guard
+          # for a half-written upload could not fire, and the alarm would report green in
+          # exactly the absence it exists for. `$listing` and `$obj` are stdout only; the
+          # error text is read from the file when the exit status says something went wrong.
+          err=$(mktemp)
+
           # THE LISTING'S EXIT STATUS IS READ BEFORE ITS ANSWER IS USED.
           # A rejected credential, a rotated key, a renamed bucket and an empty bucket all
           # return the same empty listing, and telling them apart is the difference between
@@ -86,11 +94,12 @@ jobs:
           set +e
           listing=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
             --bucket "$R2_BUCKET" --prefix 'db-backups/' --delimiter '/' \
-            --query 'CommonPrefixes[].Prefix' --output text 2>&1)
+            --query 'CommonPrefixes[].Prefix' --output text 2>"$err")
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then
-            echo "::error title=Backup absence alarm::cannot list the bucket - aws exited ${rc}: ${listing}"
+            detail=$(cat "$err")
+            echo "::error title=Backup absence alarm::cannot list the bucket - aws exited ${rc}: ${detail}"
             {
               echo "## Cannot read the bucket - this is a broken alarm, not a missing backup"
               echo
@@ -98,7 +107,7 @@ jobs:
               echo "dump exists. \`aws\` exited ${rc}:"
               echo
               echo '```'
-              echo "${listing}"
+              echo "${detail}"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
@@ -115,8 +124,9 @@ jobs:
             {
               echo "## No backup has ever been written"
               echo
-              echo "The bucket has no \`db-backups/\` prefix. Either nothing has ever been"
-              echo "uploaded, or the credentials now read a different bucket."
+              echo "The bucket has no \`db-backups/\` prefix, and the listing itself succeeded."
+              echo "Either nothing has ever been uploaded, or the credentials now read a"
+              echo "different bucket - the second is worth checking first."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
@@ -133,11 +143,12 @@ jobs:
           obj=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
             --bucket "$R2_BUCKET" --prefix "$newest" \
             --query "Contents[?ends_with(Key, '.dump.age')] | [0].[Key,LastModified,Size]" \
-            --output text 2>&1)
+            --output text 2>"$err")
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then
-            echo "::error title=Backup absence alarm::cannot read the objects under ${newest} - aws exited ${rc}: ${obj}"
+            detail=$(cat "$err")
+            echo "::error title=Backup absence alarm::cannot read the objects under ${newest} - aws exited ${rc}: ${detail}"
             exit 1
           fi
           key=$(printf '%s' "$obj" | awk -F'\t' '{print $1}')
@@ -149,7 +160,14 @@ jobs:
             exit 1
           fi
 
-          age_hours=$(( ( $(date -u +%s) - $(date -u -d "$last_modified" +%s) ) / 3600 ))
+          # A timestamp that does not parse is reported as unknown. It is never fed to
+          # `date -d` and allowed to resolve to today's midnight, which would print an age
+          # that looks measured and is not.
+          if last_ts=$(date -u -d "$last_modified" +%s 2>/dev/null) && [ -n "${last_ts:-}" ]; then
+            age_display="$(( ( $(date -u +%s) - last_ts ) / 3600 )) h"
+          else
+            age_display="unknown (LastModified did not parse: '${last_modified}')"
+          fi
 
           {
             echo "## Backup absence alarm - ${today_human}"
@@ -160,14 +178,14 @@ jobs:
             echo "| newest dump object | \`${key}\` |"
             echo "| size | ${size} bytes |"
             echo "| last modified | ${last_modified} |"
-            echo "| age | ${age_hours} h |"
+            echo "| age | ${age_display} |"
             echo "| prefixes under db-backups/ | ${#prefixes[@]} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "${stamp:0:8}" != "$today" ]; then
-            echo "::error title=Backup absence alarm::no dump for ${today_human}. The newest is ${stamp} (${age_hours} h old, ${size} bytes)."
+            echo "::error title=Backup absence alarm::no dump for ${today_human}. The newest is ${stamp} (${age_display} old, ${size} bytes)."
             echo "The nightly dump did not run, or ran and wrote nothing. A dropped schedule produces no run at all - check the Actions tab for a missing fire before looking for a failing step."
             exit 1
           fi
 
-          echo "OK: ${key} written ${last_modified}, ${size} bytes, ${age_hours} h old."
+          echo "OK: ${key} written ${last_modified}, ${size} bytes, age ${age_display}."

@@ -74,7 +74,7 @@ class _EmailConfirmationPageState
       child: AuthColumn(
         onBack: widget.onBack,
         children: [
-          const SizedBox(height: 80),
+          const SizedBox(height: 60),
           Text(
             'دلوقتي',
             textAlign: TextAlign.center,
@@ -84,11 +84,11 @@ class _EmailConfirmationPageState
               color: AuthTone.of(context).title,
             ),
           ),
-          const SizedBox(height: 80),
+          const SizedBox(height: 60),
           _ConfirmationTitle(l10n.emailConfirmationTitle),
-          const SizedBox(height: 36),
+          const SizedBox(height: 24),
           _ConfirmationBody(email: widget.email),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           AuthGradientButton(label: l10n.ok, onPressed: widget.onConfirm),
           const SizedBox(height: 12),
           Opacity(

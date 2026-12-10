@@ -37,6 +37,12 @@ name: Merge gate
 # mechanism. The clearing routes are a new push, a re-run of this workflow at that head, the
 # gate-rerun label, or an in-place PATCH of the same check run by a later eligible run at the head.
 #
+# WHO MAY CREATE, AND WHO MAY ONLY PATCH: the pull_request path creates the run at the push and is
+# the only path that may create one, because a run created by an issue_comment or dispatch run is not
+# evaluated. Every other path may only update a run that already exists and refuses when there is
+# none. That rule is why "publish nothing" is only safe on a path that could not create anyway: on
+# the creating path it leaves a head carrying a verdict and no check at all.
+#
 # THE INVARIANT: exactly one run publishes per head, and it is the one that read the verdicts last.
 # Two runs can write this check run - a push and a comment, or two comments - and the slower one wins,
 # so every decision has to be made on a read that is not older than the conclusion it publishes. That
@@ -275,11 +281,23 @@ jobs:
 
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
+          stale_success=0
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
-            echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
-            exit 0
+            if [ -n "$existing" ]; then
+              echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+              exit 0
+            fi
+            # No run exists at this head. Only this path may create one, so publishing nothing here
+            # would leave a head with a GO on it and no check at all, waiting for a comment run that
+            # is forbidden to create - the lockout this design exists to remove, reachable whenever
+            # two verdict comments land while the push run is working. The placeholder blocks, says
+            # what it is, and the comment run can complete it.
+            echo "a verdict comment arrived during the second read and no run exists at this head yet; publishing the placeholder, which the comment-triggered run can complete"
+            stale_success=1
           fi
-          if [ "$rc" = 0 ]; then
+          if [ "$stale_success" = 1 ]; then
+            want=waiting
+          elif [ "$rc" = 0 ]; then
             want=success
           elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
             # Nothing approves this head and something refuses it. Publishing that as "no verdict

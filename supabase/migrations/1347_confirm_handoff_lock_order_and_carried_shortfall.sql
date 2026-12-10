@@ -640,7 +640,7 @@ $c$;
   -- anchor in a body this file does not own.
   DECLARE
     v_ok_fn text[] := ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text,uuid)',
-                            'public.admin_settle_from_insurance(uuid)'];
+                            'public.admin_settle_from_insurance(uuid,text)'];
     v_ok_fn_one text;
     v_ok_def text;
     v_ok_anchor constant text := '  SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE;';
@@ -786,6 +786,7 @@ $c$;
   DECLARE
     v_pc text;
     v_pc_n int;
+    v_pc_fn text;
   BEGIN
     v_pc := pg_get_functiondef('public.confirm_handoff(uuid)'::regprocedure);
     IF position('carried_shortfall_open' in v_pc) = 0 THEN
@@ -830,15 +831,15 @@ $c$;
     END IF;
 
     -- the two settle paths, read back
-    FOREACH v_pc IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text,uuid)',
-                                'public.admin_settle_from_insurance(uuid)'] LOOP
-      v_pc := pg_get_functiondef(v_pc::regprocedure);
+    FOREACH v_pc_fn IN ARRAY ARRAY['public.merchant_stop_remittance(uuid,numeric,text,text,uuid)',
+                                   'public.admin_settle_from_insurance(uuid,text)'] LOOP
+      v_pc := pg_get_functiondef(v_pc_fn::regprocedure);
       IF position('-- 1347: the orders row, then the obligation' in v_pc) = 0 THEN
-        RAISE EXCEPTION '1347 postcheck: % does not take the orders row before the obligation', v_pc;
+        RAISE EXCEPTION '1347 postcheck: % does not take the orders row before the obligation', v_pc_fn;
       END IF;
       IF position('PERFORM 1 FROM public.orders o' in v_pc)
          > position('SELECT * INTO ob FROM public.driver_obligations WHERE id = p_obligation_id FOR UPDATE' in v_pc) THEN
-        RAISE EXCEPTION '1347 postcheck: % still takes the obligation before the orders row', v_pc;
+        RAISE EXCEPTION '1347 postcheck: % still takes the obligation before the orders row', v_pc_fn;
       END IF;
     END LOOP;
 

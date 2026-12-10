@@ -28,6 +28,8 @@ import tempfile
 
 PASS, FAIL, WARN = "PASS", "FAIL", "WARN"
 RULESET_PAGE_LIMIT = 100
+# The gate suite takes about 49s on a runner; 300s is generous and still bounded.
+A7_TIMEOUT_SECONDS = 300
 
 # Which branch a ruleset target names, when the target is a form this audit can read.
 # The default branch can be named as "master", "refs/heads/master", the selector
@@ -255,13 +257,25 @@ def audit(root, actual_dir, residue_dir, baseline, sha="", run_gate_self_test=Fa
                         "fence would be read as a verdict")
 
     if run_gate_self_test:
-        proc = subprocess.run(["bash", os.path.join(root, gate_rel), "--self-test", "--mutants"],
-                              cwd=root, capture_output=True, text=True)
-        if proc.returncode != 0:
-            add("A7", FAIL, "%s --self-test --mutants exited %d: %s" % (
-                gate_rel, proc.returncode, (proc.stdout + proc.stderr).strip().splitlines()[-1:] or ""))
+        # BOUNDED, and without the mutants. The audit runs on a schedule, so a step that cannot
+        # finish is a control that never concludes: measured in the #1500 tree, plain --self-test
+        # takes 49s and --self-test --mutants was still running when killed at 110s, and the job's
+        # 10-minute timeout was what ended the first dispatched run. The mutants belong in
+        # merge-gate-tests, which exists to run them; here the suite alone is the evidence, and a
+        # run that exceeds A7_TIMEOUT_SECONDS fails closed and says which step it was.
+        try:
+            proc = subprocess.run(["bash", os.path.join(root, gate_rel), "--self-test"],
+                                  cwd=root, capture_output=True, text=True, timeout=A7_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            add("A7", FAIL, "%s --self-test did not finish within %d seconds, so the gate's own suite "
+                            "is unmeasured here: a check that cannot finish is not a passing check" % (
+                                gate_rel, A7_TIMEOUT_SECONDS))
         else:
-            add("A7", PASS, "%s --self-test --mutants exited 0" % gate_rel)
+            if proc.returncode != 0:
+                add("A7", FAIL, "%s --self-test exited %d: %s" % (
+                    gate_rel, proc.returncode, (proc.stdout + proc.stderr).strip().splitlines()[-1:] or ""))
+            else:
+                add("A7", PASS, "%s --self-test exited 0" % gate_rel)
     else:
         add("A7", FAIL, "the gate's own mutant suite was not run in this invocation "
                         "(--run-gate-self-test absent); a rule whose suite never ran is unmeasured")

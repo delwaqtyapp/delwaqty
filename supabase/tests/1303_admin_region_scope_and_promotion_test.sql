@@ -205,6 +205,37 @@ BEGIN
     v_fail := v_fail || format('1303: the owner could not promote into root B (state %s, error %s)', v_state, v_err);
   END IF;
 
+  -- ── the comment stripper, proved by a negative control ─────────────────────
+  -- The postcheck matches code, so a body carrying the tokens only in comments
+  -- must come back without them; without this case "the check is comment-proof"
+  -- is a sentence rather than a measurement. The positive control is the other
+  -- half: the same tokens as real code must survive, or the stripper would make
+  -- the postcheck refuse a correct body.
+  BEGIN
+    CREATE OR REPLACE FUNCTION public.zz1303_probe() RETURNS void LANGUAGE plpgsql AS $p$
+    BEGIN
+      -- REGION_REQUIRED _admin_exec_region
+      NULL;
+    END;
+    $p$;
+    IF position('REGION_REQUIRED' in public._strip_sql_comments(pg_get_functiondef('public.zz1303_probe()'::regprocedure))) > 0
+       OR position('_admin_exec_region' in public._strip_sql_comments(pg_get_functiondef('public.zz1303_probe()'::regprocedure))) > 0 THEN
+      v_fail := v_fail || '1303: the comment stripper left a token that appears only in a comment, so the postcheck can be satisfied by prose';
+    END IF;
+
+    CREATE OR REPLACE FUNCTION public.zz1303_probe2() RETURNS void LANGUAGE plpgsql AS $p$
+    BEGIN
+      PERFORM public._admin_exec_region(auth.uid(), auth.uid(), NULL, 'self');
+    END;
+    $p$;
+    IF position('_admin_exec_region' in public._strip_sql_comments(pg_get_functiondef('public.zz1303_probe2()'::regprocedure))) = 0 THEN
+      v_fail := v_fail || '1303: the comment stripper removed real code, so the postcheck would refuse a correct body';
+    END IF;
+
+    DROP FUNCTION public.zz1303_probe();
+    DROP FUNCTION public.zz1303_probe2();
+  END;
+
   IF array_length(v_fail, 1) IS NOT NULL THEN
     RAISE EXCEPTION USING ERRCODE = 'assert_failure',
       MESSAGE = format('1303: %s assertion(s) failed', array_length(v_fail, 1)),

@@ -30,6 +30,11 @@ on:
         required: false
         default: ''
         type: string
+      scan_range:
+        description: 'Commit range for the secret scan, e.g. <base>..<head> or <sha>^!. Required on a manual run: an empty range is refused rather than guessed.'
+        required: false
+        default: ''
+        type: string
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # PRs cancel their own earlier heads; a master push must never be cancelled by
@@ -600,9 +605,101 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+
+      # The action this replaces chose the scan range itself. For a merge push it chose
+      # --no-merges --first-parent <sha>^..<sha>, a window that contains no commits: of the last
+      # 40 push runs on master (2026-12-09T08:08Z to 2026-12-10T15:17Z), 37 scanned 0 commits and
+      # reported success. The range is written here now, so every event scans a window this file
+      # names, and a scan that looks at nothing fails instead of passing.
+      - name: Work out the range this event has to scan
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          MG_BASE: ${{ github.event.merge_group.base_sha }}
+          MG_HEAD: ${{ github.event.merge_group.head_sha }}
+          DISPATCH_RANGE: ${{ inputs.scan_range }}
+        run: |
+          set -eu
+          zero=0000000000000000000000000000000000000000
+          case "$EVENT_NAME" in
+            push)
+              if [ -n "${BEFORE:-}" ] && [ "$BEFORE" != "$zero" ]; then
+                range="$BEFORE..$AFTER"
+              else
+                # A brand-new branch's first push has no parent window. One commit is the honest
+                # answer and an empty range is not: the branch's first commit is the change.
+                range="$AFTER^!"
+              fi ;;
+            pull_request) range="$PR_BASE..$PR_HEAD" ;;
+            merge_group)  range="$MG_BASE..$MG_HEAD" ;;
+            workflow_dispatch)
+              range="${DISPATCH_RANGE:-}"
+              if [ -z "$range" ]; then
+                echo "::error::a manual run must name the range it scans (inputs.scan_range). A dispatch that quietly becomes a different scan from the push one is how this check lost its meaning."
+                exit 1
+              fi ;;
+            *)
+              echo "::error::no scan range is defined for event '$EVENT_NAME', and guessing one is how the old range emptied itself. Refusing."
+              exit 1 ;;
+          esac
+          # Merges are included on purpose: a merge commit is where someone resolves a conflict by
+          # pasting a key, and --no-merges is half of what made the old window empty.
+          echo "scan range: $range"
+          echo "SCAN_RANGE=$range" >> "$GITHUB_ENV"
+
+      - name: Install gitleaks 8.24.3
+        run: |
+          set -eu
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v8.24.3/gitleaks_8.24.3_linux_x64.tar.gz" \
+            | tar -xz -C /usr/local/bin gitleaks
+          gitleaks version
+
+      - name: Run gitleaks over that range
+        run: |
+          set +e
+          gitleaks detect --redact -v --exit-code=2 --report-format=sarif --report-path=results.sarif \
+            --config .gitleaks.toml --log-opts="$SCAN_RANGE" > /tmp/gitleaks.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/gitleaks.log
+
+          # The count is the control, so it is read strictly. A count that cannot be parsed is a
+          # parser problem and says so; it is never reported as "zero commits scanned", because
+          # those are two different facts with two different fixes. Measured against real output on
+          # 2026-12-10: the line is "<time> INF 0 commits scanned." and "<time> INF 7121 commits
+          # scanned.", and gitleaks writes "1 commits scanned" for a single commit, so the pattern
+          # has to allow both.
+          scanned=$(grep -aoE '[0-9]+ commits? scanned' /tmp/gitleaks.log | tail -1 | grep -oE '^[0-9]+' || true)
+
+          {
+            echo "### Secret scan"
+            echo ""
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| range | \`$SCAN_RANGE\` |"
+            echo "| commits scanned | ${scanned:-could not be read} |"
+            echo "| gitleaks exit | $rc |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -z "${scanned:-}" ]; then
+            echo "::error::gitleaks exited $rc and its output carried no 'N commits scanned' line, so this job cannot say whether anything was scanned. That is a parser problem, not a range problem: read the wording in the log above."
+            exit 1
+          fi
+          if [ "$scanned" -eq 0 ]; then
+            echo "::error::this scan looked at 0 commits, so a green here would mean nothing. The range is wrong: $SCAN_RANGE"
+            exit 1
+          fi
+          exit "$rc"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gitleaks-results
+          path: results.sarif
+          if-no-files-found: ignore
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on
     # master, and renaming it here would leave branch protection waiting for a

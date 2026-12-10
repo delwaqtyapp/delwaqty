@@ -40,6 +40,14 @@
 -- table and a detector with a tested refusal have different rollbacks and different proof. It also
 -- does not create an event trigger: it cannot, as measured above.
 --
+-- THE WIDE DETECTOR. client_granting_table_defaults() reports tables only, and a green run
+-- that reported only tables would read as "the defaults are clean" while sequence and function
+-- defaults went unexamined. client_granting_default_privileges() reports all three types with
+-- the object type in its output, so the reader can see what was looked at. It is a separate
+-- function, not a widening of the table detector in place: 1295's postcheck counts the table
+-- detector's rows by owner, and widening it in place would make 1295 fail on the sequence rows
+-- its revoke does not touch. The guard still calls the table detector only.
+--
 -- THE MUTATION PROOF, stated here because a guard whose test only ever passes is a guard nobody has
 -- seen refuse: with the RAISE removed from assert_table_default_clean, the test file goes red on the
 -- first assertion that expects 42501 and reports that the guard returned instead of refusing; with
@@ -69,7 +77,7 @@
 -- Not a predecessor: supabase/migrations/906_references_trigger_client_surface.sql and
 -- supabase/migrations/1236_references_trigger_client_surface.sql (named because they hold the fixed
 -- four-name list this census supersedes, and because 906's default-ACL assert is the shape this file
--- avoids; neither is replaced by this one). This file creates two functions and changes no existing
+-- avoids; neither is replaced by this one). This file creates three functions and changes no existing
 -- object.
 
 CREATE OR REPLACE FUNCTION public.client_granting_table_defaults()
@@ -98,6 +106,40 @@ $fn$;
 
 COMMENT ON FUNCTION public.client_granting_table_defaults() IS
   'Every default-ACL entry on tables that grants anon, authenticated or PUBLIC, with schema, owner, grantee and privilege. Read-only; used by 1294''s guard and by the census in docs/MIGRATION_NUMBERS.md.';
+
+CREATE OR REPLACE FUNCTION public.client_granting_default_privileges()
+RETURNS TABLE (object_type text, schema_name text, acl_owner name, grantee text, privilege_type text)
+LANGUAGE sql
+STABLE
+SET search_path = pg_catalog, pg_temp
+AS $fn$
+  -- The wide detector: the same client-grantee filter as
+  -- client_granting_table_defaults(), over all three default-ACL object types.
+  -- The object_type column is the answer to "which types did it look at": a
+  -- green run that reported only tables would read as "the defaults are
+  -- clean" while sequence and function defaults went unexamined.
+  SELECT CASE d.defaclobjtype
+           WHEN 'r' THEN 'table'
+           WHEN 'S' THEN 'sequence'
+           WHEN 'f' THEN 'function'
+           ELSE d.defaclobjtype::text
+         END,
+         n.nspname::text,
+         pg_catalog.pg_get_userbyid(d.defaclrole) AS acl_owner,
+         CASE WHEN a.grantee = 0 THEN 'PUBLIC'
+              ELSE pg_catalog.pg_get_userbyid(a.grantee) END AS grantee,
+         a.privilege_type::text
+    FROM pg_catalog.pg_default_acl d
+    JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
+    CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+   WHERE d.defaclobjtype IN ('r', 'S', 'f')
+     AND (a.grantee = 0
+          OR pg_catalog.pg_get_userbyid(a.grantee) IN ('anon', 'authenticated'))
+   ORDER BY 1, 2, 3, 4, 5
+$fn$;
+
+COMMENT ON FUNCTION public.client_granting_default_privileges() IS
+  'Every default-ACL entry on tables, sequences and functions that grants anon, authenticated or PUBLIC, with the object type, schema, owner, grantee and privilege. Read-only; the census tool. The table-only detector client_granting_table_defaults() is the one the guard and 1295''s postcheck count.';
 
 CREATE OR REPLACE FUNCTION public.assert_table_default_clean(p_schema text, p_owner name)
 RETURNS void
@@ -139,9 +181,10 @@ $fn$;
 COMMENT ON FUNCTION public.assert_table_default_clean(text, name) IS
   'Refuses (42501) when the named owner''s table default in the named schema grants a client role, and says what to do instead. Called by migrations before they create a table in a schema where a client-granting default exists.';
 
--- Neither function is client surface. PUBLIC is revoked explicitly rather than relied on, because a
+-- None of the three functions is client surface. PUBLIC is revoked explicitly rather than relied on, because a
 -- default ACL in this very database grants new functions EXECUTE to client roles.
 REVOKE ALL ON FUNCTION public.client_granting_table_defaults() FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.client_granting_default_privileges() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.assert_table_default_clean(text, name) FROM PUBLIC, anon, authenticated, service_role;
 
 DO $chk$
@@ -158,23 +201,43 @@ BEGIN
   IF to_regprocedure('public.assert_table_default_clean(text, name)') IS NULL THEN
     RAISE EXCEPTION '1294: the guard is missing after creation';
   END IF;
+  IF to_regprocedure('public.client_granting_default_privileges()') IS NULL THEN
+    RAISE EXCEPTION '1294: the wide detector is missing after creation';
+  END IF;
   IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.client_granting_table_defaults()'::regprocedure)
      OR (SELECT prosecdef FROM pg_proc WHERE oid = 'public.assert_table_default_clean(text, name)'::regprocedure) THEN
     RAISE EXCEPTION '1294: one of the functions is SECURITY DEFINER, and neither should be';
   END IF;
+  IF (SELECT prosecdef FROM pg_proc WHERE oid = 'public.client_granting_default_privileges()'::regprocedure) THEN
+    RAISE EXCEPTION '1294: the wide detector is SECURITY DEFINER, and it should not be';
+  END IF;
 
-  -- Client roles cannot execute either function.
+  -- Client roles cannot execute any of the three functions.
   IF has_function_privilege('anon', 'public.client_granting_table_defaults()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.client_granting_table_defaults()', 'EXECUTE')
      OR has_function_privilege('anon', 'public.assert_table_default_clean(text, name)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.assert_table_default_clean(text, name)', 'EXECUTE') THEN
     RAISE EXCEPTION '1294: a client role can execute one of these functions';
   END IF;
+  IF has_function_privilege('anon', 'public.client_granting_default_privileges()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.client_granting_default_privileges()', 'EXECUTE') THEN
+    RAISE EXCEPTION '1294: a client role can execute the wide detector';
+  END IF;
 
   -- The detector only ever reports client grantees.
   IF EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
               WHERE d.grantee NOT IN ('PUBLIC', 'anon', 'authenticated')) THEN
     RAISE EXCEPTION '1294: the detector returned a grantee that is not a client role, so its filter is wrong';
+  END IF;
+
+  -- The wide detector only ever reports client grantees, and only the three types it claims.
+  IF EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+              WHERE d.grantee NOT IN ('PUBLIC', 'anon', 'authenticated')) THEN
+    RAISE EXCEPTION '1294: the wide detector returned a grantee that is not a client role, so its filter is wrong';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+              WHERE d.object_type NOT IN ('table', 'sequence', 'function')) THEN
+    RAISE EXCEPTION '1294: the wide detector returned an object type it does not claim to cover';
   END IF;
 
   -- A schema that does not exist refuses with 3F000 rather than answering clean.

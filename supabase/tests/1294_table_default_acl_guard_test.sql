@@ -12,6 +12,8 @@ BEGIN;
 CREATE SCHEMA t1294_dirty;
 CREATE SCHEMA t1294_clean;
 CREATE SCHEMA t1294_public;
+CREATE SCHEMA t1294_seq;
+CREATE SCHEMA t1294_fn;
 
 -- a default that grants a client role: the case the guard exists for
 ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_dirty GRANT SELECT, INSERT ON TABLES TO anon;
@@ -21,6 +23,10 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_clean GRANT SELECT ON TABLES TO service
 
 -- a default that grants PUBLIC, which no role join would see
 ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_public GRANT SELECT ON TABLES TO PUBLIC;
+
+-- a sequence default and a function default granting a client role: the wide detector's cases
+ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_seq GRANT USAGE ON SEQUENCES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA t1294_fn GRANT EXECUTE ON FUNCTIONS TO authenticated;
 
 DO $t$
 DECLARE v_state text; v_msg text; v_hint text;
@@ -82,6 +88,32 @@ BEGIN
     RAISE EXCEPTION '1294 test: the detector reported the clean schema';
   END IF;
   RAISE NOTICE '1294 test: detector reports the dirty pair and skips the clean one';
+
+  -- 7. the wide detector reports sequence and function defaults, with the type named
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+                  WHERE d.schema_name = 't1294_seq' AND d.object_type = 'sequence'
+                    AND d.grantee = 'authenticated' AND d.privilege_type = 'USAGE') THEN
+    RAISE EXCEPTION '1294 test: the wide detector did not report the sequence default as sequence/USAGE';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+                  WHERE d.schema_name = 't1294_fn' AND d.object_type = 'function'
+                    AND d.grantee = 'authenticated' AND d.privilege_type = 'EXECUTE') THEN
+    RAISE EXCEPTION '1294 test: the wide detector did not report the function default as function/EXECUTE';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+                  WHERE d.schema_name = 't1294_dirty' AND d.object_type = 'table') THEN
+    RAISE EXCEPTION '1294 test: the wide detector did not report the table default as table';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+              WHERE d.schema_name = 't1294_clean') THEN
+    RAISE EXCEPTION '1294 test: the wide detector reported the clean schema';
+  END IF;
+  -- 8. the table detector stays table-only: it must not see the sequence or function defaults
+  IF EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+              WHERE d.schema_name IN ('t1294_seq', 't1294_fn')) THEN
+    RAISE EXCEPTION '1294 test: the table detector reported a sequence or function default';
+  END IF;
+  RAISE NOTICE '1294 test: wide detector reports sequence, function and table with the type named, and the table detector stays table-only';
 END
 $t$;
 

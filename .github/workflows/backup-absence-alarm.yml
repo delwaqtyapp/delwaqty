@@ -77,13 +77,38 @@ jobs:
           today=$(date -u +%Y%m%d)
           today_human=$(date -u +%Y-%m-%d)
 
+          # THE LISTING'S EXIT STATUS IS READ BEFORE ITS ANSWER IS USED.
+          # A rejected credential, a rotated key, a renamed bucket and an empty bucket all
+          # return the same empty listing, and telling them apart is the difference between
+          # an alarm and a decoration. After a key rotation the honest message is "cannot
+          # read the bucket", not "nothing has ever been uploaded" - the second is a
+          # different and false story about the backups.
+          set +e
+          listing=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" --prefix 'db-backups/' --delimiter '/' \
+            --query 'CommonPrefixes[].Prefix' --output text 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Backup absence alarm::cannot list the bucket - aws exited ${rc}: ${listing}"
+            {
+              echo "## Cannot read the bucket - this is a broken alarm, not a missing backup"
+              echo
+              echo "The alarm could not list \`db-backups/\` in R2, so it cannot say whether a"
+              echo "dump exists. \`aws\` exited ${rc}:"
+              echo
+              echo '```'
+              echo "${listing}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
           # Prefixes, not objects: `db-backups/<stamp>/` where the stamp sorts
           # lexicographically because it is a fixed-width UTC timestamp. One page of
           # CommonPrefixes holds 1000 nights, so pagination is not a concern here and
           # listing objects would be a much larger read for the same answer.
-          mapfile -t prefixes < <(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
-            --bucket "$R2_BUCKET" --prefix 'db-backups/' --delimiter '/' \
-            --query 'CommonPrefixes[].Prefix' --output text | tr '\t' '\n' | grep -v '^None$' || true)
+          mapfile -t prefixes < <(printf '%s\n' "$listing" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' || true)
 
           if [ "${#prefixes[@]}" -eq 0 ]; then
             echo "::error title=Backup absence alarm::the bucket holds no db-backups/ prefix at all."
@@ -104,10 +129,17 @@ jobs:
           # an upload that died half way, which is the same absence with a directory on top.
           # Split with awk rather than `read`, because `read` returns non-zero at an EOF with
           # no trailing newline and `set -e` would turn a good answer into a silent exit.
+          set +e
           obj=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
             --bucket "$R2_BUCKET" --prefix "$newest" \
             --query "Contents[?ends_with(Key, '.dump.age')] | [0].[Key,LastModified,Size]" \
-            --output text)
+            --output text 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=Backup absence alarm::cannot read the objects under ${newest} - aws exited ${rc}: ${obj}"
+            exit 1
+          fi
           key=$(printf '%s' "$obj" | awk -F'\t' '{print $1}')
           last_modified=$(printf '%s' "$obj" | awk -F'\t' '{print $2}')
           size=$(printf '%s' "$obj" | awk -F'\t' '{print $3}')

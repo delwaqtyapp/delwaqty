@@ -43,7 +43,7 @@ namespace Delwaqty.Pos.Core.Import
             var products = existing ?? new List<CatalogProductRecord>();
             var opts = options ?? new ImportOptions();
             var records = CsvReader.Parse(csvText);
-            if (records.Count == 0) throw new CatalogImportFormatException("الملف فاضي");
+            if (records.Count == 0) throw new CatalogImportFormatException(ImportRefusals.FileEmpty);
 
             var header = records[0];
             var col = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -56,7 +56,7 @@ namespace Delwaqty.Pos.Core.Import
             if (!col.ContainsKey("name_ar")) missing.Add("name_ar");
             if (!col.ContainsKey("price")) missing.Add("price");
             if (missing.Count > 0)
-                throw new CatalogImportFormatException("الملف مفيهوش عمود " + string.Join(" أو ", missing));
+                throw new CatalogImportFormatException(ImportRefusals.Say(ImportRefusals.FileMissingColumn, string.Join(" أو ", missing)));
 
             var byId = new Dictionary<string, CatalogProductRecord>(StringComparer.Ordinal);
             var byBarcode = new Dictionary<string, List<CatalogProductRecord>>(StringComparer.Ordinal);
@@ -93,7 +93,7 @@ namespace Delwaqty.Pos.Core.Import
             foreach (var row in preview.Rows)
             {
                 List<int> alsoOn;
-                if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, SameProductReason(alsoOn));
+                if (sameProductTwice.TryGetValue(row.Line, out alsoOn)) Reject(row, ImportRefusals.SameProductOnLines(alsoOn));
                 Judge(row, byId, byBarcode, bySku, byName, barcodeCount, opts);
                 if (row.Warnings.Count > 0)
                 {
@@ -252,13 +252,6 @@ namespace Delwaqty.Pos.Core.Import
             return only;
         }
 
-        private static string SameProductReason(List<int> alsoOn)
-        {
-            var lines = new List<string>();
-            for (int i = 0; i < alsoOn.Count; i++) lines.Add(alsoOn[i].ToString());
-            return "الصنف ده متكرر مرتين، حدد الباركود أو غيّر الاسم (السطر " + string.Join(" والسطر ", lines) + ")";
-        }
-
         private static void Add(Dictionary<string, List<CatalogProductRecord>> map, string key, CatalogProductRecord p)
         {
             if (string.IsNullOrEmpty(key)) return;
@@ -321,27 +314,27 @@ namespace Delwaqty.Pos.Core.Import
             Dictionary<string, int> barcodeCount, ImportOptions opts)
         {
             // ---- the values the row fills in
-            if (row.PriceCell != null && row.Price == null) Reject(row, "السعر \"" + row.PriceCell + "\" مش رقم");
-            else if (row.Price != null && row.Price.Value < 0) Reject(row, "السعر بالسالب");
+            if (row.PriceCell != null && row.Price == null) Reject(row, ImportRefusals.Say(ImportRefusals.PriceNotNumber, row.PriceCell));
+            else if (row.Price != null && row.Price.Value < 0) Reject(row, ImportRefusals.PriceNegative);
             if (row.CompareAtPriceCell != null && row.CompareAtPrice == null)
-                Reject(row, "سعر المقارنة \"" + row.CompareAtPriceCell + "\" مش رقم");
-            else if (row.CompareAtPrice != null && row.CompareAtPrice.Value < 0) Reject(row, "سعر المقارنة بالسالب");
+                Reject(row, ImportRefusals.Say(ImportRefusals.CompareAtNotNumber, row.CompareAtPriceCell));
+            else if (row.CompareAtPrice != null && row.CompareAtPrice.Value < 0) Reject(row, ImportRefusals.CompareAtNegative);
 
             if (row.Unit != null && Array.IndexOf(Units, row.Unit) < 0)
-                Reject(row, "الوحدة \"" + row.Unit + "\" مش معروفة؛ استخدم piece أو kg أو g أو litre أو pack");
+                Reject(row, ImportRefusals.Say(ImportRefusals.UnknownUnit, row.Unit));
 
-            if (row.StockCell != null && row.Stock == null) Reject(row, "المخزون \"" + row.StockCell + "\" مش رقم");
-            else if (row.Stock != null && row.Stock.Value < 0) Reject(row, "المخزون بالسالب");
+            if (row.StockCell != null && row.Stock == null) Reject(row, ImportRefusals.Say(ImportRefusals.StockNotNumber, row.StockCell));
+            else if (row.Stock != null && row.Stock.Value < 0) Reject(row, ImportRefusals.StockNegative);
 
             if (row.AvailableCell != null)
             {
                 if (row.AvailableCell == "1") row.Available = true;
                 else if (row.AvailableCell == "0") row.Available = false;
-                else Reject(row, "available لازم تكون 1 أو 0");
+                else Reject(row, ImportRefusals.AvailableNotOneOrZero);
             }
 
             if (row.Barcode != null && barcodeCount.ContainsKey(row.Barcode) && barcodeCount[row.Barcode] > 1)
-                Reject(row, "الباركود " + row.Barcode + " متكرر أكتر من مرة في نفس الملف");
+                Reject(row, ImportRefusals.Say(ImportRefusals.BarcodeTwiceInFile, row.Barcode));
 
             // ---- which product the row is about; the first key that hits wins
             CatalogProductRecord byItemId = null, byBc = null, bySk = null, byNm = null;
@@ -375,13 +368,13 @@ namespace Delwaqty.Pos.Core.Import
             CatalogProductRecord match = null;
             if (row.ItemId != null)
             {
-                if (byItemId == null) Reject(row, "item_id " + row.ItemId + " مش صنف في المتجر ده");
+                if (byItemId == null) Reject(row, ImportRefusals.Say(ImportRefusals.ItemIdNotInShop, row.ItemId));
                 else match = byItemId;
             }
             if (byBc != null && match != null && !ReferenceEquals(match, byBc))
-                Reject(row, "item_id والباركود بيشاوروا على صنفين مختلفين");
+                Reject(row, ImportRefusals.ItemIdAndBarcodeDisagree);
             if (match == null) match = byBc;
-            if (ambiguousSku) Reject(row, "الـ sku " + row.Sku + " مستخدم في أكتر من صنف في المتجر");
+            if (ambiguousSku) Reject(row, ImportRefusals.Say(ImportRefusals.SkuUsedByMany, row.Sku));
             if (match == null) match = bySk;
             if (match == null)
             {
@@ -393,20 +386,20 @@ namespace Delwaqty.Pos.Core.Import
                     // states nothing is still a guess, and the row is rejected rather than guessed.
                     var only = NarrowByName(byName[normName], row);
                     if (only != null) match = only;
-                    else Reject(row, "الاسم مطابق لأكتر من صنف في المتجر؛ ضيف باركود أو sku");
+                    else Reject(row, ImportRefusals.NameMatchesMany);
                 }
                 else match = byNm;
             }
 
             if (match != null && row.Sku != null && bySk != null && !ReferenceEquals(bySk, match))
-                Reject(row, "الـ sku " + row.Sku + " مستخدم لصنف تاني");
+                Reject(row, ImportRefusals.Say(ImportRefusals.SkuTaken, row.Sku));
 
             // ---- counted units are whole; a decimal needs a weight or a volume
             if (row.Stock != null && row.Stock.Value >= 0)
             {
                 var unit = row.Unit ?? (match != null ? match.Unit : null) ?? DefaultUnit;
                 if (Array.IndexOf(WholeUnits, unit) >= 0 && row.Stock.Value != decimal.Truncate(row.Stock.Value))
-                    Reject(row, "المخزون " + row.StockCell + " فيه كسور والوحدة " + unit + "؛ الكسور محتاجة kg أو g أو litre");
+                    Reject(row, ImportRefusals.Say(ImportRefusals.StockFractionalNeedsWeight, row.StockCell, unit));
             }
 
             // ---- the picture
@@ -415,8 +408,8 @@ namespace Delwaqty.Pos.Core.Import
             // ---- what a new product needs
             if (match == null)
             {
-                if (row.NameAr == null) Reject(row, "الصنف الجديد محتاج name_ar");
-                if (row.PriceCell == null) Reject(row, "الصنف الجديد محتاج سعر");
+                if (row.NameAr == null) Reject(row, ImportRefusals.NewNeedsName);
+                if (row.PriceCell == null) Reject(row, ImportRefusals.NewNeedsPrice);
                 if (row.StockCell == null) row.StockUntracked = true;
             }
 
@@ -439,14 +432,14 @@ namespace Delwaqty.Pos.Core.Import
                     row.ImageRef = link;
                     row.ImageSource = "link";
                 }
-                else Reject(row, "image_url \"" + link + "\" مش لينك http");
+                else Reject(row, ImportRefusals.Say(ImportRefusals.ImageLinkNotHttp, link));
                 return;
             }
             if (row.ImageCell != null)
             {
                 if (!HasImageExtension(row.ImageCell))
                 {
-                    Reject(row, "الصورة \"" + row.ImageCell + "\" مش من نوع .jpg أو .jpeg أو .png أو .webp");
+                    Reject(row, ImportRefusals.Say(ImportRefusals.ImageWrongFormat, row.ImageCell));
                     return;
                 }
                 if (opts.ImageFiles == null)
@@ -455,13 +448,12 @@ namespace Delwaqty.Pos.Core.Import
                     // row lands without a picture and the preview says so: rejecting it would tell
                     // the shop his file is wrong when what happened is that the folder was never
                     // asked for, and a shipped template would refuse itself on first use.
-                    row.Warnings.Add("no images folder was supplied, so this row lands without its picture ("
-                        + row.ImageCell + ")");
+                    row.Warnings.Add(ImportRefusals.Say(ImportRefusals.PictureNoFolderGiven, row.ImageCell));
                     return;
                 }
                 var found = FindImage(row.ImageCell, opts.ImageFiles);
                 if (found != null) { row.ImageRef = found; row.ImageSource = "file"; return; }
-                Reject(row, "الصورة \"" + row.ImageCell + "\" مش موجودة في فولدر الصور");
+                Reject(row, ImportRefusals.Say(ImportRefusals.ImageNotInFolder, row.ImageCell));
                 return;
             }
             if (opts.ImageFiles == null) return;

@@ -727,7 +727,7 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal(1, preview.WarningCount);
             Assert.Equal(1, preview.NewWithoutPicture);
             Assert.Null(preview.Rows[0].ImageRef);
-            Assert.Contains("lands without its picture", preview.Rows[0].Warning);
+            Assert.Contains("مش هتتحفظ والصنف هيتحفظ من غير صورة", preview.Rows[0].Warning);
             Assert.Contains("tomato.jpg", preview.Rows[0].Warning);
 
             // a warning is not a rejection: the file still applies

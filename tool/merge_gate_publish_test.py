@@ -209,10 +209,29 @@ def env(**kw):
 
 
 def created_in_progress(work, out):
+    """The placeholder for the state it describes: nothing names this head yet."""
     made = bodies(work, "created.log")
     return (len(made) == 1 and made[0][1].get("status") == "in_progress"
             and "conclusion" not in made[0][1]
             and ("no verdict names %s yet (pull_request)" % SHORT) in made[0][1]["output"]["title"])
+
+
+def created_in_progress_stale(work, out):
+    """The placeholder for the other state: a verdict arrived and the read is stale.
+
+    It must not say that no verdict names the head - one may well name it, and this run could not
+    read it. A test that pinned the generic sentence here is what would make the false one
+    permanent, so this asserts the opposite: the stale sentence, and the generic one absent.
+    """
+    made = bodies(work, "created.log")
+    if len(made) != 1 or made[0][1].get("status") != "in_progress" or "conclusion" in made[0][1]:
+        return False
+    title = made[0][1]["output"]["title"]
+    summary = made[0][1]["output"]["summary"]
+    return ("a verdict arrived while the gate read" in title
+            and "no verdict names" not in title
+            and "cannot conclude from a read that is already stale" in summary
+            and "found no verdict naming it" not in summary)
 
 
 def patched_with(conclusion=None, status=None, text=None):
@@ -327,7 +346,7 @@ CASES = [
          env(SIM_RUNS=json.dumps(RUN["none"]),
              SIM_COMMENTS_SEQ="|".join([comments((5, GO)), comments((6, GO)), comments((7, GO))]),
              GATE_RC_SEQ="0|0", GATE_OUT_SEQ=PASSED + "|" + PASSED),
-         created_in_progress),
+         created_in_progress_stale),
     case("an old-format GO with no PRODUCED BY is a refusal, not silence",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]),
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),

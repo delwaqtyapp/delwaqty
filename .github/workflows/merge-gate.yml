@@ -300,11 +300,14 @@ jobs:
             read_verdicts
           fi
 
-          # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
-          # another head is the one object this step must not touch, because a PATCH there would put
-          # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
-          # refused whenever a run is found - so the earliest is taken and a duplicate is logged
-          # rather than silently resolved.
+          # One check run per head, addressed by name AND head sha. Never a run at another head: that
+          # is the one object this step must not touch, because a PATCH there would put a green on a
+          # commit nobody signed. Duplicates at one head should not exist - creation is refused
+          # whenever a run is found - but they do, because the cancel path refuses to write into a
+          # cancelled suite and the next event then creates another. Every writer takes the LATEST
+          # among them, so the publishers and gate_readfail_publish.sh cannot pick different runs of
+          # the same check: the earliest is the one most likely to be the cancelled one, and writing
+          # there leaves the run a reader sees untouched. The duplicate is logged either way.
           # A failed read here is not "no run exists". Creating a second verdict-lanes run at this
           # head is the one outcome this step must not produce, so the read fails closed.
           if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -318,13 +321,13 @@ jobs:
                 | select(.head_sha==$h) ]
               | sort_by(.started_at)
               | (if length > 1 then "DUPLICATE" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"')
+              | "\($dup) \(.[-1].id // "") \(.[-1].status // "") \(.[-1].conclusion // "") \(.[-1].completed_at // "")"')
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the latest and leaving the rest" ;;
           esac
 
           # A verdict-lanes run inside a cancelled check suite is a green GitHub does not count: the
@@ -686,13 +689,13 @@ jobs:
                 | select(.head_sha==$h) ]
               | sort_by(.started_at)
               | (if length > 1 then "DUPLICATE" else "-" end) as $dup
-              | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"')
+              | "\($dup) \(.[-1].id // "") \(.[-1].status // "") \(.[-1].conclusion // "") \(.[-1].completed_at // "")"')
           existing=$(printf '%s' "$runs" | awk '{print $2}')
           existing_status=$(printf '%s' "$runs" | awk '{print $3}')
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the latest and leaving the rest" ;;
           esac
 
           # A verdict-lanes run inside a cancelled check suite is a green GitHub does not count: the

@@ -170,6 +170,14 @@ RUN = {
                               "status": "completed", "conclusion": "success",
                               "started_at": "2026-12-10T04:00:00Z",
                               "app": {"slug": "github-actions"}}]},
+    "duplicate_late_done": {"check_runs": [
+        {"id": 111, "name": "verdict-lanes", "head_sha": HEAD, "status": "in_progress",
+         "conclusion": None, "started_at": "2026-12-10T04:00:00Z",
+         "app": {"slug": "github-actions"}},
+        {"id": 222, "name": "verdict-lanes", "head_sha": HEAD, "status": "completed",
+         "conclusion": "success", "started_at": "2026-12-10T05:00:00Z",
+         "completed_at": "2026-12-10T05:30:00Z",
+         "app": {"slug": "github-actions"}}]},
     "duplicate": {"check_runs": [
         {"id": 111, "name": "verdict-lanes", "head_sha": HEAD, "status": "completed",
          "conclusion": "success", "started_at": "2026-12-10T04:00:00Z",
@@ -268,8 +276,23 @@ def created_failure_naming(lane):
     return check
 
 
-def warning_and_patch(work, out):
-    return "::warning::more than one" in out and len(bodies(work, "patched.log")) == 1
+def warned_and_untouched(work, out):
+    """The latest is a placeholder and no verdict names the head: it is left alone, not withdrawn.
+
+    The earliest in this pair is a completed success, and the step before this change would have
+    taken it and moved it back to waiting. That is the wrong run: it is the older of the two, and
+    the placeholder is the one a reader sees.
+    """
+    return ("::warning::more than one" in out and not bodies(work, "patched.log")
+            and not bodies(work, "created.log"))
+
+
+def warning_and_patch(work, out, run_id=222):
+    """The duplicate is warned about, and the LATEST run is the one updated - the same choice
+    gate_readfail_publish.sh makes, so the two writers cannot pick different runs of one check."""
+    made = bodies(work, "patched.log")
+    return ("::warning::more than one" in out and len(made) == 1
+            and made[0][0].endswith("/check-runs/%d" % run_id))
 
 
 def twice_then(conclusion, text=None):
@@ -312,8 +335,11 @@ CASES = [
     case("a run at another head is never touched",
          env(SIM_RUNS=json.dumps(RUN["other"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          created_in_progress),
-    case("duplicates at one head are warned about, and the earliest is updated",
+    case("duplicates at one head are warned about, and a latest placeholder is left alone",
          env(SIM_RUNS=json.dumps(RUN["duplicate"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
+         warned_and_untouched),
+    case("duplicates at one head: the verdict goes to the latest, not the earliest",
+         env(SIM_RUNS=json.dumps(RUN["duplicate_late_done"]), GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED),
          warning_and_patch),
     case("a HOLD-only head is refused, not reported as unreviewed",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=HOLD_COMMENTS,

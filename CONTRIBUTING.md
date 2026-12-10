@@ -495,6 +495,8 @@ A pin must come from the body the applier runs, not from a file. Two things make
 
 A pin also asserts the body at the position the migration runs, not the body at master. A migration in the middle of the chain pins what the chain leaves just before it, and later migrations legitimately change that body, so comparing every pin in the tree against master's chain reports mismatches that are correct and expected. Only a patch cut at master's head is answerable against master's chain.
 
+A pin also has an owner: only a pin written on an added line of a patch is that patch's to satisfy. A pin that already sits in the tree belongs to the migration that carries it and is judged at that position. The worked case, 2026-12-10: a pin of `captain_report_customer_refused` at md5 `39ef09af` length 6068 stands at line 624 of `1234_order_refund_invariant.sql`, and its own exception text names 1229 as the pinner. It is correct at 1229's position, irrelevant at master's, and it was reported as a defect in a patch that does not contain the string at all.
+
 So build a database from the chain and read the pin out of it:
 
     psql "$DB" -X -qAt -c "select md5(prosrc), length(prosrc) from pg_proc where oid = 'public.cancel_order(uuid,text)'::regprocedure"

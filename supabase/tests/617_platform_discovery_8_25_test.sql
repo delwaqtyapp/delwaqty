@@ -30,25 +30,31 @@ UPDATE public.users u SET role = a.raw_user_meta_data->>'user_type',
 UPDATE public.users SET role = 'admin' WHERE id = (SELECT staff_id FROM t617);
 -- Country admin: active admin + descendants assignment on a root region.
 UPDATE public.users SET role = 'admin' WHERE id = (SELECT country_admin_id FROM t617);
--- Region admin: active admin + scope 'self' on the root region that
--- _ops_scope_region(NULL) returns (the earliest root region by created_at
--- — NOT necessarily the region_root fixture below, on a staging DB that
--- already has older root regions; the subselect pins the assignment to
--- exactly the region the NULL-region path resolves to).
+-- Region admin: active admin + scope 'self' on the platform root, which is the
+-- region _ops_scope_region(NULL) returns. 1007 makes that unambiguous: the
+-- platform has exactly one root, so the subselect below can only return it.
+-- The subquery is repeated here rather than factored into a helper on purpose: a shared
+-- helper would have to live in a migration, and a fixture-only function in the schema is
+-- worse than one line repeated.
 UPDATE public.users SET role = 'admin' WHERE id = (SELECT region_admin_id FROM t617);
 -- 788: a delivery order needs a reachable recipient.
 UPDATE public.users SET full_name='zz617 customer', phone='+201000000617'
   WHERE id = (SELECT customer_id FROM t617);
-INSERT INTO public.regions(id, code, type, name_ar, name_en)
-  SELECT region_root, 'ZZ617R', 'country', '617 root', 'zz617 root' FROM t617;
+-- 1007: the platform root is the only root. The fixture region hangs under it.
+INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)
+  SELECT region_root, 'ZZ617R', 'governorate', '617 root', 'zz617 root',
+    (SELECT id FROM public.regions WHERE parent_region_id IS NULL) FROM t617;
 INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
   SELECT country_admin_id, owner_id, true FROM t617
   UNION ALL SELECT region_admin_id, owner_id, true FROM t617;
+-- The country admin keeps country status by holding his 'descendants'
+-- assignment on the platform root, not on the fixture region, which now hangs
+-- under it.
 INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-  SELECT country_admin_id, region_root, 'descendants' FROM t617
+  SELECT country_admin_id,
+    (SELECT id FROM public.regions WHERE parent_region_id IS NULL), 'descendants' FROM t617
   UNION ALL SELECT region_admin_id,
-    (SELECT r.id FROM public.regions r
-      WHERE r.parent_region_id IS NULL ORDER BY r.created_at LIMIT 1),
+    (SELECT id FROM public.regions WHERE parent_region_id IS NULL),
     'self' FROM t617;
 INSERT INTO public.merchants(id, owner_user_id, name, email, type, status, is_open,
   delivery_fee, min_order, delivery_time_min, rating)

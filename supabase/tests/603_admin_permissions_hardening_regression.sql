@@ -65,10 +65,15 @@ BEGIN
   UPDATE public.users SET role = 'admin' WHERE id IN (a1,a2,a5);
   INSERT INTO public.admin_management(admin_id,supervisor_id,is_active,created_by) VALUES
     (a1,o,true,o),(a2,a1,true,o),(a5,a1,true,o);
+  -- 1007: one root region only. r1 and r2 are regions an admin is scoped to,
+  -- not the platform root, so they hang under it; r1c stays a child of r1.
+-- The subquery is repeated here rather than factored into a helper on purpose: a shared
+-- helper would have to live in a migration, and a fixture-only function in the schema is
+-- worse than one line repeated.
   INSERT INTO public.regions(id,code,type,name_ar,parent_region_id) VALUES
-    (r1,'T603-1','city','اختبار ١',NULL),
+    (r1,'T603-1','city','اختبار ١',(SELECT id FROM public.regions WHERE parent_region_id IS NULL)),
     (r1c,'T603-1C','district','اختبار ١ج',r1),
-    (r2,'T603-2','city','اختبار ٢',NULL);
+    (r2,'T603-2','city','اختبار ٢',(SELECT id FROM public.regions WHERE parent_region_id IS NULL));
   INSERT INTO public.admin_region_assignments(admin_id,region_id,created_by,scope) VALUES
     (a1,r1,o,'descendants'),(a2,r1,o,'descendants'),(a2,r2,o,'descendants'),(a5,r1,o,'descendants'),(a5,r2,o,'descendants');
 

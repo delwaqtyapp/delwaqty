@@ -14,6 +14,12 @@ INSERT INTO auth.users(id, email)
 UPDATE public.users SET role = 'owner' WHERE id = (SELECT own FROM t860);
 UPDATE public.users SET role = 'admin' WHERE id IN (SELECT omit FROM t860 UNION SELECT desc_ FROM t860);
 
+-- This root is deliberate and must stay a root: the file exists to test that a
+-- country admin's reach through a root differs from its reach through a child, so it
+-- needs one of each inside its own transaction. It does not trip 1007's refusal because
+-- every call here passes an explicit region, and _ops_scope_region returns a non-NULL
+-- region without reading the regions table. Do not "fix" this by hanging it under the
+-- seeded root - that would delete the case the file was written for.
 INSERT INTO public.regions(id, code, type, name_ar, name_en)
   SELECT r, 'T860R', 'governorate', 'اختبار ٨٦٠ جذر', 'T860 root' FROM t860;
 INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id)

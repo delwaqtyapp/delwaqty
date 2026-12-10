@@ -778,8 +778,13 @@ jobs:
           # this line is removed or stops taking effect.
           export PGOPTIONS="-c plpgsql.check_asserts=on"
           DB="postgresql://postgres:postgres@localhost:54322/postgres"
-          EXCLUSION_CEILING=12
+          EXCLUSION_CEILING=16
           # One entry per line, always <path>|<reason>. The reason is enforced.
+          #
+          # Raised from 12 to 16 for 1333's four race files, which are one harness split across four
+          # sessions and a teardown rather than four tests. The ceiling is raised in the same change as
+          # the exclusions on purpose: a ceiling that grows without the reasons beside it is how 24
+          # quarantined files happened.
           exclusions=(
             "supabase/tests/392_staging_audit_repair.sql|staging repair script, marked STAGING ONLY, not a migration"
             "supabase/tests/395_platform_credit_concurrency_staging.sql|committed-fixture two-session race that needs a staging database"
@@ -791,6 +796,10 @@ jobs:
             "supabase/tests/449_seed.sql|a fixture, not a test: applied in the same psql session as the 449 and 451 suites (see the prefix table below)"
             "supabase/tests/449_battery.sql|the 449 battery, run against two databases and diffed"
             "supabase/tests/reconcile_qa_wallets_reviewed.sql|one-off prod reconciliation from the Nov 23 ledger review"
+            "supabase/tests/1333_race_setup.sql|committed fixtures for the two-session 1333 lock-order race, not a test"
+            "supabase/tests/1333_race_winner.sql|winner session of that race: holds the obligation row and probes the queue row with FOR UPDATE NOWAIT"
+            "supabase/tests/1333_race_loser.sql|losing session of that race, meaningless unless the winner holds its transaction"
+            "supabase/tests/1333_race_interlock.sql|the interleaving check for that race: it reads pg_stat_activity, so it only means anything while the other two sessions are running"
           )
           if [ "${#exclusions[@]}" -gt "$EXCLUSION_CEILING" ]; then
             echo "::error::${#exclusions[@]} exclusions against a ceiling of $EXCLUSION_CEILING. A new exclusion needs its own PR and a raised ceiling, not a line here."

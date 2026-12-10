@@ -99,7 +99,21 @@ concurrency:
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
   # what cancel-in-progress is for.
   group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  # Never. The verdict-lanes check run lives in this run's check suite, and a cancelled suite is
+  # not counted: GitHub answers the merge with 405 "Required status check verdict-lanes is
+  # expected" while the check itself reads success at the exact head and mergeable_state stays
+  # blocked. Measured at head 16c1c1f1: verdict-lanes run 148930286131 completed/success inside
+  # suite 131055769187, suite completed/cancelled; same at 41a89e10, run 148924869123 success in
+  # cancelled suite 131049954567. The cause is this line: a second event for the same pull request
+  # and event name - a label, a reopen, an edit - cancels the run that published the verdict, and
+  # the suite it published in is cancelled with it.
+  #
+  # So runs of one pull request and one event name queue instead of cancelling each other. The
+  # cost is that a burst of events serialises, one running and one pending, with a newer event
+  # replacing the pending one; the gate publishes per head and is idempotent, so the last event's
+  # run is the one that matters and it always runs. A cancelled run cannot be repaired, and a
+  # check that passes but cannot be counted is the same failure as a check that cannot fail.
+  cancel-in-progress: false
 
 jobs:
   gate:
@@ -179,6 +193,43 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The commit the gate script itself came from, named in every refusal below.
+          eval_base=$(git rev-parse HEAD)
+          # >>> gate-evaluator-head-confirmation
+          # The evaluator is the base branch's copy of tool/merge_gate.sh, and --expected-head is a request
+          # that a base predating the flag does not honour. Measured on df6c4a83c, whose arg loop is
+          # `*) shift ;;`: `--expected-head <sha>` was swallowed in silence, the script judged a head nobody
+          # asked for, and it exited 4 with NO VERDICT YET. A refusal that can be seen is a bug; a gate that
+          # accepts an argument and ignores it is a lie. So the request is not the guarantee - the
+          # confirmation is. The script prints the head it judged as `head: <sha>` on a line of its own, and
+          # nothing is published unless that line names the head this run asked for.
+          confirm_head() { # <evaluator-output> <expected-head> <evaluator-base-sha>
+            local o want base line got
+            o=$1; want=$2; base=$3
+            # Anchored, exactly 40 lowercase hex, nothing after it; CR and trailing space stripped first, and
+            # the LAST such line wins - a script that echoes the head early and again at the end must not let
+            # the earlier one decide.
+            line=$(printf '%s\n' "$o" | tr -d '\r' | sed -n 's/^head: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' | tail -1)
+            if [ -z "$line" ]; then
+              # The status of a pipeline is the last command's, so `grep ... | tail -1` succeeded even
+              # when grep found nothing, and the refusal read "malformed: " with an empty line. The
+              # line is captured first and tested for emptiness second.
+              got=$(printf '%s\n' "$o" | tr -d '\r' | grep '^head:' | tail -1)
+              if [ -n "$got" ]; then
+                echo "REFUSED: the evaluator's head line is malformed: $got (evaluator base $base)"
+              else
+                echo "REFUSED: the evaluator printed no head, evaluator base $base"
+              fi
+              return 1
+            fi
+            if [ "$line" != "$want" ]; then
+              echo "REFUSED: the evaluator judged $line, the publisher asked for $want, evaluator base $base"
+              return 1
+            fi
+            echo "evaluator base $base confirmed it judged $line"
+            return 0
+          }
+          # <<< gate-evaluator-head-confirmation
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
@@ -190,9 +241,6 @@ jobs:
           # appeared" it covers every verdict type, including the ones nobody thought of.
           newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-          rc=$?
-          printf '%s\n' "$out"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then
             # A verdict comment names a head, and the head it is about is the pull request's head
@@ -202,6 +250,23 @@ jobs:
               "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
             echo "head resolved from the pull request at comment time: $head"
+          fi
+          # The head above is the head this run was created for, and it is passed into the gate as
+          # the head it must judge. Without it a run that is queued while the pull request moves
+          # from A to B judges B - the script reads the live head - and then publishes B's answer at
+          # A: a verdict travelling to a commit nobody signed. The script refuses with exit 3 and
+          # this run publishes nothing at either head.
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" = 3 ]; then
+            echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+            exit 1
+          fi
+          if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+            echo "::error::$cmsg"
+            rc=2
+            out=$(printf '%s\n%s' "$out" "$cmsg")
           fi
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
@@ -221,8 +286,14 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            # A read whose failure is treated as an empty answer is the same defect as a write
+            # whose failure is treated as success: an empty verdict list would publish "no verdict
+            # names this head" over a real verdict. Fail closed.
+            if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/issues/$PR_NUMBER/comments?per_page=100"); then
+              echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
+              exit 1
+            fi
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -251,9 +322,18 @@ jobs:
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
             rc=$?
             printf '%s\n' "$out"
+            if [ "$rc" = 3 ]; then
+              echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+              exit 1
+            fi
+            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+              echo "::error::$cmsg"
+              rc=2
+              out=$(printf '%s\n%s' "$out" "$cmsg")
+            fi
             read_verdicts
           fi
 
@@ -262,9 +342,14 @@ jobs:
           # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
           # refused whenever a run is found - so the earliest is taken and a duplicate is logged
           # rather than silently resolved.
-          runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+          # A failed read here is not "no run exists". Creating a second verdict-lanes run at this
+          # head is the one outcome this step must not produce, so the read fails closed.
+          if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::could not read the check runs at $head, so this run cannot tell whether a verdict-lanes run already exists and will not create one: $runs_json"
+            exit 1
+          fi
+          runs=$(printf '%s' "$runs_json" | jq -r --arg h "$head" '[ .check_runs[]?
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
@@ -278,6 +363,29 @@ jobs:
           case "$runs" in
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
+
+          # A verdict-lanes run inside a cancelled check suite is a green GitHub does not count: the
+          # merge answers 405 "Required status check verdict-lanes is expected" while the check reads
+          # success at this head, and mergeable_state stays blocked. Writing to it again would make
+          # another green nobody can count, so this stops and says so. A silent blocked merge costs
+          # the same as a red one and teaches nobody. Measured at 16c1c1f1 (run 148930286131
+          # completed/success in suite 131055769187, completed/cancelled) and at 41a89e10 (run
+          # 148924869123 in suite 131049954567, completed/cancelled).
+          if [ -n "$existing" ]; then
+            existing_suite=$(printf '%s' "$runs_json" | jq -r --arg id "$existing" '.check_runs[]? | select((.id|tostring)==$id) | .check_suite.id // empty')
+            if [ -n "$existing_suite" ]; then
+              if ! suite_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/check-suites/$existing_suite"); then
+                echo "::error::could not read check suite $existing_suite for verdict-lanes $existing at $head, so its verdict cannot be trusted: $suite_json"
+                exit 1
+              fi
+              suite_concl=$(printf '%s' "$suite_json" | jq -r '.conclusion // empty')
+              if [ "$suite_concl" = "cancelled" ]; then
+                echo "::error::verdict-lanes $existing at $head sits in check suite $existing_suite, which is cancelled. GitHub does not count a check from a cancelled suite, so the merge answers 405 while this check reads success. Refusing to write over it: this head needs a new run."
+                exit 1
+              fi
+            fi
+          fi
 
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
@@ -368,16 +476,28 @@ jobs:
             state=completed
             concl="$want"
           fi
+          # A write that cannot fail loudly is a log line about an intention. Without --fail a
+          # refused write (403, 422, a rate limit) exits 0, so the job printed "updated to" and
+          # the check run kept its old value: the line that claimed the write was the only thing
+          # that happened. --fail-with-body makes a refusal exit non-zero and keeps GitHub's own
+          # answer, so the job fails and says what was refused and why.
           if [ -n "$existing" ]; then
             printf '%s' "$payload" > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+            if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" -d @/tmp/check.json); then
+              echo "::error::the verdict write was refused for check run $existing at $head: $resp"
+              exit 1
+            fi
             echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
           else
             printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $state${concl:+ $concl} at $head"
+            if ! resp=$(curl -sS --fail-with-body -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs" -d @/tmp/check.json); then
+              echo "::error::the verdict write was refused for a new verdict-lanes run at $head: $resp"
+              exit 1
+            fi
+            created=$(printf '%s' "$resp" | jq -r '.id // empty' 2>/dev/null || true)
+            echo "verdict-lanes ${created:-posted} posted as $state${concl:+ $concl} at $head"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
@@ -406,13 +526,34 @@ jobs:
               "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
             if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
           fi
-          existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::could not read the check runs at $head, so there is no way to tell whether one exists to conclude: $runs_json"
+            exit 1
+          fi
+          existing=$(printf '%s' "$runs_json" | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
+          # A run in a cancelled suite cannot be counted, so concluding it as failure would write a
+          # verdict GitHub ignores. Leave it exactly as it is; the gate job's own failure is the
+          # visible signal.
+          existing_suite=$(printf '%s' "$runs_json" | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .check_suite.id // empty')
+          if [ -n "$existing_suite" ]; then
+            if ! suite_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/check-suites/$existing_suite"); then
+              echo "::error::could not read check suite $existing_suite for verdict-lanes $existing at $head: $suite_json"
+              exit 1
+            fi
+            suite_concl=$(printf '%s' "$suite_json" | jq -r '.conclusion // empty')
+            if [ "$suite_concl" = "cancelled" ]; then
+              echo "verdict-lanes $existing at $head is in cancelled suite $existing_suite; nothing written to it can be counted, leaving it exactly as it is"
+              exit 0
+            fi
+          fi
           jq -n '{status:"completed", conclusion:"failure", output:{title:"merge gate: did not finish", summary:"The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."}}' > /tmp/check.json
-          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/check-runs/$existing" -d @/tmp/check.json); then
+            echo "::error::could not conclude $existing at $head as failure - it stays unfinished: $resp"
+            exit 1
+          fi
           echo "verdict-lanes $existing concluded as failure at $head: this job did not publish"
 
   gate-dispatch:
@@ -449,6 +590,41 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The commit the gate script itself came from, named in every refusal below.
+          eval_base=$(git rev-parse HEAD)
+          # The evaluator is the base branch's copy of tool/merge_gate.sh, and --expected-head is a request
+          # that a base predating the flag does not honour. Measured on df6c4a83c, whose arg loop is
+          # `*) shift ;;`: `--expected-head <sha>` was swallowed in silence, the script judged a head nobody
+          # asked for, and it exited 4 with NO VERDICT YET. A refusal that can be seen is a bug; a gate that
+          # accepts an argument and ignores it is a lie. So the request is not the guarantee - the
+          # confirmation is. The script prints the head it judged as `head: <sha>` on a line of its own, and
+          # nothing is published unless that line names the head this run asked for.
+          confirm_head() { # <evaluator-output> <expected-head> <evaluator-base-sha>
+            local o want base line got
+            o=$1; want=$2; base=$3
+            # Anchored, exactly 40 lowercase hex, nothing after it; CR and trailing space stripped first, and
+            # the LAST such line wins - a script that echoes the head early and again at the end must not let
+            # the earlier one decide.
+            line=$(printf '%s\n' "$o" | tr -d '\r' | sed -n 's/^head: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' | tail -1)
+            if [ -z "$line" ]; then
+              # The status of a pipeline is the last command's, so `grep ... | tail -1` succeeded even
+              # when grep found nothing, and the refusal read "malformed: " with an empty line. The
+              # line is captured first and tested for emptiness second.
+              got=$(printf '%s\n' "$o" | tr -d '\r' | grep '^head:' | tail -1)
+              if [ -n "$got" ]; then
+                echo "REFUSED: the evaluator's head line is malformed: $got (evaluator base $base)"
+              else
+                echo "REFUSED: the evaluator printed no head, evaluator base $base"
+              fi
+              return 1
+            fi
+            if [ "$line" != "$want" ]; then
+              echo "REFUSED: the evaluator judged $line, the publisher asked for $want, evaluator base $base"
+              return 1
+            fi
+            echo "evaluator base $base confirmed it judged $line"
+            return 0
+          }
           # The number goes into a URL, and curl normalises the path: a ".." in it would point the
           # live-head read at a different endpoint, and the guard's whole premise is that `live` is
           # this pull request's head. So the number is checked before it is used.
@@ -478,17 +654,36 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
-          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-          rc=$?
-          printf '%s\n' "$out"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head named in the dispatch"; exit 1; fi
+          # Bound for the same reason as the gate job: the guard step above refused a dispatch that
+          # names a head the pull request has left, and this is the second lock on the same door -
+          # the guard reads the head once, and the pull request can move between that read and this
+          # script's own read. Exit 3 means the two disagreed and nothing is published at either.
+          out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
+          rc=$?
+          printf '%s\n' "$out"
+          if [ "$rc" = 3 ]; then
+            echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+            exit 1
+          fi
+          if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+            echo "::error::$cmsg"
+            rc=2
+            out=$(printf '%s\n%s' "$out" "$cmsg")
+          fi
           # A function, because this is read twice: once before the decision and once more if the
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            # A read whose failure is treated as an empty answer is the same defect as a write
+            # whose failure is treated as success: an empty verdict list would publish "no verdict
+            # names this head" over a real verdict. Fail closed.
+            if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/issues/$PR_NUMBER/comments?per_page=100"); then
+              echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
+              exit 1
+            fi
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -505,9 +700,18 @@ jobs:
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
             rc=$?
             printf '%s\n' "$out"
+            if [ "$rc" = 3 ]; then
+              echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+              exit 1
+            fi
+            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+              echo "::error::$cmsg"
+              rc=2
+              out=$(printf '%s\n%s' "$out" "$cmsg")
+            fi
             read_verdicts
           fi
 
@@ -518,16 +722,30 @@ jobs:
           # re-read, then the decision.
           if [ "$rc" != 0 ] && [ "${has:-0}" != "0" ]; then
             echo "the first pass exited $rc but a GO names this head now; reading the gate once more"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --expected-head "$head" 2>&1)
             rc=$?
             printf '%s\n' "$out"
+            if [ "$rc" = 3 ]; then
+              echo "::error::this run was created for $head and the gate judged a different head: the pull request moved while this run was queued. Nothing is published at either head; the run for the new head publishes."
+              exit 1
+            fi
+            if ! cmsg=$(confirm_head "$out" "$head" "$eval_base"); then
+              echo "::error::$cmsg"
+              rc=2
+              out=$(printf '%s\n%s' "$out" "$cmsg")
+            fi
             read_verdicts
           fi
           # The same publication rule as the gate job: the run is addressed by name AND head sha,
           # never "the latest run", so a dispatch can only ever update a run at the head it named.
-          runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+          # A failed read here is not "no run exists". Creating a second verdict-lanes run at this
+          # head is the one outcome this step must not produce, so the read fails closed.
+          if ! runs_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::could not read the check runs at $head, so this run cannot tell whether a verdict-lanes run already exists and will not create one: $runs_json"
+            exit 1
+          fi
+          runs=$(printf '%s' "$runs_json" | jq -r --arg h "$head" '[ .check_runs[]?
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h) ]
@@ -541,6 +759,29 @@ jobs:
           case "$runs" in
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
+
+          # A verdict-lanes run inside a cancelled check suite is a green GitHub does not count: the
+          # merge answers 405 "Required status check verdict-lanes is expected" while the check reads
+          # success at this head, and mergeable_state stays blocked. Writing to it again would make
+          # another green nobody can count, so this stops and says so. A silent blocked merge costs
+          # the same as a red one and teaches nobody. Measured at 16c1c1f1 (run 148930286131
+          # completed/success in suite 131055769187, completed/cancelled) and at 41a89e10 (run
+          # 148924869123 in suite 131049954567, completed/cancelled).
+          if [ -n "$existing" ]; then
+            existing_suite=$(printf '%s' "$runs_json" | jq -r --arg id "$existing" '.check_runs[]? | select((.id|tostring)==$id) | .check_suite.id // empty')
+            if [ -n "$existing_suite" ]; then
+              if ! suite_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/check-suites/$existing_suite"); then
+                echo "::error::could not read check suite $existing_suite for verdict-lanes $existing at $head, so its verdict cannot be trusted: $suite_json"
+                exit 1
+              fi
+              suite_concl=$(printf '%s' "$suite_json" | jq -r '.conclusion // empty')
+              if [ "$suite_concl" = "cancelled" ]; then
+                echo "::error::verdict-lanes $existing at $head sits in check suite $existing_suite, which is cancelled. GitHub does not count a check from a cancelled suite, so the merge answers 405 while this check reads success. Refusing to write over it: this head needs a new run."
+                exit 1
+              fi
+            fi
+          fi
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
@@ -591,8 +832,11 @@ jobs:
             concl="$want"
           fi
           printf '%s' "$payload" > /tmp/check.json
-          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          if ! resp=$(curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/check-runs/$existing" -d @/tmp/check.json); then
+            echo "::error::the dispatch verdict write was refused for $existing at $head: $resp"
+            exit 1
+          fi
           echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
           exit 0
 

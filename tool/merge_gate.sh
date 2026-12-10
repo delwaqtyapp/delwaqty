@@ -38,6 +38,9 @@ CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
+# The head this run was told to judge, when the caller names one. Empty means unbound, which is
+# what every other caller of this script gets.
+EXPECTED_HEAD=${EXPECTED_HEAD:-}
 NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
@@ -853,6 +856,16 @@ APPROVED BY: security reviewer
   pc=$(producers_at_head "$tmp/zold.json" "$head")
   if [ -z "$pc" ]; then pass=$((pass+1)); echo "PASS  zg a GO naming an older head contributes no producer at this one"
   else failn=$((failn+1)); echo "FAIL  zg an older GO supplied producer '$pc' at a head it does not name"; fi
+  # The judged head and the published head are one head, or nothing is published. The workflow
+  # passes the head its event carried; the gate reads the head the pull request is on now. When the
+  # two disagree the run is answering a question nobody asked it, and a success published at the
+  # older head is a GO nobody gave.
+  EXPECTED_HEAD="$head"
+  run_case "zh1 a run told to judge this head publishes its verdict" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  EXPECTED_HEAD="$other"
+  run_case "zh2 a run told to judge one head refuses to publish the answer for another" 3 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "REFUSED: this run was told to judge $other and the pull request is now at $head"
+  EXPECTED_HEAD=""
+
   # One reader for both sides: an abbreviated, backticked HEAD line names the same head whether the
   # gate is counting an approver or reading the producer, so a head whose verdicts all abbreviate
   # reads as reviewed rather than as NO VERDICT YET.
@@ -1124,6 +1137,7 @@ mutations() {
   mutate global_supersede zpc
   mutate prefix_hold_lane zpf
   mutate no_headless_nogo zpg
+  mutate no_head_binding zh2
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
@@ -1178,6 +1192,17 @@ gos_at_head() {
 judge_head() { # <dir> [approved] [produced_raw]
   local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
   head=$(jq -r .head "$dir/pr.json")
+  # The head this run was told to judge, against the head it actually read. A run that judges one
+  # head and publishes at another is how a verdict travels to a commit nobody signed: if B replaces
+  # A while A's run is queued, this function reads B, every verdict below is read for B, and a
+  # publisher that still holds A writes B's answer at A. Checked here rather than in the workflow
+  # because this is where the head is read, and the self-test calls this function directly, so the
+  # rule is exercised by the same entry point production uses. Exit 3 is its own code: not a
+  # refusal of the head (2) and not a pass (0), and a publisher must publish nothing on it.
+  if [ "$MUTANT" != "no_head_binding" ] && [ -n "${EXPECTED_HEAD:-}" ] && [ "$head" != "$EXPECTED_HEAD" ]; then
+    echo "REFUSED: this run was told to judge $EXPECTED_HEAD and the pull request is now at $head. Nothing is published at either head: a verdict for $head must not land on $EXPECTED_HEAD, and this run was not created for $head. The run for the new head publishes."
+    return 3
+  fi
   [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
   produced=$(canon_set "$produced_raw")
   ngo=$(gos_at_head "$dir/comments.json" "$head")
@@ -1273,7 +1298,10 @@ case "${1:-}" in
     self_test; exit $? ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
-    while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
+    while [ $# -gt 0 ]; do case "$1" in
+      --repo) REPO=$2; shift 2 ;;
+      --expected-head) EXPECTED_HEAD=$2; shift 2 ;;
+      *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;
   "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;

@@ -123,6 +123,12 @@ def check(root, ledger_path, owner=None, floor=LEDGER_FLOOR):
     numbers = tree_numbers(root)
     if numbers is None:
         return 2, ['check_number_free: REFUSED - no supabase/migrations under %s' % root]
+    if not numbers:
+        # An empty corpus is not a clean corpus. A glob that stops matching - a directory moved, a
+        # filename rule changed, a checkout that is not the tree it claims - reads as zero numbers
+        # and every one of them is reserved, so the check passes while certifying nothing.
+        return 2, ['check_number_free: REFUSED - %s holds no migration files, so an empty corpus is '
+                   'not a pass' % os.path.join(root, 'supabase', 'migrations')]
 
     def ordinal(n):
         return int(re.match(r'\d+', n).group(0))
@@ -211,6 +217,15 @@ def self_test():
         # 6. a ledger with no block, refusal
         d = os.path.join(tmp, 'f'); tree(d, ['1287'], block=False)
         cases.append(('a ledger with no block refuses', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 2))
+        # 6b. a corpus with no migration files at all, refusal not a pass
+        d = os.path.join(tmp, 'f2')
+        _write(os.path.join(d, 'docs', 'MIGRATION_NUMBERS.md'),
+               '# ledger\n\n<!-- RESERVATIONS: one line per number -->\n```\n1287 RESERVED keeper 2026-12-09T17:34+02:00 br\n```\n')
+        os.makedirs(os.path.join(d, 'supabase', 'migrations'), exist_ok=True)
+        code, lines = check(d, 'docs/MIGRATION_NUMBERS.md')
+        cases.append(('an empty corpus refuses', code, 2))
+        cases.append(('and the message names the directory it read',
+                      any('supabase/migrations' in l and 'empty corpus' in l for l in lines), True))
         # 7. a letter-suffixed number is matched by its letters
         d = os.path.join(tmp, 'g'); tree(d, ['424a'], block_rows='424a RESERVED keeper 2026-12-09T00:00Z br')
         cases.append(('a letter-suffixed number is reserved by its letters', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 0))

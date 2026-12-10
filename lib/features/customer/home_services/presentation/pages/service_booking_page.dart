@@ -412,6 +412,13 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
               delay: const Duration(milliseconds: 190),
               child: TextField(
                 controller: _addressController,
+                // Same reason as checkout: a single-line field keeps its
+                // scroll at the end of a long address, so the customer read
+                // the city and never saw the street. Wrapping shows it from
+                // the start; the field grows to fit the whole address at any
+                // text scale, and minLines keeps a short address one line.
+                minLines: 1,
+                maxLines: null,
                 decoration: InputDecoration(
                   hintText: l10n.selectDeliveryAddress,
                   prefixIcon: const Icon(Icons.location_on_outlined),

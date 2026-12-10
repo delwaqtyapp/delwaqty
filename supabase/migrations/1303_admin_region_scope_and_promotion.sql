@@ -3,27 +3,39 @@
 --
 -- WHY, in the order the defects were found.
 --
--- 1. `_region_in_scope` (baseline 2937-2954) returns TRUE for any user with
---    role='admin' and no row in admin_region_assignments - "unassigned admins
---    have no regional footprint, so there is nothing to scope-check against".
---    Every predicate built on it therefore treats such an admin as global:
---    `_admin_write_scope`, `has_permission` with a region, and the region
---    containment checks inside `_admin_exec_create` and `_admin_exec_region`.
---    An admin with no assignments runs everything.
+-- 1. NOT A DEFECT ANY MORE, AND THIS FILE DOES NOT REWRITE IT. The baseline
+--    body (2937-2960) did return TRUE for a user with role='admin' and no row
+--    in admin_region_assignments. 358_region_scope_depth_and_orders.sql:19
+--    replaced that body 945 migrations before this one, and the chain has
+--    returned FALSE for an unassigned admin ever since (1273:31-32 reasons from
+--    it as current). An earlier draft of this file rewrote the body from
+--    baseline text and gated on the baseline text as its pre-image, which would
+--    have aborted a normal apply at the gate and changed nothing if it had not.
+--    The rewrite is gone. The invariant belongs in the pgTAP suite, not here: a
+--    numbered migration is the wrong place to assert what an earlier migration
+--    already established.
 --
 -- 2. `assign_admin_role(p_email, p_role, p_reason)` (385) promotes a member by
 --    calling `_admin_exec_create(auth.uid(), v_uid, auth.uid(), NULL,
---    'descendants')` - p_region_id NULL. It therefore mints admins with no
---    region assignment at all, which is defect 1's input, produced by the
---    sanctioned promotion path the admin app actually calls. The RPC that can
---    carry a region, `create_admin_account`, has no call sites anywhere in the
---    tree.
+--    'descendants')` - p_region_id NULL. It mints an admin with no region
+--    assignment, through the sanctioned promotion path the admin app actually
+--    calls. Such an admin is not powerless, and that is the defect:
+--    `has_permission` gates on the region only when a region is passed
+--    (`IF p_region_id IS NOT NULL AND NOT public._region_in_scope(...) THEN
+--    RETURN false` in 000_baseline.sql), so every region-scoped predicate
+--    refuses them while every NULL-region one still passes, including the
+--    default matrix that carries ADMIN_ROLE_ASSIGN. Two guards disagree about
+--    the same admin. The RPC that can carry a region, `create_admin_account`,
+--    has no call sites anywhere in the tree.
 --
--- 3. `admin_assign_region_by_id` guards on `is_admin() OR owner` and then
---    INSERTs into admin_region_assignments directly, with no check that the
---    region is inside the caller's scope and no bar on the caller being the
---    target. That is the same widening path 1302 closed on the table, still
---    open through a definer function. Its call sites, recorded here as asked:
+-- 3. `admin_assign_region_by_id` guards on `is_admin() OR owner` in the
+--    baseline body, then INSERTs into admin_region_assignments directly. 534
+--    made the wrapper owner-only and 885 replaced that with
+--    `_assert_may_appoint(..., 'ADMIN_REGION_ASSIGN')`, so the region is
+--    appointment-checked today. What the wrapper still lacks is the
+--    explicit-grant check and the executor's audit, because it writes the table
+--    instead of delegating. Routing it through `_admin_exec_region` is defence
+--    in depth, not a second open door. Its call sites, recorded here as asked:
 --      lib/features/admin/member_management/presentation/pages/member_drawer.dart:3213
 --      lib/features/admin/member_management/presentation/pages/member_operations_center.dart:1244
 --      lib/features/admin/presentation/pages/admin_hierarchy_page.dart:515
@@ -87,60 +99,30 @@ BEGIN
     v_missing := v_missing || 'admin_assign_region_by_id(text,uuid,text) is missing';
   END IF;
 
-  -- The two bodies this file rewrites are compared with the text they are
-  -- expected to have, not probed for substrings. The previous version of this
-  -- gate accepted a body if it contained 'RETURN true;' and
-  -- 'admin_region_assignments', so a body carrying both and something extra
-  -- passed - the same proxy a substring check always is. `prosrc` is the text
-  -- between the dollar tags, so the comparison does not depend on how the catalog
-  -- renders a definition.
+  -- The one body this file rewrites is compared with the text the chain has at
+  -- this point, not with baseline. `_admin_exec_region`'s live body is
+  -- baseline:1116 with 658:190-191 injected by anchor surgery, and 658 injects
+  -- BEFORE its anchor (658:243-252 does replace(v_def, anchor, ins || anchor)),
+  -- so the comment and the PERFORM are the first statements in the body, above
+  -- the self-target guard. Production agrees: the live body was read on
+  -- 2026-12-06 at prosrc md5 ab4e2e4eea3f76719ac76997d4995cc4 and shows that
+  -- order (supabase/baseline/production_functions_2026_12_06.sql:337-346).
   --
-  -- This is stricter than it was, deliberately: the file replaces both bodies
-  -- wholesale, so a pre-image that has drifted - even by a comment - is a body
-  -- this file would silently discard. It refuses and prints the actual body
-  -- instead.
-  SELECT prosrc INTO v_body
-    FROM pg_proc WHERE oid = 'public._region_in_scope(uuid,uuid)'::regprocedure;
-  IF regexp_replace(v_body, '\s+', ' ', 'g')
-     IS DISTINCT FROM regexp_replace($x$
-BEGIN
-  IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'owner') THEN
-    RETURN true;
-  END IF;
-  IF p_uid IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'admin')
-     AND NOT EXISTS (
-       SELECT 1 FROM public.admin_region_assignments
-       WHERE admin_id = p_uid
-     ) THEN
-    RETURN true;
-  END IF;
-  RETURN EXISTS (
-    SELECT 1 FROM public.admin_region_assignments a
-    WHERE a.admin_id = p_uid
-      AND (
-        (a.scope = 'self' AND a.region_id = p_region_id)
-        OR (a.scope = 'descendants' AND p_region_id IN (
-          WITH RECURSIVE covered AS (
-            SELECT id FROM public.regions WHERE id = a.region_id
-            UNION ALL
-            SELECT r.id FROM public.regions r
-            JOIN covered c ON r.parent_region_id = c.id
-          )
-          SELECT id FROM covered
-        ))
-      )
-  );
-END;
-$x$, '\s+', ' ', 'g') THEN
-    v_missing := v_missing || format('_region_in_scope is not the body 1303 rewrites (000_baseline.sql:2937); it reads: %s', left(v_body, 400));
-  END IF;
+  -- A restore that puts those two lines AFTER the self-target guard is not the
+  -- same function: a self-target raises before the grant check runs, so the
+  -- check is skipped exactly where an interested caller would aim it. Placement
+  -- is part of the body, and this comparison is exact.
+  --
+  -- `_region_in_scope` is not compared here because this file no longer
+  -- rewrites it. 358 owns that body.
 
   SELECT prosrc INTO v_body
     FROM pg_proc WHERE oid = 'public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure;
   IF regexp_replace(v_body, '\s+', ' ', 'g')
      IS DISTINCT FROM regexp_replace($x$
 BEGIN
+  -- 658: the approver must hold the code, covering the target region. /* 658 */
+  PERFORM public._exec_requires_grant(p_actor, 'ADMIN_REGION_ASSIGN', p_region_id);
   IF p_admin_id = p_actor THEN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
@@ -170,7 +152,7 @@ BEGIN
                        'scope', p_scope));
 END;
 $x$, '\s+', ' ', 'g') THEN
-    v_missing := v_missing || format('_admin_exec_region is not the body 1303 rewrites (000_baseline.sql:1116); it reads: %s', left(v_body, 400));
+    v_missing := v_missing || format('_admin_exec_region is not the chain body this file rewrites (000_baseline.sql:1116 with 658:190-191 injected above the self-target guard); it reads: %s', left(v_body, 400));
   END IF;
 
   IF array_length(v_missing, 1) IS NOT NULL THEN
@@ -179,39 +161,10 @@ $x$, '\s+', ' ', 'g') THEN
 END
 $gate$;
 
--- ── 1. An admin with no assignments is scoped to nothing ─────────────────────
-CREATE OR REPLACE FUNCTION public._region_in_scope(p_uid uuid, p_region_id uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  -- The owner is unconditional and stays that way.
-  IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'owner') THEN
-    RETURN true;
-  END IF;
-  -- 1303: an admin with no assignment used to return TRUE here, on the theory
-  -- that there was nothing to scope-check against. There is: the absence of an
-  -- assignment. An admin who runs no branch runs nothing.
-  RETURN EXISTS (
-    SELECT 1 FROM public.admin_region_assignments a
-    WHERE a.admin_id = p_uid
-      AND (
-        (a.scope = 'self' AND a.region_id = p_region_id)
-        OR (a.scope = 'descendants' AND p_region_id IN (
-          WITH RECURSIVE covered AS (
-            SELECT id FROM public.regions WHERE id = a.region_id
-            UNION ALL
-            SELECT r.id FROM public.regions r
-            JOIN covered c ON r.parent_region_id = c.id
-          )
-          SELECT id FROM covered
-        ))
-      )
-  );
-END;
-$function$;
+-- ── 1. (removed) `_region_in_scope` ──────────────────────────────────────────
+-- 358 owns this body and has since it was written; see the header. Asserting the
+-- invariant here would be a test wearing a migration's clothes, and rewriting
+-- the body from baseline text is what the earlier draft did wrong.
 
 -- ── 2. The owner may change their own scope; nobody else may ─────────────────
 -- Everything else in this executor is left as it is: self-target refusal,
@@ -223,6 +176,8 @@ CREATE OR REPLACE FUNCTION public._admin_exec_region(p_actor uuid, p_admin_id uu
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
+  -- 658: the approver must hold the code, covering the target region. /* 658 */
+  PERFORM public._exec_requires_grant(p_actor, 'ADMIN_REGION_ASSIGN', p_region_id);
   IF p_admin_id = p_actor AND NOT public._is_owner_uid(p_actor) THEN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
@@ -432,12 +387,19 @@ DECLARE
   v_n int;
   v_note text;
 BEGIN
-  v_def := pg_get_functiondef('public._region_in_scope(uuid,uuid)'::regprocedure);
-  IF position('u.role = ''admin''' in v_def) > 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _region_in_scope still carries the unassigned-admin branch';
+  -- 1303 rewrites one body and this is it. The grant line 658 injected must
+  -- still be present, and must still sit above the self-target guard: a body
+  -- that keeps the line but moves it below the guard skips the check on a
+  -- self-target, which is the hole this assertion exists for. Both halves are
+  -- asserted, because either one alone passes on a function that is not the one
+  -- the chain had.
+  v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
+  IF position('PERFORM public._exec_requires_grant(p_actor, ''ADMIN_REGION_ASSIGN'', p_region_id);' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 postcheck: _admin_exec_region lost the ADMIN_REGION_ASSIGN grant check 658 injected';
   END IF;
-  IF position('u.role = ''owner''' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 postcheck: _region_in_scope lost its owner branch';
+  IF position('PERFORM public._exec_requires_grant(p_actor, ''ADMIN_REGION_ASSIGN'', p_region_id);' in v_def)
+     > position('IF p_admin_id = p_actor' in v_def) THEN
+    RAISE EXCEPTION '1303 postcheck: the ADMIN_REGION_ASSIGN grant check sits below the self-target guard, so a self-target skips it';
   END IF;
 
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);

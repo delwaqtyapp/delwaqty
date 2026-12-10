@@ -1,60 +1,40 @@
 -- Rollback for 1303: put the four function bodies back and drop the
 -- four-argument promotion RPC.
 --
--- This restores three known holes on purpose - an unassigned admin is global
--- again, a promotion can mint one, and admin_assign_region_by_id writes the
--- assignment table itself with `is_admin()` as its only guard - because a
--- rollback's job is the pre-state, not the desired state. Re-applying 1303 is
--- the way back.
+-- This restores two known holes on purpose - a promotion can mint an admin with
+-- no region assignment, and admin_assign_region_by_id writes the assignment
+-- table itself instead of delegating to the executor - because a rollback's job
+-- is the pre-state, not the desired state. Re-applying 1303 is the way back.
+--
+-- It does NOT restore `_region_in_scope`. 1303 no longer rewrites that body:
+-- 358 owns it and has since it was written. Putting the pre-358 text back here
+-- would reintroduce the unassigned-admin branch the chain removed 945 migrations
+-- ago, and a rollback that restores a state older than the chain is how a
+-- control gets lost.
+--
+-- On the 658 lines below, because placement is the whole point: 658:243-252 does
+-- replace(v_def, anchor, ins || anchor), so its injection lands BEFORE the
+-- anchor and the grant check is the first statement in the body, above the
+-- self-target guard. A restore that puts it AFTER the guard skips the grant
+-- check on a self-target, and it looks correct while doing it. The body below is
+-- the one production ran on 2026-12-06 at prosrc md5
+-- ab4e2e4eea3f76719ac76997d4995cc4
+-- (supabase/baseline/production_functions_2026_12_06.sql:337-346).
 --
 -- Pre-state, per body:
---   _region_in_scope        baseline 2937-2954, including the unassigned-admin
---                           branch that returns TRUE
---   _admin_exec_region      baseline 1116, self-target refused for everyone
+--   _admin_exec_region      the chain body at 1303: baseline 1116 with
+--                           658:190-191 injected above the self-target guard
 --   assign_admin_role       (text,text,text) as 385 wrote it, calling
 --                           _admin_exec_create with p_region_id NULL
---   admin_assign_region_by_id  baseline 3837, INSERTing into
---                           admin_region_assignments directly
+--   admin_assign_region_by_id  the post-885 body: 534's delegating wrapper with
+--                           885's replacement of the owner-only guard
+--                           (885:200-206)
 --
 -- Postcheck proves the pre-state came back, not that some desired end state is
 -- present.
 
-CREATE OR REPLACE FUNCTION public._region_in_scope(p_uid uuid, p_region_id uuid)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-BEGIN
-  IF EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'owner') THEN
-    RETURN true;
-  END IF;
-  IF p_uid IS NOT NULL
-     AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = p_uid AND u.role = 'admin')
-     AND NOT EXISTS (
-       SELECT 1 FROM public.admin_region_assignments
-       WHERE admin_id = p_uid
-     ) THEN
-    RETURN true;
-  END IF;
-  RETURN EXISTS (
-    SELECT 1 FROM public.admin_region_assignments a
-    WHERE a.admin_id = p_uid
-      AND (
-        (a.scope = 'self' AND a.region_id = p_region_id)
-        OR (a.scope = 'descendants' AND p_region_id IN (
-          WITH RECURSIVE covered AS (
-            SELECT id FROM public.regions WHERE id = a.region_id
-            UNION ALL
-            SELECT r.id FROM public.regions r
-            JOIN covered c ON r.parent_region_id = c.id
-          )
-          SELECT id FROM covered
-        ))
-      )
-  );
-END;
-$function$;
+-- `_region_in_scope` is deliberately not restored here; see the header. 358 owns
+-- that body.
 
 CREATE OR REPLACE FUNCTION public._admin_exec_region(p_actor uuid, p_admin_id uuid, p_region_id uuid, p_scope text DEFAULT 'descendants'::text)
  RETURNS void
@@ -63,6 +43,8 @@ CREATE OR REPLACE FUNCTION public._admin_exec_region(p_actor uuid, p_admin_id uu
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 BEGIN
+  -- 658: the approver must hold the code, covering the target region. /* 658 */
+  PERFORM public._exec_requires_grant(p_actor, 'ADMIN_REGION_ASSIGN', p_region_id);
   IF p_admin_id = p_actor THEN
     RAISE EXCEPTION 'Cannot change your own scope';
   END IF;
@@ -98,72 +80,13 @@ CREATE OR REPLACE FUNCTION public.admin_assign_region_by_id(p_email text, p_regi
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-DECLARE
-  v_admin_id uuid;
-  v_region_name text;
 BEGIN
-  IF NOT (public.is_admin() OR public._is_owner_uid(auth.uid())) THEN
-    RAISE EXCEPTION 'FORBIDDEN';
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'APPOINT_NO_PERMISSION' USING ERRCODE = '42501';
   END IF;
-
-  IF p_scope NOT IN ('self', 'descendants') THEN
-    RAISE EXCEPTION 'INVALID_SCOPE';
-  END IF;
-
-  SELECT id INTO v_admin_id
-    FROM public.users
-   WHERE lower(email) = lower(btrim(p_email))
-      OR id::text = btrim(p_email)
-      OR phone = btrim(p_email)
-   LIMIT 1;
-
-  IF v_admin_id IS NULL THEN
-    RAISE EXCEPTION 'ADMIN_NOT_FOUND';
-  END IF;
-
-  SELECT COALESCE(name_ar, name_en) INTO v_region_name
-    FROM public.regions
-   WHERE id = p_region_id;
-
-  IF v_region_name IS NULL THEN
-    RAISE EXCEPTION 'REGION_NOT_FOUND';
-  END IF;
-
-  INSERT INTO public.admin_region_assignments (
-    admin_id, region_id, scope, created_by
-  ) VALUES (
-    v_admin_id, p_region_id, p_scope, auth.uid()
-  )
-  ON CONFLICT (admin_id, region_id) DO UPDATE
-    SET scope = EXCLUDED.scope,
-        created_by = EXCLUDED.created_by;
-
-  UPDATE public.users
-     SET region_id = p_region_id,
-         updated_at = now()
-   WHERE id = v_admin_id;
-
-  INSERT INTO public.user_region_preferences (
-    user_id, region_id, source, updated_at
-  ) VALUES (
-    v_admin_id, p_region_id, 'verified', now()
-  )
-  ON CONFLICT (user_id) DO UPDATE
-    SET region_id = EXCLUDED.region_id,
-        source = 'verified',
-        updated_at = now();
-
-  IF to_regclass('public.admin_users') IS NOT NULL THEN
-    BEGIN
-      UPDATE public.admin_users
-         SET region_id = p_region_id,
-             region_name = v_region_name,
-             updated_at = now()
-       WHERE user_id = v_admin_id OR lower(email) = lower(btrim(p_email));
-    EXCEPTION WHEN OTHERS THEN
-      NULL;
-    END;
-  END IF;
+  PERFORM public._assert_may_appoint(auth.uid(), NULL,
+    public._region_level(p_region_id), p_region_id, 'ADMIN_REGION_ASSIGN');
+  PERFORM public._legacy_admin_assign_region_by_id(p_email => p_email, p_region_id => p_region_id, p_scope => p_scope);
 END;
 $function$;
 
@@ -308,14 +231,26 @@ DO $post$
 DECLARE
   v_def text;
 BEGIN
-  v_def := pg_get_functiondef('public._region_in_scope(uuid,uuid)'::regprocedure);
-  IF position('u.role = ''admin''' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: _region_in_scope did not get its unassigned-admin branch back';
+  -- The pre-state body must carry 658's grant check AND carry it above the
+  -- self-target guard. Either half alone passes on a function that is not the
+  -- one the chain had, and the second half is the one that matters: below the
+  -- guard, a self-target raises before the check runs.
+  v_def := pg_get_functiondef('public._admin_exec_region(uuid,uuid,uuid,text)'::regprocedure);
+  IF position('PERFORM public._exec_requires_grant(p_actor, ''ADMIN_REGION_ASSIGN'', p_region_id);' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: _admin_exec_region did not get 658''s ADMIN_REGION_ASSIGN grant check back';
+  END IF;
+  IF position('PERFORM public._exec_requires_grant(p_actor, ''ADMIN_REGION_ASSIGN'', p_region_id);' in v_def)
+     > position('IF p_admin_id = p_actor' in v_def) THEN
+    RAISE EXCEPTION '1303 rollback postcheck: the restored grant check sits below the self-target guard, so a self-target skips it';
   END IF;
 
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);
-  IF position('INSERT INTO public.admin_region_assignments' in v_def) = 0 THEN
-    RAISE EXCEPTION '1303 rollback postcheck: admin_assign_region_by_id did not get its direct insert back';
+  IF position('_legacy_admin_assign_region_by_id' in v_def) = 0
+     OR position('_assert_may_appoint' in v_def) = 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: admin_assign_region_by_id is not the post-885 wrapper (534 delegation with 885 gate)';
+  END IF;
+  IF position('INSERT INTO public.admin_region_assignments' in v_def) > 0 THEN
+    RAISE EXCEPTION '1303 rollback postcheck: admin_assign_region_by_id still writes the assignment table itself';
   END IF;
 
   IF to_regprocedure('public.assign_admin_role(text,text,text)') IS NULL THEN

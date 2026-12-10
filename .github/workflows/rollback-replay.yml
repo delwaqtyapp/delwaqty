@@ -1,0 +1,118 @@
+name: rollback replay
+
+# A rollback file is parsed in CI and never executed. That is the gap this closes: a
+# rollback that cannot run reads exactly like one that can, and the only way to tell
+# them apart is to run it and then apply the migration again on top of it.
+#
+# ON DEMAND ONLY. This is not a required context and must not become one until it has
+# run clean on a real file. It takes one migration per run because the chain is built
+# once: a chain per pull request, twice, is not affordable and is not what the proof
+# needs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      migration_file:
+        description: 'The migration whose rollback is executed, e.g. supabase/migrations/1303_admin_region_scope_and_promotion.sql'
+        required: true
+      rollback_file:
+        description: 'Optional. Defaults to supabase/rollback/<migration name without .sql>_rollback.sql'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: rollback replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Install the SQL parser
+        # tool/apply_migration_chain.py refuses to run without pglast: its
+        # transaction-control check is a parse of each file, not a scan of its text.
+        run: |
+          python3 -m pip install --disable-pip-version-check --quiet 'pglast==8.9'
+
+      - name: Resolve the two files
+        id: files
+        run: |
+          set -euo pipefail
+          MIGRATION="${{ github.event.inputs.migration_file }}"
+          ROLLBACK="${{ github.event.inputs.rollback_file }}"
+          if [ -z "$ROLLBACK" ]; then
+            STEM="$(basename "$MIGRATION" .sql)"
+            ROLLBACK="supabase/rollback/${STEM}_rollback.sql"
+          fi
+          if [ ! -f "$MIGRATION" ]; then
+            echo "::error file=$MIGRATION::the migration named on the dispatch does not exist in this tree"
+            exit 1
+          fi
+          if [ ! -f "$ROLLBACK" ]; then
+            echo "::error file=$ROLLBACK::no rollback file for $MIGRATION - if this migration has no rollback, that is the finding, not a reason to skip"
+            exit 1
+          fi
+          echo "migration=$MIGRATION" >> "$GITHUB_OUTPUT"
+          echo "rollback=$ROLLBACK" >> "$GITHUB_OUTPUT"
+          echo "replaying $MIGRATION with $ROLLBACK"
+
+      - name: Apply, roll back, re-apply
+        env:
+          MIGRATION: ${{ steps.files.outputs.migration }}
+          ROLLBACK: ${{ steps.files.outputs.rollback }}
+        # Three named lines, one per exit code, so a reader does not have to infer
+        # which step was which. A step that cannot stand up the database FAILS with a
+        # reason; it never skips, because a skip that reads as a pass is the defect
+        # this workflow exists to close.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+
+          set +e
+          tool/start_local_db.sh --debug
+          RC1=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_1_APPLY_MIGRATION=$RC1"
+          if [ "$RC1" -ne 0 ]; then
+            echo "::error::the chain did not build, so $MIGRATION was never applied and nothing was replayed. This is a failure, not a skip."
+            exit 1
+          fi
+
+          set +e
+          psql "$DB" -v ON_ERROR_STOP=1 -f "$ROLLBACK" > /tmp/rollback_replay_2.log 2>&1
+          RC2=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_2_ROLLBACK=$RC2"
+          cat /tmp/rollback_replay_2.log
+          if [ "$RC2" -ne 0 ]; then
+            echo "::error file=$ROLLBACK::the rollback did not run to completion against the chain-built database"
+            exit 1
+          fi
+
+          set +e
+          psql "$DB" -v ON_ERROR_STOP=1 -f "$MIGRATION" > /tmp/rollback_replay_3.log 2>&1
+          RC3=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_3_REAPPLY=$RC3"
+          cat /tmp/rollback_replay_3.log
+          if [ "$RC3" -ne 0 ]; then
+            echo "::error file=$MIGRATION::the rollback ran but the migration would not apply again - the restore and the pin disagree, and this file is not re-applicable"
+            exit 1
+          fi
+
+          {
+            echo "## rollback replay: $MIGRATION"
+            echo
+            echo "| step | exit |"
+            echo "|---|---|"
+            echo "| 1 apply (chain) | $RC1 |"
+            echo "| 2 rollback | $RC2 |"
+            echo "| 3 re-apply | $RC3 |"
+          } >> "$GITHUB_STEP_SUMMARY"

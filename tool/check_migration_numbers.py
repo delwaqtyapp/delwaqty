@@ -51,22 +51,28 @@ from pathlib import Path
 NUMBER_RE = re.compile(r"^(\d+)([A-Za-z]*)_")
 
 MERGE_RULE = """
-Migration numbers are assigned BEFORE the file is cut, by the keeper, from the
-ledger in docs/MIGRATION_NUMBERS.md. Ask for a number, the keeper records the
-reservation against your lane, and the file carries that number from its first
-commit. Same rule as ADRs, for the same reason.
+Migration numbers are allocated by the keeper before any file is named. The
+reserved list is docs/MIGRATION_NUMBERS.md: one row per number from 1002 up, with
+its lane, its file or branch, and its state. Ask for a number and name your file
+after the one you were given. A number once reserved is held until it lands or is
+released.
 
-There IS an allocation list to read, and this is the one sentence that used to
-say there was not: the RESERVATIONS block in docs/MIGRATION_NUMBERS.md. Two
-lanes cannot both hold a number there, and a number another lane holds is not
-free because its file is not visible on an open PR yet - "pick the next number
-above master's top" understates the claims above it by more than thirty numbers,
-which is how 1286 and 1314 were each claimed twice.
+The rule this text used to state - "assigned at merge time, by whoever merges, the
+highest number on live master plus one" - is gone and must not be restored.
+Master's visible top is not the top of the reserved list, because a reservation is
+not a file yet: on 2026-12-10 two lanes working from it picked 1314 within a
+minute of each other, and a lane that reads only the tree cannot see a number
+another lane already holds.
 
-This guard fires on two files that would both exist in supabase/migrations after
-the merge. A file numbered below master's high-water mark is not a duplicate and
-is not reported here - but it still needs a ledger row, which
-tool/check_number_free.py and tool/check_ledger_merge_coverage.py ask about.
+If you are reading this, your PR is holding a number that is not yours. Take the
+number the keeper allocates in its place and rename your own file. The merge does
+not renumber anything, and editing a file to make a merge work is the defect this
+check exists to catch.
+
+This guard fires only on two files that would both exist in supabase/migrations
+after the merge. A file numbered below master's high-water mark is not a
+duplicate and is not reported; the reservation check, tool/check_number_free.py,
+is the one that reads the ledger.
 """
 
 

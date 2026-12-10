@@ -489,6 +489,18 @@ A number once reserved is held until it lands or is released. Do not work out "t
 
 If two files do meet at one number, the lane that arrived second renames its own file to the number the keeper allocates, in its own PR - the merge never does it. `tool/check_number_free.py` refuses a pull request that names a number the ledger does not record for it. `tool/check_migration_numbers.py` refuses two files under one number inside one tree, and deliberately does not fire on a number below master's high-water mark, because a single tree cannot see another branch's claim. `tool/check_ledger_merge_coverage.py` refuses a ledger row that was dropped or renumbered on the way to master.
 
+### Taking a pre-image pin
+
+A pin must come from the body the applier runs, not from the last file in the tree that writes the function. For most functions those are the same. For any function a DO-block splice has touched they are not, and the difference is invisible to a grep. `cancel_order` on 2026-12-10: `503_admin_order_hardening.sql` is the last file in the tree that writes it, `652_thread_region_into_permission_checks.sql` splices a region check into both of its permission branches, and the applied body is 4490 characters where 503's text is 4312 - 178 apart, with two `/* 652 */` markers inside the body as the evidence.
+
+So build a database from the chain and read the pin out of it:
+
+    psql "$DB" -X -qAt -c "select md5(prosrc), length(prosrc) from pg_proc where oid = 'public.cancel_order(uuid,text)'::regprocedure"
+    psql "$DB" -X -qAt -c "select pg_get_functiondef('public.cancel_order(uuid,text)'::regprocedure)" > cancel_order.def
+    sha256sum cancel_order.def
+
+Record the md5, the length and the sha256 of the definition file in the migration header, and give the definition file to whoever reviews the pin. A pin taken from a file is a guess about the database; a pin taken from the database is a fact about it. When the two disagree the database wins, and the disagreement is worth reporting on its own, because it means a splice is doing something a static read cannot see.
+
 ### The number decides what has already run
 
 On a PR branch, that branch's migrations and master's are applied together, in numeric order. A migration's number therefore decides which files have run before it, and an anchor has to exist at that point, not merely on the author's branch.

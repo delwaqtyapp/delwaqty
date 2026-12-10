@@ -311,7 +311,6 @@ install_case() { # $1 = migration|body, $2 = body file
 
 sale_sql() { # $1 = out file, $2 = key
   cat > "$1" <<SQL
-\\set ON_ERROR_STOP 0
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', '$OWNER', true);
 SELECT public.pos_create_sale(
@@ -384,12 +383,17 @@ run_case() { # $1 = migration|body, $2 = body file, $3 = case name, $4 = expect 
   done
 
   sed -i "s#^\\\\echo __SALE_DONE__#SELECT pg_advisory_lock($GATE_A); -- gate: blocks until the holder releases\n\\\\echo __SALE_DONE__#" "$WORK/a.sql"
-  PGAPPNAME=h945_a psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/a.sql" > "$WORK/a.out" 2>&1 &
+  # ON_ERROR_STOP=0 on purpose, and stated here rather than inside the generated file: these two
+  # sessions are judged by what the sale DID, and a case whose sale is expected to fail still has to
+  # reach its own \echo marker and COMMIT/ROLLBACK. The flag belongs to whoever reads this call -
+  # a `\set ON_ERROR_STOP 0` in the file overrode the caller's value silently, so a `-v` passed here
+  # was not a guard at all.
+  PGAPPNAME=h945_a psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=0 -f "$WORK/a.sql" > "$WORK/a.out" 2>&1 &
   local A=$!
   # A must now be holding its open transaction, waiting on the gate
   wait_for h945_a advisory 100 || { echo "--- A said:"; cat "$WORK/a.out"; kill "$A" "$HOLDER" 2>/dev/null; fail_case "$name: session A never reached the gate"; }
 
-  PGAPPNAME=h945_b psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/b.sql" > "$WORK/b.out" 2>&1 &
+  PGAPPNAME=h945_b psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=0 -f "$WORK/b.sql" > "$WORK/b.out" 2>&1 &
   local B=$!
 
   if [ -n "$wantlock" ]; then
@@ -442,7 +446,6 @@ case4() { # $1 = migration|body, $2 = body file, $3 = case name
   install_case "$1" "$2"
   reset_fixture
   cat > "$WORK/c4.sql" <<SQL
-\set ON_ERROR_STOP 0
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', '$OWNER', true);
 SELECT public.pos_create_sale(
@@ -454,7 +457,10 @@ SELECT public.pos_create_sale(
 \echo __C4_DONE__
 ROLLBACK;
 SQL
-  psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=1 -f "$WORK/c4.sql" > "$WORK/c4.out" 2>&1
+  # Same reason as the two sessions above: this case EXPECTS OUT_OF_STOCK, so the file has to survive
+  # it and reach \echo __C4_DONE__ and ROLLBACK. The refusal is judged by the greps below, not by
+  # psql's status.
+  psql "$DB_URL" -X -q -At -v ON_ERROR_STOP=0 -f "$WORK/c4.sql" > "$WORK/c4.out" 2>&1
   grep -q 'OUT_OF_STOCK' "$WORK/c4.out" \
     || { echo "--- the call said:"; cat "$WORK/c4.out"; fail_case "$3: expected OUT_OF_STOCK"; }
   if grep -q '23505\|duplicate key' "$WORK/c4.out"; then

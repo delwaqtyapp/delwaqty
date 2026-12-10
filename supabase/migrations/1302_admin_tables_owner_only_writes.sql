@@ -222,34 +222,115 @@ DECLARE
   v_bad text;
   v_n int;
 BEGIN
-  SELECT string_agg(format('%s.%s (%s)', p.tablename, p.policyname, p.cmd), ', ')
+  -- Every policy on the three tables is compared against the text this file
+  -- wrote: the command, the roles it applies to, USING and WITH CHECK.
+  --
+  -- The comparison is a signature of the expression, not its text: the tokens in
+  -- order, each annotated with its nesting depth, as token@depth. Before the
+  -- tokens are taken, the expression is lowercased, the `public.` qualifier is
+  -- dropped and whitespace is discarded; parentheses become tokens and the depth
+  -- of a token is the number of unclosed `(` before it. Two consequences, both
+  -- wanted. It does not pin pg_get_expr's parenthesisation or schema
+  -- qualification, which are the deparser's taste and not the policy's meaning.
+  -- And it does distinguish `a AND (b OR c)` from `(a AND b) OR c`, which a bare
+  -- token sequence cannot: the OR sits one level deeper in the first. What it
+  -- will not catch is a rewrite that keeps both the tokens and their depths and
+  -- changes the meaning anyway, which I could not construct.
+  --
+  -- The roles half is the one this file cannot leave implicit. All seven
+  -- policies are `TO authenticated`, which is what makes `anon` match nothing on
+  -- these tables; a later file, or a hand-written policy on production, that
+  -- recreates one of them `TO public` would otherwise pass every assertion here.
+  WITH expect(tablename, policyname, cmd, qual, chk) AS (
+    VALUES
+      ('admin_management', 'admin_management owner all', 'ALL',
+       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
+      ('admin_permission_grants', 'admin_permission_grants owner all', 'ALL',
+       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
+      ('admin_region_assignments', 'admin_region_assignments owner all', 'ALL',
+       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
+      ('admin_region_assignments', 'admin_region_assignments country admin select', 'SELECT',
+       'public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL AND public._is_country_admin_uid(auth.uid()) AND public._region_in_scope(auth.uid(), region_id))',
+       ''),
+      ('admin_permission_grants', 'admin_permission_grants country admin select', 'SELECT',
+       'public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL AND public._is_country_admin_uid(auth.uid()) AND public._region_in_scope(auth.uid(), region_id))',
+       ''),
+      ('admin_management', 'admin_management self read', 'SELECT',
+       'admin_id = auth.uid()', ''),
+      ('admin_region_assignments', 'admin_region_assignments self read', 'SELECT',
+       'admin_id = auth.uid()', '')
+  ),
+  expr AS (
+    SELECT 'expected' AS side, e.tablename, e.policyname, e.cmd, NULL::text AS roles,
+           e.qual AS expr, 'qual' AS col
+      FROM expect e
+    UNION ALL
+    SELECT 'expected', e.tablename, e.policyname, e.cmd, NULL, e.chk, 'chk'
+      FROM expect e
+    UNION ALL
+    SELECT 'actual', p.tablename, p.policyname, p.cmd::text, array_to_string(p.roles, ','),
+           coalesce(p.qual, ''), 'qual'
+      FROM pg_policies p
+     WHERE p.schemaname = 'public'
+       AND p.tablename IN ('admin_management', 'admin_permission_grants', 'admin_region_assignments')
+    UNION ALL
+    SELECT 'actual', p.tablename, p.policyname, p.cmd::text, array_to_string(p.roles, ','),
+           coalesce(p.with_check, ''), 'chk'
+      FROM pg_policies p
+     WHERE p.schemaname = 'public'
+       AND p.tablename IN ('admin_management', 'admin_permission_grants', 'admin_region_assignments')
+  ),
+  tok AS (
+    SELECT x.side, x.tablename, x.policyname, x.cmd, x.roles, x.col, i.i AS pos, a.arr[i.i] AS tok,
+           array_to_string(a.arr[1:(i.i - 1)], '') AS prefix
+      FROM expr x
+      CROSS JOIN LATERAL (
+        SELECT string_to_array(
+                 trim(regexp_replace(replace(lower(x.expr), 'public.', ''), '([(),])', ' \1 ', 'g')),
+                 ' ') AS arr
+      ) a
+      CROSS JOIN LATERAL generate_subscripts(a.arr, 1) AS i(i)
+     WHERE a.arr[i.i] <> ''
+  ),
+  sig AS (
+    SELECT side, tablename, policyname, cmd, roles, col,
+           string_agg(tok || '@' || (
+             (length(prefix) - length(replace(prefix, '(', '')))
+             - (length(prefix) - length(replace(prefix, ')', '')))
+           ), ' ' ORDER BY pos) AS sig
+      FROM tok
+     GROUP BY side, tablename, policyname, cmd, roles, col
+  ),
+  per_policy AS (
+    SELECT side, tablename, policyname,
+           max(cmd) AS cmd, max(roles) AS roles,
+           max(sig) FILTER (WHERE col = 'qual') AS qual,
+           max(sig) FILTER (WHERE col = 'chk')  AS chk
+      FROM sig
+     GROUP BY side, tablename, policyname
+  )
+  SELECT string_agg(
+           format('%s.%s %s', coalesce(n.tablename, a.tablename), coalesce(n.policyname, a.policyname),
+             CASE
+               WHEN n.tablename IS NULL THEN 'is on the table and this file does not create it'
+               WHEN a.tablename IS NULL THEN 'is created by this file and is not on the table'
+               WHEN a.cmd IS DISTINCT FROM n.cmd THEN 'has cmd ' || a.cmd || ', expected ' || n.cmd
+               WHEN a.roles IS DISTINCT FROM 'authenticated' THEN
+                 'applies to roles {' || coalesce(a.roles, '') || '}, expected {authenticated}'
+               WHEN a.qual IS DISTINCT FROM n.qual THEN
+                 'USING is ' || coalesce(nullif(a.qual, ''), '<none>') || ', expected ' || coalesce(nullif(n.qual, ''), '<none>')
+               ELSE 'WITH CHECK is ' || coalesce(nullif(a.chk, ''), '<none>') || ', expected ' || coalesce(nullif(n.chk, ''), '<none>')
+             END), ' | ')
     INTO v_bad
-    FROM pg_policies p
-   WHERE p.schemaname = 'public'
-     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
-     AND p.cmd IN ('ALL','INSERT','UPDATE','DELETE')
-     AND (
-       (p.qual IS NOT NULL AND p.qual NOT LIKE '%_is_owner_uid%')
-       OR (p.with_check IS NOT NULL AND p.with_check NOT LIKE '%_is_owner_uid%')
-     );
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '1302 postcheck: a write policy on an admin table does not read the owner: %', v_bad;
-  END IF;
-
-  -- every SELECT-capable policy that is not the owner policy must name the row
-  SELECT string_agg(format('%s.%s reads %s', p.tablename, p.policyname, coalesce(p.qual, '<none>')), ' | ')
-    INTO v_bad
-    FROM pg_policies p
-   WHERE p.schemaname = 'public'
-     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
-     AND p.cmd IN ('ALL','SELECT')
-     AND p.qual IS NOT NULL
-     AND p.qual NOT LIKE '%_is_owner_uid%'
-     AND p.qual NOT LIKE '%region_id%'
-     AND p.qual NOT LIKE '%admin_id%';
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '1302 postcheck: a non-owner SELECT on an admin table is not scoped by the row: %', v_bad;
-  END IF;
+    FROM (SELECT * FROM per_policy WHERE side = 'expected') n
+    FULL JOIN (SELECT * FROM per_policy WHERE side = 'actual') a
+      ON a.tablename = n.tablename AND a.policyname = n.policyname
+   WHERE n.tablename IS NULL
+      OR a.tablename IS NULL
+      OR a.cmd IS DISTINCT FROM n.cmd
+      OR a.roles IS DISTINCT FROM 'authenticated'
+      OR a.qual IS DISTINCT FROM n.qual
+      OR a.chk IS DISTINCT FROM n.chk;
 
   SELECT count(*) INTO v_n
     FROM pg_policies p
@@ -257,31 +338,6 @@ BEGIN
      AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments');
   IF v_n <> 7 THEN
     RAISE EXCEPTION '1302 postcheck: expected 7 policies on the three tables, found %. Nothing else may remain: a policy this file did not create is a policy it did not decide.', v_n;
-  END IF;
-
-  SELECT string_agg(p.tablename || '.' || p.policyname, ', ')
-    INTO v_bad
-    FROM pg_policies p
-   WHERE p.schemaname = 'public'
-     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
-     AND p.policyname NOT IN ('admin_management owner all',
-                              'admin_permission_grants owner all',
-                              'admin_region_assignments owner all',
-                              'admin_region_assignments country admin select',
-                              'admin_permission_grants country admin select',
-                              'admin_management self read',
-                              'admin_region_assignments self read');
-  IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '1302 postcheck: a policy this file did not create survived: %', v_bad;
-  END IF;
-
-  SELECT count(*) INTO v_n
-    FROM pg_policies p
-   WHERE p.schemaname = 'public'
-     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
-     AND p.policyname = p.tablename || ' owner all';
-  IF v_n <> 3 THEN
-    RAISE EXCEPTION '1302 postcheck: expected 3 owner policies, found %', v_n;
   END IF;
 END
 $post$;

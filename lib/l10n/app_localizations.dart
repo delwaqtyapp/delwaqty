@@ -3380,6 +3380,12 @@ abstract class AppLocalizations {
   /// **'Stock quantity'**
   String get productStock;
 
+  /// No description provided for @productStockLeaveEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it empty to keep the current stock'**
+  String get productStockLeaveEmptyHint;
+
   /// No description provided for @productAvailable.
   ///
   /// In en, this message translates to:

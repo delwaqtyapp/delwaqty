@@ -1071,7 +1071,7 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
       text: p?['category'] as String? ?? '',
     );
     _stockController = TextEditingController(
-      text: (p?['stock_quantity'] ?? 0).toString(),
+      text: _stockText(p?['stock_quantity']),
     );
     _imageController = TextEditingController(
       text: p?['image_url'] as String? ?? '',
@@ -1094,13 +1094,25 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
     super.dispose();
   }
 
+  /// A whole number renders without its ".0": the column becomes numeric(12,3)
+  /// when the widening lands, and "12.0" in the field would parse back as 12.0
+  /// and read as an edit that never happened. NULL renders empty, not 0: 0 is a
+  /// real stock value, and showing it for an untracked product would make an
+  /// untouched save look like an edit that starts tracking it at zero.
+  String _stockText(Object? raw) {
+    if (raw == null) return '';
+    if (raw is num && raw == raw.roundToDouble()) return raw.toInt().toString();
+    return raw.toString();
+  }
+
   void _save() {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
 
     final price = double.tryParse(_priceController.text.trim()) ?? 0;
     final compare = double.tryParse(_compareController.text.trim());
-    final stock = int.tryParse(_stockController.text.trim()) ?? 0;
+    final stock = num.tryParse(_stockController.text.trim());
+    final originalStock = widget.product?['stock_quantity'] as num?;
 
     Navigator.of(context).pop({
       if (widget.product != null) 'id': widget.product!['id'],
@@ -1118,7 +1130,11 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
           ? null
           : _imageController.text.trim(),
       'is_available': _isAvailable,
-      'stock_quantity': stock,
+      // Omitted when the admin did not change it. The RPC reads a missing (NULL)
+      // stock as "leave the stock alone", so an untouched field cannot zero a
+      // product on a rename; a new product still starts at zero inside the RPC.
+      if (widget.product == null || stock != originalStock)
+        'stock_quantity': stock,
     });
   }
 
@@ -1173,6 +1189,11 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
               controller: _stockController,
               decoration: InputDecoration(
                 labelText: l10n.productStock,
+                // Empty means "leave the stock alone", so the field says so
+                // where the admin types. A pre-filled 0 would be an assertion
+                // the admin never made, and "blank means zero" is how a stock
+                // number gets destroyed by someone renaming a product.
+                helperText: l10n.productStockLeaveEmptyHint,
                 border: const OutlineInputBorder(),
               ),
               keyboardType: TextInputType.number,

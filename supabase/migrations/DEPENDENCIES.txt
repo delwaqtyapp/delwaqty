@@ -225,6 +225,13 @@
 
 1256 requires 749 896 595 908
 
+# 1275 requires 1243: it rewrites the admin_upsert_product body 1241 installed and 1242
+# and 1243 patched, and it refuses any other body. It is an anchor patch, not a
+# CREATE OR REPLACE, because a whole-body rewrite written before 1242 and 1243 installs a
+# function without the POS stock-kind marking and without the availability line - which
+# is what the first attempt at this fix did.
+1275 requires 1243
+
 1286 requires 749 896 1256
 
 1289 requires 749 1174 1256 1286

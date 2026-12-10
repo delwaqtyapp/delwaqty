@@ -1727,6 +1727,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get productStock => 'الكمية المتاحة';
 
   @override
+  String get productStockLeaveEmptyHint =>
+      'اتركه فارغًا للإبقاء على المخزون الحالي';
+
+  @override
   String get productAvailable => 'متاح للعملاء';
 
   @override

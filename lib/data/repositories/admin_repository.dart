@@ -642,7 +642,10 @@ class AdminRepository implements admin.AdminRepository {
           'p_category': product['category'],
           'p_image_url': product['image_url'],
           'p_is_available': product['is_available'] ?? true,
-          'p_stock_quantity': product['stock_quantity'] ?? 0,
+          // NULL means "leave the stock alone": the RPC's parameter defaults to
+          // NULL and only the INSERT coalesces to zero. Sending `?? 0` here is
+          // what let a rename with an untouched stock field write 0 over it.
+          'p_stock_quantity': product['stock_quantity'],
         },
       );
       return (response as Map<String, dynamic>)['success'] == true;

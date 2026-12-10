@@ -575,6 +575,7 @@
   "productDescription": "الوصف",
   "productCategory": "الفئة",
   "productStock": "الكمية المتاحة",
+  "productStockLeaveEmptyHint": "اتركه فارغًا للإبقاء على المخزون الحالي",
   "productAvailable": "متاح للعملاء",
   "productImageUrl": "رابط الصورة (اختياري)",
   "saveProduct": "حفظ المنتج",

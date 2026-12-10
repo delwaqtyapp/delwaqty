@@ -136,6 +136,22 @@ LANE_LIST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lanes.txt"
 # An entry before the first marker is a lane, so a file whose markers are lost or mistyped behaves as
 # it did before the sections existed. The failure mode of a marker typo must not be "every producer
 # is unregistered" or "every name is accepted".
+# Every line that begins with `[section:` must parse as one of the two markers. A marker that does
+# not parse does not fail: it leaves `sec` at whatever the previous marker set, so a mistyped
+# `[section:producers-only]` leaves the file in the lanes section and silently promotes every
+# historical producer name into the approving set. `keeper` and `Elsayed Mohamed` would approve
+# again, through a typo, with nothing red. So an unrecognised marker is a refusal.
+lane_marker_errors() { # -> one line per marker that does not parse
+  awk '
+    { sub(/#.*/, "") }
+    {
+      line = $0
+      gsub(/^[ \t]+|[ \t]+$/, "", line)
+      if (line ~ /^\[section:/ && line !~ /^\[section:[ \t]*(lanes|producers-only)[ \t]*\]$/) print line
+    }
+  ' "$LANE_LIST"
+}
+
 lane_section_entries() { # -> "<section><TAB><entry>" per entry, comments stripped
   awk '
     { sub(/#.*/, "") }
@@ -273,6 +289,16 @@ gate() {
   if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered_any "$produced_raw"; then
     echo "REFUSED: PRODUCED BY '$produced_raw' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
     fails=$((fails+1))
+  fi
+
+  # 0a2. a registry marker that does not parse is a refusal, never a fallthrough to the section
+  # above it. See lane_marker_errors.
+  if [ "$MUTANT" != "no_marker_strict" ]; then
+    local mk; mk=$(lane_marker_errors)
+    if [ -n "$mk" ]; then
+      echo "REFUSED: tool/lanes.txt carries a line that begins with '[section:' and is not a recognised section marker: $mk. A marker that does not parse leaves the previous section in force, which silently promotes the producers-only appendix into the approving set."
+      fails=$((fails+1))
+    fi
   fi
 
   # 0. an empty or unreadable file list is a refusal, never "not money"
@@ -760,6 +786,18 @@ APPROVED BY: security reviewer
     "$(cmt "$(body "$head" GO 'code reviewer' 'delwaqty ci lane')" 3)" > "$tmp/zp3.json"
   run_case "zp3 two lanes disagree about the producer and both approve it: still a pass" 0 "$tmp/money.json" "Elsayed Mohamed | delwaqty ci lane" "" "$tmp/zp3.json" "" "GATE PASS"
 
+  # A marker that does not parse must refuse. Without this, `[section:producers_only]` leaves the
+  # file in the lanes section and `keeper` - an appendix entry - approves a money path again.
+  sed 's/^\[section: producers-only\]$/[section:producers_only]/' "$LANE_LIST" > "$tmp/lanes_typo.txt"
+  if ! grep -qx '\[section:producers_only\]' "$tmp/lanes_typo.txt"; then
+    echo "      FIXTURE: tool/lanes.txt has no '[section: producers-only]' line to mistype"
+  fi
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'keeper' 'ci lane')" 3)" > "$tmp/zmk.json"
+  LANE_LIST_SAVED="$LANE_LIST"; LANE_LIST="$tmp/lanes_typo.txt"
+  run_case "zmk a mistyped section marker is a refusal, not a fallthrough" 2 "$tmp/money.json" "ci lane" "" "$tmp/zmk.json" "" "is not a recognised section marker"
+  LANE_LIST="$LANE_LIST_SAVED"
+
   # --- the anchoring of the gate, which no fixture can express -----------------
   local root; root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   anchor_case() { # name want workflow script
@@ -826,6 +864,7 @@ mutations() {
   mutate no_lane_canon_fold zr
   mutate no_producer_canon zq
   mutate no_union_subtract zp1 zp2
+  mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

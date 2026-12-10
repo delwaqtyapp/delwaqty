@@ -76,7 +76,22 @@ jobs:
         run: python3 -m unittest discover -s tool -p "test_publish_cashier.py"
 
   build-cashier:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    # Runs on a pull request as well as a dispatch, because the header above has
+    # always claimed a pos/** PR builds the WPF app and until now it did not:
+    # pr-check runs the Core tests and the publisher regression tests, and no PR
+    # has ever compiled the cashier. A green PR on a pos/** change meant the
+    # Core tests passed and said nothing about whether the app builds.
+    #
+    # Same job, same steps, same dotnet publish command and same target as the
+    # release artifact - a PR build in a different configuration would prove the
+    # wrong thing. The publisher is untouched: publish-cashier still needs
+    # publish=true and still refuses any ref but master, so nothing here can
+    # publish from a PR.
+    #
+    # The limit to know: for a pull_request event the workflow file that runs is
+    # the base branch's, so this cannot gate PRs until it is merged. After that
+    # it fails the PR whenever the WPF build fails.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
     runs-on: windows-latest
     permissions:
       contents: read

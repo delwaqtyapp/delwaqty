@@ -8,6 +8,22 @@ name: rollback replay
 # run clean on a real file. It takes one migration per run because the chain is built
 # once: a chain per pull request, twice, is not affordable and is not what the proof
 # needs.
+#
+# LOCAL ONLY, and that is the whole design. The run builds the stack itself and
+# replays against the database it built. A replay against a database this run did not
+# build proves nothing - the claim is that the rollback inverts the chain just applied
+# - and a dispatch that can be aimed at a remote target is a mutation anyone with
+# write access can trigger, gated by nothing but a secret existing. So there is no
+# secret here, no fallback, no environment, and one URL set once for every step.
+#
+# THREE DIGESTS, TWO COMPARISONS. Running the rollback and watching psql exit 0 does
+# not prove it did anything: a rollback containing `SELECT 1;` passes that. So the
+# schema is digested after the chain, after the rollback (which must change it) and
+# after the re-apply (which must restore it exactly). The digest is a hash over the
+# public schema's catalog definitions - functions with their bodies and ACLs,
+# relations with their ACLs and row-level-security flags, columns with their types and
+# defaults, policies, triggers, constraints and indexes - so it moves when any of them
+# moves, and it is structural only: no row data, no timestamps, no OIDs.
 
 on:
   workflow_dispatch:
@@ -22,6 +38,13 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Set once, at the top, and used by every step: the stack this run builds and the
+  # database every psql below connects to are the same URL by construction, not by
+  # two defaults that happen to agree. tool/start_local_db.sh reads CHAIN_TARGET for
+  # its chain apply, and the psql steps read it directly.
+  CHAIN_TARGET: postgresql://postgres:postgres@127.0.0.1:54322/postgres
 
 jobs:
   replay:
@@ -48,6 +71,9 @@ jobs:
         # to match the filename shape before it is used for anything: letters, digits,
         # underscore, `.sql`, in one of the two directories, and nothing else. An input
         # spliced into a run block is command injection with the database behind it.
+        # The pattern closes that on its own - `-x` anchors it to the whole value and a
+        # newline is rejected before the match - so the safety does not depend on the
+        # existence check below happening to come first.
         env:
           INPUT_MIGRATION: ${{ github.event.inputs.migration_file }}
           INPUT_ROLLBACK: ${{ github.event.inputs.rollback_file }}
@@ -55,7 +81,12 @@ jobs:
           set -euo pipefail
           MIGRATION="$INPUT_MIGRATION"
           ROLLBACK="$INPUT_ROLLBACK"
-          if ! printf '%s' "$MIGRATION" | grep -Eq '^supabase/migrations/[A-Za-z0-9_]+[.]sql$'; then
+          case "$MIGRATION" in
+            *$'\n'*|*$'\r'*)
+              echo "::error::the migration input contains a newline; a value with more than one line is not a filename, whatever it matches"
+              exit 1 ;;
+          esac
+          if ! printf '%s\n' "$MIGRATION" | grep -Exq 'supabase/migrations/[A-Za-z0-9_]+[.]sql'; then
             echo "::error::the migration input is not of the form supabase/migrations/<name>.sql; refusing to use it"
             exit 1
           fi
@@ -63,7 +94,12 @@ jobs:
             STEM="$(basename "$MIGRATION" .sql)"
             ROLLBACK="supabase/rollback/${STEM}_rollback.sql"
           fi
-          if ! printf '%s' "$ROLLBACK" | grep -Eq '^supabase/rollback/[A-Za-z0-9_]+_rollback[.]sql$'; then
+          case "$ROLLBACK" in
+            *$'\n'*|*$'\r'*)
+              echo "::error::the rollback input contains a newline; a value with more than one line is not a filename, whatever it matches"
+              exit 1 ;;
+          esac
+          if ! printf '%s\n' "$ROLLBACK" | grep -Exq 'supabase/rollback/[A-Za-z0-9_]+_rollback[.]sql'; then
             echo "::error::the rollback input is not of the form supabase/rollback/<name>_rollback.sql; refusing to use it"
             exit 1
           fi
@@ -79,59 +115,153 @@ jobs:
           echo "rollback=$ROLLBACK" >> "$GITHUB_OUTPUT"
           echo "replaying $MIGRATION with $ROLLBACK"
 
-      - name: Apply, roll back, re-apply
+      - name: Write the schema digest query
+        # One definition, used by every digest below, so the three numbers are the same
+        # measurement of the same thing. Structural only: function bodies and ACLs,
+        # relation ACLs and RLS flags, column types and defaults, policies, triggers,
+        # constraints, indexes. No row data, no OIDs, no timestamps.
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/schema_digest.sql" <<'SQL'
+          WITH schema_objects AS (
+            SELECT 'procedure' AS kind,
+                   p.oid::regprocedure::text AS identity,
+                   md5(coalesce(p.prosrc, '') || '|' || coalesce(p.proacl::text, '') || '|'
+                       || coalesce(p.provolatile::text, '') || '|' || coalesce(p.prosecdef::text, '')) AS fingerprint
+              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'public'
+            UNION ALL
+            SELECT 'relation', c.oid::regclass::text,
+                   md5(coalesce(c.relacl::text, '') || '|' || coalesce(c.relrowsecurity::text, '') || '|' || coalesce(c.relforcerowsecurity::text, ''))
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m','S','p','f')
+            UNION ALL
+            SELECT 'column', c.relname || '.' || a.attname,
+                   md5(format_type(a.atttypid, a.atttypmod) || '|' || a.attnotnull::text || '|' || coalesce(pg_get_expr(d.adbin, d.adrelid), ''))
+              FROM pg_attribute a
+              JOIN pg_class c ON c.oid = a.attrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+             WHERE n.nspname = 'public' AND a.attnum > 0 AND NOT a.attisdropped
+               AND c.relkind IN ('r','v','m','p','f')
+            UNION ALL
+            SELECT 'policy', schemaname || '.' || tablename || '.' || policyname,
+                   md5(coalesce(qual, '') || '|' || coalesce(with_check, '') || '|' || coalesce(roles::text, '') || '|' || coalesce(cmd, ''))
+              FROM pg_policies WHERE schemaname = 'public'
+            UNION ALL
+            SELECT 'trigger', c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid))
+              FROM pg_trigger t
+              JOIN pg_class c ON c.oid = t.tgrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public' AND NOT t.tgisinternal
+            UNION ALL
+            SELECT 'constraint', c.relname || '.' || con.conname, md5(pg_get_constraintdef(con.oid))
+              FROM pg_constraint con
+              JOIN pg_class c ON c.oid = con.conrelid
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'public'
+            UNION ALL
+            SELECT 'index', schemaname || '.' || indexname, md5(indexdef)
+              FROM pg_indexes WHERE schemaname = 'public'
+          )
+          SELECT 'SCHEMA_DIGEST ' || md5(coalesce(string_agg(kind || ' ' || identity || ' ' || fingerprint, E'\n' ORDER BY kind, identity), 'empty'))
+            FROM schema_objects;
+          SQL
+          echo "digest query written to $RUNNER_TEMP/schema_digest.sql"
+
+      - name: Build the chain
+        # A step that cannot stand up the database FAILS with a reason; it never
+        # skips, because a skip that reads as a pass is the defect this workflow
+        # exists to close.
+        run: |
+          set -uo pipefail
+          tool/start_local_db.sh --debug
+          echo "ROLLBACK_REPLAY_EXIT_1_CHAIN=0"
+
+      - name: Digest, roll back, digest, re-apply, digest
+        id: replay
         env:
           MIGRATION: ${{ steps.files.outputs.migration }}
           ROLLBACK: ${{ steps.files.outputs.rollback }}
-          # The connection string is never echoed, not in a success path, not in an
-          # error path, and not partially.
-          DB_URL: ${{ secrets.ROLLBACK_REPLAY_DB_URL || 'postgresql://postgres:postgres@localhost:54322/postgres' }}
         # Three named lines, one per exit code, so a reader does not have to infer
-        # which step was which. A step that cannot stand up the database FAILS with a
-        # reason; it never skips, because a skip that reads as a pass is the defect
-        # this workflow exists to close.
+        # which step was which. Nothing prints the connection string: the psql output
+        # is written to a file and only its ERROR/FATAL lines are shown, because a raw
+        # psql log is how a URI fragment ends up in a public log.
         run: |
           set -uo pipefail
-          DB="$DB_URL"
+          DB="$CHAIN_TARGET"
+
+          digest() {
+            psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/schema_digest.sql" | tail -1
+          }
 
           set +e
-          tool/start_local_db.sh --debug
-          RC1=$?
+          D1="$(digest)"; RC_D1=$?
           set -e
-          echo "ROLLBACK_REPLAY_EXIT_1_APPLY_MIGRATION=$RC1"
-          if [ "$RC1" -ne 0 ]; then
-            echo "::error::the chain did not build, so $MIGRATION was never applied and nothing was replayed. This is a failure, not a skip."
+          echo "ROLLBACK_REPLAY_EXIT_1B_DIGEST_AFTER_CHAIN=$RC_D1"
+          echo "SCHEMA_DIGEST_AFTER_CHAIN=$D1"
+          if [ "$RC_D1" -ne 0 ] || [ -z "$D1" ]; then
+            echo "::error::the schema digest could not be taken after the chain, so nothing below could be compared"
             exit 1
           fi
 
           set +e
-          psql "$DB" -v ON_ERROR_STOP=1 -f "$ROLLBACK" > /tmp/rollback_replay_2.log 2>&1
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$ROLLBACK" > "$RUNNER_TEMP/rollback.log" 2>&1
           RC2=$?
           set -e
           echo "ROLLBACK_REPLAY_EXIT_2_ROLLBACK=$RC2"
-          cat /tmp/rollback_replay_2.log
           if [ "$RC2" -ne 0 ]; then
+            grep -E '^(ERROR|FATAL|psql:)' "$RUNNER_TEMP/rollback.log" | head -20 || true
             echo "::error file=$ROLLBACK::the rollback did not run to completion against the chain-built database"
             exit 1
           fi
 
           set +e
-          psql "$DB" -v ON_ERROR_STOP=1 -f "$MIGRATION" > /tmp/rollback_replay_3.log 2>&1
+          D2="$(digest)"; RC_D2=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_2B_DIGEST_AFTER_ROLLBACK=$RC_D2"
+          echo "SCHEMA_DIGEST_AFTER_ROLLBACK=$D2"
+          if [ "$RC_D2" -ne 0 ] || [ -z "$D2" ]; then
+            echo "::error::the schema digest could not be taken after the rollback, so whether it changed anything is unknown"
+            exit 1
+          fi
+          if [ "$D2" = "$D1" ]; then
+            echo "::error file=$ROLLBACK::the rollback ran and the schema is unchanged - a rollback that changes nothing is the defect this workflow exists to catch, and psql exiting 0 does not catch it"
+            exit 1
+          fi
+
+          set +e
+          psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$MIGRATION" > "$RUNNER_TEMP/reapply.log" 2>&1
           RC3=$?
           set -e
           echo "ROLLBACK_REPLAY_EXIT_3_REAPPLY=$RC3"
-          cat /tmp/rollback_replay_3.log
           if [ "$RC3" -ne 0 ]; then
+            grep -E '^(ERROR|FATAL|psql:)' "$RUNNER_TEMP/reapply.log" | head -20 || true
             echo "::error file=$MIGRATION::the rollback ran but the migration would not apply again - the restore and the pin disagree, and this file is not re-applicable"
             exit 1
           fi
 
+          set +e
+          D3="$(digest)"; RC_D3=$?
+          set -e
+          echo "ROLLBACK_REPLAY_EXIT_3B_DIGEST_AFTER_REAPPLY=$RC_D3"
+          echo "SCHEMA_DIGEST_AFTER_REAPPLY=$D3"
+          if [ "$RC_D3" -ne 0 ] || [ -z "$D3" ]; then
+            echo "::error::the schema digest could not be taken after the re-apply, so the restore is unproven"
+            exit 1
+          fi
+          if [ "$D3" != "$D1" ]; then
+            echo "::error file=$MIGRATION::the re-apply did not restore the schema the chain built. The rollback and the migration do not invert each other, or the rollback left something behind that the migration does not rebuild"
+            exit 1
+          fi
+
+          echo "SCHEMA_DIGEST_MATCH=the re-apply restored the chain-built schema exactly"
           {
             echo "## rollback replay: $MIGRATION"
             echo
-            echo "| step | exit |"
-            echo "|---|---|"
-            echo "| 1 apply (chain) | $RC1 |"
-            echo "| 2 rollback | $RC2 |"
-            echo "| 3 re-apply | $RC3 |"
+            echo "| step | exit | schema digest |"
+            echo "|---|---|---|"
+            echo "| 1 build chain | 0 | $D1 |"
+            echo "| 2 rollback | $RC2 | $D2 (must differ) |"
+            echo "| 3 re-apply | $RC3 | $D3 (must equal row 1) |"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -144,3 +144,20 @@ definition; a body's own source text is safe only for `pg_get_functiondef`, and 
 direction. An absence check must always be paired with a positive check that the replacement
 actually happened, and both must have been seen to fail - a check nobody has watched refuse is a
 claim, not a check.
+
+## A harness that cannot tell "the test passed" from "the test was not there" cannot prove a red
+
+A mutation helper ran each named test file through `psql` and decided pass or fail by looking for
+`ERROR` in the output. A name that did not resolve made psql print `error:` in lower case and exit
+non-zero; the filter matched nothing, and the helper reported GREEN. Two mutations were written down
+as "did not turn the test red" when in fact they did - the file they named was not there. The
+contradiction only surfaced because the same mutation was run a second time by hand, where psql
+printed the assertion that failed.
+
+This is the shape of the lessons above, in the one place where it is most expensive. A mutation
+helper exists to answer "can this test fail", and it answered "no" from its own missing input. The
+two outcomes a reader cares about - the test passed, the test never ran - produced the same word.
+
+The check: resolve the file before running it, and treat a name that does not resolve as a refusal,
+never a pass. Take the exit status as well as the output text: a non-zero exit from a file that was
+supposed to pass is not green, whatever the output looks like.

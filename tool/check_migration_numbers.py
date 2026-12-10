@@ -42,6 +42,7 @@ itself, or a start script that stopped calling the chain tool, fails here.
 """
 
 import argparse
+import io
 import re
 import sys
 import tempfile
@@ -268,13 +269,18 @@ def reservation_findings(directory):
     return findings
 
 
-def ledger_findings(directory):
+def ledger_findings(directory, out=None):
     """Ways the generated block disagrees with the tree it says it describes.
 
     The comparison lives in tool/gen_migration_reservations.py, because that is the file that
     writes the block and the only place that knows what it means. It is called from here so the
     guard that already runs on every migration change is the thing that fails: a check nobody
     runs is the same as no check, and a second copy of the rule is a second answer.
+
+    Only findings fail. A tree that has moved past the block's generation point is printed as a
+    NOTE and changes nothing: that PR is not wrong, and the person who adds a migration does not
+    own the ledger - whoever merges the next one regenerates it. A guard that goes red for a
+    reason unrelated to the change is how a lane learns to read past reds.
     """
     path = Path(__file__).resolve().parent / "gen_migration_reservations.py"
     if not path.exists():
@@ -283,7 +289,10 @@ def ledger_findings(directory):
     spec = importlib.util.spec_from_file_location("gen_migration_reservations", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.ledger_problems(directory)
+    findings, notes = module.inspect_ledger(directory)
+    for note in notes:
+        print("migration number guard: NOTE: %s" % note, file=out if out is not None else sys.stdout)
+    return findings
 
 
 def check(directory, out=sys.stdout, root=None):
@@ -303,7 +312,7 @@ def check(directory, out=sys.stdout, root=None):
         )
     findings = build_path_findings(root) if root is not None else []
     build_findings = list(findings)
-    findings = findings + reservation_findings(directory) + ledger_findings(directory)
+    findings = findings + reservation_findings(directory) + ledger_findings(directory, out)
     if not duplicates and not findings:
         print(
             "migration number guard: ok, no two migrations share a number, every number at or "
@@ -428,11 +437,12 @@ def self_test():
         ("a merged line with no file behind it is refused",
          ["1297_a.sql"], 1290, 1297,
          "1297 merged backfill 1297_a.sql\n1298 merged backfill 1298_b.sql\n", 1),
-        # The tree moved and nobody regenerated: every line is still individually right, and the
-        # block is still wrong about the tree it claims to describe.
-        ("a tree that moved past the generation point is refused",
+        # The tree moved and nobody regenerated: every line is still individually right, so this
+        # is a note on the pull request and not a failure. The person who adds a migration does
+        # not own the ledger; whoever merges the next one regenerates it.
+        ("a tree that moved past the generation point is a note, not a failure",
          ["1297_a.sql", "1298_b.sql"], 1290, 1297,
-         "1297 merged backfill 1297_a.sql\n1298 merged backfill 1298_b.sql\n", 1),
+         "1297 merged backfill 1297_a.sql\n1298 merged backfill 1298_b.sql\n", 0),
         ("a generated block with no generation line is refused",
          ["1297_a.sql"], None, None,
          "1297 merged backfill 1297_a.sql\n", 1),
@@ -443,13 +453,19 @@ def self_test():
                 (Path(tmp) / name).write_text("-- test\n", encoding="utf-8")
             block = marker
             if water is not None:
-                block += "# generated: date=2026-12-10 high_water=%d tree_top=%d\n" % (water, top)
+                block += ("# generated: date=2026-12-10 high_water=%d high_water_read=2026-12-10 tree_top=%d\n" % (water, top))
             (Path(tmp) / RESERVATION_FILE).write_text(block + body, encoding="utf-8")
-            got = check(tmp, out=open("/dev/null", "w"))
+            buf = io.StringIO()
+            got = check(tmp, out=buf)
             status = "ok" if got == expected else "FAIL"
             if got != expected:
                 failures += 1
             print("self-test %s: %s (expected %d, got %d)" % (status, label, expected, got))
+            # A note that is not printed is the same as no note: the case checks both that the
+            # block behind the tree does not fail and that the reader is told why.
+            if expected == 0 and "note" in label and "NOTE" not in buf.getvalue():
+                failures += 1
+                print("self-test FAIL: %s passed without printing the note it is about" % label)
 
     # The build path the second rule depends on. A workflow that runs the CLI's walk
     # itself, or a start script that stopped calling the chain tool, is how this guard

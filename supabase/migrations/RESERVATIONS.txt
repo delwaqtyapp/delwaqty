@@ -28,17 +28,17 @@
 # with `python3 tool/gen_migration_reservations.py --high-water <n>` whenever the applied set
 # changes. Nothing in the tree can see that move: on the day production applies past
 # 1290, every `merged` line above the old line is really `applied`, and a block that
-# still says `merged` says the opposite of the truth with nothing failing to notice. That is
-# why the rule is written here rather than left to be inferred from the word GENERATED.
+# still says `merged` says the opposite of the truth. The check that can see it is
+# tool/check_applied_high_water.py, which reads production and compares it to the high_water
+# recorded below; the reasoning lives there, next to the only thing that can act on it.
 #
-# What `--check` holds: the tree this block was generated from, recorded on the line below.
-# It fails when a number in the tree carries the other state, when a `merged` or `applied` line
-# has no file behind it, or when the tree's highest number has moved since generation. A
-# generated file with nothing checking it is a document; one that fails when reality moves is a
-# baseline. What it cannot check is production, because production is not in the tree - which
-# is the paragraph above, and why the paragraph above exists.
+# What `--check` holds, and it holds only what the tree can answer: a number in the tree carrying
+# the other state for its position, and a `merged` or `applied` line with no file behind it. Those
+# are statements this block makes about itself. A tree that has moved past the generation line
+# below is a NOTE, not a failure: whoever merges the next migration regenerates the block, and a
+# check that goes red on a change that is not wrong teaches every lane to read past reds.
 #
-# generated: date=2026-12-10 high_water=1290 tree_top=1320
+# generated: date=2026-12-10 high_water=1290 high_water_read=2026-12-10 tree_top=1320
 #
 # What made this necessary, 2026-12-10: 1275 was claimed by three branches, 971 by two, and
 # 1311 by two, and none of the three collisions was visible until an apply failed. Two files

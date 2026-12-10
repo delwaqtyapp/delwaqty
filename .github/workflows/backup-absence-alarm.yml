@@ -34,7 +34,11 @@ name: Backup absence alarm
 
 on:
   schedule:
-    - cron: '0 6 * * *'
+    # 41 past, off-minute for the same cheap reason the dump's cron gives. This one has already
+    # missed a fire of its own: it landed on master at 2026-12-10 04:34Z under 0 6 * * *, the
+    # 06:00Z fire came 86 minutes later, and no run exists for it - the only run this workflow has
+    # is the 04:34Z dispatch. That is a second schedule on this repo to miss a fire today.
+    - cron: '41 6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -189,3 +193,61 @@ jobs:
           fi
 
           echo "OK: ${key} written ${last_modified}, ${size} bytes, age ${age_display}."
+
+  schedule-is-firing:
+    name: the dump's cron actually fires
+    # THE BUCKET CHECK ABOVE ANSWERS A DIFFERENT QUESTION. It asks "is there a dump from today",
+    # which a manual dispatch satisfies - and that is exactly how 2026-12-10 read green while the
+    # schedule produced no run at all. This job asks the question the dump cannot answer about
+    # itself: did the cron fire, unattended, recently. A dump a person pressed Run for is not a
+    # backup, because nothing fires it tomorrow.
+    #
+    # It reads the Actions API for runs of the dump with event=schedule. A skipped run counts as a
+    # fire here and not as a dump: this job answers "is the cron alive", the bucket check answers
+    # "did it produce anything", and keeping them apart is what stops one hiding the other.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: The newest completed scheduled dump run is under 26 hours old
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/nightly-pg-dump.yml/runs?event=schedule&per_page=20
+        run: |
+          set -euo pipefail
+          if ! json=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API"); then
+            echo "::error title=Backup schedule::cannot answer: the Actions API call failed. This is a broken check, not a missing backup."
+            exit 1
+          fi
+          # An unreadable body is an error, never an empty set. A 401 or a rate limit returns JSON
+          # with no workflow_runs, and reading that as "no runs" would report a false absence.
+          count=$(printf '%s' "$json" | jq -r 'if (.workflow_runs | type) == "array" then (.workflow_runs | length) else "unreadable" end')
+          case "$count" in
+            unreadable)
+              echo "::error title=Backup schedule::cannot answer: the response carries no workflow_runs array."
+              printf '%s\n' "$json" | head -c 400
+              echo
+              exit 1
+              ;;
+            0)
+              echo "::error title=Backup schedule::the dump has never completed a run with event=schedule. A dump someone dispatched by hand is not a nightly: nothing fires it."
+              exit 1
+              ;;
+          esac
+          line=$(printf '%s' "$json" | jq -r '[.workflow_runs[] | select(.status == "completed")] | sort_by(.created_at) | last | [(.created_at // ""), (.conclusion // ""), (.id | tostring), (.html_url // "")] | @tsv')
+          if [ -z "$line" ] || [ "$line" = "null" ]; then
+            echo "::error title=Backup schedule::no completed scheduled run among the last 20. The cron may be firing and never finishing."
+            exit 1
+          fi
+          created=$(printf '%s' "$line" | cut -f1)
+          conclusion=$(printf '%s' "$line" | cut -f2)
+          url=$(printf '%s' "$line" | cut -f4)
+          age_h=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 3600 ))
+          echo "newest scheduled dump run: $created ($conclusion), ${age_h}h ago - $url"
+          if [ "$age_h" -ge 26 ]; then
+            echo "::error title=Backup schedule::the newest completed scheduled run of the dump is ${age_h} hours old ($created, $conclusion). A dump produced by workflow_dispatch does not count - it proves a person pressed a button, not that the schedule exists. Note what this can and cannot tell you: fires on this repo have historically landed 7h to 21h after their cron time, so a red here is a demand for a look, not by itself proof of a dead cron. Last scheduled run: $url"
+            exit 1
+          fi
+          echo "the cron fired ${age_h}h ago ($conclusion)"

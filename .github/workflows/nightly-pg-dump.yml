@@ -69,8 +69,24 @@ on:
   # the artifact and wrote three objects to R2 with sizes verified on the far side. The header
   # rule was "the schedule returns in the same commit that records a green run"; this is it.
   # The dump job's own guard (vars.BACKUP_ENABLED) still decides whether it runs.
+  # 17 past, matching the 17 1 * * * this file carried from 2026-11-27 to 2026-12-06. Off-minute
+  # is a hedge, not a diagnosis, and the difference matters:
+  #
+  #   What the run list actually shows. Under the OLD cron, which was ALREADY off-minute, the fires
+  #   arrived 7h to 21h late every time (2026-11-28 08:54, 11-29 08:47, 11-30 09:51, 12-01 17:24,
+  #   12-02 22:44, 12-05 09:03, 12-06 08:51, all against a 01:17Z fire). So lateness on this repo is
+  #   not a top-of-the-hour problem, and moving off :00 is not the fix for it.
+  #
+  #   What is unexplained. The schedule was restored at 2026-12-09 15:45Z as 0 3 * * *, and the
+  #   2026-12-10 03:00Z fire produced NO RUN AT ALL - the dump that morning came from a manual
+  #   dispatch at 03:57Z. One missing fire is one data point, not a cause.
+  #
+  # So this line is a cheap hedge and nothing more: it costs 17 minutes nobody waits on, and it
+  # removes one known source of contention. The thing that answers "is the cron alive" is the
+  # schedule-is-firing job in backup-absence-alarm.yml, which measures the fires instead of
+  # assuming them. Do not read this cron change as the fix for the dropped night.
   schedule:
-    - cron: '0 3 * * *'
+    - cron: '17 3 * * *'
 
 permissions:
   contents: read

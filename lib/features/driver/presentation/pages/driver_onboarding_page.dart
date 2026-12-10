@@ -331,9 +331,17 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
             if (_isUploading)
               const Center(child: CircularProgressIndicator())
             else
-              ElevatedButton(
-                onPressed: _completeOnboarding,
-                child: Text(l10n.complete),
+              // Size comes from the frames themselves (328x56dp).
+              // Layout change, not paint: the wrapper gives the button
+              // the explicit size the frames draw, so it can carry
+              // the image background. Do not change the size.
+              SizedBox(
+                width: 328,
+                height: 56,
+                child: ElevatedButton(
+                  onPressed: _completeOnboarding,
+                  child: Text(l10n.complete),
+                ),
               ),
           ],
         ),

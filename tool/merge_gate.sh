@@ -283,9 +283,14 @@ gate() {
     fi
   fi
 
-  # 3. HOLDs: cleared only by a GO from the same lane, posted later, naming the head being merged
+  # 3. HOLDs: cleared only by a GO from the same lane, posted later, naming the head being merged.
+  # Both comparisons use the same readers as the rest of the gate: the lane is canonicalised on both
+  # sides, so a HOLD answered by its own lane spelled with the `delwaqty ` prefix is answered, and the
+  # HEAD line is read by names_head, so an abbreviated, backticked HEAD answers a HOLD exactly as a
+  # full one does. A gate that refuses a properly answered HOLD teaches people to distrust a refusal,
+  # and every other refusal here is real.
   if [ "$MUTANT" != "no_sticky_hold" ]; then
-    local entry hlane hat answer
+    local entry hlane hat answer hkey
     for entry in "${hold_lanes[@]:-}"; do
       [ -n "$entry" ] || continue
       hlane=${entry%%|*}; hat=${entry##*|}
@@ -293,11 +298,21 @@ gate() {
         echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY."
         fails=$((fails+1)); continue
       fi
-      answer=$(jq -r --argjson at "$hat" --arg lane "$hlane" --arg head "$head" '
+      if [ "$MUTANT" = "normed_hold_lane" ]; then hkey=$(norm "$hlane"); else hkey=$(lane_canon "$hlane"); fi
+      answer=$(jq -r --argjson at "$hat" --arg lane "$hkey" --arg head "$head" --arg mut "$MUTANT" '
+        def lane_key: gsub("^\\s+|\\s+$";"") | gsub("\\s+";" ") | ascii_downcase | sub("^delwaqty ";"");
+        def names_head($h):
+          if $mut == "strict_head" then . == $h
+          else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+            | (($s | length) >= 7) and ($h | startswith($s))
+          end;
         [ .[] | select((.at // 0) > $at) | (.body // "") as $b
           | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
-          | select(($b|test("(?m)^APPROVED BY:\\s*" + ($lane|gsub(" "; " ")) ; "i")))
-          | select($b|contains($head)) ] | length' "$dir/comments.json")
+          | select((([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // "")
+                     | if $mut == "normed_hold_lane" then gsub("\\s+";" ") | ascii_downcase else lane_key end)
+                   | startswith($lane)))
+          | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
+        ] | length' "$dir/comments.json")
       if [ "${answer:-0}" = 0 ]; then
         echo "REFUSED: $hlane posted a HOLD and has not posted a GO of its own naming this head since. Another lane's GO does not answer it, and neither does a GO at an older head."
         fails=$((fails+1))
@@ -465,6 +480,16 @@ APPROVED BY: security reviewer
   if [ "$pc" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zj producers_at_head reads the same abbreviated HEAD line"
   else failn=$((failn+1)); echo "FAIL  zj producers_at_head said '$pc' for an abbreviated HEAD line, wanted 'ci lane'"; fi
 
+  # No full-sha HEAD line anywhere in this fixture: both approvers abbreviate and backtick their HEAD
+  # line, so nothing but the shared reader can supply either lane. If a case like this one passes only
+  # because a full-head GO sat beside the abbreviated one, it is green for the wrong reason.
+  w "$(cmt "$(body '`1111111`' GO 'security reviewer' 'ci lane')" 2)" "$(cmt "$(body '`1111111`' GO 'code reviewer' 'ci lane')" 3)" > "$tmp/zm.json"
+  run_case "zm a money PR whose only two GOs both abbreviate their HEAD line still counts two lanes" 0 "$tmp/money.json" "ci lane" "" "$tmp/zm.json"
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'cashier-lane')" 1)" "$(cmt "$(body '`1111111`' GO 'security reviewer' 'cashier-lane')" 3)" > "$tmp/zk.json"
+  run_case "zk a HOLD answered by an abbreviated, backticked HEAD line is answered" 0 "$tmp/code.json" "cashier-lane" "" "$tmp/zk.json"
+  w "$(cmt "$(body "$head" HOLD 'delwaqty ci lane' 'cashier-lane')" 1)" "$(cmt "$(body "$head" GO 'ci lane' 'cashier-lane')" 3)" > "$tmp/zl.json"
+  run_case "zl a HOLD answered by its own lane spelled with the prefix is answered" 0 "$tmp/code.json" "cashier-lane" "" "$tmp/zl.json"
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -511,7 +536,8 @@ mutations() {
   mutate no_staleness u
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
-  mutate strict_head zi zj
+  mutate strict_head zi zj zk zm
+  mutate normed_hold_lane zl
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

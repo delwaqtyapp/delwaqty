@@ -141,6 +141,13 @@ namespace Delwaqty.Pos.Core.Sync
             // older than any pull request, never newer.
             if (!have.Contains("rejected_seq")) sql += "ALTER TABLE outbox ADD COLUMN rejected_seq INTEGER;";
             if (!have.Contains("rejected_kind")) sql += "ALTER TABLE outbox ADD COLUMN rejected_kind TEXT;";
+            // The order value the till held when it queued a close. The close gate counts the
+            // refusals recorded after the last close by comparing this against rejected_seq, the
+            // same integer comparison shift adoption already uses, because the wall clock cannot
+            // order these events and a restart cannot reset the counter. A close queued before
+            // this column existed keeps NULL, which reads as "no order value known": older than
+            // any refusal, so every refusal still counts against it. That is the strict side.
+            if (!have.Contains("enqueued_seq")) sql += "ALTER TABLE outbox ADD COLUMN enqueued_seq INTEGER;";
             if (sql.Length == 0) return;
             using (var cmd = Cmd())
             {
@@ -160,7 +167,21 @@ namespace Delwaqty.Pos.Core.Sync
                 cmd.Parameters.AddWithValue("$t", op.Type);
                 cmd.Parameters.AddWithValue("$p", op.PayloadJson);
                 cmd.Parameters.AddWithValue("$c", op.CreatedOfflineAt.UtcDateTime.ToString("o"));
-                cmd.ExecuteNonQuery();
+                var inserted = cmd.ExecuteNonQuery();
+                // A close carries the order value it was queued at, so the gate can ask which
+                // refusals came after it. Taken only when the row was really inserted: a
+                // duplicate op leaves the earlier row's value alone, and a crash between the
+                // insert and this update leaves NULL, which counts every refusal.
+                if (inserted > 0 && op.Type == ShiftAdoption.DailyCloseOpType)
+                {
+                    using (var mark = Cmd())
+                    {
+                        mark.CommandText = "UPDATE outbox SET enqueued_seq = $s WHERE op_id = $id;";
+                        mark.Parameters.AddWithValue("$s", NextSyncSeq());
+                        mark.Parameters.AddWithValue("$id", op.OpId);
+                        mark.ExecuteNonQuery();
+                    }
+                }
             }
         }
 
@@ -421,6 +442,37 @@ namespace Delwaqty.Pos.Core.Sync
             using (var cmd = Cmd())
             {
                 cmd.CommandText = "SELECT count(*) FROM outbox WHERE synced = 0 AND rejected_at IS NOT NULL;";
+                return Convert.ToInt32(cmd.ExecuteScalar());
+            }
+        }
+
+        /// <summary>
+        /// The refusals recorded since the last close this till queued - the number the close
+        /// gate refuses on. Order, not time: a refusal counts when its order value is above the
+        /// close's, which holds across a restart and a device clock that steps backwards.
+        ///
+        /// A close queued before the order value existed, or not queued at all, has no value:
+        /// then every refusal counts. A refusal recorded before that column existed has no value
+        /// either, and an unknown value never exceeds a known one, so such a refusal is the
+        /// oldest thing in the table and stops counting once any close carries a value. Both
+        /// directions fail toward counting too much, which is the side that keeps a close from
+        /// slipping through.
+        ///
+        /// A close the server could not confirm is counted here too: it is a write that did not
+        /// land on the server, which is what the gate is about. The panel says which rows may be
+        /// resent; this only says how many are outstanding.
+        /// </summary>
+        public int RefusedSinceLastClose()
+        {
+            using (var cmd = Cmd())
+            {
+                cmd.CommandText =
+                    "SELECT COUNT(*) FROM outbox o" +
+                    " WHERE o.synced = 0 AND o.rejected_at IS NOT NULL" +
+                    "   AND ((SELECT MAX(enqueued_seq) FROM outbox WHERE type = $t) IS NULL" +
+                    "        OR o.rejected_seq >" +
+                    "           (SELECT MAX(enqueued_seq) FROM outbox WHERE type = $t));";
+                cmd.Parameters.AddWithValue("$t", ShiftAdoption.DailyCloseOpType);
                 return Convert.ToInt32(cmd.ExecuteScalar());
             }
         }

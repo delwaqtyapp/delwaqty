@@ -235,3 +235,9 @@
 1290 requires 449 451
 
 1293 requires 624 637 638
+
+# 1350 builds the merchant's appeal and the admin's cancel on top of 1339's table,
+# settle door and outstanding view, which itself requires 1338. It adds no
+# collection path: waive and collect stay two different outcomes, and the settle
+# door keeps refusing with INSURANCE_NOT_LIVE until there is a balance to draw on.
+1350 requires 1339

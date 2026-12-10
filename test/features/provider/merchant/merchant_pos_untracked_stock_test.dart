@@ -83,9 +83,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   }
 
-  testWidgets('only a known zero draws the out-of-stock badge', (
-    tester,
-  ) async {
+  testWidgets('only a known zero draws the out-of-stock badge', (tester) async {
     usePhone(tester);
     await tester.pumpWidget(buildApp(const MerchantPosPage()));
     await tester.pumpAndSettle();
@@ -118,9 +116,7 @@ void main() {
     expect(find.byIcon(Icons.add_circle_outline), findsOneWidget);
   });
 
-  testWidgets('a known-zero product cannot be put in the cart', (
-    tester,
-  ) async {
+  testWidgets('a known-zero product cannot be put in the cart', (tester) async {
     usePhone(tester);
     await tester.pumpWidget(buildApp(const MerchantPosPage()));
     await tester.pumpAndSettle();

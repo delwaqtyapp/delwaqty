@@ -113,6 +113,13 @@
 # names it only in comments, and a target that satisfies 653 has 577 by construction.
 1208 requires 653
 
+# 1045 requires 851: it replaces account_wallet_balances so that compensations counts
+# only money the merchant can withdraw. The definition it replaces is 851's, restated
+# in full because a view cannot be partially replaced, and the kind classification is
+# checked against the live CHECK at apply time so a later kind cannot land on either
+# side unclassified.
+1045 requires 851
+
 # ─── Production ordering for the settlement and insurance repair ──────────────────────────────
 #
 # 894, 896 and 907 have no requires line above because at build time they are independent: each

@@ -13,6 +13,13 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 02:20. 1290 keeps the profile function's grants by replacing it, and a drop would lose them unseen
+- **Decision:** 1290 replaces `public.get_my_merchant_profile()` with `CREATE OR REPLACE FUNCTION` under `SECURITY DEFINER` and a pinned `search_path`, and it issues no `GRANT` and no `REVOKE`. That is correct, and it is load-bearing: `CREATE OR REPLACE` keeps the existing ACL, and the ACL is where the 449 grants live (authenticated may execute; PUBLIC and anon may not). A later edit that drops the function and creates it again would lose those grants with no error, and 1290's postcheck would not catch it, because that postcheck reads the security attributes and not the ACL.
+- **What the next editor has to do:** a migration that has to DROP the function rather than replace it must re-issue `REVOKE ALL ... FROM PUBLIC, anon` and `GRANT EXECUTE ... TO authenticated` in the same file, and assert the ACL back the way 449 does, not only the body.
+- **Recorded before the merge on purpose:** ADR-207 forbids editing a migration once it has landed, so this note cannot be added to 1290's own header after PR 1510 merges. The register is allowed to change and the migration is not, which is why the note lives here.
+- **Decided by:** Main, on the security lane's verdict for PR 1510 at head 6e6f378be.
+- **Rests on:** `supabase/migrations/1290_my_merchant_profile_active_shop.sql` at that head: `CREATE OR REPLACE FUNCTION`, `SECURITY DEFINER`, `SET search_path TO 'public', 'pg_temp'`, a postcheck that raises when the installed function is no longer SECURITY DEFINER, and no GRANT or REVOKE anywhere in the file. The grants it inherits are 449's.
+
 ## 7 Dec 00:20. CI runs every test under supabase/tests by discovery. This supersedes the 5 Dec rule
 - **Decision:** `ci.yml` runs every `.sql` file under `supabase/tests` because the file exists. A new test needs no CI entry. The 5 Dec rule in the standing-rules entry ("a test not named in `ci.yml` does not run") is superseded: it was true on 5 Dec, when the workflow carried a hand-written `files=(` array, and it stopped being true when master moved to discovery. The 5 Dec entry is left as written, because that is what the rule was then.
 - **What discovery skips:** two directories, `supabase/tests/quarantine/*` and `supabase/tests/vendor/*`, so a test placed in either does not run. Then the step's own exclusion list, one entry per line as `<path>|<reason>`, with `EXCLUSION_CEILING` as a hard cap and a reason enforced for every line. Then the quarantine list, for files that run on purpose and still fail for a known reason, with `QUARANTINE_CEILING` pinned to its line count.

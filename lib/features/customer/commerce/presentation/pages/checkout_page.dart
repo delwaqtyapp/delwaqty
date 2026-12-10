@@ -45,6 +45,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   String? _recipientPhone;
   UserLocation? _deliveryLocation;
   final _addressController = TextEditingController();
+
   // One coupon field per store (672): each store's order redeems its own
   // coupon. Keyed by merchant id; single-store checkout uses the one entry.
   final _couponControllers = <String, TextEditingController>{};
@@ -419,16 +420,22 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                   child: _SectionTitle(title: l10n.deliveryAddress),
                 ),
                 const SizedBox(height: 8),
+                if (_deliveryLocation != null)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(bottom: 8),
+                    child: _PinnedLocationLine(location: _deliveryLocation!),
+                  ),
                 AnimatedFadeIn(
                   delay: const Duration(milliseconds: 100),
                   child: TextField(
+                    // Typing here never touches the pin. The pin changes only
+                    // when the customer changes the point, through the picker
+                    // or the map. This used to clear the pin once the text had
+                    // drifted more than kPinDropEditDistance characters from
+                    // the text the pin was set with, so a customer who added a
+                    // floor silently lost the coordinates and was then told to
+                    // "pick location on map" by a guard they could not explain.
                     controller: _addressController,
-                    onChanged: (v) {
-                      if (_deliveryLocation != null &&
-                          addressEditDropsPin(_pinText, v)) {
-                        setState(() => _deliveryLocation = null);
-                      }
-                    },
                     decoration: InputDecoration(
                       hintText: l10n.selectDeliveryAddress,
                       prefixIcon: const Icon(Icons.location_on_outlined),
@@ -1400,33 +1407,6 @@ String plainDeliveryAddress(String fieldText, String label) {
   return text;
 }
 
-/// Edit distance above which the typed address no longer matches the map
-/// pin, so the pin is dropped and the customer must pick the point again.
-const int kPinDropEditDistance = 12;
-
-/// True when [current] differs from the text the pin was set with by more
-/// than [kPinDropEditDistance] characters (Levenshtein).
-bool addressEditDropsPin(String pinText, String current) {
-  final a = pinText.trim();
-  final b = current.trim();
-  if ((a.length - b.length).abs() > kPinDropEditDistance) return true;
-  var prev = List<int>.generate(b.length + 1, (i) => i);
-  for (var i = 1; i <= a.length; i++) {
-    final cur = List<int>.filled(b.length + 1, 0)..[0] = i;
-    for (var j = 1; j <= b.length; j++) {
-      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
-      final best = [
-        prev[j] + 1,
-        cur[j - 1] + 1,
-        prev[j - 1] + cost,
-      ].reduce((x, y) => x < y ? x : y);
-      cur[j] = best;
-    }
-    prev = cur;
-  }
-  return prev[b.length] > kPinDropEditDistance;
-}
-
 /// The order note as sent: trimmed, or null when empty.
 String? orderNoteOrNull(String text) {
   final t = text.trim();
@@ -1615,6 +1595,49 @@ class _CheckoutActionBar extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The address the pin actually resolves to, never the editable text. The
+/// read-only line above the address field is built from this so the customer
+/// reads the same place the captain is sent to, and so the line can never
+/// disagree with the coordinates on the order.
+///
+/// The geocoder's own order is kept on purpose: it leads with the landmark
+/// ("كارفور سيتي ستارز") before the street and the city, and a captain here
+/// navigates by the shop a house is next to, not by street name and building
+/// number. Street-first reads correct to someone who has never ridden the
+/// route and reads useless to the man on the motorbike. Do not "fix" it.
+String pinnedLocationLine(UserLocation pin) => pin.detailedAddress.trim();
+
+class _PinnedLocationLine extends StatelessWidget {
+  const _PinnedLocationLine({required this.location});
+
+  final UserLocation location;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = pinnedLocationLine(location);
+    if (line.isEmpty) return const SizedBox.shrink();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.place, size: 18, color: context.colorScheme.primary),
+        const SizedBox(width: 6),
+        // Wrapped and never truncated: a street that is cut off is worse than
+        // a line that grows, and the customer cannot correct what they cannot
+        // read. No maxLines, deliberately - the cap is what turned a two-line
+        // address into an ellipsis at 2x on the first render.
+        Expanded(
+          child: Text(
+            line,
+            style: context.textTheme.bodySmall?.copyWith(
+              color: context.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

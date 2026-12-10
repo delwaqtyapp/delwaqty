@@ -201,6 +201,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MIGRATIONS_DIR = ROOT / "supabase" / "migrations"
 LEDGER = "supabase_migrations.schema_migrations"
+# The gap-fill record. It lives in the same schema as the registry and is written inside
+# the same transaction as the migration it records, so the record and the apply commit
+# together or neither does. Created by migration 1308, never by this tool: the applier
+# does not run DDL of its own.
+RECORD_TABLE = "supabase_migrations.applied_below_high_water"
 API_BASE = "https://api.supabase.com/v1"
 
 # The CLI's own pattern (tool/check_migration_filenames.py pins the same string
@@ -853,7 +858,7 @@ def dollar_tag(prefix, *texts):
     return tag
 
 
-def build_batch(migration):
+def build_batch(migration, allow_gap_fill=False, gap_fill_reason=None):
     """The exact text one transaction runs: guard, file, registry row, COMMIT.
 
     The guard re-checks, inside the transaction, what the plan checked before
@@ -864,30 +869,49 @@ def build_batch(migration):
     guard_tag = dollar_tag("migration_guard", migration.recorded_text)
     body_tag = dollar_tag("migration_body_%s" % migration.version,
                           migration.recorded_text, guard_tag)
+    if allow_gap_fill:
+        # The record has to have a home before anything else runs, or the flag would
+        # buy an untraceable apply. The table is created by migration 1308, never here.
+        number_check = (
+            "  IF to_regclass(%(record)s) IS NULL THEN\n"
+            "    RAISE EXCEPTION 'refused: the gap-fill record table is absent on "
+            "this target. A gap-fill has to leave a record, and the table that holds "
+            "it is created by 1308. Apply that first';\n"
+            "  END IF;\n"
+            "  RAISE NOTICE 'GAP-FILL: version %% is at or below the registry high-water "
+            "%% and --allow-gap-fill was passed. The record is written in this same "
+            "transaction', %(v)s, v_hw;\n"
+        ) % {"record": sql_literal(RECORD_TABLE), "v": sql_literal(migration.version)}
+    else:
+        number_check = (
+            "  IF v_hw >= %(digits)d THEN\n"
+            "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
+            "high-water %%', %(v)s, v_hw;\n"
+            "  END IF;\n"
+        ) % {"digits": migration.digits, "v": sql_literal(migration.version)}
     guard = (
         "DO %(t)s\n"
         "DECLARE\n"
         "  v_exists int;\n"
         "  v_hw bigint;\n"
         "BEGIN\n"
-        "  SELECT count(*) INTO v_exists FROM %(ledger)s WHERE version = %(v)s;\n"
+        "  SELECT count(*) INTO v_exists FROM %(ledger)s\n"
+        "   WHERE version IN (%(v)s, %(stem)s);\n"
         "  IF v_exists > 0 THEN\n"
         "    RAISE EXCEPTION 'refused: version %% is already recorded in "
-        "%(ledger)s', %(v)s;\n"
+        "%(ledger)s, under the number or under the whole-stem key', %(v)s;\n"
         "  END IF;\n"
         "  SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)\n"
         "    INTO v_hw FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
-        "  IF v_hw >= %(digits)d THEN\n"
-        "    RAISE EXCEPTION 'refused: version %% is at or below the registry "
-        "high-water %%', %(v)s, v_hw;\n"
-        "  END IF;\n"
+        "%(number_check)s"
         "END\n"
         "%(t)s;\n"
     ) % {
         "t": guard_tag,
         "ledger": LEDGER,
         "v": sql_literal(migration.version),
-        "digits": migration.digits,
+        "stem": sql_literal(migration.name),
+        "number_check": number_check,
     }
     insert = (
         "INSERT INTO %(ledger)s (version, name, statements)\n"
@@ -905,8 +929,26 @@ def build_batch(migration):
     # seeing the other's row as uncommitted and both committing out of order.
     # Transaction-scoped, so it is released by the COMMIT or the rollback.
     lock = ("SELECT pg_advisory_xact_lock(hashtext('delwaqty.apply_migration'));\n")
+    record = ""
+    if allow_gap_fill:
+        # Written after the file's own statements and before the registry row, in the
+        # same transaction: the mark it landed below is read here, at commit time,
+        # under the lock, so the record cannot name a stale number.
+        record = (
+            "INSERT INTO %(record)s (version, name, high_water, applied_by, reason)\n"
+            "SELECT %(v)s, %(n)s,\n"
+            "       coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0),\n"
+            "       current_user, %(reason)s\n"
+            "  FROM %(ledger)s WHERE version ~ '^[0-9]';\n"
+        ) % {
+            "record": RECORD_TABLE,
+            "ledger": LEDGER,
+            "v": sql_literal(migration.version),
+            "n": sql_literal(migration.name),
+            "reason": sql_literal(gap_fill_reason or ""),
+        }
     return ("BEGIN;\n" + lock + guard + "\n" + migration.text.rstrip("\n") + "\n\n"
-            + insert + "COMMIT;\n")
+            + record + insert + "COMMIT;\n")
 
 
 # ---------------------------------------------------------------------------
@@ -953,20 +995,94 @@ def resolve_all(paths, allow_uncommitted, check_transactions=True, expect_md5=No
     return migrations
 
 
-def plan(transport, migrations):
+def gap_fill_objects_present(transport, migration):
+    """The objects this file creates that are already in the target.
+
+    A file with no registry row whose objects are already there is not a late file:
+    it is a file that ran without a record, and applying it over itself is not a
+    gap-fill. An empty list means nothing is in the way.
+    """
+    found, _cut = created_objects(migration.text)
+    if not found:
+        return []
+    wanted = [(migration.version, kind, schema, name, on_name)
+              for kind, schema, name, on_name in found]
+    present = probe_objects(transport, wanted)
+    return [item for item in wanted if present.get(item)]
+
+
+def check_transactions(paths):
+    """Exit 1, naming file and line, for any file with top-level transaction control.
+
+    This is the CI gate, and it is here rather than in a shell grep because the
+    vocabulary has to be the parser's. A grep looking for `BEGIN;` at a line start
+    misses `END;`, which is COMMIT, and `COMMIT WORK;` and `BEGIN TRANSACTION;`, so a
+    file can pass the gate and be refused at apply time.
+    """
+    pglast, transaction_stmt = require_pglast()
+    bad = 0
+    for path in paths:
+        text = Path(path).read_text(encoding="utf-8")
+        control, statements = transaction_control(pglast, transaction_stmt, text)
+        if statements == 0:
+            print("%s: no statements. A migration that does nothing reads exactly like "
+                  "a migration that worked" % path, file=sys.stderr)
+            bad += 1
+            continue
+        for kind, offset in control:
+            # stmt_location is a character offset into the text as parsed, not a
+            # byte offset: counting newlines in the encoded bytes lands early on any
+            # file with a multi-byte comment above the statement, which is most of
+            # these files.
+            line = text[:offset].count("\n") + 1
+            print("%s:%d: top-level %s. The applier wraps the file and its registry row "
+                  "in one transaction, so a file that ends that transaction itself cannot "
+                  "be applied" % (path, line, kind), file=sys.stderr)
+            bad += 1
+    if bad:
+        return 1
+    print("migration transaction check: %d file(s) parsed, none carries top-level "
+          "transaction control" % len(paths))
+    return 0
+
+
+def membership_keys(migrations):
+    """Every registry key a file could be recorded under.
+
+    The registry holds two conventions: `version` is the number alone for the rows the
+    applier wrote from 357 up, and the whole file stem for the rows migration 212
+    backfilled. A lookup on the number alone therefore reads a backfilled row as
+    absent - and under a gap-fill that would apply the file a second time. Both keys
+    are asked about, and a hit under either is a hit.
+    """
+    keys = []
+    for migration in migrations:
+        for key in (migration.version, migration.name):
+            if key not in keys:
+                keys.append(key)
+    return keys
+
+
+def plan(transport, migrations, allow_gap_fill=False):
     """Decide, before anything is written, what each file would do."""
     hw = high_water(transport)
-    existing = recorded(transport, [m.version for m in migrations])
+    existing = recorded(transport, membership_keys(migrations))
     decisions = []
     for migration in migrations:
         reason = None
-        if migration.version in existing:
-            name, md5 = existing[migration.version]
-            reason = ("already recorded as %r%s"
+        key = next((k for k in (migration.version, migration.name)
+                    if k in existing), None)
+        if key is not None:
+            name, md5 = existing[key]
+            reason = ("already recorded as %r%s%s"
                       % (name or migration.name,
-                         " with different text" if md5 and md5 != migration.md5 else ""))
-        elif migration.digits <= hw:
-            reason = "at or below the registry high-water %d" % hw
+                         " with different text" if md5 and md5 != migration.md5 else "",
+                         "" if key == migration.version
+                         else " under the whole-stem key %r" % key))
+        elif migration.digits <= hw and not allow_gap_fill:
+            reason = ("at or below the registry high-water %d. A file cut early and "
+                      "merged late is applied with --allow-gap-fill and a "
+                      "--gap-fill-reason; nothing else overrides this" % hw)
         decisions.append((migration, reason))
     return hw, decisions
 
@@ -977,9 +1093,10 @@ def registry_check(version):
             % (LEDGER, sql_literal(version)))
 
 
-def apply_one(transport, migration):
+def apply_one(transport, migration, allow_gap_fill=False, gap_fill_reason=None):
     """Apply one migration and report which of three states the database is in."""
-    state, detail = transport.execute_batch(build_batch(migration))
+    state, detail = transport.execute_batch(
+        build_batch(migration, allow_gap_fill, gap_fill_reason))
     landed = settle(transport, migration)
 
     if landed:
@@ -1180,6 +1297,17 @@ def load_dependencies(path=None):
                 "`851 requires 849 881` for more than one"
                 % (path.name, number, line.strip()))
         version, requires = parts[0], parts[2:]
+        if requires == ["none"]:
+            # An explicit "I checked, this file needs nothing". Without a token the
+            # difference between "declared as independent" and "nobody wrote a line"
+            # is invisible, and a gap-fill refuses on the second.
+            declared[version] = []
+            continue
+        if "none" in requires:
+            raise Refused(
+                "%s:%d mixes `none` with real versions. `none` says the file declares "
+                "no dependency; name the dependencies, or say none, not both"
+                % (path.name, number))
         if version in declared:
             raise Refused(
                 "%s:%d declares %s a second time; put all of its dependencies on "
@@ -1984,6 +2112,69 @@ def self_test():
          refuse_shape_dump_onto_source(
              _ShapeTarget(), [_ShapeDump()], "other", "10.0.0.2") is None)
 
+    # The gap-fill path: what it stops doing, what it writes, and what it still refuses.
+    gap = build_batch(migration, allow_gap_fill=True,
+                      gap_fill_reason="cut early, merged late, on the allocator word")
+    case("the gap-fill batch stops refusing on the high-water comparison",
+         "RAISE EXCEPTION 'refused: version % is at or below" not in gap)
+    case("the gap-fill batch writes the record row",
+         "INSERT INTO " + RECORD_TABLE in gap)
+    case("the gap-fill batch carries the reason a person wrote",
+         "cut early, merged late, on the allocator word" in gap)
+    # Two halves, because the first one broke once: the guard has to ask about the
+    # table by its quoted name (an unquoted dotted name in to_regclass is a syntax
+    # error, and a syntax error in the guard reads as a refusal at apply time), and
+    # the message must not interpolate a quoted literal inside its own quotes.
+    case("the gap-fill batch refuses when the record table is absent",
+         "to_regclass('supabase_migrations.applied_below_high_water') IS NULL" in gap
+         and "the gap-fill record table is absent on this target" in gap)
+    case("the gap-fill batch still refuses a recorded version",
+         "already recorded" in gap)
+    case("both batches ask about the whole-stem key too",
+         "'878_probe'" in batch and "'878_probe'" in gap)
+
+    none_man = tmp / "DEPENDENCIES_none.txt"
+    none_man.write_text("851 requires none\n", encoding="utf-8")
+    declared_none, problems_none = load_dependencies(none_man)
+    case("`requires none` declares an empty dependency list",
+         declared_none.get("851") == [] and not problems_none)
+    none_man.write_text("851 requires none 849\n", encoding="utf-8")
+    case("`none` mixed with a real version is refused",
+         refused(lambda: load_dependencies(none_man)))
+
+    ender = tmp / "1300_ender.sql"
+    ender.write_text("SELECT 1;\nEND;\n", encoding="utf-8")
+    worker = tmp / "1300_worker.sql"
+    worker.write_text("SELECT 1;\nCOMMIT WORK;\n", encoding="utf-8")
+    starter = tmp / "1300_starter.sql"
+    starter.write_text("BEGIN TRANSACTION;\nSELECT 1;\n", encoding="utf-8")
+    clean = tmp / "1300_clean.sql"
+    clean.write_text("DO $x$ BEGIN NULL; END $x$;\n", encoding="utf-8")
+    import io as _io
+    import contextlib as _ctx
+    with _ctx.redirect_stderr(_io.StringIO()):
+        rc_end = check_transactions([str(ender)])
+        rc_work = check_transactions([str(worker)])
+        rc_start = check_transactions([str(starter)])
+        rc_clean = check_transactions([str(clean)])
+    case("the transaction check catches END;, which the grep did not", rc_end == 1)
+    case("the transaction check catches COMMIT WORK;, which the grep did not", rc_work == 1)
+    case("the transaction check catches BEGIN TRANSACTION;", rc_start == 1)
+    case("the transaction check passes a DO block's BEGIN", rc_clean == 0)
+    # A gate that cannot answer must refuse, not answer clean: without the parser the
+    # check has no vocabulary at all, and the one thing it must never do is print
+    # "none carries top-level transaction control" because it never looked.
+    saved = globals()["require_pglast"]
+    globals()["require_pglast"] = (
+        lambda importer=None: (_ for _ in ()).throw(Refused(PGLAST_MISSING)))
+    try:
+        with _ctx.redirect_stderr(_io.StringIO()):
+            rc_no_parser = main(["--check-transactions", str(clean)])
+    finally:
+        globals()["require_pglast"] = saved
+    case("the transaction check refuses, exit 2, when the parser is missing",
+         rc_no_parser == 2)
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -2018,11 +2209,33 @@ def main(argv):
     parser.add_argument("--expect-md5", metavar="HEX",
                         help="the md5 of the file text the caller validated; refuse, before "
                              "connecting, if the file on disk hashes to anything else")
+    parser.add_argument("--allow-gap-fill", action="store_true",
+                        help="apply ONE file whose number is at or below the registry "
+                             "high-water but which has no registry row. Needs "
+                             "--gap-fill-reason, and the file must declare its "
+                             "dependencies. Refused without both")
+    parser.add_argument("--gap-fill-reason", metavar="TEXT",
+                        help="who chose this order and why; written into "
+                             "supabase_migrations.applied_below_high_water inside the "
+                             "same transaction as the migration")
+    parser.add_argument("--check-transactions", nargs="+", metavar="FILE",
+                        help="parse each file and report top-level transaction control. "
+                             "This is the CI gate: the vocabulary is the parser's, not a "
+                             "grep's")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
+    if args.check_transactions:
+        # This runs before the try below, so a refusal has to be caught here or it
+        # arrives as a traceback. A gate that cannot parse must say so and exit
+        # non-zero, not exit clean.
+        try:
+            return check_transactions(args.check_transactions)
+        except Refused as exc:
+            print("refused: %s" % exc, file=sys.stderr)
+            return 2
 
     if not args.files:
         parser.error("name at least one migration file")
@@ -2042,6 +2255,25 @@ def main(argv):
         print("refused: --apply needs --confirm <versions>, restating what is about "
               "to change. Nothing was applied.", file=sys.stderr)
         return 2
+    if args.gap_fill_reason is not None and not args.allow_gap_fill:
+        print("refused: --gap-fill-reason means nothing without --allow-gap-fill. "
+              "Nothing was applied.", file=sys.stderr)
+        return 2
+    if args.allow_gap_fill:
+        if args.verify:
+            print("refused: --allow-gap-fill applies and --verify only reads. Nothing "
+                  "was written.", file=sys.stderr)
+            return 2
+        if len(args.files) != 1:
+            print("refused: --allow-gap-fill applies one file per run and %d were named. "
+                  "A batch that fills a gap while doing routine work makes the order "
+                  "invisible. Nothing was applied." % len(args.files), file=sys.stderr)
+            return 2
+        if not (args.gap_fill_reason or "").strip():
+            print("refused: --allow-gap-fill needs --gap-fill-reason saying who chose "
+                  "this order and why. A gap filled with no record is worse than the "
+                  "refusal it replaces. Nothing was applied.", file=sys.stderr)
+            return 2
 
     try:
         # Every file is checked before a transport is constructed, so a refusal
@@ -2058,7 +2290,8 @@ def main(argv):
             return verify(transport, migrations, probe=not args.no_probe,
                           strict=args.strict)
 
-        hw, decisions = plan(transport, migrations)
+        hw, decisions = plan(transport, migrations,
+                            allow_gap_fill=args.allow_gap_fill)
         print("%s -> %s" % (attribution(), transport.target))
         print("registry high-water: %d" % hw)
         refused = [m for m, reason in decisions if reason]
@@ -2083,9 +2316,32 @@ def main(argv):
                   % (unmet, "y is" if unmet == 1 else "ies are"), file=sys.stderr)
             return 1
 
+        if args.allow_gap_fill:
+            migration = migrations[0]
+            if migration.version not in declared:
+                raise Refused(
+                    "%s declares no dependencies in %s. With --allow-gap-fill the order "
+                    "is carried by the declaration and by nothing else, so an undeclared "
+                    "file is ordered by nothing at all. Add `%s requires <versions>`, or "
+                    "`%s requires none` once you have checked it needs nothing, then "
+                    "fill the gap"
+                    % (migration.name, DEPENDENCIES_FILE.name,
+                       migration.version, migration.version))
+            already = gap_fill_objects_present(transport, migration)
+            if already:
+                raise Refused(
+                    "version %s has no registry row and %d of the objects it creates are "
+                    "already present (%s). That is a file that ran without a record, not "
+                    "one that arrived late; filling its gap would apply it over itself. "
+                    "Reconcile the row first"
+                    % (migration.version, len(already),
+                       ", ".join("%s %s.%s" % (kind, schema, name)
+                                 for _ver, kind, schema, name, _on in already[:5])))
+
         if args.print_sql:
             for migration in migrations:
-                print("\n-- %s\n%s" % (migration.name, build_batch(migration)))
+                print("\n-- %s\n%s" % (migration.name, build_batch(
+                    migration, args.allow_gap_fill, args.gap_fill_reason)))
 
         if refused:
             print("\nrefused: %d of %d file(s) would not be applied. Nothing was "
@@ -2106,7 +2362,8 @@ def main(argv):
 
         worst = 0
         for migration in migrations:
-            rc, message = apply_one(transport, migration)
+            rc, message = apply_one(transport, migration, args.allow_gap_fill,
+                                    args.gap_fill_reason)
             print("%s: %s" % ("ok" if rc == 0 else "FAILED", message))
             worst = max(worst, rc)
             if rc != 0:

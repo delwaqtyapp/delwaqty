@@ -233,3 +233,12 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1308 creates supabase_migrations.applied_below_high_water and nothing else, and it depends on
+# no migration: the schema it lives in is the registry's, created by the CLI or by the applier's
+# bootstrap, and the file refuses when it is absent rather than creating it. This is the first
+# `requires none` line in this file, and the token is deliberate - without it, "declared as
+# independent" and "nobody wrote a line" would look the same, and a gap-fill refuses on the
+# second because the order it allows is carried by this declaration and by nothing else.
+1308 requires none

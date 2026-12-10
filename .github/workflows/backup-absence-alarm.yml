@@ -28,12 +28,37 @@ name: Backup absence alarm
 #   late. The question worth answering is "how old is the newest copy", so it is answered
 #   in hours.
 #
-#   26 comes from the dump's own schedule, not from taste. The dump fires four times a
-#   night (03:07, 03:37, 04:07, 04:37 UTC). A good night leaves the newest object at most
-#   about 26 hours old at the next 06:37Z, and a night in which all four fires were dropped
-#   leaves it 37 hours old by 18:00Z. So 26h goes red only after a whole night is missed,
-#   never on a healthy one - and at this job's two-hourly cadence the red arrives within
-#   two hours of the window closing rather than fourteen.
+#   26 IS WHERE TWO CONSECUTIVE DUMPS MORE THAN 26 HOURS APART GO RED, WHICH IS NOT THE SAME
+#   THING AS A MISSED NIGHT. A missed night guarantees it: the newest object reaches 37 hours
+#   old by 18:00Z. A shifted delivery can also produce it, because the age is the gap between
+#   two consecutive dumps - day N landing on time and day N+1 landing late puts an object 26 to
+#   28 hours old in front of the 06:41Z check before day N+1's dump exists. Measured from this
+#   workflow's own run history, three of the seven consecutive gaps under the old single-fire
+#   cron were over 26 hours (31h33m, 29h19m, 31h04m), and each of the three ended in a dump that
+#   did run: under this wall the alarm would have been red for five and a half hours, three and a
+#   quarter, and five hours on a system that never lost a dump.
+#
+#   So this red is a demand for a look, not proof of a missed night. The sentence that used to
+#   sit here - "goes red only after a whole night is missed, never on a healthy one" - was false.
+#   What separates the two readings is the age read against the fire times: an object 26 hours old
+#   at 06:41Z is a late dump, one 37 hours old at 18:00Z is a missed night.
+#
+#   FOUR FIRES ARE A PROBABILITY, NOT A CEILING. Those gaps were measured under one fire a night.
+#   Under four fires the gap is between the earliest landing fire of each day, a minimum over four
+#   draws, so it should be much tighter - but nothing in this file bounds it, and a night whose four
+#   fires are all dropped followed by a late first fire is still two dumps far apart. Do not read
+#   four fires as a guarantee that this red cannot happen again.
+#
+# WHY THIS WALL IS TIGHTER THAN THE CRON WALL (26h here, 30h in schedule-is-firing)
+#   The two jobs assert different things and their reds cost different things. This one's red says
+#   "the newest copy of production may be over a day old" - a fact about the data - and being early
+#   costs a look at the Actions tab, while being late costs discovering a day later that there was
+#   nothing to restore. The cron job's red says "the scheduler looks dead", and its evidence is one
+#   sample from a scheduler measured to deliver these fires 42 minutes to 21h27m late; a tight wall
+#   there would be red on most healthy nights. So this one keeps a two-hour margin over the daily
+#   cadence and that one keeps six. The price is named in the paragraph above: when a night's dump
+#   is merely late, this job can be red for a few hours before it lands, and that red is answered by
+#   reading the fire times, not by widening the wall.
 #
 # WHAT IT DOES NOT DO
 #   It does not dump, restore, upload, delete or touch production. It reads the bucket.
@@ -185,14 +210,41 @@ jobs:
             exit 1
           fi
 
+          # A ZERO-BYTE OBJECT IS NOT A BACKUP. It used to pass: the old check only asked whether
+          # the age was too large, so an object of 0 bytes printed "OK ... 0 bytes, age 1h" - a
+          # green with a number in it that looks like a measurement. An upload that opens the
+          # object and writes nothing leaves exactly this, and it is the one shape of absence that
+          # a presence check cannot see. Named here, with its size, so the red says which it is.
+          if ! printf '%s' "$size" | grep -Eq '^[0-9]+$'; then
+            echo "::error title=Backup absence alarm::the newest dump object ${key} reports size '${size}', which is not a byte count. An object whose size nobody can read is not a backup."
+            exit 1
+          fi
+          if [ "$size" -eq 0 ]; then
+            echo "::error title=Backup absence alarm::the newest dump object ${key} is 0 bytes (written ${last_modified}, prefix ${stamp}). A zero-byte dump is not a backup: the upload opened the object and wrote nothing, so a restore from it would fail with an empty file."
+            exit 1
+          fi
+
           # A timestamp that does not parse is reported as unknown. It is never fed to
           # `date -d` and allowed to resolve to today's midnight, which would print an age
           # that looks measured and is not. `age_h` stays empty in that case and the freshness
           # check below refuses to pass on an unknown age: a timestamp nobody can read is not
           # a fresh backup, and a check whose unreadable branch is green is not a check.
+          #
+          # A TIMESTAMP IN THE FUTURE IS NOT A MEASUREMENT. `age_h` was only ever compared for being
+          # too large, so an object stamped three hours ahead printed "OK ... age -3h" and passed:
+          # a negative age is arithmetic on a clock that disagrees with ours, and it says nothing
+          # about freshness. It is a hard fail rather than a clamp to zero, because the honest
+          # reading of "this object claims to have been written after now" is that one of the two
+          # clocks is wrong, and an alarm that reports a freshness it cannot measure is the defect
+          # this whole file is about.
           age_h=""
+          now_ts=$(date -u +%s)
           if last_ts=$(date -u -d "$last_modified" +%s 2>/dev/null) && [ -n "${last_ts:-}" ]; then
-            age_h=$(( ( $(date -u +%s) - last_ts ) / 3600 ))
+            if [ "$last_ts" -gt "$now_ts" ]; then
+              echo "::error title=Backup absence alarm::the newest dump object ${key} carries LastModified ${last_modified}, which is in the future (now is $(date -u +%Y-%m-%dT%H:%M:%SZ), $(( last_ts - now_ts )) seconds ahead). An age computed from it would be negative and would pass this alarm, so it is refused instead: either the bucket's clock or this runner's is wrong, and neither is a freshness measurement."
+              exit 1
+            fi
+            age_h=$(( ( now_ts - last_ts ) / 3600 ))
             age_display="${age_h} h"
           else
             age_display="unknown (LastModified did not parse: '${last_modified}')"
@@ -218,12 +270,14 @@ jobs:
 
           if [ "$age_h" -ge 26 ]; then
             echo "::error title=Backup absence alarm::the newest dump is ${age_h} hours old, and this alarm fails at 26. Object ${key}, written ${last_modified}, ${size} bytes, prefix ${stamp}."
-            echo "The dump fires four times a night, so an age this high means every fire since then either never arrived or produced nothing. A dropped schedule produces no run at all - check the Actions tab for a missing fire before looking for a failing step."
+            echo "An age this high is the gap between two dumps: either a night was missed, or this morning's dump is late. A dropped schedule produces no run at all, so read the age against the fire times (03:07, 03:37, 04:07, 04:37Z) and check the Actions tab for a late or missing fire before looking for a failing step."
             {
               echo "## The newest dump is ${age_h} hours old"
               echo
-              echo "This alarm fails at 26 hours. The dump is scheduled four times a night, so a"
-              echo "healthy night leaves the newest object under 26 hours old by the next morning."
+              echo "This alarm fails at 26 hours, which is where two consecutive dumps more than"
+              echo "26 hours apart go red. A missed night guarantees that; a dump landing late can"
+              echo "also produce it. Read the age against the fire times (03:07, 03:37, 04:07,"
+              echo "04:37Z) before treating this as a lost night."
               echo
               echo "| | |"
               echo "|---|---|"
@@ -317,38 +371,76 @@ jobs:
               exit 1
               ;;
           esac
-          line=$(printf '%s' "$json" | jq -r '[.workflow_runs[] | select(.status == "completed")] | sort_by(.created_at) | last | [(.created_at // ""), (.conclusion // ""), (.id | tostring), (.html_url // "")] | @tsv')
-          if [ -z "$line" ] || [ "$line" = "null" ]; then
-            echo "::error title=Backup schedule::no completed scheduled run among the last 20. The cron may be firing and never finishing."
+          # COUNT THE COMPLETED RUNS IN JQ AND FAIL AT ZERO. This guard used to test the projection
+          # for an empty string or the literal "null", and neither is what jq emits when nothing in
+          # the list has completed: `null | [(.created_at // ""), (.conclusion // ""), (.id|tostring),
+          # (.html_url // "")] | @tsv` produces four fields - two empty, the string "null" for the id,
+          # and one empty - i.e. "\t\tnull\t", which is neither empty nor "null", so both halves of
+          # the guard were dead. The step then ran `date -u -d "" +%s`, which is TODAY'S UTC MIDNIGHT,
+          # so `age_h` became hours-since-midnight and the job printed
+          #   newest scheduled dump run:  (), 16h ago -
+          #   the cron fired 16h ago ()
+          # and exited 0. That is a confident green about the one thing this job exists to say, and it
+          # is the exact failure the bucket job's comment above warns about one job over: an empty
+          # timestamp resolved by `date -d` to today's midnight prints an age that looks measured and
+          # is not. A count cannot be an empty string, so it is counted.
+          completed=$(printf '%s' "$json" | jq -r '[.workflow_runs[] | select(.status == "completed")] | length')
+          if [ "${completed:-0}" -eq 0 ]; then
+            echo "::error title=Backup schedule::none of the last 20 runs of the dump with event=schedule has completed. Either the cron is firing and never finishing, or every run in the list is still queued - both mean no scheduled dump has concluded, and neither may read as a live cron."
             exit 1
           fi
+          line=$(printf '%s' "$json" | jq -r '[.workflow_runs[] | select(.status == "completed")] | sort_by(.created_at) | last | [(.created_at // ""), (.conclusion // ""), (.id | tostring), (.html_url // "")] | @tsv')
           created=$(printf '%s' "$line" | cut -f1)
           conclusion=$(printf '%s' "$line" | cut -f2)
           url=$(printf '%s' "$line" | cut -f4)
+          # AND REFUSE AN UNPARSEABLE TIMESTAMP RATHER THAN LETTING `date` RESOLVE IT. `date -u -d ""`
+          # succeeds and returns today's midnight, so a parse check on its exit status would not
+          # catch the case that started this. The shape is checked instead, and an age is only ever
+          # computed from a string that is unambiguously an ISO-8601 UTC instant.
+          if ! printf '%s' "$created" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+            echo "::error title=Backup schedule::the newest completed scheduled run reports created_at '${created}', which is not an ISO-8601 UTC instant. No age is computed from it, because an empty string resolves to today's UTC midnight and would print an age that looks measured and is not."
+            exit 1
+          fi
           age_h=$(( ( $(date -u +%s) - $(date -u -d "$created" +%s) ) / 3600 ))
           echo "newest scheduled dump run: $created ($conclusion), ${age_h}h ago - $url"
           if [ "$age_h" -ge 30 ]; then
-            echo "::error title=Backup schedule::the newest completed scheduled run of the dump is ${age_h} hours old ($created, $conclusion). A dump produced by workflow_dispatch does not count - it proves a person pressed a button, not that the schedule exists. Thirty hours, not twenty-six: the dump fires four times a night and this repo's scheduler drops roughly three fires in four while delaying the rest by hours, so a tight wall would go red on a healthy system and get switched off. This is a demand for a look, not by itself proof of a dead cron. Last scheduled run: $url"
+            echo "::error title=Backup schedule::the newest completed scheduled run of the dump is ${age_h} hours old ($created, $conclusion). A dump produced by workflow_dispatch does not count - it proves a person pressed a button, not that the schedule exists. Thirty hours, not twenty-six: the dump fires four times a night and this repo's scheduler drops roughly three fires in four while delaying the rest by hours, so a tight wall would go red on a healthy system and get switched off. The bucket job above keeps 26h for a different assertion - the header explains why the two numbers differ. This is a demand for a look, not by itself proof of a dead cron. Last scheduled run: $url"
             exit 1
           fi
           echo "the cron fired ${age_h}h ago ($conclusion)"
 
   today-run-concluded:
-    name: today's dump run finished successfully
+    name: the dump run since the last window finished successfully
     # THE BUCKET CHECK ABOVE CANNOT TELL A FINISHED DUMP FROM A HALF-WRITTEN ONE. It asks whether
-    # today's prefix holds a `prod_<stamp>.dump.age` object, and a dump that writes that object and
-    # then dies at the counts, encrypt or upload-verify step satisfies it. Nothing else went red for
-    # that case either: the restore proof's job is skipped when the dump's run did not conclude
+    # the newest prefix holds a `prod_<stamp>.dump.age` object, and a dump that writes that object
+    # and then dies at the counts, encrypt or upload-verify step satisfies it. Nothing else goes red
+    # for that case either: the restore proof's job is skipped when the dump's run did not conclude
     # success, and a skipped job leaves the proof's workflow run green.
     #
-    # So this job reads the RUN, not the bucket. Every dump run created today (UTC) has to have
-    # concluded `success`. A run still in progress at 06:00Z is reported as exactly that rather than
-    # waited for: the dump takes about eight minutes, so a three-hour-old in-progress run is itself
-    # the finding.
+    # So this job reads the RUN, not the bucket.
+    #
+    # THE WINDOW IS ANCHORED TO THE DUMP, NOT TO UTC MIDNIGHT, and that is a correction. The first
+    # version asked for "every run created today (UTC)", which made this job go red twice a night on
+    # a healthy system: the alarm fires at 41 */2 * * *, so its 00:41Z and 02:41Z fires look for runs
+    # created on the new UTC date and find none, because the dump's first fire is 03:07Z. Two
+    # guaranteed reds before the dump has had a chance to run - the exact shape this file argues
+    # against for schedule-is-firing, and a wall that goes red on a healthy system gets switched off.
+    #
+    # The question worth asking is "has a run appeared since the window last opened, and did it
+    # finish", so the anchor is the most recent 03:07Z: today's if it has passed, yesterday's if not.
+    # At 00:41Z that is yesterday's 03:07Z, yesterday's run answers it, and green is correct because
+    # no dump is owed yet.
+    #
+    # A RUN IS NOT JUDGED UNTIL IT HAS HAD TIME TO FINISH. The alarm's 04:41Z fire is four minutes
+    # after the dump's last fire at 04:37Z, and runs in this repository have been seen sitting queued
+    # for ten minutes on a busy night. So an unfinished run younger than fifteen minutes is reported
+    # as in flight and not as a failure; a run still unfinished at fifteen minutes is a real problem
+    # and stays red. Fifteen is the observed ten-minute queue delay plus a margin, not a round number
+    # picked to make the red go away.
     #
     # It does not filter by event. A dispatched dump writes the same object the bucket check is
-    # satisfied by, so "did today's run finish" has to cover the run that wrote it whatever started
-    # it; whether the cron fired at all is the job above, and keeping the two questions apart is what
+    # satisfied by, so "did the run finish" has to cover the run that wrote it whatever started it;
+    # whether the cron fired at all is the job above, and keeping the two questions apart is what
     # stops one answering for the other.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -356,21 +448,29 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Every dump run created today concluded success
+      - name: Every dump run since the window opened concluded success
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           API: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/nightly-pg-dump.yml/runs?per_page=50
         run: |
           set -euo pipefail
-          today=$(date -u +%Y-%m-%d)
+
+          # The window, anchored to the dump's own first fire rather than to UTC midnight. See the
+          # job comment above for why the midnight version produced two false reds a night.
+          anchor_ts=$(date -u -d "$(date -u +%Y-%m-%d) 03:07:00" +%s)
+          if [ "$(date -u +%s)" -lt "$anchor_ts" ]; then
+            anchor_ts=$(( anchor_ts - 86400 ))
+          fi
+          anchor=$(date -u -d "@${anchor_ts}" +%Y-%m-%dT%H:%M:%SZ)
+          echo "window opened ${anchor} (the most recent 03:07Z)"
 
           if ! json=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API"); then
             echo "::error title=Backup run::cannot answer: the Actions API call failed. This is a broken check, not a failed dump."
             exit 1
           fi
           # An unreadable body is an error, never an empty set. A 401 or a rate limit returns JSON
-          # with no workflow_runs, and reading that as "no run today" would report a failure that
-          # was never observed - the same trap the bucket check documents.
+          # with no workflow_runs, and reading that as "no run in the window" would report a failure
+          # that was never observed - the same trap the bucket check documents.
           if [ "$(printf '%s' "$json" | jq -r 'if (.workflow_runs | type) == "array" then "ok" else "unreadable" end')" != "ok" ]; then
             echo "::error title=Backup run::cannot answer: the response carries no workflow_runs array."
             printf '%s\n' "$json" | head -c 400
@@ -378,41 +478,54 @@ jobs:
             exit 1
           fi
 
-          rows=$(printf '%s' "$json" | jq -r --arg d "$today" '
-            [ .workflow_runs[] | select(((.created_at // "") | startswith($d))) ]
+          now_ts=$(date -u +%s)
+          # Columns: created_at | status | conclusion | id | event | url | age_minutes
+          rows=$(printf '%s' "$json" | jq -r --arg a "$anchor" --argjson now "$now_ts" '
+            [ .workflow_runs[] | select((.created_at // "") >= $a) ]
             | sort_by(.created_at)
             | .[]
-            | [ .created_at, (.status // ""), (.conclusion // "-"), (.id|tostring), (.event // ""), (.html_url // "") ]
+            | [ .created_at, (.status // ""), (.conclusion // "-"), (.id|tostring), (.event // ""), (.html_url // ""),
+                ((($now - (.created_at | fromdateiso8601)) / 60) | floor | tostring) ]
             | @tsv')
 
           if [ -z "$rows" ]; then
-            echo "::error title=Backup run::no dump run was created on ${today}. The bucket check may still see an object for today, which would mean an object with no run behind it - either way today's dump cannot be attributed to a run that finished."
+            echo "::error title=Backup run::no dump run has been created since the window opened at ${anchor}. The bucket check may still see an object, which would mean an object with no run behind it - either way this dump cannot be attributed to a run that finished."
             exit 1
           fi
 
-          echo "dump runs created on ${today} (created_at | status | conclusion | id | event):"
-          printf '%s\n' "$rows" | awk -F'\t' '{ printf "  %s | %s | %s | %s | %s\n", $1, $2, $3, $4, $5 }'
+          echo "dump runs created since ${anchor} (created_at | status | conclusion | id | event | age_min):"
+          printf '%s\n' "$rows" | awk -F'\t' '{ printf "  %s | %s | %s | %s | %s | %sm\n", $1, $2, $3, $4, $5, $7 }'
 
-          bad=$(printf '%s\n' "$rows" | awk -F'\t' '$2 != "completed" || $3 != "success"')
+          inflight=$(printf '%s\n' "$rows" | awk -F'\t' '$2 != "completed" && $7 + 0 < 15')
+          if [ -n "$inflight" ]; then
+            echo "in flight, too young to judge (under 15 minutes, so not a failure):"
+            printf '%s\n' "$inflight" | awk -F'\t' '{ printf "  %s | %s | %sm old | run %s\n", $1, $2, $7, $4 }'
+          fi
+
+          bad=$(printf '%s\n' "$rows" | awk -F'\t' '($2 == "completed" && $3 != "success") || ($2 != "completed" && $7 + 0 >= 15)')
 
           if [ -n "$bad" ]; then
             # One red per offending run, with its id and url, so the reader is not left to find it.
-            while IFS=$'\t' read -r created status conclusion id event url; do
+            while IFS=$'\t' read -r created status conclusion id event url age_min; do
               [ -n "${created:-}" ] || continue
-              echo "::error title=Backup run::the dump run created ${created} did not conclude success (status '${status}', conclusion '${conclusion}', event '${event}'). Run ${id}: ${url}"
+              if [ "$status" = "completed" ]; then
+                echo "::error title=Backup run::the dump run created ${created} concluded '${conclusion}' rather than success (event '${event}'). Run ${id}: ${url}"
+              else
+                echo "::error title=Backup run::the dump run created ${created} is still '${status}' after ${age_min} minutes (event '${event}'). Fifteen minutes is the observed queue delay plus a margin; past that an unfinished run is the finding. Run ${id}: ${url}"
+              fi
             done <<< "$bad"
             {
-              echo "## Today's dump run did not finish successfully"
+              echo "## A dump run since ${anchor} did not finish successfully"
               echo
-              echo "The bucket may still hold an object for today. This job asks a different question:"
-              echo "did the run that produced it finish. A dump that writes its object and then fails"
-              echo "looks identical to a good one to the presence check."
+              echo "The bucket may still hold an object. This job asks a different question: did the"
+              echo "run that produced it finish. A dump that writes its object and then fails looks"
+              echo "identical to a good one to the presence check."
               echo
-              echo "| created | status | conclusion | event | run |"
-              echo "|---|---|---|---|---|"
-              printf '%s\n' "$bad" | awk -F'\t' '{ printf "| %s | %s | %s | %s | [%s](%s) |\n", $1, $2, $3, $5, $4, $6 }'
+              echo "| created | status | conclusion | event | age | run |"
+              echo "|---|---|---|---|---|---|"
+              printf '%s\n' "$bad" | awk -F'\t' '{ printf "| %s | %s | %s | %s | %sm | [%s](%s) |\n", $1, $2, $3, $5, $7, $4, $6 }'
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
-          echo "OK: every dump run created on ${today} concluded success."
+          echo "OK: every dump run created since ${anchor} concluded success (or is still inside its fifteen-minute grace)."

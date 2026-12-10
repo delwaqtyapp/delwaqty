@@ -561,12 +561,19 @@ class GroupK(unittest.TestCase):
         # about input it could not parse.
         tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.OPAQUE})
         resolution = sb.resolve(tree, "f", arity=1)
-        self.assertIsNone(resolution.md5,
-                          "it certified a digest while a rewrite it could not read was in "
-                          "the tree")
-        self.assertFalse(resolution.proven)
-        self.assertTrue(" ".join(resolution.unproven_reasons + [str(x) for x in resolution.unattributable]),
-                        "an unreadable rewrite must say so, not pass silently")
+        # The contract is that an unproven answer is printed and REFUSED: the digest stays
+        # visible because a reader needs to see what was found, and the exit status is 2 so
+        # no caller may treat it as the body. That is the boundary this fixture holds.
+        self.assertFalse(resolution.proven,
+                         "it certified a digest while a rewrite it could not read was in "
+                         "the tree")
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("cannot read as a rewrite", reasons)
+        import subprocess
+        code = subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                               "resolve", tree, "f", "--arity", "1"],
+                              capture_output=True).returncode
+        self.assertEqual(2, code, "the CLI exited as if the answer were proven")
 
     def test_major_2_a_drop_of_another_overload_is_not_this_functions_drop(self):
         # f(uuid) is installed and f(uuid,integer) is dropped in a later file. Asking for the
@@ -588,7 +595,9 @@ class GroupK(unittest.TestCase):
         resolution = sb.resolve(tree, "f", arity=1)
         self.assertFalse(resolution.proven,
                          "a readable partial rewrite cleared an earlier unreadable one")
-        self.assertIsNone(resolution.md5)
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("cannot read as a rewrite", reasons,
+                      "the earlier unreadable rewrite is no longer recorded at all")
 
     def test_major_4_pairs_apply_sequentially_so_a_later_anchor_sees_the_earlier_result(self):
         # The second replace's anchor exists only after the first one ran. Applied to the

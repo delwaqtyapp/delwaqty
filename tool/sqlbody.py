@@ -955,6 +955,18 @@ def _signature_named_by(block: str) -> Tuple[Optional[str], Optional[int]]:
     return None, None
 
 
+def _executes(text: str) -> bool:
+    """True when a DO block runs an EXECUTE.
+
+    A block with no readable replace() pair is not necessarily a block that does nothing:
+    `EXECUTE v_fn || ...` rewrites a body through a value assembled at runtime, and there
+    is no anchor argument to read. Treating "no pairs" as "no rewrite" is how a resolver
+    certifies a body it has just been told may have changed.
+    """
+    toks = tokens(text)
+    return any(token.kind == WORD and _is_word(token, "execute") for token in toks)
+
+
 def _events(text: str) -> List[Tuple[int, str, object]]:
     """(offset, kind, payload) for everything in a file that touches a function, in order.
 
@@ -1198,6 +1210,11 @@ def resolve(directory: str, name: str, arity: Optional[int] = None) -> Resolutio
             if kind in ("create", "drop"):
                 if payload.name != bare:
                     continue
+                # A statement about another overload is not a statement about this function.
+                # Without this, f(uuid,integer)'s DROP reads as f(uuid)'s drop and the
+                # resolver reports a function gone that the tree still installs.
+                if arity is not None and payload.arity >= 0 and payload.arity != arity:
+                    continue
                 if payload.arity >= 0:
                     result.arities.append(payload.arity)
                     if kind == "create" and payload.body is not None:
@@ -1206,6 +1223,17 @@ def resolve(directory: str, name: str, arity: Optional[int] = None) -> Resolutio
             else:
                 pairs = replace_pairs(payload.content or "")
                 if not pairs:
+                    # No readable rewrite. If the block still executes something, it may
+                    # have changed a body through a value this module cannot read - that is
+                    # a fact about the answer, not a block to drop.
+                    if _executes(payload.content or ""):
+                        owner, block_arity = _signature_named_by(payload.content or "")
+                        if owner == bare:
+                            relevant.append((offset, "opaque", payload, block_arity))
+                        elif owner is None:
+                            result.unattributable.append((path, _line_col(text, payload.start)))
+                            unattributable_keys.append(((index, payload.start), path,
+                                                        _line_col(text, payload.start)))
                     continue
                 owner, block_arity = _signature_named_by(payload.content or "")
                 if owner == bare:
@@ -1225,10 +1253,19 @@ def resolve(directory: str, name: str, arity: Optional[int] = None) -> Resolutio
             offset, kind, payload = item[0], item[1], item[2]
             key = (index, offset)
             where = _line_col(text, offset)
+            if kind == "opaque":
+                result.unproven_reasons.append(
+                    "%s:%s executes a statement this module cannot read as a rewrite of %s, "
+                    "so the body it leaves installed is unknown" % (path, where, bare))
+                winner = key
+                continue
             if kind == "create":
                 if payload.body is None:
                     continue
                 current = payload.body.text
+                # A complete replacement is the one event that ends an earlier uncertainty:
+                # whatever an unreadable block did to the previous body, that body is gone.
+                del result.unproven_reasons[:]
                 result.creates += 1
                 result.dropped = False
                 if dropped_at is not None:
@@ -1258,16 +1295,26 @@ def resolve(directory: str, name: str, arity: Optional[int] = None) -> Resolutio
                     continue
                 # A block can name a function it does not rewrite - a to_regprocedure
                 # guard, a grant, a pin - and attributing those would install a body the
-                # chain never installs. The test is mechanical: every anchor must be in
-                # the body as it stands at this point.
-                missing = [pair for pair in pairs if pair.anchor not in current]
-                if missing:
+                # chain never installs. The test is the FIRST anchor, because that is the
+                # one a rewrite of this body has to match. The rest are applied in order to
+                # the body the earlier ones produce: a later pair whose anchor only exists
+                # after the first ran is a chain, not a mismatch, and testing every anchor
+                # against the original body reads a chain as "does not rewrite it".
+                if pairs[0].anchor not in current:
                     result.notes.append(
-                        "%s:%s names it but %d of %d anchor(s) are not in its body, so it "
-                        "does not rewrite it" % (path, where, len(missing), len(pairs)))
+                        "%s:%s names it but its first anchor is not in the body, so it does "
+                        "not rewrite it" % (path, where))
+                    continue
+                try:
+                    rewritten = apply(current, pairs)
+                except SqlBodyError as exc:
+                    result.unproven_reasons.append(
+                        "%s:%s rewrites it but a later anchor does not match the body the "
+                        "earlier ones produce: %s" % (path, where, exc))
+                    winner = key
                     continue
                 result.rewrites += 1
-                current = apply(current, pairs)
+                current = rewritten
                 result.dropped = False
                 result.provenance = Provenance(
                     path, where, "anchor rewrite in a DO block")

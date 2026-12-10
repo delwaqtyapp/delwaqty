@@ -358,6 +358,7 @@
                                 <TextBlock Text="الفاتورة" Foreground="{DynamicResource TextMain}" FontSize="22" FontWeight="Bold" Margin="4,0,0,8"/>
                                 <Grid Grid.Row="1">
                                 <DataGrid x:Name="CartGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                                          CellEditEnding="CartGrid_CellEditEnding"
                                           Background="Transparent" Foreground="{DynamicResource TextMain}" RowBackground="{DynamicResource CartRow}"
                                           AlternatingRowBackground="{DynamicResource CartRowAlt}" BorderThickness="0" GridLinesVisibility="None"
                                           HeadersVisibility="Column" RowHeight="40" FontSize="16">
@@ -633,3 +634,4 @@
         </StatusBar>
     </Grid>
 </Window>
+

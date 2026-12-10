@@ -444,6 +444,27 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        private void CartGrid_CellEditEnding(object sender, DataGridCellEditEndingEventArgs e)
+        {
+            // The cashier edited Qty/UnitPrice in the grid itself: the line's
+            // Total and the sale's Total are live-computed, but the row and
+            // TotalText only change when told to. Without this the screen keeps
+            // showing the pre-edit total until the next cart action — the
+            // cashier reads the customer standing in front of them a wrong amount.
+            //
+            // CellEditEnding fires BEFORE the edited value reaches the line:
+            // the binding pushes on commit, so a synchronous refresh would
+            // re-read the old Qty and show the old total. Defer one dispatcher
+            // tick so the commit has landed, then refresh the row totals and
+            // the grand total.
+            if (e.EditAction != DataGridEditAction.Commit) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                CartGrid.Items.Refresh();
+                RefreshTotal();
+            }), DispatcherPriority.Background);
+        }
+
         private void RefreshTotal()
         {
             TotalText.Text = MoneyText.Money(_sale.Total);
@@ -1884,3 +1905,4 @@ namespace Delwaqty.Pos.Wpf
         };
     }
 }
+

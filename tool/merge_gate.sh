@@ -108,8 +108,11 @@ load_required_contexts() {
 
 REQUIRED_CONTEXTS=()
 if [ "$MUTANT" = "baseline_ignored" ]; then
-  # The list as this script used to carry it, so the suite can show what the reader is worth.
-  REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
+  # A hardcoded list, to show what the reader is worth. The payload deliberately does NOT match the
+  # file: a copy kept in step with the file is indistinguishable from reading it, and a mutant that
+  # deletes its own meaning every time the baseline changes proves nothing. `adr-convention` is left
+  # out on purpose so the drift case dies for the reason it exists.
+  REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "Harness suites")
 elif ctxlist=$(load_required_contexts "$BASELINE_CONTEXTS"); then
   mapfile -t REQUIRED_CONTEXTS <<< "$ctxlist"
 elif [ "$MUTANT" = "baseline_missing_ok" ]; then
@@ -1332,7 +1335,10 @@ PRODUCED BY: |" 2)" \
   # zctx2 is the drift case, and it is the reason for the change: what this gate enforces must be the
   # shipped file and not a copy of it. It goes red the moment a hardcoded list is restored, which is
   # how this script came to require `Harness suites` and not `verdict-lanes`.
-  local got2 want2; want2=$(load_required_contexts "$BASELINE_CONTEXTS"; printf '%s\n' "${EXTRA_REQUIRED_CONTEXTS[@]}"); got2=$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}")
+  # Compared as sets: the retirement step is the baseline gaining Harness suites, and an expectation
+  # built by concatenation would then differ from a deduped list by a duplicate and go red for the
+  # wrong reason.
+  local got2 want2; want2=$( { load_required_contexts "$BASELINE_CONTEXTS"; printf '%s\n' "${EXTRA_REQUIRED_CONTEXTS[@]}"; } | sort -u ); got2=$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}" | sort -u)
   if [ "$got2" = "$want2" ]; then
     pass=$((pass+1)); echo "PASS  zctx2 the contexts this gate enforces are the ones the shipped baseline names"
   else
@@ -1378,6 +1384,20 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx8 a baseline missing at startup exited $rc8 without the refusal message"
   fi
   rm -rf "$sb"
+  # zctx9: the gate reads the file rather than matching it. A fixture baseline naming a context the
+  # real file has never heard of must be required - no hardcoded list can reproduce a fixture it has
+  # never seen, which is the only shape that proves "we read the file" rather than "our values happen
+  # to match it today".
+  local sb2 out9
+  sb2=$(mktemp -d); cp tool/merge_gate.sh "$sb2/"; cp tool/lanes.txt "$sb2/"
+  printf '%s\n' 'A context only this fixture names' > "$sb2/required_contexts_baseline.txt"
+  out9=$( cd "$sb2" && bash merge_gate.sh --print-required-contexts 2>&1 )
+  if grep -qxF 'A context only this fixture names' <<<"$out9"; then
+    pass=$((pass+1)); echo "PASS  zctx9 a fixture baseline's own context is required, so the file is read"
+  else
+    failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
+  fi
+  rm -rf "$sb2"
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1745,6 +1765,8 @@ case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;
+  --print-required-contexts)
+    printf '%s\n' "${REQUIRED_CONTEXTS[@]}"; exit 0 ;;
   --pr)
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
     while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done

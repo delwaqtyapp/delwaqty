@@ -226,9 +226,9 @@
                                         <Setter TargetName="Pill" Property="Background" Value="#33FFFFFF"/>
                                     </Trigger>
                                     <Trigger Property="IsSelected" Value="True">
-                                        <Setter TargetName="Pill" Property="Background" Value="#5B3FC4"/>
-                                        <Setter TargetName="Pill" Property="BorderBrush" Value="#F5C24A"/>
-                                        <Setter Property="Foreground" Value="White"/>
+                                        <Setter TargetName="Pill" Property="Background" Value="{DynamicResource TabPillBg}"/>
+                                        <Setter TargetName="Pill" Property="BorderBrush" Value="{DynamicResource TabPillBorder}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TabPillFg}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>

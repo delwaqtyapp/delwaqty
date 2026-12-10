@@ -175,6 +175,12 @@ namespace Delwaqty.Pos.Wpf
                 r["HeaderSub"] = S("#5B4A8F");
                 r["TabStripBrush"] = S("#CCF3ECFF");
                 r["TabText"] = S("#4A3A8A");
+                // The selected tab was the last colour in the strip written inline in the
+                // XAML. Same values in both themes today; the point is that it now has one
+                // place to be changed from.
+                r["TabPillBg"] = S("#5B3FC4");
+                r["TabPillBorder"] = S("#F5C24A");
+                r["TabPillFg"] = S("#FFFFFF");
                 r["StatusBg"] = S("#E6E6DDFA");
                 r["StatusFg"] = S("#4A3A8A");
                 r["SearchPillBg"] = S("#D9FFFFFF");
@@ -212,6 +218,9 @@ namespace Delwaqty.Pos.Wpf
                 r["HeaderSub"] = S("#D7C8FF");
                 r["TabStripBrush"] = S("#AA1B0B3A");
                 r["TabText"] = S("#C9BDEB");
+                r["TabPillBg"] = S("#5B3FC4");
+                r["TabPillBorder"] = S("#F5C24A");
+                r["TabPillFg"] = S("#FFFFFF");
                 r["StatusBg"] = S("#CC1B0B3A");
                 r["StatusFg"] = S("#C9BDEB");
                 r["SearchPillBg"] = S("#55FFFFFF");

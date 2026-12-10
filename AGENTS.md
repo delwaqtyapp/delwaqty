@@ -100,9 +100,28 @@ copy of the source with a verdict attached.**
   A test that fails on a comment trains everyone to edit the test, and the edit is always to the
   expected value, which is how a real regression gets waved through.
 
+### The fixture reads as the owning role, before it switches
+
+**A fixture that reads a row after it switched role is a bug that exists only in the test, and it
+fails as `permission denied for table <name>`, which reads like a schema problem and is not one.**
+
+- **The rule.** Read every row the fixture needs as the owning role and store the value, before any
+  `set_config('role', ...)`. The switch is for assertions that need a client role, never for setup.
+  This is not only about RLS: an `authenticated` role cannot read a temp table the file created, and
+  a CTE that sets the role in one column and reads a table in another has no evaluation order to
+  rely on - PostgreSQL may run either column first.
+- **Better than sequencing it: delete the switch.** Where the function under test is
+  `SECURITY DEFINER` and gates on `auth.uid()`, the JWT claim alone is enough and the role never has
+  to change. Setting `request.jwt.claim.sub` and calling as the owning role removes the ordering
+  question instead of managing it.
+- **Three files, one shape, one night:** `supabase/tests/1288_rollback_test.sql` (a CTE that set the
+  role beside a temp-table read), and the fixtures on #1510 and in `449_seed.sql` before it. The
+  shape gets copied from the nearest neighbouring test, which is why the rule is written here rather
+  than only in the file that failed.
+
 ### The honest state of this table
 
-R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. Those are the gaps, named rather than implied.
+R7 is checked for the refusal half: every code `pos_create_sale` raises is enumerated from its own body and exercised, and none of them leaves a row behind. What is not checked is the clearing half - that a clearing path exists and is reachable from the app - and the payments clause of (b) waits on #1256. R5 has none and will not get one - its substitute is the discipline in its row. R4 has a check only where a file is read by path. R6's check covers the applier only: a hand-run psql in production leaves no trace this repository can check. R3's check is a merge gate that lives outside this repository. R1 and R2 are written and tested but not merged. R8's rule text in this table is a reconstruction and its tests are in #1252, unmerged. R9 has no check: the reviewer is what enforces it, and a wrong non-zero total is outside what a runner can see. R10 is the zero case, and that one is checked. R11 fixes nothing today and says so in its own entry. R12 is checked for the two shapes a file can be read for, a pin beside a clock and a pin written into a window key, and not for whether the pinned value meets a clock inside a function: the files that trip the first shape are baselined with what each pin is for, the second has no baseline, and the check prints both counts rather than this paragraph carrying a number. R13 is checked for the two shapes it can read for, an md5 of a source object and a policy's qual text; the substring and constraint-list shapes are counted and printed rather than failed, because the fix is a decision about live tests. **The fixture-role rule above has no check:** it is a note until something can read a file for a read that follows a role switch, and nothing in this tree can yet. Those are the gaps, named rather than implied.
 
 ---
 

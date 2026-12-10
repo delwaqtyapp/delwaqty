@@ -83,6 +83,16 @@ AppErrorKind classifyAppError(Object? error) {
     if (code == '57014' || code == '55P03' || code == '53300') {
       return AppErrorKind.timeout;
     }
+    // PostgREST carries the HTTP status as the code when the body has no
+    // Postgres code of its own (postgrest `PostgrestException.fromJson`
+    // falls back to `response.statusCode`): a 5xx is a server failure,
+    // not a connection problem on the user's side.
+    if (code.length == 3 && code.startsWith('5')) {
+      final status = int.tryParse(code);
+      if (status != null && status >= 500 && status <= 599) {
+        return AppErrorKind.server;
+      }
+    }
     if (code.startsWith('PGRST') || code.startsWith('42')) {
       return AppErrorKind.server;
     }

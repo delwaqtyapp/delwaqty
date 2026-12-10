@@ -28,8 +28,10 @@ final requireProviderDocumentsProvider = FutureProvider<bool>((ref) async {
 });
 
 /// Which signup/login buttons the server currently offers
-/// (platform_settings.feature_flags.auth_methods). Defaults to Google only,
-/// so any failure never shows a method that may be off.
+/// (platform_settings.feature_flags.auth_methods). An unreadable reply
+/// (non-Map, or `email` not a boolean) throws [AuthMethodsInvalidPayload]
+/// instead of defaulting, so callers can tell "unknown" from "closed" and
+/// offer a retry; a failed lookup surfaces as an error for the same reason.
 class AuthMethods {
   const AuthMethods({
     this.email = false,
@@ -41,19 +43,69 @@ class AuthMethods {
   final bool google;
 }
 
-final authMethodsProvider = FutureProvider<AuthMethods>((ref) async {
-  try {
-    final r = await Supabase.instance.client.rpc('auth_methods');
-    if (r is! Map) return const AuthMethods();
-    return AuthMethods(
-      email: r['email'] == true,
-      facebook: r['facebook'] == true,
-      google: r['google'] != false,
-    );
-  } catch (_) {
-    return const AuthMethods();
+final authMethodsProvider = FutureProvider<AuthMethods>(
+  (ref) async => fetchAuthMethods(
+    () => Supabase.instance.client.rpc('auth_methods'),
+  ),
+  // Riverpod's default retry is 10 attempts with backoff up to 6.4s
+  // (38.2s of waiting before the user sees anything). This lookup is the
+  // register screen: cap it at 2 automatic retries (300ms, then 600ms),
+  // so a fast failure reaches the retry card in under a second and a
+  // hanging attempt can never hold the screen longer than 3 x 6s + 0.9s.
+  retry: authMethodsRetry,
+);
+
+/// Automatic retries for [authMethodsProvider]: two more attempts, then
+/// stop and let the retry card take over. Returning null ends retrying
+/// (Riverpod `ProviderContainer.defaultRetry` in riverpod 3.4.3).
+Duration? authMethodsRetry(int retryCount, Object error) {
+  if (retryCount >= 2) return null;
+  return Duration(milliseconds: 300 * (retryCount + 1));
+}
+
+/// One attempt at the `auth_methods` lookup, bounded end to end.
+///
+/// [rpc] is the raw call so tests can drive a hanging or failing lookup
+/// without Supabase. A reply that never arrives throws [TimeoutException]
+/// after [timeout] instead of leaving the register page on a spinner.
+Future<AuthMethods> fetchAuthMethods(
+  Future<dynamic> Function() rpc, {
+  Duration timeout = const Duration(seconds: 6),
+}) async {
+  final r = await rpc().timeout(timeout);
+  return parseAuthMethodsResponse(r);
+}
+
+/// Thrown when the `auth_methods` reply cannot be read as feature flags.
+/// The lookup outcome is unknown in that case, never "closed".
+class AuthMethodsInvalidPayload implements Exception {
+  const AuthMethodsInvalidPayload(this.receivedType);
+
+  /// Runtime type of the reply that failed to parse (a type name, never
+  /// user data).
+  final String receivedType;
+
+  @override
+  String toString() =>
+      'AuthMethodsInvalidPayload(received: $receivedType)';
+}
+
+/// Reads the `auth_methods` reply as feature flags.
+///
+/// The `email` flag is what decides "closed" vs "open", so it must be a
+/// real boolean: a missing or mistyped `email` is an unreadable reply
+/// (unknown), not a closed sign-up. The other flags keep their lenient
+/// defaults (Google on, Facebook off) because they never close sign-up.
+AuthMethods parseAuthMethodsResponse(dynamic r) {
+  if (r is! Map || r['email'] is! bool) {
+    throw AuthMethodsInvalidPayload(r.runtimeType.toString());
   }
-});
+  return AuthMethods(
+    email: r['email'] == true,
+    facebook: r['facebook'] == true,
+    google: r['google'] != false,
+  );
+}
 
 final authStateProvider = NotifierProvider<AuthStateNotifier, AuthState>(
   AuthStateNotifier.new,

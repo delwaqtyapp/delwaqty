@@ -6,6 +6,7 @@ import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/router/post_auth_route.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/utils/egypt_phone.dart';
 import 'package:delwaqty/core/utils/validators.dart';
 import 'package:delwaqty/domain/enums/user_type.dart';
@@ -81,6 +82,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     final methods = ref.watch(authMethodsProvider);
     final signupOpen = methods.asData?.value.email == true;
     final methodsLoading = methods.isLoading;
+    final methodsError = methods.hasError;
 
     ref.listen<AuthState>(authStateProvider, (prev, next) {
       next.whenOrNull(
@@ -128,6 +130,11 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
+            )
+          else if (methodsError)
+            _SignupLookupFailedCard(
+              error: methods.error,
+              onRetry: () => ref.invalidate(authMethodsProvider),
             )
           else if (!signupOpen)
             _SignupClosedCard(google: methods.asData?.value.google ?? true)
@@ -241,8 +248,62 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   }
 }
 
+/// Shown instead of the form when the auth_methods lookup failed, so the
+/// user can retry instead of being told sign-up is closed. The lookup
+/// outcome is unknown here, not closed. The body names the kind of failure
+/// (no connection, too slow, server-side, or unknown) instead of blaming
+/// the user's connection for every failure.
+class _SignupLookupFailedCard extends StatelessWidget {
+  const _SignupLookupFailedCard({required this.error, required this.onRetry});
+
+  /// The lookup failure, classified by [appErrorMessage] into user-safe
+  /// text; null only when Riverpod reports an error without a value.
+  final Object? error;
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final tone = AuthTone.of(context);
+    return Container(
+      key: const Key('signup_lookup_failed_card'),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: tone.dark
+            ? Colors.black.withValues(alpha: 0.35)
+            : Colors.white.withValues(alpha: 0.82),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        children: [
+          Icon(Icons.cloud_off_rounded, size: 36, color: tone.title),
+          const SizedBox(height: 12),
+          Text(
+            l10n.failedToLoad,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.titleLarge.copyWith(color: tone.title),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            appErrorMessage(l10n, error),
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodyLarge.copyWith(color: tone.title),
+          ),
+          const SizedBox(height: 16),
+          AuthGradientButton(
+            label: l10n.retry,
+            icon: Icons.refresh_rounded,
+            onPressed: onRetry,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Shown instead of the form while the server keeps email sign-up closed
-/// (auth_methods.email false, or the lookup failed).
+/// (auth_methods.email false on a successful lookup).
 class _SignupClosedCard extends StatelessWidget {
   const _SignupClosedCard({required this.google});
 
@@ -268,24 +329,20 @@ class _SignupClosedCard extends StatelessWidget {
           Text(
             l10n.authSignupClosedTitle,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: tone.title,
-            ),
+            style: AppTextStyles.titleLarge.copyWith(color: tone.title),
           ),
           const SizedBox(height: 8),
           Text(
             l10n.authSignupClosedBody,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 16, color: tone.title),
+            style: AppTextStyles.bodyLarge.copyWith(color: tone.title),
           ),
           if (google) ...[
             const SizedBox(height: 8),
             Text(
               l10n.authSignupClosedGoogle,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 16, color: tone.title),
+              style: AppTextStyles.bodyLarge.copyWith(color: tone.title),
             ),
           ],
         ],

@@ -1,5 +1,19 @@
 -- Run after 985. Fixtures rolled back.
 --
+-- UNPROVEN ON A LOCAL CHAIN, and what that means for 1245's deferred commission reversal.
+-- _pos_void_core reverses commissions WHERE status IN ('computed', 'deferred') (985's fix,
+-- kept by 1245). This file is the only test that can see the 'deferred' half. On 2026-12-09
+-- it was run against a local PostgreSQL built from 000 to 1251 on a schema-only baseline and
+-- failed before reaching any assertion with COMMISSION_RATE_MISSING merchant (raised by
+-- pos_create_sale, 1000:312), because no commission-rate row exists there. With that row
+-- missing, a mutant that reverses only 'computed' commissions could not be shown red by this
+-- file, and the one other test on the void path (1054) stays green under it. So the 'deferred'
+-- half of the reversal has no red read by anyone as of that date. If you hit
+-- COMMISSION_RATE_MISSING here, you are on the same kind of chain: seed the merchant's
+-- commission rate first, then run the mutant (status IN ('computed','deferred') changed to
+-- status = 'computed' in _pos_void_core) and record what goes red. In CI this file runs
+-- against the full chain; whether CI's chain carries the rate was not checked.
+--
 -- ASSERT-only file: there is no plan() and no ok() here, on purpose - the whole file is one
 -- DO block of ASSERTs. Use ASSERT, never ok():
 --   * an ok() call added to this file runs as a pgTAP assertion with no plan in the session and

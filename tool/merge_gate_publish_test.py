@@ -97,6 +97,8 @@ case "$url" in
     printf '{}\n'; exit 0 ;;
   */commits/*/check-runs*)
     printf '%s\n' "$SIM_RUNS"; exit 0 ;;
+  */actions/runs/*)
+    printf '{"check_suite_id":%s}\n' "${SIM_SUITE:-0}"; exit 0 ;;
 esac
 printf '{}\n'
 """
@@ -124,6 +126,16 @@ def invoke(step_script, work, env):
         fh.write(step_script)
     full = dict(os.environ)
     full.update(env)
+    # The fixtures name a run, not the suite it lives in. Every run a case offers is in the suite
+    # this run is in, which is the ordinary state and keeps the fixtures readable; a case about a
+    # stranded verdict stamps its own suite id on the run instead.
+    try:
+        runs = json.loads(full.get("SIM_RUNS") or "{}")
+        for r in runs.get("check_runs", []):
+            r.setdefault("check_suite", {"id": int(full.get("SIM_SUITE") or 0)})
+        full["SIM_RUNS"] = json.dumps(runs)
+    except (ValueError, TypeError):
+        pass
     full["PATH"] = run_block(os.path.join(work, "bin"))
     full["SIM_DIR"] = work
     return subprocess.run(["bash", path], cwd=work, env=full, capture_output=True, text=True)
@@ -166,6 +178,27 @@ RUN = {
                                "completed_at": "2026-12-10T04:30:00Z",
                                "app": {"slug": "github-actions"}}]},
     "none": {"check_runs": []},
+    # #1613's state: the verdict is published, and the run that carries it lives in a suite an
+    # earlier push created. A body edit or a label makes a new suite, and GitHub requires the check
+    # in the newest suite, so a run left behind here is a run no merge looks at.
+    # Two suites at one head, which is now the ordinary state: the push that followed a body edit created
+    # a run in the newer suite, and the older suite's run is still there, completed. The check a merge
+    # reads is the one in the newest suite, so every path must address THAT run - not the earliest one.
+    "two_suites": {"check_runs": [
+        {"id": 111, "name": "verdict-lanes", "head_sha": HEAD, "status": "completed",
+         "conclusion": "success", "check_suite": {"id": 555},
+         "started_at": "2026-12-10T04:00:00Z", "completed_at": "2026-12-10T04:30:00Z",
+         "app": {"slug": "github-actions"}},
+        {"id": 222, "name": "verdict-lanes", "head_sha": HEAD, "status": "in_progress",
+         "conclusion": None, "check_suite": {"id": 777},
+         "started_at": "2026-12-10T05:00:00Z",
+         "app": {"slug": "github-actions"}}]},
+    "stranded": {"check_runs": [{"id": 111, "name": "verdict-lanes", "head_sha": HEAD,
+                                 "status": "completed", "conclusion": "success",
+                                 "check_suite": {"id": 555},
+                                 "started_at": "2026-12-10T04:00:00Z",
+                                 "completed_at": "2026-12-10T04:30:00Z",
+                                 "app": {"slug": "github-actions"}}]},
     "other": {"check_runs": [{"id": 999, "name": "verdict-lanes", "head_sha": OTHER,
                               "status": "completed", "conclusion": "success",
                               "started_at": "2026-12-10T04:00:00Z",
@@ -202,7 +235,7 @@ def env(**kw):
     base = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "delwaqtyapp/delwaqty",
             "PR_NUMBER": "1600", "EVENT_HEAD": HEAD, "EVENT_NAME": "pull_request",
             "COMMENT_BODY": "", "SIM_HEAD": HEAD, "SIM_COMMENTS_SEQ": NO_COMMENTS,
-            "SIM_RUNS": json.dumps(RUN["none"]),
+            "SIM_RUNS": json.dumps(RUN["none"]), "SIM_SUITE": "777",
             "GATE_RC_SEQ": "0", "GATE_OUT_SEQ": PASSED}
     base.update(kw)
     return base
@@ -250,6 +283,18 @@ def patched_with(conclusion=None, status=None, text=None):
     return check
 
 
+def patched_id(run_id, conclusion=None):
+    """The run that was updated, by id: which suite it lives in is the whole question."""
+    def check(work, out):
+        made = bodies(work, "patched.log")
+        if len(made) != 1 or not made[0][0].endswith("/check-runs/%d" % run_id):
+            return False
+        if conclusion is not None and made[0][1].get("conclusion") != conclusion:
+            return False
+        return True
+    return check
+
+
 def nothing(work, out):
     return not bodies(work, "patched.log") and not bodies(work, "created.log")
 
@@ -288,6 +333,10 @@ CASES = [
     case("push rerun on a head that was signed and is no longer: back to waiting, withdrawal recorded",
          env(SIM_RUNS=json.dumps(RUN["signed"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          patched_with(status="in_progress", text="A verdict named this head and no longer does")),
+    case("a comment completes the run in the newest suite, not the completed one in the older suite",
+         env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
+             SIM_RUNS=json.dumps(RUN["two_suites"]), SIM_COMMENTS_SEQ=GO_COMMENTS),
+         patched_id(222, conclusion="success")),
     case("a comment naming the head with a GO completes the run",
          env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
              SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS),
@@ -304,6 +353,10 @@ CASES = [
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS,
              GATE_RC_SEQ="2", GATE_OUT_SEQ=REFUSAL),
          patched_with(conclusion="failure")),
+    case("a run stranded in an older suite is not updated: the verdict is published into this suite",
+         env(SIM_RUNS=json.dumps(RUN["stranded"]), SIM_COMMENTS_SEQ=HOLD_COMMENTS,
+             GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),
+         created_failure_naming("security lane")),
     case("a run at another head is never touched",
          env(SIM_RUNS=json.dumps(RUN["other"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          created_in_progress),

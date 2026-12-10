@@ -257,17 +257,50 @@ jobs:
             read_verdicts
           fi
 
-          # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
-          # another head is the one object this step must not touch, because a PATCH there would put
-          # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
-          # refused whenever a run is found - so the earliest is taken and a duplicate is logged
-          # rather than silently resolved.
+          # One check run per suite, addressed by name, head sha and the newest suite. Never a run at
+          # another head: that is the one object this step must not touch, because a PATCH there would
+          # put a green on a commit nobody signed.
+          #
+          # The suite is the second half of that address, and it is not a refinement. GitHub
+          # evaluates a required check in the newest check suite for the head, and a body edit or a
+          # label on the pull request makes a new suite with no verdict-lanes run in it. A verdict
+          # published into the older suite is then a verdict no merge looks at: #1613 had a
+          # completed success in suite 131404427647 while the newest suite, 131430746250, had no
+          # verdict-lanes at all, so the gate's GO was invisible and every merge attempt answered
+          # 405 "Required status check \"verdict-lanes\" is expected". Every pull_request suite gets
+          # its own run, and every path then addresses the run in the NEWEST suite, because that is
+          # the one the merge reads. Addressing "the earliest run at this head" instead is how a
+          # comment completed the older suite's run and left the newest suite's run unfinished: the
+          # merge then waits on a check nobody updated, which is the same defect one layer along.
+          #
+          # The comment and dispatch paths are not filtered to their own suite: that suite belongs to
+          # the default branch and can never hold a run for a pull request head. They take the newest
+          # suite at the head, which is the one a merge reads, and they may complete a run but not
+          # create one.
+          #
+          # The push path filters to its own suite, and that is only sound because a run's suite is the
+          # one its own trigger just created: a pull_request run can never land in a suite older than
+          # one that already exists. If anything ever makes this path reuse an existing suite, the
+          # filter must go - it would then address a suite that is not the newest, which is the defect
+          # this whole block exists to remove.
+          suite=0
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            suite=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/actions/runs/$GITHUB_RUN_ID" | jq -r '.check_suite_id // 0' 2>/dev/null)
+            case "$suite" in ''|*[!0-9]*) suite=0 ;; esac
+            if [ "$suite" = 0 ]; then
+              echo "::warning::could not read the check suite this run belongs to; addressing the head's run as before"
+            fi
+          fi
           runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
-            | jq -r --arg h "$head" '[ .check_runs[]?
+            | jq -r --arg h "$head" --argjson suite "$suite" '[ .check_runs[]?
                 | select(.name=="verdict-lanes")
                 | select((.app.slug // "")=="github-actions")
-                | select(.head_sha==$h) ]
+                | select(.head_sha==$h)
+                | select($suite == 0 or (.check_suite.id // 0) == $suite) ]
+              | (map(.check_suite.id // 0) | max // 0) as $newest
+              | map(select((.check_suite.id // 0) == $newest))
               | sort_by(.started_at)
               | (if length > 1 then "DUPLICATE" else "-" end) as $dup
               | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"')
@@ -276,7 +309,7 @@ jobs:
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
+            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head in the newest suite; updating the earliest there and leaving the rest" ;;
           esac
 
           short=$(printf '%s' "$head" | cut -c1-12)

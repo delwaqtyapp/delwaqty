@@ -926,30 +926,39 @@ def pending_above_high_water(tree, hw, recorded_nums):
 
 
 def gap_refusal(pending, batch_numbers, tree):
-    """None when the batch is the lowest unapplied run on this tree, else the reason."""
+    """None when the batch strands nothing, else the reason, naming what it strands.
+
+    THE SET THAT MATTERS IS EVERY PENDING FILE BELOW THE BATCH'S TOP THAT THE BATCH DOES
+    NOT CONTAIN, not "pending files below the batch's first number". A batch of 1296 and
+    1314 has nothing below its first number, so the narrower reading finds nothing to
+    name and prints a sentence about 1296 - which is in the batch, and already applied -
+    while the file it actually strands is 1304. An operator under pressure to apply
+    reads that, finds 1296 applied, and reaches for --allow-gap. One set, one sentence,
+    correct on both paths.
+    """
     order = []
     for number in batch_numbers:
         if not order or order[-1] != number:
             order.append(number)
     if not order:
         return None
-    if pending[:len(order)] == order:
+    if order != sorted(order):
+        return ("the batch is not in ascending numeric order: %s. One transaction applied "
+                "in that order is not the same transaction, and a file that assumes an "
+                "earlier one has run would meet a schema it was not written against. Apply "
+                "them in numeric order." % ", ".join(str(n) for n in order))
+    applying = set(order)
+    stranded = [n for n in pending if n < order[-1] and n not in applying]
+    if not stranded:
         return None
-    lower = [n for n in pending if n < order[0]]
-    if lower:
-        named = ", ".join("%d (%s)" % (n, ", ".join(sorted(tree.get(n, []))))
-                          for n in lower)
-        return ("%d file(s) on this tree are numbered below %d and the registry does not "
-                "record them: %s. Applying %s first would move the registry's high-water "
-                "past them, and every one of them becomes a file that can never apply as "
-                "numbered - a renumbering job each, on whoever's branch it sits. Apply them "
-                "in order. If they are known not to apply on this target, --allow-gap "
-                "overrides this and prints what it skipped."
-                % (len(lower), order[0], named, ", ".join(str(n) for n in order)))
-    return ("this batch is not the lowest unapplied run on this tree: the registry does not "
-            "record %s, and %s is unapplied and lower. Apply in order, or pass --allow-gap."
-            % (", ".join(str(n) for n in order),
-               pending[0] if pending else "nothing"))
+    named = ", ".join("%d (%s)" % (n, ", ".join(sorted(tree.get(n, []))))
+                      for n in stranded)
+    return ("applying %s would strand %d file(s) on this tree that the registry does not "
+            "record: %s. The high-water would move past them and each becomes a file that "
+            "can never apply as numbered - a renumbering job, on whoever's branch it sits. "
+            "Apply them in order, or include them in this batch. If they are known not to "
+            "apply on this target, --allow-gap overrides this and prints what it skipped."
+            % (", ".join(str(n) for n in order), len(stranded), named))
 
 
 def sql_literal(value):
@@ -1828,6 +1837,13 @@ def self_test():
          gap_refusal(pending, [1304, 1296], tree) is not None)
     case("a lettered duplicate does not break the run",
          gap_refusal(pending, [1296, 1296, 1304], tree) is None)
+    middle = gap_refusal(pending, [1296, 1314], tree)
+    case("a batch that skips a middle pending file is refused", middle is not None)
+    case("that refusal names the file it strands, not the batch's first number",
+         "1304" in (middle or "") and " 1296 (" not in (middle or ""))
+    case("a batch that skips two pending files names both",
+         "1304" in (gap_refusal(pending, [1296, 1320], tree) or "")
+         and "1314" in (gap_refusal(pending, [1296, 1320], tree) or ""))
 
     # The same check as plan() runs it, on a stub transport: the refusal has to
     # happen before anything is written, so it is proven without a database.

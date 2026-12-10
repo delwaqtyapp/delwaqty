@@ -229,7 +229,10 @@
 
 1289 requires 749 1174 1256 1286
 
-1289 requires 749 1174 1256 1286
+#
+# 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
+# id-taking overload 451 added is still present. It does not touch either of them otherwise.
+1290 requires 449 451
 
 #
 # 1292 requires 533, 849 and 457: it replaces 849's captain_report_customer_refused, which

@@ -64,14 +64,13 @@
 -- writes its own `log_admin_action('ADMIN_ROLE_CHANGE', ...)` with a before and
 -- an after payload.
 --
--- ORDER. This file assumes 1303 has run, which is what gives
--- `admin_assign_region_by_id` its transition row (1303 routes it through
--- `_admin_exec_region`). If 1305 is applied on its own, before 1303, that one
--- function would have no audit row for a region assignment, because until 1303
--- the only row it produced was the gate's. The last block below closes that
--- window in either order: it adds a transition row to that function only if the
--- function still writes the table itself. Once 1303 has run, the block finds
--- `_admin_exec_region` in the body and does nothing.
+-- ORDER. This file requires 1303, and section 3 asserts that rather than
+-- arranging it. Before 1303, `admin_assign_region_by_id` produced its transition
+-- row only through the gate; 1303 routes it through `_admin_exec_region`. The
+-- chain runs 1303 before 1305 by number, so on every supported path the executor
+-- is there. If 1305 is ever applied to a database without it, section 3 aborts
+-- with a sentence instead of leaving a region assignment with no audit row at
+-- all.
 --
 -- THE HISTORICAL ROWS ARE NOT TOUCHED. Production carries four ADMIN_APPOINTED
 -- rows written by this defect. They are the record of what the code did, and
@@ -80,30 +79,30 @@
 -- them. If the log needs to explain them, that is a note appended to the
 -- incident record, not an UPDATE to activity_logs.
 --
--- ACCOUNT REGISTER. The two changes above are the ones this defect misreported;
--- the record of them belongs next to the migration that fixed the log.
+-- ACCOUNT REGISTER, stated without the accounts. Two accounts lost their admin
+-- authority on the owner's instruction on 2026-12-10, and one residue was left on
+-- purpose:
 --
--- On 2026-12-10 two accounts lost their admin authority on the owner's instruction, and one residue
--- was left on purpose.
---   4df46697 (delwaqty.app+sim-customer@gmail.com), a simulator account, held role 'admin', an active
---     admin_management row, one admin_region_assignments row at the country root with scope
---     'descendants' over EG, and 49 admin_permission_grants including VERIFICATION_GRANT,
---     FINANCIAL_SETTLEMENT_APPROVE, MEMBER_DELETE and MEMBER_VIEW_CHAT_HISTORY, from 2026-12-04
---     01:04:27Z to 2026-12-10 09:08:43Z. Removed through admin_set_user_role(...,'customer') and
---     admin_remove_region_assignment(...); the region preference it had written at source 'verified'
---     was downgraded to 'detected' by that RPC.
---   0775ddc0 (uireview.admin@delwaqty-test.invalid) held role 'admin' and an active admin_management row
---     while its account_status was 'suspended', so a single field stood between it and authority.
---     Defused on 2026-12-10 09:10:20Z through deactivate_admin, which sets is_active = false,
---     records role_before_deactivation = 'admin' and flips role to 'customer'.
---   Both rows keep user_type = 'admin' on purpose. Nothing reads it: no policy references user_type,
---     _is_active_admin_uid reads role, account_status and admin_management, and the owner's own row is
---     role 'owner' with user_type 'customer'. A later migration may normalise the field; nothing needs
---     it now, and a hand edit of a privileged column is what 1297 exists to prevent.
---   Two accounts have ever ended up with user_type = 'admin' and no authority: the two above. A third
---     was created as an admin the same way on 2026-11-30 (790f4290, mahmoudelmasrysoliman@gmail.com,
---     role changed three seconds later) and is now role 'merchant', user_type 'merchant', active, with
---     no tree row, no grants and no assignment. admin_users holds zero rows.
+--   * one was a simulator account that held role 'admin', an active
+--     admin_management row, a single `descendants` assignment at the country root,
+--     and a broad grant set including the finance and member-management codes. It
+--     was removed through admin_set_user_role(..., 'customer') and
+--     admin_remove_region_assignment(...).
+--   * the other held role 'admin' with an active admin_management row while its
+--     account_status was 'suspended', so one field stood between it and authority.
+--     It was defused through deactivate_admin, which sets is_active = false,
+--     records role_before_deactivation and flips the role to 'customer'.
+--
+-- Both rows keep user_type = 'admin' on purpose. Nothing reads it: no policy
+-- references user_type, `_is_active_admin_uid` reads role, account_status and
+-- admin_management, and the owner's own row is role 'owner' with
+-- user_type 'customer'. A later migration may normalise the field; nothing needs
+-- it now, and a hand edit of a privileged column is what 1297 exists to prevent.
+--
+-- No account identifier, address or grant list belongs in this file. The record of
+-- which accounts were affected is the incident record; a migration is copied into
+-- every clone, every backup and every CI log, and it cannot be edited once applied
+-- without becoming a new migration.
 --
 -- Both of those demotions went through `admin_set_user_role`, and both of their
 -- ADMIN_ROLE_CHANGED rows carry `reason = null`: the wrapper had nowhere to put a
@@ -112,8 +111,6 @@
 
 -- Rollback: supabase/rollback/1305_appointment_gate_stops_auditing_rollback.sql
 -- Security reviewer GO is required before this is applied to prod.
-
-BEGIN;
 
 DO $gate$
 DECLARE
@@ -208,41 +205,28 @@ BEGIN
 END
 $role_row$;
 
--- ── 3. No audit gap if this lands before 1303 ────────────────────────────────
--- `admin_assign_region_by_id` produces its transition row through
--- `_admin_exec_region` after 1303 and produced it only through the gate before.
--- This block adds a transition row to the pre-1303 body and does nothing at all
--- to the post-1303 one, so the order these two land in does not matter.
-DO $audit_gap$
+-- ── 3. 1303 is a precondition, asserted rather than patched around ───────────
+-- The first draft of this section tried to close the pre-1303 window by adding a
+-- transition row to the body it found, anchored on the body's tail
+-- (`END; END IF; END;`). That anchor was wrong and could never have worked: 534
+-- renamed the original function to `_legacy_admin_assign_region_by_id` and left a
+-- thin public wrapper, so the write is not in the public body and that tail does
+-- not occur there. The block could therefore only abort (before 1303) or return
+-- early (after it) - a branch that cannot do the thing it was written to do, and
+-- a claim of order-independence that was false.
+--
+-- So it is a precondition now, checked from the body and refused with a sentence.
+DO $precondition$
 DECLARE
   v_def text;
-  v_anchor text := $q$    END;
-  END IF;
-END;$q$;
-  v_repl text := $q$    END;
-  END IF;
-
-  PERFORM public.write_audit(
-    'ADMIN_REGION_CHANGED', 'admin_region_assignments', v_admin_id::text,
-    jsonb_build_object('actor', auth.uid()::text, 'region_id', p_region_id,
-                       'scope', p_scope, 'by', 'admin_assign_region_by_id'));
-END;$q$;
-  n int;
 BEGIN
   v_def := pg_get_functiondef('public.admin_assign_region_by_id(text,uuid,text)'::regprocedure);
-  IF position('_admin_exec_region' in v_def) > 0 THEN
-    RETURN; -- 1303 is in place: the executor writes the row.
+  IF position('_admin_exec_region' in v_def) = 0
+     AND position('ADMIN_REGION_CHANGED' in v_def) = 0 THEN
+    RAISE EXCEPTION '1305 abort: admin_assign_region_by_id neither calls _admin_exec_region nor writes ADMIN_REGION_CHANGED, so 1303 is not applied. This file stops the gate writing ADMIN_APPOINTED, which would leave a region assignment with no audit row at all. Apply 1303 first; the chain runs it before 1305.';
   END IF;
-  IF position('ADMIN_REGION_CHANGED' in v_def) > 0 THEN
-    RETURN; -- already patched by an earlier run of this file.
-  END IF;
-  n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
-  IF n <> 1 THEN
-    RAISE EXCEPTION '1305 abort: the audit-gap anchor appears % times in admin_assign_region_by_id (expected 1)', n;
-  END IF;
-  EXECUTE replace(v_def, v_anchor, v_repl);
 END
-$audit_gap$;
+$precondition$;
 
 -- ── 4. the reason is plumbed, not dropped ────────────────────────────────────
 -- `admin_set_user_role` -> `_legacy_admin_set_user_role` -> `_admin_exec_role`,
@@ -379,4 +363,3 @@ BEGIN
 END
 $post$;
 
-COMMIT;

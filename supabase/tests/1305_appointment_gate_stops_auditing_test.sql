@@ -60,11 +60,11 @@ BEGIN
     (v_cust,   v_cust::text   || '@zz1305w.invalid')
     ON CONFLICT DO NOTHING;
 
-  INSERT INTO public.users(id, email, role) VALUES
-    (v_owner,  v_owner::text  || '@zz1305w.invalid', 'owner'),
-    (v_admin,  v_admin::text  || '@zz1305w.invalid', 'admin'),
-    (v_admin2, v_admin2::text || '@zz1305w.invalid', 'admin'),
-    (v_cust,   v_cust::text   || '@zz1305w.invalid', 'customer');
+  -- `on_auth_user_created` has already inserted all four rows as customers, with
+  -- ON CONFLICT (id) DO UPDATE, so a second INSERT here would collide on the
+  -- primary key before any assertion ran. The roles move by UPDATE instead.
+  UPDATE public.users SET role = 'owner'  WHERE id = v_owner;
+  UPDATE public.users SET role = 'admin'  WHERE id IN (v_admin, v_admin2);
 
   INSERT INTO public.regions(id, code, type, name_ar, name_en, parent_region_id) VALUES
     (v_region, 'zz1305w-a', 'governorate', 'zz1305w A', 'zz1305w A', NULL);

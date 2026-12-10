@@ -13,18 +13,23 @@ name: Merge gate
 # clear. That is what made the gate unsatisfiable - the first run on every new head finds no verdict
 # yet, failed, and the head was poisoned before anyone could review it.
 #
-# So the gate publishes NOTHING when there is nothing to judge yet, success when the verdicts pass,
-# and failure for a refusal. Publishing nothing is the only state that blocks: a required status
-# check is satisfied by a `successful`, `skipped` OR `neutral` conclusion (GitHub's protected-branches
-# page, "Require status checks before merging"), so neutral does NOT block. This file said the
-# opposite from the day it was written, and the cost was live: at head 0055b7729 on 2026-12-10
+# So the gate publishes an UNFINISHED run when there is nothing to judge yet: status in_progress,
+# no conclusion, summary "no verdict names this head yet". A required status check is satisfied only
+# by a `successful`, `skipped` or `neutral` conclusion (GitHub's protected-branches page, "Require
+# status checks before merging"), so an unfinished run blocks - and unlike `neutral` it can never be
+# a false pass. This file published `neutral` from the day it was written, on the written belief that
+# neutral does not satisfy a required check, and the cost was live: at head 0055b7729 on 2026-12-10
 # verdict-lanes sat neutral from 04:20:52Z to 04:32:19Z while the pull request read
 # mergeable=true / unstable rather than blocked. The gate caught a HOLD and could not catch silence.
-# A head with no verdict now reads "Expected - waiting for status to be reported", which blocks and
-# cannot be misread as either broken or approved.
 #
-# Anything that reads check-runs must treat an ABSENT verdict-lanes as not-mergeable: a reader that
-# only walks the check-runs list sees nothing there, and nothing is not fine.
+# Why unfinished rather than absent: absence also blocks, but there is nothing for the comment path
+# to update when the verdict arrives, and a check run CREATED by an issue_comment-triggered run is
+# not evaluated (GitHub evaluates checks only from push, pull_request, pull_request_review,
+# pull_request_target, deployment and deployment_status runs). A run created at the push and
+# PATCHed in place afterwards is always there to update and stays in the suite it was born in.
+#
+# The failure direction is safe: a run left unfinished for 14 days goes stale, and stale does not
+# satisfy a required check, so the head stays blocked rather than opening.
 #
 # A run cancelled after it published a failure leaves that failure behind, and only a later eligible
 # run can revise it; cancel-in-progress is harmless in the failure direction but it is not a clearing
@@ -73,7 +78,12 @@ jobs:
     # Not named verdict-lanes on purpose: see the header. This job's own conclusion is not a
     # required check, so cancelling or failing it leaves nothing that blocks a merge by accident.
     name: merge gate
-    if: github.event_name == 'pull_request'
+    # issue_comment is here so the run created at the push can be PATCHed to a conclusion when the
+    # signature arrives; the pull_request-only trigger was one event behind, which is why every
+    # merge needed the gate-rerun label to manufacture a pull_request event. This path may only
+    # UPDATE a run that already exists: a run it created would not be evaluated, so creation is
+    # refused below when there is nothing to patch.
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -128,38 +138,41 @@ jobs:
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
 
+          state=completed
           if [ "$rc" = 0 ]; then
             concl=success
           elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            # Nothing to judge yet, so the required context must be ABSENT rather than neutral: a
-            # required check is satisfied by success, skipped or neutral, so publishing neutral here
-            # would let an unreviewed head merge. Absent reads "Expected - waiting for status to be
-            # reported", which blocks and cannot be misread as approved or as broken.
-            if [ -z "$existing" ]; then
-              echo "no verdict names $head yet: publishing no verdict-lanes check run, so the required context stays Expected and the merge stays blocked"
-              exit 0
-            fi
-            # A conclusion is already published at this head and nothing names it now - the verdicts
-            # were withdrawn, or the comments changed. A check run cannot be deleted, and neutral
-            # would satisfy the required context, so the only honest conclusion left is failure,
-            # with the reason written into it.
-            echo "no verdict names $head any more, but verdict-lanes $existing is already published at this head: withdrawing it to failure"
-            concl=failure
+            # Nothing to judge yet. An unfinished run blocks a required check and can never be a
+            # false pass, and it is the state the comment path can PATCH when a signature lands.
+            state=in_progress
+            concl=
           else
             concl=failure
           fi
+          if [ "$state" = in_progress ] && [ -z "$existing" ] && [ "$EVENT_NAME" = "issue_comment" ]; then
+            # This path may only update: a check run created by an issue_comment run is not
+            # evaluated, so creating one here would look published and count for nothing.
+            echo "no verdict-lanes run exists at $head and this is a comment-triggered run, which may not create one; a push or the gate-rerun label publishes the run"
+            exit 0
+          fi
           summary=$(printf '%s' "$out" | head -c 60000)
+          if [ "$state" = in_progress ]; then
+            title="merge gate: no verdict names this head yet"
+            payload=$(jq -n --arg t "$summary" '{status:"in_progress", output:{title:"merge gate: no verdict names this head yet", summary:$t}}')
+          else
+            title="merge gate: $concl"
+            payload=$(jq -n --arg c "$concl" --arg t "$summary" '{status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}')
+          fi
           if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            printf '%s' "$payload" > /tmp/check.json
             curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes $existing updated to $concl at $head"
+            echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head"
           else
-            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
+            printf '%s' "$payload" | jq --arg h "$head" '. + {name:"verdict-lanes", head_sha:$h}' > /tmp/check.json
             curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $concl at $head"
+            echo "verdict-lanes posted as $state${concl:+ $concl} at $head"
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
@@ -238,31 +251,31 @@ jobs:
           existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          state=completed
           if [ "$rc" = 0 ]; then
             concl=success
           elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
-            if [ -z "$existing" ]; then
-              echo "no verdict names $head yet: publishing no verdict-lanes check run (dispatch), so the required context stays Expected"
-              exit 0
-            fi
-            echo "no verdict names $head any more, but verdict-lanes $existing is already published here: withdrawing it to failure (dispatch)"
-            concl=failure
+            state=in_progress
+            concl=
           else
             concl=failure
+          fi
+          if [ -z "$existing" ]; then
+            # A dispatch may only update a run the pull_request path created: a run it created
+            # itself is not evaluated, so it would look published and count for nothing.
+            echo "no verdict-lanes run exists at $head and a dispatch may not create one; the pull_request path publishes it"
+            exit 0
           fi
           summary=$(printf '%s' "$out" | head -c 60000)
-          if [ -n "$existing" ]; then
-            jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes $existing updated to $concl at $head (dispatch)"
+          if [ "$state" = in_progress ]; then
+            payload=$(jq -n --arg t "$summary" '{status:"in_progress", output:{title:"merge gate: no verdict names this head yet", summary:$t}}')
           else
-            jq -n --arg c "$concl" --arg t "$summary" --arg h "$head" \
-              '{name:"verdict-lanes", head_sha:$h, status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json
-            curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/check-runs" -d @/tmp/check.json > /dev/null
-            echo "verdict-lanes posted as $concl at $head (dispatch)"
+            payload=$(jq -n --arg c "$concl" --arg t "$summary" '{status:"completed", conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}')
           fi
+          printf '%s' "$payload" > /tmp/check.json
+          curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
+          echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
           exit 0
 
   verdict-report-on-comment:

@@ -1,0 +1,171 @@
+name: Nightly restore proof
+
+# An archive nobody has ever loaded is a file with a reassuring name. This job takes the
+# archive the dump job uploaded, decrypts it, restores it into a throwaway Postgres 17, and
+# asserts five things about the restored copy. It fails the build on any difference that is
+# not explainable as "the source moved after the dump".
+#
+# It never touches production except to read, through the read-only backup role. It needs no
+# database of its own anywhere: the target is a service container that dies with the job, so
+# a failure leaves no copy of production behind and no credential for staging exists to leak.
+#
+# WHAT IT COMPARES AGAINST, AND WHY THAT CHANGED ON 2026-12-09
+#   The dump job captures every public table's exact count AT DUMP TIME and encrypts the list
+#   beside the archive (prod_*.counts.tsv.age). This job compares against that manifest, table
+#   by table, in both directions: a table in the manifest that is missing or short in the
+#   restore fails, and a table in the restore that the manifest does not name fails too.
+#
+#   It used to compare against the live database instead, and that could not tell "the source
+#   moved after the dump" from "the restore lost rows" - so it called data loss STALE and
+#   exited 0. A check whose failure mode is a green run is not a check. The manifest also
+#   removes the second credential the live comparison needed.
+#
+# Order is load-bearing. A reasonable person collapses this into one
+# `pg_restore --single-transaction`, and it fails with 14 foreign-key violations that look
+# like a corrupt archive. They are not:
+#
+#   1. decrypt the archive and the counts manifest
+#   2. create the four roles (anon, authenticated, service_role, supabase_admin)
+#   3. auth_stub.sql            - auth schema, auth.uid(), auth.users and friends
+#   4. pg_restore --section=pre-data   - tables, types, functions, no constraints
+#   5. pg_restore --section=data       - rows
+#   6. auth_stub_rows.sql       - 37 stub rows, BETWEEN data and post-data
+#   7. pg_restore --section=post-data  - indexes, the 14 FKs, policies, triggers
+#   8. the checks
+#
+# Step 6 cannot move in either direction: earlier and public.users does not exist yet, later
+# and the foreign keys are already created and validated. Do not drop or defer the foreign
+# keys to make it load; a restore that needs its constraints removed proves nothing.
+#
+# THE TWO EXTENSIONS, BY NAME. The dump names `pg_cron` and `pg_net` (CREATE EXTENSION IF NOT
+# EXISTS). No proof target can create either: pg_cron refuses any database not literally named
+# `postgres`, and pg_net is not packaged for a stock container. Those TOC entries are deferred
+# by name and the count is printed. Nothing else is dropped - an extension entry outside that
+# list stays in the TOC and fails the restore loudly, because it means the archive needs
+# something the proof target cannot provide and the next person should see that.
+#
+# When it fails, what it means - kept here rather than only in the spec, because at 3am nobody
+# opens a markdown file:
+#
+#   pre-data, `role "anon" does not exist`  -> step 2 was skipped
+#   post-data, 14 FK violations             -> step 6 ran too late, or produced
+#                                              fewer rows than the data needs
+#   post-data, `auth.uid()`                 -> step 3 was skipped
+#   one table missing from the restore      -> FAIL: the archive is partial.
+#                                              This is the case the job exists for.
+#   one table short by N rows               -> FAIL, and the table and both numbers are printed
+#   function-body hash differs, counts match -> bodies were lost
+#   sequences behind their data             -> FAIL: setval did not come through
+#
+# A dump has been opened before: on 7 December a restore was verified structurally identical to
+# production by hand. Structural identity is not the same claim as the same rows - a restore
+# with every table and every function and none of the data passes it - which is the gap the
+# counts manifest closes.
+on:
+  workflow_run:
+    workflows: ["Nightly prod dump (encrypted)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type restore-proof to run'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  restore:
+    name: restore the archive and check it
+    if: >-
+      vars.BACKUP_ENABLED == 'true' &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.confirm == 'restore-proof'))
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        # Must be 17: the archive is a pg_dump 17 custom-format file and
+        # pg_restore refuses an archive newer than the server.
+        image: postgis/postgis:17-3.4
+        env:
+          POSTGRES_PASSWORD: throwaway-not-a-secret
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the archive the dump job uploaded
+        uses: actions/download-artifact@v4
+        with:
+          name: prod-dump-encrypted
+          path: archive
+          run-id: ${{ github.event.workflow_run.id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install age and postgresql-client 17
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 age
+      - name: Refuse to start unless the inputs are there, naming them and not their values
+        env:
+          AGE_IDENTITY: ${{ secrets.AGE_IDENTITY }}
+        run: |
+          set -uo pipefail
+          missing=()
+          [ -n "${AGE_IDENTITY:-}" ] || missing+=("AGE_IDENTITY: the age private key for the archive, held offline by the owner. Without it no dump can be opened, and the nightly backup cannot be shown to be restorable.")
+          for f in archive/prod_*.dump.age; do [ -e "$f" ] && found=1; done
+          [ "${found:-0}" = "1" ] || missing+=("archive/prod_*.dump.age: the artefact carries no encrypted dump")
+          for f in archive/prod_*.counts.age; do [ -e "$f" ] && foundc=1; done
+          [ "${foundc:-0}" = "1" ] || missing+=("archive/prod_*.counts.age: the artefact carries no dump-time counts manifest, and without it there is nothing to compare a restore against")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "refusing to start: ${#missing[@]} input(s) missing" >&2
+            printf '  - %s\n' "${missing[@]}" >&2
+            exit 1
+          fi
+          echo "all inputs present"
+      - name: Decrypt the archive and the manifest the dump wrote beside it
+        env:
+          AGE_IDENTITY: ${{ secrets.AGE_IDENTITY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ENC=$(ls -1 archive/prod_*.dump.age | head -1)
+          CNT=$(ls -1 archive/prod_*.counts.age | head -1)
+          printf '%s\n' "$AGE_IDENTITY" > "${RUNNER_TEMP}/age.key"
+          age --decrypt -i "${RUNNER_TEMP}/age.key" -o "${RUNNER_TEMP}/archive.dump" "$ENC"
+          age --decrypt -i "${RUNNER_TEMP}/age.key" -o "${RUNNER_TEMP}/counts.tsv" "$CNT"
+          rm -f "${RUNNER_TEMP}/age.key"
+          echo "DUMP=${RUNNER_TEMP}/archive.dump" >> "$GITHUB_ENV"
+          echo "COUNTS=${RUNNER_TEMP}/counts.tsv" >> "$GITHUB_ENV"
+          echo "decrypted $(stat -c %s "${RUNNER_TEMP}/archive.dump") bytes, and $(grep -c . "${RUNNER_TEMP}/counts.tsv") table counts from $(basename "$CNT")"
+      - name: Restore it and check what came back
+        env:
+          PGPASSWORD: throwaway-not-a-secret
+        run: |
+          set -euo pipefail
+          ./scripts/restore_check.sh \
+            --dump "$DUMP" \
+            --counts "$COUNTS" \
+            --pg-url "postgresql://postgres:${PGPASSWORD}@localhost:5432/postgres" \
+            --auth-stub scripts/auth_stub.sql \
+            --auth-stub-rows scripts/auth_stub_rows.sql \
+            --drop-extensions "pg_cron pg_net" \
+            --roles "anon authenticated service_role supabase_admin" \
+            --money-tables "orders rides payment_transactions wallet_funding_requests platform_commissions merchant_commission_ledger pos_sale_payments" \
+            --runbook "$GITHUB_STEP_SUMMARY"
+      - name: Leave no plaintext behind
+        if: always()
+        run: |
+          set -uo pipefail
+          rm -f "${RUNNER_TEMP}/archive.dump" "${RUNNER_TEMP}/counts.tsv" "${RUNNER_TEMP}/age.key" || true
+          test ! -e "${RUNNER_TEMP}/archive.dump" && echo "plaintext removed"

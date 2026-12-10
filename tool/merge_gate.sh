@@ -32,12 +32,74 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
-REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
+# REQUIRED_CONTEXTS is read from tool/required_contexts_baseline.txt below, after MUTANT is set.
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
 VERDICT_LOGIN=${VERDICT_LOGIN:-delwaqtyapp}
 TOKEN=${GITHUB_TOKEN:-${TOKEN:-}}
 MUTANT=${MUTANT:-none}
+
+# --- the required contexts, read from the file that records the decision ----------------------------
+# tool/required_contexts_baseline.txt is where the decision about what blocks a merge on master is
+# recorded, and tool/check_required_contexts.py and tool/merge_pr.sh both read it. This script used to
+# carry its own copy of the list, and the copy had drifted from the file in both directions: it
+# required `Harness suites`, which branch protection does not require, and it did not require
+# `verdict-lanes`, which protection does. A list that is a copy of a decision is a list that will
+# disagree with it, so the list is read here instead of restated.
+#
+# `verdict-lanes` is in the file and is deliberately NOT required here. This gate is the one thing
+# that writes that check (see the header of .github/workflows/merge-gate.yml), and it writes it at the
+# end of its own run: while this script runs, the check at the head is the workflow's placeholder,
+# in_progress with no conclusion, and the loop below treats anything that is not completed|success as
+# PENDING. Requiring it would refuse the head on the run that has to publish it, and every later run
+# at that head would read the refusal this one published. Branch protection is what requires
+# verdict-lanes; this list is the second lock on the five contexts the gate does not write.
+SELF_WRITTEN_CONTEXTS=("verdict-lanes")
+BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
+
+# load_required_contexts <file> -> one context per line, comments and blank lines dropped, the
+# contexts this gate writes itself dropped. A file that is missing, unreadable or names nothing is a
+# refusal with a non-zero return: an empty list requires nothing and passes every head, so a read
+# failure must never arrive as "no contexts required".
+load_required_contexts() {
+  local f=$1 raw line skip s
+  local -a out=()
+  if [ ! -r "$f" ]; then
+    if [ "$MUTANT" = "baseline_missing_ok" ]; then return 0; fi
+    echo "REFUSED: the required-context baseline $f is missing or unreadable. The gate will not run with an empty required list: an empty list requires nothing and passes every head." >&2
+    return 2
+  fi
+  while IFS= read -r raw || [ -n "$raw" ]; do
+    line=${raw%%#*}
+    line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ -n "$line" ] || continue
+    skip=0
+    for s in "${SELF_WRITTEN_CONTEXTS[@]}"; do
+      if [ "$line" = "$s" ]; then skip=1; fi
+    done
+    if [ "$MUTANT" = "self_written_required" ]; then skip=0; fi
+    [ "$skip" = 1 ] && continue
+    out+=("$line")
+  done < "$f"
+  if [ "${#out[@]}" -eq 0 ]; then
+    echo "REFUSED: the required-context baseline $f names no context. A list that requires nothing passes every head, which is not what an unreadable decision means." >&2
+    return 2
+  fi
+  printf '%s\n' "${out[@]}"
+}
+
+REQUIRED_CONTEXTS=()
+if [ "$MUTANT" = "baseline_ignored" ]; then
+  # The list as this script used to carry it, so the suite can show what the reader is worth.
+  REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
+elif ctxlist=$(load_required_contexts "$BASELINE_CONTEXTS"); then
+  mapfile -t REQUIRED_CONTEXTS <<< "$ctxlist"
+elif [ "$MUTANT" = "baseline_missing_ok" ]; then
+  REQUIRED_CONTEXTS=()
+else
+  echo "REFUSED: the required contexts could not be read from $BASELINE_CONTEXTS, and this gate does not run without them" >&2
+  exit 2
+fi
 NOVERDICT=0
 
 norm() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s ' ' | sed 's/^ *//;s/ *$//'; }
@@ -381,13 +443,7 @@ gate() {
     fi
     case "$st|$cc" in
       completed\|success) ;;
-      MISSING\|-)
-        if [ "$ctx" = "Harness suites" ]; then
-          local harness=0 f
-          for f in "${files[@]}"; do case "$f" in supabase/*|.github/workflows/harness-suites.yml) harness=1 ;; esac; done
-          if [ "$harness" = 0 ]; then echo "NOT APPLICABLE: Harness suites (no supabase path, workflow cannot start)"; continue; fi
-        fi
-        echo "PENDING: $ctx (MISSING)"; missing=1 ;;
+      MISSING\|-) echo "PENDING: $ctx (MISSING)"; missing=1 ;;
       *) echo "PENDING: $ctx ($st|$cc)"; missing=1 ;;
     esac
   done
@@ -753,7 +809,7 @@ self_test() {
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
-  local CH=( "Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites" )
+  local CH=( "${REQUIRED_CONTEXTS[@]}" )
   printf '%s' "{\"head\":\"$head\",\"files\":[\"supabase/migrations/1256_qr_shortfall_insurance_closed.sql\",\"supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql\",\"supabase/tests/1256_qr_shortfall_insurance_closed_test.sql\",\"supabase/migrations/DEPENDENCIES.txt\"]}" > "$tmp/money.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/code.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
@@ -761,7 +817,7 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
-  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
+  jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .==$names[-1] then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
@@ -1200,6 +1256,43 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # The required contexts are read from tool/required_contexts_baseline.txt rather than restated
+  # here. zctx1, zctx3 and zctx4 are about the reader and each writes its own baseline file, so they
+  # still mean something when the real one changes.
+  printf '%s\n' '# a comment, ignored' 'Analyze & Format' 'Test' 'verdict-lanes' 'adr-convention' > "$tmp/baseline_mix.txt"
+  local got1; got1=$(load_required_contexts "$tmp/baseline_mix.txt")
+  if [ "$got1" = "$(printf '%s\n' 'Analyze & Format' 'Test' 'adr-convention')" ]; then
+    pass=$((pass+1)); echo "PASS  zctx1 the baseline is read, and the context this gate writes itself is not required"
+  else
+    failn=$((failn+1)); echo "FAIL  zctx1 load_required_contexts gave '$(printf '%s' "$got1" | tr '\n' ' ')' and wanted 'Analyze & Format Test adr-convention'"
+  fi
+  # zctx2 is the drift case, and it is the reason for the change: what this gate enforces must be the
+  # shipped file and not a copy of it. It goes red the moment a hardcoded list is restored, which is
+  # how this script came to require `Harness suites` and not `verdict-lanes`.
+  local got2 want2; want2=$(load_required_contexts "$BASELINE_CONTEXTS"); got2=$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}")
+  if [ "$got2" = "$want2" ]; then
+    pass=$((pass+1)); echo "PASS  zctx2 the contexts this gate enforces are the ones the shipped baseline names"
+  else
+    failn=$((failn+1)); echo "FAIL  zctx2 the gate enforces '$(printf '%s' "$got2" | tr '\n' ' ')' and the baseline names '$(printf '%s' "$want2" | tr '\n' ' ')'"
+  fi
+  # zctx3: a context the baseline names that the head does not have is a refusal - the gate follows
+  # the file rather than its own opinion of it.
+  local saved_rc; saved_rc=$(printf '%s\n' "${REQUIRED_CONTEXTS[@]}")
+  printf '%s\n' 'PR verdict' 'Test' > "$tmp/baseline_other.txt"
+  mapfile -t REQUIRED_CONTEXTS < <(load_required_contexts "$tmp/baseline_other.txt")
+  run_case "zctx3 a head missing a context the baseline names is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "PENDING: PR verdict (MISSING)"
+  mapfile -t REQUIRED_CONTEXTS <<< "$saved_rc"
+  # zctx4: a baseline that cannot be read is a refusal and not an empty list. An empty required list
+  # passes every head, so a read failure arriving as "nothing to require" would be the worst bug here.
+  if load_required_contexts "$tmp/no_such_baseline.txt" >/dev/null 2>&1; then
+    failn=$((failn+1)); echo "FAIL  zctx4 a missing baseline returned success, so nothing would be required"
+  else
+    pass=$((pass+1)); echo "PASS  zctx4 a missing baseline is a refusal, not an empty required list"
+  fi
+  # zctx5: exactly one required context missing and the rest present is still a refusal. Case k covers
+  # "none present"; a gate that only noticed an empty checks list would pass this head.
+  jq -nc --argjson names "$(printf '%s\n' "${REQUIRED_CONTEXTS[@]:1}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_short.json"
+  run_case "zctx5 one required context missing and the others present is refused" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_short.json" "PENDING: Analyze & Format (MISSING)"
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1256,6 +1349,9 @@ mutations() {
   mutate no_headless_nogo zpg
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
+  mutate baseline_ignored zctx2
+  mutate baseline_missing_ok zctx4
+  mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

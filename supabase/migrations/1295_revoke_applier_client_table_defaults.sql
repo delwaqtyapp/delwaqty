@@ -119,6 +119,30 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  -- REFUSE RATHER THAN PRETEND (added on main's 17:47 word). A schema-global default privilege
+  -- (defaclnamespace = 0) is invisible to everything below: the pre-image INSERT joins
+  -- pg_default_acl to pg_namespace, which is an inner join and therefore drops a row that names no
+  -- schema, and the revoke is ALTER DEFAULT PRIVILEGES ... IN SCHEMA, which is schema-scoped by
+  -- construction. Without this block the function returns a count and reports success having
+  -- neither recorded nor revoked such a row. Measured on production 2026-12-10: 291 default-ACL
+  -- rows, every one naming a schema, so there is none today and this refusal does not abort there.
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_default_acl d
+      CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
+     WHERE d.defaclobjtype = 'r'
+       AND d.defaclnamespace = 0
+       AND pg_catalog.pg_get_userbyid(d.defaclrole) = p_owner
+       AND (a.grantee = 0 OR pg_catalog.pg_get_userbyid(a.grantee) IN ('anon', 'authenticated'))
+  ) THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '0A000',
+      MESSAGE = pg_catalog.format(
+        '1295: refusing to report success - %I carries a schema-global client-granting default privilege, and this function can neither record nor revoke it: the pre-image join on pg_default_acl.defaclnamespace is an inner join, so a row naming no schema is dropped, and the revoke is ALTER DEFAULT PRIVILEGES ... IN SCHEMA, which cannot address a global row. Production carried no such row on 2026-12-10 (291 default-ACL rows, every one naming a schema), which is why this refusal is safe to ship.',
+        p_owner),
+      HINT = 'Revoke it by hand first, with no IN SCHEMA clause: ALTER DEFAULT PRIVILEGES FOR ROLE <owner> REVOKE <privilege> ON TABLES FROM <grantee>; then re-run this file. Do not edit this function to skip the check: the durable fix is to drive the revoke from pg_default_acl instead of from a schema list and to record a global row with a NULL schema, and until that lands this refusal is the only thing standing between a global default and a success message.';
+  END IF;
+
   INSERT INTO public._1295_default_before (acl_owner, schema_name, grantee, privilege_type, is_grantable)
   SELECT p_owner,
          n.nspname,

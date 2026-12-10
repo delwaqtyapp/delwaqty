@@ -13,6 +13,26 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 09:30. Review lanes are tasked to sign GOs on #1621, #1622 and #1570
+- **Decision:** the review lanes (code, security, UI) are tasked to sign GOs now, starting with #1621 (green on `a0d73e0d`), #1622 (the register — three decisions), and #1570 (`331de9d1`). Each lane reads the current head and signs, or says why not.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.
+- **Rests on:** zero GOs on every open PR (verified live 09:30 EET); the gate requires 3 GOs on the same head plus green CI plus Gate 2; without verdicts nothing can land.
+- **Why:** zero GOs is the biggest structural block in the company right now. Work is produced but not judged, so nothing can pass the gate or land — even the green ones. Without verdicts, the merge team has nothing to merge, and the whole order stalls.
+
+## 10 Dec 09:30. The bug-hunt coordinator delivers the denominator and the merchant list now
+- **Decision:** the bug-hunt coordinator delivers the paths denominator (done/total per app) and the merchant/cashier list (list-02 — 12 items ready) now. The sweep continues in order after that (captain, admin). No fixing in the sweep round.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.
+- **Rests on:** the denominator was requested twice (08:38 and 08:39 EET) and has not arrived; the merchant list is ready (12 items in `hidden_files/merchant-cashier-findings.md`) but not delivered as list-02; the customer list was delivered (9 items).
+- **Why:** without the denominator, no one knows how much of each app the sweep has covered — and the sequential order (client first alone, then merchant) stalls. The delay also holds back the founder's judgement of the real size of the work.
+
+## 10 Dec 09:30. #1570 takes a signature on `331de9d1`, with no more catch-up
+- **Decision:** #1570 takes a signature on its current head `331de9d1`. No more catch-up. After #1570 lands, #1571 rebuilds/rebases and drops the old 1294, and the 667 red is resolved by running the suite.
+- **Who made it:** the owner team (CEO, acting as the founder), 10 Dec 09:30 EET.
+- **Rests on:** #1570 head `331de9d1`, open, base master (verified live 09:30 EET); three signatures were voided on this PR by earlier catch-ups; #1571 (`bc50efa2`) has a conflict and no CI and depends on #1570 landing first.
+- **Why:** every catch-up moves the head and voids the signatures. The head `331de9d1` was in sync with master when made, and signing it is what moves it. Delaying #1570 delays 1295 entirely.
+
+---
+
 ## 9 Dec 18:23. A merchant with two active shops sees the older one, and that is a gap, not a rule
 - **Decision:** `public.get_my_merchant_profile()` orders the caller's shops active first, then oldest, then id. That makes the row it returns deterministic. It does not make it a decision about what a merchant with more than one ACTIVE shop should see: the older one wins, the merchant cannot choose, and the app has no surface to reach the other. Recorded as a known gap. Whoever builds shop switching replaces this ordering, and `supabase/tests/1290_my_merchant_profile_active_shop_test.sql` section 3 asserts the current behaviour so the change has to say what it replaced.
 - **What it fixed:** the previous body ordered by `created_at` alone with no status filter, so an owner whose suspended shop was the older one opened the merchant app into a closed shop - every time, not sometimes. 449's suite passed only because its two shops share one `created_at`.

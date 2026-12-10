@@ -378,6 +378,11 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # checks: write is for the failure step below, which posts the failing test names as a
+    # check run so a lane without a token can read which test failed.
+    permissions:
+      contents: read
+      checks: write
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -433,7 +438,41 @@ jobs:
         # already sitting under a path that happens to match.
         run: touch "$RUNNER_TEMP/golden-run-start"
       - name: Run tests with coverage
-        run: flutter test --coverage
+        # The output is kept so the failure step below can name the tests that failed. A
+        # green run writes the file and nothing reads it.
+        run: |
+          set +e
+          flutter test --coverage 2>&1 | tee "$RUNNER_TEMP/flutter-test.log"
+          exit "${PIPESTATUS[0]}"
+      - name: Publish the failing tests where a lane can read them
+        # A failed Test job published only a count: "2498 tests passed, 1 failed", with an
+        # empty check-run summary, so a lane with no token could see that something failed
+        # and not what. The job summary is not the answer - it is written to the run page and
+        # the check-runs API keeps output.summary empty for a job's own check run (measured:
+        # the pgTAP job writes one and its check-run summary is 0 bytes). So this posts the
+        # names as their own check run, which is how verdict-lanes already publishes.
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          log="$RUNNER_TEMP/flutter-test.log"
+          head="${{ github.event.pull_request.head.sha || github.sha }}"
+          if [ -f "$log" ]; then
+            names=$(grep -E '^❌ ' "$log" | sed -E 's#^❌ [^ ]*/delwaqty/delwaqty/##' | head -40 || true)
+          else
+            names=""
+          fi
+          if [ -z "$names" ]; then
+            names="the job failed before a test reported a name; the run log is the record"
+          fi
+          jq -n --arg t "Test: the tests that failed at this head" --arg s "$names" --arg h "$head" \
+            '{name:"Test failures", status:"completed", conclusion:"failure", head_sha:$h,
+              output:{title:$t, summary:$s}}' > /tmp/check.json
+          curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" -d @/tmp/check.json > /dev/null
+          echo "posted the failing test names as the 'Test failures' check run at $head"
       - name: Upload coverage
         uses: actions/upload-artifact@v4
         with:

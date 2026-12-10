@@ -1223,6 +1223,8 @@ namespace Delwaqty.Pos.Wpf
                     }
                 }
 
+                _lastFlushReasons = new List<string>();
+                foreach (var failure in flush.Failures) _lastFlushReasons.Add(failure.Reason);
                 var summary = await PullOnceAsync();
                 ApplyPullUi(summary);
                 SyncDetailText.Text = "آخر مزامنة: " + DateTime.Now.ToString("HH:mm:ss") +
@@ -1578,6 +1580,114 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>Reasons the last flush's ops failed with, for the panel's flush line.</summary>
+        private List<string> _lastFlushReasons = new List<string>();
+
+        /// <summary>
+        /// 856 / the missing screen: the count on the button and the flush line. Called from
+        /// UpdateSyncBadge, so it refreshes on every sync and on the badge's own timer.
+        /// </summary>
+        private void RefreshRejectedOps()
+        {
+            if (RejectedOpsButton == null) return;
+            var count = _localDb.Outbox.RejectedCount();
+            RejectedOpsButton.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            RejectedOpsButton.Content = "تفاصيل المزامنة (" + count + ")";
+            if (count == 0 && RejectedOpsPanel != null) RejectedOpsPanel.Visibility = Visibility.Collapsed;
+
+            var state = RefusalPanel.ClassifyFlush(_lastFlushReasons);
+            if (FlushStateText == null) return;
+            if (state == RefusalPanel.FlushState.Reached)
+            {
+                FlushStateText.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                // Two causes, two actions. "The flush failed" alone leaves him to guess, and
+                // he will guess wrong in whichever direction costs the shop a sale.
+                FlushStateText.Visibility = Visibility.Visible;
+                FlushStateText.Text = state == RefusalPanel.FlushState.Unreachable
+                    ? "آخر مزامنة ما وصلتش للخادم — مفيش حاجة ضاعت، والرفع هيكمل لوحده أول ما الاتصال يرجع."
+                    : "الخادم رفض دفعة المزامنة — إعادة المحاولة لوحدها مش هتحلّها، والسبب في السطور تحت.";
+            }
+        }
+
+        private void RejectedOps_Click(object sender, RoutedEventArgs e)
+        {
+            if (RejectedOpsPanel.Visibility == Visibility.Visible)
+            {
+                RejectedOpsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            BuildRejectedOpsRows();
+            RejectedOpsPanel.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>
+        /// One block per refused op: the time, the server's own sentence, and who can clear
+        /// it. No control for a row nobody at the till can clear - a disabled button invites
+        /// a support call and a sentence saying who to tell does not. The only action on the
+        /// screen is copying the op id and code, so "كلّم صاحب المحل" has something to hand
+        /// over.
+        /// </summary>
+        private void BuildRejectedOpsRows()
+        {
+            RejectedOpsList.Children.Clear();
+            var rows = RefusalPanel.Build(_localDb.Outbox.Rejected(50));
+            if (rows.Count == 0)
+            {
+                RejectedOpsList.Children.Add(new TextBlock { Text = "مفيش عمليات مرفوضة.", TextWrapping = TextWrapping.Wrap });
+                return;
+            }
+            foreach (var row in rows)
+            {
+                var block = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+                block.Children.Add(new TextBlock
+                {
+                    Text = (row.At.HasValue ? row.At.Value.ToLocalTime().ToString("dd/MM HH:mm") : "بدون وقت")
+                           + " — " + (string.IsNullOrEmpty(row.Code) ? row.OpType : row.Code),
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                block.Children.Add(new TextBlock { Text = row.Arabic, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+                block.Children.Add(new TextBlock
+                {
+                    Text = row.Owner == RefusalOwner.Cashier
+                        ? "المسؤول: الكاشير — أعد إدخال الفاتورة."
+                        : row.Owner == RefusalOwner.ShopOwner
+                            ? "المسؤول: صاحب المحل — العملية لسه في الطابور وهتترفع لوحدها بعد تصحيح السعر."
+                            : row.Owner == RefusalOwner.NotARefusal
+                                ? "الوردية قد تكون اتقفلت فعلًا — راجع سجل الورديات على الخادم قبل ما تحسب النقدية فاشلة."
+                                : "المسؤول: مفيش حد على الكاشير — ابعت السطر ده لصاحب المحل.",
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x45, 0x5A, 0x64)),
+                    Margin = new Thickness(0, 2, 0, 0),
+                });
+                var copy = new Button
+                {
+                    Content = "نسخ التفاصيل",
+                    Tag = row.CopyText,
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Margin = new Thickness(0, 4, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Background = new SolidColorBrush(Color.FromRgb(0x45, 0x5A, 0x64)),
+                    Foreground = Brushes.White,
+                };
+                copy.Click += CopyRejectedOp_Click;
+                block.Children.Add(copy);
+                block.Children.Add(new Border { BorderBrush = new SolidColorBrush(Color.FromRgb(0xB0, 0xBE, 0xC5)), BorderThickness = new Thickness(0, 0, 0, 1), Margin = new Thickness(0, 6, 0, 0) });
+                RejectedOpsList.Children.Add(block);
+            }
+        }
+
+        private void CopyRejectedOp_Click(object sender, RoutedEventArgs e)
+        {
+            var button = sender as Button;
+            if (button == null || button.Tag == null) return;
+            try { Clipboard.SetText(button.Tag.ToString()); } catch { }
+            StatusText.Text = "تم النسخ — ابعت السطر لصاحب المحل.";
+        }
+
         private void UpdateSyncBadge()
         {
             var pending = _localDb.Outbox.PendingCount();
@@ -1602,6 +1712,7 @@ namespace Delwaqty.Pos.Wpf
             // label does not say "refused": one of these may be a close that landed.
             var rejected = _localDb.Outbox.RejectedCount();
             if (rejected > 0) SyncBadge.Text += " · تحتاج مراجعة: " + rejected;
+            RefreshRejectedOps();
             if (!_badgeHooked)
             {
                 _badgeHooked = true;

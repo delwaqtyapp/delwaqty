@@ -34,12 +34,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # A dispatch during the nightly waits rather than cancelling it: both produce
-  # artifacts and cancelling one half way leaves a run that looks like a build.
-  group: build-apk
-  cancel-in-progress: false
-
 env:
   FLUTTER_VERSION: '3.50.1'
   JAVA_VERSION: '17'
@@ -80,6 +74,15 @@ jobs:
   build:
     name: Build APK (${{ matrix.flavor }})
     needs: guard
+    # The lock belongs to the job that builds, not to the run. On the run, a
+    # dispatch that the guard is about to refuse still held the group while it
+    # waited to be scheduled and then failed, and the nightly queued behind it
+    # waited for that. A dispatch during the nightly still queues rather than
+    # cancelling it - both produce artifacts, and cancelling one half way leaves
+    # a run that looks like a build - but a refusal now costs the group nothing.
+    concurrency:
+      group: build-apk
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:

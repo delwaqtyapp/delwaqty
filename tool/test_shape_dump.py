@@ -58,6 +58,14 @@ class FakeTransport:
                  " SELECT 1 AS one;",
                  ""),
             ]
+        if "attacl" in sql:
+            # Column grants, the class relacl cannot carry. Two on a table and one
+            # on a view, so the test covers both.
+            return [
+                ("rides", "id", "authenticated", "SELECT", False),
+                ("rides", "fare", "authenticated", "SELECT", False),
+                ("deliveries", "fare", "authenticated", "UPDATE", False),
+            ]
         if "pg_attribute" in sql:
             return [("rides", "id", "uuid", True, "", None)]
         if "relrowsecurity" in sql:
@@ -130,15 +138,60 @@ def main():
     if not any("aclexplode" in sql for sql in transport.seen):
         failures.append("the ACL must be read with aclexplode, not assembled by hand")
 
+    # Column grants: a class of grant that relacl does not hold, that no object
+    # count sees, and whose absence restores a database that cannot read the
+    # tables it was granted on.
+    want('GRANT SELECT ("id") ON TABLE "public"."rides" TO "authenticated";',
+         "a column grant on a table must be in the dump")
+    want('GRANT SELECT ("fare") ON TABLE "public"."rides" TO "authenticated";',
+         "every column the role was granted must be named, not just the first")
+    want('GRANT UPDATE ("fare") ON TABLE "public"."deliveries" TO "authenticated";',
+         "a view carries column grants too, and they must survive the dump")
+    want("-- COLUMN ACL public.rides: authenticated=SELECT(fare,id)",
+         "the per-relation column summary must name the columns, not only the role")
+    want("-- SHAPE_DUMP COLUMN ACLS grants=3 relations=2",
+         "the artifact must state how many column grants it carries, so a restore "
+         "can be compared with production instead of with silence")
+    want_not('GRANT SELECT ("id") ON TABLE "public"."rides" TO "PUBLIC";',
+              "a column grant to a named role must not become a grant to PUBLIC")
+    if not any("attacl" in sql for sql in transport.seen):
+        failures.append("column grants must be read from pg_attribute.attacl, "
+                        "which is where they live")
+
+    # The docstring is part of the artifact's contract. Its own principle is that
+    # silence about a category reads as an empty category, so a class the dump
+    # does not carry must be named there, and a class it does carry must be named
+    # there too. A class missing from that list reads as covered.
+    doc = shape_dump.__doc__ or ""
+    for needle, why in [
+        ("attacl", "the docstring must say column grants are carried"),
+        ("pg_parameter_acl", "the docstring must name the ACL classes it omits"),
+        ("composite types", "the docstring must name the object classes it omits"),
+        ("setval", "the docstring must say sequence current values are not carried"),
+        ("publications", "the docstring must say publications are not carried"),
+        ("relation-level grant", "the docstring's affirmative claim must be narrowed "
+                                 "to relation-level grants"),
+        ("against the catalog, not against memory",
+         "the docstring must say how the list is to be checked"),
+    ]:
+        if needle not in doc:
+            failures.append("docstring: %s" % why)
+    # Paired with the positive check above: the old claim was false, so its exact
+    # wording must not come back. An absence check alone would pass on a
+    # docstring that said nothing at all, which is why both are here.
+    if "Every grant on every table" in doc:
+        failures.append("docstring: the unqualified claim \"Every grant on every table "
+                        "and view this dump names is emitted\" was false and must not return")
+
     if failures:
         print("FAIL")
         for failure in failures:
             print("  - " + failure)
         return 1
 
-    print("ok: reloptions and ACLs carried for tables and views "
-          "(%d catalog reads; view WITH clause, ALTER TABLE SET, every GRANT and the "
-          "per-relation ACL summary all present)" % len(transport.seen))
+    print("ok: reloptions, relation ACLs and column ACLs carried for tables and views "
+          "(%d catalog reads; view WITH clause, ALTER TABLE SET, every relation GRANT, "
+          "every column GRANT and both ACL summaries all present)" % len(transport.seen))
     return 0
 
 

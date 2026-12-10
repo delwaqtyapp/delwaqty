@@ -159,16 +159,20 @@ verdict_of() {
   esac
 }
 
-# The strip is anchored to end of line on purpose. `tr -d '\r'` would delete an interior carriage
-# return too, so "APPROVED BY: secu\rrity reviewer" would become "security reviewer" at the head and
-# stay refused at base: the strip would turn a value the registry refuses into one it accepts. The
-# only carriage return that should ever be removed is the one CRLF puts at the end of a line.
+# The strip is anchored to end of line, and it takes one or more of them, on purpose.
+#   `tr -d '\r'` deletes an interior carriage return too, so "APPROVED BY: secu\rrity reviewer" would
+#   become "security reviewer" at the head and stay refused at base: the strip would turn a value the
+#   registry refuses into one it accepts, which is the one direction a gate must never move in.
+#   `sed 's/\r$//'` removes only one, so a body that ends a line CRCR - what a paste out of an editor
+#   that already had CRLF gives you - comes back with a trailing carriage return still on it and is
+#   refused for no reason: the class of bug this strip exists to remove.
+# So: every trailing carriage return goes, no interior one does.
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
-    { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else sed 's/\r$//'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+    { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else sed -E 's/\r+$//'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -533,6 +537,9 @@ APPROVED BY: security reviewer
   local ic; ic=$(field_of "$(printf 'HEAD: %s\nAPPROVED BY: secu\rrity reviewer' "$head")" "APPROVED BY")
   if [ "$ic" != "security reviewer" ]; then pass=$((pass+1)); echo "PASS zoc an interior carriage return is not stripped into a registered lane"
   else failn=$((failn+1)); echo "FAIL zoc an interior carriage return was stripped, so a mangled value became a registered lane"; fi
+  local dc; dc=$(field_of "$(printf 'HEAD: %s\nAPPROVED BY: security reviewer\r\r' "$head")" "APPROVED BY")
+  if [ "$dc" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS zod a doubled trailing carriage return is cleaned, not left as a refusal"
+  else failn=$((failn+1)); echo "FAIL zod a doubled trailing carriage return survived (got: $(printf '%s' "$dc" | od -c | head -1))"; fi
   local jl jd; jd=$(mktemp -d); cp "$tmp/money.json" "$jd/pr.json"; cp "$tmp/b.json" "$jd/comments.json"; cp "$tmp/checks_ok.json" "$jd/checks.json"
   jl=$(gate "$jd" "ci lane" "" 2>&1 | head -1); rm -rf "$jd"
   if printf '%s' "$jl" | grep -Eq '^judged_at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then pass=$((pass+1)); echo "PASS zp the verdict body carries its own judged_at line"

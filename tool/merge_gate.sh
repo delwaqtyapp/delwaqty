@@ -620,6 +620,16 @@ gate() {
     fi
   fi
 
+  # 5. master revert: the PR puts a file back to the version master had before master last changed it
+  if [ "$MUTANT" != "no_master_revert" ]; then
+    local reverted; reverted=$(jq -r '(.reverts // [])[]?' "$dir/pr.json")
+    if [ -n "$reverted" ]; then
+      echo "REFUSED: this PR restores the previous version of files the base branch changed on purpose since:"
+      printf '%s\n' "$reverted" | sed 's/^/  /'
+      fails=$((fails+1))
+    fi
+  fi
+
   if [ "$fails" -gt 0 ]; then
     echo "NOT MERGEABLE: $fails refusal(s)"
     # A head nobody has verdicted yet is not a refusal - nothing has been judged, and the verdicts
@@ -804,6 +814,8 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 3)" "$(cmt "$(body "$head" 'NO-GO' 'migration keeper' 'CI lane')" 4)" > "$tmp/x.json"
   w "$(cmt "$(body "$other" HOLD 'code reviewer' 'CI lane')" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 4)" > "$tmp/y.json"
 
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"reverts\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/revert.json"
+  run_case "u2 PR restores the version master replaced" 2 "$tmp/revert.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
@@ -1104,6 +1116,7 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
+  mutate no_master_revert u2
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
@@ -1244,9 +1257,23 @@ live() {
     touched='[]'
   fi
 
+  # master revert: a file whose head blob equals the version master had before master's latest change
+  # to it, and differs from what master has now, restores something master deliberately changed.
+  local reverts_f="$dir/reverts.txt" rpath rblob rlatest rprev rpblob
+  : > "$reverts_f"
+  jq -r '.[] | select(.status != "removed") | [.filename, (.sha // "")] | @tsv' "$dir/files.json" |
+  while IFS=$'\t' read -r rpath rblob; do
+    [ -n "$rblob" ] || continue
+    rlatest=$(api "$api/commits?sha=$base_sha&path=$(printf '%s' "$rpath" | jq -sRr @uri)&per_page=1" | jq -r '.[0].parents[0].sha // empty')
+    [ -n "$rlatest" ] || continue
+    rpblob=$(api "$api/contents/$(printf '%s' "$rpath" | jq -sRr @uri)?ref=$rlatest" | jq -r '.sha // empty')
+    [ -n "$rpblob" ] && [ "$rpblob" = "$rblob" ] && printf '%s\n' "$rpath"
+  done >> "$reverts_f" || true
+  local reverts; reverts=$(jq -R . < "$reverts_f" | jq -s .)
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
-     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+     --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" \
+     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \

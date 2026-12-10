@@ -94,6 +94,16 @@ exact count, so this check is green on today's corpus and red on the next file
 that adds one. The counts can only come down: a file whose count falls below its
 line fails until the line is edited, which is what makes the list shrink.
 
+The baseline may only shrink, and that is enforced rather than asked for. With
+`--base-ref`, the baseline is read from the base branch as well, and a file or
+class that is new, or whose count went up, fails. The one way through is a line
+in `tool/rollback_shape_waivers.txt` naming the file, the class, the pull
+request, the reason and an expiry date; a waiver is printed on every run whether
+or not it was hit, and an expired waiver stops counting. **Touching the waivers
+file needs a security verdict naming the waiver**, which is the rule this
+repository already applies to money-path changes - a verdict, not a name in a
+diff, because CI can see a name in a file and cannot see who reviewed it.
+
 What a checker cannot see, and a reviewer must: whether the restored body is the
 *right* known-good body. A full CREATE OR REPLACE of the wrong text passes all
 four findings. Part 4 is the only thing that catches it, and until that child
@@ -102,8 +112,10 @@ exists the answer to "was this rollback ever run" is still no.
 
 import argparse
 import re
+import subprocess
 import sys
 import tempfile
+from datetime import date
 from pathlib import Path
 
 BEGIN_EXCEPTIONS = {}
@@ -685,6 +697,7 @@ def self_test():
         print("self-test %s: %s (expected %d, got %d)"
               % ("ok" if got == expected else "FAIL", label, expected, got))
     failures += shape_self_test()
+    failures += waiver_self_test()
     if failures:
         print("self-test: %d of %d cases wrong" % (failures, len(cases)))
         return 1
@@ -693,6 +706,8 @@ def self_test():
 
 
 SHAPE_BASELINE = Path(__file__).resolve().parent / "rollback_shape_baseline.txt"
+SHAPE_WAIVERS = Path(__file__).resolve().parent / "rollback_shape_waivers.txt"
+ROOT = Path(__file__).resolve().parent.parent
 
 BODY_READ = re.compile(r"(pg_get_functiondef|pg_get_viewdef)\s*\(|\bprosrc\b", re.I)
 DECLARE_WORD = re.compile(r"\bdeclare\b", re.I)
@@ -873,8 +888,102 @@ def read_shape_baseline(path):
     return entries
 
 
-def shape_check(paths, baseline_path, out=sys.stdout):
+def parse_baseline(text, origin="<baseline>"):
+    """{file: {class: count}} from baseline text, so the same parser reads a git object."""
+    entries = {}
+    for line in text.splitlines():
+        line = line.rstrip("\n")
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            raise SystemExit("::error::%s: not a baseline line: %r" % (origin, line))
+        name, cls, count = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        if cls not in SHAPE_CLASSES:
+            raise SystemExit("::error::%s: unknown class %r" % (origin, cls))
+        try:
+            entries.setdefault(name, {})[cls] = int(count)
+        except ValueError:
+            raise SystemExit("::error::%s: count is not a number: %r" % (origin, line))
+    return entries
+
+
+def read_waivers(path, today):
+    """{(file, class): (pr, reason, expires, expired)} from the waivers file.
+
+    A waiver is four fields and a consequence: the file and class it covers, the
+    pull request, the reason, and an expiry date. The date is enforced here
+    because a waiver with no expiry is a permanent exemption nobody revisits.
+    """
+    waivers = {}
+    if not path.exists():
+        return waivers
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 5:
+            raise SystemExit("::error::%s: a waiver needs file, class, PR, reason and expiry: %r"
+                             % (path.name, line))
+        name, cls, pr, reason, expires = (x.strip() for x in parts[:5])
+        if cls not in SHAPE_CLASSES:
+            raise SystemExit("::error::%s: unknown class %r" % (path.name, cls))
+        try:
+            expires_on = date.fromisoformat(expires)
+        except ValueError:
+            raise SystemExit("::error::%s: expiry is not a date: %r" % (path.name, expires))
+        waivers[(name, cls)] = (pr, reason, expires_on, expires_on < today)
+    return waivers
+
+
+def baseline_regressions(base, current, waivers):
+    """[(file, class, base count, current count)] that the baseline may not have.
+
+    A line that is new, or a count that went up, is a regression. A count that
+    went down or a line that was removed is the list shrinking, which is the
+    only direction it is allowed to move.
+    """
+    problems = []
+    for name, classes in sorted(current.items()):
+        for cls, count in sorted(classes.items()):
+            was = base.get(name, {}).get(cls, 0)
+            waiver = waivers.get((name, cls))
+            covered = waiver is not None and not waiver[3]
+            if count > was and not covered:
+                problems.append((name, cls, was, count))
+    return problems
+
+
+def base_baseline(ref):
+    """The baseline as the base branch has it, read out of git rather than the worktree."""
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), "show",
+                              "%s:tool/rollback_shape_baseline.txt" % ref],
+                             capture_output=True, text=True)
+    except OSError as exc:
+        raise SystemExit("::error::cannot run git to read %s: %s" % (ref, exc))
+    if out.returncode != 0:
+        raise SystemExit("::error::cannot read tool/rollback_shape_baseline.txt at %s (%s), so the "
+                         "baseline cannot be shown to have shrunk. A check that cannot answer "
+                         "refuses." % (ref, out.stderr.strip()[:200]))
+    return parse_baseline(out.stdout, "%s:tool/rollback_shape_baseline.txt" % ref)
+
+
+def waiver_report(waivers, out=sys.stdout):
+    """Print every waiver, hit or not, with its expiry. An unseen exemption is a forgotten one."""
+    for (name, cls), (pr, reason, expires, expired) in sorted(waivers.items()):
+        print("%s %s %s PR %s until %s - %s"
+              % ("waiver EXPIRED:" if expired else "waiver:",
+                 name, cls, pr, expires.isoformat(), reason), file=out)
+
+
+def shape_check(paths, baseline_path, out=sys.stdout, base_ref=None, waiver_path=None,
+                today=None):
     """Report the shape census and return the number of un-baselined findings."""
+    today = today or date.today()
+    waiver_path = waiver_path or SHAPE_WAIVERS
+    waivers = read_waivers(waiver_path, today)
+    waiver_report(waivers, out=out)
     baseline = read_shape_baseline(baseline_path)
     if not baseline:
         print("::error::%s is missing or empty, so every file with a finding fails. "
@@ -912,6 +1021,14 @@ def shape_check(paths, baseline_path, out=sys.stdout):
                   "delete the line so the list shrinks" % (name, baseline_path.name,
                                                            sum(c[0] for c in classes.values())),
                   file=out)
+    if base_ref:
+        current = parse_baseline(baseline_path.read_text(encoding="utf-8"), baseline_path.name)
+        base = base_baseline(base_ref)
+        for name, cls, was, now in baseline_regressions(base, current, waivers):
+            unbaselined += 1
+            print("::error::%s %s is %d in this tree and %d at %s - the baseline may only shrink, "
+                  "and a raised count needs a waiver with a security verdict"
+                  % (name, cls, now, was, base_ref), file=out)
     print("shape census: %d rollback files, %d with a finding - surgery %d, fragment-guard %d, "
           "no-pin %d, one-sided-pin %d, pin-not-both-ways %d, no-shape-assert %d; %d un-baselined"
           % (len(paths), files_with, totals["surgery"], totals["fragment-guard"],
@@ -919,6 +1036,52 @@ def shape_check(paths, baseline_path, out=sys.stdout):
              totals["no-shape-assert"], unbaselined),
           file=out)
     return unbaselined
+
+
+def waiver_self_test():
+    """Prove the baseline may not grow, that a waiver covers one, and that an expiry ends it."""
+    failures = 0
+    today = date(2026, 12, 10)
+    base = {"a.sql": {"surgery": 2}, "b.sql": {"no-pin": 1}}
+    cases = [
+        ("the same baseline", base, {}, 0),
+        ("a count that went down", {"a.sql": {"surgery": 1}}, {}, 0),
+        ("a line that was removed", {"a.sql": {"surgery": 2}}, {}, 0),
+        ("a count that went up", {"a.sql": {"surgery": 3}, "b.sql": {"no-pin": 1}}, {}, 1),
+        ("a new line", {"a.sql": {"surgery": 2}, "c.sql": {"surgery": 1}}, {}, 1),
+        ("a count that went up under a live waiver",
+         {"a.sql": {"surgery": 3}},
+         {("a.sql", "surgery"): ("PR 1700", "reviewed", date(2026, 12, 11), False)}, 0),
+        ("a count that went up under an expired waiver",
+         {"a.sql": {"surgery": 3}},
+         {("a.sql", "surgery"): ("PR 1700", "reviewed", date(2026, 12, 9), True)}, 1),
+        ("a waiver does not cover a different class",
+         {"a.sql": {"fragment-guard": 1}},
+         {("a.sql", "surgery"): ("PR 1700", "reviewed", date(2026, 12, 11), False)}, 1),
+    ]
+    for label, current, waivers, want in cases:
+        got = len(baseline_regressions(base, current, waivers))
+        if got != want:
+            failures += 1
+        print("waiver self-test %s: %s (expected %d, got %d)"
+              % ("ok" if got == want else "FAIL", label, want, got))
+    # and the parser refuses a waiver with no expiry, rather than treating it as permanent
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "w.txt"
+        path.write_text("a.sql\tsurgery\tPR 1\tno expiry given\n", encoding="utf-8")
+        try:
+            read_waivers(path, today)
+            ok = False
+        except SystemExit:
+            ok = True
+        if not ok:
+            failures += 1
+        print("waiver self-test %s: a waiver with no expiry is refused" % ("ok" if ok else "FAIL"))
+    if failures:
+        print("waiver self-test: %d of %d cases wrong" % (failures, len(cases) + 1))
+    else:
+        print("waiver self-test: %d cases ok" % (len(cases) + 1))
+    return failures
 
 
 def shape_self_test():
@@ -1012,6 +1175,10 @@ def main():
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--shape-baseline", default=str(SHAPE_BASELINE),
                         help="baseline of the shape findings this repository already has")
+    parser.add_argument("--waivers", default=str(SHAPE_WAIVERS),
+                        help="waivers that allow a count to rise, each with an expiry")
+    parser.add_argument("--base-ref", default=None,
+                        help="a git ref whose baseline this tree's baseline may not exceed")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
@@ -1029,7 +1196,8 @@ def main():
         print("::error::%d of %d rollback files would defeat the runner's transaction "
               "or state a ledger fact they never read" % (failed, len(paths)))
         return 1
-    unbaselined = shape_check(paths, Path(args.shape_baseline))
+    unbaselined = shape_check(paths, Path(args.shape_baseline), base_ref=args.base_ref,
+                              waiver_path=Path(args.waivers))
     if unbaselined:
         print("::error::%d shape finding(s) are not in %s, or a baseline line has drifted"
               % (unbaselined, Path(args.shape_baseline).name))

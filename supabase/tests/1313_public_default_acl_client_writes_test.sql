@@ -1,4 +1,4 @@
--- 1309: the guard names what it found, and it is silent when nothing has moved.
+-- 1313: the guard names what it found, and it is silent when nothing has moved.
 --
 -- Run against a database built by the chain. The positive case needs a role whose defaults
 -- this file does not recognise, so it is skipped where `anon` does not exist rather than
@@ -6,18 +6,18 @@
 BEGIN;
 SELECT plan(7);
 
-SELECT has_function('public', '_1309_unexpected_default_writes', ARRAY[]::text[],
+SELECT has_function('public', '_1313_unexpected_default_writes', ARRAY[]::text[],
   'the census function exists');
-SELECT has_function('public', '_1309_assert_no_unexpected_default_writes', ARRAY[]::text[],
+SELECT has_function('public', '_1313_assert_no_unexpected_default_writes', ARRAY[]::text[],
   'the refusal function exists');
 
 -- 1. On a database with no unrecognised default, the census is empty and the guard is silent.
 SELECT is(
-  (SELECT count(*)::int FROM public._1309_unexpected_default_writes()
+  (SELECT count(*)::int FROM public._1313_unexpected_default_writes()
     WHERE acl_owner <> 'supabase_admin'),
   0, 'no owner other than supabase_admin appears in the census on this database');
 SELECT lives_ok(
-  'SELECT public._1309_assert_no_unexpected_default_writes()',
+  'SELECT public._1313_assert_no_unexpected_default_writes()',
   'the refusal does not fire when nothing unrecognised is present');
 
 -- 2. The measured production set is tolerated, not refused. Inserted directly into the
@@ -45,12 +45,12 @@ BEGIN
 END
 $t$;
 SELECT throws_ok(
-  'SELECT public._1309_assert_no_unexpected_default_writes()',
+  'SELECT public._1313_assert_no_unexpected_default_writes()',
   '42501', NULL,
   'an unrecognised default write makes the guard refuse with 42501');
 
 SELECT ok(
-  (SELECT count(*) FROM public._1309_unexpected_default_writes()) > 0
+  (SELECT count(*) FROM public._1313_unexpected_default_writes()) > 0
   OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon'),
   'the refusal names at least one offending row (or anon does not exist and the case is moot)');
 

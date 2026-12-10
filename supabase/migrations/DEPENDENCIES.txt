@@ -235,11 +235,11 @@
 1290 requires 449 451
 
 #
-# 1313 revokes the postgres-grantor sequence UPDATE default in public and sweeps the sequences
+# 1309 revokes the postgres-grantor sequence UPDATE default in public and sweeps the sequences
 # that already carry it. It requires 1296, which rewrote the same sequences' ACLs for USAGE, so
-# this file's post-check reads the state 1296 left. 1309 must be applied AFTER 1313: 1309's
+# this file's post-check reads the state 1296 left. 1313 must be applied AFTER 1309: 1313's
 # pinned set is correct only once this row is gone.
-1313 requires 1296
+1309 requires 1296
 
 #
 # 1308 creates supabase_migrations.applied_below_high_water and nothing else, and it depends on
@@ -251,8 +251,8 @@
 1308 requires none
 
 #
-# 1309 reads pg_default_acl and creates two functions of its own. It requires 1313, which removes
+# 1313 reads pg_default_acl and creates two functions of its own. It requires 1309, which removes
 # the one default write row this file would otherwise pin - the postgres-grantor sequence UPDATE
 # default in public. It requires no other migration: the defaults it reports on are the image's,
 # and the schemas it reads are pg_catalog's.
-1309 requires 1313
+1313 requires 1309

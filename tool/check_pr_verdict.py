@@ -176,7 +176,20 @@ def classify(pr, comments, body=''):
         pb = parse_fields(body).get('PRODUCED BY', '').strip()
         produced = pb
     norm = lambda s: re.sub(r'\s+', ' ', s.strip().strip('`*')).lower()
-    if produced and norm(produced) == norm(approved):
+    if not produced:
+        # This used to print a line and fall through to a pass: "produced-by is stated nowhere on
+        # this pull request, so the self-approval clause was not evaluated". A clause that is
+        # skipped exactly when its input is missing is a clause that cannot fail in the case it
+        # exists for - a lane approving its own work - because the lane producing the work is also
+        # the one that decides whether to say so. Absent provenance is refused, not skipped.
+        lines.append('no PRODUCED BY is stated anywhere at head %s, so the self-approval clause cannot be '
+                     'evaluated' % head)
+        lines.append('  %s' % where)
+        lines.append('  absent provenance is a refusal and not a skip: the clause exists to catch a lane '
+                     'approving its own work, and a producer who says nothing is the one case it cannot see. '
+                     'State "PRODUCED BY: <lane>" in the pull request body or in a verdict.')
+        return 1, lines
+    if norm(produced) == norm(approved):
         lines.append('self-approval on head %s: APPROVED BY and PRODUCED BY are both "%s"'
                      % (head, approved))
         lines.append('  %s' % where)
@@ -184,11 +197,7 @@ def classify(pr, comments, body=''):
 
     lines.append('verdict on head %s: GO, approved by %s' % (head, approved))
     lines.append('  %s' % where)
-    if produced:
-        lines.append('  produced by %s' % produced)
-    else:
-        lines.append('  produced-by is stated nowhere on this pull request, so the self-approval '
-                     'clause was not evaluated; the merge note names it')
+    lines.append('  produced by %s' % produced)
     return 0, lines
 
 
@@ -259,6 +268,12 @@ SELF_TEST_CASES = [
     ('verdict names no head', 1,
      [{'id': 5, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'VERDICT: GO\nAPPROVED BY: code reviewer'}], '', 1, 'names no head sha'),
+    # The skip this replaced: no PRODUCED BY anywhere, the producer then approves its own head,
+    # and the clause that exists to refuse exactly that never ran.
+    ('no PRODUCED BY anywhere refuses rather than skipping', 1,
+     [{'id': 10, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer' % ('a' * 40)}],
+     '', 1, 'no PRODUCED BY is stated anywhere'),
     ('self-approval', 1,
      [{'id': 6, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: pos lane' % ('a' * 40)},
@@ -277,10 +292,13 @@ SELF_TEST_CASES = [
      [{'id': 12, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'VERDICT: GO\nAPPROVED BY: code reviewer\n\nThe tree I read is %s and it is fine.'
                % ('a' * 40)}], '', 1, 'names no head sha'),
-    ('abbreviated head, no produced-by stated', 1,
+    # This case used to pass with "the self-approval clause was not evaluated", which is the skip
+    # that is now a refusal. It keeps its original purpose - an abbreviated, emphasised head is
+    # read - and gains the provenance it needs to reach that judgement.
+    ('abbreviated head, provenance stated', 1,
      [{'id': 11, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': '- **VERDICT:** GO\n  **HEAD:** %s\n  **APPROVED BY:** code reviewer' % ('a' * 12)}],
-     '', 0, 'self-approval clause was not evaluated'),
+     'PRODUCED BY: the lane', 0, 'GO, approved by code reviewer'),
 ]
 
 

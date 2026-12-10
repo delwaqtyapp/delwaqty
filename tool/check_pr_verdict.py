@@ -238,6 +238,11 @@ def gather(number, token, repo):
     return pr, comments
 
 
+def head_moved(before, after):
+    """True when the head to publish about is not the head that was judged. Pure."""
+    return (before or '') != (after or '')
+
+
 def publication_for(code, existing_id, patch_only):
     """(action, conclusion) for a classify() code. Pure, so --self-test drives it.
 
@@ -384,6 +389,18 @@ def self_test():
             failures.append('publication_for(%d, %s, %s) said %s/%s, wanted %s/%s'
                             % (code, existing, patch_only, action, concl, want_action, want_concl))
 
+    # The re-read: a head that moved between reading and publishing is re-judged, a head that did
+    # not move is published as read.
+    for before, after, want in [('a' * 40, 'a' * 40, False), ('a' * 40, 'b' * 40, True),
+                                ('', 'b' * 40, True), ('a' * 40, '', True)]:
+        checks += 1
+        got = head_moved(before, after)
+        ok = got == want
+        print('%-4s %-46s %s want=%s' % ('ok' if ok else 'FAIL',
+              'head_moved %s->%s' % ((before or '-')[:4], (after or '-')[:4]), got, want))
+        if not ok:
+            failures.append('head_moved(%r, %r) said %s, wanted %s' % (before, after, got, want))
+
     # The argument path, which is where the gate failed on every comment: an empty --pr must
     # reach the exit-3 sentence rather than argparse's usage error. GITHUB_EVENT_PATH is cleared
     # so the case is the same on a developer machine and inside a pull_request run.
@@ -480,6 +497,22 @@ def main(argv=None):
           'edited by the account it guards')
 
     if args.post_check:
+        # Re-read the head at the moment of publishing. A run that classifies one snapshot and then
+        # publishes can stamp a head it never read - the stale-verdict problem through the other
+        # door, and the comment path is the one that can race a push. The fresh snapshot is what
+        # gets judged and published.
+        try:
+            fresh_pr, fresh_comments = gather(number, token, repo)
+        except CouldNotRun as e:
+            print('could not re-read pull request #%d before publishing: %s' % (number, e))
+            return 3
+        if head_moved(pr['head']['sha'], fresh_pr['head']['sha']):
+            print('the head moved from %s to %s while this run was reading it; judging the head that '
+                  'is there now' % (pr['head']['sha'][:12], fresh_pr['head']['sha'][:12]))
+            pr, comments = fresh_pr, fresh_comments
+            code, lines = classify(pr, comments)
+            for line in lines:
+                print(line)
         try:
             post_check(pr, token, repo, code, lines, args.patch_only)
         except CouldNotRun as e:

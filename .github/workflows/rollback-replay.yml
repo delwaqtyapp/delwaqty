@@ -16,14 +16,27 @@ name: rollback replay
 # write access can trigger, gated by nothing but a secret existing. So there is no
 # secret here, no fallback, no environment, and one URL set once for every step.
 #
-# THREE DIGESTS, TWO COMPARISONS. Running the rollback and watching psql exit 0 does
-# not prove it did anything: a rollback containing `SELECT 1;` passes that. So the
-# schema is digested after the chain, after the rollback (which must change it) and
-# after the re-apply (which must restore it exactly). The digest is a hash over the
-# public schema's catalog definitions - functions with their bodies and ACLs,
-# relations with their ACLs and row-level-security flags, columns with their types and
-# defaults, policies, triggers, constraints and indexes - so it moves when any of them
-# moves, and it is structural only: no row data, no timestamps, no OIDs.
+# TWO FINGERPRINTS, TAKEN THREE TIMES, TWO COMPARISONS. Running the rollback and
+# watching psql exit 0 does not prove it did anything: a rollback containing
+# `SELECT 1;` passes that. So two measurements are taken after the chain, after the
+# rollback and after the re-apply, and the rollback must move at least one of them
+# while the re-apply must restore both.
+#
+# The first is a schema digest: a hash over the public schema's catalog definitions -
+# functions with their bodies and ACLs, relations with their ACLs and row-level-security
+# flags, columns with their types and defaults, policies, triggers, constraints and
+# indexes. Structural only: no row data, no timestamps, no OIDs.
+#
+# The second is a row fingerprint: count(*) per table in public, keyed by table name,
+# hashed. It exists because a structural digest cannot see data, so a migration that
+# only backfills rows - with a rollback that deletes them - would leave the schema
+# identical and be failed as "a rollback that changes nothing" when it changed rows.
+#
+# ITS LIMIT, STATED SO NOBODY READS MORE INTO IT: a count is not a checksum. A rollback
+# that deletes one row and inserts a different one keeps the count and passes. What
+# this proves is that the rollback changed the data and the re-apply put the shape and
+# the counts back - not that the rows came back byte-identical. A per-row digest is the
+# thing that would prove the stronger claim, and it is not this.
 
 on:
   workflow_dispatch:
@@ -115,7 +128,7 @@ jobs:
           echo "rollback=$ROLLBACK" >> "$GITHUB_OUTPUT"
           echo "replaying $MIGRATION with $ROLLBACK"
 
-      - name: Write the schema digest query
+      - name: Write the two fingerprint queries
         # One definition, used by every digest below, so the three numbers are the same
         # measurement of the same thing. Structural only: function bodies and ACLs,
         # relation ACLs and RLS flags, column types and defaults, policies, triggers,
@@ -167,7 +180,18 @@ jobs:
           SELECT 'SCHEMA_DIGEST ' || md5(coalesce(string_agg(kind || ' ' || identity || ' ' || fingerprint, E'\n' ORDER BY kind, identity), 'empty'))
             FROM schema_objects;
           SQL
-          echo "digest query written to $RUNNER_TEMP/schema_digest.sql"
+          cat > "$RUNNER_TEMP/row_fingerprint.sql" <<'SQL'
+          SELECT 'ROW_FINGERPRINT ' || md5(coalesce(string_agg(relname || '=' || cnt, ',' ORDER BY relname), 'empty'))
+            FROM (
+              SELECT c.relname,
+                     (xpath('/row/c/text()',
+                            query_to_xml(format('SELECT count(*) AS c FROM public.%I', c.relname),
+                                         false, true, '')))[1]::text::bigint AS cnt
+                FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+               WHERE n.nspname = 'public' AND c.relkind = 'r'
+            ) counts;
+          SQL
+          echo "fingerprint queries written to $RUNNER_TEMP/schema_digest.sql and $RUNNER_TEMP/row_fingerprint.sql"
 
       - name: Build the chain
         # A step that cannot stand up the database FAILS with a reason; it never
@@ -178,32 +202,47 @@ jobs:
           tool/start_local_db.sh --debug
           echo "ROLLBACK_REPLAY_EXIT_1_CHAIN=0"
 
-      - name: Digest, roll back, digest, re-apply, digest
+      - name: Fingerprint, roll back, fingerprint, re-apply, fingerprint
         id: replay
         env:
           MIGRATION: ${{ steps.files.outputs.migration }}
           ROLLBACK: ${{ steps.files.outputs.rollback }}
-        # Three named lines, one per exit code, so a reader does not have to infer
-        # which step was which. Nothing prints the connection string: the psql output
-        # is written to a file and only its ERROR/FATAL lines are shown, because a raw
+        # Named lines, one per measurement and per exit code, so a reader does not have
+        # to infer which step was which. Nothing prints the connection string: psql
+        # output goes to a file and only its ERROR/FATAL lines are shown, because a raw
         # psql log is how a URI fragment ends up in a public log.
         run: |
           set -uo pipefail
           DB="$CHAIN_TARGET"
 
-          digest() {
+          schema_digest() {
             psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/schema_digest.sql" | tail -1
           }
+          row_fingerprint() {
+            psql "$DB" -X -q -At -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/row_fingerprint.sql" | tail -1
+          }
 
-          set +e
-          D1="$(digest)"; RC_D1=$?
-          set -e
-          echo "ROLLBACK_REPLAY_EXIT_1B_DIGEST_AFTER_CHAIN=$RC_D1"
-          echo "SCHEMA_DIGEST_AFTER_CHAIN=$D1"
-          if [ "$RC_D1" -ne 0 ] || [ -z "$D1" ]; then
-            echo "::error::the schema digest could not be taken after the chain, so nothing below could be compared"
-            exit 1
-          fi
+          measure() {  # measure <LABEL>; sets S_<LABEL> and R_<LABEL> in this shell
+            local label=$1 rc_s rc_r sc rows
+            set +e
+            sc="$(schema_digest)"; rc_s=$?
+            rows="$(row_fingerprint)"; rc_r=$?
+            set -e
+            echo "ROLLBACK_REPLAY_EXIT_${label}_SCHEMA=$rc_s"
+            echo "ROLLBACK_REPLAY_EXIT_${label}_ROWS=$rc_r"
+            echo "SCHEMA_DIGEST_${label}=${sc:-none}"
+            echo "ROW_FINGERPRINT_${label}=${rows:-none}"
+            if [ "$rc_s" -ne 0 ] || [ -z "$sc" ] || [ "$rc_r" -ne 0 ] || [ -z "$rows" ]; then
+              echo "::error::a fingerprint could not be taken ($label): schema exit $rc_s, rows exit $rc_r. Nothing below it could be compared."
+              return 1
+            fi
+            printf -v "S_${label}" '%s' "$sc"
+            printf -v "R_${label}" '%s' "$rows"
+            return 0
+          }
+
+          measure AFTER_CHAIN || exit 1
+          S1="$S_AFTER_CHAIN"; R1="$R_AFTER_CHAIN"
 
           set +e
           psql "$DB" -X -q -v ON_ERROR_STOP=1 -f "$ROLLBACK" > "$RUNNER_TEMP/rollback.log" 2>&1
@@ -216,17 +255,10 @@ jobs:
             exit 1
           fi
 
-          set +e
-          D2="$(digest)"; RC_D2=$?
-          set -e
-          echo "ROLLBACK_REPLAY_EXIT_2B_DIGEST_AFTER_ROLLBACK=$RC_D2"
-          echo "SCHEMA_DIGEST_AFTER_ROLLBACK=$D2"
-          if [ "$RC_D2" -ne 0 ] || [ -z "$D2" ]; then
-            echo "::error::the schema digest could not be taken after the rollback, so whether it changed anything is unknown"
-            exit 1
-          fi
-          if [ "$D2" = "$D1" ]; then
-            echo "::error file=$ROLLBACK::the rollback ran and the schema is unchanged - a rollback that changes nothing is the defect this workflow exists to catch, and psql exiting 0 does not catch it"
+          measure AFTER_ROLLBACK || exit 1
+          S2="$S_AFTER_ROLLBACK"; R2="$R_AFTER_ROLLBACK"
+          if [ "$S2" = "$S1" ] && [ "$R2" = "$R1" ]; then
+            echo "::error file=$ROLLBACK::the rollback ran and neither the schema nor a single row count moved. A rollback that changes nothing is the defect this workflow exists to catch, and psql exiting 0 does not catch it"
             exit 1
           fi
 
@@ -237,31 +269,27 @@ jobs:
           echo "ROLLBACK_REPLAY_EXIT_3_REAPPLY=$RC3"
           if [ "$RC3" -ne 0 ]; then
             grep -E '^(ERROR|FATAL|psql:)' "$RUNNER_TEMP/reapply.log" | head -20 || true
-            echo "::error file=$MIGRATION::the rollback ran but the migration would not apply again - the restore and the pin disagree, and this file is not re-applicable"
+            echo "::error file=$MIGRATION::the rollback ran but the migration would not apply again. If this file carries its own registry guard and the rollback does not delete the registry row, this is the finding - a true one about the pair - and not a defect in this harness"
             exit 1
           fi
 
-          set +e
-          D3="$(digest)"; RC_D3=$?
-          set -e
-          echo "ROLLBACK_REPLAY_EXIT_3B_DIGEST_AFTER_REAPPLY=$RC_D3"
-          echo "SCHEMA_DIGEST_AFTER_REAPPLY=$D3"
-          if [ "$RC_D3" -ne 0 ] || [ -z "$D3" ]; then
-            echo "::error::the schema digest could not be taken after the re-apply, so the restore is unproven"
-            exit 1
-          fi
-          if [ "$D3" != "$D1" ]; then
-            echo "::error file=$MIGRATION::the re-apply did not restore the schema the chain built. The rollback and the migration do not invert each other, or the rollback left something behind that the migration does not rebuild"
+          measure AFTER_REAPPLY || exit 1
+          S3="$S_AFTER_REAPPLY"; R3="$R_AFTER_REAPPLY"
+          if [ "$S3" != "$S1" ] || [ "$R3" != "$R1" ]; then
+            [ "$S3" != "$S1" ] && echo "::error file=$MIGRATION::the re-apply did not restore the schema the chain built - the rollback and the migration do not invert each other, or the rollback left something behind that the migration does not rebuild"
+            [ "$R3" != "$R1" ] && echo "::error file=$MIGRATION::the re-apply did not restore the row counts the chain built - the rollback removed or added rows the migration does not put back"
             exit 1
           fi
 
-          echo "SCHEMA_DIGEST_MATCH=the re-apply restored the chain-built schema exactly"
+          echo "FINGERPRINT_MATCH=the re-apply restored the chain-built schema and row counts exactly"
           {
             echo "## rollback replay: $MIGRATION"
             echo
-            echo "| step | exit | schema digest |"
-            echo "|---|---|---|"
-            echo "| 1 build chain | 0 | $D1 |"
-            echo "| 2 rollback | $RC2 | $D2 (must differ) |"
-            echo "| 3 re-apply | $RC3 | $D3 (must equal row 1) |"
+            echo "| step | exit | schema digest | row fingerprint |"
+            echo "|---|---|---|---|"
+            echo "| 1 build chain | 0 | $S1 | $R1 |"
+            echo "| 2 rollback | $RC2 | $S2 (one of the two must differ) | $R2 (one of the two must differ) |"
+            echo "| 3 re-apply | $RC3 | $S3 (must equal row 1) | $R3 (must equal row 1) |"
+            echo
+            echo "The row fingerprint is a count per table, not a checksum: a rollback that deletes one row and inserts a different one keeps the count and passes. This proves the pair inverts the shape and the counts, not that the rows came back identical."
           } >> "$GITHUB_STEP_SUMMARY"

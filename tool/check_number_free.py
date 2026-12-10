@@ -105,7 +105,13 @@ def tree_numbers(root):
             continue
         m = NUM_RE.match(name)
         if m:
-            out.setdefault(m.group(1), []).append(name)
+            # The key is the number, not the spelling of it: 01024 and 1024 are the same
+            # migration, and keying on the literal made the checker refuse a file whose number
+            # the ledger reserved, while tool/check_migration_numbers.py read the same tree as
+            # fine. The letter suffix is kept, because 424a and 424b are different migrations.
+            digits = re.match(r'\d+', m.group(1)).group(0)
+            key = str(int(digits)) + m.group(1)[len(digits):]
+            out.setdefault(key, []).append(name)
     return out
 
 
@@ -226,6 +232,13 @@ def self_test():
         cases.append(('an empty corpus refuses', code, 2))
         cases.append(('and the message names the directory it read',
                       any('supabase/migrations' in l and 'empty corpus' in l for l in lines), True))
+        # 6c. a leading zero is the same number, not a different one
+        d = os.path.join(tmp, 'f3')
+        _write(os.path.join(d, 'supabase', 'migrations', '01024_x.sql'), '-- x\n')
+        _write(os.path.join(d, 'docs', 'MIGRATION_NUMBERS.md'),
+               '# ledger\n\n<!-- RESERVATIONS: one line per number -->\n```\n1024 RESERVED keeper 2026-12-09T00:00Z br\n```\n')
+        code, lines = check(d, 'docs/MIGRATION_NUMBERS.md')
+        cases.append(('a leading-zero filename is the same number as the ledger row', code, 0))
         # 7. a letter-suffixed number is matched by its letters
         d = os.path.join(tmp, 'g'); tree(d, ['424a'], block_rows='424a RESERVED keeper 2026-12-09T00:00Z br')
         cases.append(('a letter-suffixed number is reserved by its letters', check(d, 'docs/MIGRATION_NUMBERS.md')[0], 0))

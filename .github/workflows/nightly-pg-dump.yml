@@ -195,11 +195,11 @@ jobs:
           # sides. This expression must stay character-identical to the one in
           # scripts/restore_check.sh; a mismatch here is a true-red every night.
           /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 >> "$COUNTS" <<'FIGURES'
-          SELECT '#functions', count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+          SELECT '#functions', count(*)::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
            WHERE n.nspname='public'
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=p.oid AND d.deptype='e')
           UNION ALL
-          SELECT '#relations', count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          SELECT '#relations', count(*)::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
            WHERE n.nspname='public' AND c.relkind IN ('r','v','m','p')
              AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=c.oid AND d.deptype='e')
           UNION ALL

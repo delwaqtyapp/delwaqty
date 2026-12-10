@@ -801,6 +801,21 @@ jobs:
             fi
             excluded+=("$path")
           done
+          # The assert count is a gate, not a line in the log. A green run over 238
+          # assert-mode files says the files were handed to psql and says nothing about
+          # whether the assertions are still in them: commenting one out, or deleting it,
+          # used to change nothing but a number printed into a log nobody reads. This
+          # compares the tree against tool/test_assert_count_baseline.tsv and fails when a
+          # file's count fell, when a new assert-mode file has no line, or when a line went
+          # stale. It reads files only, so it runs before the database is touched.
+          baseline_args=()
+          for path in "${excluded[@]}"; do baseline_args+=(--exclude "$path"); done
+          if ! python3 tool/count_test_assertions.py \
+              --baseline tool/test_assert_count_baseline.tsv \
+              --tests-dir supabase/tests "${baseline_args[@]}"; then
+            echo "::error file=tool/test_assert_count_baseline.tsv::an assert-mode file's count fell below its baseline line, or the baseline is stale. A test that lost an assertion is a red run, and a test that gained one raises its line in the same commit."
+            exit 1
+          fi
           # Quarantine: files that exist, run, and still fail for a known reason. They are
           # run on purpose, so a file that starts passing is caught and must leave this
           # table. One entry per line: <path>|<class>|<owner>|<reason>. All four fields
@@ -1048,13 +1063,20 @@ jobs:
             if [ -n "${ONLY_TEST_FILE:-}" ] && [ "$f" != "$ONLY_TEST_FILE" ]; then continue; fi
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
+            # A hint, not the count: the count is gated above and comes from the file.
+            # An assert-mode file is the one whose cases say nothing at all when they
+            # hold, so psql's -q is what kept the log from naming a single case.
+            assert_mode=0
+            if grep -qE '^[[:space:]]*assert[[:space:]]' "$f"; then assert_mode=1; fi
+            q="-q"
+            if [ "$assert_mode" -eq 1 ]; then q=""; fi
             if [ -n "${prefix[$f]:-}" ]; then
               pre="${prefix[$f]}"
               echo "psql <- ${pre#*|} then $f"
-              psql "$DB" -v ON_ERROR_STOP=1 -q -c "${pre%%|*}" -f "${pre#*|}" -f "$f" > "$out" 2>&1
+              psql "$DB" -v ON_ERROR_STOP=1 $q -c "${pre%%|*}" -f "${pre#*|}" -f "$f" > "$out" 2>&1
             else
               echo "psql <- $f"
-              psql "$DB" -v ON_ERROR_STOP=1 -q -f "$f" > "$out" 2>&1
+              psql "$DB" -v ON_ERROR_STOP=1 $q -f "$f" > "$out" 2>&1
             fi
             rc=$?
             # Cleanup, unconditionally: a fixture that outlives the test that made
@@ -1096,6 +1118,12 @@ jobs:
               dump_output "$f" "$out"
             else
               passed=$((passed + 1))
+              # A case that ran and passed should say so. These are the only lines in
+              # the log that name a case, and they are printed for assert-mode files
+              # only, so every other file stays one psql line plus its COUNT.
+              if [ "$assert_mode" -eq 1 ]; then
+                grep -E 'NOTICE:' "$out" | sed 's/^/    /' || true
+              fi
             fi
             # Green is one bit over 304 invocations, and it hid the count: a file that
             # ran forty assertions and a file that ran none printed the same thing,

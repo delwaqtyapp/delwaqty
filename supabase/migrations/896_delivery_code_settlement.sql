@@ -77,7 +77,12 @@ BEGIN
   SELECT id, user_id INTO v_d, v_d_user FROM public.drivers WHERE user_id = auth.uid();
   IF v_d IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_A_DRIVER'); END IF;
   SELECT * INTO o FROM public.orders WHERE id = p_order_id FOR UPDATE;
-  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  -- 896 (review): IS DISTINCT FROM, never `<>`. driver_id is NULL on an order
+  -- with no captain, and NULL <> v_d evaluates to NULL, so the `<>` form never
+  -- fired for the one case it most had to refuse: any authenticated captain
+  -- holding a ride id and a code could confirm an unassigned order, spend the
+  -- code and write a pull against it.
+  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
 
   -- 896: the lock answers before the code does. A locked order refuses the
   -- right code as well, so the answer never leaks whether the guess was close.
@@ -203,6 +208,15 @@ BEGIN
   IF position('public._749_settle_obligation' in v_def) = 0 THEN
     v_bad := array_append(v_bad, 'the delivery code does not settle through _749_settle_obligation');
   END IF;
+  -- The assignment guard has to compare with IS DISTINCT FROM. `<>` against a
+  -- NULL driver is NULL, so the refusal branch never fires on an unassigned
+  -- order; a later whole-body rewrite must not be able to put it back.
+  IF position('o.driver_id IS DISTINCT FROM v_d' in v_def) = 0 THEN
+    v_bad := array_append(v_bad, 'the assignment guard does not use IS DISTINCT FROM');
+  END IF;
+  IF position('o.driver_id <> v_d' in v_def) > 0 THEN
+    v_bad := array_append(v_bad, 'the assignment guard compares with <> and cannot refuse an unassigned order');
+  END IF;
   IF position('delivery_code_confirmed' in v_def) = 0 THEN
     v_bad := array_append(v_bad, 'the delivery code does not mark the settlement path');
   END IF;
@@ -284,7 +298,7 @@ DECLARE
   -- order as the loop below.
   PERFORM 1 FROM public.driver_obligations
    WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open'
-   ORDER BY due_at ASC, created_at ASC
+   ORDER BY due_at ASC, created_at ASC, id ASC
    FOR UPDATE;
   SELECT COALESCE(sum(amount), 0) INTO v_total FROM public.driver_obligations
    WHERE driver_id = v_d AND merchant_id = v_m AND kind = 'goods' AND status = 'open';$q$;
@@ -352,6 +366,12 @@ BEGIN
   END IF;
   IF position('applied to nothing; the scan is refused' in v_qr) = 0 THEN
     v_bad := array_append(v_bad, 'the QR scan does not refuse a leftover');
+  END IF;
+  -- The pre-lock has to take the rows in the order the body locks them, and
+  -- due_at with created_at is not unique: two obligations can share both, and a
+  -- sort is not stable, so the id is what pins their relative order.
+  IF position('ORDER BY due_at ASC, created_at ASC, id ASC' in v_qr) = 0 THEN
+    v_bad := array_append(v_bad, 'the QR scan locks its obligation set without the id tiebreaker');
   END IF;
 
   -- handoff: insurance account before commission account.

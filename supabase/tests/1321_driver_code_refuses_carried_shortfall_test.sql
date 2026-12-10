@@ -5,6 +5,10 @@
 -- were keyed on anything else - the absence of a code, the amount, the order - the control row
 -- would move too and the assertions below would say so.
 --
+-- A REFUSAL LEAVES A TRACE. It writes one audit row naming the caller and the obligation, because
+-- the captain not losing an attempt is not the whole requirement: an attempt on a carry should be
+-- visible to the owner.
+--
 -- A refusal has to move NOTHING. The carry is asserted still open, with its code intact, its
 -- attempt counter at zero and no lock armed, because the refusal sits before every counter in the
 -- function. A refusal that costs the captain an attempt or consumes his code is a refusal that
@@ -86,6 +90,18 @@ BEGIN
     format('the refusal charged the captain an attempt: settlement_attempts is %s', v_row.settlement_attempts);
   ASSERT v_row.settlement_locked_until IS NULL,
     'the refusal armed a lockout on a row it refused for its own reason';
+
+  -- The trace: exactly one audit row, naming the right action, the right obligation and the caller.
+  -- A refusal that logs nothing is invisible; one that logs twice looks like it happened twice.
+  ASSERT (SELECT count(*) FROM public.audit_log
+           WHERE action = 'OBLIGATION_CARRY_NOT_PAYABLE_BY_CODE'
+             AND resource = 'driver_obligation'
+             AND resource_id = v_carry::text
+             AND actor = v_user) = 1,
+    format('the refusal left %s audit row(s) for the carry and the caller, expected exactly 1',
+           (SELECT count(*) FROM public.audit_log
+             WHERE action = 'OBLIGATION_CARRY_NOT_PAYABLE_BY_CODE'
+               AND resource_id = v_carry::text));
 
   -- ── the control: a wrong code still behaves exactly as before ────────────
   v_res := public.driver_confirm_settlement(v_plain, '0000');

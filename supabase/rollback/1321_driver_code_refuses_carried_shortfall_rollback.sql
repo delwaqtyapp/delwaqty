@@ -4,8 +4,13 @@
 -- 570's lockout block and 1289's settled_amount stamp, 1621 characters, prosrc md5
 -- 31f892fd148935a873f21d41a2e9c7e6. It is restored whole rather than by reversing a string, because
 -- a reverse-replace would have to guess at whitespace and would silently do nothing if it guessed
--- wrong. The guard below refuses to touch a body that is not this file's, so the rollback cannot
--- overwrite somebody else's later change.
+-- wrong.
+--
+-- TWO BODIES ARE ACCEPTABLE HERE AND NO THIRD ONE IS. The pre-image is what 1321 replaced; the
+-- post-image is what it installed, prosrc md5 10237b211a681081ccfb1bfa994932b2. A body that is neither belongs to a later
+-- change that patched this function after 1321 ran, and restoring the pre-image over it would
+-- silently un-apply that change and then report success, because the postcheck would find exactly
+-- the pre-image it pinned.
 
 DO $pre$
 DECLARE v_def text; v_n integer;
@@ -24,6 +29,13 @@ BEGIN
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1321 rollback: the refusal appears % times, so this is not the body 1321 wrote; nothing has been changed', v_n;
   END IF;
+  -- The pair. A body that carries the refusal and is not the post-image belongs to a later change
+  -- that kept the refusal and patched something else; restoring the pre-image over it would
+  -- silently un-apply that change.
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure))
+     <> '10237b211a681081ccfb1bfa994932b2' THEN
+    RAISE EXCEPTION '1321 rollback: the installed body carries the refusal but is not the post-image (prosrc md5 %), so a later change owns this function and rolling 1321 back would silently un-apply it. Nothing has been changed by this attempt.', md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure));
+  END IF;
 END
 $pre$;
 
@@ -33,7 +45,6 @@ CREATE OR REPLACE FUNCTION public.driver_confirm_settlement(p_obligation_id uuid
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   v_ob public.driver_obligations%ROWTYPE;
 BEGIN

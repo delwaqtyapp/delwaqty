@@ -25,9 +25,13 @@
 --
 -- THE PRE-IMAGE. The installed body is 000_baseline.sql's function with 570's lockout block and
 -- 1289's settled_amount/actual_amount/shortfall block grafted on, 1621 characters, prosrc md5
--- 31f892fd148935a873f21d41a2e9c7e6. 570 patches through pg_get_functiondef and 1289 patches the
--- same way, so neither file's text is the installed body: the pin is taken from the composed body,
--- and the composition is proved here rather than assumed.
+-- 31f892fd148935a873f21d41a2e9c7e6.
+-- The pin was re-derived from the chain, not remembered: 000's body, then 570's anchor applied
+-- exactly once, then 1289's anchor applied exactly once, hashed. Both files assert their anchor
+-- occurs exactly once, so the composition is the live body and not an approximation of it. 570
+-- patches through pg_get_functiondef and 1289 patches the same way, so neither file's text is the
+-- installed body: the pin is taken from the composed body, and the composition is proved here
+-- rather than assumed.
 --
 -- ONE DEFECT PER FILE. This is the code door. The merchant's own confirmation is 1322, the admin
 -- queue's settlement is 1324 and the dispute resolution is 1325.
@@ -57,7 +61,6 @@ CREATE OR REPLACE FUNCTION public.driver_confirm_settlement(p_obligation_id uuid
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   v_ob public.driver_obligations%ROWTYPE;
 BEGIN
@@ -79,6 +82,15 @@ BEGIN
   -- the attempt counter and before the code comparison, so a refusal moves nothing at all: no
   -- attempt, no lock, no consumed code.
   IF v_ob.carried_at IS NOT NULL THEN
+    -- Logged before the return, and only the log: no attempt, no lock, no consumed code. A captain
+    -- or an admin who tries this is visible, and the row he tried it on is untouched.
+    PERFORM public.log_admin_action(
+      'OBLIGATION_CARRY_NOT_PAYABLE_BY_CODE', 'driver_obligation',
+      v_ob.id::text, NULL,
+      jsonb_build_object('amount', v_ob.amount, 'carried_at', v_ob.carried_at,
+                         'caller', auth.uid()),
+      'the admin settlement code was presented on a carried shortfall and refused',
+      'GLOBAL');
     RETURN jsonb_build_object('ok', false, 'code', 'CARRIED_SHORTFALL_NOT_PAYABLE_BY_CODE', 'settled', false);
   END IF;
   IF v_ob.settlement_locked_until IS NOT NULL AND v_ob.settlement_locked_until > now() THEN -- 570
@@ -107,24 +119,58 @@ $function$;
 -- exactly once, the lockout and the settled_amount stamp must still be there, and the body must not
 -- have grown a second copy of the state check.
 DO $pc$
-DECLARE v_def text; v_n integer;
+DECLARE v_def text; v_n integer; v_bare text; v_guard integer; v_write integer;
   v_ref constant text := $q$  IF v_ob.carried_at IS NOT NULL THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CARRIED_SHORTFALL_NOT_PAYABLE_BY_CODE', 'settled', false);
   END IF;$q$;
+  v_state constant text := $q$  IF v_ob.status <> 'open' THEN$q$;
 BEGIN
   v_def := pg_get_functiondef('public.driver_confirm_settlement(uuid,text)'::regprocedure);
-  v_n := (length(v_def) - length(replace(v_def, v_ref, ''))) / length(v_ref);
-  IF v_n <> 1 THEN
-    RAISE EXCEPTION '1321 postcheck: the carried-shortfall refusal appears % times, expected 1', v_n;
+
+  -- One assertion against the raw definition, so the postcheck checker can resolve it: the guard is
+  -- not in the pre-image, so finding it here can only be this file's doing.
+  IF position(v_ref in v_def) = 0 THEN
+    RAISE EXCEPTION '1321 postcheck: the carried-shortfall refusal is not in the installed body at all';
   END IF;
-  IF position('settlement_locked_until IS NOT NULL AND v_ob.settlement_locked_until > now()' in v_def) = 0 THEN
+
+  -- Everything below is on the definition with its full-line comments stripped: a count over the raw
+  -- text proves presence, not position, and a comment carrying the guard line would satisfy it after
+  -- the real guard was deleted.
+  SELECT string_agg(l, E'\n') INTO v_bare
+    FROM unnest(string_to_array(v_def, E'\n')) AS l
+   WHERE btrim(l) NOT LIKE '--%';
+
+  v_n := (length(v_bare) - length(replace(v_bare, v_ref, ''))) / length(v_ref);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1321 postcheck: the carried-shortfall refusal appears % times with comments stripped, expected 1', v_n;
+  END IF;
+
+  v_guard := position(v_ref in v_bare);
+  v_write := position('UPDATE public.driver_obligations' in v_bare);
+  IF v_write = 0 THEN
+    RAISE EXCEPTION '1321 postcheck: the body has no UPDATE at all, so the guard cannot be before one';
+  END IF;
+  IF v_guard = 0 OR v_guard > v_write THEN
+    RAISE EXCEPTION '1321 postcheck: the guard sits at % and the first write at %, so the guard does not run before the attempt counter or the closure', v_guard, v_write;
+  END IF;
+
+  IF position('OBLIGATION_CARRY_NOT_PAYABLE_BY_CODE' in v_bare) = 0 THEN
+    RAISE EXCEPTION '1321 postcheck: the refusal leaves no audit trace';
+  END IF;
+  IF position('settlement_locked_until IS NOT NULL AND v_ob.settlement_locked_until > now()' in v_bare) = 0 THEN
     RAISE EXCEPTION '1321 postcheck: 570''s lockout block is gone from the body this file wrote';
   END IF;
-  IF position('settled_amount = v_ob.amount, actual_amount = v_ob.amount' in v_def) = 0 THEN
+  IF position('settled_amount = v_ob.amount, actual_amount = v_ob.amount' in v_bare) = 0 THEN
     RAISE EXCEPTION '1321 postcheck: 1289''s settled_amount stamp is gone from the body this file wrote';
   END IF;
-  IF (length(v_def) - length(replace(v_def, $q$  IF v_ob.status <> 'open' THEN$q$, ''))) / length($q$  IF v_ob.status <> 'open' THEN$q$) <> 1 THEN
+  IF (length(v_bare) - length(replace(v_bare, v_state, ''))) / length(v_state) <> 1 THEN
     RAISE EXCEPTION '1321 postcheck: the state check is not present exactly once';
+  END IF;
+
+  -- The post-image, not just "a refusal is in there somewhere".
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure))
+     <> '10237b211a681081ccfb1bfa994932b2' THEN
+    RAISE EXCEPTION '1321 postcheck: the installed body is not the post-image this file wrote (prosrc md5 %, expected 10237b211a681081ccfb1bfa994932b2)', md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.driver_confirm_settlement(uuid,text)'::regprocedure));
   END IF;
 END
 $pc$;

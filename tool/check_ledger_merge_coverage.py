@@ -25,6 +25,16 @@ the range and would report the range as smaller than it was. A number that is go
 is not counted, and the first line says how many of those there were, so the exclusion is
 visible rather than silent.
 
+TWO BLOCKS, TWO JOBS. The RESERVATIONS block is the register: numbers from the floor up,
+reserved before a file is cut. The CATCH-UP block, added at v200, is history: migrations that
+landed with no row, recorded after the fact because they happened. Keeping them apart is the
+point. Folding the history into the register would turn a reservation register into a history
+file and break the one thing the floor means, and narrowing this check until it went green
+would have made it green by looking at less. So the register keeps its floor, the catch-up
+block carries what landed below it, and this check reads both. The first line of every run
+says how many rows it read from each, because a check that quietly reads less than it claims
+is the defect it exists to prevent.
+
 A ROW IS A ROW IN ANY STATE. RESERVED, MERGED and APPLIED all mean the ledger knows the
 number. VACATED means the number was given up and is not available, so a file carrying it in
 this range is a collision and is red - the same reading check_number_free uses.
@@ -69,15 +79,16 @@ import sys
 import tempfile
 
 BLOCK_MARK = '<!-- RESERVATIONS:'
+CATCHUP_MARK = '<!-- CATCH-UP:'
 NUM_RE = re.compile(r'^(\d+[a-z]*)_')
 MIGRATIONS = 'supabase/migrations'
 OK_STATES = ('RESERVED', 'MERGED', 'APPLIED')
 PREFIX = 'check_ledger_merge_coverage:'
 
 
-def read_reservations(text):
-    """Return {number: (state, owner, at, line)} or None when there is no block."""
-    i = text.find(BLOCK_MARK)
+def read_block(text, mark):
+    """Return {number: (state, owner, at, line)} for one fenced block, or None when absent."""
+    i = text.find(mark)
     if i < 0:
         return None
     j = text.find('```', i)
@@ -157,6 +168,7 @@ def check(root, ledger_path, base_ref=None, since=None, head='HEAD'):
     if not base_ref and not since:
         return 2, ['%s REFUSED - neither --base-ref nor --since was given, so there is no range '
                    'and a check with no range would examine nothing and call it clean' % PREFIX]
+    # (the ledger is read further down, after the range is known to be readable)
     rc, _, _ = git(root, 'rev-parse', '--git-dir')
     if rc != 0:
         return 2, ['%s REFUSED - %s is not a git repository, so history cannot be read' % (PREFIX, root)]
@@ -182,12 +194,23 @@ def check(root, ledger_path, base_ref=None, since=None, head='HEAD'):
     if not os.path.isfile(ledger):
         return 2, ['%s REFUSED - no ledger at %s, so nothing was checked' % (PREFIX, ledger)]
     with open(ledger, encoding='utf-8') as fh:
-        rows = read_reservations(fh.read())
+        ledger_text = fh.read()
+    rows = read_block(ledger_text, BLOCK_MARK)
     if rows is None:
         return 2, ['%s REFUSED - %s carries no RESERVATIONS block, so nothing was checked' % (PREFIX, ledger)]
     if not rows:
         return 2, ['%s REFUSED - the RESERVATIONS block in %s is empty, so nothing was checked'
                    % (PREFIX, ledger)]
+    catchup = read_block(ledger_text, CATCHUP_MARK)
+    if catchup is None and CATCHUP_MARK in ledger_text:
+        return 2, ['%s REFUSED - %s names the CATCH-UP block but its fence is not closed, so the block '
+                   'was not read' % (PREFIX, ledger)]
+    catchup = catchup or {}
+    n_register, n_catchup = len(rows), len(catchup)
+    # A register row wins over a catch-up row for the same number: the register is the claim, the
+    # catch-up block is the record of a merge that happened without one.
+    for num, row in catchup.items():
+        rows.setdefault(num, row)
 
     paths, err = added_paths(root, head_sha, base_ref=base_ref, since=since)
     if paths is None:
@@ -213,8 +236,9 @@ def check(root, ledger_path, base_ref=None, since=None, head='HEAD'):
             continue
         numbers.setdefault(key, []).append(name)
 
-    out_lines = ['%s %d number(s) added to %s in %s checked against %d reservation line(s) in %s'
-                 % (PREFIX, len(numbers), MIGRATIONS, range_desc, len(rows), ledger_path)]
+    out_lines = ['%s %d number(s) added to %s in %s checked against %d reservation row(s) and %d '
+                 'catch-up row(s) in %s'
+                 % (PREFIX, len(numbers), MIGRATIONS, range_desc, n_register, n_catchup, ledger_path)]
     out_lines.append('%s read: %d migration file(s) added and present at the head; %d added and since '
                      'removed (not counted); %d non-.sql file(s) added and not migration numbers%s'
                      % (PREFIX, len(sql_added), len(gone), len(other_added),
@@ -261,7 +285,8 @@ def _run(root, *args):
 
 
 def _repo(tmp, name, base_files, add_files, rows='1200 APPLIED keeper 2026-12-09T00:00Z seed',
-          block=True, ledger=True, delete_after=None, move_from=None):
+          block=True, ledger=True, delete_after=None, move_from=None, catchup_rows=None,
+          catchup_open_fence=False):
     """A real repository: base commit, then one commit that adds add_files.
 
     Returns (root, base_sha). Nothing here fakes git - every case below is a real log,
@@ -299,6 +324,11 @@ def _repo(tmp, name, base_files, add_files, rows='1200 APPLIED keeper 2026-12-09
                    '# ledger\n\n<!-- RESERVATIONS: one line per number -->\n```\n%s\n```\n' % rows)
         else:
             _write(os.path.join(root, 'docs', 'MIGRATION_NUMBERS.md'), '# ledger\n\nno block here\n')
+        if catchup_rows is not None:
+            with open(os.path.join(root, 'docs', 'MIGRATION_NUMBERS.md'), 'a', encoding='utf-8') as fh:
+                fh.write('\n<!-- CATCH-UP: migrations that landed with no row -->\n```\n%s\n' % catchup_rows)
+                if not catchup_open_fence:
+                    fh.write('```\n')
     return root, base
 
 
@@ -428,6 +458,29 @@ def self_test():
                            rows='1200 APPLIED keeper 2026-12-09T00:00Z seed')
         cases.append(('--since mode without a row is red',
                       check(root, 'docs/MIGRATION_NUMBERS.md', since='2020-01-01')[0], 1))
+        # 19. the catch-up block satisfies a number the register cannot hold - the v200 shape, and the
+        #     reason the check reads two blocks instead of widening one
+        root, base = _repo(tmp, 'q', {}, {'%s/999_below_floor.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed',
+                           catchup_rows='999 MERGED cashier-lane 2026-12-07T04:01+0200 origin/master df6c4a83c (n)')
+        code, lines = check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base)
+        cases.append(('a catch-up row satisfies a below-floor number', code, 0))
+        cases.append(('and the first line reports both counts',
+                      int(any('1 reservation row(s) and 1 catch-up row(s)' in l for l in lines)), 1))
+
+        # 20. an empty catch-up block is legitimate: no history yet is not an unreadable block
+        root, base = _repo(tmp, 'r', {}, {'%s/1200_x.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed', catchup_rows='')
+        cases.append(('an empty catch-up block does not refuse',
+                      check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base)[0], 0))
+
+        # 21. a catch-up marker whose fence never closes refuses rather than reading a partial block
+        root, base = _repo(tmp, 's', {}, {'%s/999_x.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed',
+                           catchup_rows='999 MERGED lane 2026-12-07T04:01+0200 origin/master df6c4a83c (n)',
+                           catchup_open_fence=True)
+        cases.append(('an unclosed catch-up fence is exit 2',
+                      check(root, 'docs/MIGRATION_NUMBERS.md', base_ref=base)[0], 2))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

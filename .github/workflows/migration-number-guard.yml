@@ -61,10 +61,13 @@ jobs:
         run: python3 tool/check_number_free.py
       # The step above asks "is this number reserved", against the ledger's floor of
       # 1002. This one asks the question a floor cannot fool: which numbers did the
-      # tree GAIN in this range, and does the ledger carry a row for each. It walks
-      # history rather than diffing two trees, because a tree diff cannot see a file
-      # added and then removed inside the range.
+      # tree GAIN in this range, and does the ledger carry a row for each. It reads
+      # BOTH blocks - the 1002-and-up register and the catch-up record below the floor -
+      # and names both counts in its first line. It walks history rather than diffing
+      # two trees, because a tree diff cannot see a file added and then removed inside
+      # the range. PR mode only: the --since window mode is built and proven but is not
+      # wired, because a window sweeps the backlog and PR mode protects the normal path.
       - name: Self-test the ledger merge-coverage guard
         run: python3 tool/check_ledger_merge_coverage.py --self-test
       - name: Every migration this pull request adds has a ledger row
-        run: python3 tool/check_ledger_merge_coverage.py --base-ref "${{ github.event.pull_request.base.sha }}"
+        run: python3 tool/check_ledger_merge_coverage.py --base-ref "origin/${{ github.base_ref }}"

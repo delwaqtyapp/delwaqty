@@ -24,6 +24,12 @@ revision, with the chain 476 migrations deep and 449's body still live. The `Tes
 concluded `cancelled` and is evidence of nothing either way.
 - **And the first version of that second correction was itself wrong.** It said no CI run observed the red, having read a `cancelled` `Test` run and inferred from it, when this file runs in the pgTAP job and not in `Test`. A correction that is itself wrong is worse than the original, because it reads as considered and nobody re-checks it. Both versions are recorded rather than only the right one.
 
+## 8 Dec 22:58. The remittance window stays 2 hours, and the extension stays the merchant's
+- **Decision:** the captain's deadline to remit cash to the merchant is 2 hours from collection, and the merchant may extend it by agreement in 1-hour steps. The 3-hour window and the automatic 30-minute extension in ADR-170 Rule 1 were a team decision, not his.
+- **Decided by:** the owner, asked directly on 8 Dec and answering at 22:58. Recorded by the decision team.
+- **Rests on:** his own rule of 2-3 Dec, cited in ADR-170's 8 Dec correction (`docs/adr/ADR-170.md:7`) and in Rule 1 (`:19`), which now reads 2 hours and a 1-hour extension by merchant agreement; and the running code rather than the ADR: 749 on master sets 2 hours at both legs (3734 and 3749 for the order leg, 3813 and 3828 for the ride leg) and no migration on master sets 3.
+- **Cost if wrong:** a captain's account pauses two hours after collection when it should have had three, on a path where the pause stops him taking orders. That is not hypothetical: 1209 was built to make it 3 hours, then reverted and withdrawn inside PR 1353, which closed unmerged on 8 Dec. The number was moved by the team and moved back because someone read his 22:58 message, not because a review caught it.
+
 ## 7 Dec 18:03. After delivery and the QR code there is no return in the app; returns are support-only
 - **Decision:** once the customer has the order and has given the QR code, the customer app offers no return at all. A return from that point is a support exception handled by talking to the shop, not a screen.
 - **Scope:** the return a customer starts from the app after delivery. This entry decides that path and no other surface.

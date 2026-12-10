@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/cart_repository.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -18,10 +19,37 @@ final localCartRepositoryProvider = Provider<LocalCartRepository>((ref) {
 });
 
 class LocalCartRepository implements CartRepository {
-  LocalCartRepository({required String userId})
-    : _cartKey = 'local_cart_$userId';
+  LocalCartRepository({
+    required String userId,
+    Future<double?> Function(String merchantId)? deliveryFeeReader,
+  }) : _cartKey = 'local_cart_$userId',
+       _deliveryFeeReader = deliveryFeeReader ?? _readMerchantDeliveryFee;
 
   final String _cartKey;
+
+  /// Reads the merchant's delivery fee from `merchants_public` — the same
+  /// value the checkout reads (and the server charges). Injected so tests
+  /// can supply a fee without Supabase; the default reads the row.
+  final Future<double?> Function(String merchantId) _deliveryFeeReader;
+
+  /// The merchant's delivery fee from `merchants_public.delivery_fee`.
+  /// Null when the merchant sets none, the row is missing, or the read
+  /// fails (offline, Supabase not initialised): the caller keeps the
+  /// stored fee, so a failed read never wipes a fee that is already
+  /// there and never changes what is charged.
+  static Future<double?> _readMerchantDeliveryFee(String merchantId) async {
+    if (merchantId.isEmpty) return null;
+    try {
+      final row = await Supabase.instance.client
+          .from('merchants_public')
+          .select('delivery_fee')
+          .eq('id', merchantId)
+          .maybeSingle();
+      return (row?['delivery_fee'] as num?)?.toDouble();
+    } catch (_) {
+      return null;
+    }
+  }
 
   SharedPreferences? _prefs;
 
@@ -125,10 +153,26 @@ class LocalCartRepository implements CartRepository {
     final target = targetIndex >= 0
         ? _mergeInto(carts[targetIndex], item0)
         : _createNewCart(merchantId, merchantName, item0);
+    // The cart carries the merchant's real delivery fee from the moment
+    // the merchant is determined: the same merchants_public.delivery_fee
+    // the checkout reads (and the server charges). A cart created before
+    // this fix, or one whose read failed, still has 0 — refresh it now
+    // so the cart total matches the checkout total instead of hiding
+    // the fee. A failed read returns null and keeps the stored fee.
+    final fee = target.deliveryFee > 0
+        ? target.deliveryFee
+        : await _deliveryFeeReader(merchantId);
+    final priced = fee == null || fee == target.deliveryFee
+        ? target
+        : target.copyWith(
+            deliveryFee: fee,
+            total: target.subtotal + fee - target.discount,
+            updatedAt: DateTime.now(),
+          );
     final next = <Cart>[
       for (final c in carts)
-        if (c.merchantId == merchantId) target else if (keepOtherMerchants) c,
-      if (targetIndex < 0) target,
+        if (c.merchantId == merchantId) priced else if (keepOtherMerchants) c,
+      if (targetIndex < 0) priced,
     ];
     _carts = next;
     await _saveCarts();

@@ -72,4 +72,37 @@ void main() {
       expect(carts.single.subtotal, 100);
     },
   );
+
+  test(
+    'cart carries the merchant delivery fee: 90 + 15 = 105, not 90',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      // The merchant's real fee (merchants_public.delivery_fee, the same
+      // value the checkout reads): injected here because the test has no
+      // Supabase; in production the repository reads the row itself.
+      final repo = LocalCartRepository(
+        userId: 'u1',
+        deliveryFeeReader: (String _) async => 15.0,
+      );
+      final carts = await repo.addToCart(
+        merchantId: 'pilot',
+        merchantName: 'Pilot Restaurant - Mo3tamadia',
+        item: const CartItem(
+          id: 'koshari-large',
+          productId: 'koshari',
+          productName: 'Koshari large',
+          quantity: 2,
+          unitPrice: 45,
+          totalPrice: 90,
+        ),
+      );
+
+      final cart = carts.single;
+      // The probe: the cart carries the fee, and the cart total is the
+      // checkout total (subtotal 90 + fee 15), not the bare subtotal.
+      expect(cart.deliveryFee, 15);
+      expect(cart.subtotal, 90);
+      expect(cart.total, 105);
+    },
+  );
 }

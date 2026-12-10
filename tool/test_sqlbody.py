@@ -40,6 +40,7 @@ Each group is one real thing that happened, not a hypothetical:
 Run: python3 tool/test_sqlbody.py
 """
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -428,6 +429,82 @@ class GroupJ(unittest.TestCase):
         self.assertEqual(4959, body.length)
         self.assertEqual(4982, len(body.text.encode("utf-8")))
 
+
+
+class GroupK(unittest.TestCase):
+    """The resolver, and the one thing it must never do: answer for the wrong overload.
+
+    merchant_stop_remittance is the case that produced this group. 907 rewrites the
+    five-argument form while the only literal CREATE in the tree installs the four-argument
+    one, so a resolver that matched on the name returned the four-argument body for a
+    five-argument question - confidently, and wrongly. Every test here is about the refusal
+    rather than the answer, because the answer was never the hard part.
+    """
+
+    CREATE_4 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b text, p_c text, p_d text)\n"
+                " RETURNS int LANGUAGE sql AS $f$ SELECT 1 $f$;\n")
+    CREATE_5 = ("CREATE OR REPLACE FUNCTION public.f(p_a uuid, p_b text, p_c text, p_d text,"
+                " p_e uuid)\n RETURNS int LANGUAGE sql AS $f$ SELECT 2 $f$;\n")
+    # A block that names the five-argument signature and rewrites a body it fetched, which is
+    # the shape 907 uses: the signature it names is not the signature any CREATE installs.
+    RESHAPE = ("DO $m$ DECLARE v_def text; BEGIN\n"
+               "  v_def := pg_get_functiondef('public.f(uuid,text,text,text,uuid)'::regprocedure);\n"
+               "  EXECUTE replace(v_def, 'SELECT 2', 'SELECT 3');\n"
+               "END $m$;\n")
+
+    def _tree(self, files):
+        import tempfile
+        directory = tempfile.mkdtemp()
+        for name, body in files.items():
+            with open(os.path.join(directory, name), "w", encoding="utf-8") as handle:
+                handle.write(body)
+        return directory
+
+    def test_a_name_with_two_signatures_and_no_arity_refuses(self):
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CREATE_5})
+        resolution = sb.resolve(tree, "f")
+        self.assertIsNone(resolution.md5,
+                          "it answered for one overload without being told which")
+        self.assertFalse(resolution.proven)
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("arity=N", reasons)
+        self.assertIn("4, 5", reasons)
+
+    def test_a_requested_arity_no_create_installs_refuses_and_withholds_the_digest(self):
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.RESHAPE})
+        resolution = sb.resolve(tree, "f", arity=5)
+        self.assertIsNone(resolution.md5,
+                          "it printed a four-argument body under a five-argument request")
+        # Either gate may answer here - "no statement names it with 5 arguments" when the block's
+        # signature could not be read, "no CREATE installs 5 arguments" when it could - and both
+        # are refusals. What must hold is that no digest came back.
+        reasons = " ".join(resolution.unproven_reasons)
+        self.assertIn("5 argument", reasons)
+
+    def test_the_arity_that_is_installed_is_answered(self):
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CREATE_5})
+        resolution = sb.resolve(tree, "f", arity=5)
+        self.assertIsNotNone(resolution.md5)
+        self.assertIn("002_b.sql", str(resolution.provenance))
+
+    def test_an_absent_function_and_a_refusal_are_different_exit_statuses(self):
+        # Load-bearing: a caller that reads both as 1 cannot tell "there is no such function"
+        # from "I will not answer", and those want different things done about them.
+        import subprocess
+        tree = self._tree({"001_a.sql": self.CREATE_4, "002_b.sql": self.CREATE_5})
+        refused = subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                                  "resolve", tree, "f"],
+                                 capture_output=True).returncode
+        absent = subprocess.run([sys.executable, str(ROOT / "tool" / "sqlbody.py"),
+                                 "resolve", tree, "no_such_function"],
+                                capture_output=True).returncode
+        self.assertEqual(1, absent)
+        self.assertEqual(2, refused)
+
+    def test_an_empty_directory_is_a_failure_not_a_pass(self):
+        import tempfile
+        with self.assertRaises(sb.SqlBodyError):
+            sb.resolve(tempfile.mkdtemp(), "f")
 
 def main():
     loader = unittest.TestLoader()

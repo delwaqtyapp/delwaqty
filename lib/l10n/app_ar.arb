@@ -372,6 +372,7 @@
   "emailConfirmationSent": "أرسلنا رابط التأكيد إلى {email}. يرجى التحقق من صندوق الوارد والنقر على الرابط لتفعيل حسابك.",
   "emailConfirmationIntro": "أرسلنا رابط التأكيد إلى:",
   "emailConfirmationCheckInbox": "يرجى التحقق من صندوق الوارد والنقر على الرابط لتفعيل حسابك.",
+  "wordmark": "دلوقتي",
   "goToLogin": "الذهاب لتسجيل الدخول",
   "admin": "مدير",
   "discover": "اكتشف",

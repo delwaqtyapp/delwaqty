@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
@@ -76,11 +77,9 @@ class _EmailConfirmationPageState extends ConsumerState<EmailConfirmationPage> {
         children: [
           const SizedBox(height: 60),
           Text(
-            'دلوقتي',
+            l10n.wordmark,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 34,
-              fontWeight: FontWeight.w900,
+            style: AppTextStyles.confirmationWordmark.copyWith(
               color: AuthTone.of(context).title,
             ),
           ),
@@ -130,18 +129,22 @@ class _ConfirmationTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Arabic descenders (the tail of ي in «الإلكتروني») paint below the
+    // line box the Latin font metrics report: at the designed 4dp the bar
+    // touches the ink in Arabic (0px gap at 2x) while English has 31px.
+    // The gap is per-script — Arabic gets the extra leading the
+    // descenders need; English keeps the designed 4dp.
+    final isArabic = Localizations.localeOf(context).languageCode == 'ar';
     return Column(
       children: [
         Text(
           text,
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 36,
-            fontWeight: FontWeight.w900,
+          style: AppTextStyles.confirmationTitle.copyWith(
             color: AuthTone.of(context).title,
           ),
         ),
-        const SizedBox(height: 4),
+        SizedBox(height: isArabic ? 20 : 4),
         Container(
           width: 150,
           height: 5,
@@ -175,8 +178,6 @@ class _ConfirmationBody extends StatelessWidget {
 
   final String email;
 
-  static const _muted = Color(0xFF716983);
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -185,11 +186,7 @@ class _ConfirmationBody extends StatelessWidget {
         Text(
           l10n.emailConfirmationIntro,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontFamily: 'Cairo',
-            fontSize: 14,
-            color: _muted,
-          ),
+          style: AppTextStyles.confirmationBody,
         ),
         const SizedBox(height: 6),
         _EmailLine(email: email),
@@ -197,11 +194,7 @@ class _ConfirmationBody extends StatelessWidget {
         Text(
           l10n.emailConfirmationCheckInbox,
           textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontFamily: 'Cairo',
-            fontSize: 14,
-            color: _muted,
-          ),
+          style: AppTextStyles.confirmationBody,
         ),
       ],
     );
@@ -223,11 +216,7 @@ class _EmailLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(
-      fontFamily: 'Cairo',
-      fontSize: 20,
-      color: AuthKit.ink,
-    );
+    final style = AppTextStyles.confirmationEmail.copyWith(color: AuthKit.ink);
     final at = email.indexOf('@');
     if (at <= 0) {
       return Directionality(
@@ -263,7 +252,7 @@ class _RenderStamp extends StatelessWidget {
     return Text(
       stamp,
       textAlign: TextAlign.center,
-      style: const TextStyle(fontSize: 10, color: Color(0xFF716983)),
+      style: AppTextStyles.renderStamp,
     );
   }
 }

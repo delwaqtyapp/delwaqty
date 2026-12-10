@@ -1089,6 +1089,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'يرجى التحقق من صندوق الوارد والنقر على الرابط لتفعيل حسابك.';
 
   @override
+  String get wordmark => 'دلوقتي';
+
+  @override
   String get goToLogin => 'الذهاب لتسجيل الدخول';
 
   @override

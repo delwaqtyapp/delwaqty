@@ -2168,6 +2168,12 @@ abstract class AppLocalizations {
   /// **'Please check your inbox and click the link to activate your account.'**
   String get emailConfirmationCheckInbox;
 
+  /// No description provided for @wordmark.
+  ///
+  /// In en, this message translates to:
+  /// **'دلوقتي'**
+  String get wordmark;
+
   /// No description provided for @goToLogin.
   ///
   /// In en, this message translates to:

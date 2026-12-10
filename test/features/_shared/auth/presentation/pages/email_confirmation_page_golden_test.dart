@@ -140,6 +140,72 @@ List<ui.TextBox> _lineBoxes(WidgetTester tester, String text) {
 Rect _partRect(WidgetTester tester, String text) =>
     tester.getRect(find.text(text));
 
+/// The visible gap between the title's lowest ink and the gradient bar,
+/// in 2x pixels, measured from the drawn pixels — not the layout boxes.
+/// The bar sits at a fixed offset from the title's line box, and Arabic
+/// descenders (the tail of ي in «الإلكتروني») paint below the line box
+/// the Latin font metrics report, so the same offset leaves the bar
+/// touching the ink in Arabic (0px) while English has 31px. A layout
+/// assertion would pass with the bug, because the boxes are identical.
+Future<double> _titleBarGapPx(WidgetTester tester) async {
+  late ui.Image image;
+  late ByteData? bytes;
+  await tester.runAsync(() async {
+    final boundary =
+        _boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    image = await boundary.toImage(pixelRatio: 2.0);
+    bytes = await image.toByteData();
+  });
+  final w = image.width;
+  final h = image.height;
+  final data = bytes!.buffer.asUint8List();
+  bool isInk(int i) {
+    final r = data[i], g = data[i + 1], b = data[i + 2];
+    return r < 90 && g < 90 && b < 140;
+  }
+
+  bool isBar(int i) {
+    // The title ink itself is a saturated dark indigo, so bar pixels
+    // must not be ink: without the exclusion the title rows read as bar.
+    if (isInk(i)) return false;
+    final r = data[i], g = data[i + 1], b = data[i + 2];
+    final mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    final mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    return mx - mn > 70 && mx > 90;
+  }
+
+  // First row with a long run of saturated pixels is the bar top: the
+  // wordmark and title above it are dark ink, the backdrop is pale.
+  var barTop = -1;
+  for (var y = 0; y < h && barTop < 0; y++) {
+    var n = 0;
+    for (var x = 0; x < w; x++) {
+      if (isBar((y * w + x) * 4)) n++;
+    }
+    if (n > 80) barTop = y;
+  }
+  if (barTop < 0) return -1;
+  // Lowest ink pixel above the bar is the title's deepest descender:
+  // the wordmark and title are the only dark texts above the bar.
+  var lowestInk = -1;
+  for (var y = barTop - 1; y >= 0; y--) {
+    var found = false;
+    for (var x = 0; x < w; x++) {
+      if (isInk((y * w + x) * 4)) {
+        found = true;
+        break;
+      }
+    }
+    if (found) {
+      lowestInk = y;
+      break;
+    }
+  }
+  if (lowestInk < 0) return -1;
+  return (barTop - lowestInk - 1).toDouble();
+}
+
 /// Lets the font-change notification the font load sends reach the test
 /// binding and drains the frame callback it schedules. A plain
 /// [WidgetTester.pumpAndSettle] does not catch it: the platform message
@@ -193,7 +259,7 @@ void main() {
     await _pumpConfirmation(tester, const Locale('ar'));
     await expectLater(
       find.byType(EmailConfirmationPage),
-      matchesGoldenFile('goldens/email_confirmation_ar_320_2x.png'),
+      matchesGoldenFile('goldens/email_confirmation_ar_320.png'),
     );
   });
 
@@ -201,7 +267,7 @@ void main() {
     await _pumpConfirmation(tester, const Locale('en'));
     await expectLater(
       find.byType(EmailConfirmationPage),
-      matchesGoldenFile('goldens/email_confirmation_en_320_2x.png'),
+      matchesGoldenFile('goldens/email_confirmation_en_320.png'),
     );
   });
 
@@ -231,6 +297,22 @@ void main() {
       _partRect(tester, 'mohamed.abdulrahman@').top,
       lessThan(_partRect(tester, 'example.com').top),
     );
+    await _drainFontCallback(tester);
+  });
+
+  testWidgets('title gradient bar clears the Arabic descenders, ar, 320dp', (
+    tester,
+  ) async {
+    await _pumpConfirmation(tester, const Locale('ar'));
+    // Measured 0px before the fix: the bar touched the tail of ي in
+    // «الإلكتروني». English has 31px; Arabic must have the same air.
+    expect(await _titleBarGapPx(tester), greaterThanOrEqualTo(24));
+    await _drainFontCallback(tester);
+  });
+
+  testWidgets('title gradient bar clears the title, en, 320dp', (tester) async {
+    await _pumpConfirmation(tester, const Locale('en'));
+    expect(await _titleBarGapPx(tester), greaterThanOrEqualTo(24));
     await _drainFontCallback(tester);
   });
 }

@@ -1098,6 +1098,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'Please check your inbox and click the link to activate your account.';
 
   @override
+  String get wordmark => 'دلوقتي';
+
+  @override
   String get goToLogin => 'Go to Login';
 
   @override

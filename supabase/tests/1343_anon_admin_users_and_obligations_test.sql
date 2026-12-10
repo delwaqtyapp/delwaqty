@@ -15,6 +15,13 @@
 -- The grants this file makes are inside one transaction that rolls back at the end. It writes nothing
 -- to any table.
 --
+-- THE CONTROL DOES NOT ASSUME THE PRODUCTION ACL. It grants SELECT and, where the table's policy
+-- calls public._is_country_admin_uid, EXECUTE on that function, both inside the same subtransaction.
+-- Measured on a fixture that carries the chain's RLS shape: with the policy present and anon unable to
+-- execute the predicate, the earlier version of this control failed with "permission denied for
+-- function _is_country_admin_uid" before any assertion ran, which reads as a failed revoke and is not
+-- one. With the EXECUTE grant the control reaches the table and the assertions below run.
+--
 -- WHAT IT DOES NOT PROVE. That the migration's own postcheck can fail - that is the migration's
 -- assertion, and it is proved by running the migration against a fixture that still grants anon
 -- SELECT, not by this file.
@@ -30,10 +37,19 @@ BEGIN
   FOREACH t IN ARRAY ARRAY['admin_users','driver_obligations'] LOOP
 
     -- 1. the control: with SELECT granted, the call anon is about to be refused for must succeed.
-    --    The grant is made inside a subtransaction that is rolled back by the sentinel below.
+    --    The grants are made inside a subtransaction that is rolled back by the sentinel below.
+    --    Anon is also granted EXECUTE on the predicate the table's policy calls, where that function
+    --    exists in this database. Production denies anon EXECUTE on _is_country_admin_uid: 356:90
+    --    grants it to authenticated only and 000_baseline:15 removes the PUBLIC default. A control
+    --    that assumed the production ACL would abort here on the very database this file is for, and
+    --    the suite would go red on a permission the revokes below never touched. The precondition is
+    --    created here rather than assumed, and rolled back with the SELECT grant.
     v_ok := false;
     BEGIN
       EXECUTE format('GRANT SELECT ON public.%I TO anon', t);
+      IF to_regprocedure('public._is_country_admin_uid(uuid)') IS NOT NULL THEN
+        EXECUTE 'GRANT EXECUTE ON FUNCTION public._is_country_admin_uid(uuid) TO anon';
+      END IF;
       SET LOCAL ROLE anon;
       EXECUTE format('SELECT 1 FROM public.%I LIMIT 1', t);
       RESET ROLE;

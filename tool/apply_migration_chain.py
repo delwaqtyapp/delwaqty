@@ -144,23 +144,46 @@ def record_statement(migration):
 # silently does nothing is the defect shape this file keeps closing.
 INVARIANT_LIST = Path(__file__).with_name("chain_invariant_asserts.txt")
 INVARIANT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+INVARIANT_LINE = re.compile(r"^(\d{3,4})\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)$")
 
 
 def read_invariants(path=INVARIANT_LIST):
-    """The assert functions to call after every migration, in file order."""
+    """The assert functions to call, each with the migration number that installs it.
+
+    A line is `<migration number> <function name>`. The number is not decoration: an assert is only
+    expected to exist from the migration that creates it onwards, so below that number it is not run
+    and its absence is not a failure. Without the number, the first entry would fail the build after
+    000_baseline - asserting an invariant against a database that predates its definition - and the
+    hook would be unusable on the day it landed.
+    """
     if not path.exists():
         return []
-    names = []
+    entries = []
     for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        if not INVARIANT_NAME.match(line):
-            raise SystemExit("%s:%d: %r is not a function name. One bare name per line, "
-                             "e.g. public._1313_default_acl_invariant"
+        match = INVARIANT_LINE.match(line)
+        if not match:
+            raise SystemExit("%s:%d: %r is not `<migration number> <function name>`. "
+                             "One entry per line, e.g. `1313 public._1313_default_acl_invariant`"
                              % (path, number, line))
-        names.append(line)
-    return names
+        entries.append((int(match.group(1)), match.group(2)))
+    return entries
+
+
+def migration_number(name):
+    """The leading number of a migration file stem, or None when it has none."""
+    match = re.match(r"^(\d+)", name or "")
+    return int(match.group(1)) if match else None
+
+
+def invariants_at(invariants, after):
+    """The entries that are expected to exist after the migration named `after`."""
+    number = migration_number(after)
+    if number is None:
+        return []
+    return [entry for entry in invariants if entry[0] <= number]
 
 
 def invariant_call(name, after):
@@ -185,8 +208,8 @@ def invariant_call(name, after):
 
 
 def append_invariants(parts, invariants, after):
-    """Append one call per invariant to the script being built. Split out so it has a test."""
-    for name in invariants:
+    """Append one call per invariant that is due after this migration. Split out so it has a test."""
+    for _number, name in invariants_at(invariants, after):
         parts.append(invariant_call(name, after))
     return parts
 
@@ -215,7 +238,7 @@ def script_for(migrations, invariants=()):
 
 
 def self_test():
-    """The hook's own tests: the list parses, a bad name is refused, the calls are emitted."""
+    """The hook's own tests: the list parses, a bad line is refused, and the range rule holds."""
     failures = 0
 
     def check(label, ok, detail=""):
@@ -228,38 +251,75 @@ def self_test():
 
     with tempfile.TemporaryDirectory() as tmp:
         good = Path(tmp) / "good.txt"
-        good.write_text("# a comment\n\npublic._1313_default_acl_invariant\n"
-                        "public._other_invariant\n", encoding="utf-8")
-        names = read_invariants(good)
-        check("two names read out of a list with a comment and a blank line",
-              names == ["public._1313_default_acl_invariant", "public._other_invariant"], repr(names))
+        good.write_text("# a comment\n\n1313 public._1313_default_acl_invariant\n"
+                        "1400 public._1400_other\n", encoding="utf-8")
+        entries = read_invariants(good)
+        check("two entries read out of a list with a comment and a blank line",
+              entries == [(1313, "public._1313_default_acl_invariant"), (1400, "public._1400_other")],
+              repr(entries))
 
         bad = Path(tmp) / "bad.txt"
-        bad.write_text("public._ok\nDROP TABLE platform_settings;\n", encoding="utf-8")
+        bad.write_text("1313 public._ok\nDROP TABLE platform_settings;\n", encoding="utf-8")
         try:
             read_invariants(bad)
-            check("a line that is not a function name is refused", False, "it was accepted")
+            check("a line that is not an entry is refused", False, "it was accepted")
         except SystemExit:
-            check("a line that is not a function name is refused", True)
+            check("a line that is not an entry is refused", True)
+
+        unnamed = Path(tmp) / "unnamed.txt"
+        unnamed.write_text("public._no_number\n", encoding="utf-8")
+        try:
+            read_invariants(unnamed)
+            check("an entry with no migration number is refused", False, "it was accepted")
+        except SystemExit:
+            check("an entry with no migration number is refused", True)
 
         check("a missing list reads as no invariants",
               read_invariants(Path(tmp) / "absent.txt") == [], "it did not")
 
-    parts = append_invariants([], ["public._1313_default_acl_invariant"], "1305_x.sql")
+    # The range rule, which is what stops the hook asserting an invariant against a database that
+    # predates its definition: below its migration number the entry is not run at all.
+    entries = [(1313, "public._1313_default_acl_invariant")]
+    check("an entry is not run before the migration that installs it",
+          invariants_at(entries, "1312_something.sql") == [], "it ran early")
+    check("an entry runs at its own migration",
+          invariants_at(entries, "1313_default_acl.sql") == entries, "it did not run")
+    check("an entry runs after its migration",
+          invariants_at(entries, "1400_later.sql") == entries, "it did not run")
+
+    # The reviewer's case: a two-file chain with one entry. The call must appear after the SECOND
+    # file and only there, which pins the ordering so a later edit cannot move it inside a
+    # transaction or ahead of the file that creates the function.
+    import types
+    def fake(number, name):
+        return types.SimpleNamespace(path=Path(name), version=str(number), name=name,
+                                     digits=number, text="SELECT 1;\n",
+                                     recorded_text="SELECT 1;\n")
+    script, _own = script_for([fake(1312, "1312_early.sql"), fake(1400, "1400_late.sql")],
+                              entries)
+    first = script.index("chain: applying 1/2 1312_early.sql")
+    second = script.index("chain: applying 2/2 1400_late.sql")
+    call = script.find("chain: invariant public._1313_default_acl_invariant")
+    check("a two-file chain emits the call once", script.count("chain: invariant") == 1,
+          "count was %d" % script.count("chain: invariant"))
+    check("the call is after the second file, not the first",
+          call > second > first, "first=%d second=%d call=%d" % (first, second, call))
+
+    parts = append_invariants([], entries, "1313_x.sql")
     joined = "".join(parts)
     check("one call per invariant", joined.count("$chain_invariant$") == 2, joined[:200])
-    check("the call names the migration it runs after", "after 1305_x.sql" in joined)
+    check("the call names the migration it runs after", "after 1313_x.sql" in joined)
     check("a listed function that is absent raises rather than skipping",
           "to_regprocedure('public._1313_default_acl_invariant()') IS NULL" in joined
           and "RAISE EXCEPTION" in joined)
     check("the assert is performed", "PERFORM public._1313_default_acl_invariant();" in joined)
     check("the marker names the invariant and the migration",
-          "chain: invariant public._1313_default_acl_invariant after 1305_x.sql" in joined)
+          "chain: invariant public._1313_default_acl_invariant after 1313_x.sql" in joined)
 
     if failures:
         print("self-test: %d case(s) wrong" % failures)
         return 1
-    print("self-test: 8 case(s) ok")
+    print("self-test: 14 case(s) ok")
     return 0
 
 
@@ -297,9 +357,11 @@ def main(argv):
     migrations = am.resolve_all([str(row[2]) for row in applied],
                                 allow_uncommitted=True, check_transactions=False)
     invariants = read_invariants()
-    print("chain: %d invariant assert(s) after every migration%s"
+    print("chain: %d invariant assert(s) listed%s"
           % (len(invariants), "" if invariants else
-             " - none listed in tool/chain_invariant_asserts.txt, so nothing is re-checked"))
+             " - none in tool/chain_invariant_asserts.txt, so nothing is re-checked"))
+    for number, name in invariants:
+        print("chain: invariant %s is asserted after every migration from %d onwards" % (name, number))
     script, own = script_for(migrations, invariants)
     print("chain: %d file(s) wrapped with their registry row, %d carrying their own "
           "transaction" % (len(migrations) - own, own))

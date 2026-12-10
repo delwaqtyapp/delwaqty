@@ -1,0 +1,100 @@
+name: Production invariant asserts (read-only, daily)
+
+# A post-chain hook proves an invariant at apply time. A manual `ALTER DEFAULT PRIVILEGES` between
+# deploys is invisible until something re-runs the assertion - and until this job existed, nothing
+# did. This is that something: the same assert functions the chain build calls, run against
+# production once a day, read-only, and nothing else. No dump, no artifact, no BYPASSRLS of its own.
+#
+# The list is the repository's own tool/chain_invariant_asserts.txt, so the functions asserted here
+# and the functions asserted in the build are the same functions and cannot drift apart. A missing
+# entry is not a silent pass: an entry whose function does not exist on production FAILS this job.
+#
+# READ-ONLY, MECHANICALLY. The session runs with default_transaction_read_only=on, so a write of any
+# kind raises instead of happening. The role is the same dedicated read-only role the nightly dump
+# uses (environment "backup", secrets PGUSER/PGPASSWORD); nothing here is given a credential of its
+# own, and nothing here is granted a wider one.
+#
+# An empty list is a warning, not a failure: it means no invariant is declared yet, and a red job
+# every night for a list that is legitimately empty is how a red stops meaning anything. It is
+# loud in the log and in the run summary instead.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 4 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  assert:
+    name: run the invariant asserts against production
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PGHOST: aws-0-eu-north-1.pooler.supabase.com
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGSSLMODE: require
+      # Any statement that tries to write raises here instead of running.
+      PGOPTIONS: '-c default_transaction_read_only=on'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require secrets
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+        run: |
+          missing=()
+          [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only role (see the header)")
+          [ -n "$PGPASSWORD" ] || missing+=("environment secret PGPASSWORD: that role's password (see the header)")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "The asserts did not run. ${#missing[@]} input(s) are missing:" >&2
+            printf '  - %s\n' "${missing[@]}" >&2
+            echo "Nothing above is a value; these are names and where they belong." >&2
+            exit 1
+          fi
+
+      - name: Install postgresql-client 17
+        run: |
+          sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Read the list and run every assert
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+        run: |
+          set -uo pipefail
+          PSQL=/usr/lib/postgresql/17/bin/psql
+          LIST=tool/chain_invariant_asserts.txt
+          entries=$(grep -Ev '^[[:space:]]*(#|$)' "$LIST" || true)
+          if [ -z "$entries" ]; then
+            echo "::warning file=$LIST::the invariant list is empty, so this run asserted nothing. That is a warning, not a pass."
+            echo "## production invariants: nothing declared" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          failed=0; ran=0
+          while read -r number name; do
+            [ -n "${name:-}" ] || continue
+            ran=$((ran+1))
+            echo "asserting $name (declared by $number)"
+            out=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT $name();" 2>&1); rc=$?
+            if [ "$rc" -ne 0 ]; then
+              failed=$((failed+1))
+              echo "::error file=$LIST::$name FAILED on production (exit $rc). Its own message follows, and it is the assertion's, not this job's:"
+              printf '%s\n' "$out" | head -20
+            else
+              printf '  %s\n' "${out:-ok}"
+            fi
+          done <<< "$entries"
+          {
+            echo "## production invariants: $ran asserted, $failed failed"
+            echo
+            echo "Read-only session (\`default_transaction_read_only=on\`); the list is \`$LIST\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$failed" -eq 0 ] || exit 1
+          echo "all $ran invariant assert(s) held on production"

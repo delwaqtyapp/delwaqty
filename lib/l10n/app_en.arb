@@ -322,6 +322,14 @@
   "provPriceNotSet": "Price not set by admin yet",
   "searchRestaurants": "Search restaurants...",
   "searchProducts": "Search products...",
+  "merchantProductsCappedNotice": "Showing {shown} of {total} products. The rest are not loaded on this screen yet.",
+  "@merchantProductsCappedNotice": {
+    "description": "Above the merchant products list when the row cap keeps some products off the screen.",
+    "placeholders": {
+      "shown": { "type": "int" },
+      "total": { "type": "int" }
+    }
+  },
   "filters": "Filters",
   "openNow": "Open Now",
   "priceRange": "Price Range",
@@ -2346,6 +2354,7 @@
   "selectedCount": "{count} selected",
   "adminManagementMode": "Management Mode",
   "inventory": "Inventory",
+  "inventoryNoSearchResults": "No product matches your search",
   "noInventoryItems": "No inventory yet",
   "noInventoryItemsDescription": "Add products and set their stock to start tracking inventory.",
   "products": "Products",

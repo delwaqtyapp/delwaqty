@@ -1898,6 +1898,12 @@ abstract class AppLocalizations {
   /// **'Search products...'**
   String get searchProducts;
 
+  /// Above the merchant products list when the row cap keeps some products off the screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing {shown} of {total} products. The rest are not loaded on this screen yet.'**
+  String merchantProductsCappedNotice(int shown, int total);
+
   /// No description provided for @filters.
   ///
   /// In en, this message translates to:
@@ -13675,6 +13681,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Inventory'**
   String get inventory;
+
+  /// No description provided for @inventoryNoSearchResults.
+  ///
+  /// In en, this message translates to:
+  /// **'No product matches your search'**
+  String get inventoryNoSearchResults;
 
   /// No description provided for @noInventoryItems.
   ///

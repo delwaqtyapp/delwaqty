@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/features/provider/capability/presentation/providers/provider_capability_providers.dart';
 import 'package:delwaqty/features/provider/merchant/data/datasources/remote/supabase_merchant_dashboard_data_source.dart';
 import 'package:delwaqty/features/provider/merchant/merchant_module.dart';
+import 'package:delwaqty/features/provider/merchant/domain/repositories/merchant_products_counter.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 
 final merchantDashboardDataSourceProvider =
@@ -40,3 +41,22 @@ final merchantProductsProvider =
       final merchantId = await ref.watch(providerMerchantIdProvider.future);
       return repo.getMerchantProducts(merchantId);
     });
+
+/// Exact catalog size for the products screen.
+///
+/// Watches [merchantProductsProvider] first, so every existing
+/// `ref.invalidate(merchantProductsProvider)` refreshes this count too and the
+/// two numbers can never describe different moments.
+///
+/// Null means "nobody measured it": a repository that cannot count (a fake in
+/// a test, a build without the RPC). The notice then stays off rather than
+/// printing a total the client made up.
+final merchantProductsCountProvider = FutureProvider.autoDispose<int?>((
+  ref,
+) async {
+  await ref.watch(merchantProductsProvider.future);
+  final repo = ref.watch(merchantDashboardRepositoryProvider);
+  if (repo is! MerchantProductsCounter) return null;
+  final merchantId = await ref.watch(providerMerchantIdProvider.future);
+  return (repo as MerchantProductsCounter).getMerchantProductsCount(merchantId);
+});

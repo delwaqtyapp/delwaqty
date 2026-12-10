@@ -950,6 +950,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchProducts => 'Search products...';
 
   @override
+  String merchantProductsCappedNotice(int shown, int total) {
+    return 'Showing $shown of $total products. The rest are not loaded on this screen yet.';
+  }
+
+  @override
   String get filters => 'Filters';
 
   @override
@@ -7166,6 +7171,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get inventory => 'Inventory';
+
+  @override
+  String get inventoryNoSearchResults => 'No product matches your search';
 
   @override
   String get noInventoryItems => 'No inventory yet';

@@ -941,6 +941,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get searchProducts => 'ابحث عن منتجات...';
 
   @override
+  String merchantProductsCappedNotice(int shown, int total) {
+    return 'يتم عرض $shown من $total منتج. الباقي غير محمّل على هذه الشاشة بعد.';
+  }
+
+  @override
   String get filters => 'الفلاتر';
 
   @override
@@ -7118,6 +7123,9 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get inventory => 'المخزون';
+
+  @override
+  String get inventoryNoSearchResults => 'لا يوجد منتج مطابق للبحث';
 
   @override
   String get noInventoryItems => 'لا يوجد مخزون بعد';

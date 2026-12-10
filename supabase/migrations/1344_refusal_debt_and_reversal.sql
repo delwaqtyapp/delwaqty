@@ -22,6 +22,18 @@
 --   The authority for this file is 07:19 and 07:27, not 07:18. The label the
 --   captain sees is «ضمان حق التوصيل».
 --
+--   WHAT HAPPENS TO 1292 (#1465), AND WHY THIS FILE COMES FIRST
+--   1292 records the same reason code and charges the merchant for the fee, and it
+--   carries no debt row, no order block and no reversal path - so it takes a
+--   merchant's money and cannot give it back, which is worse than shipping neither
+--   because it looks finished. 1344 carries that same reason code together with the
+--   debt, the block and the reversal; the reason code is the input that decides who
+--   pays, so it belongs with the consequences rather than ahead of them. #1465 closes
+--   in this file's favour, and the ORDER is a chain constraint, not a preference: A0
+--   below aborts when both forms of captain_report_customer_refused exist, so the two
+--   files cannot both land. #1465 is closed only once this file is open and its pgTAP
+--   is green, so that if this one cannot land the alternative still exists.
+--
 -- RE-APPLY: WHAT A SECOND APPLY DOES, AND WHY IT IS ALLOWED
 --   The chain applies each file once, so a second apply only ever happens by hand,
 --   and the rollback's header names it as the way back after a rollback. Two
@@ -350,6 +362,10 @@ ALTER TABLE public.merchant_commission_ledger
 -- third body - a later patch of this function - aborts here instead of being
 -- overwritten. If it aborts, read the live body, port the new lines into the body
 -- below, and re-pin both constants. The rollback restores the 10b0362e pre-image text.
+-- The constant is derived from the bytes between the tags in the file that is applied,
+-- not from its ancestor: taken off the pre-renumbering text it came out 771819d1 at
+-- 2505 bytes, because the body carries a comment naming this file's number, and a pin
+-- that describes its ancestor refuses the body it was written to protect.
 DO $w912$
 DECLARE
   v_md5 text;

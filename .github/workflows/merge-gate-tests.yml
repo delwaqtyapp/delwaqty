@@ -17,6 +17,10 @@ on:
       # has moved past, and that refusal is the only thing between the entry point and a verdict
       # about a commit nobody is on.
       - 'tool/gate_dispatch_guard.sh'
+      # The step that turns a decision into the required check run is shell inside the workflow,
+      # so a change to it needs a test that runs it. Without this line a rewrite of the publication
+      # logic would land with the self-test still green, which is what happened three times tonight.
+      - 'tool/merge_gate_publish_test.py'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
@@ -40,6 +44,12 @@ jobs:
         run: bash tool/merge_gate.sh --self-test
       - name: A dispatch naming a moved head is refused
         run: bash tool/gate_dispatch_guard.sh --self-test
+      - name: The publication step, case by case
+        # Extracts the run: block out of merge-gate.yml and drives it with curl and merge_gate.sh
+        # stubbed, then does it again with the re-read removed and requires the race cases to go red.
+        # The step is where the placeholder, the withdrawal, the comment path and the two-run race
+        # live, and none of that is visible to merge_gate.sh --self-test.
+        run: python3 tool/merge_gate_publish_test.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others

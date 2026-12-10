@@ -13,6 +13,14 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 11:01. Maps search before sign-in: allowed — anon stays accepted, the hole is closed by rate limit and quota cap (office decision)
+- **Decision:** search (places/restaurants search) IS allowed before sign-in. The anon token stays accepted by the maps-proxy handler; the hole is closed by an IP rate limit inside the handler and a quota cap on the server key itself — not by rejecting anon.
+- **Who made it:** the Founder's office, 10 Dec 11:00 EET (recorded by the owner team / CEO).
+- **Supersedes:** the 10 Dec 11:00 entry "Maps search before sign-in: not allowed" (Decision Team, commit `75751b59` on PR #1623), which said pre-sign-in search stops when #1572 and #1575 merge. That entry is not edited (register rule); this entry replaces it.
+- **Rests on:** a visitor reaches the app without a session (`AuthGuest` is not a Supabase session), and `/search` is not a restricted route, so autocomplete reaches the proxy on anon. Reverse geocode reaches it too, but only as a fallback after the cache and the native Geocoder. The anon path is real and in use, so rejecting anon would break a working path.
+- **Why:** a proxy that asks for a phone number before answering a product search is worse than a proxy that answers slowly under abuse. The realistic abuse is a script that extracts the anon key from an APK and hammers autocomplete — not a customer. So the hole is closed where the abuse actually is: (1) the handler keeps accepting anon, and when a session token is present it uses it, so logged traffic is attributed to its owner and counted on its session; (2) an IP rate limit inside the handler; (3) a quota cap on the server key itself in the Console at creation time — the hard barrier that bounds the damage no matter what the function does. Reading `sub`/`role` stays, but for attribution and logging, not for rejection. The cap is written in the PR as a required part of the key, not a nice addition.
+- **What happens next:** #1572 and #1575 land together with this shape: the handler accepts anon, uses the session token when present, rate-limits by IP, and the server key carries a quota cap recorded in the PR as a required part. No pre-sign-in search stop.
+
 ## 10 Dec 11:00. Maps search before sign-in: not allowed — pre-sign-in search stops when #1572 and #1575 merge (intended)
 - **Decision:** search (places/restaurants search) is NOT allowed before sign-in. When #1572 and #1575 merge, pre-sign-in search stops — and that is intended, not a break.
 - **Who made it:** the Decision Team, 10 Dec 11:00 EET.

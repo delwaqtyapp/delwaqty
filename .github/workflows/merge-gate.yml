@@ -257,10 +257,9 @@ jobs:
             read_verdicts
           fi
 
-          # One check run per head, addressed by name AND head sha, and on the pull_request path
-          # in the suite this run belongs to. Never "the latest run": a run at another head is the
-          # one object this step must not touch, because a PATCH there would put a green on a
-          # commit nobody signed.
+          # One check run per suite, addressed by name, head sha and the newest suite. Never a run at
+          # another head: that is the one object this step must not touch, because a PATCH there would
+          # put a green on a commit nobody signed.
           #
           # The suite is the second half of that address, and it is not a refinement. GitHub
           # evaluates a required check in the newest check suite for the head, and a body edit or a
@@ -268,12 +267,16 @@ jobs:
           # published into the older suite is then a verdict no merge looks at: #1613 had a
           # completed success in suite 131404427647 while the newest suite, 131430746250, had no
           # verdict-lanes at all, so the gate's GO was invisible and every merge attempt answered
-          # 405 "Required status check \"verdict-lanes\" is expected". Keying the run to its suite
-          # removes the class rather than the instance: every pull_request suite gets its own run.
+          # 405 "Required status check \"verdict-lanes\" is expected". Every pull_request suite gets
+          # its own run, and every path then addresses the run in the NEWEST suite, because that is
+          # the one the merge reads. Addressing "the earliest run at this head" instead is how a
+          # comment completed the older suite's run and left the newest suite's run unfinished: the
+          # merge then waits on a check nobody updated, which is the same defect one layer along.
           #
-          # The comment and dispatch paths are deliberately not keyed this way. Their suite belongs
-          # to the default branch and can never hold a run for a pull request head, so they address
-          # the head's run as they always have; a comment run may complete a run but not create one.
+          # The comment and dispatch paths are not filtered to their own suite: that suite belongs to
+          # the default branch and can never hold a run for a pull request head. They take the newest
+          # suite at the head, which is the one a merge reads, and they may complete a run but not
+          # create one.
           suite=0
           if [ "$EVENT_NAME" = "pull_request" ]; then
             suite=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -290,6 +293,8 @@ jobs:
                 | select((.app.slug // "")=="github-actions")
                 | select(.head_sha==$h)
                 | select($suite == 0 or (.check_suite.id // 0) == $suite) ]
+              | (map(.check_suite.id // 0) | max // 0) as $newest
+              | map(select((.check_suite.id // 0) == $newest))
               | sort_by(.started_at)
               | (if length > 1 then "DUPLICATE" else "-" end) as $dup
               | "\($dup) \(.[0].id // "") \(.[0].status // "") \(.[0].conclusion // "") \(.[0].completed_at // "")"')
@@ -298,7 +303,7 @@ jobs:
           existing_concl=$(printf '%s' "$runs" | awk '{print $4}')
           existing_done_at=$(printf '%s' "$runs" | awk '{print $5}')
           case "$runs" in
-            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head in the suite this run addresses; updating the earliest and leaving the rest" ;;
+            DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head in the newest suite; updating the earliest there and leaving the rest" ;;
           esac
 
           short=$(printf '%s' "$head" | cut -c1-12)

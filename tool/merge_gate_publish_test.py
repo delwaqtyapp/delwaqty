@@ -181,6 +181,18 @@ RUN = {
     # #1613's state: the verdict is published, and the run that carries it lives in a suite an
     # earlier push created. A body edit or a label makes a new suite, and GitHub requires the check
     # in the newest suite, so a run left behind here is a run no merge looks at.
+    # Two suites at one head, which is now the ordinary state: the push that followed a body edit created
+    # a run in the newer suite, and the older suite's run is still there, completed. The check a merge
+    # reads is the one in the newest suite, so every path must address THAT run - not the earliest one.
+    "two_suites": {"check_runs": [
+        {"id": 111, "name": "verdict-lanes", "head_sha": HEAD, "status": "completed",
+         "conclusion": "success", "check_suite": {"id": 555},
+         "started_at": "2026-12-10T04:00:00Z", "completed_at": "2026-12-10T04:30:00Z",
+         "app": {"slug": "github-actions"}},
+        {"id": 222, "name": "verdict-lanes", "head_sha": HEAD, "status": "in_progress",
+         "conclusion": None, "check_suite": {"id": 777},
+         "started_at": "2026-12-10T05:00:00Z",
+         "app": {"slug": "github-actions"}}]},
     "stranded": {"check_runs": [{"id": 111, "name": "verdict-lanes", "head_sha": HEAD,
                                  "status": "completed", "conclusion": "success",
                                  "check_suite": {"id": 555},
@@ -271,6 +283,18 @@ def patched_with(conclusion=None, status=None, text=None):
     return check
 
 
+def patched_id(run_id, conclusion=None):
+    """The run that was updated, by id: which suite it lives in is the whole question."""
+    def check(work, out):
+        made = bodies(work, "patched.log")
+        if len(made) != 1 or not made[0][0].endswith("/check-runs/%d" % run_id):
+            return False
+        if conclusion is not None and made[0][1].get("conclusion") != conclusion:
+            return False
+        return True
+    return check
+
+
 def nothing(work, out):
     return not bodies(work, "patched.log") and not bodies(work, "created.log")
 
@@ -309,6 +333,10 @@ CASES = [
     case("push rerun on a head that was signed and is no longer: back to waiting, withdrawal recorded",
          env(SIM_RUNS=json.dumps(RUN["signed"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          patched_with(status="in_progress", text="A verdict named this head and no longer does")),
+    case("a comment completes the run in the newest suite, not the completed one in the older suite",
+         env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
+             SIM_RUNS=json.dumps(RUN["two_suites"]), SIM_COMMENTS_SEQ=GO_COMMENTS),
+         patched_id(222, conclusion="success")),
     case("a comment naming the head with a GO completes the run",
          env(EVENT_NAME="issue_comment", EVENT_HEAD="", COMMENT_BODY=GO,
              SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=GO_COMMENTS),

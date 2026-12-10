@@ -51,7 +51,7 @@
 -- and 840 only alters its search_path. The guard is the same line in both, so the defect is the
 -- same, but a pin taken from 601 would pin a body that is not installed.
 --   _wallet_credit   1166_wallet_credit_requires_reference.sql  len 4605  md5 6cce525b351e3293d9bee2b1bc455cdb
---   _dwallet_post    749_settlement_fix.sql                     len 1765  md5 f6d1e769473380b526e73b819e85d2a5
+--   _dwallet_post    749_settlement_fix.sql                     len 1766  md5 f6d1e769473380b526e73b819e85d2a5
 --   _mwallet_post    533_merchant_commission_wallet.sql         len 1351  md5 57925a1203ec10440373eb2feb3bb0f4
 --
 -- ONE DEFECT PER FILE. This is the input-validation hole. The missing reconciliation steps for
@@ -106,7 +106,7 @@ BEGIN
   v_md5 := md5(v_src);
   v_fdef := md5(pg_get_functiondef('public._dwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure));
   IF v_md5 <> 'f6d1e769473380b526e73b819e85d2a5' AND v_fdef <> 'f6d1e769473380b526e73b819e85d2a5' THEN
-    RAISE EXCEPTION '1320: public._dwallet_post(uuid,text,numeric,uuid,text,uuid) is not the body this file was written against (prosrc md5 %, functiondef md5 %, length %, expected f6d1e769473380b526e73b819e85d2a5 and 1765). Nothing has been changed by this attempt.',
+    RAISE EXCEPTION '1320: public._dwallet_post(uuid,text,numeric,uuid,text,uuid) is not the body this file was written against (prosrc md5 %, functiondef md5 %, length %, expected f6d1e769473380b526e73b819e85d2a5 and 1766). Nothing has been changed by this attempt.',
       v_md5, v_fdef, v_len;
   END IF;
 END

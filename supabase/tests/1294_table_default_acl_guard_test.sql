@@ -114,6 +114,30 @@ BEGIN
     RAISE EXCEPTION '1294 test: the table detector reported a sequence or function default';
   END IF;
   RAISE NOTICE '1294 test: wide detector reports sequence, function and table with the type named, and the table detector stays table-only';
+
+  -- 9. a SCHEMA-GLOBAL default - written without IN SCHEMA, so defaclnamespace = 0 - is refused
+  --    for a schema that has no default of its own. This is the case both detectors used to drop
+  --    on an inner join to pg_namespace: the guard answered clean while a table created under it
+  --    was readable by the client role. Proved by making it refuse, then revoked so the rest of
+  --    the run is unaffected (the whole file rolls back as well).
+  ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO anon;
+  BEGIN
+    PERFORM public.assert_table_default_clean('t1294_clean', current_user);
+    RAISE EXCEPTION '1294 test: the guard answered cleanly under a schema-global default that grants anon, so the <global> row is still being dropped';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RAISE NOTICE '1294 test: a schema-global default is refused for a schema that has no default of its own';
+  END;
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_default_privileges() d
+                  WHERE d.schema_name = '<global>' AND d.object_type = 'table' AND d.grantee = 'anon') THEN
+    RAISE EXCEPTION '1294 test: the wide detector did not report the schema-global default as <global>';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.client_granting_table_defaults() d
+                  WHERE d.schema_name = '<global>' AND d.grantee = 'anon') THEN
+    RAISE EXCEPTION '1294 test: the table detector did not report the schema-global default as <global>';
+  END IF;
+  ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM anon;
+  PERFORM public.assert_table_default_clean('t1294_clean', current_user);
+  RAISE NOTICE '1294 test: with the global default revoked the same schema passes again, so the refusal was the row and not the schema';
 END
 $t$;
 

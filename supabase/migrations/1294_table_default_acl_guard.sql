@@ -48,6 +48,17 @@
 -- detector's rows by owner, and widening it in place would make 1295 fail on the sequence rows
 -- its revoke does not touch. The guard still calls the table detector only.
 --
+-- GLOBAL DEFAULTS, and why a schema can read '<global>'. A default ACL written without IN SCHEMA is
+-- stored with defaclnamespace = 0 and applies to every table its owner creates in every schema. The
+-- first version of both detectors joined pg_namespace on that column, so the row was dropped before
+-- it could be reported: measured on PostgreSQL 17.12, one global default granting authenticated
+-- SELECT on tables produced zero rows from the detector while a table created afterwards was
+-- readable by authenticated. Both detectors now LEFT JOIN and label that row '<global>', and
+-- assert_table_default_clean refuses on it for any schema, because a global default is exactly as
+-- dangerous in the schema asked about as in every other one. Production carries no such row today
+-- - all 291 default-ACL rows in the 2026-12-10 census name a schema - so this guards the shape
+-- arriving rather than repairing one that is there.
+--
 -- THE MUTATION PROOF, stated here because a guard whose test only ever passes is a guard nobody has
 -- seen refuse: with the RAISE removed from assert_table_default_clean, the test file goes red on the
 -- first assertion that expects 42501 and reports that the guard returned instead of refusing; with
@@ -90,13 +101,16 @@ AS $fn$
   -- exactly the row that matters most. The name is built with a CASE and filtered on the raw oid.
   -- pg_get_userbyid(0) returns 'unknown (OID=0)' rather than raising, measured on PostgreSQL 17.12,
   -- so evaluating it for the PUBLIC row is safe and the CASE still reports the row as PUBLIC.
-  SELECT n.nspname::text,
+  SELECT COALESCE(n.nspname, '<global>')::text,
          pg_catalog.pg_get_userbyid(d.defaclrole) AS acl_owner,
          CASE WHEN a.grantee = 0 THEN 'PUBLIC'
               ELSE pg_catalog.pg_get_userbyid(a.grantee) END AS grantee,
          a.privilege_type::text
     FROM pg_catalog.pg_default_acl d
-    JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
+    -- LEFT JOIN, not JOIN: a default written without IN SCHEMA carries defaclnamespace = 0,
+    -- and an inner join drops it before it can be reported. The label '<global>' is what
+    -- that row is, and the guard refuses on it for every schema.
+    LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
    WHERE d.defaclobjtype = 'r'
      AND (a.grantee = 0
@@ -105,7 +119,7 @@ AS $fn$
 $fn$;
 
 COMMENT ON FUNCTION public.client_granting_table_defaults() IS
-  'Every default-ACL entry on tables that grants anon, authenticated or PUBLIC, with schema, owner, grantee and privilege. Read-only; used by 1294''s guard and by the census in docs/MIGRATION_NUMBERS.md.';
+  'Every default-ACL entry on tables that grants anon, authenticated or PUBLIC, with schema, owner, grantee and privilege. A default written without IN SCHEMA is reported with schema_name = ''<global>'' rather than dropped. Read-only; used by 1294''s guard and by the census in docs/MIGRATION_NUMBERS.md.';
 
 CREATE OR REPLACE FUNCTION public.client_granting_default_privileges()
 RETURNS TABLE (object_type text, schema_name text, acl_owner name, grantee text, privilege_type text)
@@ -124,13 +138,13 @@ AS $fn$
            WHEN 'f' THEN 'function'
            ELSE d.defaclobjtype::text
          END,
-         n.nspname::text,
+         COALESCE(n.nspname, '<global>')::text,
          pg_catalog.pg_get_userbyid(d.defaclrole) AS acl_owner,
          CASE WHEN a.grantee = 0 THEN 'PUBLIC'
               ELSE pg_catalog.pg_get_userbyid(a.grantee) END AS grantee,
          a.privilege_type::text
     FROM pg_catalog.pg_default_acl d
-    JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
+    LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace
     CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) a
    WHERE d.defaclobjtype IN ('r', 'S', 'f')
      AND (a.grantee = 0
@@ -150,6 +164,7 @@ AS $fn$
 DECLARE
   v_schema_oid oid;
   v_rows       text;
+  v_global     text;
 BEGIN
   IF p_schema IS NULL OR p_owner IS NULL THEN
     RAISE EXCEPTION '1294: assert_table_default_clean needs both a schema and an owner; the owner has no default value because a check about the wrong role is worse than no check'
@@ -168,10 +183,27 @@ BEGIN
    WHERE x.schema_name = p_schema
      AND x.acl_owner = p_owner;
 
-  IF v_rows IS NOT NULL THEN
+  -- A default written without IN SCHEMA is stored with defaclnamespace = 0 and applies to every
+  -- table this owner creates in every schema, so it is as dangerous in the schema asked about as
+  -- in any other. Reading it as its own row is the whole point of the '<global>' label.
+  SELECT pg_catalog.string_agg(x.grantee || ' ' || x.privilege_type, ', ' ORDER BY x.grantee, x.privilege_type)
+    INTO v_global
+    FROM public.client_granting_table_defaults() x
+   WHERE x.schema_name = '<global>'
+     AND x.acl_owner = p_owner;
+
+  IF v_rows IS NOT NULL OR v_global IS NOT NULL THEN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
-      MESSAGE = pg_catalog.format('1294: refusing to create a table as %I in schema %I - its default ACL grants client roles %s on every table it creates, and nothing this repository can reach is able to revoke that default', p_owner, p_schema, v_rows),
+      MESSAGE = pg_catalog.format('1294: refusing to create a table as %I in schema %I - %s, and nothing this repository can reach is able to revoke that default', p_owner, p_schema,
+                  CASE
+                    WHEN v_rows IS NOT NULL AND v_global IS NOT NULL THEN
+                      pg_catalog.format('its default ACL grants client roles %s on every table it creates in this schema, and its schema-global default, written without IN SCHEMA, grants %s on every table in every schema', v_rows, v_global)
+                    WHEN v_global IS NOT NULL THEN
+                      pg_catalog.format('its schema-global default ACL, written without IN SCHEMA, grants client roles %s on every table in every schema, this one included', v_global)
+                    ELSE
+                      pg_catalog.format('its default ACL grants client roles %s on every table it creates', v_rows)
+                  END),
       DETAIL  = 'Measured on production 2026-12-09: 291 default-ACL privilege rows across ten schemas and three owners. The rows behind this message are printed in docs/MIGRATION_NUMBERS.md under "The default-ACL census, measured on production 2026-12-09".',
       HINT    = 'Create the table as a role whose default ACL in this schema grants no client role, and write the exact GRANT statements in the migration that creates it. If the table must be owned by supabase_admin, stop and ask the supervising partner for an exception: the default cannot be revoked by the applier, and a table created under it is readable by every authenticated user until somebody notices.';
   END IF;

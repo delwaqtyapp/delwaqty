@@ -1,0 +1,574 @@
+name: Workflow run blocks parse
+
+# A workflow can be perfect YAML and dead code on the same commit.
+#
+# On 2026-12-09, #1476 carried commit a2d465e64 with an orphan `echo` and an unmatched `fi` at
+# .github/workflows/merge-gate.yml:134-135. Run 48331215593 is what that costs, in its own log:
+#
+#   line 63: syntax error near unexpected token `fi'
+#   verdict-lanes created as failure at a2d465e64452be2ef34c731716f02d522ea188af (HTTP 201, ...)
+#   ##[error]Process completed with exit code 2.
+#
+# bash ran the step's prefix, posted `verdict-lanes` as a failure, and then died on the stray
+# `fi`. Every head of that pull request therefore carried a required check that could never be
+# green, so every merge in the repository was blocked, while the CI job that exists to catch a
+# workflow GitHub cannot load - "Every workflow parses, with no duplicate keys" in
+# workflow-lint.yml - reported success on the same commit, and was right: the file was perfect
+# YAML. The shell inside a `run:` block is a string as far as YAML is concerned. Nothing in this
+# repository had ever asked bash whether it was a program.
+#
+# This job asks, for every run block in every workflow, with `bash -n`: parse the whole script
+# and execute none of it. A parse is the right instrument rather than running the block, because
+# bash executes a script one command at a time, so a broken block runs its valid prefix and dies
+# at the break - the log above is that, exactly. A parse refuses the block before any of it acts,
+# which is the only refusal a gate can trust.
+#
+# THE JOB PROVES ITSELF, because this is the same species of defect it exists to catch, and a
+# guard that cannot fail is not a guard. The self-test step runs the parser as a subprocess over
+# fixtures and asserts the exit code and the sentence, so what is proven is the code path CI runs,
+# not a helper's return value:
+#
+#   1. a block with an unmatched `fi` is refused, exit 1, with the line named;
+#   2. a tree whose workflows have no run blocks at all is REFUSED, not passed: a guard that
+#      parsed nothing has a broken extractor, not a clean repository;
+#   3. an empty workflow directory is refused, exit 2, because "could not tell" is not "clean";
+#   4. multi-line blocks, `|` and `>` scalars, dollar-brace expressions, and a `shell: pwsh` block
+#      (skipped by name, and named in the output rather than dropped) all behave;
+#   5. a `>` block that folds into broken shell is caught, because bash is handed the folded text
+#      and this parses what bash is handed;
+#   6. a block whose every command is valid on its own and which is broken only as a whole is
+#      caught. That is the shape that broke the gate.
+#
+# The extractor also refuses a workflow file that plainly has a `run:` key and from which it found
+# no block, so "the walker broke" and "the file is fine" cannot look the same.
+#
+# WHY THE PARSER IS IN THIS FILE. It is this change's only new artifact. A tool/check_*.py instead
+# would owe an entry in tool/check_zero_input_refusal.py's TABLE, a name in
+# tool/check_checker_wiring.py's population, and a --self-test (it has one), which is three edits
+# to shared files this change has no business making tonight. Lifting it into tool/ is a follow-up
+# with its own review.
+#
+# THE NAME IS A CONSTANT, AND THE JOB RUNS ON EVERY PULL REQUEST. #1563 is the lesson: a required
+# context is matched by exact string, GitHub renders a job's name only when the job runs, and a
+# `paths:` filter leaves the required name as the literal expression text on every PR that does
+# not match. So there is no path filter here, no expression in the name, and no `needs:` that
+# could skip the job.
+#
+# workflow_dispatch is here so the guard can be run by hand on any branch, which is how the three
+# failure proofs on the pull request that added this file were produced.
+
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push on the same PR cancels the older run. Master pushes are not cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  run-blocks-parse:
+    # The required context, by exact name, and a constant. See the header.
+    name: Every workflow run block parses as shell
+    # There is no `needs:`, so nothing can skip this job today. `always()` is here so that
+    # adding one later cannot quietly turn the required context into a skip: a skipped job
+    # still reports under this name, but it reports "skipped", and nobody can tell that apart
+    # from a check that did not run.
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # This job only reads the tree it was given. No step here runs an authenticated git
+          # command, so the checkout token is not persisted.
+          persist-credentials: false
+
+      - name: Install PyYAML, which is what reads the workflow files
+        run: python3 -m pip install --quiet --disable-pip-version-check pyyaml
+
+      - name: Write the parser where the steps below can run it
+        # Written out rather than kept beside the workflow because this workflow is the whole
+        # change; the reason is in the header. The next step prints the line count so a
+        # truncated heredoc is visible in the log rather than inferred from a passing run.
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/run_blocks_parse.py" <<'PY'
+          #!/usr/bin/env python3
+          """Parse every `run:` block in every workflow with `bash -n`.
+
+          Why this exists. On 2026-12-09 #1476 carried commit a2d465e64 with an orphan `echo` and an
+          unmatched `fi` at .github/workflows/merge-gate.yml:134-135. `bash -n` refuses that block, at
+          line 135, "syntax error near unexpected token `fi'". The step still ran: bash executed its
+          prefix, posted `verdict-lanes` as a failure, and died there with exit 2 (run 48331215593), so
+          every head of that pull request carried a required check that could never be green and every
+          merge was blocked. The CI job that exists to catch a workflow GitHub cannot load, "Every
+          workflow parses, with no duplicate keys", stayed green on the same commit, and it was right:
+          the file was perfect YAML. The shell inside a `run:` block is a string as far as YAML is
+          concerned, and nothing in this repository had ever asked bash whether it was a program.
+
+          Why a parse and not a run. bash executes a script one command at a time, so a broken script
+          runs its valid prefix and dies at the break - a gate that half-runs is worse than one that
+          does not start. `bash -n` reads the whole script and executes none of it, so a block is
+          refused before any of it can act.
+
+          What it does. Reads every .github/workflows/*.yml (and *.yaml), walks jobs -> steps -> run,
+          and parses each bash block with `bash -n`. It stops at the first block that does not parse
+          and names the workflow file and the line inside it that bash rejected.
+
+          What it does not do. It does not execute the blocks: a block may need the network, a database
+          or a token, and a guard that runs the gate in order to check the gate is a second way to be
+          blocked. It does not parse a block whose shell is not bash - `shell: pwsh`, `shell: python`,
+          `shell: cmd`, and the default shell of a windows runner are other languages, and asking bash
+          about them would be a red on a block that is fine. Those blocks are counted and named in the
+          output rather than dropped, because a skip nobody can see is how a guard stops covering
+          anything.
+
+          Exit codes:
+              0  every bash block parses, and at least one was found
+              1  a block does not parse, or no block was found at all
+              2  could not tell: no workflow files, an unreadable workflow, a `run:` that is not a
+                 string, or no PyYAML
+          """
+
+          import argparse
+          import glob
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          try:
+              import yaml
+          except ImportError:  # pragma: no cover - the workflow installs it, and this refuses loudly
+              sys.stderr.write(
+                  "could not import PyYAML, so no run block was parsed; that is a failure, not a pass\n")
+              sys.exit(2)
+
+          # A GitHub expression, in the double-brace dollar form. GitHub substitutes these before bash
+          # ever sees the script, so a block is parsed with each one replaced by a bare word: a test of an
+          # expression against 1 is valid once it is, and asking bash about the unsubstituted text asks
+          # about a program that will never run. The replacement keeps any newlines it replaced, so a line
+          # number bash reports still points at the line in the file.
+          EXPR = re.compile(r"\$\{\{.*?\}\}", re.S)
+
+          # This file must contain no literal expression syntax of its own. GitHub validates expressions
+          # inside a `run:` block when it loads the workflow - an invalid one is "Unexpected symbol ... in
+          # expression" and the whole workflow is rejected, before any step runs - and it substitutes a
+          # valid one into the heredoc that writes this file. Either way the fixture below would stop being
+          # the fixture it says it is. So the fixtures carry __EXPR_OPEN__ and the tree writer turns it
+          # into the two characters.
+          EXPR_OPEN = "$" + "{{"
+
+          # Shells that are bash, or close enough that `bash -n` answers the right question.
+          BASH_SHELLS = {"bash", "sh"}
+
+          # Shells that are not bash, and are skipped by name rather than by accident.
+          OTHER_SHELLS = {"pwsh", "powershell", "cmd", "python", "python3"}
+
+          # A `run:` key at step indentation, for the one question the extractor cannot answer about
+          # itself: did it walk a file that plainly has a run block and come back with none?
+          RUN_KEY = re.compile(r"^[ \t]+(?:-[ \t]+)?run:(?:[ \t]|$)", re.M)
+
+
+          def shell_family(shell):
+              """'bash', 'other' or 'unknown' for a step's effective shell (None = runner default)."""
+              if shell is None:
+                  return "bash"  # ubuntu-latest, and every other non-windows runner
+              text = str(shell).strip()
+              if not text:
+                  return "bash"
+              base = os.path.basename(text.split()[0])
+              if base in BASH_SHELLS:
+                  return "bash"
+              if base in OTHER_SHELLS:
+                  return "other"
+              return "unknown"
+
+
+          def fold_expressions(text):
+              def repl(match):
+                  return "__EXPR__" + "\n" * match.group(0).count("\n")
+
+              return EXPR.sub(repl, text)
+
+
+          class Block:
+              __slots__ = ("path", "line", "first_line", "folded", "job", "index", "script", "shell")
+
+              def __init__(self, path, line, first_line, folded, job, index, script, shell):
+                  self.path = path
+                  self.line = line            # the `run:` key itself
+                  self.first_line = first_line  # the first line of the script, where bash line 1 is
+                  self.folded = folded        # a `>` scalar: bash's line numbers do not map back
+                  self.job = job
+                  self.index = index
+                  self.script = script
+                  self.shell = shell
+
+              def line_for(self, message):
+                  """The workflow line bash rejected, when its line number can be mapped back."""
+                  if self.folded:
+                      return self.line
+                  found = re.search(r"line (\d+)", message)
+                  if not found:
+                      return self.line
+                  return self.first_line + int(found.group(1)) - 1
+
+
+          def _items(node):
+              if isinstance(node, (yaml.MappingNode, yaml.SequenceNode)):
+                  return node.value
+              return []
+
+
+          def _pairs(node):
+              return _items(node) if isinstance(node, yaml.MappingNode) else []
+
+
+          def _children(node):
+              """The value nodes under a mapping or a sequence: a step list is a sequence."""
+              return [item[1] if isinstance(item, tuple) else item for item in _items(node)]
+
+
+          def _value_of(node, key):
+              for key_node, value_node in _pairs(node):
+                  if isinstance(key_node, yaml.ScalarNode) and key_node.value == key:
+                      return value_node
+              return None
+
+
+          def _scalar(node, loader):
+              if node is None or not isinstance(node, yaml.ScalarNode):
+                  return None
+              return loader.construct_object(node, deep=True)
+
+
+          def blocks_in_file(path):
+              """Every run block in one workflow file, with the lines it starts on.
+
+              The node tree is walked rather than the loaded dict for two reasons: a node keeps the
+              line it started on, so a block that does not parse is reported against the workflow
+              file instead of a temporary file nobody can open; and each scalar is built from its
+              node, so YAML's own folding is applied. For a `>` block bash is handed the folded text,
+              and parsing the raw text instead would be parsing a different program.
+              """
+              with open(path, encoding="utf-8") as handle:
+                  text = handle.read()
+              loader = yaml.SafeLoader(text)
+              try:
+                  root = loader.get_single_node()
+                  if root is None:
+                      raise ValueError("the file has no YAML document in it")
+                  jobs = _value_of(root, "jobs")
+                  if jobs is None:
+                      raise ValueError("the file has no jobs: key")
+                  workflow_shell = _scalar(
+                      _value_of(_value_of(_value_of(root, "defaults"), "run"), "shell"), loader)
+
+                  out = []
+                  for job_key, job_node in _pairs(jobs):
+                      if not isinstance(job_key, yaml.ScalarNode):
+                          continue
+                      job_id = job_key.value
+                      job_shell = _scalar(
+                          _value_of(_value_of(_value_of(job_node, "defaults"), "run"), "shell"), loader)
+                      windows = "windows" in str(_scalar(_value_of(job_node, "runs-on"), loader) or "").lower()
+                      for index, step in enumerate(_children(_value_of(job_node, "steps"))):
+                          run_node = _value_of(step, "run")
+                          if run_node is None:
+                              continue
+                          script = _scalar(run_node, loader)
+                          if not isinstance(script, str):
+                              raise ValueError(
+                                  "job %s step %d has a run: that is not a string" % (job_id, index + 1))
+                          shell = _scalar(_value_of(step, "shell"), loader) or job_shell or workflow_shell
+                          if shell is None and windows:
+                              shell = "pwsh"
+                          # A block scalar's own line is the `|` or `>`, and its first content line is
+                          # the next one. A plain or quoted scalar is its content.
+                          block_scalar = run_node.style in ("|", ">")
+                          key_line = run_node.start_mark.line + 1
+                          out.append(Block(
+                              path, key_line, key_line + 1 if block_scalar else key_line,
+                              run_node.style == ">", job_id, index + 1, script, shell))
+                  return out, len(RUN_KEY.findall(text))
+              finally:
+                  loader.dispose()
+
+
+          def parse(script, workdir):
+              """`bash -n` on one block: parses it, runs none of it. Returns (returncode, message)."""
+              body = fold_expressions(script)
+              if not body.strip():
+                  return 0, "empty"
+              target = os.path.join(workdir, "block.sh")
+              with open(target, "w", encoding="utf-8") as handle:
+                  handle.write(body if body.endswith("\n") else body + "\n")
+              proc = subprocess.run(["bash", "-n", target], capture_output=True, text=True)
+              return proc.returncode, (proc.stderr or proc.stdout).strip()
+
+
+          def run(workflow_dir):
+              paths = sorted(glob.glob(os.path.join(workflow_dir, "*.yml")) +
+                             glob.glob(os.path.join(workflow_dir, "*.yaml")))
+              if not paths:
+                  print("REFUSED: no workflow files under %s, so nothing was parsed" % workflow_dir)
+                  return 2
+              print("workflow files: %d under %s" % (len(paths), workflow_dir))
+
+              parsed = 0
+              skipped = []
+              missed = []
+              unreadable = 0
+              with tempfile.TemporaryDirectory() as workdir:
+                  for path in paths:
+                      try:
+                          blocks, run_keys = blocks_in_file(path)
+                      except Exception as exc:  # noqa: BLE001 - every one of them means "cannot tell"
+                          print("REFUSED: %s could not be read as a workflow: %s" % (path, exc))
+                          unreadable += 1
+                          continue
+                      mine = 0
+                      for block in blocks:
+                          if shell_family(block.shell) != "bash":
+                              skipped.append("%s:%d job %s step %d (shell: %s)"
+                                             % (block.path, block.line, block.job, block.index, block.shell))
+                              continue
+                          code, message = parse(block.script, workdir)
+                          if code != 0:
+                              at = block.line_for(message)
+                              print("::error file=%s,line=%d::the run block in job '%s' (step %d) does not "
+                                    "parse as shell, so bash cannot run it as written"
+                                    % (block.path, at, block.job, block.index))
+                              print("BLOCK DOES NOT PARSE: %s:%d job %s step %d (block starts at line %d)"
+                                    % (block.path, at, block.job, block.index, block.first_line))
+                              for line in message.splitlines():
+                                  print("  " + line)
+                              print("checked %d block(s) before this one" % parsed)
+                              return 1
+                          mine += 1
+                          parsed += 1
+                      if mine == 0 and run_keys:
+                          missed.append("%s has %d run: key(s) and the extractor found no block in it"
+                                        % (path, run_keys))
+                      print("ok %s (%d bash block(s))" % (path, mine))
+
+              if unreadable:
+                  print("REFUSED: %d workflow file(s) could not be read, so the count below is not the "
+                        "whole repository" % unreadable)
+                  return 2
+              for line in skipped:
+                  print("skipped, not bash: %s" % line)
+              if missed:
+                  for line in missed:
+                      print("REFUSED: " + line)
+                  print("REFUSED: the extractor missed a run block, so a pass here would not cover the "
+                        "repository")
+                  return 1
+              if parsed == 0:
+                  print("REFUSED: found no bash run blocks in %d workflow file(s). A guard that parsed "
+                        "nothing has a broken extractor, not a clean repository." % len(paths))
+                  return 1
+              print("PASS: %d bash run block(s) in %d workflow file(s) parse; %d skipped as another shell"
+                    % (parsed, len(paths), len(skipped)))
+              return 0
+
+
+          # --- the self-tests ---------------------------------------------------------------------
+          # Each case is a whole workflow tree written to a temporary directory and handed to this
+          # program as a subprocess, so what is asserted is the exit code and the sentence a CI job
+          # would see, not a function's return value. A self-test that calls the checker in-process
+          # can pass while the entry point it is meant to prove exits 0 on everything.
+
+          FIXTURE_BROKEN_FI = """\
+          name: broken
+          on: pull_request
+          jobs:
+            gate:
+              runs-on: ubuntu-latest
+              steps:
+                - name: A block with an unmatched fi
+                  run: |
+                    echo this line is fine
+                    fi
+          """
+
+          FIXTURE_NO_RUN_BLOCKS = """\
+          name: no run blocks at all
+          on: pull_request
+          jobs:
+            only-actions:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                - uses: actions/setup-node@v4
+                  with:
+                    node-version: '20'
+          """
+
+          FIXTURE_SHAPES = """\
+          name: the shapes that are fine
+          on: pull_request
+          jobs:
+            bash:
+              runs-on: ubuntu-latest
+              steps:
+                - name: A multi-line block, with a statement spanning the lines
+                  run: |
+                    set -euo pipefail
+                    if [ -f a ]; then
+                      echo yes
+                    else
+                      echo no
+                    fi
+                    for f in one two; do
+                      echo "$f"
+                    done
+                - name: A literal block with expressions in it
+                  run: |
+                    echo "__EXPR_OPEN__ github.sha }}"
+                    git fetch origin "__EXPR_OPEN__ github.base_ref }}"
+                    if [ "__EXPR_OPEN__ inputs.x }}" = "1" ]; then echo a; fi
+                - name: A folded block that is still a command
+                  run: >
+                    echo one
+                    echo two
+            windows:
+              runs-on: windows-latest
+              steps:
+                - name: PowerShell on a windows runner, which bash must not be asked about
+                  run: |
+                    if ($true) { Write-Host "this is not bash" }
+          """
+
+          FIXTURE_FOLDED_BROKEN = """\
+          name: a folded block that folds into something broken
+          on: pull_request
+          jobs:
+            folded:
+              runs-on: ubuntu-latest
+              steps:
+                - name: Folding joins lines with a space, which eats the ; before done
+                  run: >
+                    for i in 1 2 3; do
+                    echo $i
+                    done
+          """
+
+          # The shape that broke the gate: every command in it is valid on its own, and the block is
+          # only broken as a whole. Nothing that looks at a command, or at what the script printed,
+          # can find it.
+          PARSE_TIME_ONLY_SCRIPT = "echo PARSE-TIME-ONLY-SHOULD-NOT-RUN\necho a second valid command\nfi\n"
+
+          FIXTURE_PARSE_TIME_ONLY = """\
+          name: broken only as a whole
+          on: pull_request
+          jobs:
+            gate:
+              runs-on: ubuntu-latest
+              steps:
+                - name: Every command here is valid on its own
+                  run: |
+                    echo PARSE-TIME-ONLY-SHOULD-NOT-RUN
+                    echo a second valid command
+                    fi
+          """
+
+
+          def _write_tree(root, files):
+              os.makedirs(root, exist_ok=True)
+              for name, text in files.items():
+                  with open(os.path.join(root, name), "w", encoding="utf-8") as handle:
+                      handle.write(text.replace("__EXPR_OPEN__", EXPR_OPEN))
+
+
+          def self_test():
+              failures = []
+
+              def case(label, files, want_code, want_text):
+                  with tempfile.TemporaryDirectory() as tmp:
+                      tree = os.path.join(tmp, "workflows")
+                      _write_tree(tree, files)
+                      proc = subprocess.run(
+                          [sys.executable, os.path.abspath(__file__), "--workflows", tree],
+                          capture_output=True, text=True)
+                      output = proc.stdout + proc.stderr
+                      ok = proc.returncode == want_code and want_text in output
+                      print("%s %s (exit %d, wanted %d%s)"
+                            % ("self-test ok:  " if ok else "self-test FAIL:", label, proc.returncode,
+                               want_code, "" if want_text in output else ", text %r missing" % want_text))
+                      if not ok:
+                          failures.append(label)
+                          print(output)
+
+              # 1. It fails on a deliberately broken block, and says where the break is.
+              case("a block with an unmatched fi is refused", {"broken.yml": FIXTURE_BROKEN_FI},
+                   1, "BLOCK DOES NOT PARSE")
+
+              # 2. It cannot silently find nothing: a tree with no run blocks is a failure, not a pass.
+              case("a tree with no run blocks at all is refused, not passed",
+                   {"none.yml": FIXTURE_NO_RUN_BLOCKS}, 1, "found no bash run blocks")
+              case("an empty workflow directory is refused", {}, 2, "no workflow files under")
+
+              # 3. The shapes that broke the gate, and the shapes that must not be red.
+              case("multi-line, expression and folded blocks parse; a pwsh block is skipped by name",
+                   {"shapes.yml": FIXTURE_SHAPES}, 0, "3 bash run block(s) in 1 workflow file(s) parse")
+              case("a folded block that folds into broken shell is caught",
+                   {"folded.yml": FIXTURE_FOLDED_BROKEN}, 1, "BLOCK DOES NOT PARSE")
+              case("a block broken only as a whole is caught",
+                   {"parse-time.yml": FIXTURE_PARSE_TIME_ONLY}, 1, "BLOCK DOES NOT PARSE")
+
+              # The claim behind the third case, measured rather than asserted: the script is broken as
+              # a whole and clean line by line, so a check that reads commands instead of the program
+              # passes it. This is the difference between `bash -n` and looking at what a block printed.
+              with tempfile.TemporaryDirectory() as tmp:
+                  whole = os.path.join(tmp, "whole.sh")
+                  prefix = os.path.join(tmp, "prefix.sh")
+                  with open(whole, "w", encoding="utf-8") as handle:
+                      handle.write(PARSE_TIME_ONLY_SCRIPT)
+                  with open(prefix, "w", encoding="utf-8") as handle:
+                      handle.write(PARSE_TIME_ONLY_SCRIPT.rsplit("\n", 2)[0] + "\n")
+                  whole_rc = subprocess.run(["bash", "-n", whole], capture_output=True).returncode
+                  prefix_rc = subprocess.run(["bash", "-n", prefix], capture_output=True).returncode
+                  ok = whole_rc != 0 and prefix_rc == 0
+                  print("%s the break is only visible in the whole block (whole: exit %d, prefix: exit %d)"
+                        % ("self-test ok:  " if ok else "self-test FAIL:", whole_rc, prefix_rc))
+                  if not ok:
+                      failures.append("only visible in the whole block")
+
+              if failures:
+                  print("self-test: %d case(s) wrong: %s" % (len(failures), ", ".join(failures)))
+                  return 1
+              print("self-test: 7 case(s) ok")
+              return 0
+
+
+          def main(argv):
+              parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+              parser.add_argument("--workflows", default=".github/workflows",
+                                  help="directory holding the workflow files (default: .github/workflows)")
+              parser.add_argument("--self-test", action="store_true",
+                                  help="run the fixtures and exit; asserts this program can fail")
+              args = parser.parse_args(argv)
+              if args.self_test:
+                  return self_test()
+              return run(args.workflows)
+
+
+          if __name__ == "__main__":
+              sys.exit(main(sys.argv[1:]))
+          PY
+          python3 -c 'import sys; p = sys.argv[1]; print("wrote %d line(s) to %s" % (len(open(p).read().splitlines()), p))' "$RUNNER_TEMP/run_blocks_parse.py"
+
+      - name: Self-test the parser on blocks that are broken on purpose
+        run: python3 "$RUNNER_TEMP/run_blocks_parse.py" --self-test
+
+      - name: Parse every run block in every workflow
+        run: python3 "$RUNNER_TEMP/run_blocks_parse.py" --workflows .github/workflows

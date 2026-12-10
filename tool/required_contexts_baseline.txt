@@ -9,3 +9,9 @@ Secret scan
 pgTAP RLS negative tests
 adr-convention
 verdict-lanes
+# Added 2026-12-09 with the guard that writes it: .github/workflows/run-blocks-parse.yml reports
+# this context on every head. Branch protection is updated immediately after that workflow
+# merges. Between the two the baseline is one ahead of the live list, which tool/merge_pr.sh
+# refuses as "a required check is not being enforced", so the flip is the next command and not a
+# later one.
+Every workflow run block parses as shell

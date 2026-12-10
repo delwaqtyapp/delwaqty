@@ -149,6 +149,20 @@ jobs:
           existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
+          # A comment-triggered run must never weaken a verdict already written at this head. For a
+          # fixed head the answer is a function of the check runs and the verdict comments at it, so
+          # a second run computes the same conclusion - except in the window where a required
+          # context is being re-run and reports in_progress, which would turn a GATE PASS into a
+          # failure because somebody commented while CI restarted. That would make a mergeable PR
+          # unmergeable for saying thank you, so a success is never downgraded here.
+          if [ -n "$existing" ]; then
+            prev=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$existing" | jq -r '.conclusion // empty')
+            if [ "$prev" = "success" ] && [ "$concl" != "success" ]; then
+              echo "verdict-lanes $existing is already success at $head and this run computed $concl; not downgrading"
+              exit 0
+            fi
+          fi
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "$existing" ]; then
             jq -n --arg c "$concl" --arg t "$summary" '{conclusion:$c, output:{title:("merge gate: " + $c), summary:$t}}' > /tmp/check.json

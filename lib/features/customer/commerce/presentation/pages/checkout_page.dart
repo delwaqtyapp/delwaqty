@@ -26,6 +26,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
+import 'package:delwaqty/shared/widgets/summary_row.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'package:delwaqty/core/utils/money_format.dart';
 
@@ -45,6 +46,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   String? _recipientPhone;
   UserLocation? _deliveryLocation;
   final _addressController = TextEditingController();
+
   // One coupon field per store (672): each store's order redeems its own
   // coupon. Keyed by merchant id; single-store checkout uses the one entry.
   final _couponControllers = <String, TextEditingController>{};
@@ -421,24 +423,25 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                 const SizedBox(height: 8),
                 AnimatedFadeIn(
                   delay: const Duration(milliseconds: 100),
-                  child: TextField(
+                  // A single-line field scrolls to keep its caret in view,
+                  // and an unfocused one shows the end of text wider than
+                  // itself: at 320dp with 2x text the customer read the city
+                  // and none of the street, and the same happens at 1x with a
+                  // long address. A captain drives to the street, so the
+                  // field opens two lines tall and grows when the address
+                  // needs more. It is a taller field, and the content below
+                  // it moves down to make room.
+                  child: _AddressField(
                     controller: _addressController,
+                    hintText: l10n.selectDeliveryAddress,
+                    mapTooltip: l10n.pickLocationOnMap,
+                    onPickOnMap: _pickAddressOnMap,
                     onChanged: (v) {
                       if (_deliveryLocation != null &&
                           addressEditDropsPin(_pinText, v)) {
                         setState(() => _deliveryLocation = null);
                       }
                     },
-                    decoration: InputDecoration(
-                      hintText: l10n.selectDeliveryAddress,
-                      prefixIcon: const Icon(Icons.location_on_outlined),
-                      suffixIcon: IconButton(
-                        tooltip: l10n.pickLocationOnMap,
-                        icon: const Icon(Icons.map_rounded),
-                        onPressed: _pickAddressOnMap,
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
                   ),
                 ),
                 if (_deliveryLocation != null)
@@ -1202,29 +1205,21 @@ class _SummaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = context.textTheme;
+    // The label wraps instead of ending in "...": at 320dp with 2x text an
+    // ellipsised Arabic label reads as a truncated word and looks
+    // deliberate, which is worse than the overflow it replaced.
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              style: textTheme.bodyMedium?.copyWith(
-                fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: textTheme.bodyMedium?.copyWith(
-              color: color,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: SummaryRow(
+        label: label,
+        value: value,
+        labelStyle: textTheme.bodyMedium?.copyWith(
+          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+        ),
+        valueStyle: textTheme.bodyMedium?.copyWith(
+          color: color,
+          fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
+        ),
       ),
     );
   }
@@ -1460,6 +1455,17 @@ class _CheckoutActionBar extends StatelessWidget {
   final bool isPlacing;
   final VoidCallback onPlace;
 
+  /// Below 360dp, or above 1.3x text, the two blocks cannot share a line: the
+  /// total's label alone needs the full width at 2x, and side by side it
+  /// wrapped to three lines beside a fee column it was fighting for space
+  /// with ("الإجمالي شامل رسوم التوصيل" and "رسوم التوصيل" both ending in the
+  /// same word, one over the other). Stacked, each block gets the whole width
+  /// and the label reads as one sentence. On a normal phone the row is
+  /// unchanged.
+  bool _stacks(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < 360 ||
+      MediaQuery.textScalerOf(context).scale(1) > 1.3;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1494,76 +1500,32 @@ class _CheckoutActionBar extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            // The fee is already inside this figure; saying
-                            // so stops the fee line reading as additive.
-                            l10n.totalIncludesDelivery,
-                            style: tt.bodySmall?.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerStart,
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween<double>(begin: 0, end: total),
-                              duration: const Duration(milliseconds: 450),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, value, _) => Text(
-                                '${formatMoney(value)} ${l10n.egp}',
-                                style: tt.headlineSmall?.copyWith(
-                                  color: AppColors.textPrimary,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                if (_stacks(context)) ...[
+                  // Full width so both blocks read from the same edge, and a
+                  // fee that is context rather than a second charge.
+                  SizedBox(
+                    width: double.infinity,
+                    child: _totalBlock(tt, l10n),
+                  ),
+                  const SizedBox(height: AppSpacing.d4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: _feeBlock(tt, l10n, stacked: true),
+                  ),
+                ] else
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(flex: 3, child: _totalBlock(tt, l10n)),
+                      Container(
+                        width: 1,
+                        height: 34,
+                        color: AppColors.brandGold.withValues(alpha: 0.5),
                       ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 34,
-                      color: AppColors.brandGold.withValues(alpha: 0.5),
-                    ),
-                    const SizedBox(width: AppSpacing.d12),
-                    Flexible(
-                      flex: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            l10n.deliveryFee,
-                            style: tt.bodySmall?.copyWith(
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: Text(
-                              '${formatMoney(deliveryFee)} ${l10n.egp}',
-                              style: tt.bodyLarge?.copyWith(
-                                color: AppColors.textPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: AppSpacing.d12),
+                      Flexible(flex: 2, child: _feeBlock(tt, l10n)),
+                    ],
+                  ),
                 const SizedBox(height: AppSpacing.d8),
                 // Primary action: calm purple gradient (violet -> purple
                 // -> deep), never black and never a dark fill.
@@ -1617,4 +1579,178 @@ class _CheckoutActionBar extends StatelessWidget {
       ),
     );
   }
+
+  /// The amount the customer pays, under the words that say the fee is
+  /// already inside it.
+  Widget _totalBlock(TextTheme tt, AppLocalizations l10n) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          // The fee is already inside this figure; saying so stops the fee
+          // line reading as additive.
+          l10n.totalIncludesDelivery,
+          style: tt.bodySmall?.copyWith(color: AppColors.textPrimary),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: total),
+            duration: const Duration(milliseconds: 450),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => Text(
+              '${formatMoney(value)} ${l10n.egp}',
+              style: tt.headlineSmall?.copyWith(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The delivery fee on its own, so the total above it never has to be
+  /// read as "plus this".
+  Widget _feeBlock(
+    TextTheme tt,
+    AppLocalizations l10n, {
+    bool stacked = false,
+  }) {
+    if (stacked) {
+      // One line at the label's size: under a stacked total a second amount
+      // at body size reads as another charge ("311, plus 20"), and the total
+      // above already says delivery is inside it. Side by side the two
+      // columns are a breakdown, and there the larger figure is right.
+      // One line, at the label's size, saying what the figure is part of
+      // rather than naming a charge: under a stacked total "delivery fee 20"
+      // reads as 311 plus 20, contradicting the total's own label above it.
+      // "منها" / "Includes" cannot be read as additive. Side by side the two
+      // columns are a breakdown and the bare label is right there.
+      return Text(
+        l10n.deliveryFeeIncluded('${formatMoney(deliveryFee)} ${l10n.egp}'),
+        style: tt.bodySmall?.copyWith(color: AppColors.textPrimary),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          l10n.deliveryFee,
+          style: tt.bodySmall?.copyWith(color: AppColors.textPrimary),
+        ),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerEnd,
+          child: Text(
+            '${formatMoney(deliveryFee)} ${l10n.egp}',
+            style: tt.bodyLarge?.copyWith(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
+
+/// The delivery address field: two lines tall and growing, with its icons on
+/// the first line rather than centred in the field.
+///
+/// A single-line field showed the end of an address wider than itself - the
+/// city, never the street - at 1x and 2x, focused or not, because that is
+/// what a single-line field does with text that does not fit. The field
+/// therefore opens two lines tall and grows to hold the whole address.
+///
+/// Growing it put the decoration's icons in the middle of the text: the pin
+/// ended up beside the third line of five, pointing at the middle of the
+/// address instead of at its first line. [InputDecoration] centres its icons
+/// and offers no way to align them (see `_RenderDecoration.centerLayout`), so
+/// the icons are drawn on top of the field at the first line instead, at the
+/// same x, over empty slots of the same size that keep the text's inset and
+/// the field's height exactly as they were.
+class _AddressField extends StatelessWidget {
+  const _AddressField({
+    required this.controller,
+    required this.hintText,
+    required this.mapTooltip,
+    required this.onPickOnMap,
+    required this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final String hintText;
+  final String mapTooltip;
+  final VoidCallback onPickOnMap;
+  final ValueChanged<String> onChanged;
+
+  /// The space the field leaves above its first line: measured at 320dp with
+  /// 2x text and at 360dp with 1x text, and the same at both because it is
+  /// padding, not text. It does not move when the text scale does.
+  static const double _contentTop = 14;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle style =
+        Theme.of(context).textTheme.bodyLarge ??
+        DefaultTextStyle.of(context).style;
+    // One line of the field's own text, at the phone's text scale.
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: 'ا', style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final double top = _contentTop + painter.height / 2 - _iconBox / 2;
+
+    return Stack(
+      children: <Widget>[
+        TextField(
+          controller: controller,
+          style: style,
+          minLines: 2,
+          maxLines: null,
+          textInputAction: TextInputAction.done,
+          onChanged: onChanged,
+          decoration: InputDecoration(
+            hintText: hintText,
+            // Empty slots: the same size as the icons, so the text keeps its
+            // inset and the field keeps its height, and nothing is drawn.
+            prefixIcon: const SizedBox.square(dimension: _iconBox),
+            suffixIcon: const SizedBox.square(dimension: _iconBox),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        PositionedDirectional(
+          top: top,
+          start: 0,
+          child: const IgnorePointer(
+            child: SizedBox.square(
+              dimension: _iconBox,
+              child: Icon(Icons.location_on_outlined),
+            ),
+          ),
+        ),
+        PositionedDirectional(
+          top: top,
+          end: 0,
+          child: SizedBox.square(
+            dimension: _iconBox,
+            child: IconButton(
+              tooltip: mapTooltip,
+              icon: const Icon(Icons.map_rounded),
+              onPressed: onPickOnMap,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The square box a field icon sits in, the same one the decoration reserves.
+const double _iconBox = 48;

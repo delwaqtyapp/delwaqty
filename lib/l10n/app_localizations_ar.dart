@@ -546,7 +546,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get addToCart => 'أضف للسلة';
 
   @override
-  String get cart => 'سلة المشتريات';
+  String get cart => 'السلة';
 
   @override
   String get checkout => 'الدفع';
@@ -837,6 +837,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get totalIncludesDelivery => 'الإجمالي شامل التوصيل';
+
+  @override
+  String deliveryFeeIncluded(String amount) {
+    return 'منها رسوم التوصيل $amount';
+  }
 
   @override
   String get creditCard => 'بطاقة ائتمان';

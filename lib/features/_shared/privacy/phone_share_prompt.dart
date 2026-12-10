@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'package:delwaqty/shared/widgets/adaptive_button_pair.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/core/extensions/context_extensions.dart';
@@ -115,28 +117,23 @@ class _PhoneSharePromptState extends ConsumerState<PhoneSharePrompt> {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            children: [
-              TextButton(
-                onPressed: _saving
-                    ? null
-                    : () => _answer(OrderShareChoice.decline),
-                child: Text(l10n.phoneShareNotNow),
-              ),
-              const Spacer(),
-              FilledButton(
-                onPressed: _saving
-                    ? null
-                    : () => _answer(OrderShareChoice.share),
-                child: _saving
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(l10n.phoneShareAction),
-              ),
-            ],
+          AdaptiveButtonPair(
+            first: TextButton(
+              onPressed: _saving
+                  ? null
+                  : () => _answer(OrderShareChoice.decline),
+              child: Text(l10n.phoneShareNotNow),
+            ),
+            second: FilledButton(
+              onPressed: _saving ? null : () => _answer(OrderShareChoice.share),
+              child: _saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l10n.phoneShareAction),
+            ),
           ),
         ],
       ),

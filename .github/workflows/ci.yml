@@ -1254,17 +1254,22 @@ jobs:
           echo "sessions on the template besides this one: $n"
           if [ "$n" != "0" ]; then
             psql "$DB" -At -c "select format('  session: pid=%s user=%s type=%s', pid, usename, coalesce(backend_type,'client backend')) from pg_stat_activity where datname='postgres' and pid <> pg_backend_pid()" | sed '/^$/d'
-            psql "$DB" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET cron.database_name = 'background_scratch'" >/dev/null
-            if [ "$(psql "$DB" -At -c "select count(*) from pg_settings where name='pg_net.database_name'")" != "0" ]; then
-              psql "$DB" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET pg_net.database_name = 'background_scratch'" >/dev/null
-            fi
-            psql "$DB" -At -c "select 1 from pg_database where datname='background_scratch'" | grep -q 1 \
-              || psql "$DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE background_scratch" >/dev/null
             name=$(docker ps --format '{{.Names}}' | grep -m1 '^supabase_db_' || true)
             if [ -z "$name" ]; then
               echo "::error::the runner could not give me a clean database: no supabase_db_ container to restart, so the background workers cannot be moved off the template"
               exit 1
             fi
+            psql "$DB" -At -c "select 1 from pg_database where datname='background_scratch'" | grep -q 1 \
+              || psql "$DB" -v ON_ERROR_STOP=1 -c "CREATE DATABASE background_scratch" >/dev/null
+            # The GUCs are written to the container's own postgresql.conf rather than
+            # through ALTER SYSTEM: cron.database_name is superuser-only and the
+            # `postgres` role in this image is refused it (measured: "permission denied
+            # to set parameter cron.database_name", job 149361861487). Editing the file
+            # inside the container is the same change without needing that privilege.
+            printf "cron.database_name = 'background_scratch'\npg_net.database_name = 'background_scratch'\n" > /tmp/background_workers.conf
+            docker cp /tmp/background_workers.conf "$name":/tmp/background_workers.conf >/dev/null
+            docker exec "$name" bash -lc 'cat /tmp/background_workers.conf >> "$PGDATA/postgresql.conf"'
+            docker exec "$name" bash -lc 'tail -2 "$PGDATA/postgresql.conf"'
             echo "restarting $name so pg_cron and pg_net reconnect to background_scratch"
             docker restart "$name" >/dev/null
             wait_ready || { echo "::error::the runner could not give me a clean database: the database did not come back after the restart"; exit 1; }

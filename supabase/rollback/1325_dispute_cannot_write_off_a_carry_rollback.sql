@@ -1,16 +1,30 @@
 -- Rollback for 1325: restore admin_resolve_cash_dispute to the body it had before this file.
 --
 -- Restored whole, not by reversing a string: the pre-image is the composed body 1174 + 1289, 7582
--- characters, prosrc md5 825487c7244e104d9b3cc6fc4670e015. The guard refuses to touch a body that
--- is not this file's, and the postcheck proves the restored body is the pinned pre-image.
+-- characters, prosrc md5 825487c7244e104d9b3cc6fc4670e015.
+--
+-- TWO BODIES ARE ACCEPTABLE HERE AND NO THIRD ONE IS. The pre-image is what 1325 replaced; the
+-- post-image is what 1325 installed, prosrc md5 966b1af899bc71adb835b9b80954ff87. A body that is
+-- neither belongs to a later change that patched this function after 1325 ran. Restoring the
+-- pre-image over it would silently un-apply that later change and then report success, because the
+-- postcheck would find exactly the pre-image it pinned. So the guard refuses the third case and
+-- says so, rather than rolling back something it does not own.
 
 DO $pre$
-DECLARE v_def text;
+DECLARE v_src text; v_md5 text;
 BEGIN
-  v_def := pg_get_functiondef('public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure);
-  IF position('CARRIED_SHORTFALL_NOT_UPHELD_BY_DISPUTE' in v_def) = 0 THEN
-    RAISE NOTICE '1325 rollback: admin_resolve_cash_dispute carries no carried-shortfall refusal; nothing to roll back';
+  SELECT p.prosrc INTO v_src FROM pg_proc p
+   WHERE p.oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure;
+  IF v_src IS NULL THEN
+    RAISE EXCEPTION '1325 rollback: public.admin_resolve_cash_dispute(uuid,boolean,text) does not exist';
+  END IF;
+  v_md5 := md5(v_src);
+  IF v_md5 = '825487c7244e104d9b3cc6fc4670e015' THEN
+    RAISE NOTICE '1325 rollback: the installed body is the pre-image, so this file is not applied; nothing to roll back';
     RETURN;
+  END IF;
+  IF v_md5 <> '966b1af899bc71adb835b9b80954ff87' THEN
+    RAISE EXCEPTION '1325 rollback: the installed body is neither the pre-image (825487c7244e104d9b3cc6fc4670e015) nor the post-image (966b1af899bc71adb835b9b80954ff87), so a later change owns this function and rolling 1325 back would silently un-apply it. Nothing has been changed by this attempt.';
   END IF;
 END
 $pre$;
@@ -21,7 +35,6 @@ CREATE OR REPLACE FUNCTION public.admin_resolve_cash_dispute(p_queue_id uuid, p_
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   q public.cash_settlement_queue%ROWTYPE;
   v_ob public.driver_obligations%ROWTYPE;

@@ -14,10 +14,21 @@
 -- was closed is still wrong if the closure should not have happened. The trail made the branch look
 -- fixed the way a green check list makes a file that refuses to apply look tested.
 --
--- WHAT THIS FILE CHANGES. One refusal in the uphold branch, before anything is written, so a
--- refused call changes nothing: the obligation keeps its state and the queue row stays disputed for
--- a human. The reopen direction is deliberately untouched, because reopening only ever restores a
--- debt and cannot lose money.
+-- WHAT THIS FILE CHANGES. One refusal in the uphold branch, before anything about the money is
+-- written: the obligation keeps its state and the queue row stays disputed for a human. The reopen
+-- direction is deliberately untouched, because reopening only ever restores a debt and cannot lose
+-- money.
+--
+-- THE REFUSAL LEAVES A TRACE. It writes one audit row before it returns, through the same
+-- log_admin_action the waive path uses, because the money being safe is not the whole requirement:
+-- a run of admins trying to write off carries is a thing the owner should be able to see, and a
+-- refusal that leaves no trace makes that run invisible. Nothing about the carry or the case moves.
+--
+-- THE PRE-IMAGE AND THE POST-IMAGE ARE BOTH PINNED. This file refuses to run against a body that is
+-- not the pre-image, and its postcheck proves the body it installed is the post-image - not merely
+-- that some refusal is present. The rollback pins the same pair and refuses when the installed body
+-- is neither, because a body that is neither belongs to a later change, and restoring the pre-image
+-- over it would silently un-apply that change and then report success.
 --
 -- THE REFUSAL NAMES THE ROUTE. A door that only says no gets worked around, so the payload says
 -- which routes can close a carry - the merchant's own confirmation of the obligation, or the
@@ -59,7 +70,6 @@ CREATE OR REPLACE FUNCTION public.admin_resolve_cash_dispute(p_queue_id uuid, p_
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   q public.cash_settlement_queue%ROWTYPE;
   v_ob public.driver_obligations%ROWTYPE;
@@ -104,6 +114,16 @@ BEGIN
     -- only says no gets worked around. The reopen direction below is untouched: reopening only ever
     -- restores a debt, so it cannot lose money and does not need this guard.
     IF v_ob.carried_at IS NOT NULL THEN
+      -- Logged before the return, and only the log: no obligation update, no queue stamp, no
+      -- notification. The trace is the point - an admin who tries this is visible to the owner, and
+      -- the row he tried it on is untouched.
+      PERFORM public.log_admin_action(
+        'OBLIGATION_CARRY_NOT_WRITTEN_OFF_BY_DISPUTE', 'driver_obligation',
+        v_ob.id::text, NULL,
+        jsonb_build_object('queue_id', q.id, 'amount', v_ob.amount, 'carried_at', v_ob.carried_at,
+                           'region_id', v_region),
+        COALESCE(NULLIF(v_notes, ''), 'upholding a settlement on a carried shortfall was refused'),
+        'GLOBAL');
       RETURN jsonb_build_object(
         'ok', false,
         'code', 'CARRIED_SHORTFALL_NOT_UPHELD_BY_DISPUTE',
@@ -223,22 +243,59 @@ END;
 $function$;
 
 DO $pc$
-DECLARE v_def text; v_n integer;
+DECLARE v_def text; v_n integer; v_bare text; v_guard integer; v_write integer;
   v_ref constant text := $q$    IF v_ob.carried_at IS NOT NULL THEN$q$;
 BEGIN
   v_def := pg_get_functiondef('public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure);
-  v_n := (length(v_def) - length(replace(v_def, v_ref, ''))) / length(v_ref);
+
+  -- A count over the definition as text proves presence, not position, and a comment carrying the
+  -- guard line would satisfy it after the real guard was deleted. Strip the full-line comments
+  -- first, then count, then place the guard relative to the first write.
+  SELECT string_agg(l, E'\n') INTO v_bare
+    FROM unnest(string_to_array(v_def, E'\n')) AS l
+   WHERE btrim(l) NOT LIKE '--%';
+
+  v_n := (length(v_bare) - length(replace(v_bare, v_ref, ''))) / length(v_ref);
   IF v_n <> 1 THEN
-    RAISE EXCEPTION '1325 postcheck: the carried-shortfall refusal appears % times in the uphold branch, expected 1', v_n;
+    RAISE EXCEPTION '1325 postcheck: the carried-shortfall guard appears % times in the definition with its comments stripped, expected 1', v_n;
   END IF;
-  IF position('CARRIED_SHORTFALL_NOT_UPHELD_BY_DISPUTE' in v_def) = 0 THEN
+
+  -- One assertion the postcheck checker can resolve against the pre-image, so this block is not
+  -- wholly unreadable to it: the guard is not in the body this file replaced, so finding it here can
+  -- only be this file's doing. The checks below it are the stricter ones, on the comment-stripped
+  -- text, and a tool that cannot strip comments reports them as out of reach rather than clean.
+  IF position(v_ref in v_def) = 0 THEN
+    RAISE EXCEPTION '1325 postcheck: the carried-shortfall guard is not in the installed body at all';
+  END IF;
+
+  v_guard := position(v_ref in v_bare);
+  v_write := position('UPDATE public.' in v_bare);
+  IF v_write = 0 THEN
+    RAISE EXCEPTION '1325 postcheck: the body has no UPDATE at all, so the guard cannot be before one';
+  END IF;
+  IF v_guard = 0 OR v_guard > v_write THEN
+    RAISE EXCEPTION '1325 postcheck: the guard sits at % and the first write at %, so the guard does not run before anything is written', v_guard, v_write;
+  END IF;
+
+  IF position('CARRIED_SHORTFALL_NOT_UPHELD_BY_DISPUTE' in v_bare) = 0 THEN
     RAISE EXCEPTION '1325 postcheck: the refusal does not name itself';
   END IF;
-  IF position('admin_cash_dispute_upheld' in v_def) = 0 THEN
+  IF position('OBLIGATION_CARRY_NOT_WRITTEN_OFF_BY_DISPUTE' in v_bare) = 0 THEN
+    RAISE EXCEPTION '1325 postcheck: the refusal leaves no audit trace';
+  END IF;
+  IF position('admin_cash_dispute_upheld' in v_bare) = 0 THEN
     RAISE EXCEPTION '1325 postcheck: 1289 attribution stamp is gone from the body this file wrote';
   END IF;
-  IF position('REOPEN_CARRY_STATE_UNRESOLVED' in v_def) = 0 THEN
+  IF position('REOPEN_CARRY_STATE_UNRESOLVED' in v_bare) = 0 THEN
     RAISE EXCEPTION '1325 postcheck: 1289 reopen branch is gone from the body this file wrote';
+  END IF;
+
+  -- The post-image, not just "a refusal is in there somewhere". If this file's own text changes,
+  -- this literal changes with it; if something else patched the body after this file ran, the
+  -- rollback sees a body that is neither pre-image nor post-image and refuses.
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure))
+     <> '966b1af899bc71adb835b9b80954ff87' THEN
+    RAISE EXCEPTION '1325 postcheck: the installed body is not the post-image this file wrote (prosrc md5 %, expected 966b1af899bc71adb835b9b80954ff87)', md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.admin_resolve_cash_dispute(uuid,boolean,text)'::regprocedure));
   END IF;
 END
 $pc$;

@@ -4,9 +4,14 @@
 -- difference is carried_at on the obligation. If the refusal were keyed on the queue state, the
 -- amount, the merchant or the settled_by, the control would move too and the assertions say so.
 --
--- A REFUSAL MUST MOVE NOTHING. The carry is asserted still open, still carrying its marker, with
--- its queue row still disputed and no resolved_at, because the refusal sits before the first write.
--- A refusal that resolves the case it refused is a refusal that quietly closed a case.
+-- A REFUSAL MUST MOVE NOTHING ABOUT THE MONEY. The carry is asserted still open, still carrying its
+-- marker, with its queue row still disputed and no resolved_at, because the refusal sits before the
+-- first write. A refusal that resolves the case it refused is a refusal that quietly closed a case.
+--
+-- A REFUSAL MUST LEAVE A TRACE. It writes one audit row naming the admin and the obligation, because
+-- the money being safe is not the whole requirement: a run of admins trying to write off carries has
+-- to be visible. The assertion is on the row, its action, its resource and its actor, not on whether
+-- something was written somewhere.
 --
 -- THE SAFE DIRECTION IS UNTOUCHED. Ruling for the shop on the same carry still works, because
 -- reopening only ever restores a debt. That is the half of this door that must keep working, and
@@ -122,6 +127,17 @@ BEGIN
   ASSERT q.state = 'disputed' AND q.resolved_at IS NULL,
     format('the refused case is %s with resolved_at %s: a refusal must leave the case for a human',
            q.state, coalesce(q.resolved_at::text, 'null'));
+
+  -- The trace: one row, the right action, the right obligation, and the admin who tried it.
+  ASSERT (SELECT count(*) FROM public.audit_log
+           WHERE action = 'OBLIGATION_CARRY_NOT_WRITTEN_OFF_BY_DISPUTE'
+             AND resource = 'driver_obligation'
+             AND resource_id = ob_carry::text
+             AND actor = ad) = 1,
+    format('the refusal left %s audit row(s) for the carry and the admin, expected exactly 1',
+           (SELECT count(*) FROM public.audit_log
+             WHERE action = 'OBLIGATION_CARRY_NOT_WRITTEN_OFF_BY_DISPUTE'
+               AND resource_id = ob_carry::text));
 
   -- the control: an ordinary case upholds as it always did
   v := public.admin_resolve_cash_dispute(q_plain, true, 'uphold it');

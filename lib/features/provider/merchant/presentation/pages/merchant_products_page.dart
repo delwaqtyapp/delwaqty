@@ -126,6 +126,10 @@ class _MerchantProductsPageState extends ConsumerState<MerchantProductsPage> {
               onChanged: (value) => setState(() => _searchQuery = value),
             ),
           ),
+          _CatalogCapNotice(
+            shown: productsAsync.value?.length,
+            total: ref.watch(merchantProductsCountProvider).value,
+          ),
           Expanded(
             child: productsAsync.when(
               loading: () => ListView.builder(
@@ -414,6 +418,58 @@ class _ProductCard extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Says out loud that the list below is shorter than the catalog.
+///
+/// The products read is a set-returning RPC, so PostgREST's `max_rows` (1000)
+/// cuts it off with no error and no marker; the screen used to present whatever
+/// arrived as the merchant's whole catalog. The total comes from
+/// `get_my_products_count`, and this draws nothing at all unless that total is
+/// known and genuinely larger than what loaded, so a normal merchant never sees
+/// a line about a cap that is not touching them.
+class _CatalogCapNotice extends StatelessWidget {
+  const _CatalogCapNotice({required this.shown, required this.total});
+
+  final int? shown;
+  final int? total;
+
+  @override
+  Widget build(BuildContext context) {
+    final shownCount = shown;
+    final totalCount = total;
+    if (shownCount == null || totalCount == null || totalCount <= shownCount) {
+      return const SizedBox.shrink();
+    }
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.warningLight.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 18,
+            color: AppColors.warningLight,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.merchantProductsCappedNotice(shownCount, totalCount),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: AppColors.warningTextLight),
+            ),
+          ),
+        ],
       ),
     );
   }

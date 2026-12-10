@@ -3,10 +3,23 @@ import 'package:delwaqty/features/provider/merchant/data/datasources/remote/supa
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_order.dart';
 import 'package:delwaqty/features/provider/merchant/domain/entities/merchant_stats.dart';
 import 'package:delwaqty/features/provider/merchant/domain/repositories/merchant_dashboard_repository.dart';
+import 'package:delwaqty/features/provider/merchant/domain/repositories/merchant_products_counter.dart';
 
-class MerchantDashboardRepositoryImpl implements MerchantDashboardRepository {
+class MerchantDashboardRepositoryImpl
+    implements MerchantDashboardRepository, MerchantProductsCounter {
   MerchantDashboardRepositoryImpl(this._dataSource);
   final SupabaseMerchantDashboardDataSource _dataSource;
+
+  /// Exact catalog size, so the products screen can say how many rows the list
+  /// read is not showing instead of presenting a capped list as the whole set.
+  @override
+  Future<int> getMerchantProductsCount(String merchantId) async {
+    try {
+      return await _dataSource.getMerchantProductsCount(merchantId);
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
 
   @override
   Future<MerchantStats> getMerchantStats(String merchantId) async {

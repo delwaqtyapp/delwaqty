@@ -241,7 +241,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
   /// account) offer "Set a password" to password-less accounts, then ask once
   /// to save the account. The saved entry holds a refresh token, never a
   /// password.
+  ///
+  /// The router sends an authenticated member to /home the moment the state
+  /// turns authenticated, and its listener is registered before this page's,
+  /// so the first secure-storage read below usually outlives this page. Every
+  /// prompt is therefore shown from the navigator's own context, which
+  /// survives the page, and the guard is on that context. Guarding on this
+  /// page's `mounted` is what silently dropped the save offer: nothing was
+  /// stored, the form's switch stayed on, and the fingerprint button kept
+  /// answering "sign in once first" to a member who had just done exactly
+  /// that.
   Future<void> _handleSessionSave() async {
+    final host = Navigator.of(context, rootNavigator: true).context;
     final typed = _emailController.text.trim();
     try {
       final user = ref
@@ -249,10 +260,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
           .whenOrNull(authenticated: (u) => u);
       if (user == null) return;
       final store = ref.read(savedSessionStoreProvider);
+      final svc = ref.read(savedSessionServiceProvider);
       // Old password-based entries are deleted on the next successful login.
       await _dropLegacyEntry(user.id);
       if (await store.isSaved(user.id)) return;
-      final svc = ref.read(savedSessionServiceProvider);
       if (svc.needsPassword && mounted) {
         final set = await showSetPasswordSheet(context, ref);
         if (set && mounted) {
@@ -269,21 +280,23 @@ class _LoginPageState extends ConsumerState<LoginPage>
           ) ??
           typed;
       final token = svc.currentRefreshToken;
-      if (label.isEmpty || token == null || !mounted) return;
+      if (label.isEmpty || token == null) return;
       if (_saveOff) return;
       if (!await store.available()) return;
-      final save = await _askSaveAccount() ?? false;
+      if (!host.mounted) return;
+      final save = await _askSaveAccount(host);
+      // Only "Not now" is an answer. A sheet dismissed with the back button or
+      // a tap outside used to switch the feature off for good.
+      if (save == null) return;
       if (!save) {
         await _setSaveOff(true);
-        if (mounted) {
-          context.showAppSnackBar(
-            AppLocalizations.of(context).saveAccountOffNotice,
-          );
+        if (host.mounted) {
+          host.showAppSnackBar(AppLocalizations.of(host).saveAccountOffNotice);
         }
         return;
       }
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context);
+      if (!host.mounted) return;
+      final l10n = AppLocalizations.of(host);
       final ok = await store.save(
         userId: user.id,
         label: label,
@@ -292,14 +305,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
         name: svc.currentName,
         google: svc.currentIsGoogle,
       );
-      if (!mounted) return;
+      if (!host.mounted) return;
       if (ok) {
-        context.showAppSnackBar(l10n.accountSaved);
-        context.showAppSnackBar(l10n.savedAccountStaysSignedIn);
+        host.showAppSnackBar(l10n.accountSaved);
+        host.showAppSnackBar(l10n.savedAccountStaysSignedIn);
       } else {
-        context.showAppSnackBar(l10n.fingerprintSavedAccountsOff);
+        host.showAppSnackBar(l10n.fingerprintSavedAccountsOff);
       }
-      await _loadSavedAccounts();
+      if (mounted) await _loadSavedAccounts();
     } catch (_) {}
   }
 
@@ -532,11 +545,14 @@ class _LoginPageState extends ConsumerState<LoginPage>
     } catch (_) {}
   }
 
-  Future<bool?> _askSaveAccount() {
-    final l10n = AppLocalizations.of(context);
+  /// The save offer. [host] is the navigator's context, so the sheet does not
+  /// vanish with the login page it was started from. True on "Yes, turn on",
+  /// false on "Not now", null when the sheet was dismissed.
+  Future<bool?> _askSaveAccount(BuildContext host) {
+    final l10n = AppLocalizations.of(host);
     {
       return showModalBottomSheet<bool>(
-        context: context,
+        context: host,
         showDragHandle: true,
         builder: (ctx) => SafeArea(
           child: Padding(

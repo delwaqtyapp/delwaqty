@@ -620,22 +620,6 @@ gate() {
     fi
   fi
 
-  # 5. master revert: the PR puts a file back to the version master had before master last changed it
-  if [ "$MUTANT" != "no_master_revert" ]; then
-    local reverted; reverted=$(jq -r '(.reverts // [])[]?' "$dir/pr.json")
-    if [ -n "$reverted" ]; then
-      echo "REFUSED: this PR restores the previous version of files the base branch changed on purpose since:"
-      printf '%s\n' "$reverted" | sed 's/^/  /'
-      fails=$((fails+1))
-    fi
-    local unread_rv; unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$dir/pr.json")
-    if [ -n "$unread_rv" ]; then
-      echo "REFUSED: could not tell whether this PR restores the previous version of a file the base branch changed. This is a read failure, not a revert; re-run the gate:"
-      printf '%s\n' "$unread_rv" | sed 's/^/  /'
-      fails=$((fails+1))
-    fi
-  fi
-
   if [ "$fails" -gt 0 ]; then
     echo "NOT MERGEABLE: $fails refusal(s)"
     # A head nobody has verdicted yet is not a refusal - nothing has been judged, and the verdicts
@@ -825,11 +809,20 @@ APPROVED BY: security reviewer
 
   # detect_reverts() against a stub API: the two reads are what populate `reverts`, so a broken
   # detector has to turn a case red. The stub answers from files named for the request.
-  mkdir -p "$tmp/stub"
+  mkdir -p "$tmp/stub"; REVERT_RETRY_SLEEP=0
+  # the body, then the status line rapi asks curl for: the message decides it, as GitHub's would
+  stub_reply() {
+    local st=200 m; m=$(jq -r 'if type == "object" then (.message // "") else "" end' "$1" 2>/dev/null)
+    case "$m" in "") ;; "Not Found") st=404 ;; "Server Error") st=500 ;; *) st=403 ;; esac
+    cat "$1"; printf '\n%s' "$st"
+  }
   stub_api() {
-    case "$1" in
-      */commits\?*path=f.txt*) cat "$tmp/stub/commits_f.txt" 2>/dev/null || return 22 ;;
-      */contents/f.txt\?ref=p0) cat "$tmp/stub/contents_p0_f.txt" 2>/dev/null || return 22 ;;
+    local u; for u; do :; done   # the URL is the last argument; rapi puts curl flags before it
+    case "$u" in
+      */commits\?*path=f.txt*)
+        if [ -f "$tmp/stub/commits_f.txt.first" ]; then stub_reply "$tmp/stub/commits_f.txt.first"; rm -f "$tmp/stub/commits_f.txt.first"; return 0; fi
+        [ -f "$tmp/stub/commits_f.txt" ] || return 22; stub_reply "$tmp/stub/commits_f.txt" ;;
+      */contents/f.txt\?ref=p0) [ -f "$tmp/stub/contents_p0_f.txt" ] || return 22; stub_reply "$tmp/stub/contents_p0_f.txt" ;;
       *) return 22 ;;
     esac
   }
@@ -839,7 +832,7 @@ APPROVED BY: security reviewer
     [ -z "$3" ] || printf '%s' "$3" > "$tmp/stub/commits_f.txt"
     [ -z "$4" ] || printf '%s' "$4" > "$tmp/stub/contents_p0_f.txt"
     printf '%s' "[{\"filename\":\"f.txt\",\"status\":\"modified\",\"sha\":\"${5:-BLOBB}\"}]" > "$tmp/stub_files.json"
-    out=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
+    out=$( api() { stub_api "$@"; }; REVERT_FILE_CAP=${6:-100} detect_reverts "https://stub" base "$tmp/stub_files.json" )
     if [ "$want" = EMPTY ]; then [ -z "$out" ] || ok=0; else grep -qE -- "$want" <<<"$out" || ok=0; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"; else failn=$((failn+1)); echo "FAIL  $name (got: ${out:-nothing})"; fi
   }
@@ -851,8 +844,26 @@ APPROVED BY: security reviewer
   det_case "v5 a merge as the latest commit touching the file is refused" '^unreadable	f.txt.*merge' '[{"sha":"c0","parents":[{"sha":"p0"},{"sha":"p1"}]}]' '{"sha":"BLOBB"}'
   det_case "v6 a forbidden contents read is unreadable, not absent" '^unreadable	f.txt' "$c1" '{"message":"Forbidden"}'
   det_case "v7 a file that did not exist before master's change has nothing to restore" EMPTY "$c1" '{"message":"Not Found"}'
+  det_retry_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"API rate limit exceeded"}' > "$tmp/stub/commits_f.txt.first"
+    printf '%s' "$c1" > "$tmp/stub/commits_f.txt"; printf '%s' '{"sha":"BLOBB"}' > "$tmp/stub/contents_p0_f.txt"
+    printf '%s' '[{"filename":"f.txt","status":"modified","sha":"BLOBB"}]' > "$tmp/stub_files.json"
+    local o; o=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
+    if grep -q '^revert	f.txt' <<<"$o"; then pass=$((pass+1)); echo "PASS  v9 a rate limit that clears on the retry is read, not refused"
+    else failn=$((failn+1)); echo "FAIL  v9 a rate limit that clears on the retry is read, not refused (got: ${o:-nothing})"; fi; }
+  det_retry_case
+  det_five_case() { rm -f "$tmp/stub"/*; printf '%s' '{"message":"Server Error"}' > "$tmp/stub/commits_f.txt.first"
+    printf '%s' "$c1" > "$tmp/stub/commits_f.txt"; printf '%s' '{"sha":"BLOBB"}' > "$tmp/stub/contents_p0_f.txt"
+    printf '%s' '[{"filename":"f.txt","status":"modified","sha":"BLOBB"}]' > "$tmp/stub_files.json"
+    local o; o=$( api() { stub_api "$@"; }; detect_reverts "https://stub" base "$tmp/stub_files.json" )
+    if grep -q '^unreadable	f.txt' <<<"$o"; then pass=$((pass+1)); echo "PASS  v11 a server error is not retried: it is unreadable"
+    else failn=$((failn+1)); echo "FAIL  v11 a server error is not retried: it is unreadable (got: ${o:-nothing})"; fi; }
+  det_five_case
+  det_case "v12 a parents field that is not a list is not called a merge" '^unreadable	f.txt.*no readable parents list' '[{"sha":"c0","parents":null}]' '{"sha":"BLOBB"}'
+  det_case "v10 files past the cap are unreadable, not unchecked" '^unreadable	f.txt.*more than 0 files' "$c1" '{"sha":"BLOBA"}' BLOBB 0
   det_case "v8 a file with no history on the base branch is new" EMPTY '[]' ''
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[],\"revert_unreadable\":[\"lib/features/cart/presentation/cart_page.dart: the commit list request failed\"]}" > "$tmp/revert_unread.json"
+  run_case "u4 a revert with no verdict at the head is a refusal, not NO VERDICT YET" 2 "$tmp/revert.json" "CI lane" "" "$tmp/f.json" "" "restores the previous version"
+  run_case "u5 an unreadable revert check with no verdict at the head is a refusal" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/f.json" "" "read failure, not a revert"
   run_case "u3 an unreadable revert check refuses and says it is a read failure" 2 "$tmp/revert_unread.json" "CI lane" "" "$tmp/a.json" "" "This is a read failure, not a revert"
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
@@ -1154,9 +1165,12 @@ mutations() {
   mutate no_money_paths a
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3
+  mutate no_master_revert u2 u3 u4 u5
   mutate swallow_revert_read_failure v3 v4 v6
   mutate first_parent_blind v5
+  mutate no_revert_retry v9
+  mutate no_revert_cap v10
+  mutate retry_server_errors v11
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
@@ -1196,22 +1210,50 @@ api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.g
 # before master's latest change has no earlier version to restore either. Only a normal one-parent commit
 # is walked back; a merge is refused, because first-parent state is not necessarily the pre-change blob.
 # MUTANT swallow_revert_read_failure and first_parent_blind remove those two rules so the suite shows them.
+# rapi: api() that reads the HTTP status, so a failed request cannot look like an empty answer.
+#   200 and 404 are answers (a 404 is what the caller is looking for on a file that did not exist).
+#   403 and 429 are rate limits: one retry after a short pause, and if the retry also fails the body is
+#   returned as it came, so the caller refuses with its own wording. Anything else (a 5xx, a dropped
+#   connection) is a failed request and returns non-zero. Only 403 and 429 are retried.
+rapi() {
+  local out code body rc=0 tried=0
+  while :; do
+    out=$(api -w $'\n%{http_code}' "$@") && rc=0 || rc=$?
+    code=${out##*$'\n'}; body=${out%$'\n'*}
+    if [ "$rc" != 0 ]; then printf '%s' "$body"; return 1; fi
+    case "$code" in
+      200|404) printf '%s' "$body"; return 0 ;;
+      403|429) ;;
+      5??) [ "$MUTANT" = "retry_server_errors" ] || { printf '%s' "$body"; return 1; } ;;
+      *) printf '%s' "$body"; return 1 ;;
+    esac
+    if [ "$tried" = 1 ] || [ "$MUTANT" = "no_revert_retry" ]; then printf '%s' "$body"; return 0; fi
+    tried=1; sleep "${REVERT_RETRY_SLEEP:-2}"
+  done
+}
+
+# At most REVERT_FILE_CAP files are checked (two reads each). Files past the cap are reported
+# unreadable, so a large PR refuses rather than passing unchecked.
 detect_reverts() {
-  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob
+  local base_url=$1 base=$2 files=$3 path blob enc resp np prev pblob seen=0 cap=${REVERT_FILE_CAP:-100}
+  [ "$MUTANT" != "no_revert_cap" ] || cap=1000000
   unread() { [ "$MUTANT" = "swallow_revert_read_failure" ] && return 0; printf 'unreadable\t%s\t%s\n' "$1" "$2"; }
   while IFS=$'\t' read -r path blob; do
     [ -n "$path" ] || continue
+    seen=$((seen+1))
+    if [ "$seen" -gt "$cap" ]; then unread "$path" "more than $cap files changed, so the revert check stopped at the cap (REVERT_FILE_CAP) and did not read this one"; continue; fi
     enc=$(printf '%s' "$path" | jq -sRr @uri)
     if [ -z "$blob" ]; then unread "$path" "the pull request files list gave no blob id for it"; continue; fi
-    resp=$(api "$base_url/commits?sha=$base&path=$enc&per_page=1") || { unread "$path" "the commit list request failed"; continue; }
+    resp=$(rapi "$base_url/commits?sha=$base&path=$enc&per_page=1") || { unread "$path" "the commit list request failed"; continue; }
     if ! printf '%s' "$resp" | jq -e 'type == "array"' >/dev/null 2>&1; then unread "$path" "the commit list did not come back as a list (rate limit, permission or truncated response)"; continue; fi
     [ "$(printf '%s' "$resp" | jq 'length')" != 0 ] || continue
-    np=$(printf '%s' "$resp" | jq -r '.[0].parents | if type == "array" then length else -1 end')
+    np=$(printf '%s' "$resp" | jq -r '.[0].parents | if type == "array" then length else "bad" end')
+    if [ "$np" = bad ]; then unread "$path" "the latest commit touching it has no readable parents list"; continue; fi
     if [ "$np" = 0 ]; then continue; fi
     if [ "$MUTANT" != "first_parent_blind" ] && [ "$np" != 1 ]; then unread "$path" "the latest commit touching it on the base branch is a merge, so its first parent is not necessarily the version before the change"; continue; fi
     prev=$(printf '%s' "$resp" | jq -r '.[0].parents[0].sha // empty')
     if [ -z "$prev" ]; then unread "$path" "the latest commit touching it has no readable parent"; continue; fi
-    resp=$(api "$base_url/contents/$enc?ref=$prev") || { unread "$path" "the contents request failed"; continue; }
+    resp=$(rapi "$base_url/contents/$enc?ref=$prev") || { unread "$path" "the contents request failed"; continue; }
     pblob=$(printf '%s' "$resp" | jq -r 'if type == "object" then (.sha // empty) else empty end' 2>/dev/null)
     if [ -z "$pblob" ]; then
       if printf '%s' "$resp" | jq -e 'type == "object" and .message == "Not Found"' >/dev/null 2>&1; then continue; fi
@@ -1260,6 +1302,27 @@ gos_at_head() {
 # entry point from production is what hid this. The refusal lives in gate() now, judged by what a
 # disagreement costs: a lane the verdicts name as a producer may not approve, and a head where
 # nobody named as a producer approves is still a pass (#1620).
+# revert_refusal <dir> -> prints the refusal and returns 0 when pr.json says this head restores a file
+# master changed, or that the check could not be read. It does not depend on any verdict: no GO can
+# clear it, so judge_head() calls it before the no-verdict path returns, and the result is a failure.
+revert_refusal() {
+  [ "$MUTANT" != "no_master_revert" ] || return 1
+  local reverted unread_rv rc=1
+  reverted=$(jq -r '(.reverts // [])[]?' "$1/pr.json")
+  unread_rv=$(jq -r '(.revert_unreadable // [])[]?' "$1/pr.json")
+  if [ -n "$reverted" ]; then
+    echo "REFUSED: this PR restores the previous version of files the base branch changed on purpose since. No verdict can clear this:"
+    printf '%s\n' "$reverted" | sed 's/^/  /'
+    rc=0
+  fi
+  if [ -n "$unread_rv" ]; then
+    echo "REFUSED: could not tell whether this PR restores the previous version of a file the base branch changed. This is a read failure, not a revert; re-run the gate:"
+    printf '%s\n' "$unread_rv" | sed 's/^/  /'
+    rc=0
+  fi
+  return $rc
+}
+
 judge_head() { # <dir> [approved] [produced_raw]
   local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
   head=$(jq -r .head "$dir/pr.json")
@@ -1268,6 +1331,7 @@ judge_head() { # <dir> [approved] [produced_raw]
   ngo=$(gos_at_head "$dir/comments.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
+  if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
   # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
   # and states no producer is not this case - gate() refuses it and the lane re-posts.

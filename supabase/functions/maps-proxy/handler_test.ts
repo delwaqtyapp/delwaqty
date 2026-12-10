@@ -28,12 +28,20 @@ function stubFetch(captured: { url: string | null }): () => void {
   };
 }
 
-async function post(kind: string, params: Record<string, string>) {
+async function post(
+  kind: string,
+  params: Record<string, string>,
+  sessiontoken?: string,
+) {
   return await handleRequest(
     new Request("http://localhost/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind, params }),
+      body: JSON.stringify(
+        sessiontoken !== undefined
+          ? { kind, params, sessiontoken }
+          : { kind, params },
+      ),
     }),
   );
 }
@@ -84,6 +92,45 @@ Deno.test("handler: caller-supplied key in details params is dropped", async () 
     if (captured.url.includes(ATTACKER_KEY)) {
       throw new Error(
         `caller-supplied key leaked into the Google call: ${captured.url}`,
+      );
+    }
+  } finally {
+    restore();
+    Deno.env.delete("GOOGLE_MAPS_SERVER_KEY");
+  }
+});
+
+// TEST 3 — session-token guard: the client-generated session token must
+// reach Google UNCHANGED. Billing sessions are created client-side; the
+// token is what attributes each call to a user's session. Without this
+// test, a refactor could drop the forwarding while every other test stays
+// green and billing changes silently — every call would bill on the server
+// key with no per-user attribution, which is exactly the attribution this
+// whole move exists for. The handler forwards the top-level `sessiontoken`
+// from the POST body as the `sessiontoken` query param on the outgoing
+// Google call; this test proves it by assertion, so it goes red if the
+// forwarding is ever removed.
+const SESSION_TOKEN = "tok-9f3a7c2e";
+
+Deno.test("handler: sessiontoken is forwarded to Google unchanged", async () => {
+  Deno.env.set("GOOGLE_MAPS_SERVER_KEY", SERVER_KEY);
+  const captured = { url: null as string | null };
+  const restore = stubFetch(captured);
+  try {
+    const res = await post("autocomplete", { input: "cai" }, SESSION_TOKEN);
+    if (res.status !== 200) {
+      throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    }
+    if (captured.url === null) throw new Error("Google was never called");
+    const url = new URL(captured.url);
+    if (url.searchParams.get("sessiontoken") !== SESSION_TOKEN) {
+      throw new Error(
+        `sessiontoken did not reach Google unchanged: ${captured.url}`,
+      );
+    }
+    if (!captured.url.includes(`sessiontoken=${SESSION_TOKEN}`)) {
+      throw new Error(
+        `sessiontoken not verbatim in the Google call: ${captured.url}`,
       );
     }
   } finally {

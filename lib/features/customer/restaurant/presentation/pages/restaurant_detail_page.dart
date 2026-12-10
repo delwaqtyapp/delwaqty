@@ -30,6 +30,7 @@ import 'package:delwaqty/shared/widgets/skeleton_loader.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
+import 'package:delwaqty/shared/widgets/horizontal_edge_fade.dart';
 
 final _merchantProvider = FutureProvider.family<Merchant?, String>((
   ref,
@@ -267,13 +268,15 @@ class _RestaurantDetailPageState extends ConsumerState<RestaurantDetailPage> {
                             const SizedBox(height: AppSpacing.d8),
                             SizedBox(
                               height: 100,
-                              child: ListView.separated(
-                                scrollDirection: Axis.horizontal,
-                                itemCount: offers.length,
-                                separatorBuilder: (_, _) =>
-                                    const SizedBox(width: AppSpacing.d12),
-                                itemBuilder: (context, index) =>
-                                    OfferBannerCard(offer: offers[index]),
+                              child: HorizontalEdgeFade(
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: offers.length,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(width: AppSpacing.d12),
+                                  itemBuilder: (context, index) =>
+                                      OfferBannerCard(offer: offers[index]),
+                                ),
                               ),
                             ),
                           ],

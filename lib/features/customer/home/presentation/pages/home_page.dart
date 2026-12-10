@@ -35,6 +35,7 @@ import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_ar
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_rating_gate.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/horizontal_edge_fade.dart';
 
 final _homeServiceCategoriesProvider = FutureProvider<List<ServiceCategory>>((
   ref,
@@ -292,15 +293,17 @@ class _CompactCategories extends ConsumerWidget {
   Widget _shimmerStrip(BuildContext context) {
     return SizedBox(
       height: _scaledStripHeight(context, _stripHeight),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-        itemCount: 8,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, _) => SizedBox(
-          width: _scaledTileWidth(context),
-          child: const ShimmerCard(),
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+          itemCount: 8,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (_, _) => SizedBox(
+            width: _scaledTileWidth(context),
+            child: const ShimmerCard(),
+          ),
         ),
       ),
     );
@@ -309,13 +312,15 @@ class _CompactCategories extends ConsumerWidget {
   Widget _buildStrip(BuildContext context, List<_TileItem> items) {
     return SizedBox(
       height: _scaledStripHeight(context, _stripHeight),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) => _buildTile(context, items[index]),
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+          itemCount: items.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) => _buildTile(context, items[index]),
+        ),
       ),
     );
   }
@@ -526,72 +531,77 @@ class _DiscoveryTabsState extends ConsumerState<_DiscoveryTabs> {
             ),
           ],
         ),
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          itemCount: _labels.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 6),
-          itemBuilder: (context, index) {
-            final selected = _selectedIndex == index;
-            return PressableScale(
-              onTap: () {
-                if (_selectedIndex == index) return;
-                setState(() => _selectedIndex = index);
-                ref.read(discoveryModeProvider.notifier).state = _modes[index];
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  gradient: selected
-                      ? const LinearGradient(
-                          colors: [
-                            AppColors.brandPurpleDeep,
-                            AppColors.brandViolet,
-                          ],
-                        )
-                      : null,
-                  color: selected ? null : Colors.transparent,
-                  borderRadius: BorderRadius.circular(999),
-                  boxShadow: selected
-                      ? [
-                          BoxShadow(
-                            color: AppColors.brandPurple.withValues(
-                              alpha: 0.28,
+        child: HorizontalEdgeFade(
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            itemCount: _labels.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (context, index) {
+              final selected = _selectedIndex == index;
+              return PressableScale(
+                onTap: () {
+                  if (_selectedIndex == index) return;
+                  setState(() => _selectedIndex = index);
+                  ref.read(discoveryModeProvider.notifier).state =
+                      _modes[index];
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: selected
+                        ? const LinearGradient(
+                            colors: [
+                              AppColors.brandPurpleDeep,
+                              AppColors.brandViolet,
+                            ],
+                          )
+                        : null,
+                    color: selected ? null : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: selected
+                        ? [
+                            BoxShadow(
+                              color: AppColors.brandPurple.withValues(
+                                alpha: 0.28,
+                              ),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
                             ),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Center(
-                  child: Text(
-                    _labels[index],
-                    style: AppTextStyles.labelLarge.copyWith(
-                      color: selected ? Colors.white : cs.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      fontSize: 13,
+                          ]
+                        : null,
+                  ),
+                  child: Center(
+                    child: Text(
+                      _labels[index],
+                      style: AppTextStyles.labelLarge.copyWith(
+                        color: selected ? Colors.white : cs.onSurfaceVariant,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                      // At large text scales a full-scale label outgrows the
+                      // pill and clips with an ellipsis; grow the labels slower
+                      // (bounded) so every tab stays readable.
+                      textScaler: TextScaler.linear(
+                        MediaQuery.textScalerOf(context)
+                            .scale(1.0)
+                            .clamp(1.0, 1.4),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.visible,
                     ),
-                    // At large text scales a full-scale label outgrows the
-                    // pill and clips with an ellipsis; grow the labels slower
-                    // (bounded) so every tab stays readable.
-                    textScaler: TextScaler.linear(
-                      MediaQuery.textScalerOf(context)
-                          .scale(1.0)
-                          .clamp(1.0, 1.4),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.visible,
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

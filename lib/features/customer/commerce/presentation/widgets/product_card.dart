@@ -78,7 +78,12 @@ class ProductCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: Text(
+                          // A discount badge is a number, not a word: it reads
+                          // "-20%" left to right whatever the page direction is.
+                          // In an RTL paragraph the sign resolves to the
+                          // paragraph direction and lands after the number.
                           '-${((1 - product.price / product.originalPrice!) * 100).round()}%',
+                          textDirection: TextDirection.ltr,
                           style: AppTextStyles.labelSmall.copyWith(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,

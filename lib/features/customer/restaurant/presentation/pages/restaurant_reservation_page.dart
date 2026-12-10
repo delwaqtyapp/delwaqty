@@ -9,6 +9,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/app_snackbar.dart';
+import 'package:delwaqty/shared/widgets/horizontal_edge_fade.dart';
 
 final _branchesProvider = FutureProvider.family<List<Branch>, String>((
   ref,
@@ -248,67 +249,68 @@ class _RestaurantReservationPageState
           // 1.8 ceiling was tuned for the 1.6 suite and clipped the day name
           // at 2.0 (8 px bottom overflow at 320 dp Arabic).
           height: MediaQuery.textScalerOf(context).scale(70),
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: dates.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final date = dates[index];
-              final isSelected = _isSameDay(date, _selectedDate);
-              final dayName = index == 0
-                  ? l10n.today
-                  : index == 1
-                  ? l10n.tomorrow
-                  : _getDayName(date.weekday, l10n);
+          child: HorizontalEdgeFade(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: dates.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final date = dates[index];
+                final isSelected = _isSameDay(date, _selectedDate);
+                final dayName = index == 0
+                    ? l10n.today
+                    : index == 1
+                    ? l10n.tomorrow
+                    : _getDayName(date.weekday, l10n);
 
-              return GestureDetector(
-                onTap: () => setState(() {
-                  _selectedDate = date;
-                  _selectedSlot = null;
-                }),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  width: 64,
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.surfaceContainerHighest.withValues(
-                            alpha: 0.5,
-                          ),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
+                return GestureDetector(
+                  onTap: () => setState(() {
+                    _selectedDate = date;
+                    _selectedSlot = null;
+                  }),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 64,
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
                       color: isSelected
                           ? theme.colorScheme.primary
-                          : theme.colorScheme.outline.withValues(alpha: 0.2),
+                          : theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: isSelected
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.outline.withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          dayName,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: isSelected
+                                ? theme.colorScheme.onPrimary
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${date.day}',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: isSelected
+                                ? theme.colorScheme.onPrimary
+                                : null,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        dayName,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: isSelected
-                              ? theme.colorScheme.onPrimary
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${date.day}',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: isSelected
-                              ? theme.colorScheme.onPrimary
-                              : null,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ],

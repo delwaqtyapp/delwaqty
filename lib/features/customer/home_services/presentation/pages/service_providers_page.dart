@@ -20,6 +20,7 @@ import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/horizontal_edge_fade.dart';
 
 final _providersForTypeProvider =
     FutureProvider.family<List<ServiceProvider>, ServiceCategoryType>((
@@ -178,25 +179,27 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
         .toList();
     return SizedBox(
       height: _pillBarHeight(context),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        itemCount: categories.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final type = categories[index];
-          final selected = type == _type;
-          return NavPillButton(
-            icon: _categoryIcon(type),
-            label: serviceTypeLabel(type, l10n),
-            isSelected: selected,
-            onTap: () => setState(() {
-              _type = type;
-              _city = null;
-            }),
-            colorScheme: Theme.of(context).colorScheme,
-          );
-        },
+      child: HorizontalEdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          itemCount: categories.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 6),
+          itemBuilder: (context, index) {
+            final type = categories[index];
+            final selected = type == _type;
+            return NavPillButton(
+              icon: _categoryIcon(type),
+              label: serviceTypeLabel(type, l10n),
+              isSelected: selected,
+              onTap: () => setState(() {
+                _type = type;
+                _city = null;
+              }),
+              colorScheme: Theme.of(context).colorScheme,
+            );
+          },
+        ),
       ),
     );
   }
@@ -212,26 +215,28 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
         '${r == r.roundToDouble() ? r.round() : r} ${l10n.km}';
     return SizedBox(
       height: _pillBarHeight(context),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-        child: Row(
-          children: [
-            Text(l10n.searchRadius, style: AppTextStyles.labelLarge),
-            const SizedBox(width: 10),
-            for (final r in options) ...[
-              NavPillButton(
-                icon: r == radius
-                    ? Icons.my_location_rounded
-                    : Icons.circle_outlined,
-                label: label(r),
-                isSelected: radius == r,
-                onTap: () => setState(() => _radiusKm = r),
-                colorScheme: Theme.of(context).colorScheme,
-              ),
-              const SizedBox(width: 6),
+      child: HorizontalEdgeFade(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Row(
+            children: [
+              Text(l10n.searchRadius, style: AppTextStyles.labelLarge),
+              const SizedBox(width: 10),
+              for (final r in options) ...[
+                NavPillButton(
+                  icon: r == radius
+                      ? Icons.my_location_rounded
+                      : Icons.circle_outlined,
+                  label: label(r),
+                  isSelected: radius == r,
+                  onTap: () => setState(() => _radiusKm = r),
+                  colorScheme: Theme.of(context).colorScheme,
+                ),
+                const SizedBox(width: 6),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -248,28 +253,30 @@ class _ServiceProvidersPageState extends ConsumerState<ServiceProvidersPage> {
     if (names.length < 2) return const SizedBox.shrink();
     return SizedBox(
       height: _pillBarHeight(context),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-        children: [
-          NavPillButton(
-            icon: Icons.public_rounded,
-            label: l10n.all,
-            isSelected: _city == null,
-            onTap: () => setState(() => _city = null),
-            colorScheme: Theme.of(context).colorScheme,
-          ),
-          for (final e in names.entries) ...[
-            const SizedBox(width: 6),
+      child: HorizontalEdgeFade(
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          children: [
             NavPillButton(
-              icon: Icons.location_city_rounded,
-              label: e.value,
-              isSelected: _city == e.key,
-              onTap: () => setState(() => _city = e.key),
+              icon: Icons.public_rounded,
+              label: l10n.all,
+              isSelected: _city == null,
+              onTap: () => setState(() => _city = null),
               colorScheme: Theme.of(context).colorScheme,
             ),
+            for (final e in names.entries) ...[
+              const SizedBox(width: 6),
+              NavPillButton(
+                icon: Icons.location_city_rounded,
+                label: e.value,
+                isSelected: _city == e.key,
+                onTap: () => setState(() => _city = e.key),
+                colorScheme: Theme.of(context).colorScheme,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

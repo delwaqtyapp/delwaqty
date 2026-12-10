@@ -10,6 +10,7 @@ import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/features/admin/financial/domain/entities/admin_financial_entities.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 class AdminTopupRequestsPage extends ConsumerStatefulWidget {
   const AdminTopupRequestsPage({super.key});
@@ -198,23 +199,30 @@ class _AdminTopupRequestsPageState
         children: [
           SizedBox(
             height: 52,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              itemCount: _statuses.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, i) {
-                final value = i == 0 ? null : _statuses[i - 1];
-                final label = i == 0 ? l10n.all : _label(value!, l10n);
-                final selected = filter == value;
-                return ChoiceChip(
-                  label: Text(label),
-                  selected: selected,
-                  onSelected: (_) =>
-                      ref.read(adminTopupStatusFilterProvider.notifier).state =
-                          value,
-                );
-              },
+            child: EdgeFade(
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                itemCount: _statuses.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, i) {
+                  final value = i == 0 ? null : _statuses[i - 1];
+                  final label = i == 0 ? l10n.all : _label(value!, l10n);
+                  final selected = filter == value;
+                  return ChoiceChip(
+                    label: Text(label),
+                    selected: selected,
+                    onSelected: (_) =>
+                        ref
+                                .read(adminTopupStatusFilterProvider.notifier)
+                                .state =
+                            value,
+                  );
+                },
+              ),
             ),
           ),
           Expanded(

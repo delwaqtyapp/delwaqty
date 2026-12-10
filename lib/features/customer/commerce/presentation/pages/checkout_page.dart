@@ -28,6 +28,7 @@ import 'package:delwaqty/shared/widgets/animated_slide_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide AuthState;
 import 'package:delwaqty/core/utils/money_format.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 class CheckoutPage extends ConsumerStatefulWidget {
   const CheckoutPage({super.key});
@@ -1364,24 +1365,28 @@ class SavedAddressChipStrip extends StatelessWidget {
       height:
           44 *
           MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6).toDouble(),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.only(top: 8),
-        itemCount: addresses.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final a = addresses[i];
-          final lat = (a['latitude'] as num?)?.toDouble();
-          final lng = (a['longitude'] as num?)?.toDouble();
-          final label = (a['label'] as String?)?.trim().isNotEmpty == true
-              ? a['label'] as String
-              : (a['address'] as String? ?? '');
-          return ChoiceChip(
-            label: Text(label),
-            selected: isSelected(a),
-            onSelected: lat == null || lng == null ? null : (_) => onSelect(a),
-          );
-        },
+      child: EdgeFade(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.only(top: 8),
+          itemCount: addresses.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            final a = addresses[i];
+            final lat = (a['latitude'] as num?)?.toDouble();
+            final lng = (a['longitude'] as num?)?.toDouble();
+            final label = (a['label'] as String?)?.trim().isNotEmpty == true
+                ? a['label'] as String
+                : (a['address'] as String? ?? '');
+            return ChoiceChip(
+              label: Text(label),
+              selected: isSelected(a),
+              onSelected: lat == null || lng == null
+                  ? null
+                  : (_) => onSelect(a),
+            );
+          },
+        ),
       ),
     );
   }

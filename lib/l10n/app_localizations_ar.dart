@@ -4637,6 +4637,11 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String offerBadgeLabel(String value) {
+    return 'خصم $value';
+  }
+
+  @override
   String get platformCredit => 'هدية دلوقتي';
 
   @override

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 /// Swipeable product photo gallery.
 ///
@@ -123,36 +124,41 @@ class _ProductImageGalleryState extends State<ProductImageGallery> {
               children: [
                 SizedBox(
                   height: 44,
-                  child: ListView.separated(
-                    key: const ValueKey('product-gallery-thumbs'),
-                    scrollDirection: Axis.horizontal,
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    itemCount: urls.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 6),
-                    itemBuilder: (ctx, i) => GestureDetector(
-                      onTap: () => _controller.animateToPage(
-                        i,
-                        duration: const Duration(milliseconds: 250),
-                        curve: Curves.easeOut,
-                      ),
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: i == _index ? scheme.primary : Colors.white,
-                            width: 2,
-                          ),
+                  child: EdgeFade(
+                    child: ListView.separated(
+                      key: const ValueKey('product-gallery-thumbs'),
+                      scrollDirection: Axis.horizontal,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      itemCount: urls.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 6),
+                      itemBuilder: (ctx, i) => GestureDetector(
+                        onTap: () => _controller.animateToPage(
+                          i,
+                          duration: const Duration(milliseconds: 250),
+                          curve: Curves.easeOut,
                         ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Image.network(
-                          urls[i],
-                          fit: BoxFit.cover,
-                          cacheWidth: 120,
-                          errorBuilder: (_, _, _) =>
-                              ColoredBox(color: scheme.surfaceContainerHighest),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: i == _index
+                                  ? scheme.primary
+                                  : Colors.white,
+                              width: 2,
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Image.network(
+                            urls[i],
+                            fit: BoxFit.cover,
+                            cacheWidth: 120,
+                            errorBuilder: (_, _, _) => ColoredBox(
+                              color: scheme.surfaceContainerHighest,
+                            ),
+                          ),
                         ),
                       ),
                     ),

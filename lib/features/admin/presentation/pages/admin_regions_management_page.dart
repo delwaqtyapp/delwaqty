@@ -12,6 +12,7 @@ import 'package:delwaqty/features/customer/location/presentation/widgets/smart_m
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 class AdminRegionsManagementPage extends ConsumerStatefulWidget {
   const AdminRegionsManagementPage({super.key});
@@ -177,30 +178,32 @@ class _AdminRegionsManagementPageState
   Widget _buildBreadcrumbs(String lang, AppLocalizations l10n) {
     return SizedBox(
       height: 44,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        children: [
-          ActionChip(
-            avatar: const Icon(Icons.public_rounded, size: 16),
-            label: Text(l10n.regionGovernorate),
-            onPressed: () => setState(() => _crumbs.clear()),
-          ),
-          for (var i = 0; i < _crumbs.length; i++) ...[
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
-              child: Icon(Icons.chevron_right_rounded, size: 18),
-            ),
+      child: EdgeFade(
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          children: [
             ActionChip(
-              label: Text(_crumbs[i].displayName(lang)),
-              onPressed: i == _crumbs.length - 1
-                  ? null
-                  : () => setState(
-                      () => _crumbs.removeRange(i + 1, _crumbs.length),
-                    ),
+              avatar: const Icon(Icons.public_rounded, size: 16),
+              label: Text(l10n.regionGovernorate),
+              onPressed: () => setState(() => _crumbs.clear()),
             ),
+            for (var i = 0; i < _crumbs.length; i++) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(Icons.chevron_right_rounded, size: 18),
+              ),
+              ActionChip(
+                label: Text(_crumbs[i].displayName(lang)),
+                onPressed: i == _crumbs.length - 1
+                    ? null
+                    : () => setState(
+                        () => _crumbs.removeRange(i + 1, _crumbs.length),
+                      ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

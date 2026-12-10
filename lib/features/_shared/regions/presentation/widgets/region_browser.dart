@@ -4,6 +4,7 @@ import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/providers/region_providers.dart';
 import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_states.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 /// Browsable, cascading region picker (governorate -> markaz/district ->
 /// village/area) shared by the customer app and the admin tools.
@@ -179,37 +180,41 @@ class _RegionBrowserState extends ConsumerState<RegionBrowser> {
     final l10n = AppLocalizations.of(context);
     return SizedBox(
       height: 46,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            ActionChip(
-              avatar: Icon(
-                widget.roots == null
-                    ? Icons.public_rounded
-                    : Icons.home_work_outlined,
-                size: 16,
-              ),
-              label: Text(widget.roots == null ? l10n.allOfEgypt : l10n.back),
-              onPressed: _crumbs.isEmpty ? null : () => setState(_crumbs.clear),
-            ),
-            for (var i = 0; i < _crumbs.length; i++) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 2),
-                child: Icon(Icons.chevron_right_rounded, size: 16),
-              ),
+      child: EdgeFade(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
               ActionChip(
-                avatar: Icon(_typeIcon(_crumbs[i]), size: 16),
-                label: Text(_displayName(_crumbs[i])),
-                onPressed: i == _crumbs.length - 1
+                avatar: Icon(
+                  widget.roots == null
+                      ? Icons.public_rounded
+                      : Icons.home_work_outlined,
+                  size: 16,
+                ),
+                label: Text(widget.roots == null ? l10n.allOfEgypt : l10n.back),
+                onPressed: _crumbs.isEmpty
                     ? null
-                    : () => setState(
-                        () => _crumbs.removeRange(i + 1, _crumbs.length),
-                      ),
+                    : () => setState(_crumbs.clear),
               ),
+              for (var i = 0; i < _crumbs.length; i++) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 2),
+                  child: Icon(Icons.chevron_right_rounded, size: 16),
+                ),
+                ActionChip(
+                  avatar: Icon(_typeIcon(_crumbs[i]), size: 16),
+                  label: Text(_displayName(_crumbs[i])),
+                  onPressed: i == _crumbs.length - 1
+                      ? null
+                      : () => setState(
+                          () => _crumbs.removeRange(i + 1, _crumbs.length),
+                        ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

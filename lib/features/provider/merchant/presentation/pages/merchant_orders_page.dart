@@ -31,6 +31,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/services/realtime/realtime_channel_constants.dart';
 import 'package:delwaqty/services/realtime/realtime_service.dart';
+import 'package:delwaqty/shared/widgets/edge_fade.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -249,22 +250,24 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
 
     return SizedBox(
       height: 56,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        scrollDirection: Axis.horizontal,
-        itemCount: filters.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final filter = filters[index];
-          final isSelected = currentFilter == filter.key;
-          return FilterChip(
-            label: Text(filter.value ?? ''),
-            selected: isSelected,
-            onSelected: (_) {
-              ref.read(_ordersFilterProvider.notifier).state = filter.key;
-            },
-          );
-        },
+      child: EdgeFade(
+        child: ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          scrollDirection: Axis.horizontal,
+          itemCount: filters.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final filter = filters[index];
+            final isSelected = currentFilter == filter.key;
+            return FilterChip(
+              label: Text(filter.value ?? ''),
+              selected: isSelected,
+              onSelected: (_) {
+                ref.read(_ordersFilterProvider.notifier).state = filter.key;
+              },
+            );
+          },
+        ),
       ),
     );
   }

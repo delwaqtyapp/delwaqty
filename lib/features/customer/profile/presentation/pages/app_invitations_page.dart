@@ -7,6 +7,7 @@ import 'package:delwaqty/core/extensions/context_extensions.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/profile/presentation/app_invitations_provider.dart';
+import 'package:delwaqty/core/utils/percent_format.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/services/ota/ota_update_manager.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
@@ -381,7 +382,7 @@ class _AppInvitationsPageState extends ConsumerState<AppInvitationsPage>
           LinearProgressIndicator(value: _progress > 0 ? _progress : null),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            '${l10n.appInvitationDownloading} $percent%',
+            '${l10n.appInvitationDownloading} ${formatPercent(percent / 100, locale: Localizations.localeOf(context).languageCode)}',
             style: context.textTheme.bodySmall,
           ),
         ],

@@ -21,6 +21,10 @@ on:
       # so a change to it needs a test that runs it. Without this line a rewrite of the publication
       # logic would land with the self-test still green, which is what happened three times tonight.
       - 'tool/merge_gate_publish_test.py'
+      # The corpus of verdict bodies and the test that runs it through the gate's reader and the
+      # workflow's. A change to the reader without the corpus running is the drift this catches.
+      - 'tool/test_verdict_record.py'
+      - 'tool/data/verdict_bodies.jsonl'
       - '.github/workflows/merge-gate-tests.yml'
       - '.github/workflows/merge-gate.yml'
   push:
@@ -28,6 +32,11 @@ on:
     paths:
       - 'tool/merge_gate.sh'
       - 'tool/lanes.txt'
+  schedule:
+    # The fifty-run loop below is a flake control: it earns its keep by being read regularly, not by
+    # costing half an hour on every pull request. A pull request runs it five times; the full fifty
+    # runs here, nightly, on the default branch, where nobody is waiting on it.
+    - cron: '17 2 * * *'
 
 permissions:
   contents: read
@@ -36,6 +45,17 @@ jobs:
   self-test:
     name: Merge gate self-test
     runs-on: ubuntu-latest
+    # A bound, because a check with no bound cannot be told apart from a check that cannot finish.
+    # Measured on run 48619518802 at 52a5f5b5f, not estimated: the mutants step is 1127s, the
+    # five-iteration loop 183s, the whole job 22m39s. The mutants step is one self-test per mutant, so
+    # it scales with the case count - 36s a run here against master's 26s - and a head with 20% more
+    # cases lands near 26.5 minutes. Thirty-five minutes leaves twelve minutes of headroom and still
+    # fails a hang the same evening.
+    #
+    # If the mutants step ever passes 1500s, the bound is the problem rather than the runner: a
+    # timeout that grows every time the suite grows will eventually hide a hang for half an hour,
+    # which is the failure mode it exists to prevent. That is its own item, not another bump.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,13 +70,26 @@ jobs:
         # The step is where the placeholder, the withdrawal, the comment path and the two-run race
         # live, and none of that is visible to merge_gate.sh --self-test.
         run: python3 tool/merge_gate_publish_test.py
+      - name: One verdict reader, and it is the gate's
+        # 26 comment shapes through merge_gate.sh --verdict-record, the same shapes through the
+        # workflow's verdict_record() when it exists, and whole fixtures through judge_head and
+        # gate() to require that the published answer and the decision agree. Measured on master
+        # ef66b535 before the fix: two `VERDICT: go` comments at a head were GATE PASS to gate()
+        # and NO VERDICT YET to judge_head(), which is the path that publishes the required check.
+        run: python3 tool/test_verdict_record.py
       - name: Every rule has a case that goes red without it
         run: bash tool/merge_gate.sh --self-test --mutants
       - name: The cases, fifty times - a race shows as a red on some run and not others
+        # Fifty runs is a statistical check, and it was costing every pull request half an hour of the
+        # job's runtime for a signal nobody acts on at that cadence. A pull request runs five, which
+        # still catches a race that fires on most runs; the full fifty runs nightly and on every push
+        # to master, where a red is somebody's to look at the next morning.
         run: |
+          runs=50
+          if [ "${{ github.event_name }}" = "pull_request" ]; then runs=5; fi
           red=0
-          for i in $(seq 1 50); do
+          for i in $(seq 1 "$runs"); do
             bash tool/merge_gate.sh --self-test >/tmp/st.out 2>&1 || { red=$((red+1)); grep -E '^(FAIL|self-test)' /tmp/st.out; }
           done
-          echo "self-test loop: $red red of 50 runs"
+          echo "self-test loop: $red red of $runs runs"
           [ "$red" = 0 ]

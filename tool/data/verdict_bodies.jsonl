@@ -1,0 +1,28 @@
+{"name": "canonical full sha", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: ci lane\n", "kind": "go", "applies": "yes"}
+{"name": "abbreviated 8", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c8\nVERDICT: GO\nAPPROVED BY: code reviewer\n", "kind": "go", "applies": "yes"}
+{"name": "abbreviated 7", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c\nVERDICT: GO\nAPPROVED BY: code reviewer\n", "kind": "go", "applies": "yes"}
+{"name": "backticked head", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: `9e1059c816ff2e25c8db2e99c982522716c515ad`\nVERDICT: GO\n", "kind": "go", "applies": "yes"}
+{"name": "uppercase head", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9E1059C816FF2E25C8DB2E99C982522716C515AD\nVERDICT: GO\n", "kind": "go", "applies": "yes"}
+{"name": "crlf body", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\r\nVERDICT: GO\r\nPRODUCED BY: ci lane\r\n", "kind": "go", "applies": "yes"}
+{"name": "verdict line first", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "VERDICT: GO\nHEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\n", "kind": "go", "applies": "yes"}
+{"name": "go with a trailing reason", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO - read the diff twice\n", "kind": "go", "applies": "yes"}
+{"name": "blank line first", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "\nHEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: NO-GO\n", "kind": "nogo", "applies": "yes"}
+{"name": "no-go spelled no go", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: no go\n", "kind": "nogo", "applies": "yes"}
+{"name": "headless no-go", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "VERDICT: NO-GO\nPRODUCED BY: ci lane\n", "kind": "nogo", "applies": "yes"}
+{"name": "headless go", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "VERDICT: GO\nAPPROVED BY: code reviewer\n", "kind": "go", "applies": "no"}
+{"name": "go at another head", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 7a8a1ccd8b000000000000000000000000000000\nVERDICT: GO\n", "kind": "go", "applies": "no"}
+{"name": "hold at another head", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 7a8a1ccd8b000000000000000000000000000000\nVERDICT: HOLD\n", "kind": "hold", "applies": "no"}
+{"name": "lowercase value", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: go\nAPPROVED BY: code reviewer\n", "kind": "go", "applies": "yes"}
+{"name": "lowercase keyword is not a verdict", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nverdict: go\n", "kind": "other", "applies": "no"}
+{"name": "indented verdict line", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\n  VERDICT: GO\n", "kind": "other", "applies": "no"}
+{"name": "bold value", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: **GO**\n", "kind": "other", "applies": "no"}
+{"name": "heading above the verdict", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "## Review notes\n\nVERDICT: GO\nHEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\n", "kind": "other", "applies": "no"}
+{"name": "scope line above the verdict", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "SCOPE: migrations only\nVERDICT: GO\nHEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\n", "kind": "other", "applies": "no"}
+{"name": "fenced go under a hold", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: HOLD\n\n```\nVERDICT: GO\n```\n", "kind": "hold", "applies": "yes"}
+{"name": "quoted go under a hold", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: HOLD\n\n> VERDICT: GO\n", "kind": "hold", "applies": "yes"}
+{"name": "full sha with a trailing note", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad (rebased onto master)\nVERDICT: GO\n", "kind": "go", "applies": "no"}
+{"name": "abbreviation with a trailing note", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c8 after the merge\nVERDICT: GO\n", "kind": "go", "applies": "no"}
+{"name": "commit word before the sha", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: commit 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\n", "kind": "go", "applies": "no"}
+{"name": "no verdict at all", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "Looks good to me, shipping.\n", "kind": "other", "applies": "no"}
+{"name": "go with no approved-by line", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\nPRODUCED BY: ci lane\n", "kind": "go", "applies": "yes"}
+{"name": "go with no approved-by naming a producer", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\nPRODUCED BY: code reviewer\n", "kind": "go", "applies": "yes"}

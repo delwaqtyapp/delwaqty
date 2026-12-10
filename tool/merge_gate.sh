@@ -68,17 +68,21 @@ lane_canon() {
 }
 
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
+#
+# No CR handling here, and it is not an omission. Every producer string reaches this function through
+# field_of (producers_at_head -> verdict_rows -> field_of), and field_of is where \r is removed; the
+# cases that pin that are zn, znb, zo and zob against field_of's own mutant. The trim used to be here
+# as well, and the copy is what made `no_cr_producer_strip` stop deciding anything: the rule lived in
+# two places, the mutant removed one copy, and the case attached to it stayed green while the other
+# copy still applied the rule. A rule written twice with one mutant is a rule with its mutant
+# disabled, and the comment that used to sit here told the next reader to put the copy back.
 canon_set() {
   if [ "$MUTANT" = "raw_producer_compare" ]; then printf '%s' "$1"; return 0; fi
-  printf '%s' "$1" | awk -v mut="$MUTANT" -F'[|]' '{
+  printf '%s' "$1" | awk -F'[|]' '{
     n=0
     for (i=1;i<=NF;i++) {
       v=$i
-      # \r is not a space. A verdict written through the web form ends every line CRLF, and
-      # producers_at_head captures PRODUCED BY with a jq scan that never touches field_of, so this
-      # trim is the only one the producer passes through. Without \r in the class one lane that
-      # signed twice reads as two and the gate refuses a head both lanes approved (#1465).
-      if (mut == "no_cr_producer_strip") gsub(/^[ \t]+|[ \t]+$/, "", v); else gsub(/^[ \t\r]+|[ \t\r]+$/, "", v)
+      gsub(/^[ \t]+|[ \t]+$/, "", v)
       if (v=="") continue
       v=tolower(v); gsub(/[ \t]+/," ",v); sub(/^delwaqty /,"",v)
       if (!(v in seen)) { seen[v]=1; out[n++]=v }
@@ -93,19 +97,15 @@ canon_set() {
 # the producer from every GO on the pull request meant a head that had moved after a GO existed was
 # judged against a producer that had never seen it, and read REFUSED instead of the neutral "nothing
 # to judge yet" the gate is supposed to post for a head nobody has reviewed.
-producers_at_head() {
-  jq -r --arg head "$2" --arg mut "$MUTANT" '
-    def names_head($h):
-      if $mut == "strict_head" then . == $h
-      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-        | (($s | length) >= 7) and ($h | startswith($s))
-      end;
-    [ .[]
-      | select(.body|test("(?m)^VERDICT:\\s*GO"))
-      | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
-          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
-      | select($mut == "producer_from_any_head" or (.h | names_head($head)))
-      | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+producers_at_head() {  # <comments.json> <head> -> the PRODUCED BY values of the GO verdicts at that head
+  # Built from verdict_rows, so a comment counts as a GO here only if verdict_of says it opens with
+  # one. The jq filter this replaced matched ^VERDICT:\s*GO anywhere in the body.
+  local f=$1 h=$2 cid kind ok approved produced
+  verdict_rows "$f" "$h" | while IFS=$'\037' read -r cid kind ok approved produced; do
+    [ "$kind" = GO ] || continue
+    if [ "$MUTANT" != "producer_from_any_head" ] && [ "$ok" != yes ]; then continue; fi
+    printf '%s\n' "$produced"
+  done | sort -u | paste -sd'|' - | sed 's/|/ | /g'
 }
 
 # names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
@@ -273,6 +273,42 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
     f == 1 { next }
     /^[[:space:]]*>/ { next }
     { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+}
+
+# verdict_rows <comments.json> <head> -> one line per comment, five fields:
+#   id US kind US head_ok US approved_by US produced_by
+# US is 0x1f, the unit separator, and not a tab. Tab is IFS WHITESPACE, so an empty middle field
+# collapses under `IFS=$'\t' read` and every field after it shifts left: a GO with no APPROVED BY
+# line had its PRODUCED BY read as the approver and an empty producer, which turned into a refusal
+# naming a field the comment never wrote, and in the HOLD-answer scan into a comment that answered
+# somebody else's veto. A non-whitespace separator keeps an empty field where it belongs.
+# ONE READER. verdict_of decides what kind a comment is, field_of reads its fields and names_tree
+# decides whether it names the head, and every counter in this file is built from this table. The
+# counters used to carry their own jq filters matching ^VERDICT:\s*GO anywhere in the body, so a
+# comment that opened with VERDICT: HOLD and quoted a GO in a fence counted as a GO in the counters
+# while the lane reduction called it OTHER - two readers inside the file that decides, which is the
+# defect class this repository spent 2026-12-10 closing everywhere else. A verdict is what opens the
+# comment, and now nothing counts one any other way.
+verdict_rows() {
+  local file=$1 head=$2 n i body cid kind ok approved produced ch
+  n=$(jq 'length' "$file" 2>/dev/null) || n=0
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  for ((i = 0; i < n; i++)); do
+    body=$(jq -r --argjson i "$i" '.[$i].body // ""' "$file" 2>/dev/null) || continue
+    cid=$(jq -r --argjson i "$i" '(.[$i].id // ($i + 1))' "$file" 2>/dev/null) || cid=$((i + 1))
+    kind=$(verdict_of "$body")
+    # field_of removes \r, and it is the only place that does: a second trim here would be the copy
+    # that lets field_of's mutant go unnoticed on this path.
+    ch=$(field_of "$body" "HEAD" | tr -d ' ')
+    approved=$(norm "$(field_of "$body" "APPROVED BY")")
+    produced=$(field_of "$body" "PRODUCED BY")
+    ok=no
+    case "$kind" in
+      GO|HOLD) if names_tree "$ch" "$head"; then ok=yes; fi ;;
+      NOGO) if [ -z "$ch" ] || names_tree "$ch" "$head"; then ok=yes; fi ;;
+    esac
+    printf '%s\037%s\037%s\037%s\037%s\n' "$cid" "$kind" "$ok" "$approved" "$produced"
+  done
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -586,23 +622,22 @@ gate() {
       # `cashier team` answered a HOLD from `cashier-lane` and a distinct registered lane could clear
       # another lane's veto - both names are on the registry, and one canonical key beginning with
       # the other is all the bypass needed.
-      answer=$(jq -r --argjson cid "$hat" --arg head "$head" --arg mut "$MUTANT" '
-        def names_head($h):
-          if $mut == "strict_head" then . == $h
-          else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-            | (($s | length) >= 7) and ($h | startswith($s))
-          end;
-        [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
-          | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
-          | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
-          | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
-        ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
-          if [ "$MUTANT" = "prefix_hold_lane" ]; then
-            case "$(lane_canon "$glane")" in "$hkey"*) echo answered ;; esac
-          elif [ "$(lane_canon "$glane")" = "$hkey" ]; then
-            echo answered
-          fi
-        done | grep -c answered || true)
+      answer=$(verdict_rows "$dir/comments.json" "$head" | while IFS=$'\037' read -r cid kind ok approved produced; do
+        # One reader again: a later GO from the same lane at this head. verdict_of decides the kind,
+        # names_tree the head, and the lane is compared for EQUALITY on the canonical key by the same
+        # canonicaliser that produced the holder's key. This used to select bodies with a body-wide
+        # ^VERDICT:\s*GO test, so a comment that opened with a HOLD and quoted a GO was read as the
+        # answer to somebody else's HOLD.
+        [ "$kind" = GO ] || continue
+        [ "$ok" = yes ] || continue
+        case "${cid:-}" in ''|*[!0-9]*) continue ;; esac
+        [ "$cid" -gt "$hat" ] || continue
+        if [ "$MUTANT" = "prefix_hold_lane" ]; then
+          case "$(lane_canon "$approved")" in "$hkey"*) echo answered ;; esac
+        elif [ "$(lane_canon "$approved")" = "$hkey" ]; then
+          echo answered
+        fi
+      done | grep -c answered || true)
       if [ "${answer:-0}" = 0 ]; then
         echo "REFUSED: $hlane posted a HOLD and has not posted a GO of its own naming this head since. Another lane's GO does not answer it, and neither does a GO at an older head."
         fails=$((fails+1))
@@ -883,6 +918,59 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
   run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane" "anyone at all"
+  # --- the value's case and the opening line: one reader, measured -----------------
+  # E. verdict_of lower-cases the value, so `VERDICT: go` is a GO to the decision reader. The
+  # counters matched GO case-sensitively, so the same head was GATE PASS when gate() was called
+  # directly and NO VERDICT YET when judge_head() - the entry point production uses - was called.
+  # Measured on origin/master ef66b535 with this fixture: judge_head exit 4, gate() exit 0. A
+  # signed head published as unreviewed is the worst shape this gate can produce.
+  w "$(cmt "HEAD: $head
+VERDICT: go
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane" 2)" "$(cmt "HEAD: $head
+VERDICT: go
+APPROVED BY: security reviewer
+PRODUCED BY: CI lane" 3)" > "$tmp/zcase_e.json"
+  run_case "zcase_e a lowercase verdict value is a GO to the routing readers too" 0 "$tmp/money.json" "CI lane" "" "$tmp/zcase_e.json" "" "GATE PASS"
+  # D. A heading above the verdict, and no PRODUCED BY line. This is the body that pins D, measured
+  # rather than assumed: at origin/master ef66b535 the body-wide GO test counted it, producers_at_head
+  # came back empty, and gate() refused with "PRODUCED BY '' is not a registered lane" - a sentence
+  # naming a field the comment never wrote, about a comment that is not a verdict at all. The earlier
+  # fixture here was "VERDICT GO" without a colon, which was already exit 4 before the fix and so
+  # proved nothing.
+  w "$(cmt "## Review notes
+
+VERDICT: GO
+HEAD: $head
+APPROVED BY: code reviewer" 2)" > "$tmp/zcase_d.json"
+  run_case "zcase_d a malformed opening line is neutral, not an unregistered producer" 4 "$tmp/money.json" "CI lane" "" "$tmp/zcase_d.json" "" "NO VERDICT YET"
+  # F. A heading above the verdict. The documented rule is that a verdict opens the comment, so
+  # neither the decision nor the counters may count this one.
+  w "$(cmt "## Review notes
+
+VERDICT: GO
+HEAD: $head
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane" 2)" > "$tmp/zcase_f.json"
+  run_case "zcase_f a heading above the verdict is not a verdict anywhere" 4 "$tmp/money.json" "CI lane" "" "$tmp/zcase_f.json" "" "NO VERDICT YET"
+  # S1. A GO with no APPROVED BY line at all, and a PRODUCED BY that is there. With a whitespace
+  # separator the empty APPROVED BY collapsed and PRODUCED BY shifted into its place, so the gate
+  # refused with "PRODUCED BY '' is not a registered lane" - the sentence this whole change exists to
+  # delete, arriving through the reader instead of through the verdict. The honest answer is the
+  # money-path refusal: no lane approved it.
+  w "$(cmt "HEAD: $head
+VERDICT: GO
+PRODUCED BY: CI lane" 2)" > "$tmp/zcase_s1.json"
+  run_case "zcase_s1 a GO with no APPROVED BY line is refused for the missing approval" 2 "$tmp/money.json" "CI lane" "" "$tmp/zcase_s1.json" "" "needs two distinct APPROVED BY values"
+  # S2. A HOLD from code reviewer, a canonical GO from security, then a malformed GO that names
+  # code reviewer as its PRODUCED BY and no APPROVED BY. Under the field shift that last comment
+  # read as code reviewer answering its own HOLD and the head passed. A veto must not vanish.
+  w "$(cmt "$(body "$head" HOLD 'code reviewer' 'CI lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" \
+    "$(cmt "HEAD: $head
+VERDICT: GO
+PRODUCED BY: code reviewer" 3)" > "$tmp/zcase_s2.json"
+  run_case "zcase_s2 a malformed GO cannot answer another lane's HOLD" 2 "$tmp/money.json" "CI lane" "" "$tmp/zcase_s2.json" "" "posted a HOLD and has not posted a GO of its own"
   # One lane, two spellings, and the registry carrying only the prefixed one. The registry check used
   # to be made on the canonical form, which strips `delwaqty `, so the name it looked for was `db lane`
   # and tool/lanes.txt has no such line: the gate refused a head whose producer is on the list. Real
@@ -1175,8 +1263,16 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
-  mutate no_cr_strip zn znb
-  mutate no_cr_producer_strip zo zob
+  # One CR rule, in field_of, so one mutant covers the cases that depend on it: the reader's own cases
+  # and the producer path through verdict_rows and canon_set. no_cr_producer_strip was retired with the
+  # second copy in canon_set - a mutant for a branch that no longer exists is a mutant that can never
+  # fail, which is the state this whole change is about.
+  #
+  # zob is not in the list, and that is measured, not assumed: under no_cr_strip the CRLF verdict is
+  # dropped before it reaches the producer reduction, because its HEAD line keeps the \r and names no
+  # head, so the reduction still sees one lane and zob stays green. zn, znb and zo go red, and they are
+  # the cases that actually pin the strip.
+  mutate no_cr_strip zn znb zo
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
@@ -1278,17 +1374,17 @@ conclusion_for() {
 
 # gos_at_head <comments.json> <head> -> how many GO verdicts name that head. Same reader as
 # producers_at_head: a GO that names an older head is not a verdict about this one.
-gos_at_head() {
-  jq -r --arg head "$2" --arg mut "$MUTANT" '
-    def names_head($h):
-      if $mut == "strict_head" then . == $h
-      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-        | (($s | length) >= 7) and ($h | startswith($s))
-      end;
-    [ .[]
-      | select(.body|test("(?m)^VERDICT:\\s*GO"))
-      | ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // ""))
-      | select(names_head($head)) ] | length' "$1" 2>/dev/null || echo 0
+gos_at_head() {  # <comments.json> <head> -> how many GO verdicts name that head
+  # Same reader as producers_at_head: verdict_of decides the kind, names_tree decides the head. A GO
+  # that names an older head is not a verdict about this one, and a GO quoted inside a comment that
+  # opens with a HOLD is not a GO at all.
+  local f=$1 h=$2 cid kind ok approved produced n=0
+  while IFS=$'\037' read -r cid kind ok approved produced; do
+    [ "$kind" = GO ] || continue
+    [ "$ok" = yes ] || continue
+    n=$((n + 1))
+  done < <(verdict_rows "$f" "$h")
+  echo "$n"
 }
 
 # --- one entry point for "who approved this head" ------------------------------
@@ -1423,6 +1519,36 @@ live() {
   return $rc
 }
 
+# --- the same reader, for callers outside this script ------------------------
+# The workflow that publishes the required check reads verdict comments too, and it carried its own
+# awk copy of verdict_of. Two readers that agree because somebody keeps them in step are two
+# readers: the one that decides a merge is this file's, so a caller asks it instead of reproducing
+# it. tool/test_verdict_record.py runs one corpus of comment bodies through this mode and through
+# the workflow's function and fails on any disagreement, so a copy that drifts is a red test rather
+# than a head that reads as unsigned.
+#
+# verdict_record_mode <head> -> kind=, applies=, head=, produced_by= on stdout; body on stdin.
+# applies is this gate's own answer to "is this comment about that head": a GO or a HOLD counts
+# only when its HEAD line names the head, and a NO-GO that names no head is a refusal about this
+# head rather than a reply about another one.
+verdict_record_mode() {
+  local head=${1:-} body v ch prod kind applies
+  body=$(cat)
+  v=$(verdict_of "$body")
+  ch=$(field_of "$body" "HEAD" | tr -d '\r' | tr -d ' ')
+  prod=$(field_of "$body" "PRODUCED BY" | tr -d '\r')
+  case "$v" in
+    GO|HOLD)
+      kind=$(printf '%s' "$v" | tr 'A-Z' 'a-z')
+      if names_tree "$ch" "$head"; then applies=yes; else applies=no; fi ;;
+    NOGO)
+      kind=nogo
+      if [ -z "$ch" ] || names_tree "$ch" "$head"; then applies=yes; else applies=no; fi ;;
+    *) kind=other; applies=no ;;
+  esac
+  printf 'kind=%s\napplies=%s\nhead=%s\nproduced_by=%s\n' "$kind" "$applies" "$ch" "$prod"
+}
+
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
@@ -1431,6 +1557,26 @@ case "${1:-}" in
     shift; PRN=$1; shift; REPO=${GITHUB_REPOSITORY:-}
     while [ $# -gt 0 ]; do case "$1" in --repo) REPO=$2; shift 2 ;; *) shift ;; esac; done
     live "$PRN" "$REPO"; exit $? ;;
-  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants]" >&2; exit 2 ;;
+  --fixtures)
+    # Drive the entry point production uses (judge_head) over a fixture directory. The corpus test
+    # uses this so a verdict body is judged by the same function a merge is, not by a copy of it.
+    shift; [ -n "${1:-}" ] && [ -d "${1:-}" ] || { echo "usage: merge_gate.sh --fixtures <dir>" >&2; exit 2; }
+    judge_head "$1"; exit $? ;;
+  --gate)
+    # gate() itself, for the parity test: the decision and the routing must agree.
+    shift; [ -n "${1:-}" ] && [ -d "${1:-}" ] || { echo "usage: merge_gate.sh --gate <dir> [produced_raw] [approved]" >&2; exit 2; }
+    gdir=$1; shift
+    gate "$gdir" "${1:-}" "${2:-}" "${1:-}"; exit $? ;;
+  --verdict-record)
+    # The workflow's reader. The comment body comes on stdin; --head is the head it is about.
+    shift; rhead=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --head) rhead=${2:-}; shift 2 ;;
+        *) echo "usage: merge_gate.sh --verdict-record --head <sha>  (comment body on stdin)" >&2; exit 2 ;;
+      esac
+    done
+    verdict_record_mode "$rhead"; exit 0 ;;
+  "") echo "usage: merge_gate.sh --pr N --repo owner/name | --self-test [--mutants] | --verdict-record --head <sha>" >&2; exit 2 ;;
   *) echo "merge_gate.sh: merge-side mode is not wired; use --pr N or --self-test" >&2; exit 9 ;;
 esac

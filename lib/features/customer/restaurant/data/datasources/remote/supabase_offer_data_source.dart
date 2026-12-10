@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/utils/row_parsing.dart';
 import 'package:delwaqty/services/supabase/supabase_service.dart';
 import 'package:delwaqty/features/customer/restaurant/domain/entities/offer.dart';
+import 'package:delwaqty/features/customer/home/domain/entities/weekly_market_offer.dart';
 
 final supabaseOfferDataSourceProvider = Provider<SupabaseOfferDataSource>((
   ref,
@@ -38,6 +39,7 @@ class SupabaseOfferDataSource {
           : [],
       isActive: row['is_active'] as bool? ?? true,
       isAutomatic: row['is_automatic'] as bool? ?? false,
+      weeklyMarket: row['is_weekly_market'] as bool? ?? false,
       startsAt: safeDateTime(row, 'starts_at'),
       expiresAt: safeDateTime(row, 'expires_at'),
       createdAt:
@@ -102,6 +104,19 @@ class SupabaseOfferDataSource {
     return _parseList(data as List).where(_isActiveNow).toList();
   }
 
+  Future<List<WeeklyMarketOffer>> getWeeklyMarketOffers() async {
+    final data = await _client.rpc(
+      'list_weekly_market_offers',
+      params: {'p_limit': 20},
+    );
+    return parseListSafely<WeeklyMarketOffer>(
+      data as List,
+      WeeklyMarketOffer.fromRow,
+      onBadRow: (e, row) =>
+          debugPrint('Skipping bad weekly market row ${row['offer_id']}: $e'),
+    );
+  }
+
   Future<Offer?> getOfferById(String id) async {
     final data = await _client
         .from('offers')
@@ -131,6 +146,7 @@ class SupabaseOfferDataSource {
     'product_ids': offer.productIds,
     'is_active': offer.isActive,
     'is_automatic': offer.isAutomatic,
+    'is_weekly_market': offer.isWeeklyMarket,
     'starts_at': offer.startsAt?.toIso8601String(),
     'expires_at': offer.expiresAt?.toIso8601String(),
   };

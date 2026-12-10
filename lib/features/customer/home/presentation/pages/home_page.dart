@@ -32,6 +32,8 @@ import 'package:delwaqty/features/customer/home_services/domain/entities/service
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
+import 'package:delwaqty/features/customer/home/presentation/providers/weekly_market_providers.dart';
+import 'package:delwaqty/features/customer/home/presentation/widgets/weekly_market_section.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_rating_gate.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
@@ -115,6 +117,7 @@ class HomePage extends ConsumerWidget {
                     ref.refresh(activeCategoriesProvider.future),
                     ref.refresh(discoveryEntriesProvider.future),
                     ref.refresh(activeCampaignsProvider.future),
+                    ref.refresh(weeklyMarketOffersProvider.future),
                   ]);
                 } catch (_) {}
               },
@@ -138,6 +141,7 @@ class HomePage extends ConsumerWidget {
                     ),
                     SliverToBoxAdapter(child: _CompactCategories(l10n: l10n)),
                     const SliverToBoxAdapter(child: _PromoCarousel()),
+                    const SliverToBoxAdapter(child: WeeklyMarketSection()),
                     SliverToBoxAdapter(
                       child: _buildDiscoverySection(context, ref, l10n),
                     ),

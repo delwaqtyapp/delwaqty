@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/module/feature_module.dart';
 import 'package:delwaqty/features/customer/home/presentation/pages/all_services_page.dart';
+import 'package:delwaqty/features/customer/home/presentation/pages/weekly_market_page.dart';
 import 'package:delwaqty/features/customer/home/presentation/pages/home_page.dart';
 import 'package:delwaqty/features/_shared/feature_tour/feature_tour_gate.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -42,6 +43,10 @@ class HomeModule extends FeatureModule {
       path: '/services',
       name: 'all-services',
       builder: (context, state) => const AllServicesPage(),
+    ),
+    GoRoute(
+      path: '/weekly-market',
+      builder: (context, state) => const WeeklyMarketPage(),
     ),
   ];
 

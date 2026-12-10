@@ -12,6 +12,14 @@
 -- THE CONTROL STILL SETTLES. An ordinary case settles exactly as before, through the primitive,
 -- with the queue stamped and the shop notified once.
 --
+-- THE STATE READS RUN AS THE OWNER, THE CALLS UNDER TEST RUN AS THE ADMIN. driver_obligations
+-- revokes SELECT from authenticated and grants a column list that omits carried_at (879:42), and
+-- cash_settlement_queue revokes everything from authenticated and anon (1174:98). A test that reads
+-- those tables as the admin stops on a permission error before it reaches its own assertions, and
+-- a failing test that never got to assert is worse than no test: it says the fix is broken when the
+-- only thing broken is the read. So each call is made as the admin and the inspection between them
+-- is made as the owner. Nothing is granted here; the tables stay closed to the client roles.
+--
 -- UNEXECUTED. Nothing in this file has been run.
 
 BEGIN;
@@ -94,6 +102,8 @@ BEGIN
      AND position('merchant' in coalesce(v->>'next_step', '')) > 0,
     format('the refusal must name the routes that can close a carry, it said %s', coalesce(v->>'next_step', '(nothing)'));
 
+  PERFORM set_config('role', 'postgres', true);
+
   SELECT * INTO r FROM public.driver_obligations WHERE id = ob_carry;
   ASSERT r.status = 'open' AND r.carried_at IS NOT NULL,
     format('the refused carry moved: status %s, carried_at %s', r.status, coalesce(r.carried_at::text, 'null'));
@@ -119,9 +129,11 @@ BEGIN
                AND resource_id = ob_carry::text));
 
   -- the control: an ordinary case settles as it always did
+  PERFORM set_config('role', 'authenticated', true);
   v := public.admin_settle_for_shop(q_plain, 'settling it');
   ASSERT coalesce((v->>'ok')::boolean, false),
     format('an ordinary case must still settle, it answered %s', v::text);
+  PERFORM set_config('role', 'postgres', true);
   SELECT * INTO r FROM public.driver_obligations WHERE id = ob_plain;
   ASSERT r.status = 'settled' AND r.settled_via = 'admin_settle_for_shop',
     format('the ordinary row is %s via %s', r.status, coalesce(r.settled_via, 'null'));

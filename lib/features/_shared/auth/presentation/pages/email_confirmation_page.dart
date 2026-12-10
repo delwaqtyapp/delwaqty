@@ -128,7 +128,11 @@ class _EmailConfirmationPageState extends ConsumerState<EmailConfirmationPage> {
       child: AuthColumn(
         onBack: widget.onBack,
         children: [
-          const SizedBox(height: 60),
+          // Top spacing is 48dp (not the 60dp of the flat design): the
+          // long-email card is taller, and the provenance stamp below it
+          // must fit in the 680dp viewport — at 60dp the stamp falls
+          // below the fold in Arabic and the render carries no head.
+          const SizedBox(height: 48),
           // The card overlaps the wordmark's lower part (see class doc).
           // A negative margin corrupts the raster in the test harness, so
           // the overlap is a Stack: the wordmark paints first (behind the
@@ -161,7 +165,9 @@ class _EmailConfirmationPageState extends ConsumerState<EmailConfirmationPage> {
             ],
           ),
           if (widget.renderStamp != null) ...[
-            const SizedBox(height: 24),
+            // No gap above the stamp: it is provenance, not content, and
+            // the long-email card already fills the viewport — any gap
+            // pushes the stamp below the fold in Arabic.
             _RenderStamp(widget.renderStamp!),
             const SizedBox(height: 16),
           ],

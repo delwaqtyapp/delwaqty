@@ -22965,14 +22965,8 @@ abstract class AppLocalizations {
   /// No description provided for @customerRefusedRecorded.
   ///
   /// In en, this message translates to:
-  /// **'Refusal recorded.'**
+  /// **'Recorded. The delivery fee is counted for you and the platform pays it.'**
   String get customerRefusedRecorded;
-
-  /// No description provided for @customerRefusedFeeHeld.
-  ///
-  /// In en, this message translates to:
-  /// **'Refusal recorded. The delivery fee is under review.'**
-  String get customerRefusedFeeHeld;
 
   /// No description provided for @customerRefusedAlready.
   ///

@@ -17,7 +17,6 @@ class CustomerRefusedResult {
     this.refunded = 0,
     this.deliveryFeeKept = 0,
     this.captainCompensation = 0,
-    this.captainFeeHeld = false,
   });
 
   /// OK, ALREADY_REPORTED, DELIVERY_PROVEN, or one of the refusals the server
@@ -34,10 +33,7 @@ class CustomerRefusedResult {
   final bool feeCollected;
   final double refunded;
   final double deliveryFeeKept;
-
-  /// Amount already posted, not a promise to pay.
   final double captainCompensation;
-  final bool captainFeeHeld;
 
   static double _money(Object? value) {
     if (value is num) return value.toDouble();
@@ -56,7 +52,6 @@ class CustomerRefusedResult {
       refunded: _money(row['refunded']),
       deliveryFeeKept: _money(row['delivery_fee_kept']),
       captainCompensation: _money(row['captain_compensation']),
-      captainFeeHeld: row['captain_fee_held'] == true,
     );
   }
 }

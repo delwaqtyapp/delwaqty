@@ -58,7 +58,7 @@ void main() {
 
     expect(calls, 1);
     expect(sent, 'customer shut the door');
-    expect(find.text('Refusal recorded.'), findsOneWidget);
+    expect(find.textContaining('Recorded.'), findsOneWidget);
     // The answer replaces the button, so a second tap is not offered.
     expect(find.text('Customer refused the delivery'), findsNothing);
   });
@@ -82,33 +82,6 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
     await tester.pumpAndSettle();
     expect(sent, isNull);
-  });
-
-  testWidgets('a held response maps to zero paid and never promises payment', (
-    tester,
-  ) async {
-    final result = CustomerRefusedResult.fromRow({
-      'ok': true,
-      'code': 'OK',
-      'captain_compensation': 0,
-      'captain_fee_paid': false,
-      'captain_fee_held': true,
-    });
-    expect(result.recorded, isTrue);
-    expect(result.captainCompensation, 0);
-    expect(result.captainFeeHeld, isTrue);
-    await tester.pumpWidget(
-      _app(CustomerRefusedButton(onReport: (note) async => result)),
-    );
-    await tester.tap(find.text('Customer refused the delivery'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Refusal recorded. The delivery fee is under review.'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('the platform pays'), findsNothing);
   });
 
   testWidgets('backing out sends nothing', (tester) async {

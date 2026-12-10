@@ -235,3 +235,11 @@
 1290 requires 449 451
 
 1293 requires 624 637 638
+
+#
+# 1340 adds a paged, searchable inventory read over products' stock columns as 1243 left
+# them: one jsonb row ordered by (stock_quantity, id), limit clamped to 1..200, and the
+# count of rows matching the search rather than the count that fit the page. It replaces
+# nothing - cashier_inventory_board and get_my_products are untouched, and 451's md5 pin
+# on the get_my_products body still holds.
+1340 requires 1243

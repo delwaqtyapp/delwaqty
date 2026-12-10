@@ -1077,6 +1077,19 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- the step summary line -------------------------------------------------------------
+  # The head sha went through command substitution because it sat between backticks inside a
+  # double-quoted echo: the summary read `line 1264: <sha>: command not found` and lost the sha.
+  # The exit code never moved, so this is exactly the kind of defect the suite has to pin.
+  local shdr shdr_err
+  shdr_err=$(summary_header 1642 deadbeefcafe 2>&1 >/dev/null)
+  shdr=$(summary_header 1642 deadbeefcafe 2>/dev/null)
+  if [ -z "$shdr_err" ] && [ "$shdr" = '## merge gate: #1642 at `deadbeefcafe`' ]; then
+    pass=$((pass+1)); echo "PASS  zsum the summary header names the head without executing it"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum the summary header names the head without executing it (stderr: ${shdr_err:-none}, line: $shdr)"
+  fi
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1135,6 +1148,17 @@ mutations() {
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+
+# summary_header <pr> <head> -> the one line a human reads first in the step summary.
+#
+# This was `echo "## merge gate: #$n at `$head`"`, with backticks inside a double-quoted string,
+# so the shell ran the head sha as a command: every summary began with
+# `tool/merge_gate.sh: line 1264: <sha>: command not found` and the sha itself was missing from
+# the line it was meant to name. The exit code was never affected - that comes from judge_head() -
+# so nothing failed and nothing noticed, which is the part worth fixing: an artefact a person reads
+# said something a person could not check. printf keeps the backticks as characters because they
+# are inside a single-quoted format string.
+summary_header() { printf '## merge gate: #%s at `%s`\n' "$1" "$2"; }
 
 conclusion_for() {
   # The conclusion a required context may carry for this outcome. A required status check is
@@ -1261,7 +1285,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { summary_header "$n" "$head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

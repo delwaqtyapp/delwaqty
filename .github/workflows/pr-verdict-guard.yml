@@ -28,6 +28,13 @@ name: PR verdict
 # step, after this job has been seen red and green on real pull requests: a
 # required check that fails closed can stop every merge in the repository.
 #
+# IF THIS IS MADE REQUIRED: a new head always has no verdict yet, so this job is red on every new
+# head for the first minutes, and a required check that is red for "nothing to report yet" teaches
+# everyone that red is weather. Give it the neutral treatment merge_gate.sh gives verdict-lanes
+# (exit 4 when no verdict names the head: publish neutral, not failure), do not remove the check,
+# and do not make it required before then. Until it is required it blocks nothing, and "red until a
+# verdict exists" is the honest answer to the one question it asks.
+#
 # There is no workflow_dispatch trigger here on purpose. A dispatch run publishes its own check
 # under this job's name, and the check attaches to the ref the run was started from, not to the
 # pull request it inspected - so a green proof run started on one branch would paint that

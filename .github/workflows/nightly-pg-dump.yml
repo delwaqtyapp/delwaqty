@@ -176,6 +176,27 @@ jobs:
           LIST=$(/usr/lib/postgresql/17/bin/pg_restore --list "$PLAIN")
           DUMPED=$(printf '%s\n' "$LIST" | awk '/TABLE DATA/ {n++} END {print n+0}')
           COUNTED=$(wc -l < "$COUNTS" | tr -d ' ')
+          # The three figure lines the restore proof compares. Appended AFTER the table
+          # counts so COUNTED above still counts tables only, and before the manifest is
+          # encrypted so they travel inside it.
+          #
+          # The function-body hash is built on a function's identity - schema, name, argument
+          # types - and never on its OID. An OID is assigned by the target at CREATE FUNCTION,
+          # so a hash containing one can never agree across a dump and a restore: measured on
+          # PG 14 with three functions, the oid-based hash was 6c9573d689d350854a18131557e42635
+          # at the source and 656d37af17dcb351f14b5dfba826cc86 after a plain pg_dump | psql
+          # restore, while the identity-based hash was 741f091851845691835dec06053cc340 on both
+          # sides. This expression must stay character-identical to the one in
+          # scripts/restore_check.sh; a mismatch here is a true-red every night.
+          /usr/lib/postgresql/17/bin/psql -At -F$'\t' -v ON_ERROR_STOP=1 >> "$COUNTS" <<'FIGURES'
+          SELECT '#functions', count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public'
+          UNION ALL
+          SELECT '#relations', count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','v','m','p')
+          UNION ALL
+          SELECT '#bodyhash', (SELECT coalesce(md5(string_agg(h, '' ORDER BY h)), '-') FROM (
+             SELECT n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' || ':' || md5(p.prosrc) AS h
+               FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') s);
+          FIGURES
           echo "tables with data in the dump: $DUMPED; counts captured: $COUNTED"
           # Both numbers must be at least 1. Equal zeros are an empty dump, and an empty
           # dump of the wrong target would otherwise encrypt and upload as a green run.

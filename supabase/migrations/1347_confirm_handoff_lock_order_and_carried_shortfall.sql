@@ -54,6 +54,16 @@
 --      due_at, created_at, id. The id is #844's: a sort on two columns that are
 --      not unique is not a stable order, and two sessions locking the same set
 --      in different orders deadlock without either of them being wrong.
+--      Both signatures the loop names are the installed ones, and the chain is
+--      what proved it: admin_settle_from_insurance takes (uuid, text), not the
+--      single argument this file first named, and the cast to regprocedure
+--      refused the file outright at 850d5f75f rather than skipping the entry.
+--      That refusal is the behaviour wanted from a cast in this loop - a loop
+--      that cannot name its function has to stop, because a loop that skipped
+--      the entry would leave the patch unapplied and the job green. The
+--      postcheck holds each signature in its own variable and names it in its
+--      refusal, rather than passing the definition it just read: a refusal that
+--      prints a whole body buries the reason it refused.
 --
 --
 -- THE PIN, AND HOW IT WAS DERIVED, BECAUSE IT WAS NOT DERIVED THE WAY 1344's WAS.

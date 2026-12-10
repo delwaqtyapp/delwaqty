@@ -109,40 +109,13 @@ class GlassDialog extends StatelessWidget {
                     const SizedBox(height: AppSpacing.d12),
                   ],
                   Flexible(
-                    // A body that overflows fades out at the fold instead of
-                    // being sliced through a glyph: at 2x text a line cut by a
-                    // hard edge reads as a rendering bug, a fade reads as "there
-                    // is more below". The trailing padding keeps a body that
-                    // fits out of the fade band, so nothing legible is dimmed
-                    // when there is nothing to scroll.
-                    child: ShaderMask(
-                      shaderCallback: (rect) {
-                        final fade = rect.height <= 0
-                            ? 0.0
-                            : (AppSpacing.d20 / rect.height).clamp(0.0, 0.5);
-                        return LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: const [
-                            Colors.white,
-                            Colors.white,
-                            Colors.transparent,
-                          ],
-                          stops: [0.0, 1.0 - fade, 1.0],
-                        ).createShader(rect);
-                      },
-                      blendMode: BlendMode.dstIn,
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.d20),
-                        child: DefaultTextStyle(
-                          style:
-                              theme.textTheme.bodyMedium?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ) ??
-                              const TextStyle(),
-                          child: content,
-                        ),
-                      ),
+                    child: _GlassDialogBody(
+                      style:
+                          theme.textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ) ??
+                          const TextStyle(),
+                      child: content,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.d16),
@@ -212,10 +185,12 @@ class GlassDialogActions extends StatelessWidget {
     final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
     return ButtonStyle(
       minimumSize: WidgetStatePropertyAll(Size(0, AppSpacing.d48 * scale)),
+      // Zero at 1x, so the default-size dialog lays out exactly as it always
+      // has: only the growth past 1x adds the room a taller label needs.
       padding: WidgetStatePropertyAll(
         EdgeInsetsDirectional.symmetric(
           horizontal: AppSpacing.d8,
-          vertical: AppSpacing.d8 * scale,
+          vertical: AppSpacing.d8 * (scale - 1.0),
         ),
       ),
     );
@@ -263,6 +238,72 @@ class GlassDialogActions extends StatelessWidget {
                 ],
               ],
             ),
+    );
+  }
+}
+
+/// The dialog body: a plain scroll view until the content is taller than the
+/// space it has. Only then does it fade at the fold and reserve room under the
+/// last line, so a body that fits keeps the layout it always had (the fade and
+/// the padding change pixels, and a dialog that fits has nothing to fade).
+class _GlassDialogBody extends StatefulWidget {
+  const _GlassDialogBody({required this.style, required this.child});
+
+  final TextStyle style;
+  final Widget child;
+
+  @override
+  State<_GlassDialogBody> createState() => _GlassDialogBodyState();
+}
+
+class _GlassDialogBodyState extends State<_GlassDialogBody> {
+  final _controller = ScrollController();
+  bool _overflows = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// Measured after layout, because whether the body overflows is only known
+  /// once it has been laid out, and it changes when the content or the text
+  /// scale does.
+  void _scheduleOverflowCheck() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final overflows = _controller.position.maxScrollExtent > 0;
+      if (overflows != _overflows) setState(() => _overflows = overflows);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _scheduleOverflowCheck();
+    final body = SingleChildScrollView(
+      controller: _controller,
+      padding: _overflows
+          ? const EdgeInsets.only(bottom: AppSpacing.d20)
+          : EdgeInsets.zero,
+      child: DefaultTextStyle(style: widget.style, child: widget.child),
+    );
+    if (!_overflows) return body;
+    // A line cut by a hard edge reads as a rendering bug; a fade reads as
+    // "there is more below".
+    return ShaderMask(
+      shaderCallback: (rect) {
+        final fade = rect.height <= 0
+            ? 0.0
+            : (AppSpacing.d20 / rect.height).clamp(0.0, 0.5);
+        return LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [Colors.white, Colors.white, Colors.transparent],
+          stops: [0.0, 1.0 - fade, 1.0],
+        ).createShader(rect);
+      },
+      blendMode: BlendMode.dstIn,
+      child: body,
     );
   }
 }

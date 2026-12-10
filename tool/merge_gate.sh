@@ -348,7 +348,16 @@ carry_resolve() {
   # migration carries across a moved chain with every other condition still satisfied. That is the
   # direction a carry must never get wrong, so a capped list is refused rather than trusted.
   local bta_n
-  bta_n=$(jq -r '(.carry.base_touched_all // []) | length' "$dir/pr.json")
+  # The cap is on the API's own file list, not on the paths that list expands to. A comparison of 299
+  # files with one rename expands to 300 paths (the old name and the new one), and a test that
+  # counted paths refused a complete list - the safe direction, but a false refusal that would waste
+  # someone an afternoon. The number the API truncates at 300 is `.files`, so that is the number
+  # asked about. Fixtures do not carry it, and for them the path list is the only length there is.
+  if [ "$MUTANT" = "cap_counts_paths" ]; then
+    bta_n=$(jq -r '(.carry.base_touched_all // []) | length' "$dir/pr.json")
+  else
+    bta_n=$(jq -r '(.carry.base_move_files // ((.carry.base_touched_all // []) | length))' "$dir/pr.json")
+  fi
   if [ "$MUTANT" != "carry_capped_base" ] && [ "$bta_n" -ge 300 ]; then
     echo "REFUSED: the base branch's move since merge base ${mb:-unknown} names $bta_n paths, at or over the API's cap of 300 on a comparison's file list, so the paths it touched cannot be listed completely. A migration the base added can sit past the cap: the chain rule then counts zero and a covered migration carries across a moved chain with every other condition satisfied. A carry needs a complete base list, and the way through is a fresh GO at this head."
     return 2
@@ -768,15 +777,12 @@ gate() {
       # another lane's veto - both names are on the registry, and one canonical key beginning with
       # the other is all the bypass needed.
       #
-      # A carry answers a HOLD only at the head it names, and only when that carry was used: the
-      # holder's veto is answered by the same lane's later GO where that GO is valid, and a GO at
-      # the carry head is valid there.
+      # An approval may widen to the carry head, because a carry says the code did not change; a
+      # refusal may not, because a HOLD is a judgement about a tree the holder looked at and a
+      # verdict about a different tree does not answer it. The widening is behind a mutant name so
+      # that the permissive reading has a case that goes red: `hold_carry_answer` is the reading this
+      # refuses, not a mode anything runs in.
       answer=$(jq -r --argjson cid "$hat" --arg head "$head" --arg carry "$carry_used" --arg mut "$MUTANT" '
-        def names_head($h):
-          if $mut == "strict_head" then . == $h
-          else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-            | (($s | length) >= 7) and ($h | startswith($s))
-          end;
         def names_head($h):
           if $mut == "strict_head" then . == $h
           else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
@@ -785,7 +791,7 @@ gate() {
         [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
           | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
           | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) as $x
-                     | (($x | names_head($head)) or (($carry != "") and ($x | names_head($carry))))))
+                     | (($x | names_head($head)) or (($mut == "hold_carry_answer") and ($carry != "") and ($x | names_head($carry))))))
           | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
         ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
           if [ "$MUTANT" = "prefix_hold_lane" ]; then
@@ -1152,7 +1158,23 @@ APPROVED BY: security reviewer
   capbt=$(seq -f 'lib/features/bulk/f%g.dart' 1 300 | tr '\n' ' ')
   carry_fixture "$tmp/carry_capped_base.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$capbt"
   run_case "c13 a base move at the API's 300-path cap is refused, naming the count" 2 "$tmp/carry_capped_base.json" "CI lane" "" "$tmp/carry_go2.json" "" "at or over the API's cap of 300"
-  run_case "c9 a HOLD at this head is answered by the carrying lane's GO at the earlier one" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "CARRIED FROM $other"
+  # 299 files with one rename is 300 paths and is NOT at the cap. Counting paths refused a complete
+  # list, which is the safe direction and still a false refusal: the number the API truncates at 300
+  # is its file list, so that is the number the guard asks about.
+  local renamebt
+  renamebt=$( { seq -f 'lib/features/bulk/g%g.dart' 1 298; printf 'lib/features/old_name.dart\nlib/features/new_name.dart\n'; } | tr '\n' ' ')
+  carry_fixture "$tmp/carry_rename299.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$renamebt"
+  jq '.carry.base_move_files = 299' "$tmp/carry_rename299.json" > "$tmp/carry_rename299.tmp" && mv "$tmp/carry_rename299.tmp" "$tmp/carry_rename299.json"
+  run_case "c15 299 files with one rename is 300 paths and is not at the cap" 0 "$tmp/carry_rename299.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  # This case used to expect GATE PASS, and the old expectation was not a mistake: the suite
+  # asserted it, so the widening was decided rather than accidental. This is a policy reversal, not
+  # a bug fix. Someone held that a GO naming the carry head should answer a HOLD at the judged head,
+  # on the reasoning that a carry means the code did not change. The ruling now is the opposite, and
+  # the reason it wins is that a carry is a claim about the diff, while a HOLD is a judgement about a
+  # tree a person looked at. The two are not the same object, so a verdict about the older tree does
+  # not answer the holder, and the holder has to speak to the judged head. An approval may widen to
+  # the carry head; a refusal may not.
+  run_case "c9 a HOLD at this head is not answered by a GO at the carry head" 2 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "posted a HOLD"
 
   # The CARRY-FROM reader. A carry written in the pull request body is what every run at the head
   # reads, so the reader is the same kind of reader as the verdict parser: fenced and quoted text
@@ -1397,6 +1419,8 @@ mutations() {
   mutate carry_any_base c2
   mutate carry_any_paths c4
   mutate carry_any_moved c5
+  mutate hold_carry_answer c9
+  mutate cap_counts_paths c15
   mutate carry_capped_base c13
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
@@ -1623,19 +1647,24 @@ live() {
     # is what the migration rule needs, because a migration the base added is by definition not a
     # path the verdict covers, and that is exactly the case the rule is about.
     if [ "$c_mb" != "$base_sha" ]; then
-      bt_all=$(api "$api/compare/$c_mb...$base_sha" | paths_of | sort -u)
+      c_move=$(api "$api/compare/$c_mb...$base_sha")
+      # The API's own file count, before it is expanded to paths. See carry_resolve: the cap is on
+      # this list, and a rename makes two paths out of one file.
+      bta_files=$(printf '%s' "$c_move" | jq '(.files // []) | length')
+      bt_all=$(printf '%s' "$c_move" | paths_of | sort -u)
       bt_paths=$(printf '%s\n' "$bt_all" | comm -12 - <(printf '%s\n' "$a_paths"))
     else
-      bt_all=""; bt_paths=""
+      bt_all=""; bt_paths=""; bta_files=0
     fi
     mv_paths=$(printf '%s' "$c_cmp" | paths_of | sort -u | comm -12 - <(printf '%s\n' "$a_paths"))
     carry_json=$(jq -n --arg h "$carry_head" --arg st "$c_status" --arg mb "$c_mb" \
-      --arg a "$a_paths" --arg b "$b_paths" --arg bt "$bt_paths" --arg mv "$mv_paths" --arg bta "$bt_all" \
+      --arg a "$a_paths" --arg b "$b_paths" --arg bt "$bt_paths" --arg mv "$mv_paths" --arg bta "$bt_all" --argjson btaf "${bta_files:-0}" \
       '{head:$h, status:$st, merge_base:$mb,
         verdict_paths:($a|split("\n")|map(select(length>0))),
         head_paths:($b|split("\n")|map(select(length>0))),
         base_touched:($bt|split("\n")|map(select(length>0))),
         base_touched_all:($bta|split("\n")|map(select(length>0))),
+        base_move_files:$btaf,
         moved:($mv|split("\n")|map(select(length>0)))}')
     echo "carry: $carry_head -> $head, comparison says '$c_status', merge base ${c_mb}"
     echo "carry: $(printf '%s\n' "$a_paths" | grep -c . || true) path(s) the verdict covers; $(printf '%s\n' "$mv_paths" | grep -c . || true) of them changed between the two heads; $(printf '%s\n' "$bt_paths" | grep -c . || true) touched by the base merge"

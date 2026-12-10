@@ -315,6 +315,19 @@ jobs:
             want=failure
           fi
 
+          # A carry read from the pull request body is a claim about that body, and the gate read it
+          # once, at the start of this run. If the body has changed since, this run would publish a
+          # conclusion about a body that no longer exists - and the edited-triggered run sits in a
+          # different concurrency group, so this run could publish last and overwrite the correct
+          # answer. One guard, called from here and from the dispatch job, so neither path can be
+          # the unguarded one. It refuses to publish rather than publishing a failure: a failure
+          # would itself be a claim about a body this run never saw.
+          printf '%s' "$out" > "$RUNNER_TEMP/gate-output.txt"
+          if ! bash tool/gate_publish_guard.sh "$PR_NUMBER" "$RUNNER_TEMP/gate-output.txt"; then
+            echo "publishing nothing from this run: the body it judged is not the body any more"
+            exit 0
+          fi
+
           # The comment and dispatch paths may only update a run the push created. A run they
           # created themselves is not evaluated, so it would look published and count for nothing -
           # whichever conclusion it carries. This guard therefore sits before the conclusion is
@@ -569,6 +582,14 @@ jobs:
           else
             want=failure
           fi
+          # The same guard the pull_request path calls, for the same reason: a dispatch reads the
+          # body once and publishes minutes later, and it may publish last.
+          printf '%s' "$out" > "$RUNNER_TEMP/gate-output.txt"
+          if ! bash tool/gate_publish_guard.sh "$PR_NUMBER" "$RUNNER_TEMP/gate-output.txt"; then
+            echo "publishing nothing from this run: the body it judged is not the body any more"
+            exit 0
+          fi
+
           if [ -z "$existing" ]; then
             # A dispatch may only update a run the pull_request path created: a run it created
             # itself is not evaluated, so it would look published and count for nothing.

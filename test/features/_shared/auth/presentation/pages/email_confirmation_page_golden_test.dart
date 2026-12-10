@@ -240,10 +240,7 @@ Future<void> _drainFontCallback(WidgetTester tester) async {
 /// the glass card narrows the content to 240dp, the short address is
 /// 254dp at 20sp, so even the short address breaks at @ inside the
 /// card; the pinned long local is 290dp, so it breaks at its dots.)
-void _expectEmailSegmentsInOrder(
-  WidgetTester tester,
-  List<String> segments,
-) {
+void _expectEmailSegmentsInOrder(WidgetTester tester, List<String> segments) {
   Rect? previous;
   for (final segment in segments) {
     expect(
@@ -280,10 +277,7 @@ void main() {
       email: _longEmail,
       renderStamp: '$_renderHead · 2026-12-10',
     );
-    await _writeRender2x(
-      tester,
-      'email_confirmation_ar_long_light_320_2x.png',
-    );
+    await _writeRender2x(tester, 'email_confirmation_ar_long_light_320_2x.png');
   }, skip: _renderHead.isEmpty);
 
   testWidgets('glass render, ar, long, light, without card, 320dp at 2x', (
@@ -312,10 +306,7 @@ void main() {
       renderStamp: '$_renderHead · 2026-12-10',
       brightness: Brightness.dark,
     );
-    await _writeRender2x(
-      tester,
-      'email_confirmation_ar_long_dark_320_2x.png',
-    );
+    await _writeRender2x(tester, 'email_confirmation_ar_long_dark_320_2x.png');
   }, skip: _renderHead.isEmpty);
 
   testWidgets('glass render, ar, long, dark, without card, 320dp at 2x', (
@@ -344,10 +335,7 @@ void main() {
       email: _longEmail,
       renderStamp: '$_renderHead · 2026-12-10',
     );
-    await _writeRender2x(
-      tester,
-      'email_confirmation_en_long_light_320_2x.png',
-    );
+    await _writeRender2x(tester, 'email_confirmation_en_long_light_320_2x.png');
   }, skip: _renderHead.isEmpty);
 
   testWidgets('glass render, en, long, light, without card, 320dp at 2x', (
@@ -376,10 +364,7 @@ void main() {
       renderStamp: '$_renderHead · 2026-12-10',
       brightness: Brightness.dark,
     );
-    await _writeRender2x(
-      tester,
-      'email_confirmation_en_long_dark_320_2x.png',
-    );
+    await _writeRender2x(tester, 'email_confirmation_en_long_dark_320_2x.png');
   }, skip: _renderHead.isEmpty);
 
   testWidgets('glass render, en, long, dark, without card, 320dp at 2x', (
@@ -456,46 +441,40 @@ void main() {
     await _drainFontCallback(tester);
   });
 
-  testWidgets('pinned long email breaks at segments, never mid-word, ar, 320dp', (
-    tester,
-  ) async {
-    await _pumpConfirmation(
-      tester,
-      const Locale('ar'),
-      email: _longEmail,
-    );
-    // The pinned long local is 290dp at 20sp and the card content is
-    // 240dp, so it breaks at its dots; the domain (201dp) fits one line.
-    // No segment is ever split mid-word.
-    _expectEmailSegmentsInOrder(tester, [
-      'elsayed.',
-      'mohamed.',
-      'abdulrahman@',
-      'example-.',
-      'company.',
-      'com',
-    ]);
-    await _drainFontCallback(tester);
-  });
+  testWidgets(
+    'pinned long email breaks at segments, never mid-word, ar, 320dp',
+    (tester) async {
+      await _pumpConfirmation(tester, const Locale('ar'), email: _longEmail);
+      // The pinned long local is 290dp at 20sp and the card content is
+      // 240dp, so it breaks at its dots; the domain (201dp) fits one line.
+      // No segment is ever split mid-word.
+      _expectEmailSegmentsInOrder(tester, [
+        'elsayed.',
+        'mohamed.',
+        'abdulrahman@',
+        'example-.',
+        'company.',
+        'com',
+      ]);
+      await _drainFontCallback(tester);
+    },
+  );
 
-  testWidgets('pinned long email breaks at segments, never mid-word, en, 320dp', (
-    tester,
-  ) async {
-    await _pumpConfirmation(
-      tester,
-      const Locale('en'),
-      email: _longEmail,
-    );
-    _expectEmailSegmentsInOrder(tester, [
-      'elsayed.',
-      'mohamed.',
-      'abdulrahman@',
-      'example-.',
-      'company.',
-      'com',
-    ]);
-    await _drainFontCallback(tester);
-  });
+  testWidgets(
+    'pinned long email breaks at segments, never mid-word, en, 320dp',
+    (tester) async {
+      await _pumpConfirmation(tester, const Locale('en'), email: _longEmail);
+      _expectEmailSegmentsInOrder(tester, [
+        'elsayed.',
+        'mohamed.',
+        'abdulrahman@',
+        'example-.',
+        'company.',
+        'com',
+      ]);
+      await _drainFontCallback(tester);
+    },
+  );
 
   testWidgets('title gradient bar clears the Arabic descenders, ar, 320dp', (
     tester,

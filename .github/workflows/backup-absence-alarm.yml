@@ -1,0 +1,191 @@
+name: Backup absence alarm
+
+# THE DUMP CANNOT ALARM ON ITS OWN ABSENCE.
+#
+# `nightly-pg-dump.yml` cannot report a night it did not run: a scheduled workflow
+# whose fire is dropped produces no run at all, so no step inside it executes, nothing
+# goes red, and the Actions tab shows the same green history as a week of good nights.
+# That is exactly how 2026-12-10 went unseen - cron 0 3 * * *, workflow active, default
+# branch master, cron present on master, and no run and no skipped run either.
+#
+# So this workflow exists to ask the bucket the one question the dump cannot answer
+# about itself: is there a dump from today? It alarms on ABSENCE, not on a red run.
+#
+# WHAT IT CHECKS
+#   The newest `db-backups/<stamp>/` prefix in R2, whose stamp is the dump's own UTC
+#   timestamp in `YYYYMMDDTHHMMSSZ` form, and the `prod_<stamp>.dump.age` object in it.
+#   Green means: the newest prefix is dated today (UTC) and its dump object is present.
+#   Red means: it is not, and the step prints how old the newest one is and its size.
+#
+# WHY 06:00Z AND NOT 04:30Z
+#   The dump is scheduled for 03:00Z and takes about eight minutes. A 06:00Z check gives
+#   it three hours of slack, so a late-but-real fire does not raise a false alarm, while a
+#   dropped fire still alarms the same morning rather than the next one.
+#
+# WHAT IT DOES NOT DO
+#   It does not dump, restore, upload, delete or touch production. It reads the bucket.
+#   It does not prove the dump is restorable - the counts manifest and a restore proof do
+#   that - it proves only that something was written today.
+#
+# THE RESIDUAL RISK, STATED RATHER THAN HIDDEN: this alarm is itself a scheduled workflow,
+# so its own fire can be dropped too. Two independent crons dropping on the same night is
+# far less likely than one, but it is not zero. If both go quiet, the next signal is a
+# human noticing, and that is why the check also runs on demand.
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-dump:
+    name: a dump exists for today
+    # The R2 credentials are environment secrets of `backup`, the same environment the
+    # dump job reads them from. Without this line the alarm cannot see the bucket and
+    # would report its own blindness as a missing backup.
+    environment: backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - name: Require the bucket credentials
+        # A missing credential is not a missing backup, and the two must not look alike.
+        # This step fails first and says which value is absent, so a red here is never
+        # read as "no dump tonight".
+        run: |
+          set -euo pipefail
+          missing=()
+          for v in R2_ENDPOINT R2_BUCKET AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            [ -n "${!v:-}" ] || missing+=("$v")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error title=Backup absence alarm::cannot answer: ${missing[*]} not set in the backup environment. This is a broken alarm, not a missing backup."
+            exit 1
+          fi
+
+      - name: Is the newest dump from today?
+        run: |
+          set -euo pipefail
+          today=$(date -u +%Y%m%d)
+          today_human=$(date -u +%Y-%m-%d)
+
+          # stderr GOES TO A FILE, NEVER INTO THE CAPTURED VALUE. `2>&1` inside `$( )`
+          # makes a CLI warning part of the answer: a warning line in front of a prefix
+          # with no dump object inside it would mean `$key` never equals `None`, the guard
+          # for a half-written upload could not fire, and the alarm would report green in
+          # exactly the absence it exists for. `$listing` and `$obj` are stdout only; the
+          # error text is read from the file when the exit status says something went wrong.
+          err=$(mktemp)
+
+          # THE LISTING'S EXIT STATUS IS READ BEFORE ITS ANSWER IS USED.
+          # A rejected credential, a rotated key, a renamed bucket and an empty bucket all
+          # return the same empty listing, and telling them apart is the difference between
+          # an alarm and a decoration. After a key rotation the honest message is "cannot
+          # read the bucket", not "nothing has ever been uploaded" - the second is a
+          # different and false story about the backups.
+          set +e
+          listing=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" --prefix 'db-backups/' --delimiter '/' \
+            --query 'CommonPrefixes[].Prefix' --output text 2>"$err")
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            detail=$(cat "$err")
+            echo "::error title=Backup absence alarm::cannot list the bucket - aws exited ${rc}: ${detail}"
+            {
+              echo "## Cannot read the bucket - this is a broken alarm, not a missing backup"
+              echo
+              echo "The alarm could not list \`db-backups/\` in R2, so it cannot say whether a"
+              echo "dump exists. \`aws\` exited ${rc}:"
+              echo
+              echo '```'
+              echo "${detail}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # Prefixes, not objects: `db-backups/<stamp>/` where the stamp sorts
+          # lexicographically because it is a fixed-width UTC timestamp. One page of
+          # CommonPrefixes holds 1000 nights, so pagination is not a concern here and
+          # listing objects would be a much larger read for the same answer.
+          mapfile -t prefixes < <(printf '%s\n' "$listing" | tr '\t' '\n' | grep -v -e '^None$' -e '^$' || true)
+
+          if [ "${#prefixes[@]}" -eq 0 ]; then
+            echo "::error title=Backup absence alarm::the bucket holds no db-backups/ prefix at all."
+            {
+              echo "## No backup has ever been written"
+              echo
+              echo "The bucket has no \`db-backups/\` prefix, and the listing itself succeeded."
+              echo "Either nothing has ever been uploaded, or the credentials now read a"
+              echo "different bucket - the second is worth checking first."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          newest=$(printf '%s\n' "${prefixes[@]}" | sort | tail -1)
+          stamp=${newest#db-backups/}
+          stamp=${stamp%/}
+
+          # The object inside it, read rather than assumed: a prefix with no dump in it is
+          # an upload that died half way, which is the same absence with a directory on top.
+          # Split with awk rather than `read`, because `read` returns non-zero at an EOF with
+          # no trailing newline and `set -e` would turn a good answer into a silent exit.
+          set +e
+          obj=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" --prefix "$newest" \
+            --query "Contents[?ends_with(Key, '.dump.age')] | [0].[Key,LastModified,Size]" \
+            --output text 2>"$err")
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            detail=$(cat "$err")
+            echo "::error title=Backup absence alarm::cannot read the objects under ${newest} - aws exited ${rc}: ${detail}"
+            exit 1
+          fi
+          key=$(printf '%s' "$obj" | awk -F'\t' '{print $1}')
+          last_modified=$(printf '%s' "$obj" | awk -F'\t' '{print $2}')
+          size=$(printf '%s' "$obj" | awk -F'\t' '{print $3}')
+
+          if [ -z "${key:-}" ] || [ "$key" = "None" ]; then
+            echo "::error title=Backup absence alarm::newest prefix ${newest} holds no prod_<stamp>.dump.age object."
+            exit 1
+          fi
+
+          # A timestamp that does not parse is reported as unknown. It is never fed to
+          # `date -d` and allowed to resolve to today's midnight, which would print an age
+          # that looks measured and is not.
+          if last_ts=$(date -u -d "$last_modified" +%s 2>/dev/null) && [ -n "${last_ts:-}" ]; then
+            age_display="$(( ( $(date -u +%s) - last_ts ) / 3600 )) h"
+          else
+            age_display="unknown (LastModified did not parse: '${last_modified}')"
+          fi
+
+          {
+            echo "## Backup absence alarm - ${today_human}"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| newest prefix | \`${stamp}\` |"
+            echo "| newest dump object | \`${key}\` |"
+            echo "| size | ${size} bytes |"
+            echo "| last modified | ${last_modified} |"
+            echo "| age | ${age_display} |"
+            echo "| prefixes under db-backups/ | ${#prefixes[@]} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "${stamp:0:8}" != "$today" ]; then
+            echo "::error title=Backup absence alarm::no dump for ${today_human}. The newest is ${stamp} (${age_display} old, ${size} bytes)."
+            echo "The nightly dump did not run, or ran and wrote nothing. A dropped schedule produces no run at all - check the Actions tab for a missing fire before looking for a failing step."
+            exit 1
+          fi
+
+          echo "OK: ${key} written ${last_modified}, ${size} bytes, age ${age_display}."

@@ -881,6 +881,36 @@ def recorded_numbers(transport, read_only=False):
             if row and re.match(r"^[0-9]+$", str(row[0]))}
 
 
+CENSUS_SQL = (
+    "SELECT count(*) AS rows, "
+    "count(*) FILTER (WHERE version ~ '^[0-9]+$') AS numeric_versions, "
+    "count(*) FILTER (WHERE version !~ '^[0-9]+$') AS name_keyed, "
+    "coalesce(max(CASE WHEN version ~ '^[0-9]+$' THEN version::int END), 0) AS max_numeric "
+    "FROM %s" % LEDGER
+)
+
+
+def registry_census(transport, read_only=False):
+    """The registry measured from the database: (rows, numeric, name_keyed, max_numeric).
+
+    Printed before and after a batch so both numbers are read from the registry rather
+    than inferred from the plan. A census that cannot be read raises instead of
+    printing zeros: an empty answer is not evidence of absence, and a zero that came
+    from a failed read would be indistinguishable from an empty registry.
+    """
+    rows = read(transport, CENSUS_SQL, read_only=read_only)
+    try:
+        row = rows[0]
+        return (int(row[0]), int(row[1]), int(row[2]), int(row[3]))
+    except (IndexError, TypeError, ValueError):
+        raise Refused("the registry census could not be read: %r" % (rows,))
+
+
+def census_line(label, census):
+    return ("registry %s: rows %d, numeric %d, name-keyed %d, max numeric %d"
+            % (label, census[0], census[1], census[2], census[3]))
+
+
 def pending_above_high_water(tree, hw, recorded_nums):
     """Numbers in the tree above the high-water that the registry does not record.
 
@@ -1804,9 +1834,14 @@ def self_test():
     class StubTransport:
         target = "stub"
 
+        def __init__(self, census=None):
+            self.census = census if census is not None else []
+
         def rows(self, sql):
             if sql is HIGH_WATER_SQL:
                 return [["1290"]]
+            if sql is CENSUS_SQL:
+                return self.census
             if "SELECT version FROM" in sql:
                 return [["1290"], ["1296"], ["a_name_keyed_version"]]
             return []
@@ -1821,6 +1856,15 @@ def self_test():
     case("plan refuses a directory that holds no migration",
          refused(lambda: plan(stub, [Migration(gap_dir / "1314_c.sql")],
                               migrations_dir=tmp / "does-not-exist")))
+    case("the census reads four numbers off one row",
+         registry_census(StubTransport(census=[["657", "362", "295", "1290"]]))
+         == (657, 362, 295, 1290))
+    case("a census that cannot be read refuses instead of printing zeros",
+         refused(lambda: registry_census(StubTransport(census=[]))))
+    case("the census line names all four numbers",
+         census_line("before", (657, 362, 295, 1290))
+         == "registry before: rows 657, numeric 362, name-keyed 295, max numeric 1290")
+
     case("--allow-gap lets the same batch plan",
          isinstance(plan(stub, [Migration(gap_dir / "1314_c.sql")],
                          migrations_dir=gap_dir, allow_gap=True), tuple))
@@ -2233,6 +2277,8 @@ def main(argv):
                              allow_gap=args.allow_gap)
         print("%s -> %s" % (attribution(), transport.target))
         print("registry high-water: %d" % hw)
+        before = registry_census(transport)
+        print(census_line("before", before))
         refused = [m for m, reason in decisions if reason]
         for migration, reason in decisions:
             describe(migration, hw, reason)
@@ -2286,6 +2332,7 @@ def main(argv):
                       "attempted.", file=sys.stderr)
                 break
         if worst == 0:
+            print(census_line("after", registry_census(transport)))
             print("all requested migrations applied and recorded.")
         return worst
 

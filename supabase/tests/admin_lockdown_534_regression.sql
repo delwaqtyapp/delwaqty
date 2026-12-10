@@ -27,7 +27,9 @@ DECLARE
     $q$SELECT public.change_admin_supervisor('%T%'::uuid,'%A%'::uuid,null)$q$,
     $q$SELECT public.deactivate_admin('%T%'::uuid,null)$q$,
     $q$SELECT public.reactivate_admin('%T%'::uuid,null)$q$,
-    $q$SELECT public.admin_set_user_role('%T%'::uuid,'admin')$q$,
+    -- 1305: the role-change wrapper takes the reason as a required third
+    -- argument; the two-argument form is gone, so this call carries one.
+    $q$SELECT public.admin_set_user_role('%T%'::uuid,'admin','regression-534')$q$,
     $q$SELECT public.admin_promote_and_configure_member('%T%'::uuid,'admin',null,null)$q$,
     $q$SELECT public.admin_apply_role_template('%T%'::uuid,'x',null)$q$,
     $q$SELECT public._legacy_grant_admin_permission('%T%'::uuid,'MEMBER_VIEW')$q$];

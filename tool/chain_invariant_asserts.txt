@@ -1,0 +1,16 @@
+# Invariant asserts the chain build calls after EVERY migration, one bare function name per line.
+#
+# Why this file exists: a numbered migration can establish an invariant but cannot keep it. 1309
+# installs a function that asserts the default-ACL invariant and calls it once, at install, so the
+# next migration that re-issues default grants walks past it. Re-asserting from inside another
+# numbered migration is the wrong shape - one migration re-checking what another established - so
+# the check runs in the build, after every file, and a failure names the migration it broke after.
+#
+# How to add one: the migration that installs the assert function adds its name here, in the same
+# change. The name is the final one; nothing in the build hardcodes a migration number.
+#
+# A listed function that does not exist after a migration FAILS the build. It never skips: a hook
+# that silently does nothing is the defect shape this exists to close.
+#
+# Empty today: the first entry is 1313's default-ACL assert, which is being renumbered and renamed
+# today, so the line lands with that migration rather than ahead of it.

@@ -131,7 +131,67 @@ def record_statement(migration):
                am.sql_literal(migration.name), tag, migration.recorded_text, tag))
 
 
-def script_for(migrations):
+# Invariant asserts the chain calls after every migration. A numbered migration can establish an
+# invariant but cannot keep it: 1309 installs a function that asserts the default-ACL invariant and
+# calls it once, at install, and the next migration that re-issues default grants walks straight
+# past it. Re-asserting an invariant from inside another numbered migration is the wrong shape -
+# one migration that re-checks what another established - so the check lives here instead, in the
+# build, and runs after every file.
+#
+# The names are NOT hardcoded: they live in tool/chain_invariant_asserts.txt, one bare function name
+# per line, so a rename is a line in that file and not an edit to this script. A listed function
+# that does not exist after a migration FAILS the build rather than being skipped - a hook that
+# silently does nothing is the defect shape this file keeps closing.
+INVARIANT_LIST = Path(__file__).with_name("chain_invariant_asserts.txt")
+INVARIANT_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+
+
+def read_invariants(path=INVARIANT_LIST):
+    """The assert functions to call after every migration, in file order."""
+    if not path.exists():
+        return []
+    names = []
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if not INVARIANT_NAME.match(line):
+            raise SystemExit("%s:%d: %r is not a function name. One bare name per line, "
+                             "e.g. public._1313_default_acl_invariant"
+                             % (path, number, line))
+        names.append(line)
+    return names
+
+
+def invariant_call(name, after):
+    """SQL that calls one invariant assert after one migration, and stops the build if it cannot.
+
+    The \\warn marker names the migration, so a red run says "the invariant broke after 1313"
+    rather than "a migration failed" - the log line and the failure line carry the same name.
+    """
+    call = name + "()"
+    return ("\\warn chain: invariant %s after %s\n"
+            "DO $chain_invariant$\n"
+            "BEGIN\n"
+            "  IF to_regprocedure('%s') IS NULL THEN\n"
+            "    RAISE EXCEPTION 'chain invariant %s is listed in tool/chain_invariant_asserts.txt "
+            "but no function %s exists after %s - it is not being checked, so the build stops here'"
+            ";\n"
+            "  END IF;\n"
+            "  PERFORM %s;\n"
+            "END\n"
+            "$chain_invariant$;\n\n"
+            % (name, after, call, name, call, after, call))
+
+
+def append_invariants(parts, invariants, after):
+    """Append one call per invariant to the script being built. Split out so it has a test."""
+    for name in invariants:
+        parts.append(invariant_call(name, after))
+    return parts
+
+
+def script_for(migrations, invariants=()):
     """(the one script psql runs, how many files carry their own transaction)."""
     parts = [LEDGER_BOOTSTRAP]
     total = len(migrations)
@@ -148,7 +208,59 @@ def script_for(migrations):
                          + record_statement(migration))
         else:
             parts.append(am.build_batch(migration))
+        # After the file's own transaction, never inside it: an assert inside the migration's
+        # transaction would be rolled back with it and would report on a state nobody keeps.
+        append_invariants(parts, invariants, migration.name)
     return "".join(parts), own
+
+
+def self_test():
+    """The hook's own tests: the list parses, a bad name is refused, the calls are emitted."""
+    failures = 0
+
+    def check(label, ok, detail=""):
+        nonlocal failures
+        if ok:
+            print("self-test ok: " + label)
+        else:
+            failures += 1
+            print("self-test FAIL: %s%s" % (label, (" - " + detail) if detail else ""))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        good = Path(tmp) / "good.txt"
+        good.write_text("# a comment\n\npublic._1313_default_acl_invariant\n"
+                        "public._other_invariant\n", encoding="utf-8")
+        names = read_invariants(good)
+        check("two names read out of a list with a comment and a blank line",
+              names == ["public._1313_default_acl_invariant", "public._other_invariant"], repr(names))
+
+        bad = Path(tmp) / "bad.txt"
+        bad.write_text("public._ok\nDROP TABLE platform_settings;\n", encoding="utf-8")
+        try:
+            read_invariants(bad)
+            check("a line that is not a function name is refused", False, "it was accepted")
+        except SystemExit:
+            check("a line that is not a function name is refused", True)
+
+        check("a missing list reads as no invariants",
+              read_invariants(Path(tmp) / "absent.txt") == [], "it did not")
+
+    parts = append_invariants([], ["public._1313_default_acl_invariant"], "1305_x.sql")
+    joined = "".join(parts)
+    check("one call per invariant", joined.count("$chain_invariant$") == 2, joined[:200])
+    check("the call names the migration it runs after", "after 1305_x.sql" in joined)
+    check("a listed function that is absent raises rather than skipping",
+          "to_regprocedure('public._1313_default_acl_invariant()') IS NULL" in joined
+          and "RAISE EXCEPTION" in joined)
+    check("the assert is performed", "PERFORM public._1313_default_acl_invariant();" in joined)
+    check("the marker names the invariant and the migration",
+          "chain: invariant public._1313_default_acl_invariant after 1305_x.sql" in joined)
+
+    if failures:
+        print("self-test: %d case(s) wrong" % failures)
+        return 1
+    print("self-test: 8 case(s) ok")
+    return 0
 
 
 def main(argv):
@@ -159,9 +271,13 @@ def main(argv):
     parser.add_argument("--dir", default=str(am.MIGRATIONS_DIR))
     parser.add_argument("--print-order", action="store_true",
                         help="print the order and apply nothing")
+    parser.add_argument("--self-test", action="store_true",
+                        help="test the invariant hook and exit")
     parser.add_argument("--check", action="store_true",
                         help="build the script and report it, connecting to nothing")
     args = parser.parse_args(argv)
+    if args.self_test:
+        return self_test()
     make_stdout_blocking()
 
     applied, skipped = chain_files(args.dir)
@@ -180,7 +296,11 @@ def main(argv):
     # them: owns_transaction asks the same parser the same question, per file.
     migrations = am.resolve_all([str(row[2]) for row in applied],
                                 allow_uncommitted=True, check_transactions=False)
-    script, own = script_for(migrations)
+    invariants = read_invariants()
+    print("chain: %d invariant assert(s) after every migration%s"
+          % (len(invariants), "" if invariants else
+             " - none listed in tool/chain_invariant_asserts.txt, so nothing is re-checked"))
+    script, own = script_for(migrations, invariants)
     print("chain: %d file(s) wrapped with their registry row, %d carrying their own "
           "transaction" % (len(migrations) - own, own))
     if args.check:

@@ -209,6 +209,22 @@ git commit -m "sprint N: <description>"
 git push origin master
 ```
 
+### Writing a verdict: `PRODUCED BY` is the bare lane name
+
+Every verdict is a comment posted by the merge account carrying `HEAD:`, `VERDICT:`, `SCOPE:`,
+`COVERS:`, `PRODUCED BY:` and `APPROVED BY:`. The gate reads `PRODUCED BY` as the whole remainder
+of that line and requires it to match a name in `tool/lanes.txt`, ignoring case and repeated spaces.
+
+- `PRODUCED BY: money chain lane` passes.
+- `PRODUCED BY: money chain lane <money-chain@delwaqty.invalid>` is refused. The gate has never heard
+  of the name it read, and the refusal says the producer is not a registered lane, which reads like a
+  bad verdict rather than a formatting difference.
+- Every GO on one pull request must name the same producer. Two different names are refused as
+  "the GO verdicts disagree about PRODUCED BY", even when both names are registered.
+
+The bare name is also what `git log --format=%an` carries for the lane's commits, so one form
+satisfies both the gate and the commit author.
+
 ## 9. Source of Truth
 
 **Never ask for previous chat history.** The repository, documentation, and Git history are the only source of truth.

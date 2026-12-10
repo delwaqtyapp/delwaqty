@@ -473,9 +473,21 @@ done
 
 Both loops page until a short page, so the listing is complete up to 2000 open PRs and 1000 changed files per PR. Past either cap it is silently short, which is the failure that looks like good news: if you ever see either cap, the number comes from the guard's job rather than from this command.
 
-Take the highest number on live master plus one, and skip anything that list shows. Numbers are assigned at merge time, so a PR that says "this is 820" is saying what the file is called today, not what it will be called on master.
+**The issues API has a window; one issue does not.** `gh issue list` returns 100 per page, so a body read off a listing is only as good as the window it came from - on 2026-12-10 two reads lost a body to that window. Read one issue by its number instead:
 
-If two PRs claim one number, neither keeps it: the later merge renumbers. Where there is a choice, renumber the file whose own body does not mention its number - moving a file is a rename, editing a self-reference is a change to a reviewed file. `tool/check_migration_numbers.py` refuses two files under one number in the same tree, and deliberately does not fire on a number below master's high-water mark, because that one the merge-time rule settles.
+```bash
+gh issue view <number> --repo delwaqtyapp/delwaqty --json number,title,state,author,createdAt,labels,body
+```
+
+That is a direct read of that issue: no window, no pagination, and it is the stable form. The same holds for one pull request (`gh pr view <number>`). The caps above apply to listings, never to a by-number read.
+
+**A field that does not exist is not `false`.** `gh pr view --json merged` does not exist - the tool fails and lists the fields it has (`mergedAt`, `mergedBy`, `mergeCommit`, `state`). The boolean `merged` exists only on the REST representation, where a merged pull request reports `"state": "closed"` **and** `"merged": true`. So a payload showing `state: closed` together with `merged: false` cannot be that pull request's own REST object. A reader that treats a missing or stale field as `false` turns "I could not tell you" into "no". Read the pair (`state`, `mergedAt`) or read ancestry (`git merge-base --is-ancestor <head> origin/master`), and when a field lookup fails, report the failed read rather than a value.
+
+**The keeper assigns the number before any file is named.** `docs/MIGRATION_NUMBERS.md` is the reserved list: it carries a row for every number from 1002 up, with the lane, the file or branch, and the state. Ask the keeper for a number and it allocates one; then name your file after the number you were given. A PR that adds a migration carries its ledger row.
+
+A number once reserved is held until it lands or is released. Do not work out "the highest number on live master plus one" yourself, and do not renumber at merge time: master's visible top is not the top of the reserved list, because a reservation is not a file yet, and on 2026-12-10 two lanes working from that rule picked 1314 within a minute of each other. The merge-time-renumber sentence that stood here has been removed for that reason, and must not be restored as a tidy-up: a number is allocated by a person, not by an absence in the tree.
+
+If two files do meet at one number, the lane that arrived second renames its own file to the number the keeper allocates, in its own PR - the merge never does it. `tool/check_number_free.py` refuses a pull request that names a number the ledger does not record for it. `tool/check_migration_numbers.py` refuses two files under one number inside one tree, and deliberately does not fire on a number below master's high-water mark, because a single tree cannot see another branch's claim. `tool/check_ledger_merge_coverage.py` refuses a ledger row that was dropped or renumbered on the way to master.
 
 ### The number decides what has already run
 

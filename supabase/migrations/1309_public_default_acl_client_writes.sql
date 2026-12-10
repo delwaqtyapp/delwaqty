@@ -55,6 +55,15 @@
 -- functions. It restores no body, because this file defines no object that existed before it.
 
 -- The rows that are NOT the measured state. Empty means nothing has moved.
+--
+-- ORDER: 1313 APPLIES BEFORE THIS FILE, AND THIS FILE'S PINNED SET IS CORRECT ONLY AFTER IT.
+-- 1309's expected set was built from this repository's sweeps and then run against production for
+-- the first time on 2026-12-10, which found one write entry the tree does not show: the
+-- postgres-grantor sequence default in public granted UPDATE to authenticated, which is setval().
+-- That row is now revoked by 1313 rather than tolerated here, because it is the one default this
+-- repository can actually change - the supabase_admin rows this file pins are the ones nothing we
+-- hold can alter (42501). If this file runs before 1313 in a chain, it refuses on that row, and
+-- that refusal is correct: it means the chain is out of order.
 CREATE OR REPLACE FUNCTION public._1309_unexpected_default_writes()
 RETURNS TABLE (
   schema_name text,

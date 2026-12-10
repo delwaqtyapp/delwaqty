@@ -251,6 +251,8 @@
 1308 requires none
 
 #
-# 1309 reads pg_default_acl and creates two functions of its own. It depends on no migration:
-# the defaults it reports on are the image's, and the schemas it reads are pg_catalog's.
-1309 requires none
+# 1309 reads pg_default_acl and creates two functions of its own. It requires 1313, which removes
+# the one default write row this file would otherwise pin - the postgres-grantor sequence UPDATE
+# default in public. It requires no other migration: the defaults it reports on are the image's,
+# and the schemas it reads are pg_catalog's.
+1309 requires 1313

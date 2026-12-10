@@ -17927,7 +17927,7 @@ abstract class AppLocalizations {
   /// No description provided for @fulfillmentTypeLabel.
   ///
   /// In en, this message translates to:
-  /// **'Fulfillment type'**
+  /// **'Fulfillment'**
   String get fulfillmentTypeLabel;
 
   /// No description provided for @fulfillmentTypeDelivery.

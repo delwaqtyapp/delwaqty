@@ -13,10 +13,16 @@
 --     helpers; revocation is a recorded LOW follow-up)
 --   * RLS flags on individual tables (the redteam suite's generic
 --     RLS-on-every-table test owns that gate)
+--   * scalar policy helpers that read a revoked table on purpose
+--     (_owns_merchant_row, _merchant_is_active, _merchant_region_id,
+--     _provider_region_id). 556's sweep cannot see through an indirection and
+--     neither could this gate until section 9: what section 9 pins is the leak
+--     shape, a policy that reaches ROWS of a revoked table through a definer
+--     function or a definer view, not a predicate that returns one value.
 
 begin;
 
-select plan(35);
+select plan(40);
 
 select tests.create_supabase_user('gate_customer', 'gate-customer@example.invalid');
 
@@ -213,6 +219,170 @@ select throws_like(
   $$ select public.get_my_products_count(gen_random_uuid()) $$,
   '%permission denied%',
   'anon: get_my_products_count(uuid) EXECUTE denied');
+
+-- ------------------------------------------------------------------
+-- 9. indirection: a policy that reaches ROWS of a revoked table through
+--    a SECURITY DEFINER function or a definer view (2 tests).
+--
+-- 556 revoked SELECT on merchants, products and service_providers from
+-- authenticated, and its postcheck refuses a policy expression that names one
+-- of those tables. That sweep reads the expression, so it cannot see an
+-- indirection: the policy names a function or a view and the table is one hop
+-- away. Neither could this gate, until now.
+--
+-- What is pinned is the leak shape, not the existence of a helper. A scalar
+-- predicate that reads a revoked table on purpose - _owns_merchant_row,
+-- _merchant_is_active, _merchant_region_id - is the sanctioned replacement for
+-- the subquery 449 removed, and it is not a finding. A function that returns
+-- ROWS of the revoked table, called from a policy, hands the caller rows the
+-- policy was supposed to filter. Same for a view that is not security_invoker:
+-- it runs as its owner, so a policy reading it reads the table with the
+-- owner's rights.
+--
+-- Each test reports the offenders as its value, so a failure names the policy,
+-- the function or view, and the table in the diagnostic line.
+-- ------------------------------------------------------------------
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s calls SECURITY DEFINER %s, which returns rows of %s',
+                                      pol.polname, pol.pol_table, f.proname, r.tbl), '; ')
+    from (
+      select p.polname, pc.relname as pol_table,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    cross join (values ('merchants', 'public.merchants'::regclass),
+                       ('products', 'public.products'::regclass),
+                       ('service_providers', 'public.service_providers'::regclass)) as r(tbl, rel)
+    join pg_proc f on f.pronamespace = 'public'::regnamespace
+         and f.prosecdef
+         and (f.proretset or f.prorettype = (select t.typrelid::regtype::oid from pg_type t where t.typrelid = r.rel))
+         and f.prosrc ~* ('(from|join)[[:space:]]+(public\.)?' || r.tbl || '([^_a-z]|$)')
+    where pol.q ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+       or pol.wc ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+  ), ''),
+  '',
+  'no policy reaches rows of a revoked table through a SECURITY DEFINER function');
+
+select is(
+  coalesce((
+    select string_agg(distinct format('policy %s on %s reads revoked table %s through view %s, which is not security_invoker',
+                                      pol.polname, pol.pol_table, r.tbl, v.relname), '; ')
+    from (
+      select p.polname, pc.relname as pol_table,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    cross join (values ('merchants'), ('products'), ('service_providers')) as r(tbl)
+    join pg_class v on v.relnamespace = 'public'::regnamespace
+         and v.relkind = 'v'
+         and coalesce(v.reloptions::text, '') NOT LIKE '%security_invoker%'
+    join pg_rewrite rw on rw.ev_class = v.oid
+    join pg_depend d on d.classid = 'pg_rewrite'::regclass
+         and d.objid = rw.oid
+         and d.refclassid = 'pg_class'::regclass
+    join pg_class rt on rt.oid = d.refobjid and rt.relname = r.tbl
+    where pol.q ~* ('(^|[^_a-z_])' || v.relname || '([^_a-z]|$)')
+       or pol.wc ~* ('(^|[^_a-z_])' || v.relname || '([^_a-z]|$)')
+  ), ''),
+  '',
+  'no policy reads a revoked table through a view that is not security_invoker');
+
+-- ------------------------------------------------------------------
+-- 10. the two fixtures that record what section 9 cannot do (3 tests).
+--
+-- The test above is a regex over prosrc. That makes it a detector, not a guard:
+-- text that does no harm can trip it, and a read spelled differently can walk
+-- past it. It still counts in the plan, because a pgTAP assertion is a plan entry
+-- whether or not it establishes anything, and finish(true) fails on arithmetic
+-- alone; counting it and trusting it are different questions, and a green run
+-- settles only the first. Both directions are recorded here rather than fixed,
+-- because the fix is a parser, and the point of this section is that nobody
+-- later reads a green run of section 9 as proof that no policy reaches a
+-- revoked table through a function.
+--
+-- Fixture A is the harmless direction: a definer function that returns rows of
+-- merchants and reads none of them, with the words "from public.merchants" in a
+-- comment. The regex cannot tell a comment from code, so it reports it. Noise,
+-- recorded, not fixed.
+--
+-- Fixture B is the real direction: a definer function that does read rows of
+-- merchants, spelled with a quoted identifier. The regex wants the table name
+-- straight after from or join, so the quote walks past it and section 9 stays
+-- green over a genuine indirection. That is the limitation this section keeps
+-- on the record.
+--
+-- The third test keeps fixture B honest: rewrite it into a spelling the regex
+-- catches and that test fails, so this section cannot go on documenting a
+-- limitation it no longer has.
+-- ------------------------------------------------------------------
+create function public.redteam_probe_comment_only() returns setof public.merchants
+language sql security definer set search_path = public, pg_temp as $$
+  -- from public.merchants: the fixture is this line, not a read
+  select null::public.merchants where false
+$$;
+
+create table public.redteam_probe_a (id uuid primary key, merchant_id uuid);
+alter table public.redteam_probe_a enable row level security;
+create policy redteam_probe_a_read on public.redteam_probe_a for select
+  using (merchant_id in (select id from public.redteam_probe_comment_only()));
+
+create function public.redteam_probe_quoted_rows() returns setof public.merchants
+language sql security definer set search_path = public, pg_temp as $$
+  select * from "merchants"
+$$;
+
+create table public.redteam_probe_b (id uuid primary key, merchant_id uuid);
+alter table public.redteam_probe_b enable row level security;
+create policy redteam_probe_b_read on public.redteam_probe_b for select
+  using (merchant_id in (select id from public.redteam_probe_quoted_rows()));
+
+-- section 9's query, run once with the two fixtures in place
+create temporary table redteam_s10 as
+select coalesce((
+    select string_agg(distinct format('policy %s on %s calls SECURITY DEFINER %s, which returns rows of %s',
+                                      pol.polname, pol.pol_table, f.proname, r.tbl), '; ')
+    from (
+      select p.polname, pc.relname as pol_table,
+             coalesce(pg_get_expr(p.polqual, p.polrelid), '') as q,
+             coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as wc
+      from pg_policy p
+      join pg_class pc on pc.oid = p.polrelid
+      join pg_namespace n on n.oid = pc.relnamespace
+      where n.nspname = 'public'
+    ) pol
+    cross join (values ('merchants', 'public.merchants'::regclass),
+                       ('products', 'public.products'::regclass),
+                       ('service_providers', 'public.service_providers'::regclass)) as r(tbl, rel)
+    join pg_proc f on f.pronamespace = 'public'::regnamespace
+         and f.prosecdef
+         and (f.proretset or f.prorettype = (select t.typrelid::regtype::oid from pg_type t where t.typrelid = r.rel))
+         and f.prosrc ~* ('(from|join)[[:space:]]+(public\.)?' || r.tbl || '([^_a-z]|$)')
+    where pol.q ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+       or pol.wc ~* ('(^|[^_a-z_])' || f.proname || '([^_a-z]|$)')
+  ), '') as offenders;
+
+select ok(
+  position('redteam_probe_comment_only' in (select offenders from redteam_s10)) > 0,
+  'fixture A: a comment that reads like a join trips the prosrc test - recorded, harmless direction');
+
+select is(
+  position('redteam_probe_quoted_rows' in (select offenders from redteam_s10)),
+  0,
+  'fixture B: KNOWN LIMITATION - a policy reaches rows of merchants through a quoted identifier, and the prosrc test does not see it');
+
+select ok(
+  (select prosrc from pg_proc where proname = 'redteam_probe_quoted_rows') ~ 'from[[:space:]]+"merchants"',
+  'fixture B still reads merchants with a quoted identifier, so it still documents the limitation');
+
 
 -- finish(true) raises on any failure or plan mismatch: without it a
 -- "not ok" line still lets psql exit 0 and the CI gate would be hollow

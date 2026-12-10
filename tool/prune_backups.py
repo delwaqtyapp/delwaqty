@@ -175,8 +175,11 @@ def select(objects, now):
         raise Refusal("the plan would empty the archive. Nothing is deleted.")
     if len(delete) * 2 > len(dumps):
         raise Refusal(
-            "the plan would delete %d of %d dumps, more than half. That is more likely a "
-            "listing problem than an archive that grew this way, so nothing is deleted."
+            "the plan would delete %d of %d dumps, more than half. That is more often a "
+            "listing problem than an archive that grew this way - but a long gap in dumping "
+            "produces the same shape, and then this guard is doing exactly its job. Nothing is "
+            "deleted either way: read the listing and decide, and the next run plans the same "
+            "thing."
             % (len(delete), len(dumps))
         )
     return keep, delete

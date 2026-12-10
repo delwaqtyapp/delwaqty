@@ -347,18 +347,21 @@ carry_resolve() {
   # one byte of it: one numbered below it runs before it and changes what it sees, one numbered above
   # it can replace a function, a policy or a grant it created. The intersection above cannot see that,
   # because the base's new migration is not a path the verdict covers. So a covered diff under
-  # supabase/migrations/ plus any base move under migrations/, rollback/ or baseline/ is refused
-  # outright, and the way through is a fresh GO at the new head rather than a carry.
+  # migrations/, rollback/ or baseline/ plus any base move under any of those three is refused
+  # outright, and the way through is a fresh GO at the new head rather than a carry. Both sides test
+  # the same three prefixes: a covered rollback is a chain artifact too, because it reverses a
+  # numbered migration, and a base move that rewrote the migration it reverses changes what the
+  # rollback means even though no byte of the rollback moved.
   if [ "$MUTANT" != "carry_any_base" ]; then
     local mig_covered mig_base
-    mig_covered=$(jq -r '[(.carry.verdict_paths // [])[] | select(startswith("supabase/migrations/"))] | length' "$dir/pr.json")
-    mig_base=$(jq -r '[(.carry.base_touched_all // [])[] | select(startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"))] | length' "$dir/pr.json")
+    mig_covered=$(jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); [(.carry.verdict_paths // [])[] | select(chain)] | length' "$dir/pr.json")
+    mig_base=$(jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); [(.carry.base_touched_all // [])[] | select(chain)] | length' "$dir/pr.json")
     if [ "$mig_covered" -gt 0 ] && [ "$mig_base" -gt 0 ]; then
       echo "REFUSED: this change carries a migration, and the base merge moved the migration chain, so the chain order is why the carry does not hold. A migration numbered below this one runs before it and changes what it sees; one numbered above it can replace a function, a policy or a grant it created. Byte-identical files are not the same change when the order around them moved. The way through is a fresh GO at this head, not a carry."
       echo "  the base move touched:"
-      jq -r '(.carry.base_touched_all // [])[] | select(startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"))' "$dir/pr.json" | sed 's/^/    /'
+      jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); (.carry.base_touched_all // [])[] | select(chain)' "$dir/pr.json" | sed 's/^/    /'
       echo "  the verdict covers:"
-      jq -r '(.carry.verdict_paths // [])[] | select(startswith("supabase/migrations/"))' "$dir/pr.json" | sed 's/^/    /'
+      jq -r 'def chain: startswith("supabase/migrations/") or startswith("supabase/rollback/") or startswith("supabase/baseline/"); (.carry.verdict_paths // [])[] | select(chain)' "$dir/pr.json" | sed 's/^/    /'
       return 2
     fi
   fi
@@ -1096,6 +1099,13 @@ APPROVED BY: security reviewer
   local N="supabase/migrations/1302_admin_tables_owner_only_writes.sql"
   carry_fixture "$tmp/carry_money_chain.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$N"
   carry_fixture "$tmp/carry_money_libbase.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$M" "$M" "" "" "$M" "$A"
+  # The same rule on the other side of the chain: a covered rollback reverses a numbered migration, so a
+  # base move that rewrote the chain changes what the rollback reverses. A rollback-only fix is a real
+  # shape - the lane has written them - and the intersection cannot see it either, because the covered
+  # path is under rollback/ and the base move is under migrations/.
+  local R="supabase/rollback/1256_qr_shortfall_insurance_closed_rollback.sql"
+  carry_fixture "$tmp/carry_rollback_chain.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$R" "$R" "" "" "$R" "$N"
+  carry_fixture "$tmp/carry_rollback_libbase.json" "$head" "$other" ahead abcdef0123456789abcdef0123456789abcdef01 "$R" "$R" "" "" "$R" "$A"
   # The verdict at the earlier head, and nothing at this one. This is the shape of the four signed
   # pull requests a base merge left behind: both lanes signed an older head.
   w "$(cmt "$(body "$other" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/carry_go.json"
@@ -1115,6 +1125,8 @@ APPROVED BY: security reviewer
   run_case "c7 a carry offered beside a GO at this head is not needed, and says so" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_head_go.json" "" "not needed"
   run_case "c8 a money migration does not carry across a base merge that moved the chain" 2 "$tmp/carry_money_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
   run_case "c10 a money path still carries when the base move touched only lib/" 0 "$tmp/carry_money_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
+  run_case "c11 a covered rollback does not carry across a base merge that moved the chain" 2 "$tmp/carry_rollback_chain.json" "CI lane" "" "$tmp/carry_go2.json" "" "the chain order is why the carry does not hold"
+  run_case "c12 the same covered rollback still carries when the base move touched only lib/" 0 "$tmp/carry_rollback_libbase.json" "CI lane" "" "$tmp/carry_go2.json" "" "CARRIED FROM $other"
   run_case "c9 a HOLD at this head is answered by the carrying lane's GO at the earlier one" 0 "$tmp/carry_ok.json" "CI lane" "" "$tmp/carry_answers_hold.json" "" "CARRIED FROM $other"
 
   # The CARRY-FROM reader. A carry written in the pull request body is what every run at the head

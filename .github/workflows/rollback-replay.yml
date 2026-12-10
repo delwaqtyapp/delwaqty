@@ -43,13 +43,29 @@ jobs:
 
       - name: Resolve the two files
         id: files
+        # A dispatch input is authenticated, not trusted. It reaches this shell only
+        # through the environment, never interpolated into the script text, and it has
+        # to match the filename shape before it is used for anything: letters, digits,
+        # underscore, `.sql`, in one of the two directories, and nothing else. An input
+        # spliced into a run block is command injection with the database behind it.
+        env:
+          INPUT_MIGRATION: ${{ github.event.inputs.migration_file }}
+          INPUT_ROLLBACK: ${{ github.event.inputs.rollback_file }}
         run: |
           set -euo pipefail
-          MIGRATION="${{ github.event.inputs.migration_file }}"
-          ROLLBACK="${{ github.event.inputs.rollback_file }}"
+          MIGRATION="$INPUT_MIGRATION"
+          ROLLBACK="$INPUT_ROLLBACK"
+          if ! printf '%s' "$MIGRATION" | grep -Eq '^supabase/migrations/[A-Za-z0-9_]+[.]sql$'; then
+            echo "::error::the migration input is not of the form supabase/migrations/<name>.sql; refusing to use it"
+            exit 1
+          fi
           if [ -z "$ROLLBACK" ]; then
             STEM="$(basename "$MIGRATION" .sql)"
             ROLLBACK="supabase/rollback/${STEM}_rollback.sql"
+          fi
+          if ! printf '%s' "$ROLLBACK" | grep -Eq '^supabase/rollback/[A-Za-z0-9_]+_rollback[.]sql$'; then
+            echo "::error::the rollback input is not of the form supabase/rollback/<name>_rollback.sql; refusing to use it"
+            exit 1
           fi
           if [ ! -f "$MIGRATION" ]; then
             echo "::error file=$MIGRATION::the migration named on the dispatch does not exist in this tree"
@@ -67,13 +83,16 @@ jobs:
         env:
           MIGRATION: ${{ steps.files.outputs.migration }}
           ROLLBACK: ${{ steps.files.outputs.rollback }}
+          # The connection string is never echoed, not in a success path, not in an
+          # error path, and not partially.
+          DB_URL: ${{ secrets.ROLLBACK_REPLAY_DB_URL || 'postgresql://postgres:postgres@localhost:54322/postgres' }}
         # Three named lines, one per exit code, so a reader does not have to infer
         # which step was which. A step that cannot stand up the database FAILS with a
         # reason; it never skips, because a skip that reads as a pass is the defect
         # this workflow exists to close.
         run: |
           set -uo pipefail
-          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          DB="$DB_URL"
 
           set +e
           tool/start_local_db.sh --debug

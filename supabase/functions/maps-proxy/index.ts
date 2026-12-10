@@ -78,7 +78,8 @@ function isKind(value: unknown): value is Kind {
     value === "reverse-geocode";
 }
 
-async function handleRequest(req: Request): Promise<Response> {
+// Exported for tests (handler_test.ts imports it and stubs fetch).
+export async function handleRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return json({ ok: true });
   if (req.method !== "POST") {
     return json({ error: "method_not_allowed" }, 405);
@@ -188,10 +189,16 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 }
 
-Deno.serve(async (req: Request) => {
-  try {
-    return await handleRequest(req);
-  } catch (e) {
-    return json({ error: "internal_error", detail: (e as Error).message }, 500);
-  }
-});
+// Only serve when run as the entrypoint. Tests import this module and
+// call handleRequest directly, so importing must not bind a port.
+// Supabase runs index.ts as the entrypoint, so this is still true
+// when deployed.
+if (import.meta.main) {
+  Deno.serve(async (req: Request) => {
+    try {
+      return await handleRequest(req);
+    } catch (e) {
+      return json({ error: "internal_error", detail: (e as Error).message }, 500);
+    }
+  });
+}

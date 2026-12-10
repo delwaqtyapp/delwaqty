@@ -13,6 +13,32 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// What the customer reads on screen, not what the formatter would return:
 /// every assertion here is the rendered string inside a widget.
+/// No money string on an Arabic surface carries a Latin ISO code.
+///
+/// The rule rather than an instance: `find.text('12.50 ج.م')` has to be edited
+/// every time the rendering legitimately changes, and an assertion edited to
+/// make it pass stops guarding anything. The invariant survives the change; a
+/// literal does not. The unit itself is read from the localization, so the
+/// app's own word can change without touching this file.
+final RegExp _latinCurrencyCode = RegExp(
+  r'\b(EGP|USD|SAR|AED|EUR|GBP|KWD|QAR)\b',
+);
+
+void expectNoLatinCurrencyCode(WidgetTester tester, {String? where}) {
+  final List<String> offenders = tester
+      .widgetList<Text>(find.byType(Text))
+      .map((Text t) => t.data ?? '')
+      .where(_latinCurrencyCode.hasMatch)
+      .toList();
+  expect(
+    offenders,
+    isEmpty,
+    reason:
+        'a Latin ISO code reached an Arabic money surface'
+        '${where == null ? '' : ' on $where'}: $offenders',
+  );
+}
+
 void main() {
   Future<void> pumpPage(
     WidgetTester tester,
@@ -41,8 +67,10 @@ void main() {
         tester,
         const Scaffold(body: Center(child: PriceTag(price: 12.5))),
       );
-      expect(find.text('12.50 ج.م'), findsOneWidget);
-      expect(find.text('13 ج.م'), findsNothing);
+      final AppLocalizations ar = lookupAppLocalizations(const Locale('ar'));
+      expect(find.text('12.50 ${ar.currencySymbol}'), findsOneWidget);
+      expect(find.text('13 ${ar.currencySymbol}'), findsNothing);
+      expectNoLatinCurrencyCode(tester, where: 'a product card');
     });
 
     testWidgets('the struck-through original price keeps its piastres', (
@@ -54,7 +82,8 @@ void main() {
           body: Center(child: PriceTag(price: 12.5, originalPrice: 15.75)),
         ),
       );
-      expect(find.text('12.50 ج.م'), findsOneWidget);
+      final AppLocalizations ar = lookupAppLocalizations(const Locale('ar'));
+      expect(find.text('12.50 ${ar.currencySymbol}'), findsOneWidget);
       expect(find.text('15.75'), findsOneWidget);
       // Being on screen is not enough. Without the strike the original reads
       // as a second price rather than a comparison, and a regression that
@@ -81,8 +110,10 @@ void main() {
           ),
         ],
       );
-      expect(find.text('240.50 ج.م'), findsOneWidget);
-      expect(find.text('241 ج.م'), findsNothing);
+      final AppLocalizations ar = lookupAppLocalizations(const Locale('ar'));
+      expect(find.text('240.50 ${ar.currencySymbol}'), findsOneWidget);
+      expect(find.text('241 ${ar.currencySymbol}'), findsNothing);
+      expectNoLatinCurrencyCode(tester, where: 'the orders page total');
     });
   });
 }

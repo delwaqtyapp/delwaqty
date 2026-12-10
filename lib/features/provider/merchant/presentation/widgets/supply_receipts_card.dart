@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/utils/cairo_calendar.dart';
 import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
+import 'package:delwaqty/core/utils/currency_label.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// The range the merchant picked. The server reads the range; the app never
@@ -76,17 +77,6 @@ String supplyReceiptsClock(DateTime at, {DateTime? now}) {
 /// app-wide money formatter lands this becomes a one-line swap to it; until
 /// then this stays deliberately dumb and identical everywhere on the card.
 String supplyReceiptsMoney(num v) => NumberFormat('#,##0.00', 'en').format(v);
-
-/// The currency a figure is written in: the row's own when the server named
-/// one, the app's symbol for the app's own currency, and the bare code
-/// otherwise. A USD row printed with ج.م is a wrong number wearing the right
-/// amount, and inventing a symbol for a code we do not know would be worse than
-/// showing the code.
-String supplyReceiptsCurrency(String? code, AppLocalizations l) {
-  final c = (code ?? '').trim().toUpperCase();
-  if (c.isEmpty || c == 'EGP') return l.currencySymbol;
-  return c;
-}
 
 /// The method as the receipt proves it. 'unknown' is its own word and never
 /// becomes cash: a counter sale's method is what the cashier chose, not what
@@ -283,7 +273,7 @@ class SupplyReceiptsCard extends StatelessWidget {
     if (loading || r == null || r.total == null) return '—';
     return l.amountWithCurrency(
       supplyReceiptsMoney(r.total!),
-      supplyReceiptsCurrency(r.currency, l),
+      localizedCurrency(l, r.currency),
     );
   }
 
@@ -368,7 +358,7 @@ class _ReceiptRow extends StatelessWidget {
         ? '—'
         : l.amountWithCurrency(
             supplyReceiptsMoney(receipt.amount!),
-            supplyReceiptsCurrency(receipt.currency, l),
+            localizedCurrency(l, receipt.currency),
           );
     final amountStyle = theme.textTheme.titleMedium?.copyWith(
       fontFamily: font,

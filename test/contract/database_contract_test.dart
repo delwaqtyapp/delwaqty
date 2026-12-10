@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/shipped_currency_unit.dart';
+
 /// Guards the app<->database contract that every other test cannot see.
 ///
 /// Each defect guarded here was a write that could NEVER succeed because
@@ -352,9 +354,9 @@ void main() {
     test('the currency symbol is not swapped between locales', () {
       final en = arb('app_en');
       final ar = arb('app_ar');
-      // The platform is Egypt-only: EGP / ج.م.
+      // The platform is Egypt-only: EGP / جنيه.
       expect(en['egp'], 'EGP');
-      expect(ar['egp'], 'ج.م');
+      expect(ar['egp'], shippedArabicCurrencyUnit);
     });
   });
 

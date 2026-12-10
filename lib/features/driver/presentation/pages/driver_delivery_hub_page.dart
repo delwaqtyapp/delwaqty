@@ -25,6 +25,8 @@ import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_profile.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/currency_label.dart';
+import 'package:delwaqty/features/driver/presentation/widgets/offer_fare_hero.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
 class DriverDeliveryHubPage extends ConsumerWidget {
@@ -734,7 +736,7 @@ class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
     final offer = widget.offer;
     final fareText = l10n.amountWithCurrency(
       formatMoney(offer.fare),
-      offer.currency,
+      localizedCurrency(l10n, offer.currency),
     );
 
     return SafeArea(
@@ -747,11 +749,9 @@ class _DeliveryOfferSheetState extends State<_DeliveryOfferSheet>
             Row(
               children: [
                 Expanded(
-                  child: Text(
-                    fareText,
-                    style: AppTextStyles.priceHero.copyWith(
-                      color: cs.onSurface,
-                    ),
+                  child: OfferFareHero(
+                    amount: offer.fare,
+                    currency: offer.currency,
                   ),
                 ),
                 AnimatedBuilder(

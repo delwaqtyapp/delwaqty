@@ -71,7 +71,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('مبلغ مطلوب تحصيله'), findsOneWidget);
-    expect(find.text('115 EGP'), findsOneWidget);
+    // The unit is read, not parsed: in Arabic the captain reads the word for
+    // the pound. This asserted '115 EGP' until 2026-12-08, which pinned the
+    // defect in a test: the ISO code was reaching a screen the captain reads.
+    final AppLocalizations ar = lookupAppLocalizations(const Locale('ar'));
+    expect(find.text('115 ${ar.currencySymbol}'), findsOneWidget);
+    expect(find.textContaining('EGP'), findsNothing);
     expect(find.text('تم التحصيل'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('cashCollectButton')));

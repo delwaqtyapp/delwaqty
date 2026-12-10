@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/golden_harness.dart';
+import '../../support/shipped_currency_unit.dart';
 
 /// Counts the lines the paragraph actually laid out, by taking the boxes the
 /// selection covers and counting the distinct baselines they start on. A
@@ -43,7 +44,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         const ReadableFitText(
-          '12345.75 ج.م',
+          '12345.75 $shippedArabicCurrencyUnit',
           atomic: true,
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
         ),
@@ -53,10 +54,10 @@ void main() {
 
     expect(tester.takeException(), isNull);
     // The failure this guards: the figure fitted by flowing onto a second
-    // line, so "12345.75 ج.م" painted as "12345." over "75 ج.م" and no
+    // line, so "12345.75 جنيه" painted as "12345." over "75 جنيه" and no
     // overflow was reported because nothing overflowed.
     expect(
-      _renderedLines(tester, '12345.75 ج.م'),
+      _renderedLines(tester, '12345.75 $shippedArabicCurrencyUnit'),
       1,
       reason: 'a money string must render on exactly one line',
     );
@@ -70,7 +71,7 @@ void main() {
     await tester.pumpWidget(
       _host(
         const ReadableFitText(
-          '12345.75 ج.م',
+          '12345.75 $shippedArabicCurrencyUnit',
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
         ),
       ),
@@ -79,6 +80,9 @@ void main() {
 
     // Without atomic this is the behaviour that produced the dashboard
     // defect, kept here so the difference between the two is pinned.
-    expect(_renderedLines(tester, '12345.75 ج.م'), greaterThan(1));
+    expect(
+      _renderedLines(tester, '12345.75 $shippedArabicCurrencyUnit'),
+      greaterThan(1),
+    );
   });
 }

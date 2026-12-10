@@ -8,6 +8,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/core/units/selling_units.dart';
 
+import '../../support/shipped_currency_unit.dart';
+
 void main() {
   group('roundGramsToNearest10', () {
     test('rounds to nearest 10', () {
@@ -237,7 +239,7 @@ void main() {
             amountEgp: 10,
           ),
         ),
-        'بـ 10 جنيه',
+        'بـ 10 $shippedArabicCurrencyUnit',
       );
     });
     test('custom label wins', () {

@@ -47,3 +47,8 @@ verify_jwt = true
 
 [functions.cashier-staff-login]
 verify_jwt = true
+
+# Maps proxy holds the server Maps key; it is never in the client.
+# JWT verification ON (all live uses are authenticated users; no guest flow).
+[functions.maps-proxy]
+verify_jwt = true

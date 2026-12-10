@@ -374,8 +374,8 @@ gate() {
   # answerable afterwards. It also makes the one unsafe direction visible: deleting a comment can
   # only remove the newest verdict, so a lane that deletes its latest GO reverts to an older one, and
   # a log naming the comment ids makes that a deliberate, visible act rather than a silent one.
-  local -A win_id=() win_kind=() win_prod=()
-  local wi wtotal wb wv wh wl wid wkey
+  local -A win_id=() win_kind=() win_prod=() win_up=()
+  local wi wtotal wb wv wh wl wid wkey wup
   wtotal=$(jq 'length' "$dir/comments.json")
   for ((wi=0; wi<wtotal; wi++)); do
     wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
@@ -389,8 +389,17 @@ gate() {
     wkey=$(lane_canon "$wl")
     [ -n "$wkey" ] || continue
     wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
-    if [ -z "${win_id[$wkey]:-}" ] || [ "${wid:-0}" -gt "${win_id[$wkey]}" ]; then
-      win_id[$wkey]=$wid; win_kind[$wkey]=$wv; win_prod[$wkey]=$(field_of "$wb" "PRODUCED BY")
+    # The edit time first, the id only as the tie-break. A lane's latest words are the ones it last
+    # touched, and an edit does not move the id: ordering on the id alone let a lane's earlier GO
+    # overrule the NO-GO it had just edited into an older comment. Both times come from the API, so a
+    # missing field is 0 rather than a silent fall back to the id.
+    wup=$(jq -r --argjson i "$wi" '(.[$i].updated // 0)' "$dir/comments.json")
+    case "$wup" in ''|*[!0-9]*) wup=0 ;; esac
+    if [ "$MUTANT" = "no_edit_order" ]; then wup=${win_up[$wkey]:-0}; fi
+    if [ -z "${win_id[$wkey]:-}" ] \
+       || [ "$wup" -gt "${win_up[$wkey]:-0}" ] \
+       || { [ "$wup" -eq "${win_up[$wkey]:-0}" ] && [ "${wid:-0}" -gt "${win_id[$wkey]}" ]; }; then
+      win_id[$wkey]=$wid; win_kind[$wkey]=$wv; win_prod[$wkey]=$(field_of "$wb" "PRODUCED BY"); win_up[$wkey]=$wup
     fi
   done
   if [ "${#win_id[@]}" -gt 0 ]; then
@@ -727,6 +736,8 @@ self_test() {
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
+  # A comment that was edited: the id and the created time stay, updated_at moves.
+  cmt_up() { jq -nc --arg b "$1" --argjson at "${2:-1}" --argjson up "${3:-0}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at, updated:$up}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
   # The same body as written on Windows: every line ends CRLF. Not a hypothetical - a verdict posted
   # through the web form arrives that way, and its GO stopped counting.
@@ -949,6 +960,12 @@ APPROVED BY: security reviewer
   local co; co=$(canon_set "$(producers_at_head "$tmp/zo.json" "$head")")
   if [ "$co" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zob canon_set folds a CRLF PRODUCED BY into the one lane that wrote it"
   else failn=$((failn+1)); echo "FAIL  zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
+  # An edit keeps the comment id. A lane posts a GO at id 9, then edits an older comment, id 2, into a
+  # NO-GO: the lane's current words are the NO-GO. Ordered on the id, the GO won and the gate passed a
+  # head that lane had refused; ordered on updated_at the NO-GO is the winner and nothing is approved.
+  w "$(cmt_up "$(body "$head" NO-GO 'security reviewer' 'ci lane')" 2 50)" \
+    "$(cmt_up "$(body "$head" GO 'security reviewer' 'ci lane')" 9 20)" > "$tmp/zedit.json"
+  run_case "zedit a lane's edited NO-GO is its latest word, not its later-id GO" 2 "$tmp/code.json" "ci lane" "" "$tmp/zedit.json" "" "posted VERDICT: NO-GO"
   run_case "zo a CRLF PRODUCED BY does not turn one lane into two" 0 "$tmp/money.json" "$co" "" "$tmp/zo.json"
 
   local rep=0 rc
@@ -1175,6 +1192,7 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
+  mutate no_edit_order zedit
   mutate no_cr_strip zn znb
   mutate no_cr_producer_strip zo zob
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
@@ -1404,8 +1422,12 @@ live() {
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
 
+  # updated_at, not just created_at: an edit keeps the comment id and the created time, so a lane
+  # that edits an older verdict to NO-GO still carries a lower id than its own later GO. Ordering on
+  # the id let that GO overrule the lane's current words, and the gate then reported a head as
+  # approved by a lane whose latest statement refused it.
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), updated:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |

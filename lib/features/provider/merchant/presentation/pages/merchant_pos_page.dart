@@ -38,6 +38,24 @@ class MerchantPosPage extends ConsumerStatefulWidget {
 /// Outcome of a tap/scan add attempt, so scan-to-add reports the truth.
 enum _ProductAddResult { added, stockLimited, cancelled }
 
+/// The sellable count the server gave us, or null when it did not give one.
+///
+/// `products.stock_quantity` is nullable (000_baseline.sql:131) and the sale
+/// RPCs skip a null instead of treating it as zero (000_baseline.sql:3739,
+/// :6966), so "we do not know" and "genuinely zero" are different states.
+/// The till keeps them apart: it prints "-" for a null
+/// (pos/Delwaqty.Pos.Wpf/MainWindow.xaml.cs:342) and sells the row with no
+/// cap. Collapsing the null to 0 here drew the red out-of-stock badge and
+/// refused the sale, so one product read green on the till and red in this
+/// app. Never write `?? 0` over this value.
+///
+/// File scope on purpose: the page, the product card and the cart panel all
+/// need it, and only one of the three is stateful.
+int? _sellableStock(Map<String, dynamic> product) {
+  final raw = product['stock_quantity'];
+  return raw is num ? raw.toInt() : null;
+}
+
 class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   /// line key -> quantity. Key is the bare product id for plain lines, or
   /// 'productId|sortedOptionId1,sortedOptionId2,...' for lines with
@@ -84,8 +102,11 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   /// modifier sheet or a stock limit is NOT an add.
   Future<_ProductAddResult> _onProductTap(Map<String, dynamic> product) async {
     final id = product['id'] as String;
-    final stock = (product['stock_quantity'] as num?)?.toInt() ?? 0;
-    if (_qtyForProduct(id) >= stock) return _ProductAddResult.stockLimited;
+    final stock = _sellableStock(product);
+    // No known stock means no cap, matching the till. Only a known count limits.
+    if (stock != null && _qtyForProduct(id) >= stock) {
+      return _ProductAddResult.stockLimited;
+    }
     List<_ModifierGroup> groups;
     try {
       groups = await ref.read(_posModifierGroupsProvider(id).future);
@@ -303,8 +324,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         _showSnack(l10n.posErrUnavailable, isError: true);
         return;
       }
-      final stock = (match['stock_quantity'] as num?)?.toInt() ?? 0;
-      if (stock <= 0) {
+      final stock = _sellableStock(match);
+      if (stock != null && stock <= 0) {
         _showSnack(l10n.posErrStock, isError: true);
         return;
       }
@@ -706,8 +727,9 @@ class _ProductCard extends StatelessWidget {
     final name = (product['name'] ?? '').toString();
     final imageUrl = (product['image_url'] ?? '').toString();
     final price = (product['price'] as num?)?.toDouble() ?? 0;
-    final stock = (product['stock_quantity'] as num?)?.toInt() ?? 0;
-    final soldOut = stock <= 0;
+    final stock = _sellableStock(product);
+    // Untracked stock is not sold out; only a known 0 is.
+    final soldOut = stock != null && stock <= 0;
     final monogram = name.trim().isEmpty ? '؟' : name.trim()[0];
 
     final visual = imageUrl.isNotEmpty
@@ -790,7 +812,7 @@ class _ProductCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${l10n.quantity}: $stock',
+                      '${l10n.quantity}: ${stock ?? '-'}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: soldOut
                             ? AppColors.errorLight
@@ -964,11 +986,9 @@ class _CartPanel extends StatelessWidget {
                                 ),
                                 onPressed: () {
                                   final p = byId[line.key.split('|').first]!;
-                                  final stock =
-                                      (p['stock_quantity'] as num?)?.toInt() ??
-                                      0;
+                                  final stock = _sellableStock(p);
                                   final cur = cart[line.key] ?? 0;
-                                  if (cur < stock) {
+                                  if (stock == null || cur < stock) {
                                     onQtyChanged(line.key, cur + 1);
                                   }
                                 },

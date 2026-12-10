@@ -58,10 +58,16 @@ lane_canon() { norm "$1" | sed 's/^delwaqty //'; }
 # canon_set <raw list joined by " | "> -> the distinct lanes it names, joined by " | ".
 canon_set() {
   if [ "$MUTANT" = "raw_producer_compare" ]; then printf '%s' "$1"; return 0; fi
-  printf '%s' "$1" | awk -F'[|]' '{
+  printf '%s' "$1" | awk -v mut="$MUTANT" -F'[|]' '{
     n=0
     for (i=1;i<=NF;i++) {
-      v=$i; gsub(/^[ \t]+|[ \t]+$/,"",v); if (v=="") continue
+      v=$i
+      # \r is not a space. A verdict written through the web form ends every line CRLF, and
+      # producers_at_head captures PRODUCED BY with a jq scan that never touches field_of, so this
+      # trim is the only one the producer passes through. Without \r in the class one lane that
+      # signed twice reads as two and the gate refuses a head both lanes approved (#1465).
+      if (mut == "no_cr_producer_strip") gsub(/^[ \t]+|[ \t]+$/, "", v); else gsub(/^[ \t\r]+|[ \t\r]+$/, "", v)
+      if (v=="") continue
       v=tolower(v); gsub(/[ \t]+/," ",v); sub(/^delwaqty /,"",v)
       if (!(v in seen)) { seen[v]=1; out[n++]=v }
     }
@@ -119,6 +125,26 @@ lane_registered() {
   awk '{ sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); print tolower($0) }' "$LANE_LIST" | tr -s ' ' | grep -qxF -- "$want"
 }
 
+# lane_registered_any <list joined by " | "> -> 0 when at least one of the spellings it carries is a
+# lane the registry lists. The registry is the list of spellings verdicts actually used, so it is read
+# against the spelling a verdict wrote. canon_set is for comparing lanes to each other, not for asking
+# whether a name is known: it strips a leading `delwaqty `, and where the registry's only entry for a
+# lane is the prefixed form - `Delwaqty DB lane`, and there is no bare `db lane` line - a registry
+# check made on the canonical form refuses a lane that is on the list. Measured on #1570, where two
+# GOs named that producer as `DB lane` and `Delwaqty DB lane` and the gate refused the head as
+# unregistered. A head whose verdicts name two different lanes is caught by the disagreement test
+# before this, on the canonical form, so accepting any registered spelling cannot merge two lanes.
+lane_registered_any() {
+  local s
+  # The trailing newline is load-bearing: read returns non-zero at EOF without one, the while body
+  # never runs, and every producer reads as unregistered.
+  while IFS= read -r s; do
+    [ -n "$(norm "$s")" ] || continue
+    lane_registered "$s" && return 0
+  done < <(printf '%s\n' "$1" | tr '|' '\n')
+  return 1
+}
+
 money_paths_hit() {
   local f p
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
@@ -157,11 +183,15 @@ verdict_of() {
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
+  # tr -d '\r' is the whole of it. A verdict written through the web form ends every line CRLF, and
+  # a trim on one field cannot fix a body whose every line ends the same way: HEAD and APPROVED BY
+  # kept the \r, so a security GO sitting in the comments was read as a lane that never signed and
+  # the gate reported "Found: code reviewer" twice on a body that held two lanes.
   printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
-    { print }' | sed -n "s/^${2}:[[:space:]]*//p" | head -1
+    { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
 # --- the logic, over three fixture files -------------------------------------
@@ -169,7 +199,7 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
 # comments.json [{ "author": "login", "body": "HEAD: ...\nVERDICT: ...\n...", "at": 1 }]
 # checks.json  [{ "name": "...", "status": "completed", "conclusion": "success", "app": "github-actions" }]
 gate() {
-  local dir=$1 produced=$2 approved=${3:-}
+  local dir=$1 produced=$2 approved=${3:-} produced_raw=${4:-$2}
   local head; head=$(jq -r .head "$dir/pr.json")
   local files=(); mapfile -t files < <(jq -r '.files[]?' "$dir/pr.json")
   local pnorm; pnorm=$(norm "$produced")
@@ -178,8 +208,8 @@ gate() {
   # 0a. an unregistered producer is a refusal, never "no lane conflict". The two-lane rule subtracts
   # the producing lane from the approving set by name, so a producer outside the registry subtracts
   # nothing and two unrelated lane names carry a money change whose producer nobody can look up.
-  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered "$produced"; then
-    echo "REFUSED: PRODUCED BY '$produced' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
+  if [ "$MUTANT" != "no_lane_registry" ] && ! lane_registered_any "$produced_raw"; then
+    echo "REFUSED: PRODUCED BY '$produced_raw' is not a registered lane (tool/lanes.txt). The gate subtracts the producing lane by name, so an unregistered producer subtracts nothing and the two-lane rule can be satisfied by lanes approving work nobody can attribute."
     fails=$((fails+1))
   fi
 
@@ -360,13 +390,16 @@ self_test() {
 
   cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
+  # The same body as written on Windows: every line ends CRLF. Not a hypothetical - a verdict posted
+  # through the web form arrives that way, and its GO stopped counting.
+  crlf() { printf '%s' "$1" | sed 's/$/\r/'; }
 
   run_case() { # name want dir produced approved commentsfile [checks] [text]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
-    out=$(gate "$d2" "$produced" "$approved" 2>&1); got=$?
+    out=$(gate "$d2" "$produced" "$approved" "${9:-$produced}" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
@@ -445,6 +478,12 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
   run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane"
+  # One lane, two spellings, and the registry carrying only the prefixed one. The registry check used
+  # to be made on the canonical form, which strips `delwaqty `, so the name it looked for was `db lane`
+  # and tool/lanes.txt has no such line: the gate refused a head whose producer is on the list. Real
+  # case, #1570 at 331de9d1.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'DB lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty DB lane')" 3)" > "$tmp/zdb.json"
+  run_case "zdb one lane written two ways, the prefixed spelling on the registry" 0 "$tmp/money.json" "db lane" "" "$tmp/zdb.json" "" "GATE PASS" "DB lane | Delwaqty DB lane"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -489,6 +528,23 @@ APPROVED BY: security reviewer
   run_case "zk a HOLD answered by an abbreviated, backticked HEAD line is answered" 0 "$tmp/code.json" "cashier-lane" "" "$tmp/zk.json"
   w "$(cmt "$(body "$head" HOLD 'delwaqty ci lane' 'cashier-lane')" 1)" "$(cmt "$(body "$head" GO 'ci lane' 'cashier-lane')" 3)" > "$tmp/zl.json"
   run_case "zl a HOLD answered by its own lane spelled with the prefix is answered" 0 "$tmp/code.json" "cashier-lane" "" "$tmp/zl.json"
+  # A verdict written through the web form ends every line CRLF. Before the strip in field_of the
+  # security lane's GO was invisible: HEAD and APPROVED BY carried the \r, the gate saw one lane on a
+  # money PR and refused, naming the code lane twice on a body that held two.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" 3)" > "$tmp/zn.json"
+  run_case "zn a CRLF security GO beside an LF code GO is two lanes" 0 "$tmp/money.json" "ci lane" "" "$tmp/zn.json"
+  local cn; cn=$(field_of "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" "APPROVED BY")
+  if [ "$cn" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS  znb field_of reads APPROVED BY out of a CRLF body"
+  else failn=$((failn+1)); echo "FAIL  znb field_of left something in APPROVED BY (got: $(printf '%s' "$cn" | od -c | head -1))"; fi
+  # The producer half of the same carriage return. producers_at_head reads PRODUCED BY with a jq
+  # scan, so a CRLF verdict's producer kept its \r and canon_set did not trim it: two verdicts from
+  # one lane arrived as "ci lane | ci lane\r", which the gate reads as two lanes. #1465, one lane in
+  # place of two.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" 3)" > "$tmp/zo.json"
+  local co; co=$(canon_set "$(producers_at_head "$tmp/zo.json" "$head")")
+  if [ "$co" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zob canon_set folds a CRLF PRODUCED BY into the one lane that wrote it"
+  else failn=$((failn+1)); echo "FAIL  zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
+  run_case "zo a CRLF PRODUCED BY does not turn one lane into two" 0 "$tmp/money.json" "$co" "" "$tmp/zo.json"
 
   local rep=0 rc
   for i in $(seq 1 20); do
@@ -499,14 +555,15 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  is_money lost $rep of 20 calls on 300 money paths, or called a client path money"; fi
 
   rm -rf "$tmp"
-  # The mapping the required check depends on. A refusal is a failure; nothing to judge and could
-  # not judge are neutral, which does not satisfy a required check and so still blocks a merge.
+  # The mapping the required check depends on. A refusal and a run that could not judge are
+  # failures; nothing to judge yet publishes nothing at all, because a required check is satisfied
+  # by success, skipped or neutral and only absence blocks.
   local m ok=1
-  for pair in "0:success" "3:neutral" "4:neutral" "2:failure"; do
+  for pair in "0:success" "3:failure" "4:absent" "2:failure"; do
     m=$(conclusion_for "${pair%%:*}")
     [ "$m" = "${pair##*:}" ] || { ok=0; echo "      conclusion_for(${pair%%:*}) said $m, wanted ${pair##*:}"; }
   done
-  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, inconclusive neutral, nothing-to-judge neutral, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
+  if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zc conclusion mapping: pass success, could-not-judge failure, nothing-to-judge absent, refusal failure"; else failn=$((failn+1)); echo "FAIL  zc conclusion mapping"; fi
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -538,6 +595,8 @@ mutations() {
   mutate producer_from_any_head zg
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
+  mutate no_cr_strip zn znb
+  mutate no_cr_producer_strip zo zob
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -548,12 +607,14 @@ mutations() {
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
 
 conclusion_for() {
-  # The conclusion a required context may carry for this outcome. Nothing to judge yet (4) and
-  # could not judge (3) are neutral: neutral does not satisfy a required check, so the merge stays
-  # blocked, but it is not a failure that sits on the head forever.
+  # The conclusion a required context may carry for this outcome. A required status check is
+  # satisfied by success, skipped OR neutral, so neutral blocks nothing: nothing to judge yet (4)
+  # publishes NO check run at all, and the required context reads "Expected" and blocks. Could not
+  # judge (3) is an error and publishes failure, because publishing nothing there would leave an
+  # earlier success standing at a head this run could not read.
   case "$1" in
     0) echo success ;;
-    3|4) echo neutral ;;
+    4) echo absent ;;
     *) echo failure ;;
   esac
 }
@@ -633,9 +694,9 @@ live() {
   case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced_raw"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
-  local rc; gate "$dir" "$produced"; rc=$?
+  local rc; gate "$dir" "$produced" "" "$produced_raw"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" "" "$produced_raw" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

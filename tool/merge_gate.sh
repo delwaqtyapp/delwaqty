@@ -266,6 +266,63 @@ rpc_hits_from() {
   return 0
 }
 
+# read_changed_files <api-base> <pr> <dir> -> the changed-file pages, or a refusal.
+#
+# The page loop broke on `jq 'length' -gt 0`, and an error body is an object whose length is its key
+# count: {"message":..., "documentation_url":...} is 2, not 0. So a 403 rate limit did not break the
+# loop, it was written as page 1 and read as "fewer than 100, so that was the last page". The add
+# that followed then failed over [array, object], files.json ended up empty, and every later step
+# read "this pull request touches no lib/ or pos/ path": a money change judged as non-money, in the
+# read that decides whether the money rules apply at all.
+#
+# "The API stopped answering" and "there are no more files" are different facts and only one of them
+# is a reason to judge the pull request. Each page must be an array or the run refuses naming the
+# page; the assembled list must be an array before anything reads it; and the page cap refuses
+# rather than breaking, because a truncated list is a partial list.
+read_changed_files() {
+  local base=$1 n=$2 dir=$3 page=1 pg cnt got=0
+  if [ "$MUTANT" = "files_error_body" ]; then
+    # the old loop, kept so a case can go red without it
+    while :; do
+      pg=$(api "$base/pulls/$n/files?per_page=100&page=$page")
+      [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
+      printf '%s' "$pg" > "$dir/page_$page.json"
+      [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
+      page=$((page+1)); [ "$page" -gt 30 ] && break
+    done
+    jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json" 2>/dev/null || true
+    return 0
+  fi
+  while :; do
+    pg=$(api "$base/pulls/$n/files?per_page=100&page=$page")
+    if ! printf '%s' "$pg" | jq -e 'type == "array"' > /dev/null 2>&1; then
+      echo "REFUSED: page $page of the changed-file list on #$n is not a JSON array, so the gate cannot tell what this pull request touches"
+      return 1
+    fi
+    cnt=$(printf '%s' "$pg" | jq 'length')
+    printf '%s' "$pg" > "$dir/page_$page.json"; got=$((got + 1))
+    [ "$cnt" -lt 100 ] && break
+    page=$((page + 1))
+    if [ "$page" -gt 30 ]; then
+      echo "REFUSED: more than 3000 changed files on #$n, so the changed-file list cannot be read in one pass"
+      return 1
+    fi
+  done
+  if [ "$got" = 0 ]; then
+    echo "REFUSED: no page of the changed-file list on #$n could be read, so the gate cannot tell what it touches"
+    return 1
+  fi
+  if ! jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"; then
+    echo "REFUSED: the changed-file list on #$n could not be assembled from its pages"
+    return 1
+  fi
+  if ! jq -e 'type == "array"' "$dir/files.json" > /dev/null 2>&1; then
+    echo "REFUSED: the changed-file list on #$n is not a JSON array, so the gate cannot tell what this pull request touches"
+    return 1
+  fi
+  return 0
+}
+
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
   local cleaned first v
@@ -785,14 +842,14 @@ assert_explicit_returns() { # <script> [min functions] -> 0 when every function 
       if ($0 ~ /\}[ \t]*$/) {
         n++
         body=$0; sub(/^[^{]*\{/, "", body); sub(/\}[ \t]*$/, "", body); sub(/[ \t]+$/, "", body)
-        if (body !~ /return([ \t;]|$)/) { nbad++; printf "BAD %s (line %d): a one-line body with no return\n", name, lineno }
+        if (body !~ /return[ \t]+[^ \t]/) { nbad++; printf "BAD %s (line %d): a one-line body with no return status\n", name, lineno }
         next
       }
       inblk=1; last=""; next
     }
     inblk && /^}[ \t]*$/ {
       inblk=0; n++
-      if (last !~ /^return([ \t;]|$)/) { nbad++; printf "BAD %s (line %d): last statement is %s\n", name, lineno, (last == "" ? "empty" : last) }
+      if (last !~ /^return[ \t]+[^ \t]/) { nbad++; printf "BAD %s (line %d): last statement is %s\n", name, lineno, (last == "" ? "empty" : last) }
       next
     }
     inblk {
@@ -1291,6 +1348,43 @@ PRODUCED BY: ci lane
   printf 'f() {\n  rm -rf /tmp/x\n}\n' > "$tmp/noret.sh"
   ret_case "zsw3 every function in the gate ends with an explicit return, and a function that ends on its cleanup is caught" 0 "$GS" 27
   ret_case "zsw3b the same scan over one function that ends on its cleanup reports it" 1 "$tmp/noret.sh" 1
+  printf 'g() {\n  rm -rf /tmp/x\n  return\n}\n' > "$tmp/bare.sh"
+  ret_case "zsw3c a bare return, which answers with the previous status, is caught too" 1 "$tmp/bare.sh" 1
+
+  # --- the read that decides whether the money rules apply at all -------------------------------
+  # api is curl -sS, so a 403 rate limit returns an error OBJECT, and jq 'length' on an object is its
+  # key count: {"message":..,"documentation_url":..} is 2, not 0. The loop did not break on that; it
+  # wrote the error body as page 1, read "2 < 100, so that was the last page", and the add that
+  # followed failed over [array, object]. files.json ended up empty and a money pull request was
+  # judged as touching no lib/ or pos/ path.
+  local fd="$tmp/fd" rf_out rf_rc rf_ok rf_n
+  mkdir -p "$fd"
+  api() { printf '%s' '{"message":"API rate limit exceeded","documentation_url":"https://docs.github.com"}'; }
+  rf_out=$(read_changed_files "https://api.github.com/repos/x/y" 7 "$fd" 2>&1); rf_rc=$?
+  rf_ok=1; [ "$rf_rc" != 0 ] || rf_ok=0
+  printf '%s' "$rf_out" | grep -q 'page 1 of the changed-file list on #7 is not a JSON array' || rf_ok=0
+  if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf1 an error body on the changed-file read is a refusal, not an empty file list"
+  else failn=$((failn+1)); echo "FAIL  zrf1 an error body on the changed-file read is a refusal, not an empty file list (exit $rf_rc)"; fi
+  printf '%s\n' "$rf_out" | sed 's/^/      /'
+
+  rm -rf "$fd"; mkdir -p "$fd"
+  jq -n '[range(1;101) | {filename:"lib/x\(.).dart"}]' > "$tmp/f1.json"
+  jq -n '[{filename:"pos/a.cs"},{filename:"pos/b.cs"}]' > "$tmp/f2.json"
+  api() { case "${1##*page=}" in 1) cat "$tmp/f1.json" ;; 2) cat "$tmp/f2.json" ;; *) printf '[]' ;; esac; }
+  rf_out=$(read_changed_files "https://api.github.com/repos/x/y" 7 "$fd" 2>&1); rf_rc=$?
+  rf_n=$(jq 'length' "$fd/files.json" 2>/dev/null || echo -1)
+  rf_ok=1; [ "$rf_rc" = 0 ] && [ "${rf_n:-0}" = 102 ] || rf_ok=0
+  if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf2 two array pages become one list of 102 files (exit $rf_rc, $rf_n files)"
+  else failn=$((failn+1)); echo "FAIL  zrf2 two array pages become one list of 102 files (exit $rf_rc, $rf_n files, wanted 0 and 102)"; fi
+
+  rm -rf "$fd"; mkdir -p "$fd"
+  api() { cat "$tmp/f1.json"; }
+  rf_out=$(read_changed_files "https://api.github.com/repos/x/y" 7 "$fd" 2>&1); rf_rc=$?
+  rf_ok=1; [ "$rf_rc" != 0 ] || rf_ok=0
+  printf '%s' "$rf_out" | grep -q 'more than 3000 changed files on #7' || rf_ok=0
+  if [ "$rf_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zrf3 a page cap that is reached is a refusal, not a short list"
+  else failn=$((failn+1)); echo "FAIL  zrf3 a page cap that is reached is a refusal, not a short list (exit $rf_rc)"; fi
+  printf '%s\n' "$rf_out" | sed 's/^/      /'
 
   # --- a missing registry is not an empty one ---------------------------------------------------
   # The registry is the file beside this script (assert_gate_anchoring requires it to be), so a copy
@@ -1371,6 +1465,7 @@ mutations() {
   mutate hits_default_empty zsw2c
   mutate no_return_rule zsw3b
   mutate no_registry_refusal zrg1
+  mutate files_error_body zrf1 zrf3
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
@@ -1512,19 +1607,9 @@ live() {
   mergeable=$(printf '%s' "$pr" | jq -r '.mergeable')
   if [ -z "$head" ] || [ -z "$base_sha" ]; then echo "REFUSED: could not read the head and base of #$n"; return 2; fi
 
-  local page=1 pg
-  while :; do
-    pg=$(api "$api/pulls/$n/files?per_page=100&page=$page")
-    [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
-    printf '%s' "$pg" > "$dir/page_$page.json"
-    [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
-    page=$((page+1)); [ "$page" -gt 30 ] && break
-  done
-  if [ ! -f "$dir/page_1.json" ]; then
-    echo "REFUSED: the changed-file list could not be read for #$n, so the gate cannot tell what it touches"
+  if ! read_changed_files "$api" "$n" "$dir"; then
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
-  jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
 
   local hits="$dir/hits.tsv"; : > "$hits"
   jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$dir/files.json" |

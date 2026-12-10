@@ -38,7 +38,6 @@
 | `scripts/test.sh` | Run tests |
 | `scripts/codegen.sh` | Run build_runner codegen |
 | `scripts/git_status.sh` | Git status summary |
-| `scripts/sprint_commit.sh` | Sprint commit helper |
 
 ## CI/CD
 

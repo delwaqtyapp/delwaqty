@@ -156,7 +156,6 @@ The Delwaqty platform has been fully prepared for production development. All in
 | `scripts/analyze.sh` | ✅ | Run analysis |
 | `scripts/codegen.sh` | ✅ | Generate code |
 | `scripts/git_status.sh` | ✅ | Git status |
-| `scripts/sprint_commit.sh` | ✅ | Sprint commit workflow |
 
 ---
 

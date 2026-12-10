@@ -85,7 +85,6 @@ delwaqty/
 | `./scripts/analyze.sh` | Run analysis |
 | `./scripts/codegen.sh` | Generate code |
 | `./scripts/git_status.sh` | Show git status |
-| `./scripts/sprint_commit.sh` | Commit with sprint format |
 
 ## Troubleshooting
 

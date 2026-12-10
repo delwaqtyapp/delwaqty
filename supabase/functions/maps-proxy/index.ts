@@ -1,11 +1,21 @@
 // maps-proxy — server-side Google Maps webservice proxy (step 1 of the
 // Maps REST → backend move).
 //
-// Why this exists: the client used to call maps.googleapis.com directly with
-// a key restricted by an Android certificate SHA-1 that was wrong
-// (see lib/services/maps/android_cert_headers.dart — deleted in step 3).
-// The key now lives here, as the GOOGLE_MAPS_SERVER_KEY secret, and the
-// client talks to this function instead (step 3, after this is deployed).
+// Why this exists: the client still calls maps.googleapis.com directly, with a
+// key restricted to four Android packages by certificate fingerprint
+// (lib/services/maps/android_cert_headers.dart, deleted in step 3). This
+// function exists so the key can leave the client: it holds the server key as
+// the GOOGLE_MAPS_SERVER_KEY secret, and the client moves to it in step 3.
+//
+// What the certificate situation actually was, because an earlier version of
+// this comment said "a key restricted by an Android certificate SHA-1 that was
+// wrong" and that read as a diagnosis it never was: the client sent
+// F12D4D9E... as X-Android-Cert while the release APKs are signed with
+// 63F88308..., so the app asserted an identity it did not have from 22
+// November. It broke nothing, because Google compares that header against the
+// key's registered fingerprint list and the list carried both values. The
+// claim was corrected in 7672b14cf (branch fix/maps-cert-constant), which
+// lands after this file. Nothing here depended on it either way.
 //
 // Contract (v1 — the three live kinds only):
 //   POST { kind, params, sessiontoken? }
@@ -50,6 +60,17 @@ function json(data: unknown, status = 200): Response {
 type Kind = "autocomplete" | "details" | "reverse-geocode";
 
 const GOOGLE_BASE = "https://maps.googleapis.com";
+// QUOTA CEILINGS THIS FUNCTION INHERITS, so nobody discovers them from a
+// support ticket. Project delwaqty0 carries, per day: Geocoding v3 requests
+// 200, Places API requests 160, and - the ones nobody chose - Geocoding v4
+// GeocodeAddress 20 and GeocodeLocation 20. v1 of this proxy only calls the v3
+// endpoints, so the 20/day ceilings do not bite today. If a future kind moves
+// to the v4 API it inherits 20 calls a day, and the failure will look like a
+// broken address feature on the twentieth lookup rather than a quota.
+// The per-minute quotas (3,000 Geocoding, 6,000 Places) are the loose ones:
+// the daily cap is the only thing bounding a burst, and it is not instant - a
+// reduced cap took about 75 seconds to start refusing when it was tested.
+
 
 const ENDPOINTS: Record<Kind, string> = {
   "autocomplete": "/maps/api/place/autocomplete/json",

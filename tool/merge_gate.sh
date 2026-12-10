@@ -82,6 +82,28 @@ canon_set() {
 # judged against a producer that had never seen it, and read REFUSED instead of the neutral "nothing
 # to judge yet" the gate is supposed to post for a head nobody has reviewed.
 producers_at_head() {
+  # The producer is the value on the NEWEST GO verdict naming the head, not the union of every
+  # GO's value. The union made the producer a field two lanes could disagree about, and the gate
+  # refused a head both lanes had approved because of a text field neither of them is the
+  # authority on: #1620 at 53496119 carried "Elsayed Mohamed" from the security GO and
+  # "delwaqty ci lane" from the code GO, and the gate refused it. The same newest-wins rule the
+  # gate already applies to out-of-order delivery decides the producer, and the disagreement is
+  # printed rather than refused, so it gets fixed at the source.
+  if [ "$MUTANT" = "producer_union" ]; then
+    jq -r --arg head "$2" --arg mut "$MUTANT" '
+      def names_head($h):
+        if $mut == "strict_head" then . == $h
+        else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+          | (($s | length) >= 7) and ($h | startswith($s))
+        end;
+      [ .[]
+        | select(.body|test("(?m)^VERDICT:\\s*GO"))
+        | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
+            h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
+        | select($mut == "producer_from_any_head" or (.h | names_head($head)))
+        | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+    return
+  fi
   jq -r --arg head "$2" --arg mut "$MUTANT" '
     def names_head($h):
       if $mut == "strict_head" then . == $h
@@ -91,9 +113,39 @@ producers_at_head() {
     [ .[]
       | select(.body|test("(?m)^VERDICT:\\s*GO"))
       | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
-          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) }
+          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")),
+          at: (.at // 0) }
       | select($mut == "producer_from_any_head" or (.h | names_head($head)))
-      | .p ] | unique | join(" | ")' "$1" 2>/dev/null || true
+      | select(.p != "") ]
+    | sort_by(.at) | (last // {}) | (.p // "")' "$1" 2>/dev/null || true
+}
+
+# producer_disagreement <comments.json> <head> -> one line when the GO verdicts naming this head
+# name more than one producer, listing each with its comment id, lane and time. Printed, never
+# refused: the newest GO already decided the producer, and a refusal here blocked a head both
+# lanes had approved over a field nobody is the authority on (#1620 at 53496119).
+producer_disagreement() {
+  jq -r --arg head "$2" --arg mut "$MUTANT" '
+    def names_head($h):
+      if $mut == "strict_head" then . == $h
+      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+        | (($s | length) >= 7) and ($h | startswith($s))
+      end;
+    def canon: (gsub("\\r"; "") | ascii_downcase | gsub("[ \\t]+"; " ")
+                | sub("^ +"; "") | sub(" +$"; "") | sub("^delwaqty "; ""));
+    [ .[]
+      | select(.body|test("(?m)^VERDICT:\\s*GO"))
+      | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
+          h: ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")),
+          lane: ([.body | scan("(?m)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // "")),
+          at: (.at // 0), id: (.id // 0) }
+      | select($mut == "producer_from_any_head" or (.h | names_head($head)))
+      | select(.p != "") ]
+    | if ([.[].p | canon] | unique | length) > 1
+      then "PRODUCED BY DISAGREEMENT at \($head): the newest GO decides the producer, and the " +
+           "others are listed so the lane that wrote the wrong one can correct it at the source. " +
+           ([ .[] | "comment \(.id) (\(.lane)) at \(.at): \(.p)" ] | join("; "))
+      else empty end' "$1" 2>/dev/null || true
 }
 
 # names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
@@ -388,7 +440,7 @@ self_test() {
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
-  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
+  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" --argjson id "${3:-0}" '{id:$id, author:"delwaqtyapp", body:$b, at:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
   # The same body as written on Windows: every line ends CRLF. Not a hypothetical - a verdict posted
   # through the web form arrives that way, and its GO stopped counting.
@@ -483,7 +535,7 @@ APPROVED BY: security reviewer
   # and tool/lanes.txt has no such line: the gate refused a head whose producer is on the list. Real
   # case, #1570 at 331de9d1.
   w "$(cmt "$(body "$head" GO 'code reviewer' 'DB lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'Delwaqty DB lane')" 3)" > "$tmp/zdb.json"
-  run_case "zdb one lane written two ways, the prefixed spelling on the registry" 0 "$tmp/money.json" "db lane" "" "$tmp/zdb.json" "" "GATE PASS" "DB lane | Delwaqty DB lane"
+  run_case "zdb one lane written two ways, the prefixed spelling on the registry" 0 "$tmp/money.json" "db lane" "" "$tmp/zdb.json" "" "GATE PASS" "Delwaqty DB lane"
   # The producer is compared as a lane, not as the string a verdict happened to use, and only GOs
   # that name the head being judged contribute one. Both were measured on a real pull request at a
   # real head: two lanes signed the same change as `ci lane` and `delwaqty CI lane`, and the gate
@@ -546,6 +598,28 @@ APPROVED BY: security reviewer
   else failn=$((failn+1)); echo "FAIL  zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
   run_case "zo a CRLF PRODUCED BY does not turn one lane into two" 0 "$tmp/money.json" "$co" "" "$tmp/zo.json"
 
+  # The producer is the newest GO's value, not a union, and a disagreement is printed rather than
+  # refused. This is #1620 at 53496119 exactly: the security GO named "Elsayed Mohamed" at 07:56:19Z
+  # and the code GO named "delwaqty ci lane" at 08:05:18Z, both naming that head, and the gate
+  # refused a head both lanes had approved over a text field.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'Elsayed Mohamed')" 2 7579266827)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'delwaqty ci lane')" 3 7579459689)" > "$tmp/zp.json"
+  pc=$(producers_at_head "$tmp/zp.json" "$head")
+  if [ "$pc" = "delwaqty ci lane" ]; then pass=$((pass+1)); echo "PASS  zp the newest GO naming the head decides the producer"
+  else failn=$((failn+1)); echo "FAIL  zp producers_at_head said '$pc', wanted the newest value (delwaqty ci lane)"; fi
+  local pd; pd=$(producer_disagreement "$tmp/zp.json" "$head")
+  if grep -qF "7579266827" <<<"$pd" && grep -qF "7579459689" <<<"$pd"; then pass=$((pass+1)); echo "PASS  zp2 the disagreement names both comments and both values"
+  else failn=$((failn+1)); echo "FAIL  zp2 the disagreement did not name both comments: $pd"; fi
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'delwaqty ci lane')" 2 7579459689)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'Elsayed Mohamed')" 3 7579266827)" > "$tmp/zp2.json"
+  pc=$(producers_at_head "$tmp/zp2.json" "$head")
+  if [ "$pc" = "Elsayed Mohamed" ]; then pass=$((pass+1)); echo "PASS  zp3 the other order picks the other producer"
+  else failn=$((failn+1)); echo "FAIL  zp3 producers_at_head said '$pc', wanted Elsayed Mohamed"; fi
+  pd=$(producer_disagreement "$tmp/zspell.json" "$head")
+  if [ -z "$pd" ]; then pass=$((pass+1)); echo "PASS  zp4 two lanes naming one producer two ways print no disagreement"
+  else failn=$((failn+1)); echo "FAIL  zp4 a disagreement was printed where the lanes agree: $pd"; fi
+  run_case "zp5 a head both lanes approved is not refused over the producer text" 0 "$tmp/money.json" "ci lane" "" "$tmp/zp.json"
+
   local rep=0 rc
   for i in $(seq 1 20); do
     is_money $(jq -r '.files[]' "$tmp/bigmoney.json") ; rc=$?
@@ -593,6 +667,7 @@ mutations() {
   mutate no_staleness u
   mutate raw_producer_compare zd zf
   mutate producer_from_any_head zg
+  mutate producer_union zp zp3
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
   mutate no_cr_strip zn znb
@@ -675,28 +750,29 @@ live() {
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {id:(.id // 0), author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced_raw produced
+  local produced_raw produced disagreement
   produced_raw=$(producers_at_head "$dir/comments.json" "$head")
   produced=$(canon_set "$produced_raw")
+  disagreement=$(producer_disagreement "$dir/comments.json" "$head")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
+  [ -z "$disagreement" ] || echo "$disagreement"
   if [ -z "$produced" ]; then
     echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
     return 4
   fi
-  # The disagreement test is on the lane each verdict names, not on the string it used to name it.
-  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced_raw"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
   local rc; gate "$dir" "$produced" "" "$produced_raw"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" "" "$produced_raw" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" "" "$produced_raw" 2>&1; echo '```';
+      [ -z "$disagreement" ] || { echo ""; echo "$disagreement"; }; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

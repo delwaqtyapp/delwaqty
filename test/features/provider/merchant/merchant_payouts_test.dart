@@ -11,6 +11,17 @@ void main() {
       expect(parsePayoutAmount(' 12.5 '), 12.5);
       expect(parsePayoutAmount('12,25'), 12.25);
     });
+    test('a thousands comma is a thousand, not a decimal point', () {
+      // Regression: '1,000' used to parse as 1.0 — replaceAll(',', '.')
+      // turned the thousands separator into a decimal point, so a 1000 EGP
+      // withdrawal was sent as 1 EGP. This test fails on the head before
+      // the fix.
+      expect(parsePayoutAmount('1,000'), 1000);
+      expect(parsePayoutAmount('1,000,000'), 1000000);
+      expect(parsePayoutAmount('1,000.50'), 1000.5);
+      // And the decimal comma still works: '1,5' is 1.5, not 15.
+      expect(parsePayoutAmount('1,5'), 1.5);
+    });
     test('rejects zero, negative, junk and sub-cent amounts', () {
       for (final s in ['', '0', '-5', 'abc', '1.234', 'NaN', 'Infinity']) {
         expect(parsePayoutAmount(s), isNull, reason: s);

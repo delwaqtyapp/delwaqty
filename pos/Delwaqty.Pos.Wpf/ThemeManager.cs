@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -235,6 +236,41 @@ namespace Delwaqty.Pos.Wpf
             if (w == null) return;
             var b = w.FindName("ThemeButton") as Button;
             if (b != null) b.Content = day ? "🌙" : "☀";
+            ApplyCaption(w, day);
+        }
+
+        // ---- The window frame ----
+        // The cashier fills the screen, so the title bar is the only piece of chrome the
+        // merchant sees, and it was plain Windows white in both themes: a white strip above
+        // a violet sunset. Windows 11 (22000+) and Windows 10 2004+ let the app colour it.
+        // Every call is best effort: an older Windows, a stripped-down shell or a denied
+        // DWM call leaves the stock title bar, which is what shipped before this, so a
+        // failure here cannot break the window.
+        private const int DwmUseImmersiveDarkMode = 20;
+        private const int DwmCaptionColor = 35;
+        private const int DwmTextColor = 36;
+
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+        private static void ApplyCaption(Window w, bool day)
+        {
+            try
+            {
+                var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+                if (hwnd == IntPtr.Zero) return;
+
+                // 1 = dark frame, 0 = light frame. The night theme is dark, so its frame is.
+                int dark = day ? 0 : 1;
+                DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
+
+                // The header the frame sits above, as a COLORREF (0x00BBGGRR).
+                int caption = day ? 0x00FFECF3 : 0x007A1434;
+                DwmSetWindowAttribute(hwnd, DwmCaptionColor, ref caption, sizeof(int));
+                int text = day ? 0x0060152A : 0x00FFFFFF;
+                DwmSetWindowAttribute(hwnd, DwmTextColor, ref text, sizeof(int));
+            }
+            catch (Exception) { /* the stock title bar is an acceptable answer */ }
         }
     }
 }

@@ -508,16 +508,16 @@ APPROVED BY: security reviewer
   w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" 3)" > "$tmp/zn.json"
   run_case "zn a CRLF security GO beside an LF code GO is two lanes" 0 "$tmp/money.json" "ci lane" "" "$tmp/zn.json"
   local cn; cn=$(field_of "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" "APPROVED BY")
-  if [ "$cn" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS znb field_of reads APPROVED BY out of a CRLF body"
-  else failn=$((failn+1)); echo "FAIL znb field_of left something in APPROVED BY (got: $(printf '%s' "$cn" | od -c | head -1))"; fi
+  if [ "$cn" = "security reviewer" ]; then pass=$((pass+1)); echo "PASS  znb field_of reads APPROVED BY out of a CRLF body"
+  else failn=$((failn+1)); echo "FAIL  znb field_of left something in APPROVED BY (got: $(printf '%s' "$cn" | od -c | head -1))"; fi
   # The producer half of the same carriage return. producers_at_head reads PRODUCED BY with a jq
   # scan, so a CRLF verdict's producer kept its \r and canon_set did not trim it: two verdicts from
   # one lane arrived as "ci lane | ci lane\r", which the gate reads as two lanes. #1465, one lane in
   # place of two.
   w "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 2)" "$(cmt "$(crlf "$(body "$head" GO 'security reviewer' 'ci lane')")" 3)" > "$tmp/zo.json"
   local co; co=$(canon_set "$(producers_at_head "$tmp/zo.json" "$head")")
-  if [ "$co" = "ci lane" ]; then pass=$((pass+1)); echo "PASS zob canon_set folds a CRLF PRODUCED BY into the one lane that wrote it"
-  else failn=$((failn+1)); echo "FAIL zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
+  if [ "$co" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zob canon_set folds a CRLF PRODUCED BY into the one lane that wrote it"
+  else failn=$((failn+1)); echo "FAIL  zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
   run_case "zo a CRLF PRODUCED BY does not turn one lane into two" 0 "$tmp/money.json" "$co" "" "$tmp/zo.json"
 
   local rep=0 rc

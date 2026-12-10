@@ -383,6 +383,15 @@ ALTER TABLE public.merchant_commission_ledger
 -- literal that does not depend on which one was seen. If this body ever becomes
 -- conditional on the pre-image, the set is unsafe and must be cut to one.
 --
+-- THE SAME RULE RUNS BACKWARDS, AND THIS FILE'S ROLLBACK WAS BREAKING IT. Whatever
+-- writes a body must carry forward every fix that came after the text it was derived
+-- from, and a rollback must revert its own delta rather than restore a remembered
+-- text. The forward path here re-emitted a body derived from pre-1320 text and would
+-- have deleted 1320's guard; the rollback was about to do the same thing on the way
+-- back, by writing the 10b0362e text onto a database that holds 896f0e21. Rolling
+-- back this file is not rolling back 1320, so the rollback reverts this file's own
+-- delta from the live body and refuses unless the result is a known pre-image.
+--
 -- 10b0362e is still accepted, and the reason is not symmetry. 1320 sits above
 -- production's 1290, so a database that has not applied 1320 still has the 749 body,
 -- and this file has to apply there without importing 1320's guard ahead of 1320.

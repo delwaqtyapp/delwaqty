@@ -294,6 +294,7 @@ jobs:
             # what it is, and the comment run can complete it.
             echo "a verdict comment arrived during the second read and no run exists at this head yet; publishing the placeholder, which the comment-triggered run can complete"
             stale_success=1
+            stale_note=$(printf 'A verdict comment arrived while the gate was reading the verdicts for this head, so the gate read twice and the head moved under it both times. This run cannot conclude from a read that is already stale. It stays unfinished until the comment-triggered run completes it, which happens within seconds of the comment landing.\n\n')
           fi
           if [ "$stale_success" = 1 ]; then
             want=waiting
@@ -339,7 +340,15 @@ jobs:
 
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "${refusal:-}" ]; then summary=$(printf '%s%s' "$refusal" "$summary"); fi
-          if [ "$want" = waiting ]; then
+          if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
+            # Its own sentence. The generic placeholder says no verdict names the head, and here
+            # two may well name it - the gate simply read before they landed. A run that says
+            # nobody signed a head carrying signatures is the sentence this whole change exists to
+            # remove, and it is the one a reader will not stop to check.
+            summary=$(printf '%s%s' "$stale_note" "$summary")
+            payload=$(jq -n --arg t "$summary" --arg ti "merge gate: a verdict arrived while the gate read $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
+            state=in_progress
+          elif [ "$want" = waiting ]; then
             # The run says in itself what it is and what it waits for, because an unfinished run
             # otherwise reads as work in progress even when the gate is dead. It exists only
             # because the gate executed at this head: if the workflow is disabled, path-filtered

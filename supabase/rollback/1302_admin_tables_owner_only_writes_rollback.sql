@@ -1,89 +1,121 @@
--- Rollback for 1302: put the caller-only policies back exactly as 367 left them.
+-- Rollback for 1302: put the canonical chain state back.
 --
--- This restores the widening path on purpose. It exists so the change can be
--- undone without hand-editing a database, not because the old shape was right:
--- re-applying 1302 is the way back.
+-- This restores the caller-only read policy on purpose. It exists so the change
+-- can be undone without hand-editing a database, not because the old shape was
+-- right: re-applying 1302 is the way back.
 --
--- Pre-state to restore (baseline 19637/19638/19640 as re-predicated by
--- 367:29-32): three PERMISSIVE FOR ALL TO public policies whose USING and
--- WITH CHECK are `_is_country_admin_uid(auth.uid())`, plus the two 370
--- self-read policies, which 1302 never touched.
+-- WHAT THE PRE-STATE IS, exactly: 534:36-46 leaves each of the three tables with
+-- `<t> admin read` (SELECT TO public USING _is_country_admin_uid(auth.uid())),
+-- `<t> owner insert`, `<t> owner update` and `<t> owner delete`, and 370 leaves
+-- `admin_management self read` and `admin_region_assignments self read`. That is
+-- fourteen policies. The rollback removes everything on the three tables and
+-- rebuilds that set, so the end state does not depend on what 1302 found.
+--
+-- WHAT IT CANNOT RESTORE, stated rather than glossed: if 1302 ran on a database
+-- that carried policies written outside the chain - production carried fourteen
+-- on 2026-12-10 - those are gone and this file does not know their names. A
+-- rollback that claimed to restore them would be claiming a memory it does not
+-- have.
 --
 -- Postcheck proves the pre-state came back, not that some desired end state is
 -- present: the two halves are different claims and only the first says the
 -- rollback worked.
 
-BEGIN;
-
-DO $gate$
+-- ── 1. remove everything on the three tables, by predicate ───────────────────
+DO $drop$
+DECLARE
+  r record;
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies p
-     WHERE p.schemaname = 'public' AND p.tablename = 'admin_management'
-       AND p.policyname = 'admin_management owner all'
-  ) THEN
-    RAISE NOTICE '1302 rollback: the owner policies are not present; nothing to undo';
-  END IF;
+  FOR r IN
+    SELECT p.tablename, p.policyname
+      FROM pg_policies p
+     WHERE p.schemaname = 'public'
+       AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.%I', r.policyname, r.tablename);
+  END LOOP;
 END
-$gate$;
+$drop$;
 
-DROP POLICY IF EXISTS "admin_management owner all" ON public.admin_management;
-DROP POLICY IF EXISTS "admin_permission_grants owner all" ON public.admin_permission_grants;
-DROP POLICY IF EXISTS "admin_region_assignments owner all" ON public.admin_region_assignments;
+-- ── 2. 534's set ─────────────────────────────────────────────────────────────
+DO $restore$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['admin_management','admin_permission_grants','admin_region_assignments'] LOOP
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO public USING (public._is_country_admin_uid(auth.uid()))',
+                   t || ' admin read', t);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR INSERT TO public WITH CHECK (public._is_owner_uid(auth.uid()))',
+                   t || ' owner insert', t);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR UPDATE TO public USING (public._is_owner_uid(auth.uid())) WITH CHECK (public._is_owner_uid(auth.uid()))',
+                   t || ' owner update', t);
+    EXECUTE format('CREATE POLICY %I ON public.%I FOR DELETE TO public USING (public._is_owner_uid(auth.uid()))',
+                   t || ' owner delete', t);
+  END LOOP;
+END
+$restore$;
 
-DROP POLICY IF EXISTS "admin_region_assignments country admin select" ON public.admin_region_assignments;
-DROP POLICY IF EXISTS "admin_permission_grants country admin select" ON public.admin_permission_grants;
+-- ── 3. 370's self-reads ──────────────────────────────────────────────────────
+CREATE POLICY "admin_management self read" ON public.admin_management
+  FOR SELECT
+  USING (admin_id = auth.uid());
 
-CREATE POLICY "admin_management admin all" ON public.admin_management
-  FOR ALL TO public
-  USING (public._is_country_admin_uid(auth.uid()))
-  WITH CHECK (public._is_country_admin_uid(auth.uid()));
+CREATE POLICY "admin_region_assignments self read" ON public.admin_region_assignments
+  FOR SELECT
+  USING (admin_id = auth.uid());
 
-CREATE POLICY "admin_permission_grants admin all" ON public.admin_permission_grants
-  FOR ALL TO public
-  USING (public._is_country_admin_uid(auth.uid()))
-  WITH CHECK (public._is_country_admin_uid(auth.uid()));
-
-CREATE POLICY "admin_region_assignments admin all" ON public.admin_region_assignments
-  FOR ALL TO public
-  USING (public._is_country_admin_uid(auth.uid()))
-  WITH CHECK (public._is_country_admin_uid(auth.uid()));
-
+-- ── 4. Postcheck: the pre-state, read back ───────────────────────────────────
 DO $post$
 DECLARE
   v_bad text;
   v_n int;
 BEGIN
-  SELECT string_agg(p.tablename, ', ') INTO v_bad
+  SELECT count(*) INTO v_n
     FROM pg_policies p
    WHERE p.schemaname = 'public'
-     AND p.policyname IN ('admin_management admin all',
-                          'admin_permission_grants admin all',
-                          'admin_region_assignments admin all')
-     AND (p.qual IS NULL OR p.qual NOT LIKE '%_is_country_admin_uid%');
+     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments');
+  IF v_n <> 14 THEN
+    RAISE EXCEPTION '1302 rollback postcheck: expected the 14 policies of the pre-state, found %', v_n;
+  END IF;
+
+  SELECT string_agg(p.tablename || '.' || p.policyname, ', ') INTO v_bad
+    FROM pg_policies p
+   WHERE p.schemaname = 'public'
+     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
+     AND (p.policyname LIKE '% owner all' OR p.policyname LIKE '% country admin select');
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION '1302 rollback postcheck: the restored policies do not carry the caller-only predicate: %', v_bad;
+    RAISE EXCEPTION '1302 rollback postcheck: a policy added by 1302 is still present: %', v_bad;
   END IF;
 
   SELECT count(*) INTO v_n
     FROM pg_policies p
    WHERE p.schemaname = 'public'
-     AND p.policyname IN ('admin_management admin all',
-                          'admin_permission_grants admin all',
-                          'admin_region_assignments admin all');
+     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
+     AND p.policyname = p.tablename || ' admin read'
+     AND p.cmd = 'SELECT'
+     AND p.qual LIKE '%_is_country_admin_uid%';
   IF v_n <> 3 THEN
-    RAISE EXCEPTION '1302 rollback postcheck: expected 3 restored policies, found %', v_n;
+    RAISE EXCEPTION '1302 rollback postcheck: expected 3 caller-only read policies, found %', v_n;
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM pg_policies p
-     WHERE p.schemaname = 'public'
-       AND (p.policyname LIKE '% owner all' OR p.policyname LIKE '% country admin select')
-       AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
-  ) THEN
-    RAISE EXCEPTION '1302 rollback postcheck: a policy added by 1302 is still present';
+  SELECT count(*) INTO v_n
+    FROM pg_policies p
+   WHERE p.schemaname = 'public'
+     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
+     AND (p.policyname LIKE '% owner insert'
+       OR p.policyname LIKE '% owner update'
+       OR p.policyname LIKE '% owner delete');
+  IF v_n <> 9 THEN
+    RAISE EXCEPTION '1302 rollback postcheck: expected 9 per-command owner write policies, found %', v_n;
+  END IF;
+
+  SELECT count(*) INTO v_n
+    FROM pg_policies p
+   WHERE p.schemaname = 'public'
+     AND p.policyname IN ('admin_management self read','admin_region_assignments self read')
+     AND p.qual LIKE '%admin_id%auth.uid()%';
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION '1302 rollback postcheck: expected the two 370 self-reads, found %', v_n;
   END IF;
 END
 $post$;
-
-COMMIT;

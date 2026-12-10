@@ -394,7 +394,10 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               )
             else
               Container(
-                height: 120,
+                // A floor, not a height: the upload prompt is centred text, and
+                // a fixed 120 clips it at a large text scale. The image box
+                // above keeps its fixed height - it holds no text.
+                constraints: const BoxConstraints(minHeight: 120),
                 width: double.infinity,
                 decoration: BoxDecoration(
                   border: Border.all(

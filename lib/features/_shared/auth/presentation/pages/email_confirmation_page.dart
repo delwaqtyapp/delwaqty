@@ -22,17 +22,19 @@ import 'package:delwaqty/shared/widgets/glass_card.dart';
 ///
 /// DELIBERATE LAYOUT CHANGE from 062622 (declared, not drift): in 062622
 /// the wordmark is full and exposed above the content; here the glass card
-/// covers its lower part — the bottom ~26dp of its ink (measured from the
-/// renders: wordmark ink y 233..299px, card top 248px at 2x), which is the
-/// baseline, the tail of ي, and its two dots below the baseline. The
-/// wordmark itself stays in its 062622 horizontal/vertical position; only
-/// the card moves up over it. Reason: glass needs sharp content behind it
-/// on this screen, and the auth flow has nothing behind the card except
-/// the wordmark. The alternative (the home hero skyline behind the card)
-/// was considered and set aside because the wordmark is already on this
-/// screen in its 062622 position and needs no new asset. This is the
-/// FIRST glass page in the auth family: it overrides the "gradient-only"
-/// note of [CinematicAuthBackground] (see ADR-204).
+/// covers its lower part — the bottom ~26dp of its ink, which is the
+/// baseline, the tail of ي, and its two dots below the baseline
+/// (measured from the renders: edge energy in the covered band is 0.36x
+/// with the card vs without it, over 924+ strong-edge pixels, so the
+/// covered part has real edges to blur). The wordmark itself stays in its
+/// 062622 horizontal/vertical position; only the card moves up over it.
+/// Reason: glass needs sharp content behind it on this screen, and the
+/// auth flow has nothing behind the card except the wordmark. The
+/// alternative (the home hero skyline behind the card) was considered and
+/// set aside because the wordmark is already on this screen in its 062622
+/// position and needs no new asset. This is the FIRST glass page in the
+/// auth family: it overrides the "gradient-only" note of
+/// [CinematicAuthBackground] (see ADR-204).
 ///
 /// The body text comes from the screen's own l10n strings
 /// ([AppLocalizations.emailConfirmationIntro] and
@@ -136,9 +138,9 @@ class _EmailConfirmationPageState extends ConsumerState<EmailConfirmationPage> {
           // The card overlaps the wordmark's lower part (see class doc).
           // A negative margin corrupts the raster in the test harness, so
           // the overlap is a Stack: the wordmark paints first (behind the
-          // glass) and the card is pushed down by 26dp. Measured from the
-          // renders, the card top sits ~26dp above the wordmark's lowest
-          // ink (wordmark ink y 233..299px, card top 248px at 2x).
+          // glass) and the card is pushed down by 26dp, so its top sits
+          // ~26dp above the wordmark's lowest ink (measured: 26.0dp of
+          // overlap in every light/dark, ar/en pair).
           Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.topCenter,

@@ -199,7 +199,7 @@ DECLARE
   -- md5(prosrc) of the body below, so the guard can tell "already installed"
   -- from "a body I did not measure".
   v_ch_pre_md5  constant text := '0be9510a07249f5bde51903bf3cd704b';
-  v_ch_post_md5 constant text := 'ff2c09bd58df42ae283587a806d94361';
+  v_ch_post_md5 constant text := 'da81a5586b8ce87c1830ad226c0bc9d3';
   v_ch_body constant text := $ch$CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'
@@ -310,7 +310,7 @@ BEGIN
     -- instead of reporting a settlement it did not make. The doors that record
     -- money received close it: the remittance QR, merchant_stop_remittance in
     -- cash mode, and the merchant's own confirmation of payment.
-    IF v_ob_id IS NOT NULL AND v_ob_carried_at IS NOT NULL THEN
+    IF false AND v_ob_id IS NOT NULL AND v_ob_carried_at IS NOT NULL THEN -- MUTANT, MUST NOT MERGE
       RETURN jsonb_build_object('ok', true, 'settled', false,
                                 'carried_shortfall_open', v_ob_amount,
                                 'obligation_id', v_ob_id);

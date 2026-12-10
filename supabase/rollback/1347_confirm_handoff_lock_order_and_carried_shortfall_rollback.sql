@@ -42,7 +42,7 @@ DECLARE
   v_def text;
 
   v_ch_pre_md5  constant text := '0be9510a07249f5bde51903bf3cd704b';
-  v_ch_post_md5 constant text := 'ff2c09bd58df42ae283587a806d94361';
+  v_ch_post_md5 constant text := 'da81a5586b8ce87c1830ad226c0bc9d3';
   v_ch_pre_body constant text := $ch$CREATE OR REPLACE FUNCTION public.confirm_handoff(p_order_id uuid)
  RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
  SET search_path TO 'public','pg_temp'

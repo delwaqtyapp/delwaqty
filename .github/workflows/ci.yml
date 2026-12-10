@@ -144,7 +144,17 @@ jobs:
         run: bash tool/check_blocked_migrations_guard.sh
 
       - name: Migration transaction lint
-        run: bash tool/migration_txn_lint.sh
+        # The gate is the applier's own parser rather than a grep, because a grep's
+        # vocabulary is narrower than Postgres's: it misses `END;`, which is COMMIT,
+        # and `COMMIT WORK;` and `BEGIN TRANSACTION;`. So this step needs the parser
+        # and installs the pin itself instead of relying on a later step in this job
+        # having installed it. Pinned for the same reason the parse check is: the
+        # parser's behaviour is what the check is. Four migrations at 1302-1305 were
+        # written with a top-level `BEGIN;` this week; this gate is what caught them.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet 'pglast==8.9'
+          bash tool/migration_txn_lint.sh
 
       - name: Migration filenames the CLI will apply
         # `supabase db start` applies a migration only when its filename matches

@@ -100,10 +100,10 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 
 ### What it refuses
 
-- a number at or below the recorded high-water. Production is at 877 while
-  master is at 945, so this is not a formality: it means a skipped migration
-  cannot be slipped in under the current history. A repair for a skipped
-  number is a new migration at the top, the way 910 is a renumbered 752;
+- a number at or below the recorded high-water, unless `--allow-gap-fill` is
+  passed with a `--gap-fill-reason` (see "A file that lands late" below). A
+  skipped migration is otherwise still a new migration at the top, the way 910
+  is a renumbered 752;
 - a version already in the registry;
 - a file whose text differs from what is recorded for its version (`--verify`);
 - a file that is not the one on `origin/master`, or that differs from it in the
@@ -112,6 +112,45 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 - a file with its own top-level BEGIN, COMMIT, ROLLBACK, END or ABORT, or with
   a psql meta-command;
 - a target that does not name both a host and a database.
+
+### A file that lands late
+
+A migration cut early and merged late carries a number below the registry's
+high-water, and the high-water refusal used to strand it: renumbering was the
+only way out, and renumbering changes the number a signature was given for. So
+the applier now tests membership - is this version recorded - and treats the
+mark as a warning. A file that is unrecorded and at or below the mark is
+applied only when a person says so, in one invocation, with a sentence:
+
+    tool/apply_migration.py --target ... --apply --confirm 1298 \
+        --allow-gap-fill --gap-fill-reason "cut as 1298 on 2 Dec, merged today" \
+        supabase/migrations/1298_x.sql
+
+Three things are required, and each one refuses rather than warns:
+
+- one file per run. A batch that fills a gap while doing routine work makes the
+  order invisible, which is the whole hazard;
+- a non-empty `--gap-fill-reason`. It is written into
+  `supabase_migrations.applied_below_high_water` inside the same transaction as
+  the migration and its registry row, so the record and the apply commit
+  together or neither does. The record appends: a file gap-filled twice - applied,
+  rolled back, applied again - has two rows, one per apply, and neither is
+  overwritten. The table is created by migration 1308; a target without it is
+  refused, because an opt-in that leaves no trace is worse than the refusal it
+  replaces;
+- a line in `supabase/migrations/DEPENDENCIES.txt`. With the mark no longer
+  carrying the order, the declaration does, and a file that declares nothing is
+  ordered by nothing at all. `NNNN requires none` is a valid declaration for a
+  file that genuinely needs nothing.
+
+The applier also refuses a gap-fill whose created objects are already present
+with no registry row. That is not a late file: it is a file that ran without a
+record, which is the 790, 791, 798, 803 and 865 class, and applying it over
+itself is not a repair.
+
+The registry row keeps its three columns and gains no marker; that table is the
+CLI's. The audit trail is the record table plus a line in the ledger naming the
+mark the file landed below.
 
 ### Before the first real use
 

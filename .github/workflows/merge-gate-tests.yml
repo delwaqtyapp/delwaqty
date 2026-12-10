@@ -46,13 +46,16 @@ jobs:
     name: Merge gate self-test
     runs-on: ubuntu-latest
     # A bound, because a check with no bound cannot be told apart from a check that cannot finish.
-    # Master's own green job is 36.5 minutes, but 22 of that is the fifty-run loop, which now runs
-    # five times on a pull request: the job here is about 17 minutes, roughly 14 of it the mutants
-    # step, which grows with the case count rather than the loop. Thirty minutes leaves 9 to 13
-    # minutes of headroom on a slow runner and still fails a hang while somebody is awake. Forty-five
-    # would only be honest if the loop stayed at fifty on the PR path, where it would leave the
-    # failure mode that produced tonight's reading - a legitimately 36-minute job - untouched.
-    timeout-minutes: 30
+    # Measured on run 48619518802 at 52a5f5b5f, not estimated: the mutants step is 1127s, the
+    # five-iteration loop 183s, the whole job 22m39s. The mutants step is one self-test per mutant, so
+    # it scales with the case count - 36s a run here against master's 26s - and a head with 20% more
+    # cases lands near 26.5 minutes. Thirty-five minutes leaves twelve minutes of headroom and still
+    # fails a hang the same evening.
+    #
+    # If the mutants step ever passes 1500s, the bound is the problem rather than the runner: a
+    # timeout that grows every time the suite grows will eventually hide a hang for half an hour,
+    # which is the failure mode it exists to prevent. That is its own item, not another bump.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:

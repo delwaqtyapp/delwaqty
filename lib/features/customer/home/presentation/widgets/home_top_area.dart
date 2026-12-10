@@ -834,8 +834,20 @@ class _ConfirmCard extends StatelessWidget {
         letterSpacing: 0,
       ),
     );
+    // A fixed 36dp box held the pill while the word inside it doubled with the
+    // text scale, so at 2x "نعم" painted above and below its own background and
+    // the tap target no longer matched what the customer saw. The height is
+    // computed from the scaled label instead, with 36 as the floor: at 1x it is
+    // still 36 and the card does not move.
+    final yesLine =
+        (AppTextStyles.labelLarge.fontSize ?? 14) *
+        (AppTextStyles.labelLarge.height ?? 1.0);
+    final yesHeight = math.max(
+      AppSpacing.d36,
+      MediaQuery.textScalerOf(context).scale(yesLine) + AppSpacing.d16,
+    );
     final yes = SizedBox(
-      height: AppSpacing.d36,
+      height: yesHeight,
       child: FilledButton(
         onPressed: onYes,
         style: FilledButton.styleFrom(

@@ -120,11 +120,18 @@ BEGIN
                              coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;
 
+  -- Both guards here are 534's own, and they are the same sentence: 534:89 for
+  -- admin_apply_role_template and 534:261 for create_admin_account, each
+  -- 'forbidden: owner only' with 42501. The APPOINT_NO_PERMISSION codes in 885
+  -- belong to the exec bodies 885 creates, not to this wrapper - 885 never
+  -- redefines admin_apply_role_template, it only names it at 75 and 226 - so
+  -- expecting that code here would be expecting a message this function cannot
+  -- raise.
   v_state := NULL; v_err := NULL;
   BEGIN
     PERFORM public.admin_apply_role_template(v_probe, 'zz1304w_role', 'probe');
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_err := SQLERRM; END;
-  IF v_state IS DISTINCT FROM '42501' OR v_err NOT LIKE '%APPOINT_NO_PERMISSION%' THEN
+  IF v_state IS DISTINCT FROM '42501' OR v_err NOT LIKE '%forbidden: owner only%' THEN
     v_bad := v_bad || format('1304: with EXECUTE restored, a non-owner was not refused by admin_apply_role_template''s own gate (state %s, error %s)',
                              coalesce(v_state, 'no error'), coalesce(v_err, 'none'));
   END IF;

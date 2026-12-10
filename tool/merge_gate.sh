@@ -950,6 +950,7 @@ done
 printf '%s %s\n' "$method" "$url" >> "$RF_DIR/requests"
 [ -n "$data" ] && cp "$data" "$RF_DIR/body.$method.$(basename "$url")"
 case "$url" in
+  */check-runs/[0-9]*) printf '%s' "${RF_RUN_JSON:-{\}}" ;;
   */commits/*/check-runs*)
     [ "${RF_RUNS:-ok}" = fail ] && { printf 'the read failed'; exit 22; }
     printf '%s' "$RF_RUNS_JSON" ;;
@@ -961,17 +962,24 @@ esac
 STUB
   chmod +x "$rf/bin/curl"
   local runs_json='{"check_runs":[{"id":77,"name":"verdict-lanes","app":{"slug":"github-actions"},"started_at":"2026-12-10T00:00:00Z","check_suite":{"id":900}}]}'
-  rf_run() { # $1=label, rest = env assignments before the call
+  rf_run() { # $1=label, rest = env assignments before the call. The failed read began at 11:59Z.
     : > "$rf/requests"; rm -f "$rf"/body.*
     env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo "$@" \
-      bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" >"$rf/out" 2>&1
+      bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" 2026-12-10T11:59:00Z >"$rf/out" 2>&1
+    rf_rc=$?
+  }
+  rf_run_at() { # $1 = when the failed read began, rest = env assignments
+    local rs=$1; shift
+    : > "$rf/requests"; rm -f "$rf"/body.*
+    env RF_DIR="$rf" PATH="$rf/bin:$PATH" GITHUB_TOKEN=x GITHUB_REPOSITORY=owner/repo "$@" \
+      bash "$(dirname "${BASH_SOURCE[0]}")/gate_readfail_publish.sh" "$head" "$rs" >"$rf/out" 2>&1
     rf_rc=$?
   }
   # rf1: the read failed, the run exists in a live suite. The state written must not be success.
   rf_run RF_RUNS_JSON="$runs_json" RF_SUITE=completed
   rf_concl=$(jq -r '.conclusion // "MISSING"' "$rf/body.PATCH.77" 2>/dev/null)
-  if [ "$rf_rc" = 0 ] && [ -n "$rf_concl" ] && [ "$rf_concl" != "success" ]; then
-    pass=$((pass+1)); echo "PASS  rf1 a verdict-read failure leaves the check at $rf_concl, not success"
+  if [ "$rf_rc" = 0 ] && [ "$rf_concl" = "action_required" ]; then
+    pass=$((pass+1)); echo "PASS  rf1 a verdict-read failure leaves the check at action_required exactly"
   else
     failn=$((failn+1)); echo "FAIL  rf1 a verdict-read failure leaves the check at ${rf_concl:-nothing} (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"
   fi
@@ -987,6 +995,20 @@ STUB
   rf_run RF_RUNS=fail RF_SUITE=completed
   if [ "$rf_rc" != 0 ] && ! grep -qE '^(POST|PATCH)' "$rf/requests"; then pass=$((pass+1)); echo "PASS  rf4 a failed check-run read writes nothing and refuses"
   else failn=$((failn+1)); echo "FAIL  rf4 a failed check-run read writes nothing and refuses (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf5: a verdict published after this run began reading is newer than this run's failure to read.
+  # The run's own state is read again immediately before the write, and a conclusion that moved is
+  # left alone: overwriting it would turn a fresh success into action_required on a signed head.
+  rf_run_at 2026-12-10T12:00:00Z RF_RUNS_JSON="$runs_json" RF_SUITE=completed \
+    RF_RUN_JSON='{"id":77,"status":"completed","conclusion":"success","completed_at":"2026-12-10T12:00:30Z"}'
+  if [ "$rf_rc" = 0 ] && ! grep -q '^PATCH' "$rf/requests"; then
+    pass=$((pass+1)); echo "PASS  rf5 a conclusion published after the read began is left alone"
+  else failn=$((failn+1)); echo "FAIL  rf5 a conclusion published after the read began is left alone (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
+  # rf6: the same run, but its conclusion predates the read - it is the one that must be corrected.
+  rf_run_at 2026-12-10T12:00:00Z RF_RUNS_JSON="$runs_json" RF_SUITE=completed \
+    RF_RUN_JSON='{"id":77,"status":"completed","conclusion":"success","completed_at":"2026-12-10T11:58:00Z"}'
+  if [ "$rf_rc" = 0 ] && grep -q '^PATCH' "$rf/requests"; then
+    pass=$((pass+1)); echo "PASS  rf6 a conclusion that predates the read is corrected"
+  else failn=$((failn+1)); echo "FAIL  rf6 a conclusion that predates the read is corrected (rc=$rf_rc)"; sed 's/^/      /' "$rf/out"; fi
   run_case "n client change naming a money RPC, one lane" 2 "$tmp/client.json" "CI lane" "" "$tmp/a.json" "" "names wallet_topup"
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"

@@ -224,6 +224,9 @@ jobs:
             # A read whose failure is treated as an empty answer is the same defect as a write
             # whose failure is treated as success: an empty verdict list would publish "no verdict
             # names this head" over a real verdict. Fail closed.
+            # When this read began, so a conclusion published after it can be told from one that
+            # was already there when the read failed.
+            read_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
             if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/issues/$PR_NUMBER/comments?per_page=100"); then
               echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
@@ -584,6 +587,9 @@ jobs:
             # A read whose failure is treated as an empty answer is the same defect as a write
             # whose failure is treated as success: an empty verdict list would publish "no verdict
             # names this head" over a real verdict. Fail closed.
+            # When this read began, so a conclusion published after it can be told from one that
+            # was already there when the read failed.
+            read_started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
             if ! comments=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
               "$api/issues/$PR_NUMBER/comments?per_page=100"); then
               echo "::error::could not read the verdict comments on #$PR_NUMBER, so this run cannot say what this head carries: $comments"
@@ -592,7 +598,7 @@ jobs:
               # by a run that could not tell. This writes a state that is not success -
               # action_required, not failure, because a failed read says nothing about the head and
               # a GO may name it. It creates nothing, and it leaves a cancelled suite alone.
-              if ! bash tool/gate_readfail_publish.sh "$head"; then
+              if ! bash tool/gate_readfail_publish.sh "$head" "$read_started"; then
                 echo "::error::could not correct the verdict-lanes state at $head after the failed read; it may still read success"
               fi
               exit 1

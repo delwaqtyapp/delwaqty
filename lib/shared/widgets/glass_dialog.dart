@@ -172,8 +172,10 @@ class GlassDialog extends StatelessWidget {
 }
 
 /// The button row of every glass dialog: all actions get the same height and
-/// slim horizontal padding, so labels stay on one line and the row reads
-/// balanced (primary and cancel aligned, same size).
+/// slim horizontal padding, and they share the row evenly while their labels
+/// fit. An action whose label cannot fit at the current text scale takes its
+/// own line instead of breaking a word, so the row reads balanced at 1x and
+/// stays readable at 2x.
 class GlassDialogActions extends StatelessWidget {
   const GlassDialogActions({super.key, required this.actions});
 
@@ -204,13 +206,41 @@ class GlassDialogActions extends StatelessWidget {
           style: _merge(theme.outlinedButtonTheme.style),
         ),
       ),
-      child: Row(
-        children: [
-          for (var i = 0; i < actions.length; i++) ...[
-            if (i > 0) const SizedBox(width: AppSpacing.d12),
-            Expanded(child: actions[i]),
-          ],
-        ],
+      // Equal shares while the labels fit; one action per line when they do
+      // not. The Row this replaces split the card evenly no matter how wide a
+      // label was, so at 320dp and text scale 2 "Confirm" broke inside the
+      // word ("Confi" / "rm") and "تأكيد" broke into "تأكي" / "د". The
+      // AlertDialog this widget replaced stacked its actions and never did
+      // that, so this restores behaviour we already had rather than choosing
+      // a new one.
+      //
+      // The squeeze was in this widget before it reached the checkout total
+      // dialog (#1054); that PR is only where it first landed on a customer
+      // money screen. This is a fix to the shared row, not to that dialog.
+      //
+      // A half-width floor keeps the current look exactly while the labels
+      // fit, and lets an action that cannot fit grow to its own width and
+      // take its own line instead of breaking a word. Shrinking the label to
+      // fit is the other option and it is the wrong one: at 2x text scale the
+      // point is that the words stay the size the reader asked for.
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final share =
+              (constraints.maxWidth - AppSpacing.d12 * (actions.length - 1)) /
+              actions.length;
+          return Wrap(
+            alignment: WrapAlignment.end,
+            spacing: AppSpacing.d12,
+            runSpacing: AppSpacing.d8,
+            children: [
+              for (final action in actions)
+                ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: share),
+                  child: action,
+                ),
+            ],
+          );
+        },
       ),
     );
   }

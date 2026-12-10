@@ -121,6 +121,58 @@ jobs:
         run: flutter pub get
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generate localizations
+        # The localizations are a separate generator - build_runner does not
+        # touch them - and lib/l10n/app_localizations*.dart is tracked, so a
+        # stale string can only be caught if this runs before the check
+        # below. That is the whole reason this step exists: app_en.arb said
+        # "Product ID" while the committed app_localizations.dart still said
+        # "Type or scan the product barcode".
+        run: flutter gen-l10n
+      - name: Generated files match their sources
+        # Codegen output is committed, so a source edit that never regenerated
+        # ships the old string - or the old behaviour - with CI green. The
+        # barcode hint read "Type or scan the product barcode" for weeks that
+        # way.
+        #
+        # What this checks, exactly: files a generator writes, and nothing
+        # else. The pathspec below is that list. pubspec.lock and every other
+        # tracked file are out of scope, so a dependency resolution change is
+        # not reported as codegen drift.
+        #
+        # --untracked-files=all is deliberate, and it is the difference between
+        # a gate and a green light. The build_runner outputs (*.g.dart,
+        # *.freezed.dart) are gitignored, so untracked ones never appear here
+        # whatever this flag says - leave those globs alone, they are
+        # untracked by design. The three lib/l10n files are tracked, and a new
+        # locale's generated file is neither tracked nor ignored: add app_fr.arb,
+        # regenerate, forget to commit app_localizations_fr.dart, and a clean
+        # clone cannot build while this step stays green. With
+        # --untracked-files=no that file was invisible, so the gate passed
+        # exactly the case it exists to catch.
+        run: |
+          set -eu
+          # A gate that resolves no files compares nothing and reports clean.
+          # That is the vacuous pass this step would otherwise be able to make
+          # after any refactor that moves the generator output.
+          files="$(git ls-files -- '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
+          if [ -z "$files" ]; then
+            echo "::error::The generated-file pathspec matched no tracked file, so nothing was compared."
+            exit 1
+          fi
+          # And a git status that errors prints nothing, which reads exactly
+          # like a clean tree. Both are refusals, not passes.
+          if ! changed="$(git status --porcelain --untracked-files=all -- \
+            '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"; then
+            echo "::error::git status failed, so a clean tree cannot be distinguished from a failed comparison."
+            exit 1
+          fi
+          if [ -n "$changed" ]; then
+            echo "::error::A committed generated file changed when it was regenerated - commit the regenerated output."
+            printf '%s\n' "$changed"
+            git --no-pager diff -- '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart'
+            exit 1
+          fi
       - name: Check formatting
         run: dart format --set-exit-if-changed .
       - name: Analyze
@@ -406,6 +458,58 @@ jobs:
           key: pdfium-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
+      - name: Generate localizations
+        # The localizations are a separate generator - build_runner does not
+        # touch them - and lib/l10n/app_localizations*.dart is tracked, so a
+        # stale string can only be caught if this runs before the check
+        # below. That is the whole reason this step exists: app_en.arb said
+        # "Product ID" while the committed app_localizations.dart still said
+        # "Type or scan the product barcode".
+        run: flutter gen-l10n
+      - name: Generated files match their sources
+        # Codegen output is committed, so a source edit that never regenerated
+        # ships the old string - or the old behaviour - with CI green. The
+        # barcode hint read "Type or scan the product barcode" for weeks that
+        # way.
+        #
+        # What this checks, exactly: files a generator writes, and nothing
+        # else. The pathspec below is that list. pubspec.lock and every other
+        # tracked file are out of scope, so a dependency resolution change is
+        # not reported as codegen drift.
+        #
+        # --untracked-files=all is deliberate, and it is the difference between
+        # a gate and a green light. The build_runner outputs (*.g.dart,
+        # *.freezed.dart) are gitignored, so untracked ones never appear here
+        # whatever this flag says - leave those globs alone, they are
+        # untracked by design. The three lib/l10n files are tracked, and a new
+        # locale's generated file is neither tracked nor ignored: add app_fr.arb,
+        # regenerate, forget to commit app_localizations_fr.dart, and a clean
+        # clone cannot build while this step stays green. With
+        # --untracked-files=no that file was invisible, so the gate passed
+        # exactly the case it exists to catch.
+        run: |
+          set -eu
+          # A gate that resolves no files compares nothing and reports clean.
+          # That is the vacuous pass this step would otherwise be able to make
+          # after any refactor that moves the generator output.
+          files="$(git ls-files -- '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"
+          if [ -z "$files" ]; then
+            echo "::error::The generated-file pathspec matched no tracked file, so nothing was compared."
+            exit 1
+          fi
+          # And a git status that errors prints nothing, which reads exactly
+          # like a clean tree. Both are refusals, not passes.
+          if ! changed="$(git status --porcelain --untracked-files=all -- \
+            '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart')"; then
+            echo "::error::git status failed, so a clean tree cannot be distinguished from a failed comparison."
+            exit 1
+          fi
+          if [ -n "$changed" ]; then
+            echo "::error::A committed generated file changed when it was regenerated - commit the regenerated output."
+            printf '%s\n' "$changed"
+            git --no-pager diff -- '*.g.dart' '*.freezed.dart' 'lib/l10n/app_localizations*.dart'
+            exit 1
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

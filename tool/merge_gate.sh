@@ -202,6 +202,30 @@ lane_registered_any() { # <list joined by " | "> [approver|producer]
   return 1
 }
 
+# approver_lanes <APPROVED BY value> -> the distinct lanes it names, one per line, each canonicalised.
+# A GO names one approving lane. A composite - `cashier-lane | code reviewer` - was accepted because
+# the registry check is satisfied by one part, and it was never subtracted because the producer keys
+# are single lanes, so one comment gave a producing lane its own second signature. Refusing a
+# composite is not the same as counting its parts: `security reviewer | security-reviewer` folds to
+# one lane under lane_canon and is that lane, so the parts are canonicalised and deduped before
+# anything is counted. They are also kept apart until each has been canonicalised - folding the
+# whole string first runs the parts together (`ci lane | code reviewer` becomes the single key
+# `cicode reviewer`), which reads as one lane and passes.
+approver_lanes() {
+  if [ "$MUTANT" = "composite_approver" ]; then lane_canon "$1"; return 0; fi
+  local part
+  local -a parts=()
+  local -A seen=()
+  while IFS= read -r part; do
+    part=$(lane_canon "$part")
+    [ -n "$part" ] || continue
+    [ -n "${seen[$part]:-}" ] && continue
+    seen[$part]=1; parts+=("$part")
+  done < <(printf '%s\n' "$1" | tr '|' '\n')
+  [ "${#parts[@]}" -gt 0 ] || return 0
+  printf '%s\n' "${parts[@]}"
+}
+
 money_paths_hit() {
   local f p
   for f in "$@"; do for p in "${MONEY_PATHS[@]}"; do
@@ -331,12 +355,59 @@ gate() {
   done
   [ "$missing" = 0 ] || fails=$((fails+1))
 
+  # 1b. the winning verdict per lane, at this head
+  # A lane's verdict at this head is its latest one, and the reduction is over verdicts, not over
+  # GOs: under "latest GO wins" a lane that posts GO and then HOLD still counts as approving, so a
+  # reviewer who finds a defect after signing has no way to withdraw the signature. A lane whose
+  # latest verdict at this head is a HOLD does not approve, and one whose latest verdict is a GO
+  # does, whatever it said before.
+  #
+  # The head filter runs inside the same scan, before the reduction. If the reduction were global, a
+  # lane signing a newer head would retroactively void its signature on an older one, and a head
+  # mid-merge would lose a lane with nobody saying so.
+  #
+  # The order is the comment id, not created_at: GitHub's timestamps are second-granular and two
+  # verdicts from one lane can share a second, while the id is monotonic per repository. Ordering by
+  # timestamp gives an arbitrary winner on exactly the case this rule exists to settle.
+  #
+  # The winning set is printed, one line per lane, because "why did this head pass?" has to be
+  # answerable afterwards. It also makes the one unsafe direction visible: deleting a comment can
+  # only remove the newest verdict, so a lane that deletes its latest GO reverts to an older one, and
+  # a log naming the comment ids makes that a deliberate, visible act rather than a silent one.
+  local -A win_id=() win_kind=() win_prod=()
+  local wi wtotal wb wv wh wl wid wkey
+  wtotal=$(jq 'length' "$dir/comments.json")
+  for ((wi=0; wi<wtotal; wi++)); do
+    wb=$(jq -r --argjson i "$wi" '.[$i].body // ""' "$dir/comments.json")
+    wv=$(verdict_of "$wb")
+    [ "$wv" = "OTHER" ] && continue
+    if [ "$MUTANT" != "global_supersede" ]; then
+      wh=$(field_of "$wb" "HEAD" | tr -d ' ')
+      names_tree "$wh" "$head" || continue
+    fi
+    wl=$(norm "$(field_of "$wb" "APPROVED BY")")
+    wkey=$(lane_canon "$wl")
+    [ -n "$wkey" ] || continue
+    wid=$(jq -r --argjson i "$wi" '(.[$i].id // ($i + 1))' "$dir/comments.json")
+    if [ -z "${win_id[$wkey]:-}" ] || [ "${wid:-0}" -gt "${win_id[$wkey]}" ]; then
+      win_id[$wkey]=$wid; win_kind[$wkey]=$wv; win_prod[$wkey]=$(field_of "$wb" "PRODUCED BY")
+    fi
+  done
+  if [ "${#win_id[@]}" -gt 0 ]; then
+    echo "winning verdict per lane at this head (lane | comment id | verdict | PRODUCED BY):"
+    while IFS= read -r wkey; do
+      printf '  %s | %s | %s | %s\n' "$wkey" "${win_id[$wkey]}" "${win_kind[$wkey]}" "${win_prod[$wkey]:-not stated}"
+    done < <(printf '%s\n' "${!win_id[@]}" | sort)
+  fi
+
   # 2. verdicts naming this head
   local idx n total go_lanes=() hold_lanes=() l
   total=$(jq 'length' "$dir/comments.json")
   for ((idx=0; idx<total; idx++)); do
-    local body v lane ch
+    local body v lane ch cid lane_key
+    local -a apart=()
     body=$(jq -r --argjson i "$idx" '.[$i].body // ""' "$dir/comments.json")
+    cid=$(jq -r --argjson i "$idx" '(.[$i].id // ($i + 1))' "$dir/comments.json")
     v=$(verdict_of "$body")
     lane=$(norm "$(field_of "$body" "APPROVED BY")")
     # The approving set is compared against a canonical producer, so the lane a GO names is
@@ -345,11 +416,36 @@ gate() {
     # `delwaqty ci lane` on the approving side, so the producing lane was never subtracted and its
     # own GO counted as one of the two lanes a money path needs. The HOLD path below keeps the
     # normed spelling, because there it matches the text a lane wrote rather than the lane's key.
-    lane_key=$(lane_canon "$lane")
+    # The lane key this verdict is reduced on: the same key the winning set above is built with, so
+    # a composite is compared as the composite it is and refused below rather than being read as
+    # its first part.
+    local nkey; nkey=$(lane_canon "$lane")
+    # The approving set is built here, and a composite APPROVED BY is split, canonicalised and
+    # deduped here: one lane is the key, more than one is a refusal below, and none is not an
+    # approval at all. See approver_lanes.
+    mapfile -t apart < <(approver_lanes "$lane")
+    lane_key=${apart[0]:-}
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
       GO)
         if [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ]; then
+          # A GO that names this head and states no PRODUCED BY leaves the lane that produced the
+          # change unsubtracted, and it is the quietest way through: producers_at_head() returns an
+          # empty producer, canon_set() drops it, no " | " survives, the disagreement test has
+          # nothing to see, and the producing lane's own GO counts as one of the two approvals.
+          # Measured on the reviewer's fixture: a security GO naming `delwaqty ci lane` beside a
+          # `cashier-lane` GO with APPROVED BY: cashier-lane and no producer line was GATE PASS.
+          if [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "${win_id[$nkey]:-}" != "$cid" ]; then
+            echo "SUPERSEDED: GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment ${win_id[$nkey]} (${win_kind[$nkey]}). Only a lane's latest verdict at this head counts, so this GO approves nothing and its PRODUCED BY is not subtracted from anyone."
+          elif [ "$MUTANT" != "no_missing_producer" ] && [ -z "$(field_of "$body" "PRODUCED BY")" ]; then
+            echo "REFUSED: GO comment $cid at this head names APPROVED BY '$lane' and carries no PRODUCED BY: line. The gate subtracts the producing lane from the approvers by name, so a GO with no PRODUCED BY leaves the lane that produced the change unsubtracted and free to approve its own work. Re-post that verdict with a PRODUCED BY: line naming the producing lane."
+            fails=$((fails+1))
+          # An approver is one lane. Two lanes in one APPROVED BY is not an approval by either of
+          # them: one part satisfied the registry and the composite was never subtracted, so one
+          # comment supplied a producing lane its own second signature.
+          elif [ "$MUTANT" != "composite_approver" ] && [ "${#apart[@]}" -gt 1 ]; then
+            echo "REFUSED: GO comment $cid at this head names APPROVED BY '$lane', which is ${#apart[@]} lanes (${apart[*]}). A GO names one approving lane. A composite satisfied the registry check because one part registers, and it was never subtracted because the composite is not a producer key, so a single comment could supply the second signature for the lane that produced the change."
+            fails=$((fails+1))
           # An approver is a lane the registry lists, or it is not an approval. The header of
           # tool/lanes.txt has always said so - "a PRODUCED BY or APPROVED BY value that is not on
           # this list is a refusal in the gate" - and the gate checked only the producer, which is
@@ -357,15 +453,20 @@ gate() {
           # Measured on 2026-12-10 at 7dcf2d14, APPROVED BY `ghost lane` beside the security GO was
           # GATE PASS. A producers-only appendix entry is refused here too: it can produce, it
           # cannot approve.
-          if [ "$MUTANT" != "no_approver_registry" ] && ! lane_registered_any "$lane" approver; then
+          elif [ "$MUTANT" != "no_approver_registry" ] && ! lane_registered_any "$lane" approver; then
             echo "REFUSED: a GO at this head names APPROVED BY '$lane', which is not a registered approving lane (tool/lanes.txt). An approval by a name the registry does not list is an approval by nobody, and the two-lane rule would count it."
             fails=$((fails+1))
           else
             go_lanes+=("$lane_key")
           fi
         fi ;;
-      HOLD) hold_lanes+=("$lane|$(jq -r --argjson i "$idx" '.[$i].at // 0' "$dir/comments.json")") ;;
-      NOGO) echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1)) ;;
+      HOLD) hold_lanes+=("$lane|$cid") ;;
+      NOGO)
+        if [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "${win_id[$nkey]:-}" != "$cid" ]; then
+          echo "SUPERSEDED: NO-GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment ${win_id[$nkey]} (${win_kind[$nkey]}). A lane's later GO at the same head withdraws its own NO-GO."
+        else
+          echo "REFUSED: a lane posted VERDICT: NO-GO, which approves nothing"; fails=$((fails+1))
+        fi ;;
       *) ;;
     esac
   done
@@ -378,6 +479,27 @@ gate() {
     printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d" && continue
     nonproducing+=("$d")
   done
+
+  # A head whose verdicts name more than one producer is a disagreement, and a disagreement is what
+  # a lane needs in order to approve its own work under the other spelling of the producer. The
+  # subtraction settles it silently; this says so. A GO from a lane the verdicts name as a producer
+  # is a refusal here, because which lane produced the change is a question two verdicts answer
+  # differently, and neither of them can be trusted to decide who may approve it.
+  #
+  # live() used to refuse every such head before gate() ran - `case "$produced" in *" | "*)` - which
+  # refused #1620, where two lanes named the producer two ways and neither named lane approved, and
+  # which left this rule and the union subtraction with no case they could reach. Here a
+  # disagreement nobody approves from is still a pass; one that carries an approval from a lane it
+  # names as a producer is not.
+  local pcount; pcount=$(printf '%s\n' "${pset[@]:-}" | sed '/^$/d' | sort -u | wc -l)
+  if [ "$MUTANT" != "no_disagreement_refusal" ] && [ "${pcount:-0}" -gt 1 ]; then
+    for d in "${distinct[@]:-}"; do
+      [ -n "$d" ] || continue
+      printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d" || continue
+      echo "REFUSED: the GO verdicts at this head disagree about PRODUCED BY (${produced_raw:-not stated}), and a GO approves as '$d', which is one of the lanes they name as a producer. A lane cannot approve a change another verdict says it produced. Re-post the verdict that carries the wrong PRODUCED BY, so the gate subtracts the one lane that produced it."
+      fails=$((fails+1))
+    done
+  fi
 
   local rpc_rows=(); mapfile -t rpc_rows < <(jq -r '(.rpc_hits // [])[] | "\(.file)|\(.rpc)"' "$dir/pr.json" | sed '/^$/d')
   local money=0
@@ -436,14 +558,16 @@ gate() {
         fails=$((fails+1)); continue
       fi
       if [ "$MUTANT" = "normed_hold_lane" ]; then hkey=$(norm "$hlane"); else hkey=$(lane_canon "$hlane"); fi
-      answer=$(jq -r --argjson at "$hat" --arg lane "$hkey" --arg head "$head" --arg mut "$MUTANT" '
+      # The answer is a later verdict from the same lane at this head, ordered by comment id for the
+      # same reason the reduction is: a GO and the HOLD it answers can share a second.
+      answer=$(jq -r --argjson cid "$hat" --arg lane "$hkey" --arg head "$head" --arg mut "$MUTANT" '
         def lane_key: gsub("^\\s+|\\s+$";"") | gsub("\\s+";" ") | ascii_downcase | sub("^delwaqty ";"");
         def names_head($h):
           if $mut == "strict_head" then . == $h
           else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
             | (($s | length) >= 7) and ($h | startswith($s))
           end;
-        [ .[] | select((.at // 0) > $at) | (.body // "") as $b
+        [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
           | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
           | select((([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // "")
                      | if $mut == "normed_hold_lane" then gsub("\\s+";" ") | ascii_downcase else lane_key end)
@@ -572,18 +696,25 @@ self_test() {
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
-  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at}'; }
+  # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
+  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
   # The same body as written on Windows: every line ends CRLF. Not a hypothetical - a verdict posted
   # through the web form arrives that way, and its GO stopped counting.
   crlf() { printf '%s' "$1" | sed 's/$/\r/'; }
 
-  run_case() { # name want dir produced approved commentsfile [checks] [text]
+  # Every case goes through judge_head(), the function live() calls, and nothing here calls gate()
+  # directly: a suite that exercised a different entry point from production is what hid the
+  # pre-check that made the union subtraction unreachable. The producer is read out of the verdict
+  # text by that same function, so a case cannot pass by supplying a producer its comments do not
+  # name; $produced is the case's label, and the ninth argument overrides the derived producer only
+  # where a case is about the producer itself.
+  run_case() { # name want dir produced approved commentsfile [checks] [text] [produced_raw]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
-    out=$(gate "$d2" "$produced" "$approved" "${9:-$produced}" 2>&1); got=$?
+    out=$(judge_head "$d2" "$approved" "${9:-}" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
     if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name (exit $got)"; else failn=$((failn+1)); echo "FAIL  $name (exit $got, wanted $want${wanttext:+, containing: $wanttext})"; fi
@@ -624,7 +755,7 @@ APPROVED BY: security reviewer
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
   # A head with no verdict naming it is neutral, not refused: nothing has been judged, and a
   # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
-  run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no GO naming the head"
+  run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "NO VERDICT YET"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
@@ -661,7 +792,7 @@ APPROVED BY: security reviewer
   run_case "z2 the security lane posts GO twice on a money PR" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup.json" "" "needs two distinct APPROVED BY values"
   w "$(cmt "$(body "$head" GO 'Security  Reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/dup2.json"
   run_case "z3 the same lane written with different spacing and case is still one lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/dup2.json" "" "needs two distinct APPROVED BY values"
-  run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane"
+  run_case "z4 an unregistered producer refuses even with two lanes green" 2 "$tmp/money.json" "anyone at all" "" "$tmp/b.json" "" "is not a registered lane" "anyone at all"
   # One lane, two spellings, and the registry carrying only the prefixed one. The registry check used
   # to be made on the canonical form, which strips `delwaqty `, so the name it looked for was `db lane`
   # and tool/lanes.txt has no such line: the gate refused a head whose producer is on the list. Real
@@ -786,6 +917,73 @@ APPROVED BY: security reviewer
     "$(cmt "$(body "$head" GO 'code reviewer' 'delwaqty ci lane')" 3)" > "$tmp/zp3.json"
   run_case "zp3 two lanes disagree about the producer and both approve it: still a pass" 0 "$tmp/money.json" "Elsayed Mohamed | delwaqty ci lane" "" "$tmp/zp3.json" "" "GATE PASS"
 
+  # --- the composite APPROVED BY, the missing PRODUCED BY, and the disagreement ---------------
+  # One comment, two lanes: `cashier-lane | code reviewer` satisfied the registry check because one
+  # part registers, and it was never subtracted because the producer keys are single lanes, so the
+  # lane that produced the change wrote its own second signature in a single comment.
+  w "$(cmt "$(body "$head" GO 'cashier-lane | code reviewer' 'cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'cashier-lane')" 3)" > "$tmp/zp5.json"
+  run_case "zp5 a composite APPROVED BY naming the producing lane is refused" 2 "$tmp/money.json" "cashier-lane" "" "$tmp/zp5.json" "" "which is 2 lanes"
+  # The honest control for zp5: the same head and producer, the second approval written as one lane.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'cashier-lane')" 3)" > "$tmp/zp6.json"
+  run_case "zp6 the honest control: APPROVED BY: code reviewer beside security still passes" 0 "$tmp/money.json" "cashier-lane" "" "$tmp/zp6.json" "" "GATE PASS"
+  # Counting raw parts would refuse this one, and it is one lane: lane_canon folds
+  # `security-reviewer` to `security reviewer`, so the parts are canonicalised and deduped before
+  # anything is counted.
+  w "$(cmt "$(body "$head" GO 'security reviewer | security-reviewer' 'cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'cashier-lane')" 3)" > "$tmp/zp7.json"
+  run_case "zp7 a composite that folds to one lane is that lane, and still counts" 0 "$tmp/money.json" "cashier-lane" "" "$tmp/zp7.json" "" "GATE PASS"
+  # A GO that names the head and states no PRODUCED BY is a refusal, not an approval that happens
+  # not to be subtracted. The reviewer's fixture: a security GO naming `delwaqty ci lane`, and a
+  # cashier-lane GO with APPROVED BY: cashier-lane and no producer line - GATE PASS before this rule.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'delwaqty ci lane')" 2)" \
+    "$(cmt "HEAD: $head
+VERDICT: GO
+APPROVED BY: cashier-lane" 3)" > "$tmp/zp8.json"
+  run_case "zp8 a GO carrying no PRODUCED BY is refused, and the message names the comment" 2 "$tmp/money.json" "ci lane" "" "$tmp/zp8.json" "" "carries no PRODUCED BY: line"
+  # The disagreement the deleted pre-check caught in live(), caught here by the function both paths
+  # call. Two producers named at the head and one of them approves: on a non-money path the
+  # subtraction alone leaves the code reviewer's GO standing and the head passes, so this case is red
+  # without the refusal. A disagreement nobody approves from is zp3, and stays green.
+  w "$(cmt "$(body "$head" GO 'cashier-lane' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'cashier lane')" 3)" > "$tmp/zp9.json"
+  run_case "zp9 two producers named at the head, and one of them approves: refused" 2 "$tmp/code.json" "ci lane | cashier lane" "" "$tmp/zp9.json" "" "disagree about PRODUCED BY"
+  # Plain self-approval, no composite anywhere: the producing lane's own GO is not a second lane.
+  w "$(cmt "$(body "$head" GO 'cashier-lane' 'cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'cashier-lane')" 3)" > "$tmp/zpa.json"
+  run_case "zpa plain self-approval, no composite, is still refused" 2 "$tmp/money.json" "cashier-lane" "" "$tmp/zpa.json" "" "needs two distinct APPROVED BY values"
+
+  # --- supersede: a lane's latest verdict at this head is the one that counts -------------------
+  # GO then HOLD from one lane at one head. Under "latest GO wins" the security lane would still
+  # count as approving after withdrawing its signature. It must refuse, and it must refuse on the
+  # HOLD: the producer here is one lane named the same way by every comment, so a producer mismatch
+  # is not what is being judged.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 3)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 4)" > "$tmp/zpb.json"
+  run_case "zpb a lane's later HOLD withdraws its GO, and the refusal is the HOLD" 2 "$tmp/money.json" "ci lane" "" "$tmp/zpb.json" "" "posted a HOLD"
+  # The head filter runs before the reduction. The security lane's GO at another head carries the
+  # higher comment id, and if the reduction were global it would supersede this head's GO and leave
+  # one approval where there are two.
+  w "$(cmt "$(body "$other" GO 'security reviewer' 'ci lane')" 5)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 3)" > "$tmp/zpc.json"
+  run_case "zpc a GO at another head does not supersede this head's GO" 0 "$tmp/money.json" "ci lane" "" "$tmp/zpc.json" "" "GATE PASS"
+  # A lane's later GO at the same head withdraws its own NO-GO. Without the reduction the NO-GO
+  # branch refuses every head a lane has ever said NO-GO on.
+  w "$(cmt "$(body "$head" 'NO-GO' 'code reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 3)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 4)" > "$tmp/zpd.json"
+  run_case "zpd a lane's later GO withdraws its own NO-GO at the same head" 0 "$tmp/money.json" "ci lane" "" "$tmp/zpd.json" "" "GATE PASS"
+  # The tiebreaker, and the reason the order is the comment id: these two verdicts from one lane
+  # share a created_at, so ordering by timestamp picks an arbitrary winner. The HOLD carries the
+  # higher id and is the one that counts.
+  { jq -nc --arg b "$(body "$head" GO 'security reviewer' 'ci lane')" '{author:"delwaqtyapp", body:$b, at:7, id:2}'
+    jq -nc --arg b "$(body "$head" HOLD 'security reviewer' 'ci lane')" '{author:"delwaqtyapp", body:$b, at:7, id:3}'
+    jq -nc --arg b "$(body "$head" GO 'code reviewer' 'ci lane')" '{author:"delwaqtyapp", body:$b, at:8, id:4}'; } | jq -s . > "$tmp/zpe.json"
+  run_case "zpe two verdicts from one lane in the same second are settled by comment id" 2 "$tmp/money.json" "ci lane" "" "$tmp/zpe.json" "" "posted a HOLD"
+
   # A marker that does not parse must refuse. Without this, `[section:producers_only]` leaves the
   # file in the lanes section and `keeper` - an appendix entry - approves a money path again.
   sed 's/^\[section: producers-only\]$/[section:producers_only]/' "$LANE_LIST" > "$tmp/lanes_typo.txt"
@@ -864,6 +1062,11 @@ mutations() {
   mutate no_lane_canon_fold zr
   mutate no_producer_canon zq
   mutate no_union_subtract zp1 zp2
+  mutate composite_approver zp5
+  mutate no_missing_producer zp8
+  mutate no_disagreement_refusal zp9
+  mutate no_supersede zpd
+  mutate global_supersede zpc
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
@@ -886,6 +1089,50 @@ conclusion_for() {
     4) echo absent ;;
     *) echo failure ;;
   esac
+}
+
+# gos_at_head <comments.json> <head> -> how many GO verdicts name that head. Same reader as
+# producers_at_head: a GO that names an older head is not a verdict about this one.
+gos_at_head() {
+  jq -r --arg head "$2" --arg mut "$MUTANT" '
+    def names_head($h):
+      if $mut == "strict_head" then . == $h
+      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
+        | (($s | length) >= 7) and ($h | startswith($s))
+      end;
+    [ .[]
+      | select(.body|test("(?m)^VERDICT:\\s*GO"))
+      | ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // ""))
+      | select(names_head($head)) ] | length' "$1" 2>/dev/null || echo 0
+}
+
+# --- one entry point for "who approved this head" ------------------------------
+# live() and the self-test's run_case() both call this function, and neither calls gate() directly.
+# That is the property the removed pre-check broke. live() used to decide, before gate() was ever
+# called, that a head whose verdicts named more than one producer was a refusal - so #1620, where
+# two lanes signed and named the producer two different ways, was refused there, and the union
+# subtraction inside gate() had no case that could reach it: one producer needs no union, and two
+# producers never arrived. The self-test could not see any of it, because run_case() called gate()
+# directly while production called it behind that pre-check. A suite that exercises a different
+# entry point from production is what hid this. The refusal lives in gate() now, judged by what a
+# disagreement costs: a lane the verdicts name as a producer may not approve, and a head where
+# nobody named as a producer approves is still a pass (#1620).
+judge_head() { # <dir> [approved] [produced_raw]
+  local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
+  head=$(jq -r .head "$dir/pr.json")
+  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
+  produced=$(canon_set "$produced_raw")
+  ngo=$(gos_at_head "$dir/comments.json" "$head")
+  echo "head: $head"
+  echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
+  # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
+  # must publish nothing rather than a failure a later run cannot clear. A GO that names this head
+  # and states no producer is not this case - gate() refuses it and the lane re-posts.
+  if [ -z "$produced" ] && [ "${ngo:-0}" = 0 ]; then
+    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
+    return 4
+  fi
+  gate "$dir" "$produced" "$approved" "$produced_raw"
 }
 
 live() {
@@ -944,28 +1191,19 @@ live() {
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
 
-  local produced_raw produced
-  produced_raw=$(producers_at_head "$dir/comments.json" "$head")
-  produced=$(canon_set "$produced_raw")
-  echo "head: $head"
-  echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
-  if [ -z "$produced" ]; then
-    echo "NO VERDICT YET: no GO verdict names a producing lane at this head, so there is nothing to judge. This is not a refusal - it is a head nobody has reviewed yet, and the verdicts are a response to the run that just happened."
-    return 4
-  fi
-  # The disagreement test is on the lane each verdict names, not on the string it used to name it.
-  case "$produced" in *" | "*) echo "REFUSED: the GO verdicts disagree about PRODUCED BY: $produced_raw"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2 ;; esac
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 
-  local rc; gate "$dir" "$produced" "" "$produced_raw"; rc=$?
+  # The verdict decision - nothing to judge, who produced this head, whether the verdicts disagree
+  # about it - is made by judge_head(), the same function the self-test's run_case() calls.
+  local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at \`$head\`"; echo '```'; gate "$dir" "$produced" "" "$produced_raw" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

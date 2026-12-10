@@ -144,6 +144,15 @@ Delwaqty agent
 delwaqty-agent
 Delwaqty keeper lane
 
+# Muse is a producing lane on this repository: every `muse/...` branch, and #1710 among them. It is
+# registered here, as a producer, and deliberately not in [section: lanes]. The gate reads this file
+# from the base commit's tree, so a change produced under a name the base tree does not know is
+# refused at the producer check before any of its verdicts are read - the change cannot be signed at
+# all until the name lands ahead of it. A producer registration is not a signing right: a GO naming
+# it as APPROVED BY is still refused here, and moving it into [section: lanes] is a separate change
+# with its own two GOs, not something this line implies.
+muse lane
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

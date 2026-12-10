@@ -45,9 +45,10 @@ abstract final class AppTheme {
       seedColor: AppColors.brandViolet,
       brightness: Brightness.dark,
       primary: AppColors.brandViolet,
-      // White labels on the violet primary (4.23:1 on 8B5CF6; near-black
-      // would measure 4.96:1, white is kept to match the brand look). The
-      // seed-derived dark grey rendered button text dark grey on purple.
+      // White labels on brandViolet measure 4.23:1, under the 4.5:1 floor,
+      // so filled buttons in dark mode are painted with
+      // [AppColors.brandVioletButton] (4.81:1). The accent stays brandViolet
+      // and the label stays white, which is the brand look.
       onPrimary: Colors.white,
       secondary: AppColors.brandGradientEndSoft,
       tertiary: AppColors.tertiaryDark,
@@ -64,6 +65,20 @@ abstract final class AppTheme {
     bool arabicFirstText,
   ) {
     final resolvedFamily = fontFamily ?? _defaultFontFamily;
+    // Fill of filled buttons. In dark mode the accent violet is too light to
+    // carry a white label (4.23:1), so the fill uses the deeper button violet.
+    final buttonFill = colorScheme.brightness == Brightness.dark
+        ? AppColors.brandVioletButton
+        : colorScheme.primary;
+    // A disabled control is exempt from the 4.5:1 floor, but a label nobody
+    // can read is still a label nobody can read. Measured as painted - the
+    // label's own alpha over the fill - the default 38% label gives 3.11:1 on
+    // the dark fill and 2.26:1 on the light one. Dark uses 55% (4.87:1), light
+    // uses 70% (5.62:1). Measure the composite, not the label at full
+    // strength: that mistake once reported the light state as 4.86:1.
+    final disabledLabel = colorScheme.brightness == Brightness.dark
+        ? Colors.white.withValues(alpha: 0.55)
+        : colorScheme.onSurface.withValues(alpha: 0.70);
     final baseTextTheme =
         AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
           bodyColor: colorScheme.onSurface,
@@ -98,6 +113,12 @@ abstract final class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: AppElevationValues.none,
+          backgroundColor: buttonFill,
+          foregroundColor: colorScheme.onPrimary,
+          disabledBackgroundColor: colorScheme.onSurface.withValues(
+            alpha: 0.12,
+          ),
+          disabledForegroundColor: disabledLabel,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.d24,
             vertical: AppSpacing.d12,
@@ -114,6 +135,12 @@ abstract final class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           elevation: AppElevationValues.none,
+          backgroundColor: buttonFill,
+          foregroundColor: colorScheme.onPrimary,
+          disabledBackgroundColor: colorScheme.onSurface.withValues(
+            alpha: 0.12,
+          ),
+          disabledForegroundColor: disabledLabel,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.buttonPaddingHorizontal,
             vertical: AppSpacing.buttonPaddingVertical,

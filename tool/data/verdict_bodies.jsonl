@@ -24,3 +24,5 @@
 {"name": "abbreviation with a trailing note", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c8 after the merge\nVERDICT: GO\n", "kind": "go", "applies": "no"}
 {"name": "commit word before the sha", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: commit 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\n", "kind": "go", "applies": "no"}
 {"name": "no verdict at all", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "Looks good to me, shipping.\n", "kind": "other", "applies": "no"}
+{"name": "go with no approved-by line", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\nPRODUCED BY: ci lane\n", "kind": "go", "applies": "yes"}
+{"name": "go with no approved-by naming a producer", "head": "9e1059c816ff2e25c8db2e99c982522716c515ad", "body": "HEAD: 9e1059c816ff2e25c8db2e99c982522716c515ad\nVERDICT: GO\nPRODUCED BY: code reviewer\n", "kind": "go", "applies": "yes"}

@@ -97,7 +97,7 @@ producers_at_head() {  # <comments.json> <head> -> the PRODUCED BY values of the
   # Built from verdict_rows, so a comment counts as a GO here only if verdict_of says it opens with
   # one. The jq filter this replaced matched ^VERDICT:\s*GO anywhere in the body.
   local f=$1 h=$2 cid kind ok approved produced
-  verdict_rows "$f" "$h" | while IFS=$'\t' read -r cid kind ok approved produced; do
+  verdict_rows "$f" "$h" | while IFS=$'\037' read -r cid kind ok approved produced; do
     [ "$kind" = GO ] || continue
     if [ "$MUTANT" != "producer_from_any_head" ] && [ "$ok" != yes ]; then continue; fi
     printf '%s\n' "$produced"
@@ -271,8 +271,13 @@ field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own openi
     { print }' | { if [ "$MUTANT" = "no_cr_strip" ]; then cat; else tr -d '\r'; fi; } | sed -n "s/^${2}:[[:space:]]*//p" | head -1
 }
 
-# verdict_rows <comments.json> <head> -> one TSV line per comment:
-#   id \t kind \t head_ok \t approved_by \t produced_by
+# verdict_rows <comments.json> <head> -> one line per comment, five fields:
+#   id US kind US head_ok US approved_by US produced_by
+# US is 0x1f, the unit separator, and not a tab. Tab is IFS WHITESPACE, so an empty middle field
+# collapses under `IFS=$'\t' read` and every field after it shifts left: a GO with no APPROVED BY
+# line had its PRODUCED BY read as the approver and an empty producer, which turned into a refusal
+# naming a field the comment never wrote, and in the HOLD-answer scan into a comment that answered
+# somebody else's veto. A non-whitespace separator keeps an empty field where it belongs.
 # ONE READER. verdict_of decides what kind a comment is, field_of reads its fields and names_tree
 # decides whether it names the head, and every counter in this file is built from this table. The
 # counters used to carry their own jq filters matching ^VERDICT:\s*GO anywhere in the body, so a
@@ -296,7 +301,7 @@ verdict_rows() {
       GO|HOLD) if names_tree "$ch" "$head"; then ok=yes; fi ;;
       NOGO) if [ -z "$ch" ] || names_tree "$ch" "$head"; then ok=yes; fi ;;
     esac
-    printf '%s\t%s\t%s\t%s\t%s\n' "$cid" "$kind" "$ok" "$approved" "$produced"
+    printf '%s\037%s\037%s\037%s\037%s\n' "$cid" "$kind" "$ok" "$approved" "$produced"
   done
 }
 
@@ -611,7 +616,7 @@ gate() {
       # `cashier team` answered a HOLD from `cashier-lane` and a distinct registered lane could clear
       # another lane's veto - both names are on the registry, and one canonical key beginning with
       # the other is all the bypass needed.
-      answer=$(verdict_rows "$dir/comments.json" "$head" | while IFS=$'\t' read -r cid kind ok approved produced; do
+      answer=$(verdict_rows "$dir/comments.json" "$head" | while IFS=$'\037' read -r cid kind ok approved produced; do
         # One reader again: a later GO from the same lane at this head. verdict_of decides the kind,
         # names_tree the head, and the lane is compared for EQUALITY on the canonical key by the same
         # canonicaliser that produced the holder's key. This used to select bodies with a body-wide
@@ -921,11 +926,15 @@ VERDICT: go
 APPROVED BY: security reviewer
 PRODUCED BY: CI lane" 3)" > "$tmp/zcase_e.json"
   run_case "zcase_e a lowercase verdict value is a GO to the routing readers too" 0 "$tmp/money.json" "CI lane" "" "$tmp/zcase_e.json" "" "GATE PASS"
-  # D. An opening line that is not a verdict, and no PRODUCED BY. A body-wide GO test counted the
-  # comment and the head was refused with "PRODUCED BY '' is not a registered lane" - a sentence
-  # naming a field the lane never wrote, about a comment that is not a verdict at all. Nothing was
-  # judged, so the answer is the neutral one.
-  w "$(cmt "VERDICT GO
+  # D. A heading above the verdict, and no PRODUCED BY line. This is the body that pins D, measured
+  # rather than assumed: at origin/master ef66b535 the body-wide GO test counted it, producers_at_head
+  # came back empty, and gate() refused with "PRODUCED BY '' is not a registered lane" - a sentence
+  # naming a field the comment never wrote, about a comment that is not a verdict at all. The earlier
+  # fixture here was "VERDICT GO" without a colon, which was already exit 4 before the fix and so
+  # proved nothing.
+  w "$(cmt "## Review notes
+
+VERDICT: GO
 HEAD: $head
 APPROVED BY: code reviewer" 2)" > "$tmp/zcase_d.json"
   run_case "zcase_d a malformed opening line is neutral, not an unregistered producer" 4 "$tmp/money.json" "CI lane" "" "$tmp/zcase_d.json" "" "NO VERDICT YET"
@@ -938,6 +947,24 @@ HEAD: $head
 APPROVED BY: code reviewer
 PRODUCED BY: CI lane" 2)" > "$tmp/zcase_f.json"
   run_case "zcase_f a heading above the verdict is not a verdict anywhere" 4 "$tmp/money.json" "CI lane" "" "$tmp/zcase_f.json" "" "NO VERDICT YET"
+  # S1. A GO with no APPROVED BY line at all, and a PRODUCED BY that is there. With a whitespace
+  # separator the empty APPROVED BY collapsed and PRODUCED BY shifted into its place, so the gate
+  # refused with "PRODUCED BY '' is not a registered lane" - the sentence this whole change exists to
+  # delete, arriving through the reader instead of through the verdict. The honest answer is the
+  # money-path refusal: no lane approved it.
+  w "$(cmt "HEAD: $head
+VERDICT: GO
+PRODUCED BY: CI lane" 2)" > "$tmp/zcase_s1.json"
+  run_case "zcase_s1 a GO with no APPROVED BY line is refused for the missing approval" 2 "$tmp/money.json" "CI lane" "" "$tmp/zcase_s1.json" "" "needs two distinct APPROVED BY values"
+  # S2. A HOLD from code reviewer, a canonical GO from security, then a malformed GO that names
+  # code reviewer as its PRODUCED BY and no APPROVED BY. Under the field shift that last comment
+  # read as code reviewer answering its own HOLD and the head passed. A veto must not vanish.
+  w "$(cmt "$(body "$head" HOLD 'code reviewer' 'CI lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 2)" \
+    "$(cmt "HEAD: $head
+VERDICT: GO
+PRODUCED BY: code reviewer" 3)" > "$tmp/zcase_s2.json"
+  run_case "zcase_s2 a malformed GO cannot answer another lane's HOLD" 2 "$tmp/money.json" "CI lane" "" "$tmp/zcase_s2.json" "" "posted a HOLD and has not posted a GO of its own"
   # One lane, two spellings, and the registry carrying only the prefixed one. The registry check used
   # to be made on the canonical form, which strips `delwaqty `, so the name it looked for was `db lane`
   # and tool/lanes.txt has no such line: the gate refused a head whose producer is on the list. Real
@@ -1338,7 +1365,7 @@ gos_at_head() {  # <comments.json> <head> -> how many GO verdicts name that head
   # that names an older head is not a verdict about this one, and a GO quoted inside a comment that
   # opens with a HOLD is not a GO at all.
   local f=$1 h=$2 cid kind ok approved produced n=0
-  while IFS=$'\t' read -r cid kind ok approved produced; do
+  while IFS=$'\037' read -r cid kind ok approved produced; do
     [ "$kind" = GO ] || continue
     [ "$ok" = yes ] || continue
     n=$((n + 1))

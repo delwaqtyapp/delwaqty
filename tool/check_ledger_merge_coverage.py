@@ -539,6 +539,14 @@ def self_test():
         cases.append(('and the message says the row names a pull request, not a branch',
                       int(any('pull request' in l and 'not a' in l and '1356' in l for l in lines)), 1))
 
+        # 24b. --head-ref given and empty refuses rather than falling back to the bare path
+        root, base = _repo(tmp, 'empty', {}, {'%s/1355_x.sql' % MIGRATIONS: '-- x\n'},
+                           rows='1200 APPLIED keeper 2026-12-09T00:00Z seed\n'
+                                '1355 RESERVED money-chain-lane 2026-12-10T20:29+02:00 origin/lane/class-13 (n)')
+        cases.append(('an empty --head-ref refuses instead of skipping the comparison',
+                      main(['--root', root, '--ledger', 'docs/MIGRATION_NUMBERS.md',
+                            '--base-ref', base, '--head-ref', '']), 2))
+
         # 24. the first line names the tree sha that was read
         root, base = _repo(tmp, 'sha', {}, {'%s/1200_x.sql' % MIGRATIONS: '-- x\n'},
                            rows='1200 APPLIED keeper 2026-12-09T00:00Z seed')
@@ -585,6 +593,14 @@ def main(argv=None):
         return self_test()
     if args.base_ref and args.since:
         print('%s REFUSED - give --base-ref or --since, not both' % PREFIX)
+        return 2
+    # --head-ref given but empty is a broken invocation, not a request to skip the comparison:
+    # a workflow expression that resolved to nothing would otherwise fall through to the bare
+    # path and pass, which is the silent degrade this flag exists to remove.
+    if args.head_ref is not None and not args.head_ref.strip():
+        print('%s REFUSED - --head-ref was given and is empty, so the branch this pull request is '
+               'on is unknown; an empty value is a broken invocation and not a reason to skip the '
+               'comparison' % PREFIX)
         return 2
     code, lines = check(args.root, args.ledger, base_ref=args.base_ref, since=args.since,
                         head=args.head, head_ref=args.head_ref)

@@ -76,6 +76,13 @@ jobs:
         # this tree. The comparison is against the row's own recorded source, not against a
         # branch-prefix-to-lane table: that table would be a second registry, and it would drift
         # the way the first one did.
+        #
+        # This workflow runs on pull_request only - there is no push, schedule or dispatch entry -
+        # so github.event.pull_request.head.ref is always present here and the bare path is
+        # unreachable from CI. The bare path still exists for an operator running the tool by hand
+        # against a tree with no branch in mind, and it says so in its first line. An EMPTY
+        # --head-ref is refused rather than treated as "skip the comparison": a workflow
+        # expression that resolved to nothing must not pass as a green.
         run: |
           python3 tool/check_ledger_merge_coverage.py \
             --base-ref "origin/${{ github.base_ref }}" \

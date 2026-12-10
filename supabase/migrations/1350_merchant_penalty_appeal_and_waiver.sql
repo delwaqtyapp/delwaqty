@@ -446,6 +446,11 @@ BEGIN
   IF position('_admin_scope_allows' IN split_part(v_def, 'IF v_row.state = ''collected'' THEN', 1)) = 0 THEN
     RAISE EXCEPTION '1350 postcheck: admin_waive_merchant_penalty reaches the collected check without the admin region scope in front of it, so a scoped admin can waive another region''s penalty';
   END IF;
+  -- And not a second call after it: a body that checks the scope in front and calls it
+  -- again after the collected check would pass an adjacency test and still write.
+  IF position('_admin_scope_allows' IN split_part(v_def, 'IF v_row.state = ''collected'' THEN', 2)) > 0 THEN
+    RAISE EXCEPTION '1350 postcheck: admin_waive_merchant_penalty calls the admin region scope again after the collected check, so the guard no longer decides the write';
+  END IF;
   v_def := pg_get_functiondef('public.admin_list_merchant_penalties(text, integer)'::regprocedure);
   IF position('WHERE v_state IS NULL OR p.state = v_state' IN v_def) > 0 THEN
     RAISE EXCEPTION '1350 postcheck: admin_list_merchant_penalties still selects on the state alone, so a scoped admin reads every region''s penalties';

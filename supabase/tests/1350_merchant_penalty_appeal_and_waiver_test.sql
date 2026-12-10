@@ -12,6 +12,11 @@
 -- was collected; the attribution constraint refuses a waiver with no actor even
 -- from a direct UPDATE; and the merchant's own reader reports the open appeal.
 --
+-- One case proves the region scope: an admin assigned region A is refused on a penalty in
+-- region B and the row is unchanged, then an owner waives the same row so the refusal is
+-- shown to be the scope rather than a fixture that could never be waived. That case has
+-- not been executed anywhere yet; this file's other cases have run in CI on an earlier head.
+--
 -- Fixtures roll back.
 BEGIN;
 
@@ -34,6 +39,13 @@ DECLARE
   p3 uuid := gen_random_uuid();   -- appeal left open for the reader check
   p4 uuid := gen_random_uuid();   -- the other shop's penalty
   v jsonb; st text; at text; who uuid; note text; ap uuid;
+  au2 uuid := gen_random_uuid();  -- an admin scoped to one region, not an owner
+  mo_b uuid := gen_random_uuid(); -- a shop owner in another region
+  m_b uuid := gen_random_uuid();
+  o_b uuid := gen_random_uuid();
+  p_b uuid := gen_random_uuid();  -- outstanding, in the admin's non-region
+  r_a uuid; r_b uuid;             -- the admin's region, and the penalty's
+  pb_state text; pb_at text; pb_by text; pb_note text;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid'
     FROM unnest(ARRAY[mo,mo2,cu,dr,au]) x;
@@ -202,6 +214,66 @@ BEGIN
   SELECT appeal_state INTO at FROM public.merchant_my_penalties(50) WHERE id = p2;
   ASSERT at IS NULL,
     '1350: a penalty nobody appealed must report no appeal state, got '||coalesce(at,'null');
+  PERFORM set_config('role', 'none', true);
+
+  -- ── 9. a scoped admin cannot waive another region's penalty ───────────────
+  --
+  -- The guard in front of the write is 361's _admin_scope_allows on the penalty's
+  -- own merchant region. Every other case in this file drives an owner, and
+  -- _admin_scope_allows returns true for an owner by design, so those cases prove
+  -- only that the owner path still works. This one proves the refusal: an admin
+  -- whose assignment covers region A is refused on a penalty in region B, and the
+  -- row is unchanged afterwards. A guard that returns the right word after moving
+  -- the money is not a guard, so the second assertion is the one that matters.
+  SELECT id INTO r_a FROM public.regions WHERE is_active ORDER BY id LIMIT 1;
+  SELECT id INTO r_b FROM public.regions WHERE is_active AND id <> r_a ORDER BY id LIMIT 1;
+  ASSERT r_a IS NOT NULL AND r_b IS NOT NULL,
+    '1350: the scope case needs two active regions and this database has fewer';
+
+  INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid'
+    FROM unnest(ARRAY[au2,mo_b]) x;
+  INSERT INTO public.users(id,email,role,full_name,phone,region_id)
+    VALUES (au2, au2::text||'@example.invalid', 'admin', '1350 scoped admin', '+20109280001', r_a),
+           (mo_b, mo_b::text||'@example.invalid', 'customer', '1350 region B shop', '+20109280002', r_b)
+    ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, region_id = EXCLUDED.region_id;
+  -- _is_active_admin_uid (000_baseline) needs an active admin_management row for a
+  -- role='admin' user; without it is_admin() is false and the door refuses for the
+  -- wrong reason, which would make this case prove nothing.
+  INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
+    VALUES (au2, au, true) ON CONFLICT (admin_id) DO UPDATE SET is_active = true;
+  INSERT INTO public.admin_region_assignments(admin_id, region_id)
+    VALUES (au2, r_a) ON CONFLICT (admin_id, region_id) DO NOTHING;
+
+  INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
+                               latitude, longitude)
+    VALUES (m_b, mo_b, '1350 region B shop', 'active', true, 20, 20, 30.00000000, 31.00000000);
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status,
+                            payment_status, payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (o_b, cu, m_b, '1350 region B shop', dv, 'delivering', 'pending', 'cash', 100, 20, 120);
+  INSERT INTO public.merchant_penalties(id, merchant_id, order_id, driver_id, kind, amount,
+                                        captain_share, platform_share, reason)
+    VALUES (p_b, m_b, o_b, dv, 'cancel_after_captain_arrival', 20, 15, 5, '1350 region scope fixture');
+
+  PERFORM set_config('request.jwt.claim.sub', au2::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_waive_merchant_penalty(p_b, 'region scope probe');
+  ASSERT (v->>'ok') = 'false' AND (v->>'code') = 'FORBIDDEN',
+    '1350: an admin assigned region A must be refused on a region-B penalty, got '||coalesce(v->>'code','null');
+  PERFORM set_config('role', 'none', true);
+  SELECT state, waived_at::text, waived_by::text, waive_note
+    INTO pb_state, pb_at, pb_by, pb_note
+    FROM public.merchant_penalties WHERE id = p_b;
+  ASSERT pb_state = 'outstanding' AND pb_at IS NULL AND pb_by IS NULL AND pb_note IS NULL,
+    '1350: the refused waiver must leave the row untouched, got state='||coalesce(pb_state,'null')
+      ||' waived_at='||coalesce(pb_at,'null')||' waived_by='||coalesce(pb_by,'null');
+
+  -- The same row through an owner, so the refusal above is the region scope and not a
+  -- fixture that could never have been waived at all.
+  PERFORM set_config('request.jwt.claim.sub', au::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_waive_merchant_penalty(p_b, 'owner waives the same row');
+  ASSERT (v->>'ok') = 'true' AND (v->>'code') = 'WAIVED',
+    '1350: an owner must waive the row the scoped admin was refused, got '||coalesce(v->>'code','null');
   PERFORM set_config('role', 'none', true);
 
   RAISE NOTICE '1350 test: all assertions passed';

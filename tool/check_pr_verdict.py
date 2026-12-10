@@ -36,12 +36,25 @@ Modes:
                   comment, and a comment does not trigger a pull_request run, so
                   without this the gate would stay red after the verdict that
                   was supposed to clear it. Used by the issue_comment job.
+  --patch-only    publish only by updating a check run that already exists at the
+                  head, never by creating one. Used by the comment path: a check
+                  run created by an issue_comment run may not count, because GitHub
+                  evaluates checks only from push, pull_request, pull_request_review,
+                  pull_request_target, deployment and deployment_status runs, while
+                  an in-place update keeps the run in the suite it was born in.
   --self-test     prove every classification fires, without network
 
+Publication, which is what the workflow depends on: a head no verdict names gets
+NO check run at all. A required status check is satisfied by success, skipped or
+neutral, so the only state that blocks is absence - "Expected - waiting for status
+to be reported". Publishing nothing is therefore the honest state for an unsigned
+head, and it is the state that keeps it unmergeable.
+
 Exit codes:
-  0  a verdict names this head and approves it
-  1  it does not: no verdict, a verdict at another head, a HOLD, or a missing
-     APPROVED BY
+  0  a verdict names this head and approves it, or no verdict names it yet and
+     nothing was published (an unsigned head is not a refusal)
+  1  it does not approve: a verdict at another head, a HOLD, a missing APPROVED
+     BY, self-approval
   3  could not run - no pull request number, no token, or the API did not answer
 """
 
@@ -127,7 +140,7 @@ def classify(pr, comments, body=''):
                      % (number, len(comments), bot))
         lines.append('  a verdict is a non-bot comment with a line "VERDICT: GO" and a line '
                      '"APPROVED BY: <lane>", and a line "HEAD: <sha>" naming %s' % head[:12])
-        return 1, lines
+        return 4, lines
 
     comment, f = verdicts[-1]
     where = 'comment %s by %s at %s' % (comment.get('id'), (comment.get('user') or {}).get('login'),
@@ -225,26 +238,69 @@ def gather(number, token, repo):
     return pr, comments
 
 
-def post_check(pr, token, repo, code, lines):
+def publication_for(code, existing_id, patch_only):
+    """(action, conclusion) for a classify() code. Pure, so --self-test drives it.
+
+    action is 'create', 'patch' or 'none'. Code 4 means no verdict names this head
+    yet, and it publishes NOTHING: a required check is satisfied by success, skipped
+    or neutral, so a conclusion here would satisfy it and let an unsigned head merge.
+    Absence reads "Expected" and blocks. A refusal (1) and could-not-judge (3) publish
+    failure - a refusal is a judgement, and a run that could not read the verdicts
+    must not leave an earlier success standing.
+
+    patch_only is the comment path. It may update a run that already exists at the
+    head but may not create one: a check run created by an issue_comment run may not
+    count toward the pull request, while an in-place update keeps the run in the
+    suite it was born in. When there is nothing to patch it publishes nothing and the
+    job's exit code is what carries the outcome.
+    """
+    if code == 4:
+        return 'none', None
     conclusion = 'success' if code == 0 else 'failure'
+    if existing_id:
+        return 'patch', conclusion
+    if patch_only:
+        return 'none', conclusion
+    return 'create', conclusion
+
+
+def post_check(pr, token, repo, code, lines, patch_only=False):
+    head = pr['head']['sha']
+    found = api('/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100'
+                % (repo, head, CHECK_NAME.replace(' ', '+')), token)
+    mine = [c for c in (found.get('check_runs') or [])
+            if c.get('name') == CHECK_NAME
+            and ((c.get('app') or {}).get('slug') == 'github-actions')]
+    mine.sort(key=lambda c: c.get('started_at') or '')
+    existing_id = mine[-1]['id'] if mine else None
+
+    action, conclusion = publication_for(code, existing_id, patch_only)
     summary = '\n'.join(lines)
-    if code == 3:
-        conclusion = 'failure'
-    api('/repos/%s/check-runs' % repo, token, 'POST', {
-        'name': CHECK_NAME,
-        'head_sha': pr['head']['sha'],
-        'status': 'completed',
-        'conclusion': conclusion,
-        'output': {'title': lines[0][:255], 'summary': summary[:65000]},
-    })
+    if action == 'none':
+        if code == 4:
+            print('no verdict names %s yet: publishing no check run, so the required context '
+                  'stays Expected and the merge stays blocked' % head)
+        else:
+            print('nothing is published at %s to update and this path may not create one; the '
+                  'gate-rerun label or a new push is what publishes a conclusion here' % head)
+        return
+    body = {'conclusion': conclusion,
+            'output': {'title': lines[0][:255], 'summary': summary[:65000]}}
+    if action == 'patch':
+        api('/repos/%s/check-runs/%s' % (repo, existing_id), token, 'PATCH', body)
+        print('check run %s at %s updated to %s' % (existing_id, head, conclusion))
+    else:
+        body.update({'name': CHECK_NAME, 'head_sha': head, 'status': 'completed'})
+        api('/repos/%s/check-runs' % repo, token, 'POST', body)
+        print('check run published as %s at %s' % (conclusion, head))
 
 
 SELF_TEST_CASES = [
     # name, pr, comments, body, expected exit, phrase the output must contain
-    ('no comments at all', 1, [], '', 1, 'no verdict on head'),
+    ('no comments at all', 1, [], '', 4, 'no verdict on head'),
     ('only a bot verdict', 1,
      [{'id': 1, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'coderabbitai[bot]', 'type': 'Bot'},
-       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: bot' % ('a' * 40)}], '', 1, 'no verdict on head'),
+       'body': 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: bot' % ('a' * 40)}], '', 4, 'no verdict on head'),
     ('GO at this head', 1,
      [{'id': 2, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'HEAD: %s\nVERDICT: GO\nSCOPE: full\nAPPROVED BY: code reviewer' % ('a' * 40)}],
@@ -272,7 +328,7 @@ SELF_TEST_CASES = [
     ('a quoted old verdict is not a verdict', 1,
      [{'id': 10, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'Re-posting what was said:\n> VERDICT: GO\n> APPROVED BY: code reviewer'}],
-     '', 1, 'no verdict on head'),
+     '', 4, 'no verdict on head'),
     ('GO with the sha in the prose and no HEAD field', 1,
      [{'id': 12, 'created_at': '2026-12-08T00:00:00Z', 'user': {'login': 'delwaqtyapp', 'type': 'User'},
        'body': 'VERDICT: GO\nAPPROVED BY: code reviewer\n\nThe tree I read is %s and it is fine.'
@@ -303,6 +359,30 @@ def self_test():
         if not ok:
             failures.append('%s: exit %d (wanted %d), output did not contain %r\n%s'
                             % (name, code, want_code, want_phrase, text))
+
+    # The publication decision, which is what keeps an unsigned head unmergeable: no
+    # verdict names the head means no check run at all, and the comment path may never
+    # create one.
+    pub = [
+        (0, None, False, 'create', 'success'),
+        (0, 123, False, 'patch', 'success'),
+        (4, None, False, 'none', None),
+        (4, 123, False, 'none', None),
+        (1, None, False, 'create', 'failure'),
+        (1, 123, False, 'patch', 'failure'),
+        (1, None, True, 'none', 'failure'),
+        (3, 123, True, 'patch', 'failure'),
+    ]
+    for code, existing, patch_only, want_action, want_concl in pub:
+        action, concl = publication_for(code, existing, patch_only)
+        checks += 1
+        ok = action == want_action and concl == want_concl
+        print('%-4s %-46s %s/%s want=%s/%s' % ('ok' if ok else 'FAIL',
+              'publication code %d existing=%s patch_only=%s' % (code, existing, patch_only),
+              action, concl, want_action, want_concl))
+        if not ok:
+            failures.append('publication_for(%d, %s, %s) said %s/%s, wanted %s/%s'
+                            % (code, existing, patch_only, action, concl, want_action, want_concl))
 
     # The argument path, which is where the gate failed on every comment: an empty --pr must
     # reach the exit-3 sentence rather than argparse's usage error. GITHUB_EVENT_PATH is cleared
@@ -344,6 +424,8 @@ def main(argv=None):
                    help='owner/name; defaults to GITHUB_REPOSITORY')
     p.add_argument('--post-check', action='store_true',
                    help='also publish the result as a check run on the head')
+    p.add_argument('--patch-only', action='store_true',
+                   help='publish only by updating an existing check run at the head, never by creating one')
     p.add_argument('--self-test', action='store_true')
     args = p.parse_args(argv)
 
@@ -399,11 +481,11 @@ def main(argv=None):
 
     if args.post_check:
         try:
-            post_check(pr, token, repo, code, lines)
+            post_check(pr, token, repo, code, lines, args.patch_only)
         except CouldNotRun as e:
             print('could not publish the check run: %s' % e)
             return 3
-    return code
+    return 0 if code == 4 else code
 
 
 if __name__ == '__main__':

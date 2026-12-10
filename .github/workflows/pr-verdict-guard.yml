@@ -13,6 +13,23 @@ name: PR verdict
 # named by a non-bot verdict that approves it, or the job is red and says which
 # head it looked for.
 #
+# THE PUBLICATION SHAPE, and why it is this one. A required status check is satisfied by a
+# `successful`, `skipped` OR `neutral` conclusion, so none of those can express "nobody has
+# reviewed this yet" - each one would satisfy the check. The only blocking state is ABSENCE, which
+# reads "Expected - waiting for status to be reported". So a head no verdict names gets NO check run
+# under the name "PR verdict" at all, and the name is written only by the script, never by a job:
+# a job's conclusion is published by Actions and cannot be withheld.
+#
+# That is also why the pull_request job is not called "PR verdict". Its own check run is a different
+# name and says what it is: a read at the push. The judgement lives in the run the script writes.
+#
+# The comment path may only UPDATE a run that already exists at the head (--patch-only). GitHub
+# evaluates checks only from push, pull_request, pull_request_review, pull_request_target,
+# deployment and deployment_status runs, so a run created by an issue_comment run may not count
+# toward the pull request, while an in-place update keeps the run in the suite it was born in. When
+# there is nothing to update, the comment path publishes nothing: the gate-rerun label and a new
+# push are the routes that are known to be eligible.
+#
 # What it proves: the comments on the pull request contain a VERDICT line naming
 # the current head, saying GO, with an APPROVED BY line, and that APPROVED BY is
 # not the lane named PRODUCED BY.
@@ -22,7 +39,8 @@ name: PR verdict
 # it. It names and blocks; it does not prevent. Both limits are printed on every
 # run.
 #
-# NOT REQUIRED YET. The intended required-context list on master is the five
+# NOT REQUIRED YET, and the shape above is what makes it possible to require it later: an unsigned
+# head has no conclusion at all, so requiring this name blocks it. The intended required-context list on master is the five
 # there today - Analyze & Format, Test, Secret scan, pgTAP RLS negative tests,
 # adr-convention - plus Harness suites, plus PR verdict. The flip is a separate
 # step, after this job has been seen red and green on real pull requests: a
@@ -57,7 +75,10 @@ concurrency:
 
 jobs:
   verdict:
-    name: PR verdict
+    # Not "PR verdict": the required name belongs to the check run the script writes, and a job's
+    # conclusion cannot be withheld, so a job by that name would publish success or failure on a head
+    # that has no verdict at all.
+    name: PR verdict (read at the push)
     # The guard that reads a pull request runs only for pull_request. Without this line the
     # issue_comment trigger in `on:` also starts this job, whose only pull request number is
     # github.event.pull_request.number - empty on an issue_comment event - so the step becomes
@@ -82,7 +103,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 tool/check_pr_verdict.py --pr "$PR_NUMBER"
+        run: python3 tool/check_pr_verdict.py --pr "$PR_NUMBER" --post-check
 
   verdict-on-comment:
     name: PR verdict (re-published after a comment)
@@ -98,4 +119,4 @@ jobs:
       - name: Re-publish the verdict result on the pull request head
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tool/check_pr_verdict.py --pr "${{ github.event.issue.number }}" --post-check
+        run: python3 tool/check_pr_verdict.py --pr "${{ github.event.issue.number }}" --post-check --patch-only

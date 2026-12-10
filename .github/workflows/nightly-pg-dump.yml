@@ -70,7 +70,15 @@ on:
   # rule was "the schedule returns in the same commit that records a green run"; this is it.
   # The dump job's own guard (vars.BACKUP_ENABLED) still decides whether it runs.
   schedule:
+    # Two attempts, because one cron is not a guarantee. The 03:00Z fire produced no run at all on
+    # 2026-12-09 and again on 2026-12-10 - workflow active, cron present on the default branch, no
+    # run and no skipped run - so a single dropped fire costs a night. The second attempt is one
+    # hour later and writes nothing if the first already produced today's artefact.
+    #
+    # It is a second attempt and NOT a reason to trust the schedule: the unattended-nights count is
+    # still zero, and the absence alarm is the thing that reports a night with no dump.
     - cron: '0 3 * * *'
+    - cron: '0 4 * * *'
 
 permissions:
   contents: read
@@ -92,7 +100,44 @@ jobs:
       # missing. The step used to exit on the first one, so a job with two missing
       # inputs reported one, somebody set it, and the next run failed on the other -
       # one round trip per missing value, each looking like a new problem.
+      # A second attempt must never write a second dump for the same day: two dumps in one night is
+      # a worse outcome than one late one. So the bucket is asked first, and when today's artefact
+      # is already there the rest of the job is skipped and says so. A failure to list fails the
+      # run rather than dumping blind - the next attempt is an hour away, and an unreadable bucket
+      # is not a reason to write into it.
+      - name: Today's dump is already in the bucket
+        id: already
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -eu
+          today=$(date -u +%Y%m%d)
+          err=$(mktemp)
+          listing=$(aws --endpoint-url "$R2_ENDPOINT" s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" --prefix "db-backups/${today}/" \
+            --query 'Contents[].Key' --output text 2>"$err") || {
+            echo "::error title=Nightly dump::cannot list db-backups/${today}/ in the bucket - aws exited nonzero: $(cat "$err")"
+            exit 1
+          }
+          if printf '%s' "$listing" | tr '\t' '\n' | grep -qE "/prod_[0-9]{8}T[0-9]{6}Z\.dump\.age$"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Today's dump already exists"
+              echo
+              echo "db-backups/${today}/ already holds a prod_<stamp>.dump.age, so this attempt wrote nothing."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "today's dump is already in the bucket; this attempt writes nothing"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "no dump under db-backups/${today}/ yet; this attempt proceeds"
+          fi
+
       - name: Require secrets
+        if: steps.already.outputs.skip != 'true'
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
@@ -113,6 +158,7 @@ jobs:
             exit 1
           fi
       - name: Install postgresql-client 17 and age
+        if: steps.already.outputs.skip != 'true'
         run: |
           sudo sh -c 'echo "deb https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           wget -qO- https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/trusted.gpg.d/pgdg.asc >/dev/null
@@ -121,6 +167,7 @@ jobs:
       # The role is checked before the dump, not after it. A dump taken as a role without
       # BYPASSRLS is not a smaller backup, it is a wrong one that looks right.
       - name: Require a read-only BYPASSRLS role
+        if: steps.already.outputs.skip != 'true'
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
@@ -142,6 +189,7 @@ jobs:
             exit 1
           fi
       - name: Dump, count, encrypt
+        if: steps.already.outputs.skip != 'true'
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
@@ -216,6 +264,7 @@ jobs:
       # off-project copy is missing is worse than no copy at all, because it is the same
       # absence with more confidence behind it.
       - name: Copy the encrypted dump to Cloudflare R2
+        if: steps.already.outputs.skip != 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

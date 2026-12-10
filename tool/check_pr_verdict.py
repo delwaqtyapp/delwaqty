@@ -259,7 +259,10 @@ def publication_for(code, existing_id, patch_only):
     conclusion = 'success' if code == 0 else 'failure'
     if existing_id:
         return 'patch', conclusion
-    if patch_only:
+    # patch-only is the clearing direction only. A refusal (1) or a run that could not judge (3)
+    # creates a run even here: otherwise a refused head would show a clean box, because with no run
+    # at all the check is not there to be read.
+    if patch_only and code == 0:
         return 'none', conclusion
     return 'create', conclusion
 
@@ -370,8 +373,10 @@ def self_test():
         (4, 123, False, 'none', None),
         (1, None, False, 'create', 'failure'),
         (1, 123, False, 'patch', 'failure'),
-        (1, None, True, 'none', 'failure'),
+        (1, None, True, 'create', 'failure'),
         (3, 123, True, 'patch', 'failure'),
+        (3, None, True, 'create', 'failure'),
+        (0, None, True, 'none', 'success'),
     ]
     for code, existing, patch_only, want_action, want_concl in pub:
         action, concl = publication_for(code, existing, patch_only)

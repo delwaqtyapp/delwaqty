@@ -3,6 +3,13 @@
 # and committing the diff with the reason. A context disappearing from the live list is a
 # refusal: it means a check that is supposed to block a merge is not being enforced.
 # Recorded 2026-12-09 from master protection.
+#
+# This is BRANCH PROTECTION's list, not the gate's. tool/merge_gate.sh carries its own
+# REQUIRED_CONTEXTS array, which is what the gate checks on the head it judges; the two differ on
+# the sixth entry on purpose - protection requires verdict-lanes (published by the gate itself),
+# the gate requires Harness suites (published by harness-suites.yml, not required by protection).
+# tool/merge_pr.sh consults this file through tool/check_required_contexts.py and never reads the
+# gate's array, so the two lists are two questions, not two answers to one.
 Analyze & Format
 Test
 Secret scan

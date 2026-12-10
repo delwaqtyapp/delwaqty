@@ -8,6 +8,13 @@
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #
+# The gate reads its own dialect and nothing else. A verdict is a comment whose body opens with
+# VERDICT: GO|HOLD|NO-GO (optionally after a HEAD: line); prose that says a HOLD is lifted, or that
+# a change is approved, clears nothing, and the gate says nothing about having ignored it. That is
+# deliberate - a gate that guesses at intent is a gate that can be talked into a merge - but it
+# means the writer has to be told the dialect rather than left to assume their words landed. #1635
+# carried an earlier "HOLD LIFTED at <sha>" that read as a clearance and was not one.
+#
 # MUTANT is set only by --mutants, which removes one rule at a time so the suite can be shown to
 # go red without it. A rule whose test has never been red is untested.
 set -uo pipefail
@@ -32,6 +39,17 @@ MONEY_RPCS=(
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
 )
 CLIENT_PREFIXES=("lib/" "pos/")
+# The contexts THIS GATE requires on the head it judges. It is deliberately not the protection list
+# in tool/required_contexts_baseline.txt: that file records what branch protection requires on the
+# base branch, and the two differ on the sixth entry - protection requires `verdict-lanes`, which
+# this gate publishes and therefore cannot require of itself, and the gate requires `Harness suites`,
+# which protection does not. They agree on the first five, which is the only reason the difference
+# has never bitten.
+#
+# The thing that actually blocks a merge and the thing that judges a head consult different lists:
+# tool/merge_pr.sh runs tool/check_required_contexts.py, which compares live protection against the
+# baseline, and never reads this array at all. That is the sentence a reader needs; it is repeated in
+# the baseline file and printed by check_required_contexts.py beside the protection list.
 REQUIRED_CONTEXTS=("Analyze & Format" "Test" "Secret scan" "pgTAP RLS negative tests" "adr-convention" "Harness suites")
 SECURITY_LANE="security reviewer"
 CODE_LANE="code reviewer"
@@ -121,6 +139,42 @@ names_tree() {
   s=$(printf '%s' "$s" | tr -d '`*' | tr 'A-Z' 'a-z')
   [ "${#s}" -ge 7 ] || return 1
   case "$head" in "$s"*) return 0 ;; esac
+  return 1
+}
+
+# A pull request that says it must not merge is refused on the marker itself. Nothing else in this
+# gate reads prose: #1667's title opens with the marker and, without this rule, the gate would judge
+# it on contexts and verdicts like any other pull request and let it through the moment two lanes
+# signed it. Text inside a fence or a blockquote is quoted, not asserted - the same discipline
+# verdict parsing uses - so a body that describes this rule, or quotes a marker, does not trip it.
+DO_NOT_MERGE_RE='(^|[^a-z0-9])(must not merge|do not merge|don.t merge|dont merge|no[- ]merge)([^a-z0-9]|$)'
+
+# do_not_merge_markers <field> <text> -> one "<field>: <line>" per line that carries the marker.
+do_not_merge_markers() {
+  [ "$MUTANT" = "no_do_not_merge" ] && return 0
+  printf '%s\n' "$2" | awk -v field="$1" -v re="$DO_NOT_MERGE_RE" '
+    { line=$0
+      if (line ~ /^[ \t]*(```|~~~)/) { infence = !infence; next }
+      if (infence) next
+      if (line ~ /^[ \t]*>/) next
+      if (match(tolower(line), re)) printf "%s: %s\n", field, line
+    }'
+}
+
+# marker_refusal <dir> -> 0 when there is no marker, 1 after printing the refusal when there is.
+# One implementation, called from live() before the no-verdict early return and from gate() as rule
+# 0b, so a diagnostic pull request is refused whether or not anybody has reviewed it: the early
+# return is exactly the state #1667 is in, and a check that only ran after a verdict would not have
+# refused it.
+marker_refusal() {
+  local dnm=() dl
+  while IFS= read -r dl; do [ -n "$dl" ] && dnm+=("$dl"); done < <(
+    do_not_merge_markers title "$(jq -r '.title // ""' "$1/pr.json")"
+    do_not_merge_markers body  "$(jq -r '.body // ""'  "$1/pr.json")"
+  )
+  [ "${#dnm[@]}" -gt 0 ] || return 0
+  echo "REFUSED: this pull request says it must not merge, so the gate refuses it on the marker and does not judge its verdicts:"
+  printf '%s\n' "${dnm[@]}" | cut -c1-200 | sed 's/^/  /'
   return 1
 }
 
@@ -330,6 +384,11 @@ gate() {
     echo "REFUSED: the changed-file list is empty or unreadable, so the gate cannot tell what this PR touches"
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
+
+  # 0b. a do-not-merge marker is a refusal by name, and it is the verdict rather than a warning.
+  # A diagnostic pull request that is refused only because its contexts are red merges the day they
+  # are green; this refuses it for what it says about itself, whatever its checks and verdicts do.
+  marker_refusal "$dir" || fails=$((fails+1))
 
   # 1. contexts, exact or matrix-suffixed, from Actions only
   local ctx missing=0
@@ -721,6 +780,11 @@ self_test() {
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/customer/wallet/presentation/wallet_page.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/customer/wallet/presentation/wallet_page.dart\",\"rpc\":\"wallet_topup\"}]}" > "$tmp/client.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[]}" > "$tmp/empty.json"
   printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"],\"base_touched\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/stale.json"
+  # Rule 0b fixtures: the marker in a title, the marker in a body, and the marker only inside a
+  # fence. All three are non-money so the marker is the only thing that can refuse them.
+  printf '%s' "{\"head\":\"$head\",\"title\":\"DIAGNOSTIC, MUST NOT MERGE: carried shortfall is closed by confirm_handoff (red test)\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/dnm_title.json"
+  printf '%s' "{\"head\":\"$head\",\"body\":\"DIAGNOSTIC. THIS FILE MUST NOT MERGE.\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/dnm_body.json"
+  printf '%s' "{\"head\":\"$head\",\"body\":\"This adds a rule, quoted from the gate below.\\n\\n\`\`\`\\nMUST NOT MERGE\\n\`\`\`\\n\",\"files\":[\"lib/features/cart/presentation/cart_page.dart\"]}" > "$tmp/dnm_fenced.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:"github-actions"})' > "$tmp/checks_ok.json"
   printf '%s' '[]' > "$tmp/checks_none.json"
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
@@ -889,6 +953,11 @@ APPROVED BY: security reviewer
   if [ "$co" = "ci lane" ]; then pass=$((pass+1)); echo "PASS  zob canon_set folds a CRLF PRODUCED BY into the one lane that wrote it"
   else failn=$((failn+1)); echo "FAIL  zob canon_set gave '$(printf '%s' "$co" | od -c | head -1)' for one lane spelled twice"; fi
   run_case "zo a CRLF PRODUCED BY does not turn one lane into two" 0 "$tmp/money.json" "$co" "" "$tmp/zo.json"
+
+  # Rule 0b: a marker refuses by name, and a marker that is only quoted does not.
+  run_case "zdm a title that says it must not merge" 2 "$tmp/dnm_title.json" "CI lane" "" "$tmp/a.json" "" "says it must not merge"
+  run_case "zdm2 a body that says it must not merge" 2 "$tmp/dnm_body.json" "CI lane" "" "$tmp/a.json" "" "says it must not merge"
+  run_case "zdm3 the same words inside a fence are quoted, not asserted" 0 "$tmp/dnm_fenced.json" "CI lane" "" "$tmp/a.json"
 
   local rep=0 rc
   for i in $(seq 1 20); do
@@ -1127,6 +1196,7 @@ mutations() {
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_do_not_merge zdm zdm2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1244,9 +1314,16 @@ live() {
     touched='[]'
   fi
 
+  # The title and the body are read here because rule 0b judges what the pull request says about
+  # itself. Everything else in the gate reads checks, verdicts and paths.
+  local pr_title pr_body
+  pr_title=$(printf '%s' "$pr" | jq -r '.title // ""')
+  pr_body=$(printf '%s' "$pr" | jq -r '.body // ""')
+
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
-     '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
+     --arg t "$pr_title" --arg b "$pr_body" \
+     '{head:$h, mergeable:$m, title:$t, body:$b, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
@@ -1254,6 +1331,14 @@ live() {
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"
+
+  # Before anything is judged: a pull request that says it must not merge is refused on that alone,
+  # including when nobody has reviewed it yet - which is the state a diagnostic is usually in.
+  if ! marker_refusal "$dir"; then
+    echo "NOT MERGEABLE: 1 refusal(s)"
+    rm -rf "$dir"
+    return 2
+  fi
 
   if [ "${mergeable:-null}" = "false" ]; then echo "REFUSED: GitHub reports the pull request as not mergeable"; echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
 

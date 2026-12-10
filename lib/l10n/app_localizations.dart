@@ -24219,7 +24219,7 @@ abstract class AppLocalizations {
   /// No description provided for @supplyReceiptsCount.
   ///
   /// In en, this message translates to:
-  /// **'{count} receipts'**
+  /// **'{count, plural, =1{1 receipt} other{{count} receipts}}'**
   String supplyReceiptsCount(int count);
 
   /// No description provided for @supplyReceiptsEmptyTitle.
@@ -24264,12 +24264,6 @@ abstract class AppLocalizations {
   /// **'Still with the captain'**
   String get supplyReceiptsWithCaptain;
 
-  /// No description provided for @supplyReceiptsCaptainTotal.
-  ///
-  /// In en, this message translates to:
-  /// **'Still with the captain'**
-  String get supplyReceiptsCaptainTotal;
-
   /// No description provided for @supplyReceiptsWithCaptainNote.
   ///
   /// In en, this message translates to:
@@ -24299,6 +24293,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This period holds more than one currency, so there is no single total.'**
   String get supplyReceiptsTotalMixed;
+
+  /// Heading for money a captain collected from customers and has not handed to the shop. Not the delivery fee the shop owes the captain - that is supplyReceiptsWithCaptain.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer cash the captain still holds'**
+  String get supplyReceiptsHeldHeading;
+
+  /// Says what the figure is, where it is going and that it is not lost. Must not read as money the shop already has, nor as money missing from the total above.
+  ///
+  /// In en, this message translates to:
+  /// **'The customer paid this to the captain and it has not reached the shop yet. It is recorded here, it becomes a receipt as soon as he hands it in, and it is not part of the receipts total above.'**
+  String get supplyReceiptsHeldNote;
+
+  /// The held rows are in more than one currency, so the block prints a dash and this line instead of a figure.
+  ///
+  /// In en, this message translates to:
+  /// **'More than one currency is with the captain, so there is no single total.'**
+  String get supplyReceiptsHeldMixed;
+
+  /// Shown as an aside under the held figure when at least one held row has no collection date. Those rows are counted in every range on purpose, so the figure is not silently wrong - it is dated, or it says it cannot be.
+  ///
+  /// In en, this message translates to:
+  /// **'Part of this amount has no collection date.'**
+  String get supplyReceiptsHeldUndated;
 
   /// The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'.
   ///

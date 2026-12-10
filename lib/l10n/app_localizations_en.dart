@@ -13152,7 +13152,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String supplyReceiptsCount(int count) {
-    return '$count receipts';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count receipts',
+      one: '1 receipt',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -13184,9 +13190,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get supplyReceiptsWithCaptain => 'Still with the captain';
 
   @override
-  String get supplyReceiptsCaptainTotal => 'Still with the captain';
-
-  @override
   String get supplyReceiptsWithCaptainNote =>
       'Delivery fees not yet paid to the captain. Confirm once you pay them.';
 
@@ -13203,6 +13206,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get supplyReceiptsTotalMixed =>
       'This period holds more than one currency, so there is no single total.';
+
+  @override
+  String get supplyReceiptsHeldHeading =>
+      'Customer cash the captain still holds';
+
+  @override
+  String get supplyReceiptsHeldNote =>
+      'The customer paid this to the captain and it has not reached the shop yet. It is recorded here, it becomes a receipt as soon as he hands it in, and it is not part of the receipts total above.';
+
+  @override
+  String get supplyReceiptsHeldMixed =>
+      'More than one currency is with the captain, so there is no single total.';
+
+  @override
+  String get supplyReceiptsHeldUndated =>
+      'Part of this amount has no collection date.';
 
   @override
   String get supplyReceiptsRangeFailed =>

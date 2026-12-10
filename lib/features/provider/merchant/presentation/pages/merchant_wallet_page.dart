@@ -456,7 +456,11 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                   // receipts response's pending customer cash, which is a
                   // different quantity. A sum that does not belong to the rows
                   // under it is worse than no sum. A handoff total needs its own
-                  // server field; until then this block shows the rows only.
+                  // server field; until then this block shows the rows only, and
+                  // the debug-only consistency check inside the section stays
+                  // inert for the same reason - fed a different obligation it
+                  // would fire on correct data, and a guard that cries wolf is
+                  // how a real mismatch gets ignored.
                   PendingHandoffsSection(
                     key: _handoffsKey,
                     merchantId: _merchantId,

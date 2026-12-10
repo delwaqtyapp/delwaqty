@@ -75,8 +75,9 @@ Change `S=` to the stamp of the dump you are checking.
 
 ## If you no longer have the key
 
-Every stored dump written under the pinned owner key is unreadable, permanently: `age` has no
-recovery or escrow. Those files are not backups. Production then has no restorable backup, and every
+**This is the case where the honest answer is that we have no backup.** Every stored dump written
+under the pinned owner key is unreadable, permanently: `age` has no recovery or escrow. Those files
+are not backups. Production then has no restorable backup, and every
 night that continues until a dump is written under a key that a person retains. The fix is a new
 recipient pinned in the workflow whose private half is held by a person (ideally two people, each
 with their own key, so any one can open a dump). Do not put a standing decrypt key into GitHub

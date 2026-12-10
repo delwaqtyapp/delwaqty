@@ -1126,4 +1126,12 @@ BEGIN
                     AND pg_get_constraintdef(oid) LIKE '%customer_refused%') THEN
     RAISE EXCEPTION '1338 postcheck: the fee-collection check is not tied to the incident kind, so a row that is not a refusal can carry a collection value';
   END IF;
+  -- The 3-arg body is pinned here, by this file. Until now its identity was pinned
+  -- only one file later, by 1339's pre-image: two files agreeing on a body proves
+  -- they agree, not that the body is the one 1338 meant to install.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
+   WHERE oid = 'public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
+    RAISE EXCEPTION '1338 postcheck: the installed 3-arg refusal report is md5 % length %, not the body this file wrote (b4921c92 / 11931)', v_md5, v_len;
+  END IF;
 END $post$;

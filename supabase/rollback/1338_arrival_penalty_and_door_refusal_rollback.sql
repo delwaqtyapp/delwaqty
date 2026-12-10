@@ -126,6 +126,19 @@ $function$;
 REVOKE ALL ON FUNCTION public.driver_arrive(p_ride_id uuid, p_driver_id uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.driver_arrive(p_ride_id uuid, p_driver_id uuid) TO authenticated, postgres, service_role;
 
+-- The restored body is asserted, not assumed. 614's driver_arrive is a known value
+-- (a7b602b6 / 1077) and it is the same value 1338's own patch block pins on the way
+-- in (1338:151-153). Without this line the restore above is a literal nobody checks.
+DO $rbd$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public.driver_arrive(uuid,uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM 'a7b602b63d49649cd1b9933b96cd9e4d' OR v_len IS DISTINCT FROM 1077 THEN
+    RAISE EXCEPTION '1338 rollback: driver_arrive came back as md5 % length %, not the body 614 leaves (a7b602b6 / 1077)', v_md5, v_len;
+  END IF;
+END $rbd$;
+
 -- ─────────── restore cancel_order to the body the chain left ────────────────
 -- NOT 503's body. 652 threaded the row's region into both ORDER_CANCEL calls and
 -- 655 replaced them with admin_has_row_permission, which is the NULL-region
@@ -386,6 +399,35 @@ ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
                                     'admin'::text, 'customer'::text])));
 
 -- ─────────── drop what 1338 added ───────────
+-- ─────────── refuse to drop a body this file did not leave ───────────
+-- The drops below were unpinned, and DROP FUNCTION IF EXISTS does not care whose
+-- body it removes. For the 3-arg that is not cosmetic: 1339 patches that body in
+-- place and this file names 1339 nowhere, so running this undo on a database where
+-- 1339 has landed would delete 1339's work and report success. Each drop is now
+-- preceded by the hash of the body 1338 leaves; a body that is absent is skipped,
+-- which keeps the IF EXISTS behaviour without making the drop blind.
+DO $drops$
+DECLARE v_md5 text; v_len integer;
+BEGIN
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931) THEN
+    RAISE EXCEPTION '1338 rollback: captain_report_customer_refused(uuid,text,boolean) is md5 % length %, not the body 1338 left (b4921c92 / 11931); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.merchant_cancel_order_after_arrival(uuid,text)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'cdb436b717ed606706f1c70880f2d6e7' OR v_len IS DISTINCT FROM 6988) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_cancel_order_after_arrival(uuid,text) is md5 % length %, not the body 1338 left (cdb436b7 / 6988); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = to_regprocedure('public.merchant_my_penalties(integer)');
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'd49c817a932d5ac4006f3d66bcdd61f9' OR v_len IS DISTINCT FROM 531) THEN
+    RAISE EXCEPTION '1338 rollback: merchant_my_penalties(integer) is md5 % length %, not the body 1338 left (d49c817a / 531); refusing to drop a body this file did not write', v_md5, v_len;
+  END IF;
+END $drops$;
+
 DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, boolean);
 DROP FUNCTION IF EXISTS public.merchant_cancel_order_after_arrival(uuid, text);
 DROP FUNCTION IF EXISTS public.merchant_my_penalties(integer);

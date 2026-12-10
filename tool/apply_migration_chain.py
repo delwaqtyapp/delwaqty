@@ -133,7 +133,18 @@ def record_statement(migration):
 
 def script_for(migrations):
     """(the one script psql runs, how many files carry their own transaction)."""
-    parts = [LEDGER_BOOTSTRAP]
+    # The session's search_path, set before the first file. A from-empty instance has no
+    # database-level default and production does: Supabase sets `"$user", public,
+    # extensions` on the database, and 000_baseline installs uuid-ossp, pgcrypto, pg_net and
+    # pg_stat_statements into the `extensions` schema (000_baseline.sql:21-24). The 58 files
+    # that carry their own BEGIN/COMMIT run here as their own text rather than through
+    # build_batch, so nothing else in this script sets a path for them, and without this line
+    # a build from empty resolves an unqualified extension object only if the target happens
+    # to have a default path of its own. That is why the from-empty build test cannot run at
+    # all - the same shape as tonight's apply tool, a test blocked because the tool it needs
+    # lives somewhere the tree does not have it. tool/shape_dump.py:292 sets the same path,
+    # for the same reason, in the session that reads a built database back.
+    parts = ['SET search_path = "$user", public, extensions;\n', LEDGER_BOOTSTRAP]
     total = len(migrations)
     own = 0
     for index, migration in enumerate(migrations, 1):

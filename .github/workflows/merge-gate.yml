@@ -43,6 +43,16 @@ name: Merge gate
 # none. That rule is why "publish nothing" is only safe on a path that could not create anyway: on
 # the creating path it leaves a head carrying a verdict and no check at all.
 #
+# FOUR WRITERS, ONE CHECK RUN, AND NOTHING SERIALISES THEM: the pull_request publisher, the
+# issue_comment publisher, the dispatch publisher and tool/gate_readfail_publish.sh all write the
+# same run, and GitHub's suite lifecycle is a fifth hand on it, because a run inside a cancelled
+# suite is not counted no matter what it says. There is no lock and no compare-and-swap, so the rule
+# that keeps them consistent is the one below: no write without a read of the run's own state
+# immediately before it. Three defects on 2026-12-10 were this shape - a recovery that overwrote a
+# verdict published after its own read failed, a recovery that could not create the run it was
+# recovering, and two writers picking different runs of the same check. Read this whole picture
+# before changing one path: a guard added to one writer is not a guard on the check.
+#
 # THE INVARIANT: exactly one run publishes per head, and it is the one that read the verdicts last.
 # Two runs can write this check run - a push and a comment, or two comments - and the slower one wins,
 # so every decision has to be made on a read that is not older than the conclusion it publishes. That
@@ -50,6 +60,13 @@ name: Merge gate
 # script's exit code and the comment fetch is resolved by reading the script once more instead of
 # picking whichever answer is convenient. A future change that publishes from a cached read breaks
 # this invariant, and the symptom is a signed head carrying a red that says nobody signed it.
+#
+# WHAT THE CHECK-RUN LIST AT A HEAD IS: the publish step updates the newest run at a head in place,
+# so that list is the current verdict, not a history of verdicts - a re-run overwrites a conclusion
+# rather than adding one. For a stale placeholder that is exactly right; for a head with a real
+# verdict it destroys the record of what was concluded when. If that record is ever wanted, the
+# change is to append rather than to update, and this paragraph is here so that it is a decision
+# rather than a rediscovery.
 #
 # There is no manual override. A personal token cannot update a check run the Actions app created:
 # the API answers 403 "You must authenticate via a GitHub App" (checks/runs#update-a-check-run),
@@ -207,10 +224,18 @@ jobs:
           # pull request must not complete the run either way - a chatty comment is not a refusal
           # and not a signature.
           if [ "$EVENT_NAME" = "issue_comment" ]; then
-            case "${COMMENT_BODY:-}" in
-              *"$head"*) : ;;
-              *) echo "this comment does not name $head; leaving the verdict-lanes run as it is"; exit 0 ;;
-            esac
+            # A comment acts only when it is a verdict at this head: the HEAD: field, read the way
+            # merge_gate.sh reads it. A substring test here let any comment that quoted the sha
+            # spend a merge-gate run - a bot's summary, a gate output block - and the queue is the
+            # bottleneck on nights like this one, so a run spent on one is a run not spent on a real
+            # head. What the run then publishes still comes from the script's exit code either way.
+            if ! printf '%s' "${COMMENT_BODY:-}" | jq -Rse --arg h "$head" '
+                  ([scan("(?m)^HEAD:[ ]*([^\n]+)")] | (.[0][0] // "")) as $s
+                  | (($s | gsub("[`* \t]"; "") | ascii_downcase)) as $n
+                  | (($n | length) >= 7) and ($h | startswith($n))' >/dev/null 2>&1; then
+              echo "this comment carries no HEAD: line naming $head, so it is not a verdict at this head; leaving the verdict-lanes run as it is"
+              exit 0
+            fi
           fi
 
           # Is there a GO naming this head? That is the one question that separates "nobody has
@@ -464,6 +489,41 @@ jobs:
             fi
             created=$(printf '%s' "$resp" | jq -r '.id // empty' 2>/dev/null || true)
             echo "verdict-lanes ${created:-posted} posted as $state${concl:+ $concl} at $head"
+          fi
+          # Close every verdict-lanes run still open at this head. A superseded or cancelled run
+          # leaves a placeholder nobody completes, and verdict-lanes is a required context, so a
+          # single orphan blocks every merge at that head until a human dispatches a gate run by
+          # hand. The verdict is the same for all of them - they are all about this head - so
+          # closing them carries no judgement, only the closing of what a dead run left open.
+          # A run that already carries a conclusion is left alone: it is the record of something
+          # that happened, and rewriting it is the same defect as rewriting a verdict.
+          if ! open_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::the verdict is published at $head but the open verdict-lanes runs could not be listed, so an orphan may still block this head: $open_json"
+            exit 1
+          fi
+          open_ids=$(printf '%s' "$open_json" | jq -r --arg h "$head" '[ .check_runs[]?
+              | select(.name=="verdict-lanes")
+              | select((.app.slug // "")=="github-actions")
+              | select(.head_sha==$h)
+              | select(.status != "completed")
+              | .id ] | .[]')
+          seen=0; closed=0; notclosed=""
+          for id in $open_ids; do
+            seen=$((seen+1))
+            [ "$id" = "${existing:-none}" ] && continue
+            printf '%s' "$payload" > /tmp/check.json
+            if curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$id" -d @/tmp/check.json >/dev/null; then
+              closed=$((closed+1))
+            else
+              notclosed="$notclosed $id"
+            fi
+          done
+          echo "verdict-lanes at $head: $seen run(s) were open besides the one written above, $closed closed"
+          if [ -n "$notclosed" ]; then
+            echo "::error::the verdict is published at $head but these verdict-lanes run(s) could not be closed and still block the head:$notclosed"
+            exit 1
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
@@ -776,6 +836,41 @@ jobs:
             exit 1
           fi
           echo "verdict-lanes $existing updated to $state${concl:+ $concl} at $head (dispatch)"
+          # Close every verdict-lanes run still open at this head. A superseded or cancelled run
+          # leaves a placeholder nobody completes, and verdict-lanes is a required context, so a
+          # single orphan blocks every merge at that head until a human dispatches a gate run by
+          # hand. The verdict is the same for all of them - they are all about this head - so
+          # closing them carries no judgement, only the closing of what a dead run left open.
+          # A run that already carries a conclusion is left alone: it is the record of something
+          # that happened, and rewriting it is the same defect as rewriting a verdict.
+          if ! open_json=$(curl -sS --fail-with-body -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100"); then
+            echo "::error::the verdict is published at $head but the open verdict-lanes runs could not be listed, so an orphan may still block this head: $open_json"
+            exit 1
+          fi
+          open_ids=$(printf '%s' "$open_json" | jq -r --arg h "$head" '[ .check_runs[]?
+              | select(.name=="verdict-lanes")
+              | select((.app.slug // "")=="github-actions")
+              | select(.head_sha==$h)
+              | select(.status != "completed")
+              | .id ] | .[]')
+          seen=0; closed=0; notclosed=""
+          for id in $open_ids; do
+            seen=$((seen+1))
+            [ "$id" = "${existing:-none}" ] && continue
+            printf '%s' "$payload" > /tmp/check.json
+            if curl -sS --fail-with-body -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/check-runs/$id" -d @/tmp/check.json >/dev/null; then
+              closed=$((closed+1))
+            else
+              notclosed="$notclosed $id"
+            fi
+          done
+          echo "verdict-lanes at $head: $seen run(s) were open besides the one written above, $closed closed"
+          if [ -n "$notclosed" ]; then
+            echo "::error::the verdict is published at $head but these verdict-lanes run(s) could not be closed and still block the head:$notclosed"
+            exit 1
+          fi
           exit 0
 
   verdict-report-on-comment:

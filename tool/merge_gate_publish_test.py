@@ -90,6 +90,9 @@ case "$url" in
     if [ "$n" -le "${#lists[@]}" ]; then printf '%s\n' "${lists[$((n-1))]}"; else printf '%s\n' "${lists[${#lists[@]}-1]}"; fi
     exit 0 ;;
   */check-runs/*)
+    if [ -n "${SIM_FAIL_PATCH:-}" ] && [[ "$url" == *"/check-runs/$SIM_FAIL_PATCH" ]]; then
+      echo "refused"; exit 22
+    fi
     b="${body#@}"; echo "PATCHED $url $(cat "$b" 2>/dev/null | tr -d '\n')" >> "$SIM_DIR/patched.log"
     printf '{}\n'; exit 0 ;;
   */check-runs)
@@ -170,6 +173,17 @@ RUN = {
                               "status": "completed", "conclusion": "success",
                               "started_at": "2026-12-10T04:00:00Z",
                               "app": {"slug": "github-actions"}}]},
+    "orphan": {"check_runs": [
+        {"id": 111, "name": "verdict-lanes", "head_sha": HEAD, "status": "in_progress",
+         "conclusion": None, "started_at": "2026-12-10T04:00:00Z",
+         "app": {"slug": "github-actions"}},
+        {"id": 222, "name": "verdict-lanes", "head_sha": HEAD, "status": "completed",
+         "conclusion": "success", "started_at": "2026-12-10T05:00:00Z",
+         "completed_at": "2026-12-10T05:30:00Z",
+         "app": {"slug": "github-actions"}},
+        {"id": 333, "name": "verdict-lanes", "head_sha": HEAD, "status": "in_progress",
+         "conclusion": None, "started_at": "2026-12-10T03:00:00Z",
+         "app": {"slug": "github-actions"}}]},
     "duplicate_late_done": {"check_runs": [
         {"id": 111, "name": "verdict-lanes", "head_sha": HEAD, "status": "in_progress",
          "conclusion": None, "started_at": "2026-12-10T04:00:00Z",
@@ -276,6 +290,23 @@ def created_failure_naming(lane):
     return check
 
 
+def orphans_closed(chosen, orphans):
+    """The chosen run takes the verdict and every other open run at the head is closed with it."""
+    def check(work, out):
+        made = bodies(work, "patched.log")
+        ids = [u.rsplit("/", 1)[-1] for u, _ in made]
+        if sorted(ids) != sorted([str(chosen)] + [str(o) for o in orphans]):
+            return False
+        return all(b.get("conclusion") == "success" for _, b in made)
+    return check
+
+
+def orphan_close_failed():
+    def check(work, out):
+        return "could not be closed and still block the head" in out
+    return check
+
+
 def warned_and_untouched(work, out):
     """The latest is a placeholder and no verdict names the head: it is left alone, not withdrawn.
 
@@ -335,12 +366,18 @@ CASES = [
     case("a run at another head is never touched",
          env(SIM_RUNS=json.dumps(RUN["other"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          created_in_progress),
+    case("an orphan left open by a dead run is closed with the same verdict",
+         env(SIM_RUNS=json.dumps(RUN["orphan"]), GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED),
+         orphans_closed(222, [111, 333])),
+    case("an orphan that cannot be closed fails the step rather than leaving the door shut",
+         env(SIM_RUNS=json.dumps(RUN["orphan"]), GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED, SIM_FAIL_PATCH="333"),
+         orphan_close_failed()),
     case("duplicates at one head are warned about, and a latest placeholder is left alone",
          env(SIM_RUNS=json.dumps(RUN["duplicate"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT),
          warned_and_untouched),
     case("duplicates at one head: the verdict goes to the latest, not the earliest",
          env(SIM_RUNS=json.dumps(RUN["duplicate_late_done"]), GATE_RC_SEQ="0", GATE_OUT_SEQ=PASSED),
-         warning_and_patch),
+         orphans_closed(222, [111])),
     case("a HOLD-only head is refused, not reported as unreviewed",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), SIM_COMMENTS_SEQ=HOLD_COMMENTS,
              GATE_RC_SEQ="4", GATE_OUT_SEQ=NOVERDICT),

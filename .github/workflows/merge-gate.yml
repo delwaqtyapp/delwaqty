@@ -69,9 +69,15 @@ concurrency:
   # inputs.pr first: on a workflow_dispatch the pull_request and issue payloads are empty, so the
   # group would be the bare "merge-gate-" and two dispatches for different pull requests would
   # cancel each other - a dispatch that silently does not run is the worst failure mode this entry
-  # point has. With the input first, a dispatch groups by the pull request it judges, and still
-  # collides with a pull_request run for the same number, which is the same head.
-  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}
+  # point has. With the input first, a dispatch groups by the pull request it judges.
+  #
+  # The event name is part of the group because a comment run must not cancel the push run. Measured
+  # on 2026-12-10: a verdict comment on a pull request cancelled its in-flight pull_request run
+  # (48474726832, cancelled 7s in), which is the run that creates the run this design depends on -
+  # and the comment run that replaced it may only update, so a head whose push run was cancelled
+  # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
+  # what cancel-in-progress is for.
+  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -183,9 +189,17 @@ jobs:
           # reviewed this yet" from "a reviewer refused it", and it is asked here rather than taken
           # from the gate's exit code, because the gate runs from the base branch and the base
           # branch's copy may be older than this workflow.
-          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" \
-            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+          comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100")
+          has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+          # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from GO
+          # verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a head
+          # that was refused and never approved reports as unreviewed. The block is the same either
+          # way - an unfinished run satisfies nothing - but the statement would be false, so the
+          # refusal is asked for here, where the publication decision is made, and the script's
+          # contract is left alone.
+          refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
+          refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
 
           # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
           # another head is the one object this step must not touch, because a PATCH there would put
@@ -210,8 +224,14 @@ jobs:
           esac
 
           short=$(printf '%s' "$head" | cut -c1-12)
+          refusal=""
           if [ "$rc" = 0 ]; then
             want=success
+          elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
+            # Nothing approves this head and something refuses it. Publishing that as "no verdict
+            # names this head yet" would say nobody looked, which is false.
+            want=failure
+            refusal=$(printf 'A verdict refuses this head: %s verdict(s) naming %s say HOLD or NO-GO, from %s. The gate script reports NO VERDICT YET here because it builds the lane list from GO verdicts only, so its message is not evidence that nobody reviewed this head.\n\n' "$refusals" "$head" "${refused_by:-a lane that did not name itself}")
           elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
             want=waiting
           else
@@ -246,6 +266,7 @@ jobs:
           fi
 
           summary=$(printf '%s' "$out" | head -c 60000)
+          if [ -n "${refusal:-}" ]; then summary=$(printf '%s%s' "$refusal" "$summary"); fi
           if [ "$want" = waiting ]; then
             # The run says in itself what it is and what it waits for, because an unfinished run
             # otherwise reads as work in progress even when the gate is dead. It exists only
@@ -379,9 +400,17 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="$EVENT_HEAD"
           if [ -z "$head" ]; then echo "::error::no head named in the dispatch"; exit 1; fi
-          has=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" \
-            | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+          comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100")
+          has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
+          # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from GO
+          # verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a head
+          # that was refused and never approved reports as unreviewed. The block is the same either
+          # way - an unfinished run satisfies nothing - but the statement would be false, so the
+          # refusal is asked for here, where the publication decision is made, and the script's
+          # contract is left alone.
+          refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
+          refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
           # The same publication rule as the gate job: the run is addressed by name AND head sha,
           # never "the latest run", so a dispatch can only ever update a run at the head it named.
           runs=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
@@ -401,8 +430,14 @@ jobs:
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
           short=$(printf '%s' "$head" | cut -c1-12)
+          refusal=""
           if [ "$rc" = 0 ]; then
             want=success
+          elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
+            # Nothing approves this head and something refuses it. Publishing that as "no verdict
+            # names this head yet" would say nobody looked, which is false.
+            want=failure
+            refusal=$(printf 'A verdict refuses this head: %s verdict(s) naming %s say HOLD or NO-GO, from %s. The gate script reports NO VERDICT YET here because it builds the lane list from GO verdicts only, so its message is not evidence that nobody reviewed this head.\n\n' "$refusals" "$head" "${refused_by:-a lane that did not name itself}")
           elif [ "$has" = 0 ] && printf '%s' "$out" | grep -qE "no GO verdict states PRODUCED BY|no GO naming the head|NO VERDICT YET"; then
             want=waiting
           else
@@ -424,6 +459,7 @@ jobs:
             echo "verdict-lanes $existing at $head was ${existing_concl:-unknown} and nothing names the head now: back to waiting"
           fi
           summary=$(printf '%s' "$out" | head -c 60000)
+          if [ -n "${refusal:-}" ]; then summary=$(printf '%s%s' "$refusal" "$summary"); fi
           if [ "$want" = waiting ]; then
             summary=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked.\n\n%s%s' "$head" "$EVENT_NAME" "$summary")
             if [ -n "$withdrawal" ]; then summary=$(printf '%s\n\n%s' "$withdrawal" "$summary"); fi

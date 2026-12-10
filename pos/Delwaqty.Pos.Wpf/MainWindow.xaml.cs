@@ -38,6 +38,8 @@ namespace Delwaqty.Pos.Wpf
             public string DisplayStock { get; set; }
             public string Barcode { get; set; }
             public decimal Price;
+            /// <summary>products.base_unit_kind: 'weight' means Price is per kilo.</summary>
+            public string BaseUnitKind;
         }
 
         private readonly ActivationService _activation;
@@ -341,6 +343,7 @@ namespace Delwaqty.Pos.Wpf
                     // "2.50". MoneyText.Money is for money; do not fold this line into that sweep.
                     DisplayStock = h.Product.Stock.HasValue ? h.Product.Stock.Value.ToString("0.##") : "-",
                     Barcode = h.Product.Barcode,
+                    BaseUnitKind = h.Product.BaseUnitKind,
                     Price = h.Product.Price,
                 });
             }
@@ -371,12 +374,27 @@ namespace Delwaqty.Pos.Wpf
         private void AddRow(SearchRow row)
         {
             if (row == null) return;
+            // The product decides whether it is sold by weight, not the number typed:
+            // a kilo product is rung in kilos and asks for the weight, a piece product
+            // is one piece and asks nothing. Before this the flag came from whether the
+            // typed quantity happened to be fractional, so 2 kg of a kilo product was
+            // recorded as a piece sale.
+            var byWeight = Delwaqty.Pos.Core.Catalog.SellingUnit.IsByWeight(row.BaseUnitKind);
+            var qty = 1m;
+            if (byWeight)
+            {
+                var kilos = InputDialog.AskAmount(this, "بالوزن",
+                    "الوزن بالكيلو (" + row.DisplayName + "):", "1");
+                if (!kilos.HasValue || kilos.Value <= 0) return;
+                qty = kilos.Value;
+            }
             var line = new SaleLine
             {
                 ProductId = row.ProductId,
                 Name = row.DisplayName,
-                Qty = 1,
+                Qty = qty,
                 UnitPrice = row.Price,
+                IsWeightBased = byWeight,
             };
             _sale.AddLine(line);
             _cart.Add(line);
@@ -396,6 +414,10 @@ namespace Delwaqty.Pos.Wpf
                 Name = name.Trim(),
                 Qty = qty.Value,
                 UnitPrice = price.Value,
+                // A quick line has no product to consult, and the prompt above tells the
+                // cashier the quantity is kilos ("للوزن: بالكيلو مثل 0.5"), so here - and
+                // only here - the fractional quantity is the answer. Product lines take
+                // the answer from products.base_unit_kind instead.
                 IsWeightBased = qty.Value != Math.Floor(qty.Value),
             };
             _sale.AddLine(line);

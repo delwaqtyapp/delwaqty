@@ -233,3 +233,8 @@
 # 1290 replaces the zero-argument body 449 installed and pins its md5, and it asserts that the
 # id-taking overload 451 added is still present. It does not touch either of them otherwise.
 1290 requires 449 451
+
+#
+# 1298 adopts production's one-default rule as the tree's own index. It does not drop 704's weaker
+# uq_product_selling_units_default, so nothing here depends on that being gone.
+1298 requires 704

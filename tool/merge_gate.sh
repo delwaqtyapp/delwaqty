@@ -592,8 +592,31 @@ gate() {
           else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
             | (($s | length) >= 7) and ($h | startswith($s))
           end;
+        # A12. The GO that answers a HOLD has to BE a verdict, and a verdict is what a comment says
+        # after fenced blocks and blockquotes are removed - the rule stated in the header of this
+        # file, and the rule verdict_of() has always applied. This filter tested the RAW body, so a lane could clear
+        # its own HOLD by posting a comment that quoted a GO inside a fence: `VERDICT: GO`, `HEAD:`,
+        # `APPROVED BY:`, all of it in a quotation and none of it a verdict. The rule protecting HOLDs
+        # was weaker than the rule reading GOs, which is the wrong way round.
+        def unquoted:
+          ( split("\n")
+            | reduce .[] as $l ({ fence: false, keep: [] };
+                if ($l | test("^[[:space:]]*```")) then .fence = (.fence | not)
+                elif .fence then .
+                elif ($l | test("^[[:space:]]*>")) then .
+                else .keep += [$l] end)
+            | .keep | join("\n") );
+        # Opening lines only, the shape verdict_of() reads: VERDICT: GO, or a HEAD: line and then
+        # VERDICT: GO. A GO mentioned in the middle of a paragraph is a mention, not a verdict.
+        def opens_go:
+          ( unquoted | split("\n") | map(select(test("\\S"))) ) as $l
+          | ( (($l[0] // "") | ascii_downcase) | test("^verdict:[[:space:]]*go") )
+            or ( (($l[0] // "") | ascii_downcase | test("^head:"))
+                 and ((($l[1] // "") | ascii_downcase) | test("^verdict:[[:space:]]*go")) );
         [ .[] | select((.id // 0) > $cid) | (.body // "") as $b
-          | select(($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
+          | select(if $mut == "raw_fence_hold"
+                   then (($b|test("(?m)^VERDICT:\\s*GO")) or ($b|test("(?m)^HEAD:.*\\nVERDICT:\\s*GO")))
+                   else ($b | opens_go) end)
           | select((([$b | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | names_head($head)))
           | ([$b | scan("(?im)^APPROVED BY:[ ]*(.+)")] | (.[0][0] // ""))
         ] | .[]' "$dir/comments.json" 2>/dev/null | while IFS= read -r glane; do
@@ -1077,6 +1100,51 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- A12: a fenced quote is not a verdict, and it must not clear a HOLD ---------------------
+  # The holding lane posts a comment that quotes a GO inside a fence, HEAD and APPROVED BY and all.
+  # The raw-body test read that as an answering GO and lifted the HOLD; the answer has to be a
+  # verdict, and a verdict is what the comment says after the fences and quotes are removed.
+  w "$(cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 1)" \
+    "$(cmt "Reviewed. For reference, my earlier verdict was:
+
+\`\`\`
+HEAD: $head
+VERDICT: GO
+APPROVED BY: security reviewer
+PRODUCED BY: ci lane
+\`\`\`" 3)" \
+    "$(cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 4)" > "$tmp/zph1.json"
+  run_case "zph1 a fenced GO quoted by the holding lane does not answer its own HOLD" 2 "$tmp/money.json" "ci lane" "" "$tmp/zph1.json" "" "posted a HOLD"
+
+  # --- A11: every page of comments is read ---------------------------------------------------
+  # One page of 100 returns the OLDEST hundred, so a HOLD posted after them is invisible and the
+  # gate decides on the GOs above it. 120 comments: 119 GOs and one security HOLD at position 119.
+  # Read only the first page and the HOLD is not in the list at all.
+  page_cmt() { jq -nc --arg b "$1" --argjson at "$2" '{user:{login:"delwaqtyapp"}, body:$b, created_at:"2026-12-10T10:00:00Z", id:$at}'; }
+  { for i in $(seq 1 100); do page_cmt "$(body "$head" GO 'code reviewer' 'ci lane')" "$i"; done; } | jq -s . > "$tmp/page1.json"
+  { for i in $(seq 101 118); do page_cmt "$(body "$head" GO 'code reviewer' 'ci lane')" "$i"; done
+    page_cmt "$(body "$head" HOLD 'security reviewer' 'ci lane')" 119
+    page_cmt "$(body "$head" GO 'code reviewer' 'ci lane')" 120; } | jq -s . > "$tmp/page2.json"
+  # The stub answers page 1 and page 2 however many times it is asked, and an empty array after that.
+  api() {
+    # The page number is the last thing in the URL, so read it off the end: `*page=1*` would also
+    # match `page=10` and the loop would run to its guard instead of stopping at the short page.
+    local pg=${1##*page=}
+    case "$pg" in
+      1) cat "$tmp/page1.json" ;;
+      2) cat "$tmp/page2.json" ;;
+      *) printf '[]' ;;
+    esac
+  }
+  local paged_out paged_rc paged_go paged_hold paged_ok=1
+  paged_out=$(fetch_comments "https://api.github.com/repos/x/y" 7 "$tmp/paged.json" 2>&1); paged_rc=$?
+  paged_go=$(jq '[.[] | select(.body|test("(?m)^VERDICT: GO"))] | length' "$tmp/paged.json" 2>/dev/null || echo 0)
+  paged_hold=$(jq '[.[] | select(.body|test("(?m)^VERDICT: HOLD"))] | length' "$tmp/paged.json" 2>/dev/null || echo 0)
+  [ "$paged_rc" = 0 ] && [ "${paged_go:-0}" = 119 ] && [ "${paged_hold:-0}" = 1 ] || paged_ok=0
+  if [ "$paged_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zpg1 every page of comments is read (exit $paged_rc, $paged_go GO and $paged_hold HOLD)"
+  else failn=$((failn+1)); echo "FAIL  zpg1 every page of comments is read (exit $paged_rc, $paged_go GO and $paged_hold HOLD, wanted 119 GO and 1 HOLD)"; fi
+  printf '%s\n' "$paged_out" | sed 's/^/      /'
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1126,6 +1194,9 @@ mutations() {
   mutate no_headless_nogo zpg
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
+  # A11 and A12: the two holes the review found in the comment read.
+  mutate no_paginate zpg1
+  mutate raw_fence_hold zph1
   mutate no_anchoring zab zac zad zae zaf zag
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
@@ -1135,6 +1206,49 @@ mutations() {
 # Reads the API and writes the same three fixture files the self-test writes, so the code that
 # runs in CI is the code the cases exercise.
 api() { curl -sS -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+
+# fetch_comments <api-base> <pr> <out> -> every comment on the pull request, oldest first.
+#
+# A11. One page of 100 is not the comment list. The API returns comments OLDEST first, so
+# `?per_page=100` on its own drops the NEWEST verdicts on exactly the pull requests that have been
+# argued over most - and the verdict that goes missing first is a late HOLD, while the GOs it answers
+# stay visible. The gate then merges on what it can still see. Measured on the gate as it shipped at
+# 1a765ecb: one call, no page parameter, comments read oldest first.
+#
+# Every page is read until a short one arrives, the result is sorted by (at, id) so the order the
+# reduction depends on is the gate's and not the API's default, and any page that cannot be read or
+# is not a JSON array is a refusal: a partial comment list is a partial verdict list, and the gate
+# must not decide on one.
+fetch_comments() {
+  local base=$1 n=$2 out=$3 page=1 cnt files=()
+  # Named ftmp, not tmp: bash locals are dynamically scoped, so a `local tmp` here would be the
+  # variable an `api()` stub in the suite writes its pages to, and the two would collide.
+  local ftmp; ftmp=$(mktemp -d)
+  while :; do
+    if [ "$MUTANT" = "no_paginate" ] && [ "$page" -gt 1 ]; then break; fi
+    if ! api "$base/issues/$n/comments?per_page=100&page=$page" > "$ftmp/p$page.json"; then
+      echo "REFUSED: page $page of the comments on #$n could not be read, so the verdicts are not all here"
+      rm -rf "$ftmp"; return 1
+    fi
+    if ! jq -e 'type == "array"' "$ftmp/p$page.json" > /dev/null 2>&1; then
+      echo "REFUSED: page $page of the comments on #$n is not a JSON array, so the verdicts are not all here"
+      rm -rf "$ftmp"; return 1
+    fi
+    cnt=$(jq 'length' "$ftmp/p$page.json")
+    files+=("$ftmp/p$page.json")
+    [ "$cnt" -lt 100 ] && break
+    page=$((page + 1))
+    if [ "$page" -gt 100 ]; then
+      echo "REFUSED: more than 10000 comments on #$n, so the verdicts cannot be read in one pass"
+      rm -rf "$ftmp"; return 1
+    fi
+  done
+  jq -s --arg login "$VERDICT_LOGIN" 'add // []
+    | [ .[] | select(.user.login == $login)
+        | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]
+    | sort_by(.at, .id)' "${files[@]}" > "$out"
+  rm -rf "$ftmp"
+}
 
 conclusion_for() {
   # The conclusion a required context may carry for this outcome. A required status check is
@@ -1248,9 +1362,11 @@ live() {
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" \
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt}' > "$dir/pr.json"
 
-  api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
-    > "$dir/comments.json"
+  # A11: every page, not the first hundred. fetch_comments() carries the measurement and why the
+  # verdicts a single page loses are the newest ones.
+  if ! fetch_comments "$api" "$n" "$dir/comments.json"; then
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"

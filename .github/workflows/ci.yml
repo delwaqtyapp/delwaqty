@@ -750,6 +750,20 @@ jobs:
           psql "postgresql://postgres:postgres@localhost:54322/postgres"
           -v ON_ERROR_STOP=1
           -c "insert into public.commission_rules(entity_type,entity_key,rate,currency,effective_from,is_active) select 'account_type','merchant',3,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='merchant' and is_active) union all select 'account_type','driver',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='driver' and is_active) union all select 'account_type','provider',7,'EGP',date '2026-01-01',true where not exists (select 1 from public.commission_rules where entity_type='account_type' and entity_key='provider' and is_active);"
+      - name: The claim's row lock blocks a second claimant
+        # The one assertion in the offline block that protects money from a race rather than
+        # from a mistake. It opens two connections against a scratch database: one holds the
+        # pending row's lock across its own claim, the other claims during that window and
+        # must wait and then answer as a replay with the first claim's ids. Removing the lock
+        # makes the two claimants deadlock on the device-name index instead.
+        run: ./tool/claim_1084_lock_test.sh
+      - name: A migration's prerequisite guard refuses by name
+        # 1083's guard checks four objects and raises with a message naming the file that
+        # owes each one. The pgTAP harness cannot cover that path: every object the guard
+        # looks for exists there, so the refusal never runs. This builds a scratch database,
+        # applies the file as a control, then removes one prerequisite at a time and asserts
+        # on the message - not just on a non-zero exit, because a crash would satisfy that.
+        run: ./tool/prereq_1083_refusal_test.sh
       - name: Run every SQL test under supabase/tests
         if: ${{ needs.changes.outputs.db != 'false' }}
         env:

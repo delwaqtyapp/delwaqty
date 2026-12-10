@@ -46,6 +46,11 @@ BEGIN
            (r2, d1, o2, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r3, d1, o3, 'inTrip', 30.0, 31.0, 30.1, 31.1),
            (r4, d1, o4, 'inTrip', 30.0, 31.0, 30.1, 31.1);
+  -- Match the measured arrival for the two earn-now calls.
+  INSERT INTO public.driver_locations(driver_id, latitude, longitude, updated_at)
+    VALUES (d1, 30.1, 31.1, now())
+  ON CONFLICT (driver_id) DO UPDATE
+    SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, updated_at = EXCLUDED.updated_at;
   -- The customer scanned the dropoff code on o3: that delivery happened. The
   -- codes are issued by the rides insert trigger when the captain is assigned,
   -- so the scan stamps the row that already exists instead of creating one.
@@ -115,7 +120,7 @@ BEGIN
   SELECT * INTO t FROM _t849;
   PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
   PERFORM set_config('role', 'authenticated', true);
-  v := public.captain_report_customer_refused(t.o1, 'اتصلت مرتين ومحدش رد');
+  v := public.captain_report_customer_refused(p_order_id => t.o1, p_note => 'اتصلت مرتين ومحدش رد');
   PERFORM set_config('role', 'postgres', true);
   IF v ->> 'ok' IS DISTINCT FROM 'true' THEN
     RAISE EXCEPTION 'the captain could not report the refusal: %', v;

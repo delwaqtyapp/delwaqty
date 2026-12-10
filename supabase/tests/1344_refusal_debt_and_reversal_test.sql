@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(76);
+SELECT plan(78);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -503,6 +503,25 @@ END $f$;
 $t$, 'the fix goes stale');
 SELECT is(public._refusal_fee_at_door((SELECT d1 FROM _t912), (SELECT r_paid FROM _t912)) ->> 'at_door',
   'false', 'a stale fix holds the fee instead of paying it');
+SELECT lives_ok($held$
+DO $f$
+DECLARE t _t912%ROWTYPE; v jsonb;
+BEGIN
+  SELECT * INTO t FROM _t912;
+  PERFORM set_config('request.jwt.claim.sub', t.cap_uid::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(p_order_id => t.o_invalid, p_note => 'held arrival fixture');
+  RESET ROLE;
+  IF v ->> 'ok' IS DISTINCT FROM 'true'
+     OR v ->> 'captain_fee_paid' IS DISTINCT FROM 'false'
+     OR v ->> 'captain_fee_held' IS DISTINCT FROM 'true'
+     OR NOT EXISTS (SELECT 1 FROM public.delivery_incidents WHERE id = (v ->> 'incident_id')::uuid AND refusal_fee_held)
+     OR EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = t.o_invalid) THEN
+    RAISE EXCEPTION 'stale arrival paid the fee or did not hold it: %', v;
+  END IF;
+END;
+$f$;
+$held$, 'the two-key caller reports a refusal with a stale fix, holds the fee and posts no earnings');
 SELECT lives_ok($t$
 DO $f$ BEGIN
   UPDATE public.driver_locations SET latitude = 30.15, updated_at = now() WHERE driver_id = (SELECT d1 FROM _t912);
@@ -537,6 +556,9 @@ SELECT (SELECT md5(prosrc) FROM pg_proc
          WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure) AS body_md5,
        (SELECT length(prosrc) FROM pg_proc
          WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure) AS body_len,
+       pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure) AS lock_def,
+       pg_get_functiondef('public.captain_report_customer_refused(uuid,text)'::regprocedure) AS legacy_def,
+       pg_get_functiondef('public.captain_report_customer_refused(uuid,text,text)'::regprocedure) AS reason_def,
        (SELECT count(*) FROM public.customer_delivery_debts) AS debts,
        (SELECT count(*) FROM public.merchant_commission_ledger) AS ledger,
        (SELECT count(*) FROM public.platform_borne_refusal_costs) AS costs,
@@ -553,7 +575,11 @@ SELECT is((SELECT length(prosrc) FROM pg_proc
   (SELECT body_len FROM _reapply_before),
   'a second apply leaves the length too, so the md5 above is not the only thing agreeing');
 SELECT is((SELECT count(*) FROM pg_proc WHERE proname = 'captain_report_customer_refused'),
-  1::bigint, 'a second apply leaves exactly one form of the report, not two and not none');
+  2::bigint, 'a second apply leaves the two-argument delegate and the required three-argument implementation');
+SELECT ok(pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure) = (SELECT lock_def FROM _reapply_before)
+  AND pg_get_functiondef('public.captain_report_customer_refused(uuid,text)'::regprocedure) = (SELECT legacy_def FROM _reapply_before)
+  AND pg_get_functiondef('public.captain_report_customer_refused(uuid,text,text)'::regprocedure) = (SELECT reason_def FROM _reapply_before),
+  'reapply leaves the merchant lock and both refusal definitions unchanged');
 SELECT is((SELECT count(*) FROM public.customer_delivery_debts), (SELECT debts FROM _reapply_before),
   'a second apply creates no debt row');
 SELECT is((SELECT count(*) FROM public.merchant_commission_ledger), (SELECT ledger FROM _reapply_before),

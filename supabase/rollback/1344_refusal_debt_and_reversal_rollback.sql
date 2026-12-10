@@ -44,11 +44,9 @@
 --    and the admin functions go, so the debt stops being enforced until 1344 is
 --    re-applied. The NOTICE at the end says so out loud.
 --
--- 3. IT RESTORES 849'S TWO-ARGUMENT CAPTAIN RPC.
---    Leaving the three-argument body in place blocked a straightforward
---    reapply, because 1344's own drop of the two-argument function had nothing to
---    drop the second time. 849's body is restored here byte for byte and the
---    three-argument one is dropped, so the pair is a true inverse.
+-- 3. IT RESTORES THE INSTALLED 1234 TWO-ARGUMENT CAPTAIN RPC.
+--    It inverts the checked spans from the live three-argument body and preserves
+--    the original identity and refund invariant.
 --
 -- No BEGIN/COMMIT: the applier wraps a rollback in its own transaction.
 
@@ -88,100 +86,103 @@ DROP FUNCTION IF EXISTS public.admin_list_disputed_refusal_fees(integer);
 DROP FUNCTION IF EXISTS public._orders_refuse_while_indebted();
 DROP FUNCTION IF EXISTS public._capture_customer_refusal_debt();
 
--- 849's function, back as it was.
-CREATE OR REPLACE FUNCTION public.captain_report_customer_refused(
-  p_order_id uuid,
-  p_note text DEFAULT NULL)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-DECLARE
-  v_uid uuid := auth.uid();
-  v_order public.orders%rowtype;
-  v_ride uuid;
-  v_driver uuid;
+-- Invert only 1344's spans and keep the two-argument OID and the 1234 refund invariant.
+-- Match each executable span once. Missing or repeated anchors abort the migration.
+CREATE FUNCTION public._1344_exact_splice(p_def text, p_old text, p_new text, p_name text)
+RETURNS text LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $splice$
+DECLARE v_count integer;
+BEGIN
+  v_count := (length(p_def) - length(replace(p_def, p_old, ''))) / length(p_old);
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION '1344: % matched % times, expected once', p_name, v_count;
+  END IF;
+  RETURN replace(p_def, p_old, p_new);
+END;
+$splice$;
+REVOKE ALL ON FUNCTION public._1344_exact_splice(text,text,text,text) FROM PUBLIC, anon, authenticated;
+
+DO $captain$
+DECLARE v_def text;
+  v_old_1 constant text := $span$  v_driver uuid;
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_reason_code text := nullif(btrim(coalesce(p_reason_code, '')), '');
+  v_fee numeric := 0;
+  v_refund numeric := 0;
+  v_ceiling numeric := 0;
+  v_already numeric := 0;
+  v_credited numeric := 0;
+  v_paid boolean := false;
+  v_merchant_fault boolean := false;
+  v_incident uuid;
+  v_credit jsonb;
+  v_existing uuid;
+  v_door jsonb;
+  v_at_door boolean := false;
+BEGIN
+  IF v_uid IS NULL THEN
+$span$;
+  v_new_1 constant text := $span$  v_driver uuid;
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
   v_fee numeric := 0;
   v_refund numeric := 0;
+  v_already numeric := 0;
+  v_credited numeric := 0;
   v_paid boolean := false;
   v_incident uuid;
   v_credit jsonb;
   v_existing uuid;
 BEGIN
   IF v_uid IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'UNAUTHENTICATED');
+$span$;
+  v_old_2 constant text := $span$  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
   END IF;
-  IF p_order_id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REQUEST');
+  -- A reason that is not one of the four is refused outright: it would decide
+  -- money, and 'other' is not a decision anyone can price.
+  IF v_reason_code IS NOT NULL
+     AND v_reason_code NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON',
+                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
   END IF;
-  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
+
+$span$;
+  v_new_2 constant text := $span$  IF v_note IS NOT NULL AND char_length(v_note) > 300 THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOTE_TOO_LONG', 'max', 300);
   END IF;
 
-  SELECT * INTO v_order FROM public.orders WHERE id = p_order_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
-  END IF;
-
-  -- Only the captain carrying this order may report it. The shared finalizer
-  -- clears orders.driver_id when it closes the order, so a second tap from the
-  -- same captain arrives with no driver left on the order: the incident's own
-  -- reporter is what authorizes that repeat, and nobody else gets it.
-  v_driver := v_order.driver_id;
-  IF v_driver IS NULL OR NOT EXISTS (
-       SELECT 1 FROM public.drivers d
-        WHERE d.user_id = v_uid AND d.id = v_driver) THEN
-    SELECT i.id INTO v_existing
-      FROM public.delivery_incidents i
-     WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
-       AND i.reporter_user_id = v_uid
-     LIMIT 1;
-    IF v_existing IS NOT NULL THEN
-      RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
-                                'duplicate', true, 'incident_id', v_existing,
-                                'status', v_order.status);
-    END IF;
-    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
-  END IF;
-
-  SELECT r.id INTO v_ride
-    FROM public.rides r
-   WHERE r.order_id = p_order_id
-   ORDER BY r.created_at DESC
-   LIMIT 1;
-  IF v_ride IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NO_RIDE');
-  END IF;
-
+$span$;
+  v_old_3 constant text := $span$
+  -- Idempotent: a second tap answers the first report instead of paying twice.
+  -- It also does not rewrite the reason: the report is what it was.
+  SELECT i.id INTO v_existing
+    FROM public.delivery_incidents i
+$span$;
+  v_new_3 constant text := $span$
   -- Idempotent: a second tap answers the first report instead of paying twice.
   SELECT i.id INTO v_existing
     FROM public.delivery_incidents i
-   WHERE i.order_id = p_order_id AND i.kind = 'customer_refused'
-   LIMIT 1;
-  IF v_existing IS NOT NULL THEN
-    RETURN jsonb_build_object('ok', true, 'code', 'ALREADY_REPORTED',
-                              'duplicate', true, 'incident_id', v_existing,
-                              'status', v_order.status);
-  END IF;
+$span$;
+  v_old_4 constant text := $span$
+  v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
+  -- The customer pays nothing when the fault is the merchant's, so on a paid
+  -- order the fee comes back with the goods. The merchant bears it instead (the
+  -- capture trigger posts the charge). On 'not_wanted' the fee stays behind, as
+  -- it did in 849.
+  v_merchant_fault := coalesce(v_reason_code IN ('short', 'wrong', 'damaged'), false);
+  v_ceiling := round(coalesce(v_order.total_amount, 0)
+                     - CASE WHEN v_merchant_fault THEN 0 ELSE v_fee END, 2);
+  v_paid := v_order.payment_status = 'paid';
 
-  IF v_order.status IN ('delivered', 'cancelled') THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'NOT_REFUSABLE', 'status', v_order.status);
-  END IF;
-  IF v_order.status <> 'delivering' THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'INVALID_STATE', 'status', v_order.status);
-  END IF;
+  INSERT INTO public.delivery_incidents
+    (ride_id, order_id, reporter_user_id, reporter_role, kind, note, status,
+     refusal_reason_code)
+  VALUES (v_ride, p_order_id, v_uid, 'driver', 'customer_refused',
+          coalesce(v_note, 'Customer did not take the delivery'), 'open',
+          v_reason_code)
+  RETURNING id INTO v_incident;
 
-  -- The customer's scan is the only proof of delivery. If it already happened,
-  -- the delivery happened: this path must not close the order as a refusal.
-  IF EXISTS (SELECT 1 FROM public.delivery_handoff_challenges c
-              WHERE c.ride_id = v_ride AND c.stage = 'dropoff'
-                AND c.verified_at IS NOT NULL) THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'DELIVERY_PROVEN',
-                              'status', v_order.status);
-  END IF;
-
+$span$;
+  v_new_4 constant text := $span$
   v_fee := greatest(coalesce(v_order.delivery_fee, 0), 0);
   v_refund := greatest(coalesce(v_order.total_amount, 0) - v_fee, 0);
   v_paid := v_order.payment_status = 'paid';
@@ -192,62 +193,143 @@ BEGIN
           coalesce(v_note, 'Customer did not take the delivery'), 'open')
   RETURNING id INTO v_incident;
 
-  -- The goods do not come back to the shop's shelf: they left with the captain.
-  -- So no restock, and no automatic refund: the delivery fee stays behind.
-  -- The return of the goods to the shop is not modelled yet (no return trip, no
-  -- restock, no shop credit): that absence is a known gap, not an oversight.
-  --
-  -- Both sides record the cause as the customer, the ride included: a report
-  -- that counts a captain's cancellation rate must not charge him for a
-  -- customer's refusal, and he is the one person in this flow who did nothing
-  -- wrong.
-  PERFORM public._finalize_order_cancel(
-    p_order_id, 'customer',
-    coalesce(v_note, 'Customer did not take the delivery'),
-    false, false, true, 'customer');
-
-  IF v_paid AND v_refund > 0 THEN
-    PERFORM set_config('delwaqty.wallet_credit_internal', 'on', true);
-    v_credit := public._wallet_credit(
-      p_user_id := v_order.user_id,
-      p_amount := v_refund,
+$span$;
+  v_old_5 constant text := $span$
+  -- 1229: what is still owed after every door's refunds, under this path's
+  -- own ceiling - the full total for merchant fault, otherwise total less fee. The cap is summed over the order; the duplicate guard is per
+  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
+  -- one row per customer per order and a row another customer holds cannot
+$span$;
+  v_new_5 constant text := $span$
+  -- 1229: what is still owed after every door's refunds, under this path's
+  -- own ceiling - it keeps the delivery fee, so it can refund at most
+  -- total - fee. The cap is summed over the order; the duplicate guard is per
+  -- wallet, because 558:57's uniqueness key (user_id, type, reference_id) is
+  -- one row per customer per order and a row another customer holds cannot
+$span$;
+  v_old_6 constant text := $span$  -- nothing and says so instead of reporting a refund.
+  v_already := public._order_refund_credited(p_order_id);
+  v_refund := greatest(round(v_ceiling - v_already, 2), 0);
+  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
+    -- The same state the cancel documents: no path produces it, a legacy row
+$span$;
+  v_new_6 constant text := $span$  -- nothing and says so instead of reporting a refund.
+  v_already := public._order_refund_credited(p_order_id);
+  v_refund := greatest(round(coalesce(v_order.total_amount, 0) - v_fee - v_already, 2), 0);
+  IF v_paid AND v_refund > 0 AND v_order.user_id IS NULL THEN
+    -- The same state the cancel documents: no path produces it, a legacy row
+$span$;
+  v_old_7 constant text := $span$      p_amount := v_refund,
+      p_description := 'Refund for order ' || p_order_id::text
+                       || CASE WHEN v_merchant_fault
+                               THEN ' refused (merchant fault: ' || v_reason_code || ')'
+                               ELSE ' not taken (delivery fee ' || v_fee::text || ' kept)' END,
+      p_reference_type := 'refund',
+      p_reference_id := p_order_id
+$span$;
+  v_new_7 constant text := $span$      p_amount := v_refund,
       p_description := 'Refund for order ' || p_order_id::text
                        || ' not taken (delivery fee ' || v_fee::text || ' kept)',
       p_reference_type := 'refund',
       p_reference_id := p_order_id
-    );
-    IF coalesce((v_credit ->> 'ok')::boolean, false) IS NOT TRUE THEN
-      RAISE EXCEPTION 'REFUND_CREDIT_FAILED: %', v_credit;
-    END IF;
-    UPDATE public.orders
-       SET payment_status = 'refunded', updated_at = now()
-     WHERE id = p_order_id;
-  END IF;
-
-  -- The captain is paid the fee by the platform, and it is a ledger row so the
+$span$;
+  v_old_8 constant text := $span$    v_credited := v_refund;
+    v_already := round(v_already + v_refund, 2);
+    -- Mark refunded only after reaching this reason's ceiling.
+    IF v_already >= v_ceiling THEN
+      UPDATE public.orders
+         SET payment_status = 'refunded', updated_at = now()
+$span$;
+  v_new_8 constant text := $span$    v_credited := v_refund;
+    v_already := round(v_already + v_refund, 2);
+    -- 1229: refunded only when the customer has everything except the fee.
+    IF v_already >= round(coalesce(v_order.total_amount, 0) - v_fee, 2) THEN
+      UPDATE public.orders
+         SET payment_status = 'refunded', updated_at = now()
+$span$;
+  v_old_9 constant text := $span$  -- The captain is paid the fee by the platform, and it is a ledger row so the
+  -- cost can be totalled: SUM(amount) over this type is what the platform bore.
+  -- Unconditional on the reason: the fee pays for the trip he made.
+  -- The refusal stands either way; the fee is what the trip has to earn.
+  v_door := public._refusal_fee_at_door(v_driver, v_ride);
+  v_at_door := coalesce((v_door ->> 'at_door')::boolean, false);
+  IF v_fee > 0 AND v_at_door THEN
+    INSERT INTO public.driver_earnings
+      (driver_id, ride_id, order_id, type, amount, currency, description)
+$span$;
+  v_new_9 constant text := $span$  -- The captain is paid the fee by the platform, and it is a ledger row so the
   -- cost can be totalled: SUM(amount) over this type is what the platform bore.
   IF v_fee > 0 THEN
     INSERT INTO public.driver_earnings
       (driver_id, ride_id, order_id, type, amount, currency, description)
-    VALUES (v_driver, v_ride, p_order_id, 'cancellation_compensation', v_fee, 'EGP',
-            'Platform-borne trip compensation: the customer did not take the delivery (order '
+$span$;
+  v_old_10 constant text := $span$            'Platform-borne trip compensation: the customer did not take the delivery (order '
+            || left(p_order_id::text, 8) || ')');
+  ELSIF v_fee > 0 THEN
+    -- Held, not refused and not paid. An admin releases or drops it after
+    -- reading the trip; the customer is told nothing about it.
+    UPDATE public.delivery_incidents
+       SET refusal_fee_held = true,
+           refusal_fee_held_reason = left(coalesce(v_door ->> 'reason', 'not at the door'), 300)
+     WHERE id = v_incident;
+  END IF;
+
+$span$;
+  v_new_10 constant text := $span$            'Platform-borne trip compensation: the customer did not take the delivery (order '
             || left(p_order_id::text, 8) || ')');
   END IF;
 
-  RETURN jsonb_build_object(
-    'ok', true, 'code', 'OK', 'status', 'cancelled',
+$span$;
+  v_old_11 constant text := $span$    'ok', true, 'code', 'OK', 'status', 'cancelled',
+    'incident_id', v_incident,
+    'refusal_reason_code', v_reason_code,
+    'fee_collected', v_paid,
+    'refunded', v_credited,
+    'delivery_fee_kept', case when v_paid and not v_merchant_fault then v_fee else 0 end,
+    'captain_compensation', v_fee,
+    'captain_fee_paid', (v_fee > 0 AND v_at_door),
+    'captain_fee_held', (v_fee > 0 AND NOT v_at_door),
+    'driver_id', v_driver);
+END;
+$span$;
+  v_new_11 constant text := $span$    'ok', true, 'code', 'OK', 'status', 'cancelled',
     'incident_id', v_incident,
     'fee_collected', v_paid,
-    'refunded', case when v_paid then v_refund else 0 end,
+    'refunded', v_credited,
     'delivery_fee_kept', case when v_paid then v_fee else 0 end,
     'captain_compensation', v_fee,
     'driver_id', v_driver);
 END;
-
-$function$;
-REVOKE ALL ON FUNCTION public.captain_report_customer_refused(uuid, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.captain_report_customer_refused(uuid, text) TO authenticated;
-DROP FUNCTION IF EXISTS public.captain_report_customer_refused(uuid, text, text);
+$span$;
+BEGIN
+  IF to_regprocedure('public.captain_report_customer_refused(uuid,text,text)') IS NULL THEN
+    IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM '1260eca8284cfbf61708b88f71557887' THEN RETURN; END IF;
+    RAISE EXCEPTION '1344 rollback: existing captain refusal RPC is not the 1234 body';
+  END IF;
+  IF NOT (md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS NOT DISTINCT FROM 'f448336be12a1151dc58a0c1f9eae6b9'
+       AND md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,text)'::regprocedure)) IS NOT DISTINCT FROM 'a16198bb163fc95d4ee338f8688084ba') THEN
+    RAISE EXCEPTION '1344 rollback: refusal RPC post-image drifted';
+  END IF;
+  v_def := pg_get_functiondef('public.captain_report_customer_refused(uuid,text,text)'::regprocedure);
+  v_def := public._1344_exact_splice(v_def, 'p_order_id uuid, p_note text, p_reason_code text)', 'p_order_id uuid, p_note text DEFAULT NULL::text)', 'captain RPC signature');
+  v_def := public._1344_exact_splice(v_def, v_old_1, v_new_1, 'captain_report_customer_refused span 1');
+  v_def := public._1344_exact_splice(v_def, v_old_2, v_new_2, 'captain_report_customer_refused span 2');
+  v_def := public._1344_exact_splice(v_def, v_old_3, v_new_3, 'captain_report_customer_refused span 3');
+  v_def := public._1344_exact_splice(v_def, v_old_4, v_new_4, 'captain_report_customer_refused span 4');
+  v_def := public._1344_exact_splice(v_def, v_old_5, v_new_5, 'captain_report_customer_refused span 5');
+  v_def := public._1344_exact_splice(v_def, v_old_6, v_new_6, 'captain_report_customer_refused span 6');
+  v_def := public._1344_exact_splice(v_def, v_old_7, v_new_7, 'captain_report_customer_refused span 7');
+  v_def := public._1344_exact_splice(v_def, v_old_8, v_new_8, 'captain_report_customer_refused span 8');
+  v_def := public._1344_exact_splice(v_def, v_old_9, v_new_9, 'captain_report_customer_refused span 9');
+  v_def := public._1344_exact_splice(v_def, v_old_10, v_new_10, 'captain_report_customer_refused span 10');
+  v_def := public._1344_exact_splice(v_def, v_old_11, v_new_11, 'captain_report_customer_refused span 11');
+  EXECUTE v_def;
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure)) IS DISTINCT FROM '1260eca8284cfbf61708b88f71557887' THEN
+    RAISE EXCEPTION '1344 rollback: refusal RPC did not revert to 1234';
+  END IF;
+  DROP FUNCTION public.captain_report_customer_refused(uuid,text,text);
+END;
+$captain$;
 
 -- _mwallet_post back as it was before 1344, without deciding for the database which
 -- of the two pre-1344 bodies it holds. 533 wrote the body, 749 patched it to snapshot
@@ -309,14 +391,32 @@ END
 $rb_mw$;
 REVOKE ALL ON FUNCTION public._mwallet_post(uuid, text, numeric, uuid, text, uuid) FROM PUBLIC, anon, authenticated;
 
--- 533's lock state, restored exactly.
-CREATE OR REPLACE FUNCTION public._merchant_lock_state(p_merchant uuid)
- RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
- SET search_path TO 'public','pg_temp'
-AS $function$
-DECLARE
-  a public.merchant_commission_accounts%ROWTYPE;
-  s public.merchant_wallet_settings%ROWTYPE;
+-- Invert only the lock-state spans against the pinned installed body.
+DO $lock_state$
+DECLARE v_def text; v_now text := md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._merchant_lock_state(uuid)'::regprocedure));
+  v_old_1 constant text := $span$  s public.merchant_wallet_settings%ROWTYPE;
+  v_grace integer; v_cap numeric; v_debt numeric; v_end timestamptz; v_state text;
+  v_refusal_debt numeric;
+BEGIN
+  SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant;
+  -- 1344: refusal fees are a penalty for a wasted trip, not commission owed to the
+  -- platform, so they are subtracted from the debt that can lock a shop. Read
+  -- before the early return, so a shop with no clock still reports the fee it owes.
+  SELECT GREATEST(COALESCE(-SUM(l.amount), 0), 0) INTO v_refusal_debt
+    FROM public.merchant_commission_ledger l
+   WHERE l.merchant_id = p_merchant
+     AND l.kind IN ('refusal_delivery_fee', 'refusal_delivery_fee_reversal');
+  IF a.merchant_id IS NULL OR a.grace_started_at IS NULL THEN
+    RETURN jsonb_build_object('state', 'open', 'balance', COALESCE(a.balance, 0), 'debt', 0,
+                              'refusal_fee_debt', COALESCE(v_refusal_debt, 0));
+  END IF;
+  SELECT * INTO s FROM public.merchant_wallet_settings WHERE id = 1;
+  SELECT o_grace_hours, o_debt_cap INTO v_grace, v_cap FROM public._mwallet_limits(p_merchant);
+  v_debt := GREATEST(GREATEST(-a.balance, 0) - COALESCE(v_refusal_debt, 0), 0);
+  v_end := a.grace_started_at + make_interval(hours => v_grace);
+  IF s.lock_enabled IS NOT TRUE OR (a.override_until IS NOT NULL AND a.override_until > now()) THEN
+$span$;
+  v_new_1 constant text := $span$  s public.merchant_wallet_settings%ROWTYPE;
   v_grace integer; v_cap numeric; v_debt numeric; v_end timestamptz; v_state text;
 BEGIN
   SELECT * INTO a FROM public.merchant_commission_accounts WHERE merchant_id = p_merchant;
@@ -328,21 +428,35 @@ BEGIN
   v_debt := GREATEST(-a.balance, 0);
   v_end := a.grace_started_at + make_interval(hours => v_grace);
   IF s.lock_enabled IS NOT TRUE OR (a.override_until IS NOT NULL AND a.override_until > now()) THEN
-    v_state := 'grace';
-  ELSIF v_debt <= 0 THEN
-    v_state := 'grace';
-  ELSIF now() >= v_end OR v_debt >= v_cap THEN
-    v_state := 'locked';
-  ELSIF now() >= v_end - make_interval(hours => s.warn_lead_hours) OR v_debt >= 0.8 * v_cap THEN
-    v_state := 'warning';
-  ELSE
-    v_state := 'grace';
-  END IF;
+$span$;
+  v_old_2 constant text := $span$  END IF;
   RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
     'grace_ends_at', v_end, 'debt_cap', v_cap, 'grace_hours', v_grace,
-    'episode_start', a.grace_started_at);
+    'episode_start', a.grace_started_at,
+    'refusal_fee_debt', COALESCE(v_refusal_debt, 0));
 END;
-$function$;
+$span$;
+  v_new_2 constant text := $span$  END IF;
+  RETURN jsonb_build_object('state', v_state, 'balance', a.balance, 'debt', v_debt,
+    'grace_ends_at', v_end, 'debt_cap', v_cap, 'grace_hours', v_grace, 'episode_start', a.grace_started_at);
+END;
+$span$;
+BEGIN
+  IF v_now = '0ee2ae418cf9cb168986c8114d7737ad' THEN RETURN; END IF;
+  IF v_now IS DISTINCT FROM 'eef7a9cac724c13d6260c7f2125197ac' THEN
+    RAISE EXCEPTION '1344: _merchant_lock_state has an unexpected body (%)', v_now;
+  END IF;
+  v_def := pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure);
+  v_def := public._1344_exact_splice(v_def, v_old_1, v_new_1, '_merchant_lock_state span 1');
+  v_def := public._1344_exact_splice(v_def, v_old_2, v_new_2, '_merchant_lock_state span 2');
+  EXECUTE v_def;
+  IF md5((SELECT prosrc FROM pg_proc WHERE oid = 'public._merchant_lock_state(uuid)'::regprocedure)) IS DISTINCT FROM '0ee2ae418cf9cb168986c8114d7737ad' THEN
+    RAISE EXCEPTION '1344: _merchant_lock_state splice did not yield its intended body';
+  END IF;
+END;
+$lock_state$;
+DROP FUNCTION public._1344_exact_splice(text,text,text,text);
+
 REVOKE ALL ON FUNCTION public._merchant_lock_state(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── the money: refusal charges out, balances rebuilt from what remains ────

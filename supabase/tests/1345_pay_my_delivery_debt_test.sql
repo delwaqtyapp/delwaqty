@@ -2,7 +2,7 @@
 -- Run after migrations 1344 and 1345. Everything rolls back. If the fixture dies, its title names the step.
 -- Not covered here: the rollback file (a test file cannot run it); the cycle-test stage runs it.
 BEGIN;
-SELECT plan(14);
+SELECT plan(16);
 
 CREATE TEMP TABLE _t970 (cu uuid, cu2 uuid, mow uuid, m1 uuid, o1 uuid, o2 uuid, d1 uuid, d2 uuid);
 GRANT SELECT ON _t970 TO anon, authenticated;
@@ -113,6 +113,18 @@ SELECT ok((pg_temp.pay((SELECT cu FROM _t970), (SELECT d1 FROM _t970)) ->> 'code
 SELECT ok(pg_temp.bal((SELECT cu2 FROM _t970)) = 100
   AND NOT has_function_privilege('anon', 'public.pay_my_delivery_debt(uuid)', 'EXECUTE'),
   'the other wallet is untouched and anon cannot execute the function');
+
+RESET ROLE;
+CREATE TEMP TABLE _1345_before AS
+SELECT pg_get_functiondef('public.pay_my_delivery_debt(uuid)'::regprocedure) AS def,
+       (SELECT count(*) FROM public.wallet_transactions) AS tx,
+       (SELECT count(*) FROM public.customer_delivery_debts WHERE status = 'settled') AS settled;
+\i supabase/migrations/1345_pay_my_delivery_debt.sql
+SELECT is(pg_get_functiondef('public.pay_my_delivery_debt(uuid)'::regprocedure),
+          (SELECT def FROM _1345_before), '1345 reapply preserves the exact function definition');
+SELECT ok((SELECT count(*) FROM public.wallet_transactions) = (SELECT tx FROM _1345_before)
+  AND (SELECT count(*) FROM public.customer_delivery_debts WHERE status = 'settled') = (SELECT settled FROM _1345_before),
+  '1345 reapply creates no wallet entry and changes no settled count');
 
 SELECT * FROM finish();
 ROLLBACK;

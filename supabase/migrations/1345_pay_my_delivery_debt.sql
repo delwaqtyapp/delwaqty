@@ -9,8 +9,8 @@
 --   guarantee, quoted in 1344's header, and this file is only the way a customer
 --   clears the debt that decision creates. The label the captain sees is
 --   «ضمان حق التوصيل».
---   Re-applying this file is already a no-op: the function is CREATE OR REPLACE
---   and the postcheck reads state, so a second apply re-writes the same body.
+--   A second SQL include accepts the exact installed function and rewrites it
+--   unchanged. A different body or definition at that identity aborts.
 --
 -- WHY
 --   1344 made a refused delivery a debt that blocks the next order. The only way
@@ -44,7 +44,15 @@ BEGIN
     RAISE EXCEPTION '1345 A0: wallet_pay(uuid,numeric,text,text,uuid) is missing';
   END IF;
   IF to_regprocedure('public.pay_my_delivery_debt(uuid)') IS NOT NULL THEN
-    RAISE EXCEPTION '1345 A0: pay_my_delivery_debt already exists';
+    IF (SELECT md5(prosrc) IS DISTINCT FROM 'f0c3f26a7669ee133ff8749fca7c65e8'
+                  OR NOT prosecdef OR provolatile <> 'v' OR pronargdefaults <> 0
+                  OR proconfig IS DISTINCT FROM ARRAY['search_path=public, pg_temp']::text[]
+                  OR proargnames IS DISTINCT FROM ARRAY['p_debt_id']::text[]
+                  OR prorettype <> 'jsonb'::regtype OR proretset
+                  OR prolang <> (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+             FROM pg_proc WHERE oid = 'public.pay_my_delivery_debt(uuid)'::regprocedure) THEN
+      RAISE EXCEPTION '1345 A0: pay_my_delivery_debt exists with a different definition';
+    END IF;
   END IF;
   -- wallet_pay must still be self-only and idempotent on its reference: both are
   -- what this function relies on, and a later body that drops either would turn

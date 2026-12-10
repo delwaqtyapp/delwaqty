@@ -4,8 +4,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// One plan as the server publishes it through `cashier_plan_catalog()`.
 ///
 /// [priceEgp] is null when the price is not set yet: the catalog carries a
-/// null for a plan the platform has not priced (six and twelve months today),
-/// and the screens say the price is coming instead of inventing a number.
+/// null for a plan the platform has not priced, and the screens say the price
+/// is coming instead of inventing a number.
 class CashierPlan {
   const CashierPlan({
     required this.plan,

@@ -213,13 +213,136 @@ CREATE POLICY "admin_region_assignments self read" ON public.admin_region_assign
   USING (admin_id = auth.uid());
 
 -- ── 3. Postcheck ─────────────────────────────────────────────────────────────
+-- The policy-shape assertion is a function, not a DO block, for one reason: the
+-- test has to be able to call the thing that runs. A test that re-implements an
+-- assertion can pass while the assertion itself never fires, and that is exactly
+-- how an earlier draft of this file shipped a `v_bad` that was built and never
+-- raised on - seven policies passing a count check with the wrong command, roles
+-- or predicate. The migration calls this below; the test calls it after breaking
+-- one policy on purpose, and fails if it does not name that policy.
+CREATE OR REPLACE FUNCTION public._assert_admin_policy_shapes()
+ RETURNS void
+ LANGUAGE plpgsql
+AS $shapes$
+DECLARE
+  v_bad text := '';
+  r record;
+  v_exp_qual text;
+  v_exp_chk text;
+  v_act_qual text;
+  v_act_chk text;
+  v_act_cmd text;
+  v_act_roles text;
+BEGIN
+  -- Both sides are read through the same deparser. `pg_policies.qual` is a
+  -- deparsed expression, and 1273_rls_admin_branch_equivalence_test.sql:9-12
+  -- records why its spelling cannot be compared with a hand-written literal: it
+  -- depends on the session search_path and on the server version. So the shapes
+  -- this file expects are created here as real policies on a throwaway table and
+  -- read back through the same catalog. Nothing is normalised and no parenthesis
+  -- is stripped, which is why the boolean structure still has to match: an
+  -- earlier draft compared a normalised token signature against literal text,
+  -- which made parenthesisation load-bearing and would have failed on a correct
+  -- chain the moment the deparser added a pair of brackets.
+  DROP TABLE IF EXISTS _shape_probe;
+  CREATE TEMP TABLE _shape_probe(admin_id uuid, region_id uuid);
+  CREATE POLICY p1 ON _shape_probe
+    USING (public._is_owner_uid(auth.uid()))
+    WITH CHECK (public._is_owner_uid(auth.uid()));
+  CREATE POLICY p2 ON _shape_probe
+    USING (public._is_owner_uid(auth.uid()))
+    WITH CHECK (public._is_owner_uid(auth.uid()));
+  CREATE POLICY p3 ON _shape_probe
+    USING (public._is_owner_uid(auth.uid()))
+    WITH CHECK (public._is_owner_uid(auth.uid()));
+  CREATE POLICY p4 ON _shape_probe
+    USING (public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL
+             AND public._is_country_admin_uid(auth.uid())
+             AND public._region_in_scope(auth.uid(), region_id)));
+  CREATE POLICY p5 ON _shape_probe
+    USING (public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL
+             AND public._is_country_admin_uid(auth.uid())
+             AND public._region_in_scope(auth.uid(), region_id)));
+  CREATE POLICY p6 ON _shape_probe USING (admin_id = auth.uid());
+  CREATE POLICY p7 ON _shape_probe USING (admin_id = auth.uid());
+
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('p1', 'admin_management',         'admin_management owner all',              'ALL'),
+      ('p2', 'admin_permission_grants',  'admin_permission_grants owner all',       'ALL'),
+      ('p3', 'admin_region_assignments', 'admin_region_assignments owner all',      'ALL'),
+      ('p4', 'admin_region_assignments', 'admin_region_assignments country admin select', 'SELECT'),
+      ('p5', 'admin_permission_grants',  'admin_permission_grants country admin select',  'SELECT'),
+      ('p6', 'admin_management',         'admin_management self read',              'SELECT'),
+      ('p7', 'admin_region_assignments', 'admin_region_assignments self read',      'SELECT')
+    ) AS t(probe, tablename, policyname, cmd)
+  LOOP
+    SELECT e.qual, e.with_check INTO v_exp_qual, v_exp_chk
+      FROM pg_policies e
+     WHERE e.schemaname LIKE 'pg_temp%'
+       AND e.tablename = '_shape_probe'
+       AND e.policyname = r.probe;
+
+    SELECT a.qual, a.with_check, a.cmd::text, array_to_string(a.roles, ',')
+      INTO v_act_qual, v_act_chk, v_act_cmd, v_act_roles
+      FROM pg_policies a
+     WHERE a.schemaname = 'public'
+       AND a.tablename = r.tablename
+       AND a.policyname = r.policyname;
+
+    IF v_act_cmd IS NULL THEN
+      v_bad := v_bad || format('%s.%s is created by this file and is not on the table | ', r.tablename, r.policyname);
+      CONTINUE;
+    END IF;
+    IF v_act_cmd IS DISTINCT FROM r.cmd THEN
+      v_bad := v_bad || format('%s.%s has cmd %s, expected %s | ', r.tablename, r.policyname, v_act_cmd, r.cmd);
+    END IF;
+    IF v_act_roles IS DISTINCT FROM 'authenticated' THEN
+      v_bad := v_bad || format('%s.%s applies to roles {%s}, expected {authenticated} | ', r.tablename, r.policyname, coalesce(v_act_roles, ''));
+    END IF;
+    IF v_act_qual IS DISTINCT FROM v_exp_qual THEN
+      v_bad := v_bad || format('%s.%s USING is %s, expected %s | ', r.tablename, r.policyname,
+                               coalesce(v_act_qual, '<none>'), coalesce(v_exp_qual, '<none>'));
+    END IF;
+    IF v_act_chk IS DISTINCT FROM v_exp_chk THEN
+      v_bad := v_bad || format('%s.%s WITH CHECK is %s, expected %s | ', r.tablename, r.policyname,
+                               coalesce(v_act_chk, '<none>'), coalesce(v_exp_chk, '<none>'));
+    END IF;
+  END LOOP;
+
+  -- A policy on one of the three tables that this file did not create is a
+  -- policy it did not decide, and the loop above cannot see one because it walks
+  -- the expected list rather than the table.
+  SELECT string_agg(format('%s.%s', p.tablename, p.policyname), ' | ') INTO v_exp_chk
+    FROM pg_policies p
+   WHERE p.schemaname = 'public'
+     AND p.tablename IN ('admin_management','admin_permission_grants','admin_region_assignments')
+     AND p.policyname NOT IN (
+       'admin_management owner all', 'admin_permission_grants owner all',
+       'admin_region_assignments owner all',
+       'admin_region_assignments country admin select',
+       'admin_permission_grants country admin select',
+       'admin_management self read', 'admin_region_assignments self read');
+  IF v_exp_chk IS NOT NULL THEN
+    v_bad := v_bad || format('unexpected policies on the three tables: %s | ', v_exp_chk);
+  END IF;
+
+  DROP TABLE IF EXISTS _shape_probe;
+
+  IF coalesce(v_bad, '') <> '' THEN
+    RAISE EXCEPTION '1302: a policy on an admin table is not the one this file writes: %', rtrim(v_bad, ' |');
+  END IF;
+END
+$shapes$;
+REVOKE ALL ON FUNCTION public._assert_admin_policy_shapes() FROM PUBLIC, anon, authenticated;
+
+
 -- Read back from the catalog rather than trusting the statements above. Two
 -- claims: every write policy reads the owner, and every non-owner SELECT is
 -- scoped by the row. The second is the one a name-based file cannot make, and it
 -- is why 534's `<t> admin read` cannot survive section 1.
 DO $post$
 DECLARE
-  v_bad text;
   v_n int;
 BEGIN
   -- Every policy on the three tables is compared against the text this file
@@ -241,97 +364,11 @@ BEGIN
   -- policies are `TO authenticated`, which is what makes `anon` match nothing on
   -- these tables; a later file, or a hand-written policy on production, that
   -- recreates one of them `TO public` would otherwise pass every assertion here.
-  WITH expect(tablename, policyname, cmd, qual, chk) AS (
-    VALUES
-      ('admin_management', 'admin_management owner all', 'ALL',
-       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
-      ('admin_permission_grants', 'admin_permission_grants owner all', 'ALL',
-       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
-      ('admin_region_assignments', 'admin_region_assignments owner all', 'ALL',
-       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
-      ('admin_region_assignments', 'admin_region_assignments country admin select', 'SELECT',
-       'public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL AND public._is_country_admin_uid(auth.uid()) AND public._region_in_scope(auth.uid(), region_id))',
-       ''),
-      ('admin_permission_grants', 'admin_permission_grants country admin select', 'SELECT',
-       'public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL AND public._is_country_admin_uid(auth.uid()) AND public._region_in_scope(auth.uid(), region_id))',
-       ''),
-      ('admin_management', 'admin_management self read', 'SELECT',
-       'admin_id = auth.uid()', ''),
-      ('admin_region_assignments', 'admin_region_assignments self read', 'SELECT',
-       'admin_id = auth.uid()', '')
-  ),
-  expr AS (
-    SELECT 'expected' AS side, e.tablename, e.policyname, e.cmd, NULL::text AS roles,
-           e.qual AS expr, 'qual' AS col
-      FROM expect e
-    UNION ALL
-    SELECT 'expected', e.tablename, e.policyname, e.cmd, NULL, e.chk, 'chk'
-      FROM expect e
-    UNION ALL
-    SELECT 'actual', p.tablename, p.policyname, p.cmd::text, array_to_string(p.roles, ','),
-           coalesce(p.qual, ''), 'qual'
-      FROM pg_policies p
-     WHERE p.schemaname = 'public'
-       AND p.tablename IN ('admin_management', 'admin_permission_grants', 'admin_region_assignments')
-    UNION ALL
-    SELECT 'actual', p.tablename, p.policyname, p.cmd::text, array_to_string(p.roles, ','),
-           coalesce(p.with_check, ''), 'chk'
-      FROM pg_policies p
-     WHERE p.schemaname = 'public'
-       AND p.tablename IN ('admin_management', 'admin_permission_grants', 'admin_region_assignments')
-  ),
-  tok AS (
-    SELECT x.side, x.tablename, x.policyname, x.cmd, x.roles, x.col, i.i AS pos, a.arr[i.i] AS tok,
-           array_to_string(a.arr[1:(i.i - 1)], '') AS prefix
-      FROM expr x
-      CROSS JOIN LATERAL (
-        SELECT string_to_array(
-                 trim(regexp_replace(replace(lower(x.expr), 'public.', ''), '([(),])', ' \1 ', 'g')),
-                 ' ') AS arr
-      ) a
-      CROSS JOIN LATERAL generate_subscripts(a.arr, 1) AS i(i)
-     WHERE a.arr[i.i] <> ''
-  ),
-  sig AS (
-    SELECT side, tablename, policyname, cmd, roles, col,
-           string_agg(tok || '@' || (
-             (length(prefix) - length(replace(prefix, '(', '')))
-             - (length(prefix) - length(replace(prefix, ')', '')))
-           ), ' ' ORDER BY pos) AS sig
-      FROM tok
-     GROUP BY side, tablename, policyname, cmd, roles, col
-  ),
-  per_policy AS (
-    SELECT side, tablename, policyname,
-           max(cmd) AS cmd, max(roles) AS roles,
-           max(sig) FILTER (WHERE col = 'qual') AS qual,
-           max(sig) FILTER (WHERE col = 'chk')  AS chk
-      FROM sig
-     GROUP BY side, tablename, policyname
-  )
-  SELECT string_agg(
-           format('%s.%s %s', coalesce(n.tablename, a.tablename), coalesce(n.policyname, a.policyname),
-             CASE
-               WHEN n.tablename IS NULL THEN 'is on the table and this file does not create it'
-               WHEN a.tablename IS NULL THEN 'is created by this file and is not on the table'
-               WHEN a.cmd IS DISTINCT FROM n.cmd THEN 'has cmd ' || a.cmd || ', expected ' || n.cmd
-               WHEN a.roles IS DISTINCT FROM 'authenticated' THEN
-                 'applies to roles {' || coalesce(a.roles, '') || '}, expected {authenticated}'
-               WHEN a.qual IS DISTINCT FROM n.qual THEN
-                 'USING is ' || coalesce(nullif(a.qual, ''), '<none>') || ', expected ' || coalesce(nullif(n.qual, ''), '<none>')
-               ELSE 'WITH CHECK is ' || coalesce(nullif(a.chk, ''), '<none>') || ', expected ' || coalesce(nullif(n.chk, ''), '<none>')
-             END), ' | ')
-    INTO v_bad
-    FROM (SELECT * FROM per_policy WHERE side = 'expected') n
-    FULL JOIN (SELECT * FROM per_policy WHERE side = 'actual') a
-      ON a.tablename = n.tablename AND a.policyname = n.policyname
-   WHERE n.tablename IS NULL
-      OR a.tablename IS NULL
-      OR a.cmd IS DISTINCT FROM n.cmd
-      OR a.roles IS DISTINCT FROM 'authenticated'
-      OR a.qual IS DISTINCT FROM n.qual
-      OR a.chk IS DISTINCT FROM n.chk;
+  PERFORM public._assert_admin_policy_shapes();
 
+  -- The count is not the check: seven policies of the right names with the wrong
+  -- commands, roles or predicates is exactly the state this file exists to
+  -- refuse, and only the shape assertion above can see it.
   SELECT count(*) INTO v_n
     FROM pg_policies p
    WHERE p.schemaname = 'public'

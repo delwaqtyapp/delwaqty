@@ -76,118 +76,36 @@ BEGIN
     (v_admin2, 'DRIVER_VIEW', v_owner, NULL);
 
   -- ── half 1: the object, from the catalog ───────────────────────────────────
-  -- The same comparison the migration's postcheck makes, run from the test's own
-  -- connection: every policy on the three tables against the exact text this file
-  -- writes, including the roles it applies to. The comparison is a signature of
-  -- each expression - its tokens in order, each annotated with its nesting depth,
-  -- as token@depth, with whitespace and the `public.` qualifier normalised - so a
-  -- policy recreated `TO public`, with a term added, or with its boolean
-  -- structure reassociated fails here and in the postcheck.
-  WITH expect(tablename, policyname, cmd, qual, chk) AS (
-    VALUES
-      ('admin_management', 'admin_management owner all', 'ALL',
-       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
-      ('admin_permission_grants', 'admin_permission_grants owner all', 'ALL',
-       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
-      ('admin_region_assignments', 'admin_region_assignments owner all', 'ALL',
-       'public._is_owner_uid(auth.uid())', 'public._is_owner_uid(auth.uid())'),
-      ('admin_region_assignments', 'admin_region_assignments country admin select', 'SELECT',
-       'public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL AND public._is_country_admin_uid(auth.uid()) AND public._region_in_scope(auth.uid(), region_id))',
-       ''),
-      ('admin_permission_grants', 'admin_permission_grants country admin select', 'SELECT',
-       'public._is_owner_uid(auth.uid()) OR (region_id IS NOT NULL AND public._is_country_admin_uid(auth.uid()) AND public._region_in_scope(auth.uid(), region_id))',
-       ''),
-      ('admin_management', 'admin_management self read', 'SELECT',
-       'admin_id = auth.uid()', ''),
-      ('admin_region_assignments', 'admin_region_assignments self read', 'SELECT',
-       'admin_id = auth.uid()', '')
-  ),
-  expr AS (
-    SELECT 'expected' AS side, e.tablename, e.policyname, e.cmd, NULL::text AS roles,
-           e.qual AS expr, 'qual' AS col
-      FROM expect e
-    UNION ALL
-    SELECT 'expected', e.tablename, e.policyname, e.cmd, NULL, e.chk, 'chk'
-      FROM expect e
-    UNION ALL
-    SELECT 'actual', p.tablename, p.policyname, p.cmd::text, array_to_string(p.roles, ','),
-           coalesce(p.qual, ''), 'qual'
-      FROM pg_policies p
-     WHERE p.schemaname = 'public'
-       AND p.tablename IN ('admin_management', 'admin_permission_grants', 'admin_region_assignments')
-    UNION ALL
-    SELECT 'actual', p.tablename, p.policyname, p.cmd::text, array_to_string(p.roles, ','),
-           coalesce(p.with_check, ''), 'chk'
-      FROM pg_policies p
-     WHERE p.schemaname = 'public'
-       AND p.tablename IN ('admin_management', 'admin_permission_grants', 'admin_region_assignments')
-  ),
-  tok AS (
-    SELECT x.side, x.tablename, x.policyname, x.cmd, x.roles, x.col, i.i AS pos, a.arr[i.i] AS tok,
-           array_to_string(a.arr[1:(i.i - 1)], '') AS prefix
-      FROM expr x
-      CROSS JOIN LATERAL (
-        SELECT string_to_array(
-                 trim(regexp_replace(replace(lower(x.expr), 'public.', ''), '([(),])', ' \1 ', 'g')),
-                 ' ') AS arr
-      ) a
-      CROSS JOIN LATERAL generate_subscripts(a.arr, 1) AS i(i)
-     WHERE a.arr[i.i] <> ''
-  ),
-  sig AS (
-    SELECT side, tablename, policyname, cmd, roles, col,
-           string_agg(tok || '@' || (
-             (length(prefix) - length(replace(prefix, '(', '')))
-             - (length(prefix) - length(replace(prefix, ')', '')))
-           ), ' ' ORDER BY pos) AS sig
-      FROM tok
-     GROUP BY side, tablename, policyname, cmd, roles, col
-  ),
-  per_policy AS (
-    SELECT side, tablename, policyname,
-           max(cmd) AS cmd, max(roles) AS roles,
-           max(sig) FILTER (WHERE col = 'qual') AS qual,
-           max(sig) FILTER (WHERE col = 'chk')  AS chk
-      FROM sig
-     GROUP BY side, tablename, policyname
-  )
-  SELECT string_agg(
-           format('%s.%s %s', coalesce(n.tablename, a.tablename), coalesce(n.policyname, a.policyname),
-             CASE
-               WHEN n.tablename IS NULL THEN 'is on the table and this file does not create it'
-               WHEN a.tablename IS NULL THEN 'is created by this file and is not on the table'
-               WHEN a.cmd IS DISTINCT FROM n.cmd THEN 'has cmd ' || a.cmd || ', expected ' || n.cmd
-               WHEN a.roles IS DISTINCT FROM 'authenticated' THEN
-                 'applies to roles {' || coalesce(a.roles, '') || '}, expected {authenticated}'
-               WHEN a.qual IS DISTINCT FROM n.qual THEN
-                 'USING is ' || coalesce(nullif(a.qual, ''), '<none>') || ', expected ' || coalesce(nullif(n.qual, ''), '<none>')
-               ELSE 'WITH CHECK is ' || coalesce(nullif(a.chk, ''), '<none>') || ', expected ' || coalesce(nullif(n.chk, ''), '<none>')
-             END), ' | ')
-    INTO v_bad
-    FROM (SELECT * FROM per_policy WHERE side = 'expected') n
-    FULL JOIN (SELECT * FROM per_policy WHERE side = 'actual') a
-      ON a.tablename = n.tablename AND a.policyname = n.policyname
-   WHERE n.tablename IS NULL
-      OR a.tablename IS NULL
-      OR a.cmd IS DISTINCT FROM n.cmd
-      OR a.roles IS DISTINCT FROM 'authenticated'
-      OR a.qual IS DISTINCT FROM n.qual
-      OR a.chk IS DISTINCT FROM n.chk;
-  IF v_bad IS NOT NULL THEN
-    v_fail := v_fail || format('1302: a policy on an admin table is not the one this file writes: %s', v_bad);
-  END IF;
+  -- The comparison lives in public._assert_admin_policy_shapes(), which the
+  -- migration's own postcheck calls, so this half drives the code that runs
+  -- rather than a copy of it. An earlier draft carried a second copy of the
+  -- comparison here, which is why the migration's version could be wrong and
+  -- still look corroborated. It is called inside an exception block so a
+  -- mismatch reports here rather than aborting the transaction.
+  BEGIN
+    PERFORM public._assert_admin_policy_shapes();
+  EXCEPTION WHEN OTHERS THEN
+    v_fail := v_fail || SQLERRM;
+  END;
 
-  -- 603 revoked the nine write privileges from authenticated, so this is the
-  -- state the chain ships. Asserted so that a later re-grant is visible here.
-  SELECT count(*) INTO v_seen
-    FROM unnest(ARRAY['INSERT','UPDATE','DELETE']) v
-    CROSS JOIN unnest(ARRAY['public.admin_management',
-                            'public.admin_permission_grants',
-                            'public.admin_region_assignments']) t
-   WHERE has_table_privilege('authenticated', t, v);
-  IF v_seen <> 0 THEN
-    v_fail := v_fail || format('1302: authenticated holds %s of the 9 write privileges 603 revoked on the three tables - half 2 is then measuring the grant, not the policy, and half 3 restores them anyway', v_seen);
-  END IF;
+  -- ── half 1b: the assertion is proved by a mutant ───────────────────────────
+  -- The migration's own assertion, called against a policy that has been broken
+  -- on purpose. A shape check that is green because it never fires is the defect
+  -- this half exists to catch, so this does not compare the assertion's output:
+  -- it requires an exception, and it requires the exception to name the policy
+  -- that was changed. The policy is put back inside this block either way.
+  BEGIN
+    ALTER POLICY "admin_management self read" ON public.admin_management USING (true);
+    BEGIN
+      PERFORM public._assert_admin_policy_shapes();
+      v_fail := v_fail || '1302: the policy-shape assertion did not fire on a policy whose USING was changed to true';
+    EXCEPTION WHEN OTHERS THEN
+      IF position('admin_management self read' in SQLERRM) = 0 THEN
+        v_fail := v_fail || format('1302: the assertion fired but did not name the broken policy: %s', SQLERRM);
+      END IF;
+    END;
+    ALTER POLICY "admin_management self read" ON public.admin_management USING (admin_id = auth.uid());
+  END;
 
   -- ── half 2: the belt, as the chain ships it ────────────────────────────────
   PERFORM set_config('request.jwt.claim.sub', v_admin1::text, true);

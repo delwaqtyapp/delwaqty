@@ -21,6 +21,18 @@
 -- present: the two halves are different claims and only the first says the
 -- rollback worked.
 
+-- ACTION REQUIRED AFTER A CLEAN RUN. This file does not touch the registry row,
+-- the same as every other rollback here: 1207:88-92 states the rule, and a
+-- rollback that edits the ledger is a second thing that can be wrong. What that
+-- costs is specific and easy to miss on this file: the applier refuses a
+-- migration at or below the registry's high-water, so with 1302 still recorded a
+-- re-apply is refused, and the scoped-read policies this rollback removes cannot
+-- be put back by the normal route until the row is gone. The operator removes it
+-- as its own statement before the next deployment:
+--     DELETE FROM supabase_migrations.schema_migrations WHERE version = '1302';
+-- ACTION REQUIRED: a rollback that leaves the ledger saying "applied" looks like
+-- success and behaves like a silent reversal.
+
 -- ── 1. remove everything on the three tables, by predicate ───────────────────
 DO $drop$
 DECLARE
@@ -119,3 +131,8 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- 1302 defines the policy-shape assertion as a function so the test can call the
+-- same code the migration runs. A rollback that leaves it behind leaves a
+-- callable assertion over tables whose policies it no longer describes.
+DROP FUNCTION IF EXISTS public._assert_admin_policy_shapes();

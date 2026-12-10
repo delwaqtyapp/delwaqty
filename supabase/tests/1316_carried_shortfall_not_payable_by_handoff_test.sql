@@ -167,9 +167,9 @@ BEGIN
   v_tap := public.confirm_handoff(v_o_short);
   PERFORM set_config('role', 'postgres', true);
 
-  -- The row state first: a mutant that leaves the guard dead must fail HERE, on the money, not on
-  -- the wording of the answer. The payload assertions come second, so a red names the defect
-  -- rather than the sentence that describes it.
+  -- The assertion nearest the money runs first: the first failure is the only one you get, so it
+  -- has to be the one that names the defect. Anywhere a suite checks a value and then the state
+  -- behind it, the state goes first.
   SELECT * INTO v_carry FROM public.driver_obligations WHERE id = v_carry_id;
   ASSERT v_carry.status = 'open',
     '1316: the carried 40 is no longer owed after confirm_handoff: the carry row is '

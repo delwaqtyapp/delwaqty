@@ -36,7 +36,7 @@
 --   * NO shop-QR cases (dropped in v10). NO merchants.remittance_window_hours
 --     case (the column was never added; §4a fixed 2h platform constant).
 BEGIN;
-SELECT plan(53);
+SELECT plan(54);
 SELECT lives_ok($setup$
 DO $do$
 DECLARE
@@ -5918,6 +5918,159 @@ END IF;
 END
 $do$;
 $s_arm$, '749 §4q-arm both arms warn on short cover and reserve nothing');
+
+-- ══════════════════════════════════════════════════════════════════════════════
+-- §4v-ON — the other direction of 1256's gate, on the path a real handover
+--   takes. §4v above proves that with the switch OFF the QR scan books no
+--   excess, carries the shortfall as the captain's open debt and tells the
+--   merchant nothing about insurance. That is one direction, and a gate that
+--   never fires is as wrong as one that always does: if 1256 had gated the
+--   branch shut for good, §4v would still pass and every under-insured handover
+--   would silently stop charging the merchant.
+--
+--   So this case runs the same scan with the switch ON and a shortfall larger
+--   than the captain's cover: 400 owed, 100 remitted, 300 short, 100 of cover,
+--   200 excess. It asserts the ledger row first, because the row is the
+--   property. The notice is asserted by presence and by the one phrase that
+--   carries the meaning - he accepted the captain after both warnings - and
+--   not by its prose, because exact copy assertions rot the first time someone
+--   rewords a message and then the test fails for a reason nobody cares about.
+-- ══════════════════════════════════════════════════════════════════════════════
+SELECT lives_ok($s_on$
+DO $do$
+DECLARE
+  ow uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'ow');
+  c uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'c');
+  mu uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'mu');
+  du uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'du');
+  m1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'm1');
+  d1 uuid := (SELECT f.v FROM _749_fx f WHERE f.k = 'd1');
+  o uuid;
+  tok text;
+  v jsonb;
+  v_bal numeric;
+  v_res numeric;
+  v_pre numeric;
+BEGIN
+-- The switch, stated here rather than inherited from whichever section ran
+-- last: a case that quietly ran in the closed state would prove nothing.
+PERFORM set_config('request.jwt.claim.sub',ow::text,true);
+PERFORM set_config('role','authenticated',true);
+PERFORM public.owner_set_insurance_enabled(true,'749 fixture: §4v-ON needs the switch ON');
+PERFORM set_config('role','none',true);
+IF NOT (SELECT insurance_enabled FROM public.insurance_settings WHERE id=1) THEN
+  RAISE EXCEPTION '§4v-ON: the switch must be ON before this case can mean anything';
+END IF;
+-- Save d1's insurance state; restored at the end of the case.
+SELECT balance, reserved INTO v_bal, v_res FROM public.driver_insurance_accounts WHERE driver_id=d1;
+-- Exactly 100 of AVAILABLE cover (balance - reserved): the consume below is
+-- capped there, so the excess is 200 by construction rather than by how much
+-- cover d1 happens to have left after the sections above.
+UPDATE public.driver_insurance_accounts SET balance = reserved + 100, updated_at = now()
+ WHERE driver_id=d1;
+-- The number the case starts from, read back rather than derived: the cover is
+-- set on top of whatever the sections above left reserved, so "the balance
+-- before" is not the balance saved earlier.
+SELECT balance INTO v_pre FROM public.driver_insurance_accounts WHERE driver_id=d1;
+-- The QR scan settles EVERY open goods obligation between this captain and this
+-- merchant in one loop, so the case needs exactly one: clear whatever earlier
+-- sections left open for the pair (this file rolls back at the end).
+DELETE FROM public.driver_obligations
+ WHERE driver_id=d1 AND merchant_id=m1 AND kind='goods' AND status='open';
+o := gen_random_uuid();
+INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,payment_status,
+  payment_method,subtotal,delivery_fee,total_amount)
+VALUES (o,c,m1,d1,'delivered','pending','cash',400,15,415);
+INSERT INTO public.driver_obligations(driver_id,order_id,merchant_id,kind,amount,owed_to,due_at)
+VALUES (d1,o,m1,'goods',400,'merchant',now()+interval '2 hours');
+IF (SELECT count(*) FROM public.driver_obligations
+     WHERE driver_id=d1 AND merchant_id=m1 AND kind='goods' AND status='open') <> 1 THEN
+  RAISE EXCEPTION '§4v-ON: exactly one open goods obligation (d1 -> m1) must exist before the scan';
+END IF;
+-- 533-shape fixture rows for the scan: every commission-posting call site
+-- carries its fixture rows, and the switch is what this case varies.
+INSERT INTO public.direct_handoffs(order_id,merchant_id,driver_id,amount,state)
+VALUES (o,m1,d1,400,'pending') ON CONFLICT (order_id) DO NOTHING;
+BEGIN
+  INSERT INTO public.order_direct_payments(order_id, merchant_id, method_kind, payee_snapshot, state)
+  VALUES (o, m1, 'instapay', '749 fixture', 'awaiting_payment') ON CONFLICT DO NOTHING;
+EXCEPTION WHEN OTHERS THEN
+  RAISE EXCEPTION '§4v-ON fixture: cannot create order_direct_payments row — see TEST_NOTES: %', SQLERRM;
+END;
+-- The merchant issues a token for the 100 he actually received.
+PERFORM set_config('request.jwt.claim.sub',mu::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.merchant_create_remittance_token(100);
+IF NOT coalesce((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4v-ON: merchant_create_remittance_token must succeed, got %', v::text;
+END IF;
+PERFORM set_config('role','none',true);
+tok := v->>'token';
+IF tok IS NULL THEN RAISE EXCEPTION '§4v-ON: merchant_create_remittance_token created no token row'; END IF;
+PERFORM set_config('request.jwt.claim.sub',du::text,true);
+PERFORM set_config('role','authenticated',true);
+v := public.captain_confirm_remittance_qr(tok);
+PERFORM set_config('role','none',true);
+IF NOT coalesce((v->>'ok')::boolean,false) THEN
+  RAISE EXCEPTION '§4v-ON: the scan must complete with the switch ON, got %', v::text;
+END IF;
+-- THE PROPERTY: with the switch ON the excess is booked on the merchant.
+IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='merchant_borne_excess' AND amount=200) THEN
+  RAISE EXCEPTION '§4v-ON: the scan must book merchant_borne_excess 200 while the switch is ON';
+END IF;
+-- The cap still holds: only the 100 his cover could pay is credited to him.
+IF NOT EXISTS (SELECT 1 FROM public.merchant_cash_ledger
+    WHERE merchant_id=m1 AND order_id=o AND kind='stop_remittance_shortfall' AND amount=100) THEN
+  RAISE EXCEPTION '§4v-ON: the merchant must be credited only the 100 consumed (capped at available cover)';
+END IF;
+IF (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1) <> v_pre - 100 THEN
+  RAISE EXCEPTION '§4v-ON: the captain cover must be debited exactly the 100 it covered, balance % not %',
+    (SELECT balance FROM public.driver_insurance_accounts WHERE driver_id=d1), v_pre - 100;
+END IF;
+-- The row settles for the cash that arrived and records the shortfall.
+IF (SELECT status FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'settled'
+   OR (SELECT settled_via FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 'stop_remittance'
+   OR (SELECT settled_amount FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 100
+   OR (SELECT shortfall FROM public.driver_obligations WHERE order_id=o AND kind='goods') <> 300 THEN
+  RAISE EXCEPTION '§4v-ON: the settled row must read settled_via stop_remittance, settled 100, shortfall 300, got %',
+    (SELECT status || '/' || COALESCE(settled_via,'-') || '/' || settled_amount::text || '/' || shortfall::text
+       FROM public.driver_obligations WHERE order_id=o AND kind='goods');
+END IF;
+-- Nothing is carried: the carry is 1256's closed-state behaviour and must not
+-- leak into the open state.
+IF EXISTS (SELECT 1 FROM public.driver_obligations
+            WHERE order_id=o AND kind='goods' AND status='open') THEN
+  RAISE EXCEPTION '§4v-ON: the open switch must not carry a shortfall as a new debt';
+END IF;
+-- The payload reports the same arithmetic the ledger holds.
+IF (v->>'merchant_borne_excess')::numeric <> 200
+   OR (v->>'shortfall_from_insurance')::numeric <> 300 THEN
+  RAISE EXCEPTION '§4v-ON: the scan must report excess 200 and shortfall 300, got %', v::text;
+END IF;
+-- A notice went out, and it carries the meaning: he accepted this captain after
+-- both warnings. Pinned phrase, not the sentence.
+IF NOT EXISTS (SELECT 1 FROM public.notifications
+    WHERE user_id=ow AND type='insurance_shortfall_dispute'
+      AND data->>'order_id' = o::text
+      AND (data->>'excess')::numeric = 200
+      AND position('هو وافق على الكابتن بعد التنبيهين' IN body) > 0) THEN
+  RAISE EXCEPTION '§4v-ON: the owner dispute notice must exist for this order with excess 200 and the acceptance phrase';
+END IF;
+-- And never the closed-state copy, which 1256 removed from the function.
+IF EXISTS (SELECT 1 FROM public.notifications
+    WHERE user_id=ow AND type='insurance_shortfall_dispute'
+      AND data->>'order_id' = o::text
+      AND position('ميزة التأمين مغلقة' IN body) > 0) THEN
+  RAISE EXCEPTION '§4v-ON: the open switch must never produce the closed-state insurance clause';
+END IF;
+-- restore d1's insurance and clear the case's rows
+UPDATE public.driver_insurance_accounts SET balance=v_bal, reserved=v_res WHERE driver_id=d1;
+DELETE FROM public.driver_earnings WHERE order_id=o;
+DELETE FROM public.driver_obligations WHERE order_id=o;
+DELETE FROM public.orders WHERE id=o;
+END $do$;
+$s_on$, '749 §4v-ON (1256) — with the switch ON the QR scan still books the excess on the merchant and still tells him');
 
 SELECT * FROM finish();
 ROLLBACK;

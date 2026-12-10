@@ -3,11 +3,20 @@
 -- the ACL and the INSTEAD OF UPDATE trigger.
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
+--
+-- Every refusal in this file is RAISE EXCEPTION, never ASSERT: plpgsql.check_asserts is a
+-- session setting, and a refusal that a session setting can disable is not a refusal. The
+-- message is passed as a parameter to a bare '%' rather than written as the format string,
+-- so a message that later gains a percent sign still raises the sentence it means to.
+
 DO $a0$
 BEGIN
-  ASSERT to_regclass('public.deliveries') IS NOT NULL, 'rollback: deliveries view missing';
-  ASSERT position('_admin_write_scope' in pg_get_viewdef('public.deliveries'::regclass)) > 0,
-    'rollback: 653 is not applied - nothing to roll back';
+  IF to_regclass('public.deliveries') IS NULL THEN
+    RAISE EXCEPTION '%', 'rollback: deliveries view missing';
+  END IF;
+  IF NOT (position('_admin_write_scope' in pg_get_viewdef('public.deliveries'::regclass)) > 0) THEN
+    RAISE EXCEPTION '%', 'rollback: 653 is not applied - nothing to roll back';
+  END IF;
 END $a0$;
 
 DROP VIEW public.deliveries;
@@ -97,15 +106,23 @@ DO $do$
 DECLARE
   v_def text := pg_get_viewdef('public.deliveries'::regclass);
 BEGIN
-  ASSERT position('_admin_write_scope' in v_def) = 0, 'rollback: identity branch still present';
-  ASSERT position('_merchant_region_id' in v_def) = 0, 'rollback: region branch still present';
-  ASSERT position('_offer_area_only' in v_def) > 0, 'rollback: 577 address mask lost';
-  ASSERT has_table_privilege('authenticated', 'public.deliveries', 'SELECT')
+  IF NOT (position('_admin_write_scope' in v_def) = 0) THEN
+    RAISE EXCEPTION '%', 'rollback: identity branch still present';
+  END IF;
+  IF NOT (position('_merchant_region_id' in v_def) = 0) THEN
+    RAISE EXCEPTION '%', 'rollback: region branch still present';
+  END IF;
+  IF NOT (position('_offer_area_only' in v_def) > 0) THEN
+    RAISE EXCEPTION '%', 'rollback: 577 address mask lost';
+  END IF;
+  IF NOT (has_table_privilege('authenticated', 'public.deliveries', 'SELECT')
      AND has_table_privilege('authenticated', 'public.deliveries', 'UPDATE')
-     AND NOT has_table_privilege('anon', 'public.deliveries', 'SELECT'),
-    'rollback: deliveries ACL not restored';
-  ASSERT EXISTS (SELECT 1 FROM pg_trigger
+     AND NOT has_table_privilege('anon', 'public.deliveries', 'SELECT')) THEN
+    RAISE EXCEPTION '%', 'rollback: deliveries ACL not restored';
+  END IF;
+  IF NOT (EXISTS (SELECT 1 FROM pg_trigger
                   WHERE tgrelid = 'public.deliveries'::regclass
-                    AND tgname = 'deliveries_view_update'),
-    'rollback: deliveries_view_update trigger missing';
+                    AND tgname = 'deliveries_view_update')) THEN
+    RAISE EXCEPTION '%', 'rollback: deliveries_view_update trigger missing';
+  END IF;
 END $do$;

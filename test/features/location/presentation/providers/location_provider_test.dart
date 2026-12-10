@@ -880,4 +880,66 @@ void main() {
       expect(serviceChecks, 1);
     });
   });
+
+  group('acceptGoogleGeocodeBody', () {
+    test('a non-OK body is logged with status and error_message, returns null', () {
+      final result = UserLocationNotifier.acceptGoogleGeocodeBody(
+        200,
+        '{"status":"REQUEST_DENIED",'
+        '"error_message":"API key not authorised for this API","results":[]}',
+        mockLogger,
+      );
+
+      expect(result, isNull);
+      final logged = verify(
+        () => mockLogger.w(captureAny()),
+      ).captured.cast<String>();
+      expect(logged, hasLength(1));
+      expect(
+        logged.single,
+        allOf(contains('REQUEST_DENIED'), contains('API key not authorised')),
+      );
+    });
+
+    test('ZERO_RESULTS is logged and returns null, because it cannot supply '
+        'address components', () {
+      final result = UserLocationNotifier.acceptGoogleGeocodeBody(
+        200,
+        '{"status":"ZERO_RESULTS","results":[]}',
+        mockLogger,
+      );
+
+      expect(result, isNull);
+      final logged = verify(
+        () => mockLogger.w(captureAny()),
+      ).captured.cast<String>();
+      expect(logged.single, contains('ZERO_RESULTS'));
+    });
+
+    test('a transport status that is not 200 is logged and returns null', () {
+      final result = UserLocationNotifier.acceptGoogleGeocodeBody(
+        500,
+        'not json at all',
+        mockLogger,
+      );
+
+      expect(result, isNull);
+      final logged = verify(
+        () => mockLogger.w(captureAny()),
+      ).captured.cast<String>();
+      expect(logged.single, contains('HTTP 500'));
+    });
+
+    test('an OK body is returned untouched and logs nothing', () {
+      final result = UserLocationNotifier.acceptGoogleGeocodeBody(
+        200,
+        '{"status":"OK","results":[{"address_components":[]}]}',
+        mockLogger,
+      );
+
+      expect(result, isNotNull);
+      expect(result!['status'], 'OK');
+      verifyNever(() => mockLogger.w(any()));
+    });
+  });
 }

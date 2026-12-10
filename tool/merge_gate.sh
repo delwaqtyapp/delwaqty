@@ -1077,6 +1077,23 @@ PRODUCED BY: |" 2)" \
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
   anchor_case "zag a registry read from outside the script's own directory is refused" 1 "$GW" "$tmp/script_rel.sh"
 
+  # --- the step summary names the head it judged ----------------------------------------------
+  # The only artefact a human reads to see what the gate decided and at which head. The line used to
+  # put $head in backticks inside a double-quoted string, so the shell ran the sha as a command: the
+  # summary printed "at" with nothing after it and the job log carried "command not found".
+  local sm="$tmp/summary.md" sm_ok=1 sm_why=""
+  : > "$sm"; : > "$tmp/sm.err"
+  GITHUB_STEP_SUMMARY="$sm" write_step_summary 1677 "$head" "VERDICT: GO" 2> "$tmp/sm.err"
+  grep -q "## merge gate: #1677 at $head" "$sm" \
+    || { sm_ok=0; sm_why="$sm_why; the summary does not name the head, its first line is: $(head -1 "$sm")"; }
+  grep -q 'VERDICT: GO' "$sm" || { sm_ok=0; sm_why="$sm_why; the summary lost the verdict text"; }
+  if [ -s "$tmp/sm.err" ]; then
+    sm_ok=0; sm_why="$sm_why; it wrote $(wc -c < "$tmp/sm.err" | tr -d ' ') bytes to stderr: $(head -1 "$tmp/sm.err")"
+  fi
+  if [ "$sm_ok" = 1 ]; then pass=$((pass+1)); echo "PASS  zsm1 the step summary names the head it judged and writes nothing to stderr"
+  else failn=$((failn+1)); echo "FAIL  zsm1 the step summary names the head it judged and writes nothing to stderr:$sm_why"; fi
+  sed 's/^/      /' "$sm"
+
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1127,6 +1144,7 @@ mutations() {
   mutate raw_producer_field zph
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate summary_backticks zsm1
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1191,6 +1209,26 @@ judge_head() { # <dir> [approved] [produced_raw]
     return 4
   fi
   gate "$dir" "$produced" "$approved" "$produced_raw"
+}
+
+# The step summary is the only artefact a human reads to see what the gate decided and at which head.
+# It must print the sha, not run it: this line was `at `$head``, and inside double quotes that is a
+# command substitution, so the shell executed the sha and the summary carried "line 1264: <sha>:
+# command not found" where the head it judged should be.
+write_step_summary() { # <pr> <head> <verdict text>
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] || return 0
+  if [ "$MUTANT" = "summary_backticks" ]; then
+    # The mutant has to reproduce what the shell did, not merely print a backtick. Written as
+    # `echo "...#$1 at `$2`"` the backticks are a command substitution: the shell runs the sha,
+    # the summary loses it, and stderr carries "command not found". Rebuilding that through eval
+    # is the same evaluation with the pattern nowhere in this file for a reader to copy.
+    local q='`'
+    eval "echo \"## merge gate: #$1 at ${q}$2${q}\"" >> "$GITHUB_STEP_SUMMARY"
+    { echo '```'; printf '%s\n' "$3"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    return 0
+  fi
+  { echo "## merge gate: #$1 at $2"; echo '```'; printf '%s\n' "$3"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  return 0
 }
 
 live() {
@@ -1261,7 +1299,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    write_step_summary "$n" "$head" "$(judge_head "$dir" 2>&1)"
   fi
   rm -rf "$dir"
   return $rc

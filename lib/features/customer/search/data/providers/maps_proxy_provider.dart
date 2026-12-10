@@ -1,29 +1,30 @@
-import 'dart:convert';
+import 'dart:async';
 
-import 'package:delwaqty/services/maps/android_cert_headers.dart';
-import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:delwaqty/features/customer/search/domain/entities/geo_point.dart';
 import 'package:delwaqty/features/customer/search/domain/entities/place_details.dart';
 import 'package:delwaqty/features/customer/search/domain/entities/place_suggestion.dart';
 import 'package:delwaqty/features/customer/search/domain/entities/search_session.dart';
 import 'package:delwaqty/features/customer/search/domain/geocoding_provider.dart';
+import 'package:delwaqty/services/maps/maps_proxy_client.dart';
 
-class GooglePlacesProvider implements GeocodingProvider {
-  GooglePlacesProvider({
-    required this._apiKey,
-    http.Client? client,
-    this.regionCode = 'eg',
-  }) : _client = client ?? http.Client();
+/// Server-backed [GeocodingProvider] (step 3 of the Maps REST → backend move).
+///
+/// Places / Geocoding calls go through the `maps-proxy` edge function, which
+/// holds the Google server key. The client never sees a Maps key and never
+/// calls Google's Maps webservices directly. The session token is created
+/// client-side and forwarded to the proxy unchanged, so billing sessions
+/// still start on the first keystroke, not per keystroke.
+class MapsProxyProvider implements GeocodingProvider {
+  MapsProxyProvider({required SupabaseClient client, this.regionCode = 'eg'})
+    : _proxy = MapsProxyClient(client: client);
 
-  final String _apiKey;
-  final http.Client _client;
+  final MapsProxyClient _proxy;
   final String regionCode;
 
-  static const _base = 'maps.googleapis.com';
-
   @override
-  String get id => 'google_places';
+  String get id => 'maps_proxy';
 
   @override
   bool get usesSessionTokens => true;
@@ -40,15 +41,17 @@ class GooglePlacesProvider implements GeocodingProvider {
       'input': query,
       'language': languageCode,
       'components': 'country:$regionCode',
-      'key': _apiKey,
     };
-    if (session != null) params['sessiontoken'] = session.token;
     if (origin != null) {
       params['location'] = '${origin.latitude},${origin.longitude}';
       params['radius'] = '50000';
       params['origin'] = '${origin.latitude},${origin.longitude}';
     }
-    final data = await _get('/maps/api/place/autocomplete/json', params);
+    final data = await _call(
+      kind: 'autocomplete',
+      params: params,
+      sessionToken: session?.token,
+    );
     final predictions = (data['predictions'] as List?) ?? const [];
     return predictions
         .map((p) {
@@ -78,14 +81,15 @@ class GooglePlacesProvider implements GeocodingProvider {
     required String languageCode,
     SearchSession? session,
   }) async {
-    final params = <String, String>{
-      'place_id': placeId,
-      'language': languageCode,
-      'fields': 'place_id,name,formatted_address,geometry,type',
-      'key': _apiKey,
-    };
-    if (session != null) params['sessiontoken'] = session.token;
-    final data = await _get('/maps/api/place/details/json', params);
+    final data = await _call(
+      kind: 'details',
+      params: {
+        'place_id': placeId,
+        'language': languageCode,
+        'fields': 'place_id,name,formatted_address,geometry,type',
+      },
+      sessionToken: session?.token,
+    );
     final result = data['result'] as Map<String, dynamic>?;
     if (result == null) {
       throw const GeocodingException(GeocodingErrorKind.notFound);
@@ -98,12 +102,13 @@ class GooglePlacesProvider implements GeocodingProvider {
     required GeoPoint point,
     required String languageCode,
   }) async {
-    final params = <String, String>{
-      'latlng': '${point.latitude},${point.longitude}',
-      'language': languageCode,
-      'key': _apiKey,
-    };
-    final data = await _get('/maps/api/geocode/json', params);
+    final data = await _call(
+      kind: 'reverse-geocode',
+      params: {
+        'latlng': '${point.latitude},${point.longitude}',
+        'language': languageCode,
+      },
+    );
     final results = (data['results'] as List?) ?? const [];
     if (results.isEmpty) return null;
     final first = results.first as Map<String, dynamic>;
@@ -132,20 +137,13 @@ class GooglePlacesProvider implements GeocodingProvider {
     String? keyword,
     int radiusMeters = 1500,
   }) async {
-    final params = <String, String>{
-      'location': '${point.latitude},${point.longitude}',
-      'radius': '$radiusMeters',
-      'language': languageCode,
-      'key': _apiKey,
-    };
-    if (keyword != null && keyword.trim().isNotEmpty) {
-      params['keyword'] = keyword;
-    }
-    final data = await _get('/maps/api/place/nearbysearch/json', params);
-    final results = (data['results'] as List?) ?? const [];
-    return results
-        .map((r) => _detailsFromResult(r as Map<String, dynamic>))
-        .toList();
+    // The maps-proxy (v1) has no nearbySearch kind and no live caller
+    // reaches this method. Fail loudly rather than silently returning
+    // nothing; serving it needs a nearbySearch kind in the proxy.
+    throw const GeocodingException(
+      GeocodingErrorKind.unknown,
+      'nearbySearch is not served by the maps proxy',
+    );
   }
 
   PlaceDetails _detailsFromResult(Map<String, dynamic> result) {
@@ -173,54 +171,37 @@ class GooglePlacesProvider implements GeocodingProvider {
     );
   }
 
-  Future<Map<String, dynamic>> _get(
-    String path,
-    Map<String, String> params,
-  ) async {
-    if (_apiKey.isEmpty) {
-      throw const GeocodingException(
-        GeocodingErrorKind.denied,
-        'Missing Maps API key',
-      );
-    }
-    final uri = Uri.https(_base, path, params);
-    http.Response response;
+  Future<Map<String, dynamic>> _call({
+    required String kind,
+    required Map<String, String> params,
+    String? sessionToken,
+  }) async {
     try {
-      response = await _client
-          .get(uri, headers: await androidMapsCertHeaders())
-          .timeout(const Duration(seconds: 10));
-    } on Exception catch (e) {
-      throw GeocodingException(GeocodingErrorKind.network, e.toString());
-    }
-    if (response.statusCode == 429) {
-      throw const GeocodingException(GeocodingErrorKind.rateLimited);
-    }
-    if (response.statusCode != 200) {
-      throw GeocodingException(
-        GeocodingErrorKind.network,
-        'HTTP ${response.statusCode}',
+      return await _proxy.call(
+        kind: kind,
+        params: params,
+        sessionToken: sessionToken,
       );
+    } on MapsProxyException catch (e) {
+      throw GeocodingException(_kindOf(e.error), e.detail);
     }
-    final body = json.decode(response.body) as Map<String, dynamic>;
-    final status = body['status'] as String? ?? 'UNKNOWN_ERROR';
-    switch (status) {
-      case 'OK':
-      case 'ZERO_RESULTS':
-        return body;
-      case 'OVER_QUERY_LIMIT':
-        throw const GeocodingException(GeocodingErrorKind.rateLimited);
-      case 'REQUEST_DENIED':
-        throw GeocodingException(
-          GeocodingErrorKind.denied,
-          body['error_message'] as String?,
-        );
-      case 'NOT_FOUND':
-        throw const GeocodingException(GeocodingErrorKind.notFound);
+  }
+
+  static GeocodingErrorKind _kindOf(String error) {
+    switch (error) {
+      case 'rateLimited':
+        return GeocodingErrorKind.rateLimited;
+      case 'denied':
+      case 'unconfigured_maps_server_key':
+        // The server key is not set: the client-side equivalent of the
+        // old "missing key" refusal.
+        return GeocodingErrorKind.denied;
+      case 'notFound':
+        return GeocodingErrorKind.notFound;
+      case 'network':
+        return GeocodingErrorKind.network;
       default:
-        throw GeocodingException(
-          GeocodingErrorKind.unknown,
-          body['error_message'] as String?,
-        );
+        return GeocodingErrorKind.unknown;
     }
   }
 }

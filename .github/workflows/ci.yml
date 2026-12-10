@@ -210,6 +210,23 @@ jobs:
           fi
           python3 tool/check_rollback_file.py --base-ref "origin/$BASE_REF"
 
+      - name: Rollback completeness and the chain registry
+        # These three used to sit at the end of the step above, after two `exit 0`s that fire when
+        # there is no base branch (a push, a dispatch, a merge group) and when the base carries no
+        # baseline file. Both exits are correct for the baseline rule and both skipped these three
+        # checks silently, so on every event except a pull request they did not run at all.
+        #
+        # A step that calls a script which no longer exists must be red rather than green: the
+        # name of a checker is not the checker, and a renamed or deleted file would leave this
+        # step succeeding while it ran nothing.
+        run: |
+          set -euo pipefail
+          for f in tool/check_rollback_coverage.py tool/check_chain_registry.py; do
+            if [ ! -f "$f" ]; then
+              echo "REFUSED: $f does not exist, so this step would run nothing and pass"
+              exit 1
+            fi
+          done
           # Parsing is not completeness: 749's rollback parsed fine and still
           # left a cron job and a trigger pointing at dropped functions.
           python3 tool/check_rollback_coverage.py

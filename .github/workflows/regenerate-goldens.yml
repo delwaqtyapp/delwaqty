@@ -6,6 +6,13 @@ name: Regenerate goldens (one-off)
 # part of this job (the carriers lane adds it separately); this regenerates
 # only the goldens the test file already has (shop + driver).
 on:
+  # workflow_dispatch is the interface: dispatch with ref + sha + test_file.
+  # push on this branch is the bootstrapper: GitHub only registers a
+  # workflow for dispatch once the file is on the default branch, so the
+  # push that lands this file is what starts the first run. After the file
+  # is on master, dispatch is the only trigger that should be used.
+  push:
+    branches: [muse/regenerate-goldens-1122]
   workflow_dispatch:
     inputs:
       ref:
@@ -26,6 +33,13 @@ on:
 
 env:
   FLUTTER_VERSION: '3.50.1'
+  # The recorded head. On workflow_dispatch these come from the inputs; on
+  # the bootstrapping push the inputs context is empty, so the defaults
+  # below are the same recorded values. Either way the job regenerates on
+  # exactly this head, never on a local rebuild.
+  TARGET_REF: ${{ inputs.ref || 'feat/handoff-deadlock-1122' }}
+  TARGET_SHA: ${{ inputs.sha || '836c438e4237bbae90ff91353af96bf27ea10979' }}
+  TARGET_TEST: ${{ inputs.test_file || 'test/features/provider/merchant/pending_handoffs_scope_golden_test.dart' }}
 
 jobs:
   regenerate-goldens:
@@ -35,14 +49,14 @@ jobs:
       - name: Check out the recorded head
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.sha }}
+          ref: ${{ env.TARGET_SHA }}
           fetch-depth: 1
       - name: Verify the checked-out head
         run: |
           echo "checked-out sha: $(git rev-parse HEAD)"
-          echo "expected sha: ${{ inputs.sha }}"
-          echo "ref: ${{ inputs.ref }}"
-          test "$(git rev-parse HEAD)" = "${{ inputs.sha }}" || { echo "HEAD does not match the recorded sha"; exit 1; }
+          echo "expected sha: ${{ env.TARGET_SHA }}"
+          echo "ref: ${{ env.TARGET_REF }}"
+          test "$(git rev-parse HEAD)" = "${{ env.TARGET_SHA }}" || { echo "HEAD does not match the recorded sha"; exit 1; }
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
@@ -63,7 +77,7 @@ jobs:
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Regenerate goldens
-        run: flutter test --update-goldens ${{ inputs.test_file }}
+        run: flutter test --update-goldens ${{ env.TARGET_TEST }}
       - name: Hash the regenerated goldens
         run: |
           echo "--- regenerated goldens ---"

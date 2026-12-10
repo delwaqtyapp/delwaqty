@@ -114,6 +114,7 @@ Before writing ANY code:
 - [ ] Read `docs/HANDOFF/` (all files)
 - [ ] Read `AGENTS.md` (this file)
 - [ ] Read `SESSION_STATUS.md`
+- [ ] Read `docs/factory/RULES.md` (permanent rules — read before acting; a rule that lives only in a conversation is not a rule)
 - [ ] Understand the current architecture
 
 ## 2. SESSION_STATUS.md — Continuous Update

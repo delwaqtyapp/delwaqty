@@ -220,6 +220,12 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND', 'penalty_id', p_penalty_id);
   END IF;
+  -- 361's region scope on the row itself, the same test 1339's settle door and 1344's
+  -- five admin functions apply. is_admin() says he may waive a penalty; the region says
+  -- whose. Without it a scoped admin cancels another region's debt.
+  IF NOT public._admin_scope_allows(public._merchant_region(v_row.merchant_id)) THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN', 'penalty_id', p_penalty_id);
+  END IF;
   IF v_row.state = 'collected' THEN
     -- Money already moved. A waiver here would say a collected debt was never
     -- owed, and the collection would have no record left behind it.
@@ -272,7 +278,8 @@ GRANT EXECUTE ON FUNCTION public.admin_waive_merchant_penalty(uuid, text) TO aut
 -- A function rather than a view because the split columns (captain_share,
 -- platform_share) must not be readable by a merchant, and a view with
 -- security_invoker would hand them to anyone the table grants reach. The guard is
--- is_admin() and the grants are the door.
+-- is_admin(), 361's region scope on each row, and the grants are the door: a scoped admin
+-- reads the penalties of the regions he covers and no others.
 CREATE OR REPLACE FUNCTION public.admin_list_merchant_penalties(
   p_state text DEFAULT NULL::text,
   p_limit integer DEFAULT 100
@@ -346,7 +353,8 @@ BEGIN
          ORDER BY (x.state = 'open') DESC, x.created_at DESC
          LIMIT 1
       ) a ON true
-     WHERE v_state IS NULL OR p.state = v_state
+     WHERE (v_state IS NULL OR p.state = v_state)
+       AND public._admin_scope_allows(public._merchant_region(p.merchant_id))
      ORDER BY p.created_at ASC
      LIMIT greatest(least(coalesce(p_limit, 100), 500), 1);
 END;
@@ -427,6 +435,23 @@ BEGIN
   IF v_def ~* 'set[^;]*state[[:space:]]*=[[:space:]]*''collected'''
      OR v_def ~* 'set[^;]*collected_at[[:space:]]*=' THEN
     RAISE EXCEPTION '1350 postcheck: admin_waive_merchant_penalty writes the collected state, so waive and collect have been merged';
+  END IF;
+
+  -- Both admin doors apply the region scope, and the guard sits where it decides the
+  -- write rather than somewhere later in the body. A presence check alone would pass a
+  -- later migration that reinstated the unguarded shape beside it, so each of these
+  -- asserts the unguarded path is *gone*: for the waiver, the scope test must appear
+  -- before the collected check that precedes the UPDATE; for the list, the state filter
+  -- must no longer stand alone, or the rows and the scope disagree.
+  IF position('_admin_scope_allows' IN split_part(v_def, 'IF v_row.state = ''collected'' THEN', 1)) = 0 THEN
+    RAISE EXCEPTION '1350 postcheck: admin_waive_merchant_penalty reaches the collected check without the admin region scope in front of it, so a scoped admin can waive another region''s penalty';
+  END IF;
+  v_def := pg_get_functiondef('public.admin_list_merchant_penalties(text, integer)'::regprocedure);
+  IF position('WHERE v_state IS NULL OR p.state = v_state' IN v_def) > 0 THEN
+    RAISE EXCEPTION '1350 postcheck: admin_list_merchant_penalties still selects on the state alone, so a scoped admin reads every region''s penalties';
+  END IF;
+  IF position('_admin_scope_allows' IN v_def) = 0 THEN
+    RAISE EXCEPTION '1350 postcheck: admin_list_merchant_penalties does not apply the admin region scope at all';
   END IF;
 
   -- The merchant reads his appeal state. This one is read off the body rather

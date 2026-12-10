@@ -32,6 +32,10 @@ BEGIN
   -- 837 A: signatures and grants
   ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text,numeric)') IS NOT NULL,
     '837 A: the six-argument close is missing';
+  -- exact-identity lookup: the five-argument form is gone because 837 dropped it
+  -- (837_shift_float_correction.sql:656) before installing the six-argument one,
+  -- whose trailing default keeps five-argument CALLS working. Paired with the
+  -- presence assertion above, so this cannot pass on a chain that never ran 837.
   ASSERT to_regprocedure('public.cashier_daily_close(uuid,uuid,numeric,uuid,text)') IS NULL,
     '837 A: a five-argument close survived next to the six-argument one';
   ASSERT NOT has_function_privilege('anon',

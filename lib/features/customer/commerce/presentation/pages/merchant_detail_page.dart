@@ -74,17 +74,37 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
     final productRepo = ref.read(productRepositoryProvider);
     final reviewRepo = ref.read(reviewRepositoryProvider);
 
-    _merchantFuture = merchantRepo.getMerchantById(widget.merchantId);
-    _allProductsFuture = productRepo.getProducts(merchantId: widget.merchantId);
-    _categoriesFuture = _loadCategories();
-    _filteredProductsFuture = productRepo.getProducts(
-      merchantId: widget.merchantId,
-      categoryId: _selectedCategoryId,
+    _merchantFuture = _observed(
+      merchantRepo.getMerchantById(widget.merchantId),
     );
-    _reviewsFuture = reviewRepo.getMerchantReviews(
-      widget.merchantId,
-      limit: 10,
+    _allProductsFuture = _observed(
+      productRepo.getProducts(merchantId: widget.merchantId),
     );
+    _categoriesFuture = _observed(_loadCategories());
+    _filteredProductsFuture = _observed(
+      productRepo.getProducts(
+        merchantId: widget.merchantId,
+        categoryId: _selectedCategoryId,
+      ),
+    );
+    _reviewsFuture = _observed(
+      reviewRepo.getMerchantReviews(widget.merchantId, limit: 10),
+    );
+  }
+
+  /// Marks a future's failure as observed without changing what it delivers.
+  ///
+  /// The four futures below the merchant are only attached to a FutureBuilder
+  /// inside the loaded-shop branch, so when the merchant fetch fails they are
+  /// never attached at all: they reject with nobody listening, and the rejection
+  /// reaches the zone as an unhandled exception on top of a page that did render
+  /// its error state. A customer saw that as a crash on the shop page. Attaching
+  /// a listener here is what makes the failure observed; the future itself is
+  /// returned unchanged, so a FutureBuilder still receives the error and still
+  /// shows it, and the retry still re-runs the same calls.
+  Future<T> _observed<T>(Future<T> future) {
+    future.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return future;
   }
 
   /// 721 (R4-09): the chips come from the merchant's full distinct category
@@ -649,7 +669,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 ),
               ),
               SizedBox(
-                height: 140,
+                height: _offerStripHeight(context),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -684,7 +704,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                 ),
               ),
               SizedBox(
-                height: 140,
+                height: _offerStripHeight(context),
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1517,6 +1537,22 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
+/// How tall the offers strip has to be at the current text scale.
+///
+/// The strip was a fixed 140dp. That fits at 1x and overflowed by 32dp at 2x,
+/// because the card is an 84dp image over a Column holding two text lines: the
+/// lines double with the scale and the strip did not, so the price row was pushed
+/// out of the card's bottom edge. The height is built from the scaled line height
+/// instead of a fixed number of dp, and 140 stays the floor so nothing moves at 1x.
+double _offerStripHeight(BuildContext context) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final line = scaler.scale(context.textTheme.bodySmall?.fontSize ?? 12) * 1.4;
+  // 84 image + 6/8 padding + two lines + the 2dp gap, plus slack for a font
+  // whose line box is taller than its size.
+  final needed = 84 + 14 + 2 * line + 2 + 4;
+  return needed < 140 ? 140 : needed;
+}
+
 class _OfferCard extends StatelessWidget {
   const _OfferCard({
     required this.product,
@@ -1606,26 +1642,35 @@ class _OfferCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Text(
-                          '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
-                          style: context.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: context.colorScheme.primary,
-                          ),
-                        ),
-                        if (discount > 0) ...[
-                          const SizedBox(width: 4),
+                    // At a large text scale the price and its struck-through
+                    // original do not fit 130dp side by side, and the row
+                    // overflowed by 11dp in Arabic and 16dp in English at 2x.
+                    // Scaling the pair down keeps every digit on screen; an
+                    // ellipsis here would hide the number the customer came for.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Row(
+                        children: [
                           Text(
-                            formatMoney(product.originalPrice),
-                            style: context.textTheme.labelSmall?.copyWith(
-                              decoration: TextDecoration.lineThrough,
-                              color: context.colorScheme.onSurfaceVariant,
+                            '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
+                            style: context.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: context.colorScheme.primary,
                             ),
                           ),
+                          if (discount > 0) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              formatMoney(product.originalPrice),
+                              style: context.textTheme.labelSmall?.copyWith(
+                                decoration: TextDecoration.lineThrough,
+                                color: context.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ],
                 ),

@@ -168,9 +168,19 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The number goes into a URL, and curl normalises the path: a ".." in it would point the
+          # live-head read at a different endpoint, and the guard's whole premise is that `live` is
+          # this pull request's head. So the number is checked before it is used.
+          case "$INPUT_PR" in
+            ''|*[!0-9]*) echo "::error::the dispatch named '$INPUT_PR', which is not a pull request number"; exit 1 ;;
+          esac
           live=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/pulls/$INPUT_PR" | jq -r '.head.sha // empty')
-          bash tool/gate_dispatch_guard.sh "$live" "$INPUT_HEAD"
+          # `|| exit 1` and not a bare call: with `set +e` above, the step's status would be the
+          # guard's status only by accident of ordering, and appending any command after it would
+          # turn a refused dispatch into a passing step that goes on to judge a head the pull
+          # request has left. The wiring says what it means.
+          bash tool/gate_dispatch_guard.sh "$live" "$INPUT_HEAD" || exit 1
       - name: Gate the head and set the required check
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

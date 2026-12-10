@@ -1170,7 +1170,7 @@ jobs:
             exit 1
           fi
 
-  1347-settlement-wait-order:
+  settlement-wait-order-1347:
     # The runtime proof behind 1347, not a text-position proof.
     #
     # The pgTAP file 1347_handoff_without_insurance_test.sql compares strpos offsets

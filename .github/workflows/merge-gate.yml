@@ -46,7 +46,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: merge-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  # inputs.pr first: on a workflow_dispatch the pull_request and issue payloads are empty, so the
+  # group would be the bare "merge-gate-" and two dispatches for different pull requests would
+  # cancel each other - a dispatch that silently does not run is the worst failure mode this entry
+  # point has. With the input first, a dispatch groups by the pull request it judges, and still
+  # collides with a pull_request run for the same number, which is the same head.
+  group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: true
 
 jobs:

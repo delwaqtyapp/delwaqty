@@ -63,6 +63,13 @@ money chain lane
 ci lane
 delwaqty ci lane
 delwaqty fix lane
+# The Muse lane writes the muse/* branches - #1628's muse/saleline-bindable-properties and
+# muse/cart-delivery-fee, and the theme work on muse/appbar-chip-font-family. Without a line
+# here the lane that wrote those changes cannot be named in a verdict, so on a money change
+# such as a delivery fee every verdict would have to name a lane that did not write it and the
+# producer exclusion would exclude nobody. Named in this file's shape (`<thing> lane`), not the
+# branch prefix, because the registry lists the names verdicts use.
+muse lane
 code reviewer
 security reviewer
 production restore lane

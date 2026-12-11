@@ -15,29 +15,6 @@
 --
 -- No BEGIN/COMMIT: the applier wraps the batch.
 
--- ------------------------------------------------ the 6-argument shim
--- This rollback restores the five-argument function, and the app this migration
--- ships sends p_why. PostgREST answers a named parameter the function does not
--- have with "could not find the function in the schema cache", so a database
--- rollback with the app still deployed would break every submission with an error
--- that names nothing. So the shim stays: a six-argument function that ignores
--- p_why and calls the five-argument one. Rolling back the database and the app
--- together is still the clean move; the shim is what makes the database alone
--- survivable.
-CREATE OR REPLACE FUNCTION public.submit_area_admin_request(
-  p_display_name text, p_id_card_path text, p_region_id uuid, p_terms_version text,
-  p_contact_phone text DEFAULT NULL, p_why text DEFAULT NULL)
- RETURNS uuid
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $shim$
-  SELECT public.submit_area_admin_request(p_display_name, p_id_card_path, p_region_id,
-                                          p_terms_version, p_contact_phone);
-$shim$;
-REVOKE ALL ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) TO authenticated;
-
 -- ------------------------------------------------ back to five arguments
 DROP FUNCTION IF EXISTS public.submit_area_admin_request(text, text, uuid, text, text, text);
 
@@ -149,3 +126,32 @@ GRANT EXECUTE ON FUNCTION public.get_work_request_detail(uuid) TO authenticated,
 -- ------------------------------------------------ and the column itself
 ALTER TABLE public.work_requests DROP CONSTRAINT IF EXISTS work_requests_why_len;
 ALTER TABLE public.work_requests DROP COLUMN IF EXISTS why_text;
+
+-- ------------------------------------------------ the 6-argument shim, last
+-- This rollback restores the five-argument function, and the app this migration ships
+-- sends p_why. PostgREST answers a named parameter the function does not have with
+-- "could not find the function in the schema cache", so a database rollback with the app
+-- still deployed would break every submission with an error that names nothing. The shim
+-- is a six-argument function that ignores p_why and calls the five-argument one.
+--
+-- It is created LAST, and the order is not cosmetic. The shim is LANGUAGE sql and its body
+-- calls the five-argument function, so PostgreSQL validates that call when the shim is
+-- created (check_function_bodies is on by default and nothing in this tree turns it off -
+-- scripts/run_rollback.sh runs plain psql with ON_ERROR_STOP=1). Above the restore, the
+-- five-argument function does not exist, so the CREATE fails and ON_ERROR_STOP aborts the
+-- whole file: the rollback would not run at all. Above the DROP, the shim would be dropped
+-- by it, which is the state the shim exists to prevent. After both, it is created against
+-- a function that exists and nothing later removes.
+CREATE OR REPLACE FUNCTION public.submit_area_admin_request(
+  p_display_name text, p_id_card_path text, p_region_id uuid, p_terms_version text,
+  p_contact_phone text DEFAULT NULL, p_why text DEFAULT NULL)
+ RETURNS uuid
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $shim$
+  SELECT public.submit_area_admin_request(p_display_name, p_id_card_path, p_region_id,
+                                          p_terms_version, p_contact_phone);
+$shim$;
+REVOKE ALL ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) TO authenticated;

@@ -237,7 +237,12 @@
 # path and the dependency is real, so it is declared.
 1338 requires 217 614 503 849 1234 749 533
 
-1339 requires 1338 849 851 617 749 231
+# Why 1339 requires 919 on top of 1338 849 851 617 749 231: it re-emits
+# account_day_totals whole, and the body it re-emits is 919's (851's view plus
+# the direct-payment branch), guarded on that shape. On a target without 919
+# the guard refuses rather than silently dropping the sixth branch. The
+# _driver_withdrawable_balance patch is 749's body, already declared.
+1339 requires 1338 849 851 617 749 231 919
 
 1286 requires 749 896 1256
 

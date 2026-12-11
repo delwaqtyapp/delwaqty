@@ -49,10 +49,22 @@
 --        Nothing to change; the test proves the bucket rather than assuming it.
 --      * 1338 captain_report_customer_refused(uuid,text,boolean) - the write
 --        itself, 'trip' to 'refusal_fee'. Anchored replace, pinned to the body
---        1338 leaves (b4921c92 / 11931).
+--        1338 leaves (a5937e2b / 12312).
 --      * 1338's pgTAP file asserted type = 'trip' for that row. The assertion
 --        moves to 'refusal_fee' with this file, because the behaviour is what
 --        changed.
+--      * 749 _driver_withdrawable_balance - the one function every balance
+--        reader calls. It subtracts cash trip rows because the captain already
+--        holds that money; a collected refusal_fee is the same shape (the
+--        branch exists only when he took the cash at the door), so it is
+--        subtracted unconditionally. Without this the rename alone made the
+--        fee withdrawable on top of the cash in his hand - paid twice, less
+--        only the commission debt. Anchored replace, pinned to the body 749
+--        leaves (3414f4d1 / 406).
+--      * 851 account_day_totals as 919 leaves it - its in_hand flag is the
+--        same judgement for the day view, and it only knew cash trips. The
+--        view is re-emitted with 919's sixth branch intact and refusal_fee
+--        marked in_hand, guarded on the columns and branches 919 left.
 --      * lib/features/driver/presentation/pages/driver_earnings_page.dart labels
 --        an unknown type 'Adjustment'; the app patch that ships with this file
 --        gives the row its own label in both languages.
@@ -218,7 +230,7 @@ ALTER TABLE public.driver_earnings ADD CONSTRAINT driver_earnings_type_check
                            'withdrawal'::text, 'adjustment'::text,
                            'cancellation_compensation'::text, 'refusal_fee'::text]));
 
--- ─────────── 2b. the three bodies that group by type ───────────
+-- ─────────── 2b. the four bodies that group by type or subtract cash in hand ───────────
 -- Anchored replaces, each pinned to the body the chain leaves, each refusing
 -- unless the anchor occurs exactly once, each postchecked by re-reading the
 -- installed body. A body that does not match the pin is a body this file was not
@@ -251,12 +263,20 @@ DECLARE
   s_net_new constant text := $lit$'trip_net', COALESCE(sum(amount) FILTER (WHERE type = 'trip'), 0),
     'refusal_fees', COALESCE(sum(amount) FILTER (WHERE type = 'refusal_fee'), 0),
     'trip_count', count(*) FILTER (WHERE type = 'trip'),$lit$;
+  -- the withdrawable balance: cash already in hand is not withdrawable again
+  w_old constant text := $lit$       - COALESCE(SUM(CASE WHEN de.type = 'trip'
+                            AND (o.payment_method = 'cash' OR r.payment_method = 'cash')
+                           THEN de.amount ELSE 0 END), 0)$lit$;
+  w_new constant text := $lit$       - COALESCE(SUM(CASE WHEN de.type = 'refusal_fee'
+                            OR (de.type = 'trip'
+                                AND (o.payment_method = 'cash' OR r.payment_method = 'cash'))
+                           THEN de.amount ELSE 0 END), 0)$lit$;
 BEGIN
   -- (a) 1338's 3-arg refusal report: the write itself
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = 'public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
-    RAISE EXCEPTION '1339: captain_report_customer_refused is md5 % length %, not the body 1338 leaves (b4921c92 / 11931); refusing to patch a body this file was not written against', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM 'a5937e2bfa458e31938ee7e3867689a7' OR v_len IS DISTINCT FROM 12312 THEN
+    RAISE EXCEPTION '1339: captain_report_customer_refused is md5 % length %, not the body 1338 leaves (a5937e2b / 12312); refusing to patch a body this file was not written against', v_md5, v_len;
   END IF;
   v_def := pg_get_functiondef('public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure);
   v_n := (length(v_def) - length(replace(v_def, c_old, ''))) / length(c_old);
@@ -298,8 +318,117 @@ BEGIN
   END IF;
   v_new := replace(replace(v_def, s_old, s_new), s_net, s_net_new);
   EXECUTE v_new;
+
+  -- (d) 749 _driver_withdrawable_balance: a collected refusal fee is cash in
+  --     the captain's hand, exactly like a cash trip fare. The refusal_fee
+  --     row is only written on the collected branch, so it is subtracted
+  --     unconditionally - the order's payment_method says how the order was
+  --     priced, not whether he took this fee at the door. The amount
+  --     subtracted is the earning row itself (fee less commission), so the
+  --     collected refusal contributes zero to the withdrawable balance and
+  --     the commission debt posted beside it is the only thing that moves.
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._driver_withdrawable_balance(uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '3414f4d1430f2ca5bb158f1e8e2b3e53' OR v_len IS DISTINCT FROM 406 THEN
+    RAISE EXCEPTION '1339: _driver_withdrawable_balance is md5 % length %, not the body 749 leaves (3414f4d1 / 406); refusing to patch a body this file was not written against', v_md5, v_len;
+  END IF;
+  v_def := pg_get_functiondef('public._driver_withdrawable_balance(uuid)'::regprocedure);
+  v_n := (length(v_def) - length(replace(v_def, w_old, ''))) / length(w_old);
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1339: the cash-in-hand subtraction occurs % times in _driver_withdrawable_balance, expected exactly 1', v_n;
+  END IF;
+  v_new := replace(v_def, w_old, w_new);
+  EXECUTE v_new;
+  SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
+    FROM pg_proc WHERE oid = 'public._driver_withdrawable_balance(uuid)'::regprocedure;
+  IF v_md5 IS DISTINCT FROM '61c70576438b5ee38d455f2f57c78f23' OR v_len IS DISTINCT FROM 467 THEN
+    RAISE EXCEPTION '1339: the patched _driver_withdrawable_balance is md5 % length %, not the body this file installs (61c70576 / 467)', v_md5, v_len;
+  END IF;
 END
 $patch$;
+
+-- ─────────── 2c. the day view: refusal_fee is money in hand ───────────
+-- 851's account_day_totals, as 919 re-emitted it with the direct-payment
+-- branch, flags a captain row in_hand only for a cash trip. A collected
+-- refusal_fee is the same money in the same hand, so the day view must say
+-- so or حركة اليوم and the withdrawable balance disagree by the fee. The
+-- view is re-emitted whole (a viewdef anchor would be written against
+-- Postgres's normalised text, not 919's), guarded first on the shape 919
+-- left: the ten columns in order, all six branches, and no refusal_fee yet.
+DO $view_guard$
+DECLARE v_def text; v_cols text; v_t text;
+BEGIN
+  IF to_regclass('public.account_day_totals') IS NULL THEN
+    RAISE EXCEPTION '1339: account_day_totals is missing; 851 and 919 must land before this file';
+  END IF;
+  SELECT string_agg(column_name, ',' ORDER BY ordinal_position) INTO v_cols
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'account_day_totals';
+  IF v_cols IS DISTINCT FROM 'account_type,account_id,day,bucket,kind,in_hand,added,deducted,net,entries' THEN
+    RAISE EXCEPTION '1339: account_day_totals has unexpected columns: %; refusing to replace a view this file does not recognise', v_cols;
+  END IF;
+  v_def := pg_get_viewdef('public.account_day_totals'::regclass);
+  FOREACH v_t IN ARRAY ARRAY['merchant_ledger','merchant_cash_ledger','merchant_commission_ledger',
+                             'order_direct_payments','driver_earnings','driver_commission_ledger'] LOOP
+    IF position(v_t IN v_def) = 0 THEN
+      RAISE EXCEPTION '1339: account_day_totals does not read % - not the view 919 leaves; refusing to replace it', v_t;
+    END IF;
+  END LOOP;
+  IF position('refusal_fee' IN v_def) > 0 THEN
+    RAISE EXCEPTION '1339: account_day_totals already knows refusal_fee; refusing to re-emit a view another file already taught';
+  END IF;
+END
+$view_guard$;
+
+CREATE OR REPLACE VIEW public.account_day_totals AS
+WITH rows_ AS (
+  SELECT 'merchant'::text AS account_type, l.merchant_id AS account_id, l.created_at, l.bucket,
+         l.entry_type AS kind,
+         CASE WHEN l.entry_type = 'credit' THEN l.amount ELSE -l.amount END AS amt,
+         false AS in_hand
+    FROM public.merchant_ledger l
+  UNION ALL
+  SELECT 'merchant', l.merchant_id, l.created_at, l.bucket, l.kind, l.amount, false
+    FROM public.merchant_cash_ledger l
+  UNION ALL
+  SELECT 'merchant', l.merchant_id, l.created_at, l.bucket, l.kind, l.amount, false
+    FROM public.merchant_commission_ledger l
+  UNION ALL
+  -- 919's sixth branch, carried verbatim: a confirmed direct payment on a
+  -- delivered order, the same predicate and amount earnings_direct uses.
+  SELECT 'merchant', d.merchant_id, COALESCE(d.confirmed_at, d.created_at), 'earnings',
+         'direct_payment', o.subtotal, false
+    FROM public.order_direct_payments d
+    JOIN public.orders o ON o.id = d.order_id
+   WHERE d.state = 'confirmed' AND o.status = 'delivered'
+  UNION ALL
+  -- 1339: a refusal_fee row exists only when the captain collected the fee in
+  -- cash at the door, so it is in hand unconditionally, like a cash trip.
+  SELECT 'captain', e.driver_id, COALESCE(e.created_at, now()), e.bucket, e.type, e.amount,
+         (e.type = 'refusal_fee'
+          OR (e.type = 'trip' AND (lower(COALESCE(o.payment_method, '')) = 'cash'
+                               OR lower(COALESCE(r.payment_method, '')) = 'cash')))
+    FROM public.driver_earnings e
+    LEFT JOIN public.orders o ON o.id = e.order_id
+    LEFT JOIN public.rides  r ON r.id = e.ride_id
+  UNION ALL
+  SELECT 'captain', l.driver_id, l.created_at, l.bucket, l.kind, l.amount, false
+    FROM public.driver_commission_ledger l
+)
+SELECT account_type,
+       account_id,
+       (created_at AT TIME ZONE 'Africa/Cairo')::date AS day,
+       bucket,
+       kind,
+       in_hand,
+       COALESCE(sum(amt) FILTER (WHERE amt > 0), 0)::numeric(14,2)  AS added,
+       COALESCE(-sum(amt) FILTER (WHERE amt < 0), 0)::numeric(14,2) AS deducted,
+       COALESCE(sum(amt), 0)::numeric(14,2)                         AS net,
+       count(*)::integer                                            AS entries
+  FROM rows_
+ GROUP BY account_type, account_id, (created_at AT TIME ZONE 'Africa/Cairo')::date, bucket, kind, in_hand;
+
+REVOKE ALL ON public.account_day_totals FROM PUBLIC, anon, authenticated;
 
 -- ─────────── 3. postcheck: the file proves what it did ───────────
 DO $post$
@@ -362,6 +491,24 @@ BEGIN
   END IF;
   IF position('FILTER (WHERE type = ''trip''), 0)' in v_def) = 0 THEN
     RAISE EXCEPTION '1339 postcheck: trip_net no longer counts trips only';
+  END IF;
+
+  -- The cash-in-hand readers: if either misses refusal_fee, a collected fee
+  -- is withdrawable (or shown as not in hand) on top of the cash itself.
+  v_def := pg_get_functiondef('public._driver_withdrawable_balance(uuid)'::regprocedure);
+  IF position('''refusal_fee''' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: _driver_withdrawable_balance does not subtract refusal_fee, so a captain could withdraw cash he already holds';
+  END IF;
+  v_def := pg_get_viewdef('public.account_day_totals'::regclass);
+  IF position('refusal_fee' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: account_day_totals does not mark refusal_fee in_hand';
+  END IF;
+  IF position('order_direct_payments' in v_def) = 0 THEN
+    RAISE EXCEPTION '1339 postcheck: account_day_totals lost 919''s direct-payment branch';
+  END IF;
+  IF has_table_privilege('anon', 'public.account_day_totals', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.account_day_totals', 'SELECT') THEN
+    RAISE EXCEPTION '1339 postcheck: a client role can select the day view';
   END IF;
 END
 $post$;

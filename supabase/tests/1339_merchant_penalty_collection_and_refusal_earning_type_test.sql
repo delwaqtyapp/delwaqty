@@ -9,8 +9,11 @@
 -- collected nothing; a door refusal whose fee was collected writes refusal_fee and
 -- not trip, and the row lands in the 'earnings' bucket; the captain's dashboard
 -- counts that fee in today's earnings; the earnings summary reports it as
--- refusal_fees while trip_net and trip_count stay at zero; and the type check still
--- rejects a type nobody defined.
+-- refusal_fees while trip_net and trip_count stay at zero; the collected fee
+-- does NOT raise the withdrawable balance (the captain already holds the cash,
+-- so withdrawing it again would pay him twice) and the day view marks it
+-- in_hand, while the platform-borne fee is withdrawable and not in hand; and
+-- the type check still rejects a type nobody defined.
 --
 -- Fixtures roll back.
 BEGIN;
@@ -30,7 +33,7 @@ DECLARE
   r2 uuid := gen_random_uuid();
   p1 uuid := gen_random_uuid();  -- still owed
   p2 uuid := gen_random_uuid();  -- settled already
-  v jsonb; v2 jsonb; amt numeric; ty text; bk text; st text;
+  v jsonb; v2 jsonb; amt numeric; ty text; bk text; st text; wd_before numeric; wd_after numeric;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu,au]) x;
   -- The auth.users insert above fires on_auth_user_created (000_baseline:19451),
@@ -125,6 +128,7 @@ BEGIN
     '1339: a refused debit recorded a settler';
 
   -- ── 4. a collected refusal is a refusal, not a trip ───────────────────────
+  wd_before := public._driver_withdrawable_balance(dr);
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
   PERFORM set_config('role', 'authenticated', true);
   v := public.captain_report_customer_refused(o1, 'customer refused', true);
@@ -137,6 +141,23 @@ BEGIN
     '1339: refusal_fee landed in bucket '||coalesce(bk,'null')||', not earnings';
   -- 22.50 fee at 7% = 1.58 commission, so the captain's earning is 20.92
   ASSERT amt = 20.92, '1339: the captain earning must still be the fee less commission, got '||coalesce(amt::text,'null');
+
+  -- ── 4b. cash in hand is not withdrawable a second time ────────────────────
+  -- He holds the 22.50; the earning row is 20.92 and the 1.58 commission is a
+  -- wallet debt. If the withdrawable balance rose by the earning, he could
+  -- withdraw the same money on top of the cash. It must not move at all.
+  wd_after := public._driver_withdrawable_balance(dr);
+  ASSERT wd_after = wd_before,
+    '1339: a collected refusal raised the withdrawable balance from '||wd_before::text
+    ||' to '||wd_after::text||' - the captain holds the cash and could withdraw it again';
+  ASSERT EXISTS (SELECT 1 FROM public.account_day_totals
+                  WHERE account_type = 'captain' AND account_id = dr
+                    AND kind = 'refusal_fee' AND in_hand AND net = 20.92),
+    '1339: account_day_totals must mark the collected refusal_fee in_hand at 20.92';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.account_day_totals
+                      WHERE account_type = 'captain' AND account_id = dr
+                        AND kind = 'refusal_fee' AND NOT in_hand),
+    '1339: account_day_totals shows a collected refusal_fee as not in hand';
 
   -- ── 5. the captain's dashboard counts the fee he was paid ─────────────────
   PERFORM set_config('request.jwt.claim.sub', du::text, true);
@@ -178,6 +199,15 @@ BEGIN
   ASSERT COALESCE((v2->>'today_earnings')::numeric, 0) = 38.92,
     '1339: today''s earnings must include both refusal branches (20.92 + 18), got '
     ||coalesce(v2->>'today_earnings','null');
+  -- The platform-borne fee is the mirror image: he holds no cash for it, so
+  -- it IS withdrawable (+18 exactly) and the day view must not mark it in hand.
+  ASSERT public._driver_withdrawable_balance(dr) = wd_before + 18,
+    '1339: the platform-borne fee must be withdrawable in full, balance is '
+    ||public._driver_withdrawable_balance(dr)::text;
+  ASSERT EXISTS (SELECT 1 FROM public.account_day_totals
+                  WHERE account_type = 'captain' AND account_id = dr
+                    AND kind = 'cancellation_compensation' AND NOT in_hand AND net = 18),
+    '1339: account_day_totals must show the platform-borne fee as not in hand at 18';
 
   -- ── 8. the constraint still refuses a type nobody defined ─────────────────
   BEGIN

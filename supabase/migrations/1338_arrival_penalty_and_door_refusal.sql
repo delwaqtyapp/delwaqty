@@ -916,7 +916,12 @@ BEGIN
   SELECT d.user_id INTO v_captain_uid FROM public.drivers d WHERE d.id = v_driver;
 
   IF p_fee_collected THEN
-    v_rate := public.get_commission_rate('driver', NULL, v_captain_uid);
+    -- 749's resolver, the same source settlement uses (749:1984): individual,
+    -- then governorate, then platform, and it raises when no platform rate
+    -- exists rather than booking a zero commission. The legacy
+    -- get_commission_rate read a different table and disagreed with every
+    -- other commission on this captain under any override.
+    v_rate := public._resolve_commission_rate('driver', v_driver, public._driver_region(v_driver));
     IF v_rate IS NULL THEN
       RAISE EXCEPTION 'COMMISSION_RATE_MISSING driver' USING ERRCODE = 'P0001';
     END IF;
@@ -1131,7 +1136,7 @@ BEGIN
   -- they agree, not that the body is the one 1338 meant to install.
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
-    RAISE EXCEPTION '1338 postcheck: the installed 3-arg refusal report is md5 % length %, not the body this file wrote (b4921c92 / 11931)', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM 'a5937e2bfa458e31938ee7e3867689a7' OR v_len IS DISTINCT FROM 12312 THEN
+    RAISE EXCEPTION '1338 postcheck: the installed 3-arg refusal report is md5 % length %, not the body this file wrote (a5937e2b / 12312)', v_md5, v_len;
   END IF;
 END $post$;

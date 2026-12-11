@@ -14,7 +14,10 @@
 -- charged a substitute number; the unique index that makes a second credit for
 -- one order impossible is present; and the 2-arg report every build in the tree
 -- calls still works: it closes the order, records fee collection as unrecorded, and
--- moves no money, because it cannot know whether the captain already holds the fee.
+-- moves no money, because it cannot know whether the captain already holds the fee;
+-- the collected fee's commission comes from 749's _resolve_commission_rate (a
+-- per-captain override beats the legacy commission_rules rate), and with no
+-- platform rate at all the collected path fails loud and moves nothing.
 --
 -- Fixtures roll back.
 BEGIN;
@@ -34,6 +37,8 @@ DECLARE
   o6 uuid := gen_random_uuid();  -- no fee on the order
   o7 uuid := gen_random_uuid();  -- customer tries to cancel after arrival
   o8 uuid := gen_random_uuid();  -- the shipped app's 2-arg refusal
+  o9 uuid := gen_random_uuid();  -- collected fee under a per-captain rate override
+  o10 uuid := gen_random_uuid(); -- collected fee with no platform rate at all
   r1 uuid := gen_random_uuid();
   r2 uuid := gen_random_uuid();
   r3 uuid := gen_random_uuid();
@@ -44,7 +49,9 @@ DECLARE
   r8 uuid := gen_random_uuid();
   r9 uuid := gen_random_uuid();    -- the arrival stamp case
   r10 uuid := gen_random_uuid();   -- the stale fix case
-  v jsonb; n integer; amt numeric; st text; cby text; v_def text; ins text; vmd5 text; vlen integer;
+  r11 uuid := gen_random_uuid();
+  r12 uuid := gen_random_uuid();
+  v jsonb; n integer; amt numeric; st text; cby text; v_def text; ins text; vmd5 text; vlen integer; v_err text;
 BEGIN
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[mo,du,cu]) x;
   INSERT INTO public.users(id,email,role,full_name,phone)
@@ -76,7 +83,9 @@ BEGIN
            (o5, cu, m1, '1338 shop', dr, 'delivering', 'pending', 'cash', 100, 18, 118),
            (o6, cu, m1, '1338 shop', dr, 'delivering', 'pending', 'cash', 100, 0, 100),
            (o7, cu, m1, '1338 shop', dr, 'preparing',  'pending', 'cash', 100, 20, 120),
-           (o8, cu, m1, '1338 shop', dr, 'delivering', 'pending', 'cash', 100, 15, 115);
+           (o8, cu, m1, '1338 shop', dr, 'delivering', 'pending', 'cash', 100, 15, 115),
+           (o9, cu, m1, '1338 shop', dr, 'delivering', 'pending', 'cash', 100, 20, 120),
+           (o10, cu, m1, '1338 shop', dr, 'delivering', 'pending', 'cash', 100, 20, 120);
 
   INSERT INTO public.rides(id, rider_id, merchant_id, order_id, service_type, ride_type, status,
                            pickup_latitude, pickup_longitude, dropoff_latitude, dropoff_longitude,
@@ -97,6 +106,10 @@ BEGIN
            (r7, cu, m1, o7, 'food_delivery', 'motorcycle', 'arrived',
             30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
            (r8, cu, m1, o8, 'food_delivery', 'motorcycle', 'inTrip',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
+           (r11, cu, m1, o9, 'food_delivery', 'motorcycle', 'inTrip',
+            30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200),
+           (r12, cu, m1, o10, 'food_delivery', 'motorcycle', 'inTrip',
             30.00000000, 31.00000000, 30.05000000, 31.05000000, dr, now(), true, 40.0, 1.200);
 
   -- ── 1. a caller who is not the shop's owner is refused, and nothing moves ──
@@ -198,6 +211,53 @@ BEGIN
   SELECT commission_amount INTO amt FROM public.platform_commissions
    WHERE reference_id = o4 AND reference_type = 'order_driver';
   ASSERT amt = 1.58, '1338: the platform commission row must record the 1.58, got '||coalesce(amt::text,'null');
+
+  -- ── 6b. the commission source is 749's resolver, override included ────────
+  -- The fixture's legacy commission_rules driver rate is 7. A per-captain
+  -- commission_rates override of 10 must win, because settlement resolves
+  -- through _resolve_commission_rate; the legacy get_commission_rate would
+  -- have booked 7 (earning 18.60 on a 20 fee, not 18.00).
+  INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by, reason)
+    VALUES ('individual', 'driver', dr, 10, du, '1338 test override');
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.captain_report_customer_refused(o9, 'customer refused', true);
+  PERFORM set_config('role', 'none', true);
+  ASSERT COALESCE((v->>'ok')::boolean, false), '1338: the override refusal must be accepted, got '||v::text;
+  SELECT amount INTO amt FROM public.driver_earnings WHERE order_id = o9;
+  ASSERT amt = 18, '1338: a 20 fee at the 10% per-captain override must earn 18, got '
+    ||coalesce(amt::text,'null')||' (18.60 would mean the legacy 7% source was read)';
+  SELECT commission_rate INTO amt FROM public.platform_commissions WHERE reference_id = o9;
+  ASSERT amt = 10, '1338: the platform commission row must record the resolved 10% rate, got '
+    ||coalesce(amt::text,'null');
+  DELETE FROM public.commission_rates
+   WHERE scope = 'individual' AND entity_type = 'driver' AND entity_id = dr;
+
+  -- ── 6c. no platform rate: fail loud, move nothing ─────────────────────────
+  -- _resolve_commission_rate raises when the platform seed is missing; the
+  -- collected path must surface that, never book a zero or guessed commission.
+  DELETE FROM public.commission_rates
+   WHERE scope = 'platform' AND entity_type = 'driver' AND entity_id IS NULL;
+  v_err := NULL;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', du::text, true);
+    PERFORM set_config('role', 'authenticated', true);
+    v := public.captain_report_customer_refused(o10, 'customer refused', true);
+    PERFORM set_config('role', 'none', true);
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLERRM;
+    PERFORM set_config('role', 'none', true);
+  END;
+  ASSERT v_err LIKE '%no platform commission rate%',
+    '1338: a missing platform rate must fail loud, got '||coalesce(v_err,'no error at all');
+  ASSERT (SELECT status FROM public.orders WHERE id = o10) = 'delivering',
+    '1338: the rate-less refusal closed the order anyway';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.driver_earnings WHERE order_id = o10),
+    '1338: the rate-less refusal paid the captain';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.delivery_incidents WHERE order_id = o10),
+    '1338: the rate-less refusal left an incident behind';
+  INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by, reason)
+    VALUES ('platform', 'driver', NULL, 7, du, '1338 test restore');
 
   -- ── 7. door refusal, fee not collected: the platform guarantees the fee ────
   PERFORM set_config('role', 'authenticated', true);

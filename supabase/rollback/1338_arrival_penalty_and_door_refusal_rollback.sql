@@ -35,6 +35,18 @@
 --
 -- Restore first, drop last: a rollback that drops and then fails leaves less than
 -- it started with.
+--
+-- Fail closed after ordinary use (security HOLD on #1613, finding 4): one
+-- merchant cancellation writes rides.cancelled_by = 'merchant', so restoring
+-- the 849 constraint without that value used to fail mid-file, after bodies
+-- had already been restored - and the drops below would have destroyed
+-- merchant_penalties (outstanding debts, while the captain's 15 stays
+-- credited) and refusal_fee_collection with no guard and no archive. The
+-- data guard is therefore the second statement in the file, before anything
+-- is restored or dropped: if any row this file would destroy or strand
+-- exists, it refuses loudly with the counts and changes nothing. The rows
+-- are preserved in place; archiving/exporting them and settling or writing
+-- off the debts is an operator decision this file does not make silently.
 -- Agent: arrival-penalty lane
 
 -- 1339's rollback has to run first, and this is where that is decided. 1339 patches
@@ -55,8 +67,8 @@ BEGIN
     END IF;
     RAISE EXCEPTION '1338 rollback: merchant_penalties is installed but the 3-arg refusal report is missing, so 1338 is only partly applied - the missing part is captain_report_customer_refused(uuid,text,boolean); refusing to finish an undo whose other half is gone';
   END IF;
-  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
-    RAISE EXCEPTION '1338 rollback: the installed 3-arg refusal report is md5 % length %, not the body 1338 wrote (b4921c92 / 11931); 1339 patches that body in place, so run 1339''s rollback first', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM 'a5937e2bfa458e31938ee7e3867689a7' OR v_len IS DISTINCT FROM 12312 THEN
+    RAISE EXCEPTION '1338 rollback: the installed 3-arg refusal report is md5 % length %, not the body 1338 wrote (a5937e2b / 12312); 1339 patches that body in place, so run 1339''s rollback first', v_md5, v_len;
   END IF;
   IF to_regclass('public.merchant_penalties_outstanding') IS NOT NULL
      OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -64,6 +76,44 @@ BEGIN
     RAISE EXCEPTION '1338 rollback: 1339 is still installed (merchant_penalties_outstanding or _merchant_penalty_debit); run 1339''s rollback first';
   END IF;
 END $pre$;
+
+-- The data guard: refuse before restoring or dropping anything if ordinary
+-- use has written rows this undo would destroy or strand.
+DO $data_guard$
+DECLARE
+  v_merchant_cancelled bigint := 0;
+  v_penalties bigint := 0;
+  v_penalties_outstanding bigint := 0;
+  v_collection bigint := 0;
+  v_evidence bigint := 0;
+BEGIN
+  SELECT count(*) INTO v_merchant_cancelled
+    FROM public.rides WHERE cancelled_by = 'merchant';
+  IF to_regclass('public.merchant_penalties') IS NOT NULL THEN
+    SELECT count(*), count(*) FILTER (WHERE state = 'outstanding')
+      INTO v_penalties, v_penalties_outstanding
+      FROM public.merchant_penalties;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'delivery_incidents'
+                AND column_name = 'refusal_fee_collection') THEN
+    SELECT count(*) INTO v_collection
+      FROM public.delivery_incidents WHERE refusal_fee_collection IS NOT NULL;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'rides'
+                AND column_name = 'accepted_distance_km') THEN
+    SELECT count(*) INTO v_evidence
+      FROM public.rides
+     WHERE accepted_lat IS NOT NULL OR accepted_lon IS NOT NULL
+        OR accepted_distance_km IS NOT NULL OR arrival_distance_m IS NOT NULL
+        OR arrival_location_verified IS NOT NULL;
+  END IF;
+  IF v_merchant_cancelled > 0 OR v_penalties > 0 OR v_collection > 0 OR v_evidence > 0 THEN
+    RAISE EXCEPTION '1338 rollback: refusing before changing anything - ordinary use has written data this undo would destroy or strand: % ride(s) cancelled_by=''merchant'' (the restored constraint has no such value), % merchant_penalties row(s) (% outstanding; dropping the table would erase the debt while the captain''s credit stays), % delivery_incidents row(s) with a recorded refusal_fee_collection, % ride(s) with arrival/acceptance evidence. Archive/export and settle or write off these rows first, then re-run; nothing has been restored or dropped.',
+      v_merchant_cancelled, v_penalties, v_penalties_outstanding, v_collection, v_evidence;
+  END IF;
+END $data_guard$;
 
 DO $drift$
 DECLARE v_md5 text; v_len integer; v_def text;
@@ -430,10 +480,24 @@ ALTER TABLE public.delivery_incidents
   DROP COLUMN IF EXISTS refusal_fee_collection;
 
 -- ─────────── the constraint back to the values 849 set ───────────
-ALTER TABLE public.rides DROP CONSTRAINT IF EXISTS rides_cancelled_by_check;
-ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
-  CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text,
-                                    'admin'::text, 'customer'::text])));
+-- Including any value still in use: the data guard above already refuses
+-- while a 'merchant' row exists, so this is defence in depth - if a row
+-- appears between the guard and here, the restored constraint keeps
+-- 'merchant' rather than failing mid-file on live data.
+DO $constraint$
+BEGIN
+  ALTER TABLE public.rides DROP CONSTRAINT IF EXISTS rides_cancelled_by_check;
+  IF EXISTS (SELECT 1 FROM public.rides WHERE cancelled_by = 'merchant') THEN
+    ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
+      CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text,
+                                        'admin'::text, 'customer'::text, 'merchant'::text])));
+    RAISE WARNING '1338 rollback: rides_cancelled_by_check restored WITH ''merchant'' because rows still carry it';
+  ELSE
+    ALTER TABLE public.rides ADD CONSTRAINT rides_cancelled_by_check
+      CHECK ((cancelled_by = ANY (ARRAY['rider'::text, 'driver'::text, 'system'::text,
+                                        'admin'::text, 'customer'::text])));
+  END IF;
+END $constraint$;
 
 -- ─────────── drop what 1338 added ───────────
 -- ─────────── refuse to drop a body this file did not leave ───────────
@@ -448,8 +512,8 @@ DECLARE v_md5 text; v_len integer;
 BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len
     FROM pg_proc WHERE oid = to_regprocedure('public.captain_report_customer_refused(uuid,text,boolean)');
-  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931) THEN
-    RAISE EXCEPTION '1338 rollback: captain_report_customer_refused(uuid,text,boolean) is md5 % length %, not the body 1338 left (b4921c92 / 11931); refusing to drop a body this file did not write', v_md5, v_len;
+  IF v_md5 IS NOT NULL AND (v_md5 IS DISTINCT FROM 'a5937e2bfa458e31938ee7e3867689a7' OR v_len IS DISTINCT FROM 12312) THEN
+    RAISE EXCEPTION '1338 rollback: captain_report_customer_refused(uuid,text,boolean) is md5 % length %, not the body 1338 left (a5937e2b / 12312); refusing to drop a body this file did not write', v_md5, v_len;
   END IF;
 
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len

@@ -18,7 +18,11 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 
 const _complain = 'بلّغ عن مشكلة';
 
-Map<String, dynamic> _one(String role, {required String state, bool mine = true}) => {
+Map<String, dynamic> _one(
+  String role, {
+  required String state,
+  bool mine = true,
+}) => {
   'ok': true,
   'items': [
     {
@@ -82,16 +86,18 @@ void main() {
     expect(find.text(_complain), findsOneWidget);
   });
 
-  testWidgets('a settled handoff offers no report, because the server refuses',
-      (tester) async {
-    final api = DirectPaymentsApi(
-      call: (_, _) async => _one('merchant', state: 'both_confirmed'),
-    );
-    await tester.pumpWidget(_app(api));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a settled handoff offers no report, because the server refuses',
+    (tester) async {
+      final api = DirectPaymentsApi(
+        call: (_, _) async => _one('merchant', state: 'both_confirmed'),
+      );
+      await tester.pumpWidget(_app(api));
+      await tester.pumpAndSettle();
 
-    expect(find.text(_complain), findsNothing);
-  });
+      expect(find.text(_complain), findsNothing);
+    },
+  );
 
   testWidgets('a merchant complaint calls the merchant function', (
     tester,

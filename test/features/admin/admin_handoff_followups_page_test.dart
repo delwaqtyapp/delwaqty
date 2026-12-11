@@ -83,7 +83,9 @@ void main() {
     final calls = <String>[];
     final api = HandoffFollowupsApi(
       call: (name, params) async {
-        calls.add('$name ${params['p_order_id'] ?? ''} ${params['p_notes'] ?? ''}');
+        calls.add(
+          '$name ${params['p_order_id'] ?? ''} ${params['p_notes'] ?? ''}',
+        );
         return name == 'owner_resolve_handoff' ? {'ok': true} : _list();
       },
     );
@@ -99,7 +101,9 @@ void main() {
     expect(
       calls.any(
         (c) =>
-            c.startsWith('owner_resolve_handoff aaaaaaaa-1111-4111-8111-111111111111') &&
+            c.startsWith(
+              'owner_resolve_handoff aaaaaaaa-1111-4111-8111-111111111111',
+            ) &&
             c.contains('اتكلمنا مع الطرفين'),
       ),
       isTrue,

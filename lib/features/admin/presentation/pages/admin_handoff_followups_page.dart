@@ -51,12 +51,15 @@ class HandoffResolveResult {
   final bool ok;
   final String? code, messageAr, messageEn;
 
-  String? messageFor(String languageCode) =>
-      languageCode == 'ar' ? (messageAr ?? messageEn) : (messageEn ?? messageAr);
+  String? messageFor(String languageCode) => languageCode == 'ar'
+      ? (messageAr ?? messageEn)
+      : (messageEn ?? messageAr);
 }
 
-typedef HandoffFollowupCall =
-    Future<dynamic> Function(String name, Map<String, dynamic> params);
+typedef HandoffFollowupCall = Future<dynamic> Function(
+  String name,
+  Map<String, dynamic> params,
+);
 
 /// The two owner calls this screen makes, behind one seam.
 ///
@@ -81,7 +84,9 @@ class HandoffFollowupsApi {
     final body = Map<String, dynamic>.from(res as Map);
     final items = (body['items'] as List?) ?? const [];
     return items
-        .map((e) => HandoffFollowup.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => HandoffFollowup.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList(growable: false);
   }
 
@@ -165,7 +170,9 @@ class _AdminHandoffFollowupsPageState
           context: context,
           builder: (ctx) => AlertDialog(
             title: Text(l10n.handoffFollowupResolve),
-            content: Text(said != null && said.isNotEmpty ? said : l10n.tryAgain),
+            content: Text(
+              said != null && said.isNotEmpty ? said : l10n.tryAgain,
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),

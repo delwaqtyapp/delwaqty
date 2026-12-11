@@ -31,7 +31,6 @@ namespace Delwaqty.Pos.Wpf
         private async void Save_Click(object sender, RoutedEventArgs e)
         {
             decimal price;
-            int stock;
             // The price is typed here, and it is read the way the till prints money: invariant.
             // "12.50" on a comma-decimal Windows used to save as 1250.
             if (!MoneyText.TryParse(PriceBox.Text, out price) || price < 0)
@@ -40,7 +39,19 @@ namespace Delwaqty.Pos.Wpf
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            if (!int.TryParse(StockBox.Text, out stock) || stock < 0) stock = 0;
+            // Blank is "I did not count this" and saves as NULL, untracked; a count of 0 is a real
+            // count and saves as a tracked zero. Anything else is a typo and is refused here.
+            // Reading "abc" or "-5" as blank would turn a mistake into a decision the person
+            // never made, which is the original defect one direction over.
+            int? stock;
+            if (!QuantityText.TryParse(StockBox.Text, out stock))
+            {
+                MessageBox.Show(this,
+                    "أدخل الرصيد الافتتاحي رقماً صحيحاً غير سالب (مثال: 12)، أو اتركه فارغاً إذا لم تحسبه.",
+                    "إضافة صنف", MessageBoxButton.OK, MessageBoxImage.Warning);
+                StockBox.Focus();
+                return;
+            }
             try
             {
                 // The token is only loaded by sync; load/refresh it here too,

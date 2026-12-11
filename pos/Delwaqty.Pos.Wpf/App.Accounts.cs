@@ -303,7 +303,11 @@ namespace Delwaqty.Pos.Wpf
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
                     return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
                         p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
-                            (int)(p.Stock ?? 0), p.Barcode)), 30);
+                            // Was `(int)(p.Stock ?? 0)`: an item the till created with no count was
+                            // published to the server as a tracked zero, so a shopkeeper's catalogue
+                            // went unsellable the moment his device claimed a shop. NULL means
+                            // untracked here too, and the server now stores it as such.
+                            p.Stock.HasValue ? (int?)p.Stock.Value : null, p.Barcode)), 30);
                 }
             }
             catch

@@ -37,7 +37,7 @@ namespace Delwaqty.Pos.Core.Sales
 
         /// <summary>Create a product and upsert it into the local cache. Returns the new id.</summary>
         public async Task<string> CreateAsync(RetailCatalogCache cache, string name, string nameAr,
-            decimal price, int stock, string barcode)
+            decimal price, int? stock, string barcode)
         {
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(nameAr))
                 throw new ArgumentException("name required");
@@ -48,6 +48,12 @@ namespace Delwaqty.Pos.Core.Sales
                 ["name"] = string.IsNullOrWhiteSpace(name) ? nameAr.Trim() : name.Trim(),
                 ["name_ar"] = string.IsNullOrWhiteSpace(nameAr) ? null : nameAr.Trim(),
                 ["price"] = price,
+                // A null count is a real state, not a missing one: products.stock_quantity is
+                // nullable, and NULL means untracked - always sellable, never decremented. This
+                // parameter was `int` until 1362's follow-up, which forced every caller to invent
+                // a number, and the publish path invented 0. A tracked zero is a product that
+                // cannot be sold; that is how a shopkeeper's catalogue went unsellable the moment
+                // he claimed a shop, with nothing on any screen to say why.
                 ["stock_quantity"] = stock,
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,

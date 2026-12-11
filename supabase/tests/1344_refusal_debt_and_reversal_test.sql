@@ -170,19 +170,28 @@ BEGIN
 END
 $fn$;
 
--- The debt case below leaves the shared customer owing 15.00, and the block that case
--- proves is a BEFORE INSERT trigger on orders - so every later fixture order for the
--- same customer dies on it at its INSERT. This is the explicit reset those fixtures
--- call. It names what it clears and why, instead of pointing them at a second customer:
--- a fixture that carries state between cases cannot be run alone, and the state has to
--- be cleared where it is carried. The block assertion itself is untouched - this clears
--- a fixture's leftover, it does not stop the trigger firing.
+-- The held refusal at o_invalid (the 4-arg captain report, 'held arrival fixture') leaves
+-- the shared customer owing 15.00, and the block that case proves is a BEFORE INSERT
+-- trigger on orders - so every later fixture order for the same customer dies on it at
+-- its INSERT. This is the explicit reset those fixtures call. It names what it clears and
+-- why, instead of pointing them at a second customer: a fixture that carries state
+-- between cases cannot be run alone, and the state has to be cleared where it is carried.
+-- The block assertion itself is untouched - this clears a fixture's leftover, it does not
+-- stop the trigger firing.
+--
+-- The settlement is a real settlement, so it carries a real settler: 1344's constraint
+-- (1344:1295) says a settled debt has both settled_at and settled_by, and a reset that
+-- skips settled_by is a repair that breaks the invariant it is repairing around. The
+-- settler is the fixture's own finance admin (t.fin), the same one the write-off case
+-- uses, not a new row.
 CREATE OR REPLACE FUNCTION pg_temp.t912_clear_debts() RETURNS bigint LANGUAGE sql AS $fn$
   WITH cleared AS (
-    UPDATE public.customer_delivery_debts
+    UPDATE public.customer_delivery_debts d
        SET status = 'settled', settled_at = now(),
-           settle_reference = 'fixture reset between cases'
-     WHERE user_id = (SELECT cust FROM _t912) AND status = 'open'
+           settled_by = (SELECT fin FROM _t912),
+           settle_reference = 'fixture reset between cases',
+           settle_note = 'the fixture that proved the block is done with this debt'
+     WHERE d.user_id = (SELECT cust FROM _t912) AND d.status = 'open'
     RETURNING 1)
   SELECT count(*) FROM cleared
 $fn$;

@@ -6,14 +6,16 @@ name: Lane WIP guard
 # How it works: on a pull request being opened, reopened or edited, read the producing lane
 # from this pull request's body's PRODUCED BY line (falling back to the head commit's
 # "Produced by:" trailer, which every commit a lane makes must carry). Then list the open
-# pull requests and count how many name the same lane (from their body's PRODUCED BY line).
-# If another open pull request names this lane, this one fails: close the open one first.
-# If the lane cannot be determined from either source, this one fails too: a lane that cannot
-# be named cannot be counted, and the rule exists so that every open problem has a named owner.
+# pull requests and count how many name the same lane (from their body's PRODUCED BY line,
+# falling back to the head commit's trailer when the body names none). If another open pull
+# request names this lane, this one fails: close the open one first. If the lane cannot be
+# determined from either source, this one fails too: a lane that cannot be named cannot be
+# counted, and the rule exists so that every open problem has a named owner.
 #
-# Why the body's PRODUCED BY is the source for the others: the open-pull-requests list carries
-# each pull request's body, so no extra read per pull request is needed. The head commit is
-# read only for this pull request (one read), as a fallback.
+# Why the body's PRODUCED BY is the primary source for the others: the open-pull-requests
+# list carries each pull request's body, so no extra read per pull request is needed for those.
+# A pull request whose body names no lane costs one extra read (its head commit), the same
+# fallback this pull request uses.
 #
 # This check is NOT a required check yet: it publishes a check named `lane-wip`, and adding it
 # to the branch protection's required list is a repository setting, not a file change. Until an
@@ -50,7 +52,7 @@ jobs:
           # The gate's lane folding, in shell: lower case, hyphens and underscores to spaces,
           # runs of spaces to one, a leading "delwaqty " and a trailing " lane" dropped.
           lane_canon() {
-            printf '%s' "$1" | tr 'A-Z' 'a-z' | tr '_-' '  ' | tr -s ' ' | sed -e 's/^ *//' -e 's/ *$//' -e 's/^delwaqty //' -e 's/ lane$//' -e 's/ *$//'
+            printf '%s' "$1" | tr -d '\r' | tr 'A-Z' 'a-z' | tr '_-' '  ' | tr -s ' ' | sed -e 's/^ *//' -e 's/ *$//' -e 's/^delwaqty //' -e 's/ lane$//' -e 's/ *$//'
           }
           # The PRODUCED BY / Produced by value in a text, or empty. A line starting (after an
           # optional bullet) with PRODUCED BY: - the body's line and the commit trailer alike.
@@ -80,14 +82,25 @@ jobs:
             list=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls?state=open&per_page=100&page=$page")
             n=$(printf '%s' "$list" | jq 'length')
             [ "$n" = "0" ] && break
-            page_pairs=$(printf '%s' "$list" | jq -r --argjson me "$PR_NUMBER" '.[] | select(.number != $me) | ((.body // "" | split("\n") | map(select(test("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:"; "i"))) | first // "") | sub("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:[[:space:]]*"; ""; "i") | gsub("[`*]"; "") | gsub("^ +| +$"; "")) as $raw | "\(.number)\t\($raw)"')
+            page_pairs=$(printf '%s' "$list" | jq -r --argjson me "$PR_NUMBER" '.[] | select(.number != $me) | ((.body // "" | split("\n") | map(select(test("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:"; "i"))) | first // "") | sub("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:[[:space:]]*"; ""; "i") | gsub("[`*]"; "") | gsub("\r"; "") | gsub("^ +| +$"; "")) as $raw | "\(.number)\t\(.head.sha // "")\t\($raw)"')
             pairs="$pairs"$'\n'"$page_pairs"
             page=$((page+1))
-            [ "$page" -gt 20 ] && break
+            if [ "$page" -gt 100 ]; then
+              echo "::error::incomplete lane scan: more than 100 pages of open pull requests; refusing to report no duplicate"
+              exit 1
+            fi
           done
           others=""
-          while IFS="$(printf '\t')" read -r num raw2; do
+          while IFS="$(printf '\t')" read -r num head_sha raw2; do
             [ -n "$num" ] || continue
+            if [ -z "$raw2" ] && [ -n "$head_sha" ]; then
+              # No lane in the body: resolve it from the head commit's Produced by trailer,
+              # the same fallback this pull request uses. A trailer-only pull request is a real
+              # pull request from a lane; skipping it would let two pull requests from the same
+              # lane both pass.
+              cmsg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/commits/$head_sha" | jq -r '.commit.message // ""')
+              raw2=$(produced_by_value "$cmsg")
+            fi
             [ -n "$raw2" ] || continue
             k=$(lane_canon "$raw2")
             [ -n "$k" ] || continue

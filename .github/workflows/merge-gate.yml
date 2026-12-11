@@ -423,8 +423,19 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           case "${PR_NUMBER:-}" in ''|*[!0-9]*) echo "no pull request number; no notice"; exit 0 ;; esac
           case "${NEW_HEAD:-}" in ''|*[!0-9a-fA-F]*) echo "no new head in the event; no notice"; exit 0 ;; esac
-          comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100")
+          # All comment pages, not just the first 100: a stale GO after comment 100 is
+          # invisible otherwise, and a notice that becomes comment 101 would be posted twice
+          # on a rerun. Concatenate the pages into one array for both checks below.
+          comments="[]"
+          cpage=1
+          while :; do
+            page_comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/issues/$PR_NUMBER/comments?per_page=100&page=$cpage")
+            cn=$(printf '%s' "$page_comments" | jq 'length')
+            [ "$cn" = "0" ] && break
+            comments=$(printf '%s' "$comments" | jq -c --argjson add "$page_comments" '. + $add')
+            cpage=$((cpage+1))
+          done
           # Stale GOs: a VERDICT: GO whose HEAD line is a valid sha (at least 7 hex chars) that
           # the current head does NOT start with. A GO with no HEAD line is not stale - it never
           # approved anything - and a GO naming this head is current, not stale.
@@ -436,7 +447,7 @@ jobs:
           short=$(printf '%s' "$NEW_HEAD" | cut -c1-12)
           body=$(printf 'The head moved to %s. %s GO(s) on this pull request named an older head (%s) and no longer apply: an approval that does not name the version is not an approval. Please re-approve on the new head %s.\n\n%s' "$short" "$stale" "$old_heads" "$NEW_HEAD" "$marker")
           jq -n --arg b "$body" '{body:$b}' > /tmp/notice.json
-          if curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+          if curl -sS --fail -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/issues/$PR_NUMBER/comments" -d @/tmp/notice.json > /dev/null; then
             echo "re-approval requested on $NEW_HEAD ($stale stale GO(s))"
           else

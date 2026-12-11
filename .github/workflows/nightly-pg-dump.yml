@@ -118,6 +118,9 @@ on:
 
 permissions:
   contents: read
+  # The alarm below is the only thing that tells a person a night was lost. Read is not enough to
+  # open an issue, and a backup that fails silently is the failure this workflow exists to prevent.
+  issues: write
 
 jobs:
   taken-today:
@@ -168,6 +171,25 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "nothing under db-backups/${TODAY} yet; this fire takes the dump"
+          fi
+      # A fire that could not answer is already loud (the step above is red). This makes it an issue
+      # rather than a run nobody opens: the dump job is skipped when this job fails, so without this
+      # the night would be lost with a red run and no dump.
+      - name: Open or reopen the backup alarm
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALARM_TITLE: 'Backup alarm: the nightly dump did not run'
+        run: |
+          set -uo pipefail
+          body="$(printf 'The nightly dump did not run.\n\nrun: %s/%s/actions/runs/%s\nhead: %s\nevent: %s\njob: %s\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "$GITHUB_JOB")"
+          n=$(gh issue list --state all --limit 200 --json number,title \
+                --jq "[.[] | select(.title == \"$ALARM_TITLE\")][0].number // empty" 2>/dev/null || true)
+          if [ -z "$n" ]; then
+            gh issue create --title "$ALARM_TITLE" --body "$body" || echo "::error title=Backup alarm::could not open the alarm issue"
+          else
+            gh issue reopen "$n" --comment "$body" 2>/dev/null || gh issue comment "$n" --body "$body" || echo "::error title=Backup alarm::could not reopen the alarm issue"
           fi
 
   dump:
@@ -459,3 +481,37 @@ jobs:
         run: |
           [ -z "${RUN_KEY:-}" ] || shred -u "$RUN_KEY" 2>/dev/null || rm -f "${RUN_KEY:-/dev/null}"
           echo "per-run key removed from the runner"
+      # A failed dump OR a failed restore proof lands here. One issue, reopened rather than
+      # duplicated, because an issue per night is a list nobody reads: the point is a single object
+      # whose state means "the backup is currently broken".
+      - name: Open or reopen the backup alarm
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALARM_TITLE: 'Backup alarm: the nightly dump or restore proof failed'
+        run: |
+          set -uo pipefail
+          body="$(printf 'The nightly dump or its restore proof failed.\n\nrun: %s/%s/actions/runs/%s\nhead: %s\nevent: %s\nThe dump and its R2 copy may already exist: this alarm is about the run, not about the object.\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME")"
+          n=$(gh issue list --state all --limit 200 --json number,title \
+                --jq "[.[] | select(.title == \"$ALARM_TITLE\")][0].number // empty" 2>/dev/null || true)
+          if [ -z "$n" ]; then
+            gh issue create --title "$ALARM_TITLE" --body "$body" || echo "::error title=Backup alarm::could not open the alarm issue"
+          else
+            gh issue reopen "$n" --comment "$body" 2>/dev/null || gh issue comment "$n" --body "$body" || echo "::error title=Backup alarm::could not reopen the alarm issue"
+          fi
+      # Closed by a green run, and only by the job that does the work: a green `taken-today` means an
+      # object exists today, not that tonight's dump and proof passed, so it must not close this.
+      - name: Close the backup alarm
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ALARM_TITLE: 'Backup alarm: the nightly dump or restore proof failed'
+        run: |
+          set -uo pipefail
+          n=$(gh issue list --state open --limit 200 --json number,title \
+                --jq "[.[] | select(.title == \"$ALARM_TITLE\")][0].number // empty" 2>/dev/null || true)
+          if [ -n "$n" ]; then
+            gh issue close "$n" --comment "A run went green: dump written, encrypted, uploaded, and this run's dump restored with its counts matching." \
+              || echo "::error title=Backup alarm::could not close the alarm issue"
+          fi

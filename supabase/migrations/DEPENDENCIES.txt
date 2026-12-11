@@ -257,6 +257,12 @@
 # file refuses instead of reverting their work.
 1311 requires 1241 1242 1243
 
-1344 requires 1234 1320
+# 1344's re-cut changed what it needs. The file this replaced spliced 1234's
+# two-argument body; the re-cut does not touch that body at all and delegates
+# every money decision to 1338's boolean route, which 1338 installs before
+# this file runs. The line follows the code: 1234 stays named because the
+# 1234-era RPC is still the door the shipped app calls, and 1338 is named
+# because the re-cut cannot run without the body it delegates to.
+1344 requires 1234 1338 1320
 
 1351 requires 1338 1339 1344

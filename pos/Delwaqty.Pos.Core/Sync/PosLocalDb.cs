@@ -152,9 +152,21 @@ namespace Delwaqty.Pos.Core.Sync
                 }
                 Tx(() =>
                 {
+                    // The op and journal inserts are INSERT OR IGNORE, so a
+                    // retried commit of the same sale records nothing new;
+                    // the stock decrement must be idempotent the same way,
+                    // or a retry would take the goods off the shelf twice.
+                    var alreadyRecorded = false;
+                    using (var cmd = _db.CreateCommand())
+                    {
+                        cmd.Transaction = Outbox.Tx;
+                        cmd.CommandText = "SELECT COUNT(*) FROM outbox WHERE op_id = $id;";
+                        cmd.Parameters.AddWithValue("$id", op.OpId);
+                        alreadyRecorded = Convert.ToInt64(cmd.ExecuteScalar()) > 0;
+                    }
                     // Stock first, inside the transaction: if the op or the
                     // journal then fails, the decrement rolls back with it.
-                    if (attached) DecrementLocalStock(sale, oversold);
+                    if (attached && !alreadyRecorded) DecrementLocalStock(sale, oversold);
                     Outbox.Enqueue(op);
                     Sales.Add(new LocalSalesLog.OutboxOpRef(op.OpId), sale, localShiftId);
                     // The reference and the picture ride after the sale (670): queued in the

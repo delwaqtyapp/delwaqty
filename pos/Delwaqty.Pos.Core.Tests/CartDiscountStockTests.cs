@@ -231,26 +231,53 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
-        public void A_Failed_Commit_Rolls_The_Decrement_Back_With_The_Sale()
+        public void A_Retried_Commit_Does_Not_Decrement_Twice()
         {
             SeedCatalog();
             using (var db = new PosLocalDb(PosPath))
             {
-                var first = Sale(Line("item-1", "زيت", 1, 10));
-                var op = OutboxPayloads.Sale(first);
-                db.CommitSale(op, first, "shift-1", CatalogPath);
-                Assert.Equal(4, StockOf("item-1"));
-
-                // Same op id again: the enqueue fails inside the commit
-                // transaction, so the second decrement must roll back too
-                // — stock and sale are one transaction, not two writes.
-                var second = Sale(Line("item-1", "زيت", 2, 10));
-                Assert.ThrowsAny<Exception>(() =>
-                    db.CommitSale(op, second, "shift-1", CatalogPath));
+                var sale = Sale(Line("item-1", "زيت", 2, 10));
+                var op = OutboxPayloads.Sale(sale);
+                db.CommitSale(op, sale, "shift-1", CatalogPath);
+                // The op/journal inserts are INSERT OR IGNORE, so a retry
+                // records nothing new — the stock must not move again.
+                var again = db.CommitSale(op, sale, "shift-1", CatalogPath);
+                Assert.Empty(again);
                 Assert.Equal(1, db.Outbox.PendingCount());
                 Assert.Single(db.Sales.Recent(5));
             }
-            Assert.Equal(4, StockOf("item-1"));
+            Assert.Equal(3, StockOf("item-1"));
+        }
+
+        [Fact]
+        public void A_Failed_Decrement_Rolls_The_Whole_Sale_Back()
+        {
+            SeedCatalog();
+            // Failure injection inside the commit transaction: any stock
+            // UPDATE aborts. The sale must roll back with the decrement —
+            // no op, no journal row, balance untouched (one transaction
+            // across both files, not two writes that can split).
+            using (var raw = new Microsoft.Data.Sqlite.SqliteConnection(
+                "Data Source=" + CatalogPath + ";Pooling=false"))
+            {
+                raw.Open();
+                using (var cmd = raw.CreateCommand())
+                {
+                    cmd.CommandText =
+                        "CREATE TRIGGER fail_stock_update BEFORE UPDATE ON products " +
+                        "BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            using (var db = new PosLocalDb(PosPath))
+            {
+                var sale = Sale(Line("item-1", "زيت", 2, 10));
+                Assert.ThrowsAny<Exception>(() => db.CommitSale(
+                    OutboxPayloads.Sale(sale), sale, "shift-1", CatalogPath));
+                Assert.Equal(0, db.Outbox.PendingCount());
+                Assert.Empty(db.Sales.Recent(5));
+            }
+            Assert.Equal(5, StockOf("item-1"));
         }
 
         [Fact]

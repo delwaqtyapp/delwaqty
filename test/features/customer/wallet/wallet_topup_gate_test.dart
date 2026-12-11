@@ -60,7 +60,7 @@ Future<void> _settle(WidgetTester t) async {
 
 /// Pumps the wallet's real routes, so the redirect under test is the shipped
 /// one.
-Future<void> _pump(
+Future<GoRouter> _pump(
   WidgetTester t, {
   required bool topUpEnabled,
   String initialLocation = '/wallet',
@@ -70,6 +70,10 @@ Future<void> _pump(
   addTearDown(t.view.resetPhysicalSize);
   addTearDown(t.view.resetDevicePixelRatio);
 
+  final router = GoRouter(
+    initialLocation: initialLocation,
+    routes: WalletModule().standaloneRoutes,
+  );
   await t.pumpWidget(
     ProviderScope(
       overrides: _overrides(topUpEnabled: topUpEnabled),
@@ -77,14 +81,12 @@ Future<void> _pump(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('en'),
-        routerConfig: GoRouter(
-          initialLocation: initialLocation,
-          routes: WalletModule().standaloneRoutes,
-        ),
+        routerConfig: router,
       ),
     ),
   );
   await _settle(t);
+  return router;
 }
 
 void main() {
@@ -104,6 +106,30 @@ void main() {
     expect(find.byKey(const Key('wallet_topup_tile')), findsNothing);
     expect(find.text('Top Up'), findsNothing);
     expect(find.textContaining('InstaPay'), findsNothing);
+  });
+
+  testWidgets('flag off: the transactions screen says the same true thing', (
+    t,
+  ) async {
+    await _pump(
+      t,
+      topUpEnabled: false,
+      initialLocation: '/wallet/transactions',
+    );
+
+    expect(find.text('No transactions yet'), findsOneWidget);
+    expect(find.text('Your wallet has no activity yet.'), findsOneWidget);
+    expect(find.text('Top up your wallet to get started'), findsNothing);
+    expect(find.text('Top Up'), findsNothing);
+  });
+
+  testWidgets('flag on: the transactions screen invites the top-up again', (
+    t,
+  ) async {
+    await _pump(t, topUpEnabled: true, initialLocation: '/wallet/transactions');
+
+    expect(find.text('Top up your wallet to get started'), findsOneWidget);
+    expect(find.text('Your wallet has no activity yet.'), findsNothing);
   });
 
   testWidgets('flag off: the empty state offers no top-up button', (t) async {
@@ -158,6 +184,31 @@ void main() {
 
   testWidgets('flag on: a /wallet/topup link opens the top-up page', (t) async {
     await _pump(t, topUpEnabled: true, initialLocation: '/wallet/topup');
+
+    expect(find.byType(WalletTopUpPage), findsOneWidget);
+  });
+
+  // The entry the review could only reason about: a push, the way a
+  // notification resolves a path, rather than the router's first location.
+  testWidgets('flag off: a runtime push to /wallet/topup lands on the wallet', (
+    t,
+  ) async {
+    final router = await _pump(t, topUpEnabled: false);
+
+    router.push('/wallet/topup');
+    await _settle(t);
+
+    expect(find.byType(WalletTopUpPage), findsNothing);
+    expect(find.text('Available Balance'), findsOneWidget);
+  });
+
+  testWidgets('flag on: the same runtime push opens the top-up page', (
+    t,
+  ) async {
+    final router = await _pump(t, topUpEnabled: true);
+
+    router.push('/wallet/topup');
+    await _settle(t);
 
     expect(find.byType(WalletTopUpPage), findsOneWidget);
   });

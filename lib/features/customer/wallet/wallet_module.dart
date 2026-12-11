@@ -90,8 +90,10 @@ class WalletModule extends FeatureModule {
           // rather than the constant so one switch governs every entry and a
           // test can prove both branches.
           redirect: (context, state) =>
-              ProviderScope.containerOf(context)
-                  .read(walletTopUpEnabledProvider)
+              ProviderScope.containerOf(
+                context,
+                listen: false,
+              ).read(walletTopUpEnabledProvider)
               ? null
               : '/wallet',
           builder: (context, state) => const WalletTopUpPage(),

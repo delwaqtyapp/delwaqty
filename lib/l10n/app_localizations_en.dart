@@ -10094,6 +10094,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'We will review your request and call you on the same number.';
 
   @override
+  String get workWithUsAreaAdminAlready => 'You are already an area manager.';
+
+  @override
   String get workRequestFieldWhy => 'Why they want to work with us';
 
   @override

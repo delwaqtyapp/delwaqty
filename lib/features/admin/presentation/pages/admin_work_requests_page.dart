@@ -868,7 +868,8 @@ class _WorkRequestDetailSheetState
             _field(l10n.phone, phone, ltr: true),
             _field(
               l10n.workRequestFieldService,
-              (r['service']?.toString() ?? '').isEmpty
+              (r['service']?.toString() ?? '').isEmpty ||
+                      r['service']?.toString() == 'area_admin'
                   ? null
                   : workServiceLabel(l10n, r['service'].toString()),
             ),

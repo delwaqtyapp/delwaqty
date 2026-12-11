@@ -18926,6 +18926,12 @@ abstract class AppLocalizations {
   /// **'We will review your request and call you on the same number.'**
   String get workWithUsAreaAdminReviewNote;
 
+  /// No description provided for @workWithUsAreaAdminAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'You are already an area manager.'**
+  String get workWithUsAreaAdminAlready;
+
   /// No description provided for @workRequestFieldWhy.
   ///
   /// In en, this message translates to:

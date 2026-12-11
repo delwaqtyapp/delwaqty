@@ -3724,6 +3724,7 @@
   "workWithUsAreaAdminTerms": "I agree to the area operations manager terms.",
   "workWithUsAreaAdminTermsRequired": "Please agree to the terms first.",
   "workWithUsAreaAdminReviewNote": "We will review your request and call you on the same number.",
+  "workWithUsAreaAdminAlready": "You are already an area manager.",
   "workRequestFieldWhy": "Why they want to work with us",
   "workWithUsRejectedReason": "Reason: {reason}",
   "@workWithUsRejectedReason": {

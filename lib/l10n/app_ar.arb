@@ -3603,6 +3603,7 @@
   "workWithUsAreaAdminTerms": "أوافق على شروط مدير تشغيل المنطقة.",
   "workWithUsAreaAdminTermsRequired": "وافق على الشروط أولًا.",
   "workWithUsAreaAdminReviewNote": "هنراجع طلبك ونكلمك على نفس الرقم.",
+  "workWithUsAreaAdminAlready": "انت مسؤول منطقة بالفعل.",
   "workRequestFieldWhy": "ليه عايز يشتغل معانا؟",
   "workWithUsRejectedReason": "السبب: {reason}",
   "workApprovedTitle": "مبروك! تمت الموافقة على طلبك",

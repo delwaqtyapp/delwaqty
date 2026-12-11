@@ -111,6 +111,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     WorkRequestFailure.rateLimited => l.workWithUsErrRate,
     WorkRequestFailure.notEligible => l.workWithUsErrNotEligible,
     WorkRequestFailure.upload => l.workWithUsErrUpload,
+    WorkRequestFailure.invalidRegion => l.workWithUsAreaAdminRegionInvalid,
+    WorkRequestFailure.termsRequired => l.workWithUsAreaAdminTermsRequired,
+    WorkRequestFailure.alreadyAreaAdmin => l.workWithUsAreaAdminAlready,
     WorkRequestFailure.other => l.workWithUsErrUpload,
   };
 
@@ -297,7 +300,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            '${type.label(l)} - ${workServiceLabel(l, req.service)}',
+            req.service == 'area_admin'
+                ? type.label(l)
+                : '${type.label(l)} - ${workServiceLabel(l, req.service)}',
             style: const TextStyle(
               color: AuthKit.ink,
               fontWeight: FontWeight.w700,

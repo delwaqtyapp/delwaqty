@@ -9990,6 +9990,9 @@ class AppLocalizationsAr extends AppLocalizations {
       'هنراجع طلبك ونكلمك على نفس الرقم.';
 
   @override
+  String get workWithUsAreaAdminAlready => 'انت مسؤول منطقة بالفعل.';
+
+  @override
   String get workRequestFieldWhy => 'ليه عايز يشتغل معانا؟';
 
   @override

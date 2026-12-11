@@ -41,6 +41,9 @@ enum WorkRequestFailure {
   rateLimited,
   notEligible,
   upload,
+  invalidRegion,
+  termsRequired,
+  alreadyAreaAdmin,
   other,
 }
 
@@ -152,6 +155,17 @@ class WorkRequestRepository {
     }
     if (m.contains('NOT_ELIGIBLE')) {
       return const WorkRequestException(WorkRequestFailure.notEligible);
+    }
+    // Area-admin door refusals, salvaged from PR #1790: the server names
+    // each refusal, so the applicant reads the real reason.
+    if (m.contains('ALREADY_AREA_ADMIN')) {
+      return const WorkRequestException(WorkRequestFailure.alreadyAreaAdmin);
+    }
+    if (m.contains('INVALID_REGION')) {
+      return const WorkRequestException(WorkRequestFailure.invalidRegion);
+    }
+    if (m.contains('TERMS_REQUIRED')) {
+      return const WorkRequestException(WorkRequestFailure.termsRequired);
     }
     final hint = e.hint?.trim();
     if (e.code == '23505' &&

@@ -198,9 +198,13 @@ AS $function$
 BEGIN
   IF NEW.driver_id IS NOT DISTINCT FROM OLD.driver_id THEN RETURN NEW; END IF;
   IF OLD.state IN ('both_confirmed', 'resolved') THEN
-    RAISE WARNING 'handoff % is %; it stays with the captain it names', OLD.order_id, OLD.state;
-    NEW.driver_id := OLD.driver_id;
-    RETURN NEW;
+    -- A reassignment that is dropped into a log line is the same defect as a guard that returns
+    -- NULL: it looks handled and it is not. Once the money for this handoff is settled the captain
+    -- it names is the captain who is paid, so a change to it is refused where the person making it
+    -- can see the refusal, and the handoff moves only through the dispute path.
+    RAISE EXCEPTION 'HANDOFF_CAPTAIN_LOCKED: handoff % is % and stays with the captain it names (driver %). Moving it needs the dispute path, not an update.',
+      OLD.order_id, OLD.state, OLD.driver_id
+      USING ERRCODE = 'P0001';
   END IF;
   IF OLD.state = 'complaint' OR NEW.state = 'complaint' OR NEW.complaint_filed_by IS NOT NULL THEN
     NEW.driver_confirmed_at := NULL;

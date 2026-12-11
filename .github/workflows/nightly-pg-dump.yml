@@ -49,6 +49,22 @@ name: Nightly prod dump (encrypted)
 #      an unset secret look identical from inside the job.
 #   4. Repo variable BACKUP_ENABLED = true
 #
+# THE RESTORE PROOF RUNS IN THIS JOB, WITH A KEY THAT EXISTS ONLY IN THIS JOB.
+#   Every run generates one fresh age keypair, encrypts the dump to TWO recipients - the owner's
+#   pinned key first, then this run's key - and then restores that same dump into a throwaway
+#   Postgres using the run key (tool/prove_restore.sh). The private half is written to tmpfs
+#   (RAM) and shredded in the job's last step. It is not a secret, not an artifact, not in an
+#   environment, and no other job can read it. There is no standing second key, so there is no
+#   standing credential that opens every dump other than the owner's.
+#   The owner key is always the first recipient: if the run key is lost, that night's dump still
+#   opens with the owner's key alone.
+#   WHAT THIS PROVES: this run's dump opens and restores, counts match, a money function answers.
+#   WHAT IT DOES NOT: it cannot prove any EARLIER dump, because an earlier dump was encrypted to a
+#   different key set and nobody holds that run key any more. A dump that was never opened by the
+#   owner's key or by a run key is a dump nobody has shown can be opened.
+#   If the proof step fails the run is red, but the dump and its R2 copy are already written:
+#   the proof is placed after them so a broken proof cannot cost a backup.
+#
 # Restore: age -d -i key.txt prod_X.dump.age > prod.dump, age -d -i key.txt prod_X.counts.age
 # > counts.tsv, then pg_restore into a database literally named `postgres` on a target that
 # ships the extensions (pg_cron can only be created in a database named postgres - it fails
@@ -160,13 +176,42 @@ jobs:
     if: vars.BACKUP_ENABLED == 'true' && needs.taken-today.outputs.taken != 'true'
     environment: backup
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # SIZED TO THE JOB THIS CREATES, NOT THE ONE IT REPLACES. The dump alone ran 4.7 to 5.2 minutes
+    # (runs 48314723702, 48341915827, 48468261912); the restore proof adds a service image, six
+    # extension installs, a full restore, a count of every table and a money query, and it has not been
+    # measured on a real runner. 40 minutes is a hang bound, not an expectation: read the first real
+    # run's duration and tighten it. backup-absence-alarm.yml (#1685) must not call a run a failure
+    # before it could have reached this bound; see that PR for the wall.
+    timeout-minutes: 40
+    # The throwaway target for the restore proof. Supabase's own image, because the dump's
+    # objects call extensions outside public and pg_cron can only be created in a database
+    # named postgres. Its password is a literal on purpose: the database lives for this job.
+    services:
+      target:
+        image: supabase/postgres:17.12.0.006
+        env:
+          POSTGRES_PASSWORD: restore-proof-throwaway-not-a-secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 60
     env:
+      # The owner's PUBLIC key, pinned once for the whole job so the dump step and the proof read
+      # the same literal. Not a secret. Its private half stays offline with the owner.
+      AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
       PGHOST: aws-0-eu-north-1.pooler.supabase.com
       PGPORT: "5432"
       PGDATABASE: postgres
       PGSSLMODE: require
     steps:
+      # tool/prove_restore.sh is read from this tree. Nothing here runs an authenticated git
+      # command, so the token has no reason to stay on disk.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       # Both inputs are checked before the dump, and both are named when they are
       # missing. The step used to exit on the first one, so a job with two missing
       # inputs reported one, somebody set it, and the next run failed on the other -
@@ -175,7 +220,6 @@ jobs:
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
         run: |
           missing=()
           [ -n "$PGUSER" ] || missing+=("environment secret PGUSER: the read-only BYPASSRLS role (see the header)")
@@ -224,7 +268,6 @@ jobs:
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
-          AGE_RECIPIENT: age1tzgt5uaf49d4j4e7y0tfsyr6ttpdlcm6mk25u0q5p4h52zakjaqqurdfcp
         run: |
           set -euo pipefail
           umask 077
@@ -267,8 +310,30 @@ jobs:
             echo "A manifest that is short is a restore proof that checks less than the dump contains." >&2
             exit 1
           fi
-          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
-          age -r "$AGE_RECIPIENT" -o "prod_${STAMP}.counts.age" "$COUNTS"
+          # THE PER-RUN KEY. Generated here, held on tmpfs, used by the proof step in this job and
+          # by nothing else. Classic X25519 only: age-keygen >= 1.4 emits a post-quantum hybrid
+          # by default and this pipeline cannot use it, so -pq=false is tried first and the plain
+          # form is the fallback for older age, which only knows X25519.
+          RUN_KEY=/dev/shm/prod-dump-run.key
+          rm -f "$RUN_KEY"
+          age-keygen -pq=false -o "$RUN_KEY" 2>/dev/null || age-keygen -o "$RUN_KEY" 2>/dev/null
+          chmod 600 "$RUN_KEY"
+          RUN_RECIPIENT=$(age-keygen -y "$RUN_KEY")
+          case "$RUN_RECIPIENT" in
+            age1pq*) echo "refusing: the per-run key is a post-quantum hybrid recipient, which this pipeline cannot use. Nothing was written." >&2; exit 1 ;;
+            age1*) ;;
+            *) echo "refusing: the per-run key did not produce an age public key. Nothing was written." >&2; exit 1 ;;
+          esac
+          [ "$RUN_RECIPIENT" != "$AGE_RECIPIENT" ] || { echo "refusing: the per-run key equals the owner key" >&2; exit 1; }
+          echo "RUN_KEY=$RUN_KEY" >> "$GITHUB_ENV"
+          # The list age is given, owner first, kept for the proof to check against the pinned key.
+          RECIPIENTS_FILE="${RUNNER_TEMP}/recipients.txt"
+          printf '%s\n%s\n' "$AGE_RECIPIENT" "$RUN_RECIPIENT" > "$RECIPIENTS_FILE"
+          echo "RECIPIENTS_FILE=$RECIPIENTS_FILE" >> "$GITHUB_ENV"
+          # The owner's key is FIRST and is always present: if the run key is lost, the owner can
+          # still open this night's dump. The run key is added, it does not replace.
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.dump.age" "$PLAIN"
+          age -r "$AGE_RECIPIENT" -r "$RUN_RECIPIENT" -o "prod_${STAMP}.counts.age" "$COUNTS"
           shred -u "$PLAIN" "$COUNTS" || rm -f "$PLAIN" "$COUNTS"
           sha256sum "prod_${STAMP}.dump.age" "prod_${STAMP}.counts.age" | tee "prod_${STAMP}.sha256"
           # Hard stop: the plaintext must be gone and only ciphertext may sit
@@ -332,3 +397,56 @@ jobs:
             echo "verified $(basename "$f") ${remote_size} bytes in R2"
           done
           echo "R2_COPY_WRITTEN ${DEST}/"
+
+      # THE RESTORE PROOF, AFTER BOTH COPIES ARE WRITTEN. A proof that fails turns the run red
+      # without costing the backup.
+      - name: Install the extensions the dump's objects depend on
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: restore-proof-throwaway-not-a-secret
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+          REQUIRED_EXTENSIONS: "pgcrypto postgis pg_stat_statements pg_cron pg_net supabase_vault"
+        run: |
+          set -euo pipefail
+          PSQL=/usr/lib/postgresql/17/bin/psql
+          echo "target: $($PSQL -At -c 'select version()')"
+          failed=()
+          for e in $REQUIRED_EXTENSIONS; do
+            if out=$($PSQL -At -v ON_ERROR_STOP=1 -c "create extension if not exists \"$e\" cascade;" 2>&1); then
+              echo "installed: $e"
+            else
+              echo "FAILED to install $e: $out"; failed+=("$e")
+            fi
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "refusing: could not install ${failed[*]} in the throwaway target. Nothing below this step ran." >&2
+            exit 1
+          fi
+      # TWO BUGS THAT WERE IN A PROOF THAT HAD NEVER EXECUTED, BOTH FOUND BY RUNNING IT, EITHER ONE
+      # ENOUGH TO MAKE IT RED EVERY NIGHT: (1) `pg_restore --list` never names the table a foreign
+      # key references, so matching "auth.users" in the list dropped zero keys; tool/prove_restore.sh
+      # reads them from the dump's SQL. (2) `inet_server_addr()::text` returns "127.0.0.1/32", not
+      # "127.0.0.1", so the throwaway-target check refused the real target. The check is no longer a
+      # literal at all: a service container behind a published port is seen by the server as the
+      # Docker bridge gateway (172.x), so it asks "loopback or private, never a Supabase host".
+      - name: Prove this run's dump opens and restores
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: restore-proof-throwaway-not-a-secret
+          PGDATABASE: postgres
+          PGSSLMODE: disable
+          PGCONNECT_TIMEOUT: "10"
+        run: |
+          set -euo pipefail
+          bash tool/prove_restore.sh "$PWD" "$RUN_KEY" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "This proof covers this run's dump only. It cannot prove an earlier one." >> "$GITHUB_STEP_SUMMARY"
+      - name: Shred the per-run key
+        if: always()
+        run: |
+          [ -z "${RUN_KEY:-}" ] || shred -u "$RUN_KEY" 2>/dev/null || rm -f "${RUN_KEY:-/dev/null}"
+          echo "per-run key removed from the runner"

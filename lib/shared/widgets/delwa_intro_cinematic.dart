@@ -30,8 +30,7 @@ class IntroAssets {
 
   // Approved V2 stacked logo, light variant for the dark intro scene.
   // The wordmark is part of the artwork, so no separate name text.
-  static const String logo =
-      'assets/branding/logo_splash_stacked_light.webp';
+  static const String logo = 'assets/branding/logo_splash_stacked_light.webp';
 }
 
 /// Intro timeline constants, exposed for tests.

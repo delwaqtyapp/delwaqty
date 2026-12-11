@@ -38,6 +38,17 @@ import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_r
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 import 'package:delwaqty/core/utils/money_format.dart';
 
+/// Orders home category tiles by the admin-set [PlatformCategory.sortOrder]
+/// first; the fixed [categoryRank] priority only breaks ties (e.g. when
+/// every category still carries the default sort order).
+@visibleForTesting
+int compareHomeCategories(PlatformCategory a, PlatformCategory b) {
+  final bySortOrder = a.sortOrder.compareTo(b.sortOrder);
+  if (bySortOrder != 0) return bySortOrder;
+  return categoryRank('${a.name} ${a.nameAr ?? ''} ${a.nameEn ?? ''}')
+      .compareTo(categoryRank('${b.name} ${b.nameAr ?? ''} ${b.nameEn ?? ''}'));
+}
+
 final _homeServiceCategoriesProvider = FutureProvider<List<ServiceCategory>>((
   ref,
 ) async {
@@ -279,13 +290,7 @@ class _CompactCategories extends ConsumerWidget {
     List<PlatformCategory> categories,
     List<ServiceCategory> dbServices,
   ) {
-    final sortedCategories = [...categories]
-      ..sort(
-        (a, b) => categoryRank('${a.name} ${a.nameAr ?? ''} ${a.nameEn ?? ''}')
-            .compareTo(
-              categoryRank('${b.name} ${b.nameAr ?? ''} ${b.nameEn ?? ''}'),
-            ),
-      );
+    final sortedCategories = [...categories]..sort(compareHomeCategories);
 
     final representedServices = <ServiceCategoryType>{};
     final items = <_TileItem>[];

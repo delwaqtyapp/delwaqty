@@ -59,7 +59,9 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Equal("p-10", id);
             var body = stub.Requests[0].Body;
             Assert.Contains("\"unit\":\"kg\"", body);
-            Assert.Contains("\"category\":\"خضروات\"", body);
+            // Arabic rides escaped in JSON, so read it back instead of matching raw text.
+            using (var doc = System.Text.Json.JsonDocument.Parse(body))
+                Assert.Equal("خضروات", doc.RootElement.GetProperty("category").GetString());
             Assert.Contains("\"sku\":\"TOM-1\"", body);
             Assert.Contains("\"compare_at_price\":15", body);
             Assert.Contains("\"image_url\":\"https://cdn.example/tomato.jpg\"", body);

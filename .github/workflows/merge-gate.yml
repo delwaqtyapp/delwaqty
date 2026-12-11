@@ -188,8 +188,16 @@ jobs:
           # taken afterwards is then one comment apart from the answer it is publishing. This id is
           # what says the answer is stale, and unlike a test for "a GO appeared" or "a HOLD
           # appeared" it covers every verdict type, including the ones nobody thought of.
+          # Freshness is a digest of the whole comment record, not the id of the newest comment.
+          # An in-place edit - a superseded NO-GO edited so that it becomes current - changes no
+          # comment id at all, so a marker keyed on the newest id sees nothing new and the publisher
+          # can publish a success computed before the edit. The record's identity is every comment's
+          # id together with its updated_at, and that changes when a comment is edited.
+          freshness_marker() {
+            jq -r '[.[] | "\(.id):\(.updated_at // .created_at // "")"] | join("|")' | sha256sum | cut -c1-32
+          }
           newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+            "$api/issues/$PR_NUMBER/comments?per_page=100" | freshness_marker)
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -232,7 +240,7 @@ jobs:
             # script's contract is left alone.
             refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
-            newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
+            newest_now=$(printf '%s' "$comments" | freshness_marker)
           }
           read_verdicts
 
@@ -249,7 +257,7 @@ jobs:
           # during the second read is handled below by refusing to publish a success from a stale
           # read, which is the only direction that would let a green through.
           if [ "$newest_now" != "$newest_before" ]; then
-            echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
+            echo "the comment record changed while the gate ran (a verdict arrived, or one was edited in place) ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
@@ -284,7 +292,7 @@ jobs:
           stale_success=0
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
             if [ -n "$existing" ]; then
-              echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+              echo "the comment record changed during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
               exit 0
             fi
             # No run exists at this head. Only this path may create one, so publishing nothing here
@@ -292,7 +300,7 @@ jobs:
             # is forbidden to create - the lockout this design exists to remove, reachable whenever
             # two verdict comments land while the push run is working. The placeholder blocks, says
             # what it is, and the comment run can complete it.
-            echo "a verdict comment arrived during the second read and no run exists at this head yet; publishing the placeholder, which the comment-triggered run can complete"
+            echo "the comment record changed during the second read and no run exists at this head yet; publishing the placeholder, which the comment-triggered run can complete"
             stale_success=1
             stale_note=$(printf 'A verdict comment arrived while the gate was reading the verdicts for this head, so the gate read twice and the head moved under it both times. This run cannot conclude from a read that is already stale. It stays unfinished until the comment-triggered run completes it, which happens within seconds of the comment landing.\n\n')
           fi
@@ -505,8 +513,16 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # Freshness is a digest of the whole comment record, not the id of the newest comment.
+          # An in-place edit - a superseded NO-GO edited so that it becomes current - changes no
+          # comment id at all, so a marker keyed on the newest id sees nothing new and the publisher
+          # can publish a success computed before the edit. The record's identity is every comment's
+          # id together with its updated_at, and that changes when a comment is edited.
+          freshness_marker() {
+            jq -r '[.[] | "\(.id):\(.updated_at // .created_at // "")"] | join("|")' | sha256sum | cut -c1-32
+          }
           newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+            "$api/issues/$PR_NUMBER/comments?per_page=100" | freshness_marker)
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -527,12 +543,12 @@ jobs:
             # script's contract is left alone.
             refusals=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) ] | length')
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
-            newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
+            newest_now=$(printf '%s' "$comments" | freshness_marker)
           }
           read_verdicts
 
           if [ "$newest_now" != "$newest_before" ]; then
-            echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
+            echo "the comment record changed while the gate ran (a verdict arrived, or one was edited in place) ($newest_before -> $newest_now); reading the gate once more"
             newest_before="$newest_now"
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
@@ -573,7 +589,7 @@ jobs:
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
-            echo "a verdict comment arrived during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
+            echo "the comment record changed during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
             exit 0
           fi
           if [ "$rc" = 0 ]; then

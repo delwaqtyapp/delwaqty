@@ -1299,6 +1299,14 @@ PRODUCED BY: |" 2)" \
     "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 3)" > "$tmp/zph.json"
   run_case "zph a PRODUCED BY of a bare separator names no lane and is refused" 2 "$tmp/money.json" "ci lane" "" "$tmp/zph.json" "" "names no lane"
 
+  # A GO with no HEAD line names no head, so it is nothing to judge - the same as a GO
+  # at another head. Founder fix 1 (2026-12-11): an approval that does not name the
+  # version is not an approval.
+  w "$(cmt "VERDICT: GO
+APPROVED BY: code reviewer
+PRODUCED BY: CI lane" 2)" > "$tmp/zpi.json"
+  run_case "zpi a GO with no HEAD line is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/zpi.json" "" "NO VERDICT YET"
+
   # A marker that does not parse must refuse. Without this, `[section:producers_only]` leaves the
   # file in the lanes section and `keeper` - an appendix entry - approves a money path again.
   sed 's/^\[section: producers-only\]$/[section:producers_only]/' "$LANE_LIST" > "$tmp/lanes_typo.txt"
@@ -1455,7 +1463,7 @@ mutations() {
   mutate merge_always_revert v15
   mutate retry_server_errors v11
   mutate raw_producer_compare zd zf
-  mutate producer_from_any_head zg
+  mutate producer_from_any_head zg zpi
   mutate strict_head zi zj zk zm
   mutate normed_hold_lane zl
   mutate no_cr_strip zn znb

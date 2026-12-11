@@ -1,0 +1,102 @@
+name: Lane WIP guard
+
+# Founder fix 3 (2026-12-11): one pull request at a time per lane. A lane has at most one
+# open pull request, and no lane opens a new branch before the open one closes.
+#
+# How it works: on a pull request being opened, reopened or edited, read the producing lane
+# from this pull request's body's PRODUCED BY line (falling back to the head commit's
+# "Produced by:" trailer, which every commit a lane makes must carry). Then list the open
+# pull requests and count how many name the same lane (from their body's PRODUCED BY line).
+# If another open pull request names this lane, this one fails: close the open one first.
+# If the lane cannot be determined from either source, this one fails too: a lane that cannot
+# be named cannot be counted, and the rule exists so that every open problem has a named owner.
+#
+# Why the body's PRODUCED BY is the source for the others: the open-pull-requests list carries
+# each pull request's body, so no extra read per pull request is needed. The head commit is
+# read only for this pull request (one read), as a fallback.
+#
+# This check is NOT a required check yet: it publishes a check named `lane-wip`, and adding it
+# to the branch protection's required list is a repository setting, not a file change. Until an
+# administrator adds it, a failure here is a visible red, not a block. The gate merges one pull
+# request at a time in the CEO's queue order regardless.
+#
+# Scope: this runs only on opened, reopened and edited - not on synchronize. A push does not
+# change the producing lane, and re-checking every push would re-fail the open pull requests
+# whose bodies state no lane (measured 2026-12-11: 33 of 694 open pull requests state a
+# PRODUCED BY in the body). The rule is enforced forward: no NEW violation. Closing the
+# existing violations is the CEO's queue, not this check.
+
+on:
+  pull_request:
+    types: [opened, reopened, edited]
+
+jobs:
+  lane-wip:
+    name: lane-wip
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: One open pull request per lane
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          case "${PR_NUMBER:-}" in ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;; esac
+          # The gate's lane folding, in shell: lower case, hyphens and underscores to spaces,
+          # runs of spaces to one, a leading "delwaqty " and a trailing " lane" dropped.
+          lane_canon() {
+            printf '%s' "$1" | tr 'A-Z' 'a-z' | tr '_-' '  ' | tr -s ' ' | sed -e 's/^ *//' -e 's/ *$//' -e 's/^delwaqty //' -e 's/ lane$//' -e 's/ *$//'
+          }
+          # The PRODUCED BY / Produced by value in a text, or empty. A line starting (after an
+          # optional bullet) with PRODUCED BY: - the body's line and the commit trailer alike.
+          produced_by_value() {
+            printf '%s' "$1" | grep -i -m1 -E '^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:' | sed -E 's/^[^:]*:[[:space:]]*//' | sed 's/[[:space:]]*$//' | tr -d '`*' || true
+          }
+          pr=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls/$PR_NUMBER")
+          body=$(printf '%s' "$pr" | jq -r '.body // ""')
+          head_sha=$(printf '%s' "$pr" | jq -r '.head.sha // ""')
+          raw=$(produced_by_value "$body")
+          lane=""
+          if [ -n "$raw" ]; then lane=$(lane_canon "$raw"); fi
+          if [ -z "$lane" ] && [ -n "$head_sha" ]; then
+            msg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/commits/$head_sha" | jq -r '.commit.message // ""')
+            raw2=$(produced_by_value "$msg")
+            if [ -n "$raw2" ]; then lane=$(lane_canon "$raw2"); fi
+          fi
+          if [ -z "$lane" ]; then
+            echo "::error::no producing lane can be determined for #$PR_NUMBER: the pull request body states no PRODUCED BY line and the head commit carries no 'Produced by:' trailer. Add 'PRODUCED BY: <lane>' to the pull request body (one pull request at a time per lane cannot be counted for a lane nobody named)."
+            exit 1
+          fi
+          # The other open pull requests naming this lane, from their bodies. The list carries
+          # each body, so this is one read per page, not one per pull request.
+          pairs=""
+          page=1
+          while :; do
+            list=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/pulls?state=open&per_page=100&page=$page")
+            n=$(printf '%s' "$list" | jq 'length')
+            [ "$n" = "0" ] && break
+            page_pairs=$(printf '%s' "$list" | jq -r --argjson me "$PR_NUMBER" '.[] | select(.number != $me) | ((.body // "" | split("\n") | map(select(test("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:"; "i"))) | first // "") | sub("^[[:space:]]*[-*]?[[:space:]]*PRODUCED BY:[[:space:]]*"; ""; "i") | gsub("[`*]"; "") | gsub("^ +| +$"; "")) as $raw | "\(.number)\t\($raw)"')
+            pairs="$pairs"$'\n'"$page_pairs"
+            page=$((page+1))
+            [ "$page" -gt 20 ] && break
+          done
+          others=""
+          while IFS="$(printf '\t')" read -r num raw2; do
+            [ -n "$num" ] || continue
+            [ -n "$raw2" ] || continue
+            k=$(lane_canon "$raw2")
+            [ -n "$k" ] || continue
+            if [ "$k" = "$lane" ]; then others="$others #$num"; fi
+          done < <(printf '%s\n' "$pairs")
+          count=$(printf '%s' "$others" | wc -w)
+          if [ "$count" -gt 0 ]; then
+            echo "::error::lane '$lane' already has $count open pull request(s):$others. One pull request at a time per lane: close the open one before opening a new branch."
+            exit 1
+          fi
+          echo "lane '$lane' has no other open pull request; one-PR-per-lane holds for #$PR_NUMBER"
+          exit 0

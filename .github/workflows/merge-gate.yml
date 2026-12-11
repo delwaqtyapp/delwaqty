@@ -61,6 +61,23 @@ name: Merge gate
 # The comment job below is a report: it prints what the verdicts were and posts nothing under the
 # required name.
 
+# THE THREE GATE RULES (Founder decision, 2026-12-11; approved by Abqarino).
+# 1. An approval names the version. A GO counts only when its HEAD: line names the head being
+#    judged (full sha or a prefix of at least 7 hex chars). A GO that does not name the version
+#    is not an approval. Enforced by tool/merge_gate.sh (names_tree, producers_at_head,
+#    gos_at_head) and tool/check_pr_verdict.py, and by the required check `verdict-lanes`,
+#    which goes back to unfinished when the head moves. Proved by self-test case zpi.
+# 2. A new approval is requested at once when the head moves. The gate blocks the merge by
+#    itself (verdict-lanes goes back to unfinished), but nobody is told; the step below posts
+#    one comment naming the new head when the old head carried GOs, so the reviewers are
+#    asked to re-approve on the new head without waiting.
+# 3. One pull request at a time per lane. A lane has at most one open pull request, and no lane
+#    opens a new branch before the open one closes. Enforced by .github/workflows/lane-wip-guard.yml
+#    (check `lane-wip`), which reads the producing lane from the pull request body's PRODUCED BY
+#    line (falling back to the head commit's "Produced by:" trailer) and refuses a new pull
+#    request from a lane that already has one open. The gate merges one pull request at a time
+#    in the CEO's queue order.
+
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
@@ -118,7 +135,10 @@ jobs:
       pull-requests: read
       # The verdicts are issue comments, and reading them needs issues: read. Without it the call
       # returns an error object, jq yields nothing, and the gate reads "no verdict" as "refused".
-      issues: read
+      # issues: write is for the re-approval notice only (Founder fix 2): when the head moves and
+      # the old head carried GOs, the gate posts one comment asking for re-approval on the new
+      # head. It writes no other comment. (issues: write implies read.)
+      issues: write
       checks: write
     steps:
       # An issue_comment payload has no pull_request object, so `github.event.pull_request.base.sha`
@@ -381,6 +401,47 @@ jobs:
           fi
           # The job's own conclusion is not a required check, so it says only whether this script
           # ran: the judgement is in the check run above.
+          exit 0
+
+      # Founder fix 2 (2026-12-11): request a new approval at once when the head moves.
+      # The gate already blocks the merge (verdict-lanes goes back to unfinished), but nobody is
+      # told. On a push to the pull request branch, if any GO on this pull request named an older
+      # head (a head that is not the current one), post one comment naming the new head and asking
+      # for re-approval on it. One comment per head: a notice for this head already posted is not
+      # posted again, so repeated pushes do not spam the pull request. This step never fails the
+      # job: the judgement is in the verdict-lanes check run, and a notice that cannot be posted
+      # must not turn a gated head into a red job.
+      - name: Request re-approval when the head moved
+        if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          NEW_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          case "${PR_NUMBER:-}" in ''|*[!0-9]*) echo "no pull request number; no notice"; exit 0 ;; esac
+          case "${NEW_HEAD:-}" in ''|*[!0-9a-fA-F]*) echo "no new head in the event; no notice"; exit 0 ;; esac
+          comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments?per_page=100")
+          # Stale GOs: a VERDICT: GO whose HEAD line is a valid sha (at least 7 hex chars) that
+          # the current head does NOT start with. A GO with no HEAD line is not stale - it never
+          # approved anything - and a GO naming this head is current, not stale.
+          stale=$(printf '%s' "$comments" | jq -r --arg h "$NEW_HEAD" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | (([scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | gsub("[`*\\s]"; "") | ascii_downcase) as $s | select(($s | length) >= 7 and ($s | test("^[0-9a-f]{7,40}$")) and (($h | ascii_downcase) | startswith($s) | not)) ] | length')
+          if [ "${stale:-0}" = "0" ]; then echo "no GO names an older head; nothing to re-request"; exit 0; fi
+          marker="<!-- gate-reapproval-notice $NEW_HEAD -->"
+          if printf '%s' "$comments" | grep -qF "$marker"; then echo "a re-approval notice for $NEW_HEAD is already posted; not posting again"; exit 0; fi
+          old_heads=$(printf '%s' "$comments" | jq -r --arg h "$NEW_HEAD" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | (([scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // "")) | gsub("[`*\\s]"; "") | ascii_downcase) as $s | select(($s | length) >= 7 and ($s | test("^[0-9a-f]{7,40}$")) and (($h | ascii_downcase) | startswith($s) | not)) | $s[0:12] ] | unique | join(", ")')
+          short=$(printf '%s' "$NEW_HEAD" | cut -c1-12)
+          body=$(printf 'The head moved to %s. %s GO(s) on this pull request named an older head (%s) and no longer apply: an approval that does not name the version is not an approval. Please re-approve on the new head %s.\n\n%s' "$short" "$stale" "$old_heads" "$NEW_HEAD" "$marker")
+          jq -n --arg b "$body" '{body:$b}' > /tmp/notice.json
+          if curl -sS -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$api/issues/$PR_NUMBER/comments" -d @/tmp/notice.json > /dev/null; then
+            echo "re-approval requested on $NEW_HEAD ($stale stale GO(s))"
+          else
+            echo "::warning::could not post the re-approval notice for $NEW_HEAD; the merge stays blocked by verdict-lanes until a GO naming this head lands"
+          fi
           exit 0
 
       # Guard 2: a run that dies before publishing must not leave an in_progress check looking like

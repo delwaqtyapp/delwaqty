@@ -18,10 +18,12 @@ namespace Delwaqty.Pos.Core.Sales
     /// the lines whose product this till may no longer put on a sale line
     /// (<see cref="RetailProduct.SellableAtThisTill"/>). Quick lines carry
     /// no product id and are exempt: there is no catalogue row to re-read.
-    /// A line whose product id is no longer in the local catalogue at all
-    /// is not blocked here — that is a catalogue-sync question, not an
-    /// availability refusal, and blocking it would strand sales rung
-    /// against rows a pull has since replaced.
+    /// A line whose product id no longer resolves is blocked too: a full
+    /// pull leaves unavailable products out of the server list and the
+    /// cached row is deleted, and a hard delete arrives as a tombstone —
+    /// so "row gone" is exactly how a withdrawal can reach an open cart.
+    /// A stranded line is recoverable (remove it, re-ring); a committed
+    /// sale of a withdrawn product is not.
     /// </summary>
     public static class CartAvailabilityCheck
     {
@@ -47,7 +49,7 @@ namespace Delwaqty.Pos.Core.Sales
                     product = byId(line.ProductId);
                     seen[line.ProductId] = product;
                 }
-                if (product != null && !product.SellableAtThisTill)
+                if (product == null || !product.SellableAtThisTill)
                     blocked.Add(line);
             }
             return blocked;

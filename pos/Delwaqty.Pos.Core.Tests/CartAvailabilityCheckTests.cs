@@ -90,6 +90,18 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Missing_Catalogue_Row_Is_Refused_And_Named()
+        {
+            // A full pull omits unavailable products and the cached row is
+            // deleted; a hard delete arrives as a tombstone. "Row gone" is
+            // how a withdrawal reaches an open cart, so it refuses too.
+            var lines = new[] { Line("gone", "أرز") };
+            var blocked = CartAvailabilityCheck.BlockedLines(lines, Catalog());
+            Assert.Single(blocked);
+            Assert.Contains("أرز", CartAvailabilityCheck.RefusalMessage(blocked));
+        }
+
+        [Fact]
         public void Product_Rung_Then_Marked_Unavailable_Refuses_Pay_Until_Line_Removed()
         {
             var path = Path.Combine(Path.GetTempPath(),
@@ -117,6 +129,12 @@ namespace Delwaqty.Pos.Core.Tests
                 // nothing silently dropped.
                 Assert.Single(sale.Lines);
                 Assert.Equal("أرز", sale.Lines[0].Name);
+
+                // Same refusal when the row is deleted outright (full pull
+                // omitting an unavailable product, or a tombstone).
+                cache.Delete("p1");
+                Assert.Single(CartAvailabilityCheck.BlockedLines(sale.Lines, cache.ById));
+                Assert.Single(sale.Lines);
 
                 sale.RemoveLineAt(0);
                 sale.AddLine(Line(null, "صنف سريع"));

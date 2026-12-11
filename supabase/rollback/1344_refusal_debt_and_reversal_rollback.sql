@@ -159,9 +159,13 @@ BEGIN
   IF v_md5 IS DISTINCT FROM '231d52e217aab95c340d63a6cb18f8ea' OR v_len IS DISTINCT FROM 3758 THEN
     RAISE EXCEPTION '1344 rollback: the merchant-fault door is md5 % length %, not the body 1344 wrote; refusing to drop it', v_md5, v_len;
   END IF;
+  -- Re-derived from 1344's own text, and this one has no later writer to name: 1344 is
+  -- the only file in the tree that defines _refusal_reason_effects, so the pin had simply
+  -- outlived an earlier revision of that file (6975 bytes). It was read off a failure the
+  -- first time only to locate it; the number below is the hash of the body 1344 installs.
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._refusal_reason_effects(uuid)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'a41b4ce5904b5de67b89bab55c2427e6' OR v_len IS DISTINCT FROM 6975 THEN
+  IF v_md5 IS DISTINCT FROM '86c7a5022d33272e571d282dcc7940eb' OR v_len IS DISTINCT FROM 7821 THEN
     RAISE EXCEPTION '1344 rollback: the shared reason effects are md5 % length %, not the body 1344 wrote; refusing to drop them', v_md5, v_len;
   END IF;
 

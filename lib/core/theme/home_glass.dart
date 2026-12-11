@@ -26,24 +26,25 @@ abstract final class HomeGlass {
   static String backgroundAsset(Brightness brightness) =>
       brightness == Brightness.dark ? nightBackgroundAsset : dayBackgroundAsset;
 
-  /// Restored top image strip (Founder decision 2026-12-11): the same
-  /// landmark asset, shown clear in the hero band instead of only as the
-  /// blurred page background. The assets are tall (390x1228) with the
-  /// landmark low in the frame, so the band crops toward it: pyramids
-  /// lower by day, Cairo Tower higher by night.
-  static Alignment heroAlignment(Brightness brightness) =>
-      brightness == Brightness.dark
-      ? const Alignment(0, 0.44)
-      : const Alignment(0, 0.60);
+  /// Approved full-bleed hero (Founder approval
+  /// 2026-12-11 14:47 EET): one seamless feathered scene -- Cairo
+  /// Tower and felucca left, pyramids right -- in a light and a dark
+  /// variant. 780x928 RGBA WebP (2x of the 390x464 design frame),
+  /// alpha feathered on every edge so it melts into the page
+  /// background with no hard border. Shipped bytes: 28,708 light +
+  /// 13,768 dark = 42,476 (41.5 KB total).
+  static const String heroLightAsset = 'assets/egypt/hero-home-light.webp';
+  static const String heroDarkAsset = 'assets/egypt/hero-home-dark.webp';
 
-  /// Bottom scrim over the strip, under the glass location chip
-  /// (mockup-measured: chip text 17.96 day / 10.56 night).
-  static const Color heroBottomScrim = Color(0xFF3B1DB0);
+  static String heroAsset(Brightness brightness) =>
+      brightness == Brightness.dark ? heroDarkAsset : heroLightAsset;
 
-  /// Top scrim over the strip at night, under the header lockup
-  /// (mockup-measured: wordmark median 6.90, worst bright tower
-  /// pixel 3.72 for large bold text).
-  static const Color heroTopScrimNight = Color(0xFF180C3A);
+  /// Full-bleed from the very top edge at natural aspect (Founder
+  /// correction 2026-12-11 15:00 EET: not a cropped strip, no band,
+  /// no border), feathered into the page background on every edge.
+  /// Mockup-measured contrast (390x844, AR/EN, light/dark): worst
+  /// logo text 8.84, location chip text 11.97, category labels 7.46.
+  static Alignment heroAlignment(Brightness brightness) => Alignment.topCenter;
 
   /// Dark ink used for text on glass by day (mockup: #1A1035).
   static const Color dayInk = Color(0xFF1A1035);

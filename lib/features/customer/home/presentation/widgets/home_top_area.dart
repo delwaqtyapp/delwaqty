@@ -61,8 +61,9 @@ enum _Open { none, search, location }
 /// Top of the customer home: the logo lockup, the menu at the start edge,
 /// the bell with the search button stacked under it at the end edge, and
 /// the location chip along the bottom of the hero band. The band shows
-/// the landmark photo clear as a top image strip (restored by Founder
-/// decision 2026-12-11) over the blurred glass background of the whole
+/// the approved seamless hero full-bleed from the very top
+/// edge, melting into the page background (Founder approval
+/// 2026-12-11, correction 15:00 EET: not a cropped strip) over the blurred glass background of the whole
 /// home screen. Tapping search opens a full-width search, tapping
 /// the chip opens the location bubble below the hero; opening one closes
 /// the other. A one-line confirm card appears under the row only when the
@@ -249,6 +250,17 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // Full-bleed hero anchored at the very top edge: full width,
+        // natural aspect, feathered into the page background on every
+        // edge -- no band, no border, no crop (Founder correction
+        // 2026-12-11 15:00 EET). It paints behind the header, the
+        // location chip and the content below, and never takes taps.
+        const Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(child: _HeroImage()),
+        ),
         Positioned(
           top: 0,
           left: 0,
@@ -257,7 +269,6 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              const _HeroBand(),
               _HeaderRow(
                 topInset: topInset,
                 l10n: l10n,
@@ -349,51 +360,26 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
   }
 }
 
-/// The restored top image strip: the landmark photo clear across the
-/// hero band (pyramids by day, Cairo Tower by night), rounded at the
-/// bottom, with a bottom scrim under the glass location chip and, at
-/// night, a top scrim under the header lockup. Same asset as the page
-/// background, so no new bytes ship. If the asset is missing, the
-/// blurred page background shows through instead of a broken image.
-class _HeroBand extends StatelessWidget {
-  const _HeroBand();
+/// The seamless hero: the approved feathered scene (Cairo Tower and
+/// felucca left, pyramids right; light and dark variants, Founder
+/// approval 2026-12-11 14:47 EET, correction 15:00 EET) full-bleed
+/// from the very top edge at natural aspect -- not a cropped strip,
+/// no band and no border. The asset is alpha-feathered on every
+/// edge, so it melts into the page background at the top, the sides
+/// and the bottom. If the asset is missing, the blurred page
+/// background shows through instead of a broken image.
+class _HeroImage extends StatelessWidget {
+  const _HeroImage();
 
   @override
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
-    final dark = brightness == Brightness.dark;
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            HomeGlass.backgroundAsset(brightness),
-            fit: BoxFit.cover,
-            alignment: HomeGlass.heroAlignment(brightness),
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0, 0.45, 1],
-                colors: [
-                  dark
-                      ? HomeGlass.heroTopScrimNight.withValues(alpha: 0.70)
-                      : Colors.transparent,
-                  Colors.transparent,
-                  HomeGlass.heroBottomScrim.withValues(
-                    alpha: dark ? 0.55 : 0.38,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+    return Image.asset(
+      HomeGlass.heroAsset(brightness),
+      fit: BoxFit.fitWidth,
+      alignment: HomeGlass.heroAlignment(brightness),
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
     );
   }
 }

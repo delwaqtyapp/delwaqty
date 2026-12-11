@@ -273,7 +273,7 @@ void main() {
     });
   }
 
-  testWidgets('the restored top image strip shows the landmark asset', (
+  testWidgets('the full-bleed hero shows the approved hero asset', (
     tester,
   ) async {
     await tester.pumpWidget(_app(doubtful: false));
@@ -283,7 +283,7 @@ void main() {
         .map((i) => i.image)
         .whereType<AssetImage>()
         .map((a) => a.assetName);
-    expect(assets, contains(HomeGlass.dayBackgroundAsset));
+    expect(assets, contains(HomeGlass.heroLightAsset));
     expect(tester.takeException(), isNull);
   });
 }

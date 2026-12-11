@@ -25,6 +25,14 @@ void main() {
       HomeGlass.backgroundAsset(Brightness.dark),
       HomeGlass.nightBackgroundAsset,
     );
+    // Approved seamless hero (Founder approval 2026-12-11): feathered
+    // light/dark WebP, 41.5 KB total shipped.
+    expect(HomeGlass.heroLightAsset, 'assets/egypt/hero-home-light.webp');
+    expect(HomeGlass.heroDarkAsset, 'assets/egypt/hero-home-dark.webp');
+    expect(HomeGlass.heroAsset(Brightness.light), HomeGlass.heroLightAsset);
+    expect(HomeGlass.heroAsset(Brightness.dark), HomeGlass.heroDarkAsset);
+    expect(HomeGlass.heroAlignment(Brightness.light), Alignment.topCenter);
+    expect(HomeGlass.heroAlignment(Brightness.dark), Alignment.topCenter);
 
     // Card glass: white .22 by day, deep purple .38 by night.
     expect(

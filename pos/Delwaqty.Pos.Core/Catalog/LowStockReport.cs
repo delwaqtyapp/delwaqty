@@ -21,6 +21,15 @@ namespace Delwaqty.Pos.Core.Catalog
     /// </summary>
     public static class LowStockReport
     {
+        /// <summary>
+        /// The largest alert threshold a shop can type, in stock units. A million
+        /// units is far past any real shelf; past it the text is a typo (or a
+        /// pasted number), and refusing it visibly beats letting Build compute
+        /// threshold * 2 on a value near decimal.MaxValue and throw
+        /// OverflowException in the window instead of showing the refusal.
+        /// </summary>
+        public const decimal MaxThreshold = 1000000m;
+
         public sealed class Row
         {
             public RetailProduct Product;
@@ -34,17 +43,28 @@ namespace Delwaqty.Pos.Core.Catalog
         public static List<Row> Build(IEnumerable<RetailProduct> products, decimal threshold)
         {
             if (threshold < 0m) threshold = 0m;
+            // Defence for direct callers: TryParseThreshold already refuses
+            // anything past the cap, but Build must never overflow on its own.
+            if (threshold > MaxThreshold) threshold = MaxThreshold;
             return (products ?? Enumerable.Empty<RetailProduct>())
                 .Where(p => p != null && p.Available && p.Stock.HasValue && p.Stock.Value <= threshold)
                 .Select(p => new Row
                 {
                     Product = p,
                     Stock = p.Stock.Value,
-                    SuggestedQty = Math.Max(1m, threshold * 2m - p.Stock.Value),
+                    SuggestedQty = Suggested(threshold, p.Stock.Value),
                 })
                 .OrderBy(r => r.Stock)
                 .ThenBy(r => DisplayName(r.Product), StringComparer.Ordinal)
                 .ToList();
+        }
+
+        private static decimal Suggested(decimal threshold, decimal stock)
+        {
+            // threshold is already capped by Build; floor an absurd negative
+            // stock too, so threshold * 2 - stock cannot overflow either way.
+            if (stock < -MaxThreshold) stock = -MaxThreshold;
+            return Math.Max(1m, threshold * 2m - stock);
         }
 
         /// <summary>
@@ -52,14 +72,15 @@ namespace Delwaqty.Pos.Core.Catalog
         /// reader: it refuses a comma instead of reading it as a thousands separator,
         /// so "2,5" is a visible refusal, never a silent 25 (and "12,5" never 125) -
         /// the same factor-of-ten defect MoneyText exists to close. Unreadable, blank
-        /// or negative input returns false; the caller must say so and keep showing
+        /// or negative input returns false, and so does anything past
+        /// MaxThreshold; the caller must say so and keep showing
         /// the previous list, never fall back to a default the merchant did not type.
         /// </summary>
         public static bool TryParseThreshold(string text, out decimal threshold)
         {
             threshold = 0m;
             decimal v;
-            if (!MoneyText.TryParse(text, out v) || v < 0m) return false;
+            if (!MoneyText.TryParse(text, out v) || v < 0m || v > MaxThreshold) return false;
             threshold = v;
             return true;
         }

@@ -79,6 +79,8 @@ namespace Delwaqty.Pos.Core.Tests
         [InlineData("")]
         [InlineData("   ")]
         [InlineData("-1")]
+        [InlineData("40000000000000000000000000000")]  // readable decimal, past the cap: refused, never an OverflowException in Build
+        [InlineData("1000001")]  // one past MaxThreshold
         [InlineData(null)]
         public void Threshold_Unreadable_Is_Refused_Not_Defaulted(string text)
         {
@@ -92,6 +94,7 @@ namespace Delwaqty.Pos.Core.Tests
         [InlineData("5", 5)]
         [InlineData("0", 0)]
         [InlineData(" 3 ", 3)]
+        [InlineData("1000000", 1000000)]  // exactly MaxThreshold: still accepted
         public void Threshold_Reads_A_Decimal_Point(string text, double expected)
         {
             decimal v;
@@ -107,6 +110,16 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.True(rows[0].SuggestedQty > 0m);
             var text = LowStockReport.ToSupplierText(rows, null, null);
             Assert.DoesNotContain("المطلوب: 0", text);
+        }
+
+        [Fact]
+        public void Build_With_Huge_Threshold_Does_Not_Throw()
+        {
+            // Direct caller bypassing TryParseThreshold: capped, not OverflowException.
+            var rows = LowStockReport.Build(new[] { P("a", "زيت", 0) },
+                threshold: 40000000000000000000000000000m);
+            Assert.Single(rows);
+            Assert.Equal(2000000m, rows[0].SuggestedQty);
         }
 
         [Fact]

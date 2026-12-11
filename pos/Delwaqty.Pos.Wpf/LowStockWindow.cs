@@ -82,7 +82,7 @@ namespace Delwaqty.Pos.Wpf
                 // Refused, visibly: the list on screen stays as it was. A comma
                 // ("2,5") or any unreadable text must never silently become a
                 // different threshold (25, or a default 5) in the list or the order.
-                _status.Text = "حد التنبيه مش مقروء: اكتبه بالأرقام وبنقطة عشرية (مثال: 2.5) — القائمة المعروضة زي ما هى.";
+                _status.Text = "حد التنبيه مش مقروء أو أكبر من مليون: اكتبه بالأرقام وبنقطة عشرية (مثال: 2.5) — القائمة المعروضة زي ما هى.";
                 return;
             }
             var rows = LowStockReport.Build(_products.All(), threshold);

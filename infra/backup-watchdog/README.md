@@ -96,6 +96,14 @@ Two things that can add a step: `workers.dev` may be disabled on the account, in
 Worker needs a route on a zone the account already serves, and the cron trigger is created by the
 deploy in step 4, not before it.
 
+**A fresh bucket proves nothing about the credential.** A tick that finds a fresh dump never
+dispatches, so an unusable token stays undetected until the first morning it is needed, which is
+the worst morning to find out. So before trusting the lane, dispatch once on purpose with the same
+token the Worker holds - either by calling the workflow's dispatch endpoint directly with that
+token, or by letting one tick run against a bucket the Worker sees as stale - and record the run id
+and its conclusion in this section. That is the only proof the credential works. A deliberate
+dispatch writes one extra dump object, which is harmless: nothing is pruned.
+
 The 90-day expiry is a recurring obligation. When the PAT expires the dispatch returns 401, the
 Worker raises within the hour it next ticks, and the marker records the 401. That is visible, but
 only if someone looks at the marker or the check route.
@@ -156,9 +164,12 @@ Named and **not** acted on, so the choice stays his:
 
 ## Tests
 
-`node logic.test.mjs` runs 18 cases with a fake bucket and a stubbed GitHub: a fresh bucket does
+`node logic.test.mjs` runs 22 cases with a fake bucket and a stubbed GitHub: a fresh bucket does
 nothing; 13 hours dispatches once and writes no marker; 27 hours dispatches and marks; an empty
-bucket is stale rather than fresh; a failed dispatch raises even at 13 hours; an unreadable bucket
+bucket is stale rather than fresh; a dump dated in the future dispatches rather than passing
+quietly, including a bucket whose newest key is an hour ahead; a stamp that only looks like one
+(month 13, day 99, the 31st of November, the 30th of February, hour 24) is not a dump, while a
+leap day that does exist still is; a failed dispatch raises even at 13 hours; an unreadable bucket
 dispatches and marks, and throws when the dispatch fails too; a marker already sitting in the
 bucket does not make a fresh dump look stale; a stray key under `db-backups/` is not a dump;
 `/check` returns 503 when the bucket cannot be read, reports the age when it can, lists once per

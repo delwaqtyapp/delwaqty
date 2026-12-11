@@ -98,6 +98,25 @@ await test("an empty bucket is stale, not fresh", () => {
   assert.equal(decide({ age: 26 }).action, "dispatch+raise");
 });
 
+await test("a dump dated in the future is a dispatch, never a quiet pass", () => {
+  // A future stamp round-trips, so the round trip says nothing about it; only the sign of the age
+  // does. Negative must never read as fresh.
+  const r = decide({ age: -1 });
+  assert.equal(r.action, "dispatch");
+  assert.match(r.reason, /in the future/);
+  assert.equal(decide({ age: -0.01 }).action, "dispatch");
+  assert.equal(decide({ age: -100 }).action, "dispatch");
+});
+
+await test("a bucket whose newest key is an hour ahead dispatches", async () => {
+  const future = new Date(now.getTime() + 36e5).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const env = fakeEnv({ objects: [dump(future)] });
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch");
+  assert.equal(env.calls.length, 1);
+  assert.match(env.calls[0].url, /nightly-pg-dump\.yml\/dispatches$/);
+});
+
 await test("fresh bucket: nothing dispatched, nothing written", async () => {
   const env = fakeEnv({ objects: [dump(hoursAgo(1))] });
   const r = await run(env, now);
@@ -216,7 +235,9 @@ await test("a marker already in the bucket does not make a fresh dump look stale
 
 await test("/check lists once per minute, not once per request", async () => {
   let lists = 0;
-  const env = fakeEnv({ objects: [dump(hoursAgo(3))] });
+  // Real time: /check reads the clock itself, and a stamp built from the fake `now` is in the
+  // future relative to it, which is now a dispatch rather than a quiet pass.
+  const env = fakeEnv({ objects: [dump(hoursAgoReal(3))] });
   const list = env.BACKUPS.list;
   env.BACKUPS.list = async (arg) => {
     lists += 1;
@@ -234,7 +255,7 @@ await test("/check does not cache an unreadable bucket", async () => {
   _resetCheckCache();
   const bad = fakeEnv({ listThrows: true });
   assert.equal((await worker.fetch(new Request("https://w.example/check"), bad, {})).status, 503);
-  const good = fakeEnv({ objects: [dump(hoursAgo(3))] });
+  const good = fakeEnv({ objects: [dump(hoursAgoReal(3))] });
   const res = await worker.fetch(new Request("https://w.example/check"), good, {});
   assert.equal(res.status, 200);
   assert.equal((await res.json()).would, "none");

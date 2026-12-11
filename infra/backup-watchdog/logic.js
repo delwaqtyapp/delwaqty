@@ -74,6 +74,16 @@ export function decide({ age, dispatchAfterHours, raiseAfterHours }) {
   if (age === null || age === undefined || Number.isNaN(age)) {
     return { action: "dispatch+raise", reason: "no dump found in the bucket" };
   }
+  // A NEGATIVE AGE IS NEVER FRESHNESS. A stamp an hour ahead round-trips perfectly - it is a real
+  // date - so the round trip cannot catch it, and `age >= 12` is false for it, which reads as
+  // fresh and turns the check off exactly the way an impossible date did. Whatever produces it, a
+  // dump dated in the future is a reason to distrust the bucket, not a reason to relax.
+  if (age < 0) {
+    return {
+      action: "dispatch",
+      reason: `newest dump is dated ${Math.abs(age).toFixed(1)}h in the future, so its age is not a measurement`,
+    };
+  }
   if (age >= cfg.raiseAfterHours) {
     return { action: "dispatch+raise", reason: `newest dump is ${age.toFixed(1)}h old, at or past ${cfg.raiseAfterHours}h` };
   }

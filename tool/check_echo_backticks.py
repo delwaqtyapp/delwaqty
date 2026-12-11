@@ -131,19 +131,42 @@ def backticks_outside_single_quotes(code):
     return positions
 
 
-HEREDOC = re.compile(r'<<-?\s*([\'"])([A-Za-z_][\w]*)\1')
+HEREDOC_OPEN = re.compile(r"<<(-?)[ \t]*((?:[^\s'\"\\]|'[^']*'|\"[^\"]*\")+)")
+
+
+def heredoc_openers(code):
+    """Every heredoc this line opens, in declaration order.
+
+    A heredoc word is made of quoted and unquoted parts and its delimiter is the word after quote
+    removal, so <<'EOF', <<"EOF" and <<E"OF" all open a heredoc ending in EOF. Reading only the
+    first quoted form would miss the others and then treat their bodies as code. Quoted means
+    literal - nothing in that body is expanded - and `<<-` strips leading TABS from the terminator
+    line, not spaces, so both facts are carried per heredoc rather than as one global guess.
+    """
+    out = []
+    for m in HEREDOC_OPEN.finditer(code):
+        word = m.group(2)
+        delimiter = re.sub(r'\\(.)', r'\1', word.replace("'", '').replace('"', ''))
+        if not delimiter:
+            continue
+        quoted = any(ch in word for ch in ('\'', '"', '\\'))
+        out.append((delimiter, quoted, m.group(1) == '-'))
+    return out
 
 
 def scan_file(path):
     """Return [(lineno, line)] for each echo/printf line carrying a backtick.
 
-    A quoted heredoc delimiter means the body is literal: nothing in it is expanded, so a backtick
-    there is text and reporting it is a false positive on correct code - and this file's own docstring
-    said it did not read heredoc bodies while it did. An unquoted delimiter is the opposite: the body
-    is expanded, a backtick there really is command substitution, and it is read.
+    Heredocs are tracked across lines and in declaration order, because a line can open more than
+    one and their bodies arrive in that order. A quoted delimiter means the body is literal: nothing
+    in it is expanded, so a backtick there is text and reporting it is a false positive on correct
+    code. An unquoted delimiter is the opposite - the body is expanded, a backtick there really is
+    command substitution, and it is read. The opener is looked for in the line AFTER its comment is
+    stripped: opener text inside a comment is prose, and treating it as an opener silently skips the
+    executable lines that follow it, which is a scanner reporting clean on code it never read.
     """
     hits = []
-    heredoc_end = None
+    pending = []
     try:
         with open(path, encoding='utf-8', errors='replace') as fh:
             lines = fh.readlines()
@@ -151,16 +174,19 @@ def scan_file(path):
         return None, str(exc)
     for n, raw in enumerate(lines, 1):
         line = raw.rstrip('\n')
-        if heredoc_end is not None:
-            if line.strip() == heredoc_end:
-                heredoc_end = None
-            continue
-        opener = HEREDOC.search(line)
-        if opener is not None:
-            heredoc_end = opener.group(2)
+        if pending:
+            delimiter, quoted, strip_tabs = pending[0]
+            candidate = line.lstrip('\t') if strip_tabs else line
+            if candidate == delimiter:
+                pending.pop(0)
+                continue
+            if quoted:
+                continue
+            # An unquoted body is expanded, so it is read like any other line below.
         code = strip_comment(line)
         if not code.strip():
             continue
+        pending.extend(heredoc_openers(code))
         positions = backticks_outside_single_quotes(code)
         if not positions:
             continue
@@ -235,6 +261,25 @@ def self_test():
         # An unquoted heredoc body IS expanded, so the same line there is the defect.
         ('an unquoted heredoc body is expanded',
          "cat <<EOF\necho \"at `$head`\"\nEOF\n", 1),
+        # The terminator is the complete delimiter line. A line that merely starts with it is body.
+        ('a line that only starts with the delimiter is still body',
+         "cat <<'EOF'\nEOF but not really\necho \"at `$head`\"\nEOF\n", 0),
+        # <<- strips leading TABS from the terminator, not spaces, so a tab-indented one closes.
+        ('a tab-indented terminator closes a <<- heredoc',
+         "cat <<-'EOF'\n\techo \"at `$head`\"\n\tEOF\n", 0),
+        # A space-indented terminator does not close it, so the line after it is still body.
+        ('a space-indented terminator does not close a <<- heredoc',
+         "cat <<-'EOF'\n\techo \"at `$head`\"\n    EOF\n\tEOF\necho \"at `$head`\"\n", 1),
+        # The delimiter is the whole word after quote removal, not just its first quoted part.
+        ('a delimiter split across quoted and unquoted parts still closes',
+         "cat <<E\"O\"F\necho \"at `$head`\"\nEOF\n", 0),
+        # A line can open more than one heredoc, and their bodies arrive in declaration order.
+        ('two heredocs on one line take their bodies in order',
+         "cat <<'A' <<'B'\necho \"at `$a`\"\nA\necho \"at `$b`\"\nB\n", 0),
+        # Opener text inside a comment is prose. Reading it as an opener skips the executable lines
+        # below it, which is a scanner reporting clean on code it never read.
+        ('an opener inside a comment does not suppress the next finding',
+         "echo ok # cat <<'EOF'\necho \"at `$head`\"\n", 1),
     ]
     failures = []
     for label, body, want in cases:

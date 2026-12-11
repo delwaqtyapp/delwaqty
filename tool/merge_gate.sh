@@ -1619,6 +1619,58 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # Major 4: the changed-file list. In an authorization context a shorter list authorizes MORE, so
+  # every way it can come back short is a refusal and not an end-of-list. The stub answers by page.
+  files_stub() {
+    local u; for u; do :; done
+    case "$u" in
+      */files\?per_page=100\&page=1) [ -f "$tmp/stub/files_p1.json" ] || return 22; stub_reply "$tmp/stub/files_p1.json" ;;
+      */files\?per_page=100\&page=2) [ -f "$tmp/stub/files_p2.json" ] || return 22; stub_reply "$tmp/stub/files_p2.json" ;;
+      *) return 22 ;;
+    esac
+  }
+  files_case() { # name want-grep-or-OK page1 page2 want-count
+    local name=$1 want=$2 ok=1 out rc d got
+    # The stub reads its fixtures out of $tmp/stub and $tmp/stub is created further down the
+    # suite, so a case that ran before that point wrote its fixtures into a directory that did
+    # not exist, the write failed silently, the stub returned "no such page" and the case went
+    # red for a reason that had nothing to do with read_files. Create it here, where it is used.
+    mkdir -p "$tmp/stub"
+    rm -f "$tmp/stub"/files_p*.json
+    [ -z "$3" ] || printf '%s' "$3" > "$tmp/stub/files_p1.json"
+    [ -z "$4" ] || printf '%s' "$4" > "$tmp/stub/files_p2.json"
+    d=$(mktemp -d)
+    out=$( api() { files_stub "$@"; }; read_files "https://stub" 9 "$d" 2>&1 ); rc=$?
+    if [ "$want" = OK ]; then
+      got=$(jq 'length' "$d/files.json" 2>/dev/null || echo none)
+      [ "$rc" = 0 ] && [ "$got" = "$5" ] || ok=0
+    else
+      [ "$rc" != 0 ] || ok=0
+      grep -qF -- "$want" <<<"$out" || ok=0
+    fi
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"
+    else failn=$((failn+1)); echo "FAIL  $name (exit $rc, got ${got:-nothing}, said: $(printf '%s' "$out" | grep -v '^STUB' | head -2 | tr '\n' ' '))"; fi
+    rm -rf "$d"
+  }
+  local p100 p5
+  p100=$(jq -nc '[range(100) | {filename: ("f\(.)")}]')
+  p5=$(jq -nc '[range(5) | {filename: ("g\(.)")}]')
+  files_case "zfil1 two pages are joined into one list" OK "$p100" "$p5" 105
+  files_case "zfil2 a page that is not a list refuses instead of ending the list" "did not come back as a list" "$p100" '{"message":"API rate limit exceeded"}' ""
+  files_case "zfil3 a page request that fails refuses instead of ending the list" "could not be read at page 2" "$p100" "" ""
+  files_case "zfil4 a short final page ends the list, which is the server saying so" OK "$p100" '[]' 100
+
+  # Major 3: a withdrawn approval. A verdict at an older head is load-bearing under the carry rule,
+  # so the comment path must re-run rather than exit when the comment carries a VERDICT: line. The
+  # step is the rule here, the way zc1-zc4 read the fallback step.
+  local zcm3
+  zcm3=$(grep -c 'carries a verdict and the carry rule makes it load-bearing here' .github/workflows/merge-gate.yml 2>/dev/null || true)
+  if [ "$zcm3" = 1 ]; then
+    pass=$((pass+1)); echo "PASS  zcm3 a verdict at an older head re-runs the check instead of leaving a green standing"
+  else
+    failn=$((failn+1)); echo "FAIL  zcm3 the comment path still exits on a verdict that names an older head ($zcm3 occurrences)"
+  fi
+
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1703,6 +1755,7 @@ mutations() {
   mutate carry_new_path_ok zcar3
   mutate carry_truncated_ok zcar4
   mutate carry_read_error_ok ztr3 ztr4
+  mutate files_page_failure_ok zfil2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1739,6 +1792,44 @@ rapi() {
     if [ "$tried" = 1 ] || [ "$MUTANT" = "no_revert_retry" ]; then printf '%s' "$body"; return 0; fi
     tried=1; sleep "${REVERT_RETRY_SLEEP:-2}"
   done
+}
+
+# read_files <api base url> <pr number> <dir> -> 0 when the whole changed-file list was read.
+# In an authorization context a shorter list authorizes MORE: this list decides what the PR touches,
+# which decides whether it is a money path and which paths the carry rule compares. So every way the
+# list can come back short is a refusal and not an end-of-list:
+#   * a page request that fails (rapi returns non-zero),
+#   * a page that is not a JSON array - a rate-limit body is an object, and `jq 'length'` on it is a
+#     number of keys, not zero items, which is how a short list used to look like a finished read,
+#   * a page that returns exactly the page size for ever (the page cap), which truncates silently.
+# Only a page shorter than the page size ends the list, and that is the server saying so.
+read_files() {
+  local api=$1 n=$2 dir=$3 page=1 pg items cap=${FILES_PAGE_CAP:-30}
+  while :; do
+    pg=$(rapi "$api/pulls/$n/files?per_page=100&page=$page") || {
+      echo "REFUSED: the changed-file list could not be read at page $page of #$n. A list that stops early authorizes more than a complete one, so the gate refuses rather than deciding on part of it."
+      return 1
+    }
+    if ! printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1; then
+      if [ "$MUTANT" = "files_page_failure_ok" ]; then break; fi
+      echo "REFUSED: page $page of the changed-file list for #$n did not come back as a list (rate limit, permission or a truncated response). A partial list authorizes more than a complete one."
+      return 1
+    fi
+    items=$(printf '%s' "$pg" | jq 'length')
+    [ "$items" -gt 0 ] || break
+    printf '%s' "$pg" > "$dir/page_$page.json"
+    [ "$items" -lt 100 ] && break
+    page=$((page+1))
+    if [ "$page" -gt "$cap" ]; then
+      echo "REFUSED: the changed-file list for #$n is longer than $cap pages, so the gate would be deciding on a truncated list. A shorter list authorizes more."
+      return 1
+    fi
+  done
+  if [ ! -f "$dir/page_1.json" ]; then
+    echo "REFUSED: the changed-file list is empty or unreadable for #$n, so the gate cannot tell what it touches"
+    return 1
+  fi
+  jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
 }
 
 # read_trees <api base url> <head> <comments.json> <out trees.json>
@@ -2014,19 +2105,9 @@ live() {
   mergeable=$(printf '%s' "$pr" | jq -r '.mergeable')
   if [ -z "$head" ] || [ -z "$base_sha" ]; then echo "REFUSED: could not read the head and base of #$n"; return 2; fi
 
-  local page=1 pg
-  while :; do
-    pg=$(api "$api/pulls/$n/files?per_page=100&page=$page")
-    [ "$(printf '%s' "$pg" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ] || break
-    printf '%s' "$pg" > "$dir/page_$page.json"
-    [ "$(printf '%s' "$pg" | jq 'length')" -lt 100 ] && break
-    page=$((page+1)); [ "$page" -gt 30 ] && break
-  done
-  if [ ! -f "$dir/page_1.json" ]; then
-    echo "REFUSED: the changed-file list could not be read for #$n, so the gate cannot tell what it touches"
+  if ! read_files "$api" "$n" "$dir"; then
     echo "NOT MERGEABLE: 1 refusal(s)"; return 2
   fi
-  jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
 
   local hits="$dir/hits.jsonl"; : > "$hits"
   jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$dir/files.json" |

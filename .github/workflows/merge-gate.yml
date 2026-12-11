@@ -209,7 +209,18 @@ jobs:
           if [ "$EVENT_NAME" = "issue_comment" ]; then
             case "${COMMENT_BODY:-}" in
               *"$head"*) : ;;
-              *) echo "this comment does not name $head; leaving the verdict-lanes run as it is"; exit 0 ;;
+              *)
+                # A verdict at an older head is load-bearing under R3's carry rule: it can carry to
+                # this head, and a HOLD at an older head has to be able to withdraw a GO that
+                # carried. Exiting here on "does not name the current head" left a green standing
+                # that had been computed on the strength of a signature somebody had withdrawn -
+                # the one shape of this defect that produces a wrong merge rather than a wrong
+                # refusal. So the run continues for anything carrying a VERDICT: line and stops
+                # only for a comment that is not a verdict at all.
+                case "${COMMENT_BODY:-}" in
+                  *"VERDICT:"*) echo "this comment does not name $head, but it carries a verdict and the carry rule makes it load-bearing here; re-running the check" ;;
+                  *) echo "this comment does not name $head and carries no verdict; leaving the verdict-lanes run as it is"; exit 0 ;;
+                esac ;;
             esac
           fi
 

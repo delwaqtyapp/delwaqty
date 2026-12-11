@@ -5602,5 +5602,18 @@
   "reversalReasonHint": "What changed since the refusal? This is recorded in the audit.",
   "@reversalReasonHint": {
     "description": "Hint under the reversal reason field."
-  }
+  },
+  "remittanceQrTitle": "Hand cash to the merchant",
+  "remittanceScanHint": "Scan the QR the merchant shows after counting the cash, or type the code. This scan is what closes your obligation.",
+  "remittanceEnterCode": "Remittance code",
+  "remittanceSuccess": "Cash handed over and the obligation is closed.",
+  "remittanceTokenInvalid": "That code is not valid. Ask the merchant to show a new QR.",
+  "remittanceTokenExpired": "That QR expired. Ask the merchant to show a new one.",
+  "remittanceNoObligations": "There is no open cash obligation to settle right now.",
+  "remittanceAmountTooHigh": "The amount is more than the open obligation. Recount with the merchant.",
+  "remittanceNotDriver": "This account is not a captain account.",
+  "remittanceMerchantTitle": "Receive cash from the captain",
+  "remittanceAmountHint": "Count the cash the captain handed over, enter the actual amount, then show the QR for him to scan.",
+  "remittanceCreateQr": "Create remittance QR",
+  "remittanceQrValidHint": "The QR is valid for 10 minutes and single-use."
 }

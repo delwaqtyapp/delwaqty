@@ -175,10 +175,11 @@ void main() {
       await tester.pumpWidget(_buildTestApp());
       await tester.pump(const Duration(milliseconds: 500));
 
-      // glass-bg-v2: the panorama hero is gone; one landmark photo
-      // (pyramids by day, Cairo Tower by night) is the fixed background
-      // of the whole screen, painted with cover so no strip is left.
-      // The image is a plain AssetImage (the hero used ResizeImage).
+      // glass-bg-v2 background plus the approved hero top strip
+      // (Founder approval 2026-12-11): the feathered hero paints full-bleed
+      // from the very top edge and the landmark photo stays as the fixed
+      // background of the whole screen -- both with cover so no strip
+      // is left. Plain AssetImage (the hero used ResizeImage).
       AssetImage? backgroundProvider(Image image) {
         final provider = image.image;
         if (provider is AssetImage) return provider;
@@ -188,16 +189,27 @@ void main() {
         return null;
       }
 
+      bool isHeroOrBackground(Image i) {
+        final name = backgroundProvider(i)?.assetName ?? '';
+        final isBackground = name.contains('bg-home-');
+        final isHero = name.contains('hero-home-');
+        return isBackground || isHero;
+      }
+
       final heroImages = tester
           .widgetList<Image>(find.byType(Image))
-          .where(
-            (i) =>
-                backgroundProvider(i)?.assetName.contains('bg-home-') ?? false,
-          )
+          .where(isHeroOrBackground)
           .toList();
-      expect(heroImages, hasLength(1));
-      // The landmark is one image painted with cover, so no strip is left.
-      expect(heroImages.single.fit, BoxFit.cover);
+      expect(heroImages, hasLength(2));
+      // The page background covers the screen at topCenter; the hero
+      // is full-bleed from the very top edge at natural aspect
+      // (fitWidth, topCenter) -- not a cropped strip (Founder
+      // correction 2026-12-11 15:00 EET).
+      final fits = heroImages.map((i) => i.fit).toSet();
+      expect(fits, contains(BoxFit.cover));
+      expect(fits, contains(BoxFit.fitWidth));
+      final alignments = heroImages.map((i) => i.alignment).toSet();
+      expect(alignments, {Alignment.topCenter});
 
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));

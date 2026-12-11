@@ -26,6 +26,26 @@ abstract final class HomeGlass {
   static String backgroundAsset(Brightness brightness) =>
       brightness == Brightness.dark ? nightBackgroundAsset : dayBackgroundAsset;
 
+  /// Approved full-bleed hero (Founder approval
+  /// 2026-12-11 14:47 EET): one seamless feathered scene -- Cairo
+  /// Tower and felucca left, pyramids right -- in a light and a dark
+  /// variant. 780x928 RGBA WebP (2x of the 390x464 design frame),
+  /// alpha feathered on every edge so it melts into the page
+  /// background with no hard border. Shipped bytes: 28,708 light +
+  /// 13,768 dark = 42,476 (41.5 KB total).
+  static const String heroLightAsset = 'assets/egypt/hero-home-light.webp';
+  static const String heroDarkAsset = 'assets/egypt/hero-home-dark.webp';
+
+  static String heroAsset(Brightness brightness) =>
+      brightness == Brightness.dark ? heroDarkAsset : heroLightAsset;
+
+  /// Full-bleed from the very top edge at natural aspect (Founder
+  /// correction 2026-12-11 15:00 EET: not a cropped strip, no band,
+  /// no border), feathered into the page background on every edge.
+  /// Mockup-measured contrast (390x844, AR/EN, light/dark): worst
+  /// logo text 8.84, location chip text 11.97, category labels 7.46.
+  static Alignment heroAlignment(Brightness brightness) => Alignment.topCenter;
+
   /// Dark ink used for text on glass by day (mockup: #1A1035).
   static const Color dayInk = Color(0xFF1A1035);
 

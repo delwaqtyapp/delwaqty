@@ -64,6 +64,14 @@ abstract final class AppTheme {
     bool arabicFirstText,
   ) {
     final resolvedFamily = fontFamily ?? _defaultFontFamily;
+    // A bare AppTextStyles constant carries no fontFamily. A widget that takes
+    // its text style from the theme - Chip, AppBar - installs that style as the
+    // DefaultTextStyle its label inherits, replacing the themed style instead of
+    // merging with it, so a style without a family opts the text out of Cairo and
+    // into the platform font. Every text style this theme hands out names the
+    // family itself.
+    TextStyle withFamily(TextStyle style) =>
+        style.copyWith(fontFamily: resolvedFamily);
     final baseTextTheme =
         AppTextStyles.toTextTheme(arabicFirst: arabicFirstText).apply(
           bodyColor: colorScheme.onSurface,
@@ -81,9 +89,11 @@ abstract final class AppTheme {
         scrolledUnderElevation: AppElevationValues.none,
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
-        titleTextStyle: AppTextStyles.titleLarge.copyWith(
-          color: colorScheme.onSurface,
-          fontWeight: FontWeight.w800,
+        titleTextStyle: withFamily(
+          AppTextStyles.titleLarge.copyWith(
+            color: colorScheme.onSurface,
+            fontWeight: FontWeight.w800,
+          ),
         ),
       ),
       scaffoldBackgroundColor: colorScheme.surface,
@@ -287,13 +297,17 @@ abstract final class AppTheme {
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        labelStyle: AppTextStyles.labelLarge.copyWith(
-          fontWeight: FontWeight.w600,
-          color: colorScheme.onSurface,
+        labelStyle: withFamily(
+          AppTextStyles.labelLarge.copyWith(
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurface,
+          ),
         ),
-        secondaryLabelStyle: AppTextStyles.labelLarge.copyWith(
-          fontWeight: FontWeight.w700,
-          color: colorScheme.onPrimary,
+        secondaryLabelStyle: withFamily(
+          AppTextStyles.labelLarge.copyWith(
+            fontWeight: FontWeight.w700,
+            color: colorScheme.onPrimary,
+          ),
         ),
       ),
       dividerTheme: DividerThemeData(

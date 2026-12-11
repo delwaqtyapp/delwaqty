@@ -277,11 +277,16 @@ REVOKE ALL ON FUNCTION public._handoff_followup_announce() FROM PUBLIC, anon, au
 DO $cron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
-    IF EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'handoff-followup-announce') THEN
-      PERFORM cron.unschedule('handoff-followup-announce');
+    -- Schedule only when the job is absent, and never unschedule it first. An
+    -- unschedule-then-schedule of the same name gives the job a new jobid with an empty
+    -- run history on every re-apply, so a job that looks healthy has never run - the shape
+    -- tool/check_cron_reschedule.py exists to catch, and the reason jobid 159 was trusted.
+    -- A change to the command or the interval of an existing job is its own migration, with
+    -- its own reason, not a side effect of re-applying this one.
+    IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'handoff-followup-announce') THEN
+      PERFORM cron.schedule('handoff-followup-announce', '*/30 * * * *',
+                            $cmd$SELECT public._handoff_followup_announce()$cmd$);
     END IF;
-    PERFORM cron.schedule('handoff-followup-announce', '*/30 * * * *',
-                          $cmd$SELECT public._handoff_followup_announce()$cmd$);
   END IF;
 END $cron$;
 

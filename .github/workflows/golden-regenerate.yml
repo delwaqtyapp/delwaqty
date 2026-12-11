@@ -1,0 +1,206 @@
+name: Golden regenerate
+
+# Regenerates golden PNGs for one test path at one exact commit, and hands the
+# images over as an artifact. It never commits, never pushes and never opens a
+# pull request: a workflow that commits goldens is a machine that turns any bug
+# into the expected output, and the whole point of a golden is that a person
+# looked at the new picture and said it is the right one.
+#
+# Two things are recorded because this project has already paid for not recording
+# them. The Flutter version, and the font bytes the goldens render with: the #1620
+# goldens were first captured without the Cairo font loaded, so the app bar
+# rendered as tofu boxes and the images were wrong while the code was right. A
+# golden generated in a toolchain nobody wrote down is not evidence of anything.
+#
+# And a run that changes nothing fails. "Regenerated nothing" must never read as
+# success: it means either the path names no golden test, or the images already
+# matched, and in both cases there is nothing for a lane to review.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Full 40-character commit sha to check out. A branch or short sha is refused.'
+        required: true
+        type: string
+      path:
+        description: 'Test file or directory to regenerate, e.g. test/features/customer/commerce/presentation/widgets/glass_dialogs_golden_test.dart'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # One regeneration per commit. Never cancel: a cancelled run that had already
+  # rewritten PNGs in its own checkout leaves nothing behind, but the artifact
+  # upload is the only output, so a second run racing the first can only confuse
+  # which images were reviewed.
+  group: golden-regenerate-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  regenerate:
+    name: Regenerate goldens at a pinned commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The same version the merge gate's Test context runs, so a golden made here
+      # and a golden checked there are made by the same renderer.
+      FLUTTER_VERSION: '3.50.1'
+      REF: ${{ inputs.ref }}
+      TARGET_PATH: ${{ inputs.path }}
+    steps:
+      - name: The ref must be a full commit sha, not a branch
+        # A branch name would resolve to whatever it points at when the runner
+        # starts, which is the one thing this workflow exists to avoid. The check
+        # is on the shape of the input, before anything is checked out.
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$REF" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::ref must be a full 40-character lowercase hex commit sha. Got '$REF'. A branch or a short sha is refused because it would name a different commit tomorrow."
+            exit 1
+          fi
+          if [ -z "$TARGET_PATH" ]; then
+            echo "::error::path is empty. Name the test file or directory to regenerate."
+            exit 1
+          fi
+          echo "asked for $REF, path $TARGET_PATH"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          # No credential is written into the checkout, so no step below can push
+          # even by accident.
+          persist-credentials: false
+
+      - name: The commit checked out is the commit asked for
+        run: |
+          set -euo pipefail
+          got=$(git rev-parse HEAD)
+          echo "checked out: $got"
+          echo "asked for:   $REF"
+          if [ "$got" != "$REF" ]; then
+            echo "::error::Checked out $got but the dispatch asked for $REF. Nothing was generated."
+            exit 1
+          fi
+          echo "commit_subject=$(git log -1 --pretty=%s)" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Record the toolchain
+        # Printed, not just used. The version line goes into the run log and the
+        # step summary, so an image can always be traced back to the renderer.
+        run: |
+          set -euo pipefail
+          flutter --version | tee /tmp/flutter_version.txt
+          dart --version
+          {
+            echo "## Toolchain"
+            echo '```'
+            cat /tmp/flutter_version.txt
+            dart --version 2>&1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the font the goldens will render with
+        # The golden tests load Cairo 400 and 700 themselves through FontLoader.
+        # If either file is missing or empty the images come out as tofu boxes and
+        # look like a layout regression, so this fails before anything is drawn.
+        run: |
+          set -euo pipefail
+          echo "families declared in pubspec.yaml:"
+          awk '/^  fonts:/{f=1} f&&/^[a-zA-Z]/{f=0} f' pubspec.yaml || true
+          for f in assets/fonts/Cairo-400.ttf assets/fonts/Cairo-700.ttf; do
+            if [ ! -s "$f" ]; then
+              echo "::error::file=$f::$f is missing or empty. Goldens generated without it would render tofu boxes and the failure would look like a layout regression."
+              exit 1
+            fi
+            printf '%s  %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$f"
+          done | tee /tmp/fonts.txt
+          {
+            echo "## Font bytes"
+            echo '```'
+            cat /tmp/fonts.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install dependencies and generate code
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Regenerate the goldens
+        run: |
+          set -euo pipefail
+          flutter test --update-goldens "$TARGET_PATH"
+
+      - name: Work out what changed, and refuse to call nothing a success
+        id: changed
+        run: |
+          set -euo pipefail
+          git status --porcelain -- '*.png' > /tmp/png_status.txt
+          cat /tmp/png_status.txt
+          deleted=$(grep -E '^( D|D )' /tmp/png_status.txt | sed -E 's/^.{3}//' || true)
+          kept=$(grep -vE '^( D|D )' /tmp/png_status.txt | sed -E 's/^.{3}//' || true)
+          kept_count=$(printf '%s' "$kept" | grep -c . || true)
+          echo "changed_png_count=$kept_count" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Regenerated images"
+            echo '```'
+            printf '%s\n' "$kept"
+            echo '```'
+            if [ -n "$deleted" ]; then
+              echo "## Deleted images (not uploaded - a deletion is a decision for a person)"
+              echo '```'
+              printf '%s\n' "$deleted"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$kept_count" -eq 0 ]; then
+            echo "::error::This run changed no PNG. A regeneration that produces nothing is not evidence: either the path names no golden test, or the expected images already matched. Nothing to review, nothing uploaded."
+            exit 1
+          fi
+          {
+            echo 'files<<GOLDEN_FILES'
+            printf '%s\n' "$kept"
+            echo 'GOLDEN_FILES'
+          } >> "$GITHUB_OUTPUT"
+          # Anything the run touched that is not a PNG is listed, never uploaded.
+          git status --porcelain -- . ':(exclude)*.png' > /tmp/other_status.txt || true
+          if [ -s /tmp/other_status.txt ]; then
+            {
+              echo "## Other files this run touched (not uploaded, not committed)"
+              echo '```'
+              cat /tmp/other_status.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the regenerated PNGs
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldens-${{ inputs.ref }}
+          path: ${{ steps.changed.outputs.files }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Nothing was committed, and say so
+        run: |
+          set -euo pipefail
+          now=$(git rev-parse HEAD)
+          if [ "$now" != "$REF" ]; then
+            echo "::error::HEAD moved to $now during the run. This workflow must not commit."
+            exit 1
+          fi
+          {
+            echo "## What this run did not do"
+            echo "Nothing was committed, pushed or opened as a pull request. HEAD is still \`$REF\`."
+            echo "A lane reviews the uploaded images and commits the ones it accepts."
+          } >> "$GITHUB_STEP_SUMMARY"

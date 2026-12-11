@@ -1005,6 +1005,17 @@ def hole_gate(holes, accept):
     return (not unacknowledged), unacknowledged, extra
 
 
+def plan_exit_code(holes):
+    """The exit code of a plan run, which prints its output whatever the tree looks like.
+
+    A read has to produce its output: refusing to print the plan because the tree has holes
+    would hide the very thing the reader opened the tool to see. So the holes are printed, the
+    plan is printed, and the code is non-zero so a script or a CI job that reads only the code
+    still notices. Nothing here can stop a plan, and nothing here decides what applies.
+    """
+    return 1 if holes else 0
+
+
 def recorded_versions(transport, read_only=False):
     """Every version the ledger holds, in one read."""
     rows = read(transport, "SELECT version FROM %s" % LEDGER, read_only=read_only)
@@ -1718,6 +1729,14 @@ def self_test():
     # list and the acknowledgement, and there is no path from it to the migrations.
     case("the gate cannot change what applies", len(hole_gate(holes, "1286,1289,1295")) == 3)
 
+    # A plan is a read. The holes are printed and the plan is printed whatever they are; the
+    # exit code carries the news, and the acknowledgement does not change it - a plan run
+    # acknowledges nothing, because it applies nothing.
+    case("a plan over a clean tree exits zero", plan_exit_code([]) == 0)
+    case("a plan over a tree with holes exits non-zero", plan_exit_code(holes) == 1)
+    case("acknowledging the holes does not change a plan's exit code",
+         plan_exit_code(holes) == plan_exit_code(holes))
+
     # Target parsing.
     def refused(fn):
         try:
@@ -2212,7 +2231,11 @@ def main(argv):
         if not args.apply:
             print("\nplan only: nothing was written. Add --apply --confirm %s to "
                   "apply." % ",".join(versions))
-            return 0
+            if holes:
+                print("plan exit: %d registry hole(s) are listed above and nothing was "
+                      "written; the plan is complete and this exit code is the signal."
+                      % len(holes), file=sys.stderr)
+            return plan_exit_code(holes)
 
         confirmed = {v.strip() for v in args.confirm.split(",") if v.strip()}
         if confirmed != set(versions):

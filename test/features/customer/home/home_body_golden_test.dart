@@ -453,7 +453,11 @@ Future<void> _settle(WidgetTester tester, {required bool dark}) async {
     await precacheImage(AssetImage(HomeGlass.backgroundAsset(brightness)), ctx);
     await precacheImage(AssetImage(HomeGlass.heroAsset(brightness)), ctx);
     await precacheImage(
-      const ResizeImage(AssetImage(HomeGlass.mascotAsset), width: 288),
+      AssetImage(
+        dark
+            ? 'assets/branding/logo_horizontal_light.webp'
+            : 'assets/branding/logo_horizontal.webp',
+      ),
       ctx,
     );
     // The widths the premium card (360), the featured MerchantCard

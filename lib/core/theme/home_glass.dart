@@ -136,12 +136,6 @@ abstract final class HomeGlass {
       dark ? _tabInactiveBorderNight : _tabInactiveBorderDay;
   static Color tabInactiveText(bool dark) => dark ? nightSecondary : dayBrand;
 
-  // -- genie mascot logo (Founder approval 2026-12-11 16:58 EET) ---------
-  // The existing transparent arms-crossed genie mark, already shipped in
-  // the bundle (assets/egypt/ is in pubspec): zero new shipped bytes.
-  // Decoded at cacheWidth 288 for the 96dp centre-top placement.
-  static const String mascotAsset = 'assets/egypt/delwaqty_logo_mark.webp';
-
   // -- premium discovery cards / tabs (approved image 2026-12-11) ---------
   // White premium card by day, deep-purple card by night; lavender
   // delivery bar; gold rating chip; red ribbon (rendered only from real

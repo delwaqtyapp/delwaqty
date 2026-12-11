@@ -485,13 +485,10 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
-/// The genie mascot logo, centre-top over the hero (Founder approval
-/// 2026-12-11 16:58 EET: «اللوجو فيه جامد»). The existing transparent
-/// arms-crossed genie mark, large and unclipped -- no oval, no
-/// wordmark beside it. It overflows the 36dp header row without
-/// moving it: the menu, bell and search button keep their exact
-/// places and sizes (Founder constraint 2026-12-11 16:59 EET), and
-/// the mascot never takes taps.
+/// The approved V2 horizontal logo (genie + «دلوقتي», founder approval
+/// 2026-12-11). The light variant rides the dark night photo; the regular
+/// one rides the light day photo. Height stays at the 36dp header row,
+/// above the 32px minimum the wordmark needs to stay readable.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
 
@@ -499,25 +496,22 @@ class _Lockup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      label: l10n.appNameAr,
-      image: true,
-      child: IgnorePointer(
-        child: OverflowBox(
-          maxHeight: 120,
-          alignment: Alignment.topCenter,
-          child: Transform.translate(
-            offset: const Offset(0, -6),
-            child: Image.asset(
-              HomeGlass.mascotAsset,
-              width: 96,
-              height: 96,
-              fit: BoxFit.contain,
-              cacheWidth: 288,
-              excludeFromSemantics: true,
-              errorBuilder: (_, _, _) => const SizedBox(width: 96, height: 96),
-            ),
-          ),
+    final ar = Directionality.of(context) == TextDirection.rtl;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Image.asset(
+      dark
+          ? 'assets/branding/logo_horizontal_light.webp'
+          : 'assets/branding/logo_horizontal.webp',
+      height: AppSpacing.d36,
+      fit: BoxFit.contain,
+      semanticLabel: ar ? l10n.appNameAr : l10n.appName,
+      errorBuilder: (_, _, _) => Text(
+        ar ? l10n.appNameAr : l10n.appName,
+        maxLines: 1,
+        style: AppTextStyles.titleLarge.copyWith(
+          color: HomeGlass.lockupText(dark),
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0,
         ),
       ),
     );
@@ -856,16 +850,14 @@ class _ConfirmCard extends StatelessWidget {
     // right where the user must tap Yes.
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
 
-    final logo = ClipOval(
-      child: Image.asset(
-        'assets/egypt/delwaqty_logo_mark.webp',
-        width: AppSpacing.d32,
-        height: AppSpacing.d32,
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) =>
-            const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-      ),
+    final logo = Image.asset(
+      'assets/branding/logo_icon.webp',
+      width: AppSpacing.d32,
+      height: AppSpacing.d32,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) =>
+          const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
     );
     final question = Text(
       l10n.homeAreYouIn(village),

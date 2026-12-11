@@ -30,6 +30,15 @@
 --   identity. Nothing else about the helper changes: same signature, same STABLE
 --   SECURITY DEFINER, same search_path, same grants.
 --
+-- WHAT WOULD BREAK THIS FILE, AND WHAT WOULD NOT
+--   It pins 1234's _order_refund_credited body, and 1344 does not write that function -
+--   so a re-cut of 1344 cannot move this file's pins. What a 1344 re-cut CAN move is the
+--   remainder identity this file reads: the table _1344_refusal_refund_remainders and its
+--   (order_id, user_id) shape, and the reference_type string 1344 writes on the credit.
+--   If the re-cut renames or reshapes either, this branch must change with it, and the
+--   pre-check below is what makes that a refusal at apply time rather than a helper that
+--   silently counts nothing and a ceiling that silently under-counts again.
+--
 -- RE-DERIVED PINS
 --   The pre-image is the body 1234 installs (bba033f7 / 437) and the post-image is this
 --   file's own text (b4c43d5a / 656), both hashed from the file rather than read off a

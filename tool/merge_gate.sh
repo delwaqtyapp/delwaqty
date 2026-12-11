@@ -1513,6 +1513,34 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zmon5 and zmon6: the two ways the money-RPC scan could under-report its own input. Both are
+  # refusals-to-see rather than wrong answers, which is why neither was caught by the cases that
+  # assert a hit is found on a well-formed diff.
+  mdir=$(mktemp -d)
+  # A diff whose LAST line is an added money RPC with no trailing newline: the normal way a function
+  # is appended. `read` returns non-zero at EOF on that line, so without the guard the loop body
+  # never runs for it and the hit is lost.
+  mpatch=$(printf '%s\n%s\n%s' '@@ -1,1 +1,2 @@' ' context' "+  await supabase.rpc('wallet_topup');")
+  # The API hands back .patch as plain text and the scan encodes it itself, so the fixture carries
+  # the diff as text. Storing it pre-encoded made the scan decode base64 and look for RPC names in
+  # base64 - a fixture that would have gone green on a scanner that never read a diff.
+  jq -n --arg f 'lib/features/customer/wallet/x.dart' --arg p "$mpatch" '[{filename:$f, patch:$p}]' > "$mdir/files5.json"
+  money_rpc_scan "$mdir/files5.json" "$mdir/hits5.tsv"
+  if grep -q 'wallet_topup' "$mdir/hits5.tsv"; then pass=$((pass+1)); echo "PASS  zmon5 an added money RPC on an unterminated final diff line is still found"
+  else failn=$((failn+1)); echo "FAIL  zmon5 the last line of the diff was never scanned"; fi
+  # A filename containing a quote. Hand-built JSON made this malformed, the parse fell back to empty,
+  # and every other file's hits went with it - a money PR merging on ordinary lanes.
+  # Through the record builder directly, so this case is independent of the read-tail guard: one
+  # mutant per defect, or neither case says which defect it caught. The quoted filename is the input
+  # that used to turn the whole hit list into malformed JSON.
+  money_rpc_line 'lib/weird"name.dart' "+  await supabase.rpc('wallet_topup');" > "$mdir/hits6.tsv"
+  money_rpc_parse "$mdir/hits6.tsv" > "$mdir/hits6.json"
+  if jq -e '.[] | select(.file == "lib/weird\"name.dart" and .rpc == "wallet_topup")' "$mdir/hits6.json" >/dev/null 2>&1; then
+    pass=$((pass+1)); echo "PASS  zmon6 a filename containing a quote still yields its money-RPC hit"
+  else
+    failn=$((failn+1)); echo "FAIL  zmon6 a quoted filename lost the hit: $(head -c 200 "$mdir/hits6.json")"
+  fi
+  rm -rf "$mdir"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1552,6 +1580,10 @@ mutations() {
   # four new cases could not fail, and a case that cannot fail is decoration.
   mutate all_paths_money zmon4
   mutate money_needs_three zmon2
+  # The two under-reporting defects: the dropped final diff line, and the quoted filename that turned
+  # the whole hit list into malformed JSON.
+  mutate no_read_tail zmon5
+  mutate raw_json_interp zmon6
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
   # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
   # would not be distinguished and the fix would be decoration.
@@ -1838,20 +1870,15 @@ live() {
   fi
   jq -s 'add // []' "$dir"/page_*.json > "$dir/files.json"
 
-  local hits="$dir/hits.jsonl"; : > "$hits"
-  jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$dir/files.json" |
-  while IFS=$(printf '\t') read -r fname b64; do
-    [ -n "$fname" ] || continue
-    printf '%s' "$b64" | base64 -d | while IFS= read -r line; do
-      case "$line" in +++*|---*|@@*) continue ;; +*|-[!-]*) ;; *) continue ;; esac
-      for r in "${MONEY_RPCS[@]}"; do
-        if grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)" <<<"$line"; then
-          printf '{"file":"%s","rpc":"%s"}\n' "$fname" "$r"
-        fi
-      done
-    done
-  done > "$hits"
-  jq -s 'unique' "$hits" > "$dir/rpc_hits.json" 2>/dev/null || echo '[]' > "$dir/rpc_hits.json"
+  local hits="$dir/hits.tsv"; : > "$hits"
+  if ! money_rpc_scan "$dir/files.json" "$hits"; then
+    echo "REFUSED: the money-RPC scan could not run over the changed-file list, so the gate cannot tell whether this diff names a money RPC"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
+  if ! money_rpc_parse "$hits" > "$dir/rpc_hits.json"; then
+    echo "REFUSED: the money-RPC hits could not be read back, so the gate cannot tell whether this diff names a money RPC"
+    echo "NOT MERGEABLE: 1 refusal(s)"; return 2
+  fi
 
   # staleness: commits on the base branch since the merge-base that touch a file this PR changes
   local cmp mb touched
@@ -1936,6 +1963,54 @@ fallback_step_decision() {
   fi
   out=$(bash "$script" --fallback-decide "$outcome" 2>/dev/null) || out=ERROR
   case "$out" in SKIP|PUBLISH|ERROR) echo "$out" ;; *) echo ERROR ;; esac
+}
+
+# money_rpc_scan <files.json> <hits.tsv> -> writes "<file>\t<rpc>" lines; non-zero if the file list
+# cannot be read at all.
+# Two defects lived here, both the same shape: a control that returns less than it was asked for, and
+# a caller that cannot tell.
+#   1. `read` without the `|| [ -n "$line" ]` guard drops the final line when it has no trailing
+#      newline, and the final line of a diff is exactly where an appended function appears.
+#   2. the hits were hand-built JSON, so a filename containing a quote produced malformed JSON, the
+#      parse fell back to empty, and valid money-RPC hits from other files were lost - a money PR
+#      then merging on two ordinary lanes. The output is tab-separated now and jq builds the
+#      objects, so no filename can break the record, and there is no fallback that reads as empty: a
+#      scan that cannot run is a refusal in the caller, never an empty hit list.
+money_rpc_line() { # <file> <diff line> -> hit lines on stdout
+  local fname=$1 line=$2 r
+  case "$line" in +++*|---*|@@*) return 0 ;; +*|-[!-]*) ;; *) return 0 ;; esac
+  for r in "${MONEY_RPCS[@]}"; do
+    if grep -qE "(^|[^A-Za-z0-9_])$r([^A-Za-z0-9_]|$)" <<<"$line"; then
+      if [ "$MUTANT" = "raw_json_interp" ]; then
+        printf '{"file":"%s","rpc":"%s"}\n' "$fname" "$r"
+      else
+        printf '%s\t%s\n' "$fname" "$r"
+      fi
+    fi
+  done
+  return 0
+}
+
+money_rpc_scan() {
+  local files=$1 out=$2 fname b64 line dec
+  if ! jq -e 'type == "array"' "$files" >/dev/null 2>&1; then return 1; fi
+  : > "$out"
+  jq -r '.[] | select(.filename|test("^(lib|pos)/")) | "\(.filename)\t\((.patch // "")|@base64)"' "$files" 2>/dev/null |
+  while IFS=$(printf '\t') read -r fname b64 || [ -n "$fname" ]; do
+    [ -n "$fname" ] || continue
+    dec=$(mktemp); printf '%s' "$b64" | base64 -d 2>/dev/null > "$dec"
+    if [ "$MUTANT" = "no_read_tail" ]; then
+      while IFS= read -r line; do money_rpc_line "$fname" "$line"; done < "$dec"
+    else
+      while IFS= read -r line || [ -n "$line" ]; do money_rpc_line "$fname" "$line"; done < "$dec"
+    fi
+    rm -f "$dec"
+  done >> "$out"
+  return 0
+}
+
+money_rpc_parse() {
+  jq -R -s 'split("\n") | map(select(length > 0) | split("\t") | {file: .[0], rpc: (.[1] // "")}) | unique' "$1"
 }
 
 lane_alias_load

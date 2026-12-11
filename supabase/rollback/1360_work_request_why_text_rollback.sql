@@ -1,17 +1,50 @@
 -- Rollback for 1360: work_requests.why_text.
 --
--- The column is dropped and both replaced functions go back to their 525 and
--- 555 bodies. Nothing else is touched: the fourth account type, the region and
--- terms columns, the decide branch and every other function are 525's and are
--- not this migration's to undo.
+-- WHAT THIS FILE DOES: it puts the two functions 1360 replaced back to their 525 and 555
+-- bodies. Nothing else.
 --
--- DATA LOSS: dropping why_text discards every applicant's own words. Take a
--- copy first if the requests are still worth reading:
---   \copy (SELECT id, why_text FROM public.work_requests WHERE why_text IS NOT NULL) TO 'why_text.csv' CSV
+-- WHAT IT DELIBERATELY DOES NOT DO: it does not drop work_requests.why_text. The released
+-- client selects that column. WorkRequestRepository.latest() reads
+-- `id, account_type, service, display_name, status, rejection_reason, why_text` from
+-- public.work_requests, and that one call feeds the "work with us" form, the pending and
+-- cancel views and the approval popup. Dropping the column makes that select a 42703 and
+-- those four screens stop loading for every member until a new build reaches the stores, and
+-- a released build cannot be uninstalled. An orphan column nothing reads is harmless; a
+-- dropped one is a broken read path. So the column, its CHECK constraint and every value in
+-- it stay.
 --
--- The functions are dropped rather than replaced for the same reason 1360
--- drops them: a changed argument list would leave both signatures behind, and
--- a changed RETURNS TABLE is a changed return type. Grants are re-applied.
+-- THE HONEST CONSEQUENCE: the schema is therefore not returned to its pre-1360 shape. This is
+-- a partial undo. That is the right direction to be partial in - re-adding a column later is a
+-- no-op, dropping one is the change nobody can take back.
+--
+-- THE LOUD FAILURE IS DELIBERATE. The build that ships with 1360 sends `p_why`. After this
+-- file runs, submit_area_admin_request takes five arguments again, and PostgREST answers a
+-- named parameter the function does not have with "could not find the function in the schema
+-- cache" (PGRST202), so submissions from that build fail immediately and visibly instead of
+-- being accepted and silently discarded. A rollback may fail loudly; it may never fail
+-- silently. An earlier draft of this file carried a six-argument shim that accepted p_why and
+-- dropped it, which would have told the applicant their answer was recorded when it was not.
+--
+-- THIS ROLLBACK IS ONLY VALID BEFORE THE BUILD THAT SENDS p_why SHIPS. Once that build is in
+-- the stores, this file would leave every submission failing: the database cannot be brought
+-- back under a client that asks for an argument the restored function does not take. After
+-- that point the way to undo 1360 is a forward migration that keeps accepting p_why, not this
+-- file.
+--
+-- THE RESTORED STATE IS THE PRE-1360 STATE: one signature, not two. Two overloads with
+-- identical types in the non-defaulted positions make every call that does not supply all six
+-- arguments ambiguous. Measured on PostgreSQL 16 with both signatures present: a four-argument
+-- call and a five-argument call each raise "function ... is not unique" (42725), and only a
+-- six-argument call resolves. A six-argument shim cannot even be created against the restored
+-- five-argument function, because its own body's five-argument call is the ambiguous one and
+-- validation fails. The four-argument shape is the one supabase/tests/525_area_admin_test.sql
+-- uses, so a rollback that restored both signatures would leave a database that suite cannot
+-- run against. The six-argument signature is therefore dropped and not recreated, and a call
+-- that omits contact_phone resolves exactly as it did before 1360.
+--
+-- The functions are dropped rather than replaced for the same reason 1360 drops them: a
+-- changed argument list would leave both signatures behind, and a changed RETURNS TABLE is a
+-- changed return type. Grants are re-applied.
 --
 -- No BEGIN/COMMIT: the applier wraps the batch.
 
@@ -96,7 +129,7 @@ GRANT EXECUTE ON FUNCTION
   public.submit_area_admin_request(text, text, uuid, text, text)
   TO authenticated;
 
--- ------------------------------------------------ detail without why_text
+-- ------------------------------- the detail function: the 555 body, which does not return why_text
 DROP FUNCTION IF EXISTS public.get_work_request_detail(uuid);
 
 CREATE OR REPLACE FUNCTION public.get_work_request_detail(p_id uuid)
@@ -122,36 +155,3 @@ AS $f$
 $f$;
 REVOKE ALL ON FUNCTION public.get_work_request_detail(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_work_request_detail(uuid) TO authenticated, service_role;
-
--- ------------------------------------------------ and the column itself
-ALTER TABLE public.work_requests DROP CONSTRAINT IF EXISTS work_requests_why_len;
-ALTER TABLE public.work_requests DROP COLUMN IF EXISTS why_text;
-
--- ------------------------------------------------ the 6-argument shim, last
--- This rollback restores the five-argument function, and the app this migration ships
--- sends p_why. PostgREST answers a named parameter the function does not have with
--- "could not find the function in the schema cache", so a database rollback with the app
--- still deployed would break every submission with an error that names nothing. The shim
--- is a six-argument function that ignores p_why and calls the five-argument one.
---
--- It is created LAST, and the order is not cosmetic. The shim is LANGUAGE sql and its body
--- calls the five-argument function, so PostgreSQL validates that call when the shim is
--- created (check_function_bodies is on by default and nothing in this tree turns it off -
--- scripts/run_rollback.sh runs plain psql with ON_ERROR_STOP=1). Above the restore, the
--- five-argument function does not exist, so the CREATE fails and ON_ERROR_STOP aborts the
--- whole file: the rollback would not run at all. Above the DROP, the shim would be dropped
--- by it, which is the state the shim exists to prevent. After both, it is created against
--- a function that exists and nothing later removes.
-CREATE OR REPLACE FUNCTION public.submit_area_admin_request(
-  p_display_name text, p_id_card_path text, p_region_id uuid, p_terms_version text,
-  p_contact_phone text DEFAULT NULL, p_why text DEFAULT NULL)
- RETURNS uuid
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $shim$
-  SELECT public.submit_area_admin_request(p_display_name, p_id_card_path, p_region_id,
-                                          p_terms_version, p_contact_phone);
-$shim$;
-REVOKE ALL ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) TO authenticated;

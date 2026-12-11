@@ -173,3 +173,23 @@ Delwaqty keeper lane
 # is another name that can approve a change.
 [section: aliases]
 security lane = security reviewer
+
+# ---------------------------------------------------------------------------------------------
+# [section: security-substitute]
+#
+# One lane, and only one. A money-path change needs a security approval, and the security lane
+# cannot approve its own work. When the security lane produced the change that requirement is
+# unsatisfiable unless a named substitute may stand in - so the substitute is named here, in the
+# registry the gate already reads from the base commit, rather than in code.
+#
+# It is accepted ONLY when the producing lane is the security lane. For any other producer the
+# substitute is not an approval, so the requirement cannot erode on ordinary money changes, which is
+# how every "temporary" substitution ends.
+#
+# `code reviewer` is not an arbitrary pick: it posted the HOLD on #1786 against the security lane's
+# own work, which is the evidence that it does the job.
+#
+# This section is NOT a lane. Its entries are not producers and not approvers; they are read by one
+# rule, in gate(), and by nothing else. Adding a second entry is a refusal, not a list.
+[section: security-substitute]
+code reviewer

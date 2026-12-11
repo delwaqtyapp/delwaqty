@@ -299,7 +299,7 @@ lane_marker_errors() { # -> one line per marker that does not parse
     {
       line = $0
       gsub(/^[ \t]+|[ \t]+$/, "", line)
-      if (line ~ /^\[section:/ && line !~ /^\[section:[ \t]*(lanes|aliases|producers-only)[ \t]*\]$/) print line
+      if (line ~ /^\[section:/ && line !~ /^\[section:[ \t]*(lanes|aliases|producers-only|security-substitute)[ \t]*\]$/) print line
     }
   ' "$LANE_LIST"
 }
@@ -314,10 +314,41 @@ lane_section_entries() { # -> "<section><TAB><entry>" per entry, comments stripp
       if (line ~ /^\[section:[ \t]*lanes[ \t]*\]$/) { sec = "lanes"; next }
       if (line ~ /^\[section:[ \t]*aliases[ \t]*\]$/) { sec = "aliases"; next }
       if (line ~ /^\[section:[ \t]*producers-only[ \t]*\]$/) { sec = "producers"; next }
+      if (line ~ /^\[section:[ \t]*security-substitute[ \t]*\]$/) { sec = "substitute"; next }
       if (sec == "") sec = "lanes"
       printf "%s\t%s\n", sec, line
     }
   ' "$LANE_LIST"
+}
+
+# security_substitute -> the canonical name of the one lane allowed to stand in for the security
+# approval, or nothing.
+#
+# Read from the same file the gate reads everything else from, which is the BASE commit's checkout -
+# a pull request cannot register its own substitute, and this function does not get to look anywhere
+# else. Two entries, or an entry that is not a registered lane, is a refusal: a list here would make
+# the rule decorative, because a security-authored change could widen its own approval set.
+security_substitute() {
+  local -a sub=()
+  local e c
+  while IFS=$'\t' read -r sec e; do
+    [ "$sec" = "substitute" ] || continue
+    c=$(lane_canon "$e")
+    [ -n "$c" ] && sub+=("$c")
+  done < <(lane_section_entries)
+  if [ "${#sub[@]}" -eq 0 ]; then
+    echo "REFUSED: tool/lanes.txt has no [section: security-substitute] entry, so a money-path change produced by the security lane cannot be approved at all. The section holds exactly one registered lane." >&2
+    return 1
+  fi
+  if [ "${#sub[@]}" -gt 1 ]; then
+    echo "REFUSED: tool/lanes.txt names ${#sub[@]} lanes in [section: security-substitute] (${sub[*]}). The section holds exactly one: a list would let a security-authored change widen its own approving set."
+    return 1
+  fi
+  if ! lane_registered "${sub[0]}" approver; then
+    echo "REFUSED: the security substitute '${sub[0]}' in tool/lanes.txt is not a registered lane, so it cannot approve anything."
+    return 1
+  fi
+  printf '%s' "${sub[0]}"
 }
 
 # lane_registered <value> [approver|producer] -> 0 when the registry lists that lane.
@@ -709,10 +740,41 @@ gate() {
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
     fi
+    # The security approval. Normally it is SECURITY_LANE's own GO. When the SECURITY LANE produced
+    # the change it cannot approve its own work, so one named substitute may stand in - and only
+    # then. The substitute counts as one of the two distinct lanes above, never as a third.
+    local sec_sub=() sec_ok=0 producer_is_security=0
+    # Read from pset, the per-part canonical producer set - the same set the two-lane rule
+    # subtracts - and not from the composite $produced. Two parsings of the same field is how an
+    # exception widens itself: a head naming `security reviewer | cashier-lane` is not a
+    # security-produced head, and a comparison against the composite could call it one.
+    # The distinct canonical producer count, not the number of entries: pset can carry the same
+    # lane twice, and "one producer" has to mean one LANE, which is what pcount already counts for
+    # the disagreement rule.
+    if [ "${pcount:-0}" -eq 1 ] && [ "$(printf '%s\n' "${pset[@]:-}" | sed '/^$/d' | sort -u)" = "$(lane_canon "$SECURITY_LANE")" ]; then producer_is_security=1; fi
+    if [ "$MUTANT" = "substitute_always" ]; then producer_is_security=1; fi
+    if [ "$MUTANT" != "substitute_ignored" ] && [ "$producer_is_security" = 1 ]; then
+      if sub=$(security_substitute); then
+        sec_sub=("$sub")
+      else
+        # The reader's refusal is captured by the substitution above, so it has to be printed here
+        # or it is a refusal nobody reads - the same defect as a return value nobody checks.
+        echo "$sub"
+        fails=$((fails+1))
+      fi
+    fi
     if [ "$MUTANT" = "no_security" ]; then
       :
     elif grep -qx "$(lane_canon "$SECURITY_LANE")" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       :
+    elif [ "${#sec_sub[@]}" -gt 0 ] && grep -qxF -- "${sec_sub[0]}" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
+      # Not a warning and not a failure: it must never change an exit code. A line that appears
+      # monthly is the rule working; a line on most money merges is a finding about who authors.
+      # The head is in the line on purpose. A substitute-backed pass is a statement about ONE head,
+      # and the publisher refuses to attach it to any other: the substitute exception is the one
+      # place where the ordinary pairing of producer and head is already relaxed, so a different-head
+      # pass must be impossible rather than unlikely.
+      echo "SECURITY APPROVAL BY SUBSTITUTE: producer $produced, approved by ${sec_sub[0]} (registered in tool/lanes.txt as security-substitute) at head $head"
     else
       echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
@@ -931,7 +993,10 @@ self_test() {
   w "$(cmt "$(body "$head" HOLD 'security reviewer' 'CI lane')" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/e.json"
   w "$(cmt "VERDICT: HOLD
 PRODUCED BY: CI lane" 1)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/g.json"
-  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'migration keeper' 'security reviewer')" 3)" > "$tmp/h.json"
+  # Case (a): the security lane produced it, so it cannot approve its own work. The substitute
+  # (`code reviewer`) plus one other registered lane satisfies the two-lane rule, and the run says
+  # which lane stood in and why.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'ci lane' 'security reviewer')" 3)" > "$tmp/h.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')" 3)" > "$tmp/i.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'migration keeper' 'CI lane')" 3)" > "$tmp/l.json"
   w "$(cmt "$(body "$head" GO 'code reviewer' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/bp.json"
@@ -958,8 +1023,20 @@ APPROVED BY: security reviewer
   # failure here would sit on the head for good. 4 is the code the caller maps to neutral.
   run_case "f verdict naming another head is nothing to judge, and exits 4" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "NO VERDICT YET"
   run_case "g HOLD with no lane" 2 "$tmp/money.json" "CI lane" "" "$tmp/g.json" "" "a HOLD carries no lane"
-  run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
-  run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
+  run_case "h a security-authored money change passes on the substitute, and says so" 0 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "SECURITY APPROVAL BY SUBSTITUTE: producer security reviewer, approved by code reviewer"
+  # Its own security verdict is subtracted like any producer's, so only one lane is left and the
+  # two-lane rule refuses. A substitute does not let a lane approve its own work twice.
+  run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "needs two distinct APPROVED BY values"
+  # The substitute counts ONLY when the security lane produced the change. Same approvers, ordinary
+  # producer: the substitute is not an approval, and the refusal is the ordinary security one. This
+  # is the case that decides whether the rule is real - a substitute accepted here would erode the
+  # security requirement on every money PR and nobody would notice.
+  # The fixture has to name an ORDINARY producer in the verdicts themselves: the producing lane is
+  # read from the comments' PRODUCED BY, not from the argument below, and reusing h.json tested
+  # nothing because its verdicts name the security lane as the producer.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'ci lane' 'cashier-lane')" 3)" > "$tmp/zss.json"
+  run_case "zss1 an ordinary producer cannot be approved by the substitute" 2 "$tmp/money.json" "cashier-lane" "" "$tmp/zss.json" "" "APPROVED BY: security reviewer"
   run_case "j 1256 as it merged: four real paths, one code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "matched supabase/migrations/"
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
@@ -1338,6 +1415,33 @@ PRODUCED BY: |" 2)" \
   run_case "zmk a mistyped section marker is a refusal, not a fallthrough" 2 "$tmp/money.json" "ci lane" "" "$tmp/zmk.json" "" "is not a recognised section marker"
   LANE_LIST="$LANE_LIST_SAVED"
 
+  # Case (c): the substitute must be a registered lane. An unregistered name in the section would
+  # otherwise be an approver nobody vetted, which is the thing the registry exists to prevent.
+  awk '
+    { sub(/#.*/, "") }
+    /^\[section:[ \t]*security-substitute[ \t]*\]$/ { insub = 1; print; next }
+    /^\[section:/ { insub = 0 }
+    { if (insub && $0 ~ /^[ \t]*code reviewer[ \t]*$/) { print "ghost lane"; next } print }
+  ' "$LANE_LIST" > "$tmp/lanes_ghost.txt"
+  if ! grep -qx 'ghost lane' "$tmp/lanes_ghost.txt"; then
+    echo "      FIXTURE: tool/lanes.txt has no 'code reviewer' line in [section: security-substitute] to replace"
+  fi
+  LANE_LIST_SAVED="$LANE_LIST"; LANE_LIST="$tmp/lanes_ghost.txt"
+  # A head naming two producers, one of them the security lane, is not a security-produced head.
+  # The substitute must not apply to it: the exception exists for the lane that produced the change,
+  # and this head names another lane as a producer too.
+
+  run_case "zss2 an unregistered security substitute refuses the run" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "is not a registered lane"
+  LANE_LIST="$LANE_LIST_SAVED"
+
+  # zss3 runs with the REAL registry: it is about eligibility, not about a broken substitute list,
+  # and under lanes_ghost.txt it would have refused for the wrong reason. A case that can pass
+  # because of the regression it exists to catch is not a case, so the expected text is the ordinary
+  # security refusal, and a GATE PASS from a widened eligibility rule fails it.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer | cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'ci lane' 'security reviewer | cashier-lane')" 3)" > "$tmp/zss3.json"
+  run_case "zss3 a head naming another producer beside the security lane gets no substitute" 2 "$tmp/money.json" "security reviewer | cashier-lane" "" "$tmp/zss3.json" "" "APPROVED BY: security reviewer"
+
   # --- the anchoring of the gate, which no fixture can express -----------------
   local root; root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   anchor_case() { # name want workflow script
@@ -1484,6 +1588,22 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc8: the net that concludes a dead run writes on the head this run recorded, and never on one it
+  # reads from the pull request. The comment path has no head in its event, so the old code asked the
+  # pull request where the branch was - and a pull request that advanced in between handed it a
+  # successor head that no comment named and no step in this run evaluated. The write then landed as
+  # a statement about a head nobody judged. The rule is the substitute rule: the head comes from this
+  # run's own record or there is no write. Pinned as text because no bash case can reach a workflow's
+  # env, and pinned as an absence because the defect was the presence of one read.
+  zc8=$(awk '/name: Conclude the run if this job died before publishing/{f=1} f&&/^  gate-dispatch:/{exit} f' "$wf")
+  if printf '%s' "$zc8" | grep -q 'GATE_HEAD' \
+     && printf '%s' "$zc8" | grep -q 'recorded no head' \
+     && ! printf '%s' "$zc8" | grep -q 'pulls/\$PR_NUMBER' \
+     && grep -q 'echo "head=\$head" >> "\$GITHUB_OUTPUT"' "$wf"; then
+    pass=$((pass+1)); echo "PASS  zc8 a dead run writes on the head it recorded, and refuses rather than reading the pull request"
+  else
+    failn=$((failn+1)); echo "FAIL  zc8 the fallback net can write on a head this run did not evaluate"
+  fi
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1510,6 +1630,11 @@ mutations() {
     [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
   }
   mutate no_security l
+  # The substitute rule, two claims: that it is consulted for a security-authored change, and that
+  # it is not consulted for anyone else. Measured by hand before registering: substitute_ignored
+  # kills h and zss2; substitute_always kills zss1 and l.
+  mutate substitute_ignored h zss2
+  mutate substitute_always zss1 l
   mutate no_lane_registry z4
   mutate no_sticky_hold d
   mutate no_money_paths a

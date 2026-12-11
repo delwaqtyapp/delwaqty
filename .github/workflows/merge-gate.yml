@@ -203,6 +203,12 @@ jobs:
             if [ -z "$head" ]; then echo "::error::could not resolve the head of #$PR_NUMBER"; exit 1; fi
             echo "head resolved from the pull request at comment time: $head"
           fi
+          # Recorded the moment it is resolved, because this is the only place this run learns which
+          # head it is judging. Everything downstream - the publisher, and the net that concludes the
+          # check if the job dies - writes on this head and no other. A later step that reads the pull
+          # request again is asking where the branch is now, which is a different question with a
+          # different answer whenever the pull request advances.
+          echo "head=$head" >> "$GITHUB_OUTPUT"
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
           # and not a signature.
@@ -234,6 +240,18 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
+          # A substitute-backed pass is a statement about ONE head. The gate prints the head it
+          # evaluated in that line, and the publisher refuses to attach it to any other: the
+          # substitute exception is the one place where the ordinary pairing of producer and head is
+          # already relaxed, so a different-head pass has to be impossible rather than unlikely.
+          if printf '%s' "$out" | grep -q 'SECURITY APPROVAL BY SUBSTITUTE:'; then
+            while IFS= read -r subline; do
+              case "$subline" in
+                *"at head $head") ;;
+                *) echo "::error::a substitute-backed decision names a different head than the one being published ($head); refusing to publish"; exit 1 ;;
+              esac
+            done < <(printf '%s' "$out" | grep 'SECURITY APPROVAL BY SUBSTITUTE:')
+          fi
           read_verdicts
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
@@ -404,6 +422,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GATE_HEAD: ${{ steps.gate.outputs.head }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           set -eu
@@ -419,14 +438,15 @@ jobs:
             *) decision=ERROR ;;
           esac
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # The head to write on comes from this run's own record, never from a fresh read. A verdict
+          # is a statement about a head; a net that asks "where is the branch now?" and writes there
+          # is publishing a statement about a head nobody judged - the successor a reviewer never
+          # saw, and one this run's failure says nothing about. So: the recorded head, or nothing.
           head="${HEAD_SHA:-}"
+          if [ -z "$head" ]; then head="${GATE_HEAD:-}"; fi
           if [ -z "$head" ]; then
-            case "${PR_NUMBER:-}" in
-              ''|*[!0-9]*) echo "no pull request number, so there is no check run to conclude"; exit 0 ;;
-            esac
-            head=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/pulls/$PR_NUMBER" | jq -r '.head.sha // empty')
-            if [ -z "$head" ]; then echo "no head resolved, so there is no check run to conclude"; exit 0; fi
+            echo "this run recorded no head: the gate did not get as far as resolving one, so there is no head this run may write on, and it will not read the live pull request to pick one - a check written on a successor head is a statement about a head nobody judged"
+            exit 0
           fi
           existing=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
@@ -529,6 +549,18 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
+          # A substitute-backed pass is a statement about ONE head. The gate prints the head it
+          # evaluated in that line, and the publisher refuses to attach it to any other: the
+          # substitute exception is the one place where the ordinary pairing of producer and head is
+          # already relaxed, so a different-head pass has to be impossible rather than unlikely.
+          if printf '%s' "$out" | grep -q 'SECURITY APPROVAL BY SUBSTITUTE:'; then
+            while IFS= read -r subline; do
+              case "$subline" in
+                *"at head $head") ;;
+                *) echo "::error::a substitute-backed decision names a different head than the one being published ($head); refusing to publish"; exit 1 ;;
+              esac
+            done < <(printf '%s' "$out" | grep 'SECURITY APPROVAL BY SUBSTITUTE:')
+          fi
           read_verdicts
 
           if [ "$newest_now" != "$newest_before" ]; then

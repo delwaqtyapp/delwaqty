@@ -2,7 +2,7 @@
 -- Puts cashier_sync_push back to the chain-composed body 1363 replaced.
 --
 -- TWO PINS, both taken from the chain, in the opposite order to 1363's header:
---   before: the live body must be 1363's own - 9c7caed811fee2571211b3ec9d191d81 / 45757 characters. A body that is
+--   before: the live body must be 1363's own - 5195c6c5faa57ea42e2190f4318fc62f / 46487 characters. A body that is
 --           already the pre-image is a NOTICE and a no-op, because "nothing to undo" and "the
 --           body moved under me" need different answers; anything else is a stop.
 --   after:  the body it leaves must be the composition 1242 and 1252 produce - 0073338caf026d143a9711a7512ef660 /
@@ -48,8 +48,8 @@ BEGIN
     RAISE NOTICE '1363 rollback: the live body is already the pre-1363 composition (% characters), nothing to undo', v_len;
     RETURN;
   END IF;
-  IF v_md5 <> '9c7caed811fee2571211b3ec9d191d81' OR v_len <> 45757 THEN
-    RAISE EXCEPTION '1363 rollback: cashier_sync_push is % / %, expected 1363''s body 9c7caed811fee2571211b3ec9d191d81 / 45757. This is not the body 1363 installed, so rolling back would restore something nobody here has read', v_md5, v_len;
+  IF v_md5 <> '5195c6c5faa57ea42e2190f4318fc62f' OR v_len <> 46487 THEN
+    RAISE EXCEPTION '1363 rollback: cashier_sync_push is % / %, expected 1363''s body 5195c6c5faa57ea42e2190f4318fc62f / 46487. This is not the body 1363 installed, so rolling back would restore something nobody here has read', v_md5, v_len;
   END IF;
 
   EXECUTE $ddl1363rb$CREATE OR REPLACE FUNCTION public.cashier_sync_push(p_merchant_id uuid, p_ops jsonb, p_device_id uuid DEFAULT NULL::uuid, p_device_secret text DEFAULT NULL::text)
@@ -58,7 +58,6 @@ BEGIN
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   -- 631: per-op flags and the quarantine list; body derived from the
   -- 615-reviewed definition.

@@ -73,16 +73,20 @@
 --
 -- WHAT THE EXECUTE FORM COSTS, so nobody is surprised by it: a body installed through EXECUTE
 -- is not visible to `python3 tool/sqlbody.py body` or `chain`, which answer "no installed body"
--- and leave 1363 with no stage in the replay. That is why the pre-image is a chain measurement
--- and the post-image is not: the post-image is checked at apply time by this file's own
--- post-check against the live prosrc, and it was computed from the literal in this file rather
--- than typed. If sqlbody ever learns to follow EXECUTE, the two numbers in this header are what
--- it should return, and the post-image can then be measured the same way the pre-image was.
+-- and leave 1363 with no stage in the replay. That does not make the post-image unmeasurable: it
+-- is the composed body with this file's one edit applied, computed in the same run that produced
+-- the pre-image, and the literal below has to equal it byte for byte. That equality is what the
+-- first cut got wrong. There the literal carried a second leading linefeed the composed body
+-- does not have, so prosrc was 45758 characters against a pin of 45757, and the post-check
+-- refused the body this file had just installed. A leading newline inside a dollar-quoted body
+-- is invisible in the file and decisive in the comparison: the convention is characters from the
+-- first character inside the delimiters, and both numbers come from the composed text, never
+-- from the file as typed.
 --
 -- THE TWO PINS, both from `sqlbody.py chain` and both stated so a reader who finds one finds
 -- the other:
 --   pre-image, the chain-composed body this file replaces: 0073338caf026d143a9711a7512ef660 / 44956 characters
---   post-image, the body this file installs:               9c7caed811fee2571211b3ec9d191d81 / 45757 characters
+--   post-image, the body this file installs:               5195c6c5faa57ea42e2190f4318fc62f / 46487 characters
 -- The digest is md5 over the exact bytes between the dollar delimiters (what prosrc stores)
 -- and the length is a character count, not bytes: the body carries Arabic in its messages.
 --
@@ -135,7 +139,7 @@ BEGIN
   END IF;
   -- Already this file's body: leave the block before the EXECUTE, which is the only way a
   -- no-op stays a no-op. A top-level CREATE after this block would run regardless.
-  IF v_md5 = '9c7caed811fee2571211b3ec9d191d81' THEN
+  IF v_md5 = '5195c6c5faa57ea42e2190f4318fc62f' THEN
     RAISE NOTICE '1363: cashier_sync_push is already this body (% characters), nothing to do', v_len;
     RETURN;
   END IF;
@@ -149,7 +153,6 @@ BEGIN
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
-
 DECLARE
   -- 631: per-op flags and the quarantine list; body derived from the
   -- 615-reviewed definition.
@@ -420,11 +423,19 @@ BEGIN
         FOR v_item IN SELECT * FROM jsonb_array_elements(v_op->'payload'->'items') LOOP
           v_prod := NULLIF(v_item->>'product_id','')::uuid;
           v_qty := (v_item->>'qty')::numeric;
-          -- 1363: a sale line must be positive. An op the server has already recorded is a
-          -- duplicate first, and the ON CONFLICT on idempotency_key below answers a retry with
-          -- ok/duplicate; refusing it here would turn a retry - including a retry of an op
-          -- accepted before this file existed - into an error the till cannot clear.
-          IF v_qty <= 0
+          -- 1363: a sale line must be positive, and a NULL qty is refused with it. NULL is the
+          -- value that slips past every comparison: `NULL <= 0` is NULL, not true, so a guard
+          -- written as `v_qty <= 0` alone refuses nothing when the client sends no qty at all.
+          -- An op the server has already recorded is a duplicate first, and the ON CONFLICT on
+          -- idempotency_key below answers a retry with ok/duplicate; refusing it here would
+          -- turn a retry - including a retry of an op accepted before this file existed - into
+          -- an error the till cannot clear. That exception reaches the insert only for a retry
+          -- whose payments balance: the payment check between here and the insert refuses a
+          -- sale whose payments do not equal its total, so a bare negative line (total -100,
+          -- and no legal payment row that balances it) is refused there first. A mixed cart,
+          -- which is the shape this defect was found in, does reach the insert and does get the
+          -- duplicate answer.
+          IF (v_qty IS NULL OR v_qty <= 0)
              AND NOT EXISTS (SELECT 1 FROM public.pos_sales s
                               WHERE s.merchant_id = p_merchant_id
                                 AND s.idempotency_key = v_op_id::text) THEN
@@ -964,8 +975,8 @@ $function$$ddl1363$;
   IF v_src IS NULL THEN
     RAISE EXCEPTION '1363 post-check: cashier_sync_push is missing after this file installed it';
   END IF;
-  IF v_md5 <> '9c7caed811fee2571211b3ec9d191d81' OR v_len <> 45757 THEN
-    v_bad := v_bad || format('the installed body is %s / %s, not 9c7caed811fee2571211b3ec9d191d81 / 45757', v_md5, v_len);
+  IF v_md5 <> '5195c6c5faa57ea42e2190f4318fc62f' OR v_len <> 46487 THEN
+    v_bad := v_bad || format('the installed body is %s / %s, not 5195c6c5faa57ea42e2190f4318fc62f / 46487', v_md5, v_len);
   END IF;
   v_hits := (length(v_src) - length(replace(v_src, 'INVALID_QTY: a sale line carries qty', '')))
             / length('INVALID_QTY: a sale line carries qty');

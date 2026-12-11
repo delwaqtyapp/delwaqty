@@ -1,6 +1,6 @@
 -- 1363: the offline push refuses a sale line of zero or less, and nothing is written.
 --
--- Five cases, in the order a reader would ask them:
+-- Six cases, in the order a reader would ask them:
 --   A  a negative line          -> ok:false, reason INVALID_QTY, stock untouched, NO movement
 --                                  of any kind, no sale row
 --   B  a line of exactly zero   -> refused the same way, because 1363 aligned the boundary with
@@ -13,11 +13,16 @@
 --                                  line of the same op did not survive the refusal. This is the
 --                                  shape the defect was found in: before 1363 the -1 line added
 --                                  one back, so 10 -> 8 -> 9 with a movement of +1.
---   E  a retry of an op the server already recorded, carrying a negative line -> ok:true with
---                                  duplicate:true, not INVALID_QTY. This is the ordering the
---                                  first cut got wrong: idempotency has to be decided before
---                                  the quantity, or a till retrying an op accepted before 1363
---                                  is told its op is invalid and the op never leaves the queue.
+--   E  a retry of an op the server already recorded, carrying a mixed cart whose -1 line the
+--                                  guard would refuse -> ok:true with duplicate:true, not
+--                                  INVALID_QTY. This is the ordering the first cut got wrong:
+--                                  idempotency has to be decided before the quantity, or a till
+--                                  retrying an op accepted before 1363 is told its op is invalid
+--                                  and the op never leaves the queue.
+--   F  a line that carries no qty at all -> refused with the same INVALID_QTY and nothing
+--                                  written. `NULL <= 0` is NULL, not true, so a guard written
+--                                  as a bare comparison refuses this line and every check below
+--                                  it passes on nothing.
 --
 -- Every "nothing was written" assertion counts ALL movement rows for the product, not just
 -- kind = 'sale'. A count filtered to one kind passes on a function that writes some other
@@ -158,19 +163,35 @@ BEGIN
   -- CONFLICT reads. The retry must be told it is a duplicate, not refused for the quantity:
   -- otherwise a till that retries its old queue after this migration upgrades is stuck with an
   -- op it can never clear.
+  --
+  -- The payload is a MIXED cart (2 and -1, total 100), not a bare negative line, and the reason
+  -- is the one this case exists to catch. The duplicate decision is the ON CONFLICT on the
+  -- pos_sales insert, and the payment check runs ABOVE it: a sale whose payments do not equal
+  -- its total is refused PAYMENT_SUM_* before the insert. A bare -1 line totals -100, and the
+  -- only payment that balances it is a negative amount, which the same block refuses as
+  -- PAYMENT_NEGATIVE_AMOUNT. So a bare negative retry never reaches the duplicate check at all:
+  -- it would come back refused for its payments and this case would fail on the ASSERT below -
+  -- or, if the payment check ever moved, pass for a reason that has nothing to do with ordering.
+  -- A mixed cart totals 100 and pays 100, so it reaches the insert, which is the only shape in
+  -- which the ordering can be observed.
   INSERT INTO public.pos_sales
     (merchant_id, cashier_user_id, items, subtotal, discount, total_amount,
      payment_method, idempotency_key, shift_id, created_offline_at, created_at)
   VALUES
     (v_m, v_owner,
-     jsonb_build_array(jsonb_build_object('product_id',v_p,'name','z1363 widget','qty',-1,
-                                         'unit_price',100,'line_total',-100,'stock_applied',-1)),
-     -100, 0, -100, 'cash', v_op::text, v_s1, v_t0, now());
+     jsonb_build_array(
+       jsonb_build_object('product_id',v_p,'name','z1363 widget','qty',2,
+                          'unit_price',100,'line_total',200,'stock_applied',2),
+       jsonb_build_object('product_id',v_p,'name','z1363 widget','qty',-1,
+                          'unit_price',100,'line_total',-100,'stock_applied',-1)),
+     200, 0, 100, 'cash', v_op::text, v_s1, v_t0, now());
   v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
     'type','sale','op_id',v_op,'created_offline_at',v_t0,
     'payload', jsonb_build_object(
       'shift_id', v_s1,
-      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',-1,'unit_price',100)),
+      'items', jsonb_build_array(
+        jsonb_build_object('product_id',v_p,'qty',2,'unit_price',100),
+        jsonb_build_object('product_id',v_p,'qty',-1,'unit_price',100)),
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     format('1363 E: a retry of an op the server already recorded must be a duplicate, not a refusal: %s', v_r::text);
@@ -181,6 +202,28 @@ BEGIN
            (SELECT stock_quantity FROM public.products WHERE id = v_p));
   ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 1,
     '1363 E: the duplicate retry wrote a movement';
+
+  -- ── F. a line that carries no qty at all ─────────────────────────────────
+  -- `NULL <= 0` is NULL, not true, so a guard written as a bare comparison lets this line
+  -- through: the sale then prices a NULL line, and every check below it compares against NULL
+  -- and passes, which is how a sale row ends up carrying a quantity nobody ever stated.
+  v_r := public.cashier_sync_push(v_m, jsonb_build_array(jsonb_build_object(
+    'type','sale','op_id',gen_random_uuid(),'created_offline_at',v_t0,
+    'payload', jsonb_build_object(
+      'shift_id', v_s1,
+      'items', jsonb_build_array(jsonb_build_object('product_id',v_p,'qty',NULL::numeric,'unit_price',100)),
+      'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
+  ASSERT NOT (v_r->'results'->0->>'ok')::boolean,
+    format('1363 F: a sale line with no qty was accepted: %s', v_r::text);
+  v_reason := v_r->'results'->0->>'reason';
+  ASSERT split_part(v_reason, ':', 1) = 'INVALID_QTY',
+    format('1363 F: a NULL qty must be refused with the same token, got %s', coalesce(v_reason,'null'));
+  ASSERT (SELECT stock_quantity FROM public.products WHERE id = v_p) = 8,
+    '1363 F: the refused NULL-qty line moved the stock';
+  ASSERT (SELECT count(*) FROM public.pos_stock_moves WHERE product_id = v_p) = 1,
+    '1363 F: the refused NULL-qty line wrote a movement';
+  ASSERT (SELECT count(*) FROM public.pos_sales WHERE merchant_id = v_m) = 2,
+    '1363 F: the refused NULL-qty line wrote a sale row';
 END $t$;
 
 ROLLBACK;

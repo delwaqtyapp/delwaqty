@@ -25,7 +25,7 @@ run() {
     set -euo pipefail
     listing=$LISTING
     . '"$block"'
-    printf "newest=%s stamp=%s\n" "$newest" "$stamp"
+    printf "newest=%s stamp=%s ignored=%s\n" "$newest" "$stamp" "${ignored_row:-}"
   '
 }
 
@@ -37,7 +37,9 @@ check() { # check <name> <wanted rc> <wanted newest> <listing>
   want_stamp=${want_stamp%/}
   out=$(run "$listing" 2>&1)
   rc=$?
-  if [ "$rc" = "$want_rc" ] && { [ "$want_rc" != 0 ] || [ "$out" = "newest=$want_newest stamp=$want_stamp" ]; } \
+  # The ignored row is asserted on its own below; here the answer under test is which prefix won.
+  got=${out%% ignored=*}
+  if [ "$rc" = "$want_rc" ] && { [ "$want_rc" != 0 ] || [ "$got" = "newest=$want_newest stamp=$want_stamp" ]; } \
      && { [ "$want_rc" = 0 ] || printf '%s' "$out" | grep -q '::error'; }; then
     echo "ok   $name"
     pass=$((pass + 1))
@@ -56,8 +58,26 @@ check "a marker under db-backups/ does not win the sort" 0 "db-backups/20261211T
 check "a non-stamp directory does not win the sort" 0 "db-backups/20261211T041436Z/" \
   $'db-backups/20261211T041436Z/\ndb-backups/notastamp/'
 
-check "a stamp-shaped directory that is not a real date is still a stamp" 0 "db-backups/20269999T999999Z/" \
+# THE ONES THAT LOOK LIKE A STAMP AND ARE NOT ONE. Each of these sorts above the real dump by
+# string, and each used to win: month 13, day 99, and a day that does not exist in its month.
+# A shape filter cannot tell them apart from a dump; a round trip can.
+check "month 13 does not win the sort" 0 "db-backups/20261211T041436Z/" \
+  $'db-backups/20261211T041436Z/\ndb-backups/20261399T995959Z/'
+
+check "day 99 does not win the sort" 0 "db-backups/20261211T041436Z/" \
+  $'db-backups/20261211T041436Z/\ndb-backups/20261299T995959Z/'
+
+check "the 31st of November does not win the sort" 0 "db-backups/20261211T041436Z/" \
+  $'db-backups/20261211T041436Z/\ndb-backups/20261131T000000Z/'
+
+check "a stamp-shaped name that is not a real date is not a dump" 0 "db-backups/20261211T041436Z/" \
   $'db-backups/20261211T041436Z/\ndb-backups/20269999T999999Z/'
+
+check "only a month-13 stamp: red, because no real dump is present" 1 "" \
+  'db-backups/20261399T995959Z/'
+
+check "a leap day that does exist is still a dump" 0 "db-backups/20280229T000000Z/" \
+  $'db-backups/20261211T041436Z/\ndb-backups/20280229T000000Z/'
 
 check "tab-separated listing, as the aws CLI prints it" 0 "db-backups/20261211T041436Z/" \
   $'db-backups/20261210T174022Z/\tdb-backups/20261211T041436Z/'
@@ -67,6 +87,23 @@ check "nothing but a marker: red, and it says why" 1 "" \
 
 check "empty listing: red with the no-prefix message" 1 "" \
   ''
+
+# THE IGNORED WRITER IS NAMED IN THE SUMMARY, AND ONLY BY ITS FIRST NAME. A green run that
+# silently drops a stray writer lets it live in the namespace unmentioned.
+ignored=$(run $'db-backups/20261211T041436Z/\ndb-backups/20261399T995959Z/\ndb-backups/20261499T995959Z/' 2>&1)
+case $ignored in
+  *'ignored=| ignored, not a real stamp | 2 (first: `db-backups/20261399T995959Z/`) |'*)
+    if printf '%s' "$ignored" | grep -q '20261499T995959Z'; then
+      echo "FAIL the ignored row prints more than the first name"
+      fail=$((fail + 1))
+    else
+      echo "ok   the summary names the ignored writer, count and first name only"
+      pass=$((pass + 1))
+    fi ;;
+  *)
+    echo "FAIL the ignored row is missing or wrong: $ignored"
+    fail=$((fail + 1)) ;;
+esac
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

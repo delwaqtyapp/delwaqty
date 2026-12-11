@@ -176,9 +176,38 @@ jobs:
           # The body of the comment that triggered this run, so a comment that does not name the head
           # can be told apart from a verdict without reading anything else.
           COMMENT_BODY: ${{ github.event.comment.body }}
+          # The body the comment had BEFORE this edit. A verdict can be withdrawn by editing the
+          # comment until no VERDICT: line is left, and that edit leaves the new body with nothing
+          # to match - so the check has to be re-run on the way out as well as on the way in.
+          # Without this, a GO is withdrawn by deleting the text that made it one and verdict-lanes
+          # stays green on a head that no longer has the approval it was computed from.
+          COMMENT_BODY_BEFORE: ${{ github.event.changes.body.from }}
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # Every page of the comment list, joined. Reading only the first page meant a later
+          # NO-GO on page 2 was invisible and an older GO was published as the latest - a control
+          # that read part of its input and reported on the whole of it. A page that cannot be read
+          # is a refusal, not a shorter list: "I read 100 of an unknown number" is a guess.
+          all_comments() {
+            local page=1 pg items tmpd
+            tmpd=$(mktemp -d)
+            while :; do
+              pg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/issues/$PR_NUMBER/comments?per_page=100&page=$page") || { rm -rf "$tmpd"; echo "::error::the comment list could not be read at page $page"; return 1; }
+              printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1 || { rm -rf "$tmpd"; echo "::error::page $page of the comment list is not a list"; return 1; }
+              # Zero-padded: the join globs the filenames, and p10 sorts before p2, which would
+              # make "newest comment" the wrong comment past nine pages.
+              printf '%s' "$pg" > "$tmpd/p$(printf '%03d' "$page").json"
+              items=$(printf '%s' "$pg" | jq 'length')
+              [ "$items" -lt 100 ] && break
+              page=$((page+1))
+              [ "$page" -gt 50 ] && { rm -rf "$tmpd"; echo "::error::the comment list is longer than 50 pages"; return 1; }
+            done
+            jq -s 'add // []' "$tmpd"/p*.json
+            rm -rf "$tmpd"
+          }
+
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
@@ -188,8 +217,7 @@ jobs:
           # taken afterwards is then one comment apart from the answer it is publishing. This id is
           # what says the answer is stale, and unlike a test for "a GO appeared" or "a HOLD
           # appeared" it covers every verdict type, including the ones nobody thought of.
-          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          newest_before=$(all_comments | jq -r '.[-1].id // 0') || { echo "::error::the comment list could not be read in full"; exit 1; }
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -206,11 +234,17 @@ jobs:
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
           # and not a signature.
-          if [ "$EVENT_NAME" = "issue_comment" ]; then
-            case "${COMMENT_BODY:-}" in
-              *"$head"*) : ;;
-              *) echo "this comment does not name $head; leaving the verdict-lanes run as it is"; exit 0 ;;
-            esac
+          # The decision is a script so that it can be tested as behaviour. tool/gate_comment_decision.sh
+          # answers one question - does this comment change what the gate read? - and it answers it
+          # for all three ways a comment can: naming this head, carrying a verdict for another head
+          # under the carry rule, and having USED to carry a verdict and no longer doing so. That
+          # last one is a withdrawal, and without it a GO can be withdrawn by editing the comment
+          # until no VERDICT: line is left, leaving verdict-lanes green on a head whose approval no
+          # longer exists. Its own cases pin all three.
+          decision=$(bash tool/gate_comment_decision.sh "$EVENT_NAME" "$head" "${COMMENT_BODY:-}" "${COMMENT_BODY_BEFORE:-}")
+          if [ "$decision" = "exit" ]; then
+            echo "this comment does not name $head and carries no verdict, before or after this edit; leaving the verdict-lanes run as it is"
+            exit 0
           fi
 
           # Is there a GO naming this head? That is the one question that separates "nobody has
@@ -221,8 +255,7 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            comments=$(all_comments) || { echo "::error::the comment list could not be read in full, so freshness cannot be decided"; return 1; }
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -234,7 +267,14 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
-          read_verdicts
+          # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
           # landed in that gap: read the script again and let the second exit code decide. Not
@@ -254,7 +294,14 @@ jobs:
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
-            read_verdicts
+            # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
           fi
 
           # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
@@ -505,8 +552,30 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          # Every page of the comment list, joined. Reading only the first page meant a later
+          # NO-GO on page 2 was invisible and an older GO was published as the latest - a control
+          # that read part of its input and reported on the whole of it. A page that cannot be read
+          # is a refusal, not a shorter list: "I read 100 of an unknown number" is a guess.
+          all_comments() {
+            local page=1 pg items tmpd
+            tmpd=$(mktemp -d)
+            while :; do
+              pg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/issues/$PR_NUMBER/comments?per_page=100&page=$page") || { rm -rf "$tmpd"; echo "::error::the comment list could not be read at page $page"; return 1; }
+              printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1 || { rm -rf "$tmpd"; echo "::error::page $page of the comment list is not a list"; return 1; }
+              # Zero-padded: the join globs the filenames, and p10 sorts before p2, which would
+              # make "newest comment" the wrong comment past nine pages.
+              printf '%s' "$pg" > "$tmpd/p$(printf '%03d' "$page").json"
+              items=$(printf '%s' "$pg" | jq 'length')
+              [ "$items" -lt 100 ] && break
+              page=$((page+1))
+              [ "$page" -gt 50 ] && { rm -rf "$tmpd"; echo "::error::the comment list is longer than 50 pages"; return 1; }
+            done
+            jq -s 'add // []' "$tmpd"/p*.json
+            rm -rf "$tmpd"
+          }
+
+          newest_before=$(all_comments | jq -r '.[-1].id // 0') || { echo "::error::the comment list could not be read in full"; exit 1; }
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -516,8 +585,7 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            comments=$(all_comments) || { echo "::error::the comment list could not be read in full, so freshness cannot be decided"; return 1; }
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -529,7 +597,14 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
-          read_verdicts
+          # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
 
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
@@ -537,7 +612,14 @@ jobs:
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
-            read_verdicts
+            # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
           fi
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
@@ -550,7 +632,14 @@ jobs:
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
-            read_verdicts
+            # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
           fi
           # The same publication rule as the gate job: the run is addressed by name AND head sha,
           # never "the latest run", so a dispatch can only ever update a run at the head it named.

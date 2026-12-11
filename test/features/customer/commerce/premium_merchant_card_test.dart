@@ -114,9 +114,7 @@ void main() {
   // UI HOLD 7630343532: dark home idle tabs sit over the light hero
   // melt, so overLightMelt takes the light lavender pill + dark ink;
   // the default (restaurants) dark tabs keep the night ink/surface.
-  testWidgets('dark idle tabs over the home melt use dark ink', (
-    tester,
-  ) async {
+  testWidgets('dark idle tabs over the home melt use dark ink', (tester) async {
     PremiumDiscoveryTabs tabs({required bool overLightMelt}) {
       return PremiumDiscoveryTabs(
         labels: const ['الأعلى تقييماً', 'الأكثر طلباً', 'المفضلة'],

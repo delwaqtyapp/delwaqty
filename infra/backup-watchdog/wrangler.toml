@@ -1,0 +1,21 @@
+# Cloudflare Worker configuration for the backup watchdog.
+# Nothing here is deployed. See README.md for the steps and what each one costs.
+
+name = "delwaqty-backup-watchdog"
+main = "worker.js"
+compatibility_date = "2026-12-11"
+
+# Hourly, off the hour: the same habit as the dump's own cron. One tick is one list of the
+# bucket plus, at most, one dispatch.
+[triggers]
+crons = ["17 * * * *"]
+
+# The Worker reads the bucket through this binding, so it needs no S3 keys and holds no
+# Cloudflare credential of its own.
+[[r2_buckets]]
+binding = "BACKUPS"
+bucket_name = "delwaqty-assets"
+
+# The freshness rule is not here: it is the CFG block at the top of worker.js, where it can be
+# read in the same breath as the code that uses it.
+# GITHUB_TOKEN is a secret, never a var: `npx wrangler secret put GITHUB_TOKEN`.

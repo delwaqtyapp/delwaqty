@@ -1,0 +1,159 @@
+import assert from "node:assert/strict";
+import { newestDump, stampToDate, ageHours, decide } from "./logic.js";
+import worker, { run } from "./worker.js";
+
+const results = [];
+const test = async (name, fn) => {
+  try {
+    await fn();
+    results.push(`ok   ${name}`);
+  } catch (err) {
+    results.push(`FAIL ${name}: ${err.message}`);
+    process.exitCode = 1;
+  }
+};
+
+const now = new Date("2026-12-11T12:00:00Z");
+const dump = (stamp) => ({
+  key: `db-backups/${stamp}/prod_${stamp}.dump.age`,
+  uploaded: new Date(),
+});
+const realNow = new Date();
+const stampFor = (base, h) => new Date(base.getTime() - h * 36e5).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+const hoursAgoReal = (h) => stampFor(realNow, h);
+const hoursAgo = (h) => new Date(now.getTime() - h * 36e5).toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+
+function fakeEnv({ objects, listThrows = false, dispatchStatus = 204 }) {
+  const puts = [];
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), method: opts && opts.method });
+    return { ok: dispatchStatus === 204, status: dispatchStatus, text: async () => "nope" };
+  };
+  return {
+    puts,
+    calls,
+    BACKUPS: {
+      async list() {
+        if (listThrows) throw new Error("r2 down");
+        return { objects: objects || [], truncated: false };
+      },
+      async put(key, value) {
+        puts.push({ key, value });
+      },
+    },
+    GITHUB_TOKEN: "not-a-real-token",
+  };
+}
+
+await test("stamp parses to the dump time", () => {
+  assert.equal(stampToDate("20261211T041436Z").toISOString(), "2026-12-11T04:14:36.000Z");
+  assert.equal(stampToDate("not-a-stamp"), null);
+});
+
+await test("newestDump ignores alarm markers, counts files and malformed stamps", () => {
+  const n = newestDump(
+    [
+      { key: "db-backups/20261210T174022Z/prod_20261210T174022Z.counts.age" },
+      { key: "db-backups/20261210T174022Z/prod_20261210T174022Z.dump.age" },
+      { key: "db-backups/20261211T041436Z/prod_20261211T041436Z.dump.age" },
+      { key: "db-backups/_alarm/20261211T050000Z.json" },
+      { key: "db-backups/garbage/prod_x.dump.age" },
+    ],
+    "db-backups/",
+  );
+  assert.equal(n.stamp, "20261211T041436Z");
+});
+
+await test("an empty bucket is stale, not fresh", () => {
+  assert.equal(decide({ age: null }).action, "dispatch+raise");
+  assert.equal(decide({ age: 0.5 }).action, "none");
+  assert.equal(decide({ age: 13 }).action, "dispatch");
+  assert.equal(decide({ age: 26 }).action, "dispatch+raise");
+});
+
+await test("fresh bucket: nothing dispatched, nothing written", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(1))] });
+  const r = await run(env, now);
+  assert.equal(r.action, "none");
+  assert.equal(env.calls.length, 0);
+  assert.equal(env.puts.length, 0);
+});
+
+await test("13h old: one dispatch, no alarm marker", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(13))] });
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch");
+  assert.equal(env.calls.length, 1);
+  assert.match(env.calls[0].url, /nightly-pg-dump\.yml\/dispatches$/);
+  assert.equal(env.puts.length, 0);
+});
+
+await test("27h old: dispatch and a marker in R2", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(27))] });
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.equal(env.calls.length, 1);
+  assert.equal(env.puts.length, 1);
+  assert.match(env.puts[0].key, /^db-backups\/_alarm\/.+\.json$/);
+  assert.match(JSON.parse(env.puts[0].value).reason, /past 26h/);
+});
+
+await test("empty bucket: dispatch and a marker, and the reason says no dump found", async () => {
+  const env = fakeEnv({ objects: [] });
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.match(JSON.parse(env.puts[0].value).reason, /no dump found/);
+});
+
+await test("a failed dispatch raises even when the age is only just stale", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(13))], dispatchStatus: 401 });
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.equal(env.puts.length, 1);
+  assert.match(JSON.parse(env.puts[0].value).reason, /dispatch failed \(401/);
+});
+
+await test("R2 unreadable, dispatch works: dispatch and raise, never a quiet pass", async () => {
+  const env = fakeEnv({ listThrows: true });
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.equal(env.puts.length, 1);
+  assert.match(JSON.parse(env.puts[0].value).reason, /R2 unreadable/);
+  assert.equal(JSON.parse(env.puts[0].value).r2_readable, false);
+});
+
+await test("R2 unreadable and dispatch failed: throws after writing the marker", async () => {
+  const env = fakeEnv({ listThrows: true, dispatchStatus: 500 });
+  await assert.rejects(() => run(env, now), /R2 unreadable and dispatch failed/);
+  assert.equal(env.puts.length, 1);
+});
+
+await test("/check returns 503 when the bucket cannot be read", async () => {
+  const env = fakeEnv({ listThrows: true });
+  const res = await worker.fetch(new Request("https://w.example/check"), env, {});
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.error, "r2_unreadable");
+});
+
+await test("/check reports the age and what the next tick would do", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgoReal(13))] });
+  const res = await worker.fetch(new Request("https://w.example/check"), env, {});
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.ok(Math.abs(body.age_hours - 13) < 0.05, `age ${body.age_hours}`);
+  assert.equal(body.would, "dispatch");
+  assert.equal(body.newest_stamp, hoursAgoReal(13));
+});
+
+await test("/check on a fresh bucket says none and does not dispatch", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgoReal(2))] });
+  const res = await worker.fetch(new Request("https://w.example/check"), env, {});
+  const body = await res.json();
+  assert.equal(body.would, "none");
+  assert.equal(env.calls.length, 0);
+});
+
+console.log(results.join("\n"));
+console.log(`\n${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);

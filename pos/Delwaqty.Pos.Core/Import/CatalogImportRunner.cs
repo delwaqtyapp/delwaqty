@@ -287,12 +287,12 @@ namespace Delwaqty.Pos.Core.Import
                 Compare(fresh, now);
                 if (fresh.Changes.Count > 0)
                 {
-                    var claimed = SkuClaimedSincePreview(sink, row, now.Id);
-                    if (claimed != null)
+                    var claimedAdopted = SkuClaimedSincePreview(sink, row, now.Id);
+                    if (claimedAdopted != null)
                     {
                         result.Skipped++;
-                        result.SkippedReasons.Add("السطر " + row.Line + ": " + claimed);
-                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, claimed, now.Id));
+                        result.SkippedReasons.Add("السطر " + row.Line + ": " + claimedAdopted);
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, claimedAdopted, now.Id));
                         return;
                     }
                     sink.Update(now.Id, row);

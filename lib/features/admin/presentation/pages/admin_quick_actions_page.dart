@@ -429,7 +429,9 @@ class UrgentInboxSection extends ConsumerWidget {
         'merchant',
         l10n.workRequestTypeMerchant,
         Icons.storefront_rounded,
-        AppColors.brandPurple,
+        cs.brightness == Brightness.dark
+            ? AppColors.brandVioletForeground
+            : AppColors.brandPurple,
       ),
       (
         'provider',

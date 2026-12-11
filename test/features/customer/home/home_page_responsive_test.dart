@@ -165,8 +165,7 @@ void main() {
   );
 
   testWidgets(
-    'HomePage hero image covers the full hero height (no unpainted strip '
-    'under the location badge)',
+    'HomePage landmark background covers the full screen (glass-bg-v2)',
     (tester) async {
       tester.view.physicalSize = const Size(366, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -176,22 +175,28 @@ void main() {
       await tester.pumpWidget(_buildTestApp());
       await tester.pump(const Duration(milliseconds: 500));
 
-      // The hero background must fill the whole hero even when the overlay
-      // content forces the hero taller than the image's natural-fit height;
-      // fitWidth left a strip that clipped the location badge (bug 6).
+      // glass-bg-v2: the panorama hero is gone; one landmark photo
+      // (pyramids by day, Cairo Tower by night) is the fixed background
+      // of the whole screen, painted with cover so no strip is left.
+      // The image is a plain AssetImage (the hero used ResizeImage).
+      AssetImage? backgroundProvider(Image image) {
+        final provider = image.image;
+        if (provider is AssetImage) return provider;
+        if (provider is ResizeImage && provider.imageProvider is AssetImage) {
+          return provider.imageProvider as AssetImage;
+        }
+        return null;
+      }
+
       final heroImages = tester
           .widgetList<Image>(find.byType(Image))
           .where(
             (i) =>
-                i.image is ResizeImage &&
-                ((i.image as ResizeImage).imageProvider is AssetImage) &&
-                (((i.image as ResizeImage).imageProvider as AssetImage)
-                    .assetName
-                    .contains('home_hero_')),
+                backgroundProvider(i)?.assetName.contains('bg-home-') ?? false,
           )
           .toList();
       expect(heroImages, hasLength(1));
-      // The panorama is one image painted with cover, so no strip is left.
+      // The landmark is one image painted with cover, so no strip is left.
       expect(heroImages.single.fit, BoxFit.cover);
 
       await tester.pump(const Duration(seconds: 1));

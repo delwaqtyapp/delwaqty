@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,7 +21,6 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/pressable_scale.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
-import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/home/domain/discovery_distance.dart';
 import 'package:delwaqty/features/customer/home/domain/home_domain.dart';
@@ -30,7 +30,9 @@ import 'package:delwaqty/shared/widgets/scroll_aware_nav.dart';
 import 'package:delwaqty/data/repositories/cached_service_booking_repository.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_category.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/features/customer/home/presentation/widgets/home_top_area.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/quick_rating_gate.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
@@ -100,10 +102,15 @@ class HomePage extends ConsumerWidget {
       ),
       child: Stack(
         children: [
+          // glass-bg-v2: the landmark photo (pyramids by day, Cairo
+          // Tower by night) is the fixed background of the whole home
+          // screen; the Scaffold is transparent so it shows through.
+          const _HomeBackground(),
           if (!isGuest) const WorkApprovalPopupGate(),
           if (!isGuest) const QuickRatingGate(),
           _precacheSection(context, ref),
           Scaffold(
+            backgroundColor: Colors.transparent,
             body: RefreshIndicator(
               onRefresh: () async {
                 unawaited(
@@ -190,6 +197,31 @@ class HomePage extends ConsumerWidget {
           const SizedBox(height: 6),
           const _DiscoveryContent(),
         ],
+      ),
+    );
+  }
+}
+
+/// The fixed landmark photo behind the whole home screen (glass-bg-v2):
+/// the pyramids by day, Cairo Tower by night. The photo does not scroll;
+/// the content scrolls over it. If the asset is missing, the theme
+/// background shows instead of a broken image.
+class _HomeBackground extends StatelessWidget {
+  const _HomeBackground();
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Image.asset(
+          HomeGlass.backgroundAsset(brightness),
+          fit: BoxFit.cover,
+          alignment: Alignment.topCenter,
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -330,6 +362,7 @@ class _CompactCategories extends ConsumerWidget {
   };
 
   Widget _buildCategoryTile(BuildContext context, PlatformCategory category) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final combinedName =
         '${category.name} ${category.nameAr ?? ''} ${category.nameEn ?? ''}';
     final serviceType = categoryNameToServiceType(combinedName);
@@ -370,19 +403,33 @@ class _CompactCategories extends ConsumerWidget {
             SizedBox(
               height: _scaledStripHeight(context, _tileLabelHeight),
               child: Center(
-                child: Text(
-                  category.displayName(
-                    Directionality.of(context) == TextDirection.rtl,
+                // glass-bg-v2: the label sits on a glass pill so it
+                // stays readable over the landmark photo.
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
                   ),
-                  style: AppTextStyles.labelSmall.copyWith(
-                    fontSize: 11.5,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
+                  decoration: BoxDecoration(
+                    color: HomeGlass.chipTint(dark),
+                    borderRadius: AppSpacing.borderRadiusPill,
+                    border: Border.all(color: HomeGlass.chipBorder(dark)),
                   ),
-                  textAlign: TextAlign.center,
-                  textScaler: _stripLabelScaler(context),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  child: Text(
+                    category.displayName(
+                      Directionality.of(context) == TextDirection.rtl,
+                    ),
+                    style: AppTextStyles.labelSmall.copyWith(
+                      fontSize: 11.5,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: HomeGlass.chipText(dark),
+                    ),
+                    textAlign: TextAlign.center,
+                    textScaler: _stripLabelScaler(context),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
@@ -397,6 +444,7 @@ class _CompactCategories extends ConsumerWidget {
     ServiceCategoryType type, {
     String? iconUrl,
   }) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final icon = serviceCategoryIcon(type);
     final label = serviceTypeLabel(type, AppLocalizations.of(context));
 
@@ -417,17 +465,31 @@ class _CompactCategories extends ConsumerWidget {
             SizedBox(
               height: _scaledStripHeight(context, _tileLabelHeight),
               child: Center(
-                child: Text(
-                  label,
-                  style: AppTextStyles.labelSmall.copyWith(
-                    fontSize: 11.5,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
+                // glass-bg-v2: the label sits on a glass pill so it
+                // stays readable over the landmark photo.
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
                   ),
-                  textAlign: TextAlign.center,
-                  textScaler: _stripLabelScaler(context),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  decoration: BoxDecoration(
+                    color: HomeGlass.chipTint(dark),
+                    borderRadius: AppSpacing.borderRadiusPill,
+                    border: Border.all(color: HomeGlass.chipBorder(dark)),
+                  ),
+                  child: Text(
+                    label,
+                    style: AppTextStyles.labelSmall.copyWith(
+                      fontSize: 11.5,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: HomeGlass.chipText(dark),
+                    ),
+                    textAlign: TextAlign.center,
+                    textScaler: _stripLabelScaler(context),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             ),
@@ -502,6 +564,7 @@ class _DiscoveryTabsState extends ConsumerState<_DiscoveryTabs> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Container(
@@ -547,33 +610,26 @@ class _DiscoveryTabsState extends ConsumerState<_DiscoveryTabs> {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  gradient: selected
-                      ? const LinearGradient(
-                          colors: [
-                            AppColors.brandPurpleDeep,
-                            AppColors.brandViolet,
-                          ],
-                        )
-                      : null,
-                  color: selected ? null : Colors.transparent,
+                  // glass-bg-v2: the active tab is a purple glass pill,
+                  // not a gradient; the inactive tab is a lighter glass
+                  // pill. No shadow on the pills (the mockup has none).
+                  color: selected
+                      ? HomeGlass.tabActiveTint(dark)
+                      : HomeGlass.tabInactiveTint(dark),
                   borderRadius: BorderRadius.circular(999),
-                  boxShadow: selected
-                      ? [
-                          BoxShadow(
-                            color: AppColors.brandPurple.withValues(
-                              alpha: 0.28,
-                            ),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
+                  border: Border.all(
+                    color: selected
+                        ? HomeGlass.tabActiveBorder(dark)
+                        : HomeGlass.tabInactiveBorder(dark),
+                  ),
                 ),
                 child: Center(
                   child: Text(
                     _labels[index],
                     style: AppTextStyles.labelLarge.copyWith(
-                      color: selected ? Colors.white : cs.onSurfaceVariant,
+                      color: selected
+                          ? HomeGlass.tabActiveText(dark)
+                          : HomeGlass.tabInactiveText(dark),
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       fontSize: 13,
                     ),
@@ -1229,13 +1285,17 @@ class _HomeDiscoveryListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PremiumCard(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    // glass-bg-v2: the card is real glass (tint + blur 18) over the
+    // landmark photo, not an opaque surface. PressableScale keeps the
+    // press feedback PremiumCard used to provide.
+    return PressableScale(
       onTap: onTap,
-      radius: 22,
-      color: context.colorScheme.surfaceContainerLowest,
-      borderColor: context.colorScheme.outlineVariant.withValues(alpha: 0.15),
-      child: Padding(
+      child: GlassCard(
         padding: const EdgeInsets.all(14),
+        blurAmount: HomeGlass.blur,
+        backgroundColor: HomeGlass.cardTint(dark),
+        borderColor: HomeGlass.cardBorder(dark),
         child: Row(
           children: [
             Container(

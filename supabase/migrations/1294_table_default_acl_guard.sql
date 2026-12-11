@@ -227,6 +227,11 @@ BEGIN
       USING ERRCODE = '3F000';
   END IF;
 
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = p_owner) THEN
+    RAISE EXCEPTION '1294: assert_table_default_clean was given owner %, which is not a role that exists; a mistyped owner matches no default-ACL rows and would answer clean about the wrong thing', p_owner
+      USING ERRCODE = '22023';
+  END IF;
+
   SELECT pg_catalog.string_agg(x.grantee || ' ' || x.privilege_type, ', ' ORDER BY x.grantee, x.privilege_type)
     INTO v_rows
     FROM public.client_granting_table_defaults() x

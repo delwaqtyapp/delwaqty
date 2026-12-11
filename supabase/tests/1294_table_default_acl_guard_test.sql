@@ -86,6 +86,15 @@ BEGIN
     RAISE NOTICE '1294 test: a missing schema raises 3F000';
   END;
 
+  -- 4b. an owner that does not exist refuses rather than answering clean: a mistyped owner
+  -- matches no default-ACL rows, so without the existence check it would answer clean
+  BEGIN
+    PERFORM public.assert_table_default_clean('t1294_dirty', 't1294_no_such_role');
+    RAISE EXCEPTION '1294 test: the guard answered cleanly for an owner that does not exist';
+  EXCEPTION WHEN invalid_parameter_value THEN
+    RAISE NOTICE '1294 test: a nonexistent owner raises 22023';
+  END;
+
   -- 5. no owner means no answer, rather than an answer about current_user
   BEGIN
     PERFORM public.assert_table_default_clean('t1294_dirty', NULL);

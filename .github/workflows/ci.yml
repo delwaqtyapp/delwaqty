@@ -1181,3 +1181,26 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+      - name: 1333 lock-order race
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The interlock is the only proof of the lock order and nothing ran it. 1333's race files
+        # are excluded from the loop above because they are sessions of one harness rather than
+        # tests, and the harness needs a database with the full chain applied. This job is that
+        # database: start_local_db.sh has applied every migration before the tests run. It does not
+        # belong in Harness suites, whose database stops at 430 - admin_settle_for_shop and
+        # admin_resolve_cash_dispute are created by 1174, so that database has no function to drive
+        # and the harness would be red on its first run for a reason that has nothing to do with
+        # locks.
+        #
+        # No continue-on-error, deliberately. A harness whose exit code is ignored reads as
+        # coverage and is worse than one that does not run. The script's exit codes are the report:
+        # 2 the sessions did not interleave, 3 the loser held the queue row, 4 the settlement did
+        # not complete, 5 the teardown did not confirm, 6 a session outlived its deadline.
+        #
+        # It runs last so a failure cannot leave fixtures behind for the pgTAP run above. Its own
+        # teardown deletes every row it writes, and it refuses to start on a database that still
+        # carries an earlier run's fixtures (DIRTY1333RACE) rather than measuring them.
+        run: |
+          set -euo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres" \
+            bash supabase/harness/1333_lock_order_race.sh

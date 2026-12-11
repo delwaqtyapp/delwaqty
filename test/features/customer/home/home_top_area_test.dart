@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/core/theme/app_icons.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -271,4 +272,18 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('the full-bleed hero shows the approved hero asset', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(doubtful: false));
+    await _settle(tester);
+    final images = tester.widgetList<Image>(find.byType(Image));
+    final assets = images
+        .map((i) => i.image)
+        .whereType<AssetImage>()
+        .map((a) => a.assetName);
+    expect(assets, contains(HomeGlass.heroLightAsset));
+    expect(tester.takeException(), isNull);
+  });
 }

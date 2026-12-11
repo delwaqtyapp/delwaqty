@@ -629,7 +629,7 @@ jobs:
       - name: Generate code
         run: dart run build_runner build --delete-conflicting-outputs
       - name: Update goldens
-        run: flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart
+        run: flutter test --update-goldens test/features/customer/home/home_search_panel_golden_test.dart test/features/customer/home/home_body_golden_test.dart
       - name: Upload generated goldens
         # Same shape as the golden-failures upload: the artifact is the
         # evidence, and the lane commits it via the API after looking at it.

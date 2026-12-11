@@ -63,15 +63,15 @@ name: Merge gate
 
 on:
   pull_request:
-    # No `edited`: the gate reads comments and the head's tree, never the pull request body
-    # (merge_gate.sh reads a body only out of comments.json - :237, :238, :239, :530, :558, :744,
-    # :1627, :1628, :1759), so a body edit changes none of its inputs and the run it starts exists
-    # only to cancel the run that mattered - measured at #1771 on 2026-12-11, an edit at 03:28:57Z
-    # started run 48706096373, which cancelled the push run 48706093388's gate job 149717561788 one
-    # second after it started. Lanes edit bodies several times a night to correct a trailer, so the
-    # event is removed rather than made harmless; `edited` stays in pr-base-guard.yml, where
-    # retargeting a pull request is a real input.
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    # `edited` stays, because a retarget changes the base and the base is an input: staleness and the
+    # revert decision are both measured against it, so a verdict-lanes success at the same head can
+    # stand while the base it was measured against has moved. The pull request body is not an input -
+    # the gate reads a body only out of comments.json (:237, :238, :239, :530, :558, :744, :1627,
+    # :1628, :1759) - so a body-only edit is skipped by the `gate` job's condition below and an
+    # edited run is kept out of the cancelling role in `cancel-in-progress`. Both are needed:
+    # concurrency is decided when a run is queued, before any job's `if:` is read, so a job that
+    # skips still cancels the run in flight in its group.
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
   issue_comment:
     types: [created, edited, deleted]
   # An operator's entry point, and the only reason it exists: `github.event.pull_request.base.sha` is
@@ -105,9 +105,13 @@ concurrency:
   # (48474726832, cancelled 7s in), which is the run that creates the run this design depends on -
   # and the comment run that replaced it may only update, so a head whose push run was cancelled
   # mid-flight has nothing to complete. Two runs of the same event still cancel each other, which is
-  # what cancel-in-progress is for.
+  # what cancel-in-progress is for. An edited run is the exception: a body edit changes nothing the
+  # gate reads, and a retarget's run does not need to kill the push run to publish - both write the
+  # same check run and the one that read the verdicts last wins, which is the invariant above.
+  # Measured at #1771 on 2026-12-11: an edit at 03:28:57Z started run 48706096373 and cancelled the
+  # push run 48706093388's gate job 149717561788 one second after it began.
   group: merge-gate-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number }}-${{ github.event_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event.action != 'edited' }}
 
 jobs:
   gate:
@@ -119,7 +123,11 @@ jobs:
     # merge needed the gate-rerun label to manufacture a pull_request event. This path may only
     # UPDATE a run that already exists: a run it created would not be evaluated, so creation is
     # refused below when there is nothing to patch.
-    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)
+    # An edited event that did not change the base changes no input this job reads, so it is
+    # skipped: `changes.base` is present only on a retarget. The concurrency expression above is
+    # what stops that skipped run from cancelling the push run; this line is what stops it doing
+    # any work or publishing anything.
+    if: (github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request)) && !(github.event_name == 'pull_request' && github.event.action == 'edited' && github.event.changes.base == null)
     runs-on: ubuntu-latest
     permissions:
       contents: read

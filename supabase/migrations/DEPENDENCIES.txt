@@ -235,3 +235,15 @@
 1290 requires 449 451
 
 1293 requires 624 637 638
+
+# NOT DECLARED, and this is why: 1092 carries 788's recipient gate above the high-water, and its
+# real ordering is a disjunction this file cannot express. 941 cannot run without the
+# twelve-argument create_order that either 788 or 1092 installs - 941:66 casts it to regprocedure,
+# which raises 42883 before 941:68's own message can fire - so `941 requires 1092` is the edge a
+# reader expects. It is refused by this manifest's own rule, because a dependency has to be a lower
+# number, and it would be false on a fresh chain, where 788 runs at its own number below 941 and
+# satisfies the requirement with no 1092 at all. The other direction, `1092 requires 941 942`, is
+# expressible and worse: on production, where 788 never ran, 1092 has to go first and 941/942 cannot
+# run at all until they have carriers of their own above 1092. So 1092 declares nothing, and the
+# ordering lives in its header with the reason for each direction. Do not add a line here without
+# solving the disjunction first.

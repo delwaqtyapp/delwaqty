@@ -328,13 +328,20 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               label: Text(l10n.vehicleManagement),
             ),
             const SizedBox(height: 40),
-            if (_isUploading)
-              const Center(child: CircularProgressIndicator())
-            else
-              ElevatedButton(
-                onPressed: _completeOnboarding,
-                child: Text(l10n.complete),
-              ),
+            // 328x56dp is the floor, not the size. A fixed height clips the
+            // label when the text scale is large, and this screen is used by
+            // people who set one; a floor keeps the measured box at normal
+            // scale and lets the button grow with its label. Both states share
+            // the box, so starting or finishing the upload moves nothing.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 328, minHeight: 56),
+              child: _isUploading
+                  ? const Center(child: CircularProgressIndicator())
+                  : ElevatedButton(
+                      onPressed: _completeOnboarding,
+                      child: Text(l10n.complete),
+                    ),
+            ),
           ],
         ),
       ),
@@ -387,7 +394,10 @@ class _DriverOnboardingPageState extends ConsumerState<DriverOnboardingPage> {
               )
             else
               Container(
-                height: 120,
+                // A floor, not a height: the upload prompt is centred text, and
+                // a fixed 120 clips it at a large text scale. The image box
+                // above keeps its fixed height - it holds no text.
+                constraints: const BoxConstraints(minHeight: 120),
                 width: double.infinity,
                 decoration: BoxDecoration(
                   border: Border.all(

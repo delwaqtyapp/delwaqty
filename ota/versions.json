@@ -1,27 +1,27 @@
 {
   "channels": {
     "customer": {
-      "version": 8,
+      "version": 28,
       "versionName": "1.0.0",
-      "apk": "delwaqty-customer-8.apk",
+      "apk": "delwaqty-customer-28.apk",
       "notes": "تحسينات وإصلاحات نسخة التطوير"
     },
     "admin": {
-      "version": 8,
+      "version": 28,
       "versionName": "1.0.0",
-      "apk": "delwaqty-admin-8.apk",
+      "apk": "delwaqty-admin-28.apk",
       "notes": "تحسينات وإصلاحات نسخة التطوير"
     },
     "driver": {
-      "version": 8,
+      "version": 28,
       "versionName": "1.0.0",
-      "apk": "delwaqty-driver-8.apk",
+      "apk": "delwaqty-driver-28.apk",
       "notes": "تحسينات وإصلاحات نسخة التطوير"
     },
     "provider": {
-      "version": 8,
+      "version": 28,
       "versionName": "1.0.0",
-      "apk": "delwaqty-provider-8.apk",
+      "apk": "delwaqty-provider-28.apk",
       "notes": "تحسينات وإصلاحات نسخة التطوير"
     }
   }

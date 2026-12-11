@@ -113,7 +113,7 @@ namespace Delwaqty.Pos.Core.Tests
         [InlineData(3, 10.005, null, "بقالة", "سعر الصنف")]                 // price numeric(10,2) would round
         [InlineData(3, 100000000, null, "بقالة", "سعر الصنف")]              // price larger than numeric(10,2)
         [InlineData(3, -1, null, "بقالة", "سعر الصنف سالب")]                // negative price
-        [InlineData(3, 10, -5, "بقالة", "سعر قبل الخصم")]                   // negative compare-at
+        [InlineData(3, 10, -5.0, "بقالة", "سعر قبل الخصم")]                   // negative compare-at
         // Medicine in a shop that is NOT a pharmacy gets the same Arabic ban
         // sentence a pharmacy shop gets, not technical English.
         [InlineData(3, 10, null, "أدوية", "بيع الأدوية لعملاء التطبيق موقوف لحد تسجيل الشركة")]

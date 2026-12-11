@@ -189,15 +189,16 @@ void main() {
         return null;
       }
 
+      bool isHeroOrBackground(Image i) {
+        final name = backgroundProvider(i)?.assetName ?? '';
+        final isBackground = name.contains('bg-home-');
+        final isHero = name.contains('hero-home-');
+        return isBackground || isHero;
+      }
+
       final heroImages = tester
           .widgetList<Image>(find.byType(Image))
-          .where(
-            (i) {
-              final name = backgroundProvider(i)?.assetName ?? '';
-              return name.contains('bg-home-') ||
-                  name.contains('hero-home-');
-            },
-          )
+          .where(isHeroOrBackground)
           .toList();
       expect(heroImages, hasLength(2));
       // The page background covers the screen at topCenter; the hero

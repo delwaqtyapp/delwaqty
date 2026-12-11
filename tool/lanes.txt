@@ -149,6 +149,19 @@ Delwaqty agent
 delwaqty-agent
 Delwaqty keeper lane
 
+# `qa-testing lane` produces #1825 item 2b. Producer-only, not a signer: a GO naming it as
+# APPROVED BY is refused here, and moving it into [section: lanes] is a separate decision.
+qa-testing lane
+
+# `app-engineering lane` produces #1813, #1817 and #1827. Producer-only, not a signer: a GO
+# naming it as APPROVED BY is refused here, and moving it into [section: lanes] is a separate
+# decision.
+app-engineering lane
+
+# `client lane` produces #1721. Producer-only, not a signer: a GO naming it as APPROVED BY is
+# refused here, and moving it into [section: lanes] is a separate decision.
+client lane
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

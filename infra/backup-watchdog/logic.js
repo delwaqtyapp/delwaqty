@@ -20,7 +20,20 @@ export function stampToDate(stamp) {
   if (!m) return null;
   const [, y, mo, d, h, mi, s] = m;
   const t = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s);
-  return Number.isFinite(t) ? new Date(t) : null;
+  if (!Number.isFinite(t)) return null;
+  const parsed = new Date(t);
+  // DATE.UTC NORMALISES OUT-OF-RANGE FIELDS, so a shape check is not a parse: month 13 becomes
+  // the next January, day 99 rolls into a later month, and 20261399T995959Z becomes a real
+  // instant in 2027. That instant would then be "the newest dump", and because the age here is
+  // computed from the stamp, a future one makes the age negative and `decide` answers "none" -
+  // the check turning itself off and saying nothing. So the parsed instant is formatted back and
+  // must equal the name: only a stamp that round-trips is a dump.
+  const p2 = (n) => String(n).padStart(2, "0");
+  const back =
+    `${String(parsed.getUTCFullYear()).padStart(4, "0")}${p2(parsed.getUTCMonth() + 1)}` +
+    `${p2(parsed.getUTCDate())}T${p2(parsed.getUTCHours())}${p2(parsed.getUTCMinutes())}` +
+    `${p2(parsed.getUTCSeconds())}Z`;
+  return back === stamp ? parsed : null;
 }
 
 // objects: [{ key, uploaded }] as returned by an R2 list with the dump prefix.

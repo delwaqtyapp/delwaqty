@@ -52,6 +52,31 @@ await test("stamp parses to the dump time", () => {
   assert.equal(stampToDate("not-a-stamp"), null);
 });
 
+await test("a stamp that only looks like one is not a dump", () => {
+  // Date.UTC accepts each of these by normalising it into a real instant, so a shape check passes
+  // and the round trip is what rejects them.
+  assert.equal(stampToDate("20261399T995959Z"), null, "month 13");
+  assert.equal(stampToDate("20261299T995959Z"), null, "day 99");
+  assert.equal(stampToDate("20261131T000000Z"), null, "the 31st of November");
+  assert.equal(stampToDate("20260230T000000Z"), null, "the 30th of February");
+  assert.equal(stampToDate("20262400T000000Z"), null, "hour 24");
+  // A date that does exist keeps parsing, leap day included.
+  assert.equal(stampToDate("20280229T000000Z").toISOString(), "2028-02-29T00:00:00.000Z");
+});
+
+await test("newestDump does not let a normalised stamp outrank a real dump", () => {
+  const n = newestDump(
+    [
+      { key: "db-backups/20261210T174022Z/prod_20261210T174022Z.dump.age" },
+      { key: "db-backups/20261399T995959Z/prod_20261399T995959Z.dump.age" },
+    ],
+    "db-backups/",
+  );
+  assert.equal(n.stamp, "20261210T174022Z");
+  // And a bucket holding only that name has no dump at all, which is stale, not fresh.
+  assert.equal(newestDump([{ key: "db-backups/20261399T995959Z/prod_20261399T995959Z.dump.age" }], "db-backups/"), null);
+});
+
 await test("newestDump ignores alarm markers, counts files and malformed stamps", () => {
   const n = newestDump(
     [

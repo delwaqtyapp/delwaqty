@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(112);
+SELECT plan(113);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -306,8 +306,15 @@ SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
 SELECT set_config('role', 'authenticated', true);
 SELECT is(public.admin_list_reason_less_refusals() ->> 'ok',
   'true', 'the finance admin can read the reason-less refusal list');
+-- The list is region-scoped like its sibling, and this captain has no region: a regional
+-- admin does not see him. That is the permission model being tested rather than assumed.
+SELECT is(jsonb_array_length(public.admin_list_reason_less_refusals() -> 'captains'),
+  0, 'a regional admin does not see a captain outside their region');
+-- The owner-level admin, who has no region assignments, sees the whole thing - which is
+-- where a captain's habit across regions belongs.
+SELECT set_config('request.jwt.claim.sub', (SELECT own FROM _t912)::text, true);
 SELECT is((public.admin_list_reason_less_refusals() -> 'captains' -> 0 ->> 'refusals')::int,
-  1, 'the reason-less refusal is counted against the captain who reported it');
+  1, 'the owner sees the reason-less refusal counted against the captain who reported it');
 SELECT set_config('request.jwt.claim.sub', (SELECT cap_uid FROM _t912)::text, true);
 SELECT is(public.admin_list_reason_less_refusals() ->> 'code',
   'FORBIDDEN', 'the captain cannot read the reason-less list');

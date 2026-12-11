@@ -2074,12 +2074,12 @@ $function$;
 -- permission and same shape as its sibling admin_list_disputed_refusal_fees, because it
 -- is the same list family: refusals an admin has to look at.
 --
--- Deliberately NOT region-scoped, unlike its sibling, and that is a permission choice
--- rather than an oversight: the sibling lists merchants' charges inside an admin's
--- region, while this one answers "which captain keeps reporting refusals with no
--- reason", and a captain works across regions - a regional admin who could only see
--- their own region would see a habit broken into pieces and would not see it at all.
--- It requires is_admin() and the same financial permission the sibling requires.
+-- Region-scoped like its sibling, on purpose: two lists that answer the same kind of
+-- question with opposite scoping rules is how a permission model rots, and the next
+-- reader cannot tell which one is the deliberate exception. The cross-region habit still
+-- has a reader - _admin_scope_allows lets an owner-level admin with no region
+-- assignments see everything, and that is the person who can act on a captain working
+-- three regions.
 CREATE OR REPLACE FUNCTION public.admin_list_reason_less_refusals(p_limit integer DEFAULT 50)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2106,8 +2106,10 @@ BEGIN
                min(i.created_at) AS oldest,
                max(i.created_at) AS newest
           FROM public.delivery_incidents i
+          LEFT JOIN public.users cu ON cu.id = i.reporter_user_id
          WHERE i.kind = 'customer_refused'
            AND i.refusal_reason_code IS NULL
+           AND public._admin_scope_allows(cu.region_id)
          GROUP BY i.reporter_user_id
          ORDER BY count(*) DESC, min(i.created_at)
          LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)) q), '[]'::jsonb));

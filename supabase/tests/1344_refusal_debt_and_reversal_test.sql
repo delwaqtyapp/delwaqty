@@ -170,6 +170,23 @@ BEGIN
 END
 $fn$;
 
+-- The debt case below leaves the shared customer owing 15.00, and the block that case
+-- proves is a BEFORE INSERT trigger on orders - so every later fixture order for the
+-- same customer dies on it at its INSERT. This is the explicit reset those fixtures
+-- call. It names what it clears and why, instead of pointing them at a second customer:
+-- a fixture that carries state between cases cannot be run alone, and the state has to
+-- be cleared where it is carried. The block assertion itself is untouched - this clears
+-- a fixture's leftover, it does not stop the trigger firing.
+CREATE OR REPLACE FUNCTION pg_temp.t912_clear_debts() RETURNS bigint LANGUAGE sql AS $fn$
+  WITH cleared AS (
+    UPDATE public.customer_delivery_debts
+       SET status = 'settled', settled_at = now(),
+           settle_reference = 'fixture reset between cases'
+     WHERE user_id = (SELECT cust FROM _t912) AND status = 'open'
+    RETURNING 1)
+  SELECT count(*) FROM cleared
+$fn$;
+
 -- ── 'not_wanted': the customer keeps paying the fee, and owes it if unpaid ──
 -- With the rollout switch still off, an old client is not held even without a fix.
 DELETE FROM public.driver_locations WHERE driver_id = (SELECT d1 FROM _t912);
@@ -642,6 +659,7 @@ SELECT is((SELECT count(*) FROM public.driver_earnings), (SELECT earnings FROM _
 -- 85/100 was already refunded on the canonical order UUID. Use the real
 -- wallet writer to seed that credit, then report as the authenticated captain.
 CREATE TEMP TABLE zz1344_partial AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+SELECT pg_temp.t912_clear_debts();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_partial p CROSS JOIN _t912 t;
 INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
@@ -678,6 +696,7 @@ $immutable$,'WALLET_LEDGER_GUARD:%','the order-to-remainder mapping is append-on
 -- all three mismatches independent and show a matching active debit survives.
 CREATE TEMP TABLE zz1344_conflict AS SELECT kind,gen_random_uuid() AS oid,gen_random_uuid() AS ride
 FROM unnest(ARRAY['wrong_shop','wrong_amount','reversed','exact']) AS cases(kind);
+SELECT pg_temp.t912_clear_debts();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_conflict p CROSS JOIN _t912 t;
 INSERT INTO public.rides(id,driver_id,order_id,status,pickup_latitude,pickup_longitude,dropoff_latitude,dropoff_longitude)
@@ -727,6 +746,7 @@ CREATE TEMP TABLE zz1344_eq AS
 SELECT gen_random_uuid() AS o4, gen_random_uuid() AS r4,
        gen_random_uuid() AS o3, gen_random_uuid() AS r3,
        gen_random_uuid() AS omf, gen_random_uuid() AS rmf;
+SELECT pg_temp.t912_clear_debts();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT x.o4, t.cust, t.m1, t.d1, 'delivering', 85, 15, 100, 'paid' FROM zz1344_eq x CROSS JOIN _t912 t
 UNION ALL SELECT x.o3, t.cust, t.m1, t.d1, 'delivering', 85, 15, 100, 'paid' FROM zz1344_eq x CROSS JOIN _t912 t

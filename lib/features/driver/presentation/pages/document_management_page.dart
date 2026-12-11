@@ -11,7 +11,10 @@ import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/driver/driver_module.dart';
 import 'package:delwaqty/features/driver/domain/entities/driver_document.dart';
+import 'package:delwaqty/features/driver/presentation/providers/captain_document_rule.dart';
 import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
+import 'package:delwaqty/shared/widgets/auth/auth_kit.dart';
+import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 
@@ -169,6 +172,11 @@ class _DocumentListBodyState extends ConsumerState<_DocumentListBody> {
   @override
   Widget build(BuildContext context) {
     final documentsAsync = ref.watch(_documentsProvider(driverId));
+    // While the read is in flight, and when the server predates 1317, the
+    // stricter rule is shown: the switch has not said "off" yet.
+    final rule =
+        ref.watch(captainDocumentRuleProvider).asData?.value ??
+        CaptainDocumentRule.unknown;
 
     if (_uploading) return const Center(child: CircularProgressIndicator());
     return RefreshIndicator(
@@ -227,10 +235,34 @@ class _DocumentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final status = document?.status ?? 'pending';
+    // A captain with no row has no document. It used to fall back to the
+    // string 'pending', so a licence he never sent read "Pending Review":
+    // the screen asserting a state that does not exist.
+    final String state;
+    if (document == null) {
+      state = l10n.documentNotUploadedLabel;
+    } else if (document!.status == 'rejected') {
+      state = l10n.documentRejected;
+    } else {
+      state = l10n.documentUploadedShort;
+    }
+    final verified = document?.status == 'verified';
+    final String requiredLabel;
+    if (required ?? false) {
+      requiredLabel = l10n.documentRequiredLabel;
+    } else {
+      requiredLabel = l10n.documentOptionalLabel;
+    }
+    final cardFill = theme.colorScheme.surfaceContainerHighest.withValues(
+      alpha: 0.18,
+    );
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+    return GlassCard(
+      // 0.18 is the fill the founder approved on these two screens, where
+      // the card sits on the photograph. GlassCard's own default stays at
+      // 0.40 so that no other screen in the app changes.
+      backgroundColor: cardFill,
+      padding: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -252,25 +284,26 @@ class _DocumentCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      _docTypeLabel(l10n, docType),
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    Text(_docTypeLabel(l10n, docType)),
                     const SizedBox(height: 4),
+                    // Wrap, not Row: at 320dp and 2x text the badge, the
+                    // state and the expiry line do not fit on one line, and
+                    // a Row would overflow the card instead of wrapping.
                     Row(
                       children: [
-                        _StatusBadge(status: status),
-                        if (document?.expiresAt != null) ...[
-                          const SizedBox(width: 8),
+                        Text(
+                          state,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (document?.expiresAt != null)
                           Text(
                             '${l10n.expiresOn} ${document!.expiresAt!.day}/${document!.expiresAt!.month}/${document!.expiresAt!.year}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
-                        ],
                       ],
                     ),
                     if (document?.rejectionReason != null &&
@@ -293,63 +326,6 @@ class _DocumentCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final theme = Theme.of(context);
-
-    Color backgroundColor;
-    Color foregroundColor;
-    String label;
-    IconData icon;
-
-    switch (status) {
-      case 'verified':
-        backgroundColor = AppColors.successLight.withValues(alpha: 0.15);
-        foregroundColor = AppColors.successLight;
-        label = l10n.documentVerified;
-        icon = Icons.check_circle_rounded;
-      case 'rejected':
-        backgroundColor = theme.colorScheme.error.withValues(alpha: 0.15);
-        foregroundColor = theme.colorScheme.error;
-        label = l10n.documentRejected;
-        icon = Icons.cancel_rounded;
-      default:
-        backgroundColor = AppColors.warningLight.withValues(alpha: 0.15);
-        foregroundColor = AppColors.warningLight;
-        label = l10n.documentPending;
-        icon = Icons.schedule_rounded;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14, color: foregroundColor),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: foregroundColor,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
       ),
     );
   }

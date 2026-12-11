@@ -83,8 +83,15 @@ BEGIN
   -- (status defaults to 'pending'), so a pending probe would abort this file before it
   -- reached the rule it is testing. 'rejected' keeps every column assertion below and
   -- takes the row out of the one-pending-request count.
-  INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path, status)
-  VALUES (c1, 'merchant', 'general', 'Cap Probe', v_path, 'rejected') RETURNING id INTO probe;
+  -- 'rejected' is also the one status that carries a second requirement: the
+  -- work_requests_reject_reason constraint (474_work_with_us_requests.sql) refuses a
+  -- rejected row whose rejection_reason is null or blank. So the probe supplies a
+  -- reason. Leaving it out does not weaken the test, it stops it: the insert is refused
+  -- before a single assertion below runs, and the job reports an error rather than a
+  -- failure.
+  INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path, status, rejection_reason)
+  VALUES (c1, 'merchant', 'general', 'Cap Probe', v_path, 'rejected', '1360 probe row: carries a why_text through the length cap')
+  RETURNING id INTO probe;
   BEGIN
     UPDATE public.work_requests SET why_text = repeat('x', 601) WHERE id = probe;
     v_err := NULL;

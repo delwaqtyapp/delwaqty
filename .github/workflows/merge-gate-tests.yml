@@ -56,8 +56,16 @@ on:
 # Cancelling costs no coverage for exactly that reason, and without it eight in-flight runs starve
 # every other workflow in the repository.
 concurrency:
-  group: merge-gate-tests-${{ github.ref }}
-  cancel-in-progress: true
+  # github.event_name is in the group, not just the ref. A push to the default branch shares a ref
+  # with the nightly run on that same branch, so without it a push landing at 02:20 would cancel the
+  # scheduled run in the middle of its 50 flake iterations - and a nightly that reports a result it
+  # did not finish is worse than one that reports nothing, because the partial result looks like a
+  # verdict. Scheduled runs get their own group and are never cancelled.
+  group: merge-gate-tests-${{ github.event_name }}-${{ github.ref }}
+  # Only a superseded head is cancelled, and only on the paths where a newer run exists to replace
+  # it: the per-push path (pull_request) and master pushes. The schedule and a manual dispatch run
+  # to completion.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
   contents: read

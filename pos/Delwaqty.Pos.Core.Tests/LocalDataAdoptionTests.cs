@@ -298,6 +298,26 @@ namespace Delwaqty.Pos.Core.Tests
             }
         }
 
+        [Fact]
+        public async Task A_Failed_Publish_Is_Reported_By_Name_Not_Silent()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 2);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var report = await LocalDataAdoption.PublishUnpublishedWithReportAsync(cache, p =>
+                {
+                    if (p.Name.EndsWith("1")) throw new InvalidOperationException("stock is fractional");
+                    return Task.FromResult("server-" + p.Name);
+                });
+                Assert.Equal(1, report.Published);
+                Assert.Single(report.Failures);
+                Assert.Contains("stock is fractional", report.Failures[0]);
+                // The failed item stayed local and sellable.
+                Assert.Single(LocalDataAdoption.UnpublishedProducts(cache));
+            }
+        }
+
         public void Dispose()
         {
             SqliteConnection.ClearAllPools();

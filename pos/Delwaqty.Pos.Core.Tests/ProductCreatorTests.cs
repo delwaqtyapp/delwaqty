@@ -102,6 +102,41 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Contains("\"image_url\":null", body);
         }
 
+        [Theory]
+        [InlineData(-3, 10, null, "بقالة")]          // negative stock
+        [InlineData(3000000000, 10, null, "بقالة")]  // stock larger than the int column
+        [InlineData(3, 10.005, null, "بقالة")]       // price the numeric(10,2) column would round
+        [InlineData(3, 100000000, null, "بقالة")]    // price larger than numeric(10,2)
+        [InlineData(3, 10, -5, "بقالة")]             // negative compare-at
+        [InlineData(3, 10, null, "أدوية")]           // medicine category
+        [InlineData(3, 10, null, "صيدلية")]
+        [InlineData(3, 10, null, "Pharmacy")]
+        public async System.Threading.Tasks.Task Publish_Refuses_Negative_Overflow_And_Medicine(
+            double stock, double price, double? compareAt, string category)
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-13\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            await Assert.ThrowsAsync<System.InvalidOperationException>(() => creator.CreateAsync(null,
+                new RetailProduct
+                {
+                    Name = "Item", Price = (decimal)price, Stock = (decimal)stock,
+                    CompareAtPrice = compareAt.HasValue ? (decimal?)compareAt.Value : null,
+                    Category = category,
+                }));
+            Assert.Empty(stub.Requests);
+        }
+
+        [Fact]
+        public void Medicine_Category_Is_Named_And_Grocery_Is_Not()
+        {
+            Assert.True(ProductCreator.IsMedicineCategory("أدوية"));
+            Assert.True(ProductCreator.IsMedicineCategory(" Pharmacy "));
+            Assert.False(ProductCreator.IsMedicineCategory("بقالة"));
+            Assert.False(ProductCreator.IsMedicineCategory(null));
+            Assert.False(ProductCreator.IsMedicineCategory(""));
+        }
+
         [Fact]
         public async System.Threading.Tasks.Task Create_Requires_A_Name()
         {

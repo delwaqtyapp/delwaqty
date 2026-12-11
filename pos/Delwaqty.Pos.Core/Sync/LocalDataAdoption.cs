@@ -209,6 +209,21 @@ namespace Delwaqty.Pos.Core.Sync
             return PublishProductsAsync(cache, UnpublishedProducts(cache), createOnServer);
         }
 
+        /// <summary>What a publish sweep did, failures named: an item that stayed
+        /// local must reach the merchant as a sentence, not as silence.</summary>
+        public sealed class PublishResult
+        {
+            public int Published;
+            /// <summary>"name — reason" for every item that stayed local.</summary>
+            public readonly List<string> Failures = new List<string>();
+        }
+
+        public static Task<PublishResult> PublishUnpublishedWithReportAsync(RetailCatalogCache cache,
+            Func<RetailProduct, Task<string>> createOnServer)
+        {
+            return PublishProductsWithReportAsync(cache, UnpublishedProducts(cache), createOnServer);
+        }
+
         /// <summary>The items created while local-only, ready to be created under the real shop.</summary>
         public static List<RetailProduct> ReadProducts(string scopeDir)
         {
@@ -251,22 +266,37 @@ namespace Delwaqty.Pos.Core.Sync
         public static async Task<int> PublishProductsAsync(RetailCatalogCache cache,
             IList<RetailProduct> products, Func<RetailProduct, Task<string>> createOnServer)
         {
-            if (cache == null || products == null || createOnServer == null) return 0;
-            var published = 0;
+            return (await PublishProductsWithReportAsync(cache, products, createOnServer)
+                .ConfigureAwait(false)).Published;
+        }
+
+        public static async Task<PublishResult> PublishProductsWithReportAsync(RetailCatalogCache cache,
+            IList<RetailProduct> products, Func<RetailProduct, Task<string>> createOnServer)
+        {
+            var result = new PublishResult();
+            if (cache == null || products == null || createOnServer == null) return result;
             foreach (var p in products)
             {
                 string serverId;
                 try { serverId = await createOnServer(p).ConfigureAwait(false); }
-                catch { continue; }
-                if (string.IsNullOrEmpty(serverId)) continue;
+                catch (Exception ex)
+                {
+                    result.Failures.Add((p.NameAr ?? p.Name ?? p.Id) + " — " + ex.Message);
+                    continue;
+                }
+                if (string.IsNullOrEmpty(serverId))
+                {
+                    result.Failures.Add((p.NameAr ?? p.Name ?? p.Id) + " — الخادم لم يرجع رقم صنف");
+                    continue;
+                }
                 var localId = p.Id;
                 if (!string.IsNullOrEmpty(localId) && !string.Equals(localId, serverId, StringComparison.Ordinal))
                     cache.Delete(localId);
                 p.Id = serverId;
                 cache.Upsert(p);
-                published++;
+                result.Published++;
             }
-            return published;
+            return result;
         }
 
         // ---- internals -------------------------------------------------------

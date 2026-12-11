@@ -120,6 +120,32 @@ namespace Delwaqty.Pos.Core.Sales
             if (string.IsNullOrWhiteSpace(product.Name) && string.IsNullOrWhiteSpace(product.NameAr))
                 throw new ArgumentException("name required");
             if (product.Price < 0) throw new ArgumentOutOfRangeException("price");
+            // products.price / compare_at_price are numeric(10,2): a third decimal
+            // would be rounded by the column silently, and a bigger figure refused
+            // by the server with no word reaching the merchant. Refuse both here,
+            // by name, so the item stays local and the sweep can report it.
+            if (product.Price != decimal.Round(product.Price, 2) || product.Price > 99999999.99m)
+                throw new InvalidOperationException(
+                    "price " + product.Price + " does not fit the platform price column exactly");
+            if (product.CompareAtPrice.HasValue &&
+                (product.CompareAtPrice.Value < 0 ||
+                 product.CompareAtPrice.Value != decimal.Round(product.CompareAtPrice.Value, 2) ||
+                 product.CompareAtPrice.Value > 99999999.99m))
+                throw new InvalidOperationException(
+                    "compare_at_price " + product.CompareAtPrice.Value + " does not fit the platform price column exactly");
+            // Medicine must not reach the customer app until the company is
+            // registered (owner rule). A pharmacy-column import is already refused
+            // at the door; this closes the plain file whose category says medicine.
+            // The item stays on the till, sellable there, and the sweep reports it.
+            if (IsMedicineCategory(product.Category))
+                throw new InvalidOperationException(
+                    "category \"" + product.Category + "\" is medicine: not published to the customer app");
+            if (product.Stock.HasValue && product.Stock.Value < 0)
+                throw new InvalidOperationException(
+                    "stock " + product.Stock.Value + " is negative and must not be published");
+            if (product.Stock.HasValue && product.Stock.Value > int.MaxValue)
+                throw new InvalidOperationException(
+                    "stock " + product.Stock.Value + " is larger than the platform stock column holds");
             if (product.Stock.HasValue && product.Stock.Value != decimal.Truncate(product.Stock.Value))
                 throw new InvalidOperationException(
                     "stock " + product.Stock.Value + " is fractional and the platform holds whole units");
@@ -176,6 +202,17 @@ namespace Delwaqty.Pos.Core.Sales
                 cache.Upsert(published);
             }
             return id;
+        }
+
+        /// <summary>Category text that names medicine, in either language the file may use.</summary>
+        public static bool IsMedicineCategory(string category)
+        {
+            if (string.IsNullOrWhiteSpace(category)) return false;
+            var c = category.Trim().ToLowerInvariant();
+            string[] words = { "صيدل", "أدوية", "ادوية", "دواء",
+                               "pharmacy", "medicine", "medicines", "drug", "drugs" };
+            foreach (var w in words) if (c.Contains(w)) return true;
+            return false;
         }
     }
 }

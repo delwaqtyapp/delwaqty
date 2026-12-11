@@ -299,15 +299,52 @@ namespace Delwaqty.Pos.Wpf
                 if (!File.Exists(path)) return 0;
                 using (var cache = new RetailCatalogCache(path))
                 {
-                    if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
+                    var waiting = LocalDataAdoption.UnpublishedProducts(cache).Count;
+                    if (waiting == 0) return 0;
+                    // Medicine must not reach the customer app until the company is
+                    // registered (owner rule): a pharmacy shop's items stay on the
+                    // till, and the merchant is told so instead of wondering why
+                    // nothing appeared on the platform.
+                    if (string.Equals(shop.Type, "pharmacy", StringComparison.OrdinalIgnoreCase))
+                    {
+                        MessageBox.Show(
+                            "فيه " + waiting + " صنف على الكاشير بس ومش هيتنشر للمنصة: بيع الأدوية " +
+                            "لعملاء التطبيق موقوف لحد تسجيل الشركة. الأصناف شغالة على الكاشير زى ما هى.",
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return 0;
+                    }
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
-                    return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
+                    var report = RunBlocking(LocalDataAdoption.PublishUnpublishedWithReportAsync(cache,
                         p => creator.CreateAsync(cache, p)), 30);
+                    if (report == null)
+                    {
+                        MessageBox.Show(
+                            "نشر الأصناف للمنصة ما كملش (مفيش اتصال أو الخادم بطىء). " +
+                            "الأصناف شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى.",
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return 0;
+                    }
+                    if (report.Failures.Count > 0)
+                    {
+                        var shown = string.Join("\n", report.Failures.GetRange(
+                            0, Math.Min(5, report.Failures.Count)));
+                        MessageBox.Show(
+                            "فيه " + report.Failures.Count + " صنف لسه ما اتنشرش للمنصة وفضل على الكاشير " +
+                            "(هيتحاول تانى مع كل تشغيل):\n" + shown,
+                            "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                    return report.Published;
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                return 0; // the items stay local and sellable; retry next launch
+                // Not silent: the items stay local and sellable and retry next
+                // launch, and the merchant hears that they did not publish.
+                MessageBox.Show(
+                    "أصناف على الكاشير لسه ما اتنشرتش للمنصة (" + ex.Message + "). " +
+                    "هى شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى.",
+                    "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return 0;
             }
         }
 

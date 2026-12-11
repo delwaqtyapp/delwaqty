@@ -378,7 +378,16 @@ namespace Delwaqty.Pos.Wpf
                 Qty = 1,
                 UnitPrice = row.Price,
             };
-            _sale.AddLine(line);
+            try
+            {
+                _sale.AddLine(line);
+            }
+            catch (MedicineSaleRefusedException ex)
+            {
+                MessageBox.Show(this, ex.Message, "إضافة صنف",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             _cart.Add(line);
             RefreshTotal();
         }
@@ -398,7 +407,16 @@ namespace Delwaqty.Pos.Wpf
                 UnitPrice = price.Value,
                 IsWeightBased = qty.Value != Math.Floor(qty.Value),
             };
-            _sale.AddLine(line);
+            try
+            {
+                _sale.AddLine(line);
+            }
+            catch (MedicineSaleRefusedException ex)
+            {
+                MessageBox.Show(this, ex.Message, "صنف سريع",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             _cart.Add(line);
             RefreshTotal();
         }

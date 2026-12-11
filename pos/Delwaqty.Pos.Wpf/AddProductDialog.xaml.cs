@@ -53,7 +53,8 @@ namespace Delwaqty.Pos.Wpf
                     return;
                 }
                 CreatedProductId = await _creator.CreateAsync(_cache,
-                    NameEnBox.Text, NameArBox.Text, price, stock, BarcodeBox.Text);
+                    NameEnBox.Text, NameArBox.Text, price, stock, BarcodeBox.Text,
+                    declaredMedicine: MedicineCheck.IsChecked == true);
                 DialogResult = true;
                 Close();
             }
@@ -67,6 +68,7 @@ namespace Delwaqty.Pos.Wpf
         /// <summary>Say the REAL reason, not always "needs internet".</summary>
         internal static string Explain(Exception ex)
         {
+            if (ex is MedicineSaleRefusedException) return ex.Message;
             var m = ex.Message ?? "";
             if (ex is HttpRequestException || ex is TaskCanceledException)
                 return "تعذر الاتصال بالخادم. تأكد من الإنترنت وحاول مرة أخرى.";

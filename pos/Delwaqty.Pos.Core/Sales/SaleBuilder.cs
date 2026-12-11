@@ -12,6 +12,8 @@ namespace Delwaqty.Pos.Core.Sales
         public decimal UnitPrice;
         public decimal DiscountAmount;
         public bool IsWeightBased;
+        /// <summary>Cashier declared this line a medicine/prescription item.</summary>
+        public bool DeclaredMedicine;
 
         public decimal Total
         {
@@ -67,6 +69,8 @@ namespace Delwaqty.Pos.Core.Sales
             if (line.Qty <= 0) throw new ArgumentOutOfRangeException("line.Qty");
             if (line.UnitPrice < 0) throw new ArgumentOutOfRangeException("line.UnitPrice");
             if (string.IsNullOrWhiteSpace(line.Name)) throw new ArgumentException("line.Name required");
+            // A medicine never rings as a generic/quick line (MedicineGate).
+            MedicineGate.RefuseIfMedicine(line.DeclaredMedicine, line.Name);
             _lines.Add(line);
         }
 

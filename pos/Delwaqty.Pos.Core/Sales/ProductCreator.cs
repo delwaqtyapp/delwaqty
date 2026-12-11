@@ -37,8 +37,10 @@ namespace Delwaqty.Pos.Core.Sales
 
         /// <summary>Create a product and upsert it into the local cache. Returns the new id.</summary>
         public async Task<string> CreateAsync(RetailCatalogCache cache, string name, string nameAr,
-            decimal price, int stock, string barcode)
+            decimal price, int stock, string barcode, bool declaredMedicine = false)
         {
+            // A medicine never enters the catalogue as a generic product.
+            MedicineGate.RefuseIfMedicine(declaredMedicine, name, nameAr);
             if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(nameAr))
                 throw new ArgumentException("name required");
             if (price < 0) throw new ArgumentOutOfRangeException("price");

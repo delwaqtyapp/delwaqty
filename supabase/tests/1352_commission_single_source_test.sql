@@ -343,3 +343,130 @@ BEGIN
     '1352: report bucket changed when the current merchant rule was removed';
 END $$;
 ROLLBACK;
+
+-- ── canonical keys: an uppercase-uuid key is the same rule, not an unread
+-- twin. Readers build account/governorate keys from uuid::text
+-- (lowercase) and entity_key is text, so on the pre-fix head
+-- set_commission_rate('account', 'merchant:<UPPERCASE-uid>', 5) succeeded
+-- and audited while deduction and display fell through to the default,
+-- a bare uppercase override re-keyed to an unread typed key, and a
+-- pre-existing uppercase typed/governorate rule stayed dormant. Fixed
+-- uuids with a-f letters, so upper() really changes the key.
+BEGIN;
+DO $$
+DECLARE
+  ow  uuid := 'a1352001-0000-4000-8000-000000000001';  -- owner (admin editor)
+  mu  uuid := 'a1352002-0000-4000-8000-000000000002';  -- merchant owner, bare uppercase override
+  mu2 uuid := 'a1352003-0000-4000-8000-000000000003';  -- merchant owner, governorate only
+  du  uuid := 'a1352004-0000-4000-8000-000000000004';  -- driver user, typed uppercase override
+  m1  uuid := 'a1352005-0000-4000-8000-000000000005';
+  m2  uuid := 'a1352006-0000-4000-8000-000000000006';
+  d1  uuid := 'a1352007-0000-4000-8000-000000000007';
+  gov uuid := 'a1352008-0000-4000-8000-000000000008';
+  v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email)
+    SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,mu,mu2,du]) x;
+  INSERT INTO public.users(id,email,role)
+    SELECT x, x::text||'@example.invalid', 'customer' FROM unnest(ARRAY[ow,mu,mu2,du]) x
+    ON CONFLICT (id) DO NOTHING;
+  UPDATE public.users SET role = 'owner' WHERE id = ow;
+  INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id)
+    VALUES (gov, gov::text, 'governorate', 'محافظة', 'Gov Canon', NULL);
+  UPDATE public.users SET region_id = gov WHERE id IN (mu, mu2, du);
+  INSERT INTO public.merchants(id, owner_user_id, name, status, type) VALUES
+    (m1, mu,  '1352 canon merchant',     'active', 'restaurant'),
+    (m2, mu2, '1352 canon merchant two', 'active', 'restaurant');
+  INSERT INTO public.drivers(id, user_id, full_name, is_active, is_verified, verification_status)
+    VALUES (d1, du, '1352 canon driver', true, true, 'verified');
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account_type', 'merchant', 3, 'EGP', CURRENT_DATE - 30, true),
+           ('account_type', 'driver',   7, 'EGP', CURRENT_DATE - 30, true),
+           -- Pre-existing uppercase keys, as the old setter stored them.
+           ('account',     upper(mu::text),               2,    'EGP', CURRENT_DATE - 30, true),
+           ('account',     'driver:' || upper(du::text),  9,    'EGP', CURRENT_DATE - 30, true),
+           ('governorate', 'merchant:' || upper(gov::text), 2.50, 'EGP', CURRENT_DATE - 30, true);
+  CREATE TEMP TABLE t1352canon AS
+    SELECT ow AS ow_id, mu AS mu_id, mu2 AS mu2_id, du AS du_id,
+           m1 AS m1_id, m2 AS m2_id, d1 AS d1_id, gov AS gov_id;
+END $$;
+\i supabase/migrations/1352_commission_single_source.sql
+DO $$
+DECLARE
+  ow uuid; mu uuid; mu2 uuid; du uuid; m1 uuid; m2 uuid; d1 uuid; gov uuid; v jsonb;
+BEGIN
+  SELECT ow_id, mu_id, mu2_id, du_id, m1_id, m2_id, d1_id, gov_id
+    INTO ow, mu, mu2, du, m1, m2, d1, gov FROM t1352canon;
+  -- Re-applying the migration canonicalised every pre-existing key: the
+  -- bare uppercase override re-keyed to a readable typed key, the typed
+  -- uppercase override and the uppercase governorate rule now resolve.
+  ASSERT public._resolve_commission_rate('merchant', m1, gov) = 2,
+    '1352: bare uppercase override did not re-key to a readable typed key';
+  ASSERT public._resolve_commission_rate('driver', d1, gov) = 9,
+    '1352: pre-existing uppercase typed override is still unread';
+  ASSERT public._resolve_commission_rate('merchant', m2, gov) = 2.50,
+    '1352: pre-existing uppercase governorate rule is still unread';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules
+                      WHERE entity_type IN ('account', 'governorate') AND is_active
+                        AND entity_key <> lower(entity_key)),
+    '1352: an active account/governorate key survived non-canonical';
+
+  -- An uppercase account set edits the rule the deduction and the
+  -- display read, and stores/audits the canonical key.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.set_commission_rate('account', 'merchant:' || upper(mu::text), 5);
+  PERFORM public.set_commission_rate('governorate', 'merchant:' || upper(gov::text), 2.75);
+  PERFORM public.set_commission_rate('governorate', 'driver:' || upper(gov::text), 6.50);
+  RESET ROLE;
+  ASSERT public._resolve_commission_rate('merchant', m1, gov) = 5,
+    '1352: uppercase account set did not reach the deduction lookup';
+  ASSERT public._resolve_commission_rate('merchant', m2, gov) = 2.75,
+    '1352: uppercase governorate set did not reach the deduction lookup';
+  ASSERT EXISTS (SELECT 1 FROM public.commission_rules
+                  WHERE entity_type = 'account' AND entity_key = 'merchant:' || mu::text
+                    AND rate = 5 AND is_active),
+    '1352: uppercase account set did not store the canonical key';
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log
+                  WHERE actor = ow AND action = 'COMMISSION_RATE_CHANGED'
+                    AND after->>'entity_key' = 'merchant:' || mu::text
+                    AND (after->>'rate')::numeric = 5),
+    '1352: audit does not record the canonical key that was stored';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.commission_rules
+                      WHERE entity_type IN ('account', 'governorate') AND is_active
+                        AND entity_key <> lower(entity_key)),
+    '1352: an uppercase set stored a non-canonical key';
+
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mu, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('merchant');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 5 AND (v->>'is_custom')::boolean,
+    '1352: merchant display does not show the uppercase-set rate: ' || v::text;
+  PERFORM set_config('request.jwt.claim.sub', mu2::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mu2, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('merchant');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 2.75 AND (v->>'is_custom')::boolean,
+    '1352: merchant display does not show the uppercase governorate rate: ' || v::text;
+
+  -- The driver governorate set above was masked by the per-account
+  -- override; with the override off it is the deducted/displayed rate.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account' AND entity_key = 'driver:' || du::text;
+  ASSERT public._resolve_commission_rate('driver', d1, gov) = 6.50,
+    '1352: uppercase driver governorate set did not reach the deduction lookup';
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', du, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('driver');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 6.50 AND (v->>'is_custom')::boolean,
+    '1352: driver display does not show the uppercase governorate rate: ' || v::text;
+END $$;
+ROLLBACK;

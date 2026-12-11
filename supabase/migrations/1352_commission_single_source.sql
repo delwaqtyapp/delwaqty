@@ -68,6 +68,13 @@
 --      row behind it), or a pre-1352 uid-only account override whose owner
 --      is both merchant and driver (or neither) aborts for a human; an
 --      unambiguous uid-only override is re-keyed to its one account type.
+--      Typed keys are canonical: readers build them from uuid::text
+--      (lowercase), so a pre-existing active account/governorate key with
+--      an uppercase uuid is lower-cased before the guards read it (two
+--      case variants of one key abort as two instructions), the re-key
+--      lower-cases a bare uppercase uid, and the setter canonicalises
+--      before scope, lookup, insert and audit. An uppercase set therefore
+--      stores the key the deduction and the display actually read.
 --      Platform rows that differ from
 --      the admin rule are reported by NOTICE -- the admin rule wins from
 --      apply on, which is the fix itself.
@@ -83,8 +90,12 @@
 --      (RATE_PRECISION), so the stored rate, the deducted rate and the
 --      audited rate are one number. set_commission_rate also accepts the
 --      governorate entity type, validated to a real governorate region and
---      to the caller's write scope. owner_set_* keep their surface and
---      owner gate and write commission_rules; shop/service return INVALID
+--      to the caller's write scope. Account and governorate keys are
+--      canonicalised through uuid::text (lowercase) before the scope
+--      check, the current-rule lookup, the insert and the audit, so
+--      'merchant:<UPPERCASE-uid>' edits the rule the readers resolve
+--      instead of storing an unread twin. owner_set_* keep their surface
+--      and owner gate and write commission_rules; shop/service return INVALID
 --      (no caller ever used them).
 --   6. my_commission_rate raises COMMISSION_RATE_MISSING when the caller is
 --      a merchant/driver and no rule resolves, instead of returning 0, and
@@ -112,6 +123,46 @@
 -- keep their stored rate/amount. A rate edited in the admin panel applies
 -- to deductions after its effective date, exactly as the other settlement
 -- paths (595/616) already behave.
+
+-- ── 0a. canonicalise pre-existing typed keys ─────────────────────────────
+-- Readers build account/governorate keys from uuid::text, which is
+-- lowercase, and entity_key is text, so '=' is case-sensitive: an active
+-- rule stored as 'merchant:<UPPERCASE-uid>' (or a bare uppercase uid, or
+-- an uppercase governorate id) is never read -- the edited rate silently
+-- is not the deducted rate. Lower-case every active account/governorate
+-- key that is a bare uuid or a typed uuid BEFORE the guards below compare
+-- keys, so no guard, conversion or postcheck can be evaded by case. Two
+-- active case variants of one key are two instructions for one leg:
+-- refuse rather than pick. Inactive rows are history and stay untouched.
+DO $canon$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM public.commission_rules a
+      JOIN public.commission_rules b
+        ON b.entity_type = a.entity_type AND b.is_active
+       AND lower(b.entity_key) = lower(a.entity_key)
+       AND b.entity_key <> a.entity_key
+     WHERE a.entity_type IN ('account', 'governorate') AND a.is_active
+  ) THEN
+    RAISE EXCEPTION '1352: two active commission rules differ only by key case; reconcile by hand before unifying';
+  END IF;
+  -- An active governorate rule whose key is not a typed uuid can never be
+  -- read (the governorate entity type is new in 1352, so such a row was
+  -- written outside the RPCs); refuse instead of leaving it dormant
+  -- beside the canonical rule the conversion inserts.
+  IF EXISTS (SELECT 1 FROM public.commission_rules r
+              WHERE r.entity_type = 'governorate' AND r.is_active
+                AND r.entity_key !~ '^(merchant|driver):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') THEN
+    RAISE EXCEPTION '1352: an active governorate commission rule has a non-typed key; reconcile by hand before unifying';
+  END IF;
+  UPDATE public.commission_rules r
+     SET entity_key = lower(r.entity_key), updated_at = now()
+   WHERE r.entity_type IN ('account', 'governorate') AND r.is_active
+     AND r.entity_key <> lower(r.entity_key)
+     AND (r.entity_key ~ '^(merchant|driver):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+          OR r.entity_key ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+END $canon$;
 
 -- ── 0. guards: refuse to guess where the two sources disagree in a way
 --       this migration cannot represent ────────────────────────────────────
@@ -337,12 +388,14 @@ ALTER TABLE public.commission_rules
 -- ── 1c. uid-only account overrides are re-keyed by account type ──────────
 -- The guard above proved every active uid-only override belongs to exactly
 -- one leg. Re-key it to that leg, marked so rollback can restore the old
--- key; the other leg of the same person is then free to carry its own
--- rate instead of inheriting this one.
+-- key (canonicalised through uuid::text, so a bare uppercase uid re-keys
+-- to the lowercase key the readers build, and rollback restores that
+-- readable lowercase uid); the other leg of the same person is then free
+-- to carry its own rate instead of inheriting this one.
 UPDATE public.commission_rules r
    SET entity_key = (CASE WHEN EXISTS (SELECT 1 FROM public.merchants m
                                         WHERE m.owner_user_id = r.entity_key::uuid)
-                          THEN 'merchant:' ELSE 'driver:' END) || r.entity_key,
+                          THEN 'merchant:' ELSE 'driver:' END) || r.entity_key::uuid::text,
        description = '[1352] typed legacy account override; ' || COALESCE(r.description, ''),
        updated_at = now()
  WHERE r.entity_type = 'account' AND r.is_active
@@ -504,6 +557,7 @@ CREATE OR REPLACE FUNCTION public.set_commission_rate(p_entity_type text, p_enti
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
+  v_entity_key text := p_entity_key;
   v_new_id uuid;
   v_cur_id uuid;
   v_cur_from date;
@@ -538,6 +592,10 @@ BEGIN
       RAISE EXCEPTION 'Invalid governorate key';
     END IF;
     v_region := split_part(p_entity_key, ':', 2)::uuid;
+    -- Canonical key before scope/lookup/insert/audit: uuid::text is
+    -- lowercase and every reader builds the key that way, so an uppercase
+    -- governorate id must not store an unread twin of the rule.
+    v_entity_key := split_part(p_entity_key, ':', 1) || ':' || v_region::text;
     IF public._region_governorate_id(v_region) IS DISTINCT FROM v_region THEN
       RAISE EXCEPTION 'Governorate region required';
     END IF;
@@ -555,6 +613,9 @@ BEGIN
       RAISE EXCEPTION 'Invalid account key: use merchant:<uid> or driver:<uid>';
     END IF;
     v_account_uid := split_part(p_entity_key, ':', 2)::uuid;
+    -- Canonical key before scope/lookup/insert/audit, as for governorate:
+    -- 'merchant:<UPPERCASE-uid>' edits the rule uuid::text readers resolve.
+    v_entity_key := split_part(p_entity_key, ':', 1) || ':' || v_account_uid::text;
   END IF;
 
   -- Regional scope: a per-account override must target a member whose region resolves (merchant store
@@ -580,7 +641,7 @@ BEGIN
   -- the rule in force today for this entity
   SELECT c.id, c.effective_from, c.rate INTO v_cur_id, v_cur_from, v_cur_rate
     FROM public.commission_rules c
-   WHERE c.entity_type = p_entity_type AND c.entity_key = p_entity_key
+   WHERE c.entity_type = p_entity_type AND c.entity_key = v_entity_key
      AND c.is_active AND c.effective_from <= CURRENT_DATE
      AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
    ORDER BY c.effective_from DESC, c.created_at DESC
@@ -589,7 +650,7 @@ BEGIN
   -- a pending future change for this entity is replaced by this one
   UPDATE public.commission_rules
      SET is_active = false, updated_at = now()
-   WHERE entity_type = p_entity_type AND entity_key = p_entity_key
+   WHERE entity_type = p_entity_type AND entity_key = v_entity_key
      AND is_active AND effective_from > CURRENT_DATE;
 
   IF v_cur_id IS NOT NULL THEN
@@ -609,14 +670,14 @@ BEGIN
   INSERT INTO public.commission_rules
     (entity_type, entity_key, rate, currency, effective_from, effective_to,
      is_active, description, created_by, approved_by)
-  VALUES (p_entity_type, p_entity_key, p_rate, 'EGP', v_from, NULL,
+  VALUES (p_entity_type, v_entity_key, p_rate, 'EGP', v_from, NULL,
           true, p_description, auth.uid(), auth.uid())
   RETURNING id INTO v_new_id;
 
   PERFORM public.write_audit(
     'COMMISSION_RATE_CHANGED', 'commission_rules', v_new_id::text,
     jsonb_build_object('entity_type', p_entity_type,
-                       'entity_key', p_entity_key,
+                       'entity_key', v_entity_key,
                        'old_rate', v_cur_rate,
                        'rate', p_rate,
                        'effective_from', v_from,
@@ -919,6 +980,16 @@ BEGIN
                           AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE))
   ) THEN
     RAISE EXCEPTION '1352 postcheck: an individual rate was not converted to a typed account override';
+  END IF;
+  -- No active account/governorate key survives in a case the readers
+  -- (uuid::text, lowercase) cannot match, and the setter canonicalises.
+  IF EXISTS (SELECT 1 FROM public.commission_rules
+              WHERE entity_type IN ('account', 'governorate') AND is_active
+                AND entity_key <> lower(entity_key)) THEN
+    RAISE EXCEPTION '1352 postcheck: an active account/governorate commission key is not canonical lowercase';
+  END IF;
+  IF position('v_entity_key' IN pg_get_functiondef('public.set_commission_rate(text,text,numeric,date,text)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION '1352 postcheck: set_commission_rate does not canonicalise the entity key';
   END IF;
   -- No active uid-only override survives the re-key.
   IF EXISTS (SELECT 1 FROM public.commission_rules

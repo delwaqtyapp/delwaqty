@@ -226,13 +226,15 @@ canon_set() {
 # the producer from every GO on the pull request meant a head that had moved after a GO existed was
 # judged against a producer that had never seen it, and read REFUSED instead of the neutral "nothing
 # to judge yet" the gate is supposed to post for a head nobody has reviewed.
-producers_at_head() {
-  jq -r --arg head "$2" --arg mut "$MUTANT" '
+producers_at_head() { # <comments.json> <head> [carried heads as a JSON array]
+  jq -r --arg head "$2" --arg mut "$MUTANT" --argjson carried "${3:-[]}" '
+    def nk: gsub("[`*\\s]"; "") | ascii_downcase;
     def names_head($h):
-      if $mut == "strict_head" then . == $h
-      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-        | (($s | length) >= 7) and ($h | startswith($s))
-      end;
+      (nk) as $s
+      | (if $mut == "strict_head" then . == $h
+         else (($s | length) >= 7) and ($h | startswith($s))
+         end)
+        or ($carried | index($s) != null);
     [ .[]
       | select(.body|test("(?m)^VERDICT:\\s*GO"))
       | { p: ([.body | scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "")),
@@ -255,6 +257,103 @@ names_tree() {
   [ "${#s}" -ge 7 ] || return 1
   case "$head" in "$s"*) return 0 ;; esac
   return 1
+}
+
+# --- the carry rule -----------------------------------------------------------
+# A verdict names a head. A rebase gives the same change a new head, and every verdict at the old
+# one then names a head that no longer exists: the lane re-posts a signature for a diff nobody
+# touched, and the queue pays one comment per rebase. The carry rule lets a verdict at an older head
+# count at the head being judged when the change itself is byte-identical, and refuses when it is
+# not.
+#
+# The comparison is per-path blobs from the tree of each head. Never a patch id, never a tree sha: a
+# tree changes on every rebase because the base moved underneath it, while the blobs of the paths
+# this PR touches are exactly the question being asked. A blob id is content-addressed, so equal
+# blob ids are equal bytes rather than equal names.
+#
+# A path that is new at the judged head is named AND refused. The verdict at the older head did not
+# cover a file that was not in the diff, and a signature carried over an unreviewed file is the same
+# defect as a gate comment that never posted reading as a trigger that did not fire. Naming it is
+# what makes the refusal actionable: the lane sees which file appeared.
+#
+# A path that has left the diff is not compared and does not refuse. Nothing unreviewed can ship
+# through it, because the file is no longer part of the change; the refusal direction is one-way on
+# purpose. A re-post costs one comment. A carried signature over an unreviewed change costs a merge
+# nobody approved.
+#
+# A read that could not be made is a refusal to carry, never an empty map: two empty maps compare
+# equal and would carry every verdict at every head. truncated=true is the same case - GitHub caps a
+# recursive tree read, and a partial map is a map of nothing.
+#
+# trees.json: { "<head key>": {"truncated": bool, "blobs": {"<path>": "<blob sha>"}, "error": "..."} }
+# The key is head_key(), the same normalisation names_tree() applies, so a verdict's HEAD line and a
+# tree read are keyed by the same string.
+head_key() { printf '%s' "$1" | tr -d '`*' | tr 'A-Z' 'a-z' | tr -d '[:space:]'; }
+
+carried_head() { # <HEAD line value> -> 0 when the carry rule holds for it at the head being judged
+  [ -n "${CARRY_HEADS:-}" ] || return 1
+  local k; k=$(head_key "$1")
+  [ -n "$k" ] || return 1
+  printf '%s\n' "$CARRY_HEADS" | grep -qxF -- "$k"
+}
+
+names_or_carries() { # <HEAD line value> <head> -> 0 when the verdict names the head or carries to it
+  names_tree "$1" "$2" && return 0
+  carried_head "$1"
+}
+
+carry_map() { # <dir> <head> -> "head<TAB>carry|refuse<TAB>comment ids<TAB>detail" per verdict head
+  # $dir is read in the next line on purpose: a value expanded inside the same `local` statement
+  # sees the variable before it is assigned, so `local dir=$1 trees="$dir/trees.json"` reads
+  # /trees.json and the rule silently compares nothing.
+  local dir=$1 head=$2 from ids verdict detail k trees
+  trees="$dir/trees.json"
+  [ -r "$trees" ] || trees=/dev/null
+  jq -r '
+    def hd: ([.body // "" | scan("(?m)^HEAD:[ ]*([^\n]+)")] | (.[0][0] // ""));
+    [ .[] | select((.body // "") | test("(?m)^VERDICT:")) | {id: (.id // 0), h: hd} ]
+    | map(select((.h | length) > 0))
+    | group_by(.h)[] | "\(.[0].h)\t\([.[].id] | map(tostring) | join(","))"
+  ' "$dir/comments.json" 2>/dev/null | while IFS=$'\t' read -r from ids; do
+    [ -n "$from" ] || continue
+    names_tree "$from" "$head" && continue
+    k=$(head_key "$from")
+    [ -n "$k" ] || continue
+    if [ "$MUTANT" = "no_carry" ]; then
+      printf '%s\trefuse\t%s\tthe carry rule is switched off\n' "$k" "$ids"
+      continue
+    fi
+    verdict=""; detail=""
+    IFS=$'\t' read -r verdict detail < <(jq -r --arg f "$k" --arg h "$head" --arg mut "$MUTANT" \
+      --slurpfile pr "$dir/pr.json" '
+      . as $T
+      | ($T[$f] // null) as $a
+      | ($T[$h] // null) as $b
+      | if $a == null then ["refuse", "no tree was read for the verdict head `\($f)`, so the gate cannot tell whether this is the same change"]
+        elif $b == null then ["refuse", "no tree was read for this head `\($h)`, so there is nothing to compare the verdict against"]
+        elif ($a.error // "") != "" then ["refuse", "the tree read for the verdict head `\($f)` failed: \($a.error)"]
+        elif ($b.error // "") != "" then ["refuse", "the tree read for this head `\($h)` failed: \($b.error)"]
+        elif ($mut != "carry_truncated_ok") and (($a.truncated == true) or ($b.truncated == true))
+          then ["refuse", "the tree read for \(if $a.truncated == true then "the verdict head `\($f)`" else "this head `\($h)`" end) was truncated, so the gate refuses to compare a partial map"]
+        else
+          [ ($pr[0].files // [])[] as $p
+            | ($a.blobs[$p] // null) as $x
+            | ($b.blobs[$p] // null) as $y
+            | if ($mut != "carry_new_path_ok") and ($x == null) and ($y != null)
+                then ["refuse", "`\($p)` is new at the judged head, so the verdict at `\($f)` did not cover it"]
+              elif ($x != null) and ($y == null)
+                then ["refuse", "`\($p)` was in the change at `\($f)` and is gone at this head, so the change was re-contextualised"]
+              elif ($mut != "carry_blob_blind") and ($x != $y)
+                then ["refuse", "`\($p)` has a different blob at the two heads, so the change was re-contextualised and the verdict judged a different diff"]
+              else empty end ] as $bad
+          | if ($bad | length) == 0
+              then ["carry", "every path this PR touches has the same blob at both heads (\(($pr[0].files // []) | length) path(s) compared)"]
+              else $bad[0] end
+        end
+      | @tsv' "$trees" 2>/dev/null)
+    [ -n "$verdict" ] || { verdict=refuse; detail="the comparison produced no answer"; }
+    printf '%s\t%s\t%s\t%s\n' "$k" "$verdict" "$ids" "$detail"
+  done
 }
 
 # The lane registry: the only producer and approver names the gate will accept. Read from the same
@@ -532,7 +631,7 @@ gate() {
     [ "$wv" = "OTHER" ] && continue
     if [ "$MUTANT" != "global_supersede" ]; then
       wh=$(field_of "$wb" "HEAD" | tr -d ' ')
-      names_tree "$wh" "$head" || continue
+      names_or_carries "$wh" "$head" || continue
     fi
     wl=$(norm "$(field_of "$wb" "APPROVED BY")")
     wkey=$(lane_canon "$wl")
@@ -577,7 +676,7 @@ gate() {
     ch=$(field_of "$body" "HEAD" | tr -d ' ')
     case "$v" in
       GO)
-        if [ -n "$ch" ] && names_tree "$ch" "$head" && [ -n "$lane_key" ]; then
+        if [ -n "$ch" ] && names_or_carries "$ch" "$head" && [ -n "$lane_key" ]; then
           # A GO that names this head and states no PRODUCED BY leaves the lane that produced the
           # change unsubtracted, and it is the quietest way through: producers_at_head() returns an
           # empty producer, canon_set() drops it, no " | " survives, the disagreement test has
@@ -630,7 +729,7 @@ gate() {
         if [ -z "$ch" ] && [ "$MUTANT" != "no_headless_nogo" ]; then
           echo "REFUSED: NO-GO comment $cid names APPROVED BY '$lane' and carries no HEAD: line, so the gate cannot tell which head it judges. A NO-GO that names no head is neither superseded nor ignored: re-post it with a HEAD: line naming the head it is about."
           fails=$((fails+1))
-        elif [ -n "$ch" ] && ! names_tree "$ch" "$head"; then
+        elif [ -n "$ch" ] && ! names_or_carries "$ch" "$head"; then
           : # a NO-GO that names another head is not a verdict about this one, the same as a GO
         elif [ "$MUTANT" != "no_supersede" ] && [ -n "$nkey" ] && [ "${win_id[$nkey]:-}" != "$cid" ]; then
           echo "SUPERSEDED: NO-GO comment $cid names APPROVED BY '$lane', and that lane's latest verdict at this head is comment ${win_id[$nkey]} (${win_kind[$nkey]}). A lane's later GO at the same head withdraws its own NO-GO."
@@ -887,12 +986,15 @@ self_test() {
   # text by that same function, so a case cannot pass by supplying a producer its comments do not
   # name; $produced is the case's label, and the ninth argument overrides the derived producer only
   # where a case is about the producer itself.
-  run_case() { # name want dir produced approved commentsfile [checks] [text] [produced_raw] [must-not-contain]
+  run_case() { # name want dir produced approved commentsfile [checks] [text] [produced_raw] [must-not-contain] [trees]
     local name=$1 want=$2 dir=$3 produced=$4 approved=$5 cf=$6 checksf=${7:-} wanttext=${8:-}
-    local nottext=${10:-}
+    local nottext=${10:-} treesf=${11:-}
     local d2 out got ok=1
     d2=$(mktemp -d); cp "$dir" "$d2/pr.json"; cp "$cf" "$d2/comments.json"
     if [ -n "$checksf" ]; then cp "$checksf" "$d2/checks.json"; else cp "$tmp/checks_ok.json" "$d2/checks.json"; fi
+    # The carry rule's input. Absent for every case that is not about carrying, which is also the
+    # case where there is nothing to carry: a verdict that names this head needs no tree at all.
+    [ -n "$treesf" ] && cp "$treesf" "$d2/trees.json"
     out=$(judge_head "$d2" "$approved" "${9:-}" 2>&1); got=$?
     [ "$got" = "$want" ] || ok=0
     if [ -n "$wanttext" ] && ! grep -qF -- "$wanttext" <<<"$out"; then ok=0; fi
@@ -1421,6 +1523,58 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
   fi
   rm -rf "$sb2"
+  # --- the carry rule --------------------------------------------------------
+  # A verdict at an older head counts at this head only when the change is byte-identical. The tree
+  # maps below are the whole of it: the same path with the same blob is a rebase, the same path with
+  # a different blob is a different change, and a path that is not there at all is a file the
+  # reviewer never saw.
+  local tp="lib/features/cart/presentation/cart_page.dart"
+  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}}}" > "$tmp/trees_same.json"
+  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-b\"}}}" > "$tmp/trees_diff.json"
+  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}}}" > "$tmp/trees_new.json"
+  printf '%s' "{\"$other\":{\"truncated\":true,\"blobs\":{\"$tp\":\"blob-a\"}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}}}" > "$tmp/trees_trunc.json"
+  printf '%s' '{}' > "$tmp/trees_none.json"
+  run_case "zcar1 a verdict at an older head carries when every path has the same blob" 0 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "CARRY: verdict comment(s)" "" "CARRY REFUSED" "$tmp/trees_same.json"
+  run_case "zcar2 a rebase that changed a path re-contextualised the change, so it does not carry" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "re-contextualised" "" "" "$tmp/trees_diff.json"
+  run_case "zcar3 a path new at the judged head is named and refused, not carried over" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "is new at the judged head" "" "" "$tmp/trees_new.json"
+  run_case "zcar4 a truncated tree read refuses the carry instead of comparing a partial map" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "was truncated" "" "" "$tmp/trees_trunc.json"
+  run_case "zcar5 a tree that was never read is a refusal, not an empty map that compares equal" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "no tree was read" "" "" "$tmp/trees_none.json"
+  run_case "zcar6 a carried GO is still one lane, not a second signature" 2 "$tmp/money.json" "CI lane" "" "$tmp/f.json" "" "needs two distinct APPROVED BY values" "" "" "$tmp/trees_same.json"
+
+  # read_trees() against a stub API. The reads are what populate the carry map, so a reader that
+  # wrote an empty map instead of an error would carry every verdict and no case above would see it.
+  tree_stub() {
+    local u; for u; do :; done
+    case "$u" in
+      */commits/*) [ -f "$tmp/stub/tr_resolve.json" ] || return 22; stub_reply "$tmp/stub/tr_resolve.json" ;;
+      */git/trees/*) [ -f "$tmp/stub/tr_body.json" ] || return 22; stub_reply "$tmp/stub/tr_body.json" ;;
+      *) return 22 ;;
+    esac
+  }
+  tree_case() { # name want notwant comments-json resolve-body tree-body
+    local name=$1 want=$2 notwant=$3 out ok=1
+    rm -f "$tmp/stub"/*
+    [ -z "$5" ] || printf '%s' "$5" > "$tmp/stub/tr_resolve.json"
+    [ -z "$6" ] || printf '%s' "$6" > "$tmp/stub/tr_body.json"
+    printf '%s' "$4" > "$tmp/tr_comments.json"
+    out=$( api() { tree_stub "$@"; }; read_trees "https://stub" "$head" "$tmp/tr_comments.json" "$tmp/tr_out.json"; jq -c . "$tmp/tr_out.json" )
+    if [ "$want" = EMPTY ]; then [ "$out" = '{}' ] || ok=0; elif ! grep -qF -- "$want" <<<"$out"; then ok=0; fi
+    if [ "$notwant" != EMPTY ] && grep -qF -- "$notwant" <<<"$out"; then ok=0; fi
+    if [ "$ok" = 1 ]; then pass=$((pass+1)); echo "PASS  $name"; else failn=$((failn+1)); echo "FAIL  $name (got: ${out:-nothing})"; fi
+  }
+  local tb='{"sha":"t","truncated":false,"tree":[{"path":"a.dart","type":"blob","sha":"blob-a"},{"path":"lib","type":"tree","sha":"tt"}]}'
+  local tgo; tgo=$(printf '\nVERDICT: GO\nAPPROVED BY: code reviewer\nPRODUCED BY: CI lane')
+  local tc_other tc_same tc_none
+  tc_other=$(jq -nc --arg h "$other" --arg t "$tgo" '[{author:"delwaqtyapp", body:("HEAD: " + $h + $t), at:1, id:2}]')
+  tc_same=$(jq -nc --arg h "$head" --arg t "$tgo" '[{author:"delwaqtyapp", body:("HEAD: " + $h + $t), at:1, id:2}]')
+  tc_none=$(jq -nc '[{author:"delwaqtyapp", body:"a remark, not a verdict", at:1, id:2}]')
+  tree_case "ztr1 a verdict head and this head are both read, and a tree entry is not a blob" '"a.dart":"blob-a"' '"lib"' "$tc_other" '{"sha":"FULLSHA"}' "$tb"
+  tree_case "ztr2 a verdict at this head is not read again, and a PR with no verdict reads nothing" EMPTY EMPTY "$tc_same" '{"sha":"FULLSHA"}' "$tb"
+  tree_case "ztr3 a head that will not resolve is an error, not a missing entry" '"error"' EMPTY "$tc_other" '{"message":"API rate limit exceeded"}' "$tb"
+  tree_case "ztr4 a tree read that fails is an error, not an empty map" '"error"' '"blobs"' "$tc_other" '{"sha":"FULLSHA"}' '{"message":"API rate limit exceeded"}'
+  tree_case "ztr5 truncated=true survives the read, so the carry can refuse on it" '"truncated":true' EMPTY "$tc_other" '{"sha":"FULLSHA"}' '{"sha":"t","truncated":true,"tree":[]}'
+  tree_case "ztr6 no verdict at all reads nothing" EMPTY EMPTY "$tc_none" '{"sha":"FULLSHA"}' "$tb"
+
   rm -rf "$tmp"
   # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
   # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
@@ -1542,6 +1696,13 @@ mutations() {
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag
+  # The carry rule: a verdict at an older head counts only when the change is byte-identical. Each
+  # mutant removes one of the four ways it refuses, so every refusal has a case that goes red.
+  mutate no_carry zcar1 zcar6
+  mutate carry_blob_blind zcar2
+  mutate carry_new_path_ok zcar3
+  mutate carry_truncated_ok zcar4
+  mutate carry_read_error_ok ztr3 ztr4
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1577,6 +1738,60 @@ rapi() {
     esac
     if [ "$tried" = 1 ] || [ "$MUTANT" = "no_revert_retry" ]; then printf '%s' "$body"; return 0; fi
     tried=1; sleep "${REVERT_RETRY_SLEEP:-2}"
+  done
+}
+
+# read_trees <api base url> <head> <comments.json> <out trees.json>
+# One read per head a verdict names, plus this head: a rebase is only byte-identical if the blobs
+# can be compared, and that is one read per head rather than one per file. Bounded by
+# CARRY_HEAD_CAP, because a PR whose verdicts name ten historical heads would otherwise pay ten
+# tree reads on every gate run, and the read is the expensive part (one read of #1789 at
+# ba3a01cfa was 4300 entries and 1.36 MB). No verdict at another head means no read at all.
+# A read that fails, or a tree GitHub reports as truncated, is recorded as an error or as
+# truncated=true - never as an empty map, because two empty maps compare equal and carry everything.
+read_trees() {
+  local base_url=$1 head=$2 comments=$3 out=$4 th k full body cap=${CARRY_HEAD_CAP:-8} n=0 key
+  printf '%s' '{}' > "$out"
+  # A failed read is recorded as an error. MUTANT carry_read_error_ok writes an empty map instead,
+  # which is the defect this rule exists to refuse: two empty maps compare equal and carry every
+  # verdict at every head.
+  tree_err() {
+    if [ "$MUTANT" = "carry_read_error_ok" ]; then
+      jq --arg k "$1" '.[$k] = {truncated: false, blobs: {}}' "$out" > "$out.new" && mv "$out.new" "$out"
+    else
+      jq --arg k "$1" --arg e "$2" '.[$k] = {error: $e}' "$out" > "$out.new" && mv "$out.new" "$out"
+    fi
+  }
+  local -a cand=()
+  while IFS= read -r th; do
+    [ -n "$th" ] || continue
+    k=$(head_key "$th"); [ -n "$k" ] || continue
+    names_tree "$k" "$head" && continue
+    [ "$n" -ge "$cap" ] && break
+    cand+=("$k"); n=$((n+1))
+  done < <(jq -r '
+    def hd: ([.body // "" | scan("(?m)^HEAD:[ ]*([^\n]+)")] | (.[0][0] // ""));
+    [ .[] | select((.body // "") | test("(?m)^VERDICT:")) | hd ] | map(select(length > 0)) | unique | .[]
+  ' "$comments" 2>/dev/null)
+  [ "${#cand[@]}" -gt 0 ] || return 0
+  for key in "$head" "${cand[@]}"; do
+    # The live head is already a full sha. A verdict may name an abbreviated one, and a tree read
+    # wants a sha, so those are resolved first and an unresolvable one is an error, not a skip.
+    if [ "$key" = "$head" ]; then full=$head; else full=$(rapi "$base_url/commits/$key" | jq -r '.sha // empty' 2>/dev/null); fi
+    if [ -z "$full" ]; then
+      tree_err "$key" "the head could not be resolved to a commit (rate limit, permission or a failed request)"
+      continue
+    fi
+    body=$(rapi "$base_url/git/trees/$full?recursive=1")
+    printf '%s' "$body" > "$out.raw"
+    if jq -e 'type == "object" and ((.tree | type) == "array")' "$out.raw" >/dev/null 2>&1; then
+      jq '{truncated: (.truncated // false), blobs: ([.tree[] | select(.type == "blob") | {(.path): .sha}] | add // {})}' \
+        "$out.raw" > "$out.one"
+      jq --arg k "$key" --slurpfile one "$out.one" '.[$k] = $one[0]' "$out" > "$out.new" && mv "$out.new" "$out"
+    else
+      tree_err "$key" "the tree read did not come back as a tree (rate limit, permission or a truncated response)"
+    fi
+    rm -f "$out.raw" "$out.one"
   done
 }
 
@@ -1679,13 +1894,15 @@ conclusion_for() {
 
 # gos_at_head <comments.json> <head> -> how many GO verdicts name that head. Same reader as
 # producers_at_head: a GO that names an older head is not a verdict about this one.
-gos_at_head() {
-  jq -r --arg head "$2" --arg mut "$MUTANT" '
+gos_at_head() { # <comments.json> <head> [carried heads as a JSON array]
+  jq -r --arg head "$2" --arg mut "$MUTANT" --argjson carried "${3:-[]}" '
+    def nk: gsub("[`*\\s]"; "") | ascii_downcase;
     def names_head($h):
-      if $mut == "strict_head" then . == $h
-      else ((gsub("[`*\\s]"; "") | ascii_downcase)) as $s
-        | (($s | length) >= 7) and ($h | startswith($s))
-      end;
+      (nk) as $s
+      | (if $mut == "strict_head" then . == $h
+         else (($s | length) >= 7) and ($h | startswith($s))
+         end)
+        or ($carried | index($s) != null);
     [ .[]
       | select(.body|test("(?m)^VERDICT:\\s*GO"))
       | ([.body | scan("(?m)^HEAD:[ ]*([^\\n]+)")] | (.[0][0] // ""))
@@ -1726,10 +1943,18 @@ revert_refusal() {
 
 judge_head() { # <dir> [approved] [produced_raw]
   local dir=$1 approved=${2:-} produced_raw=${3:-} head produced ngo
+  local carry_tsv carried_json
   head=$(jq -r .head "$dir/pr.json")
-  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head")
+  # The carry rule, decided before anything reads a verdict: a verdict at an older head counts at
+  # this head only when every path this PR touches has the same blob at both. CARRY_HEADS is the
+  # carried set, read by names_or_carries() inside gate() and handed to the two jq readers below so
+  # that a carried GO is seen by the same reduction as one that names this head.
+  carry_tsv=$(carry_map "$dir" "$head")
+  CARRY_HEADS=$(printf '%s\n' "$carry_tsv" | awk -F'\t' '$2=="carry"{print $1}' | sort -u)
+  carried_json=$(printf '%s\n' "${CARRY_HEADS:-}" | jq -R . | jq -s 'map(select(length > 0))')
+  [ -n "$produced_raw" ] || produced_raw=$(producers_at_head "$dir/comments.json" "$head" "$carried_json")
   produced=$(canon_set "$produced_raw")
-  ngo=$(gos_at_head "$dir/comments.json" "$head")
+  ngo=$(gos_at_head "$dir/comments.json" "$head" "$carried_json")
   echo "head: $head"
   echo "produced by (read from the verdict text, not authenticated): ${produced_raw:-not stated}"
   # A producer spelling the alias map resolved is printed, not absorbed. The ambiguity stays visible
@@ -1744,6 +1969,12 @@ judge_head() { # <dir> [approved] [produced_raw]
         echo "ALIAS: producer '$ap' resolved to '$ares' via alias (tool/lanes.txt [section: aliases])"
       fi
     done < <(printf '%s\n' "$produced_raw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+  fi
+  # The carry decision is printed either way. "Why did my verdict not count" is the question a lane
+  # asks, and the answer is not always "you did not sign".
+  if [ -n "$carry_tsv" ]; then
+    printf '%s\n' "$carry_tsv" | awk -F'\t' '$2=="carry"{printf "CARRY: verdict comment(s) %s at `%s` count at this head: %s\n", $3, $1, $4}'
+    printf '%s\n' "$carry_tsv" | awk -F'\t' '$2=="refuse"{printf "CARRY REFUSED: verdict comment(s) %s at `%s` do not count at this head: %s\n", $3, $1, $4}'
   fi
   if revert_refusal "$dir"; then echo "NOT MERGEABLE: 1 refusal(s)"; return 2; fi
   # Nothing to judge: no GO names this head. A required context is satisfied by neutral, so this
@@ -1821,6 +2052,10 @@ live() {
   api "$api/issues/$n/comments?per_page=100" |
     jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
+
+  # The trees behind the carry rule. Read after the comments, because the heads to read are the ones
+  # the verdicts name.
+  read_trees "$api" "$head" "$dir/comments.json" "$dir/trees.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |
     jq '[.check_runs[] | {name, status, conclusion, completed_at, app: (.app.slug // "none")}]' > "$dir/checks.json"

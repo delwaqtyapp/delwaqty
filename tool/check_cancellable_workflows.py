@@ -27,12 +27,20 @@ def required_contexts(path=BASELINE):
 
 
 def job_names(text):
-    """Job-level `name:` values, plus the job keys themselves."""
+    """Job-level `name:` values, plus the job keys, from the `jobs:` mapping only.
+
+    Scoped to jobs: a `name:` anywhere else - a step's, an input's - is not a check run's name, and
+    reading it as one would either miss a required context or invent one.
+    """
+    m = re.search(r"(?ms)^jobs:\s*\n(.*?)(?=^[A-Za-z0-9_-]+:\s*$|\Z)", text)
+    if not m:
+        return set()
+    body = m.group(1)
     names = set()
-    for m in re.finditer(r"(?m)^\s{2,6}name:\s*(.+?)\s*$", text):
-        names.add(m.group(1).strip().strip("'\""))
-    for m in re.finditer(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", text):
-        names.add(m.group(1))
+    for mm in re.finditer(r"(?m)^\s{2,6}name:\s*(.+?)\s*$", body):
+        names.add(mm.group(1).strip().strip("'\""))
+    for mm in re.finditer(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", body):
+        names.add(mm.group(1))
     return names
 
 
@@ -43,17 +51,23 @@ def cancels(text):
     head re-runs the same contexts. What is not safe is an unconditional cancel: it can take a
     required check away with nothing replacing it, which is what held #1630 for a day.
     """
-    m = re.search(r"(?m)^\s*cancel-in-progress:\s*(.+?)\s*$", text)
-    if not m:
+    # An inline comment is not part of the value: `cancel-in-progress: true # superseded run` is an
+    # unconditional cancel, and reading the comment as part of the value made it look conditional.
+    values = [m.group(1).split("#", 1)[0].strip() for m in
+              re.finditer(r"(?m)^\s*cancel-in-progress:\s*(.+?)\s*$", text)]
+    if not values:
         return False, False
-    value = m.group(1).strip()
-    return True, value == "true"
+    # Every occurrence, not the first: a file with two of them is one the reader has to understand,
+    # and reading one of them is how a second, unconditional block goes unseen.
+    return True, any(v == "true" for v in values)
 
 
 def scan(directory=WF, required=None):
     required = required_contexts() if required is None else required
     problems = []
     checked = 0
+    if not os.path.isdir(directory):
+        return 0, problems
     for name in sorted(os.listdir(directory)):
         if not name.endswith((".yml", ".yaml")):
             continue
@@ -123,7 +137,17 @@ def main():
             print("check_cancellable_workflows: FAIL %s" % f)
         print("check_cancellable_workflows --self-test: %d failure(s)" % len(failures))
         return 1 if failures else 0
-    checked, problems = scan()
+    root = None
+    for i, a in enumerate(sys.argv):
+        if a == "--root" and i + 1 < len(sys.argv):
+            root = os.path.join(sys.argv[i + 1], ".github", "workflows")
+    checked, problems = scan(root) if root else scan()
+    if checked == 0:
+        # Nothing was examined. A checker that reports a clean run over an empty directory is the
+        # failure this class exists for, so an empty input is a refusal, not a pass.
+        print("check_cancellable_workflows: REFUSED - no workflow files were found, so nothing was "
+              "examined and a clean result would be a claim about nothing")
+        return 2
     for p in problems:
         print("check_cancellable_workflows: %s" % p)
     print("check_cancellable_workflows: %d workflow(s) cancel in progress, %d problem(s)"

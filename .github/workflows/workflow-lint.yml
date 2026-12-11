@@ -11,6 +11,8 @@ on:
     paths:
       - '.github/workflows/**'
       - '.github/dependabot.yml'
+      - 'tool/check_cancellable_workflows.py'
+      - 'tool/required_contexts_baseline.txt'
   push:
     branches: [master]
     paths:

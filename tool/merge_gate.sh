@@ -1436,9 +1436,23 @@ PRODUCED BY: |" 2)" \
   else failn=$((failn+1)); echo "FAIL  zc3 a successful run published a fallback failure"; fi
   if [ "$(fallback_step_decision /nonexistent/merge_gate.sh failure)" = ERROR ]; then pass=$((pass+1)); echo "PASS  zc5 no checkout, no script: the decision is ERROR, not a skip"
   else failn=$((failn+1)); echo "FAIL  zc5 a missing script read as a decision that could be made"; fi
-  printf 'exit 9\n' > "$tmp/stale_gate.sh"
-  if [ "$(fallback_step_decision "$tmp/stale_gate.sh" failure)" = ERROR ]; then pass=$((pass+1)); echo "PASS  zc6 a script too old to know the flag is ERROR, not a skip"
-  else failn=$((failn+1)); echo "FAIL  zc6 a rejected flag read as a decision that could be made"; fi
+  # zc6 needs a fixture that EXISTS and fails. A path that does not exist is zc5 again: it would go
+  # green for zc5's reason while asserting nothing about a rejected flag. $tmp is removed above, so
+  # the directory is made again here, the fixture is proven to be there afterwards, and it is proven
+  # to exit non-zero - a fixture whose creation silently failed would otherwise leave the case
+  # asserting nothing while passing, which is the absent-value-reads-as-settled shape this whole
+  # change is about.
+  zc6dir="$tmp/zc6"; mkdir -p "$zc6dir"
+  printf '#!/usr/bin/env bash\nexit 9\n' > "$zc6dir/stale_gate.sh"
+  if [ ! -s "$zc6dir/stale_gate.sh" ]; then
+    failn=$((failn+1)); echo "FAIL  zc6 the fixture could not be created, so the case would have asserted nothing"
+  elif bash "$zc6dir/stale_gate.sh" --fallback-decide failure >/dev/null 2>&1; then
+    failn=$((failn+1)); echo "FAIL  zc6 the fixture did not exit non-zero, so it does not stand in for a rejected flag"
+  elif [ "$(fallback_step_decision "$zc6dir/stale_gate.sh" failure)" = ERROR ]; then
+    pass=$((pass+1)); echo "PASS  zc6 a script too old to know the flag is ERROR, not a skip"
+  else
+    failn=$((failn+1)); echo "FAIL  zc6 a rejected flag read as a decision that could be made"
+  fi
   # zc7 is the plumbing only: the step's path reaches the function and a genuine death still
   # publishes through it. The cancelled outcome belongs to zc1 alone, so a mutant that removes the
   # cancellation guard kills exactly one case and the two behaviours stay distinguishable.

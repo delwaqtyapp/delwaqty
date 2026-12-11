@@ -475,6 +475,7 @@ class _VerificationSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final cs = Theme.of(context).colorScheme;
     final verificationAsync = ref.watch(memberVerificationProvider(memberId));
     final canDecideVerification =
         permissions['can_decide_verification'] as bool? ?? false;
@@ -485,7 +486,14 @@ class _VerificationSection extends ConsumerWidget {
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 16),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        leading: const Icon(Icons.verified_user_outlined, size: 20),
+        // Glyphs on a dark card take primaryForeground; cs.primary is the
+        // fill token and measured 2.96:1 here on the BUILD goldens.
+        iconColor: cs.primaryForeground,
+        leading: Icon(
+          Icons.verified_user_outlined,
+          size: 20,
+          color: cs.primaryForeground,
+        ),
         title: Text(l10n.verificationSection),
         children: [
           verificationAsync.when(

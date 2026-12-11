@@ -473,14 +473,36 @@ jobs:
       # erroring - the run at this head is concluded as failure, with the reason in it. It never
       # creates one: a run this step created would be indistinguishable from the gate's own.
       - name: Conclude the run if this job died before publishing
-        if: always() && steps.gate.outcome != 'success'
+        # !cancelled() is load-bearing. The job's concurrency is per pull request per event with
+        # cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a
+        # cancelled step's outcome is not 'success'. With `always()` alone the step then published a
+        # hard failure on a head nobody judged: measured 2026-12-11 at 8466a031, eighteen seconds
+        # after the reviewer's verdict, on the comment path, where the pull_request run at the same
+        # head had already succeeded. A superseded run must leave the check exactly as it found it;
+        # only a run that genuinely died may red-flag the head.
+        # The same rule lives in tool/merge_gate.sh as --fallback-decide, so both halves can be
+        # asserted rather than assumed: zc1 a cancelled run publishes nothing, zc2 a run that died
+        # still concludes the check as failure. zc4 pins this expression, which bash cannot reach.
+        if: always() && !cancelled() && steps.gate.outcome != 'success'
         env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           set -eu
+          # The decision lives in tool/merge_gate.sh so it can be tested and mutated. This net is
+          # what keeps an unmakeable decision from reading as a skip: no checkout, no script, or a
+          # script too old to know the flag all exit non-zero or print nothing, and all of them are
+          # a run that died. A check that cannot run is a check that did not pass.
+          decision=$(bash tool/merge_gate.sh --fallback-step-decide tool/merge_gate.sh "${GATE_OUTCOME:-}" 2>/dev/null) || decision=ERROR
+          [ -n "${decision:-}" ] || decision=ERROR
+          case "$decision" in
+            SKIP) echo "gate step outcome '${GATE_OUTCOME:-none}': this run was superseded or already published, so verdict-lanes is left as it was"; exit 0 ;;
+            PUBLISH|ERROR) ;;
+            *) decision=ERROR ;;
+          esac
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="${HEAD_SHA:-}"
           if [ -z "$head" ]; then
@@ -495,7 +517,14 @@ jobs:
             "$api/commits/$head/check-runs?check_name=verdict-lanes&filter=all&per_page=100" \
             | jq -r '[.check_runs[]? | select(.name=="verdict-lanes" and (.app.slug=="github-actions"))] | sort_by(.started_at) | last | .id // empty')
           if [ -z "$existing" ]; then echo "no verdict-lanes run exists at $head; nothing to conclude"; exit 0; fi
-          jq -n '{status:"completed", conclusion:"failure", output:{title:"merge gate: did not finish", summary:"The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."}}' > /tmp/check.json
+          if [ "$decision" = ERROR ]; then
+            title="merge gate: did not finish (the fallback decision could not be made)"
+            summary="The gate job died before it could publish a conclusion for this head, and the step that concludes the check could not make its decision - a checkout failure, a missing tool/merge_gate.sh, a script too old to know the decision flag, or the decision itself erroring. A check that cannot run is a check that did not pass, so this run is concluded as failure rather than left as it was."
+          else
+            title="merge gate: did not finish"
+            summary="The gate job died before it could publish a conclusion for this head - a checkout failure, a missing tool/merge_gate.sh, or an error in the gate itself. This check run is the gate\u0027s own, concluded as failure so it does not sit unfinished and look like a job still working. Re-run the gate with the gate-rerun label or a new push."
+          fi
+          jq -n --arg t "$title" --arg s "$summary" '{status:"completed", conclusion:"failure", output:{title:$t, summary:$s}}' > /tmp/check.json
           curl -sS -X PATCH -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             "$api/check-runs/$existing" -d @/tmp/check.json > /dev/null
           echo "verdict-lanes $existing concluded as failure at $head: this job did not publish"

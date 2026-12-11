@@ -28,8 +28,16 @@ It raises in two other cases, because both mean nothing is going to make a new b
 - the bucket cannot be read at all. It cannot tell fresh from stale in that state, so it acts as
   if stale, dispatches, and says so rather than passing quietly.
 
-A raise writes a small JSON marker to `db-backups/_alarm/<timestamp>.json` in the same bucket.
-That needs no token, so the marker still lands when the GitHub side is the thing that is broken.
+A raise writes a small JSON marker to `_watchdog/alarm/<timestamp>.json`, at the bucket root and
+**not** under `db-backups/`. That is deliberate. The alarm workflow on master answers the same
+question by taking the last sorted child prefix of `db-backups/`, and it does not check that the
+child is a timestamp: `_alarm` and `_watchdog` sort after every digit, so a marker written inside
+that namespace decided the freshness answer and made the alarm report a directory that is not a
+dump. The Worker's own reader now also requires all three parts of
+`<stamp>/prod_<stamp>.dump.age` to agree, so a stray key cannot be mistaken for a backup either.
+Two guards, because the next stray key will be one nobody thought of.
+
+The marker needs no token, so it still lands when the GitHub side is the thing that is broken.
 
 The age is read from the dump's own stamp (`prod_<stamp>.dump.age`), not from the run's status,
 so a green run that skipped the dump, or a run that hung, both show up as an old backup.
@@ -52,7 +60,21 @@ An unreadable bucket returns **503**, never a 200 with a null age. That is the w
 alarm that goes quiet when the thing it watches is unreachable is the failure being fixed here.
 
 The route is unauthenticated and exposes only the newest stamp, its age and the last alarm time.
-Add a shared secret in front of it if that is too much; it costs another line and a header check.
+Each answer is cached for 60 seconds per isolate, so a caller cannot decide what we spend by
+repeating the request, and the response carries `Cache-Control: public, max-age=60`. The cache is
+per isolate, which bounds the cost rather than guaranteeing one listing a minute globally. Add a
+shared secret in front of the route if even that is too much; it costs another line and a header
+check.
+
+## What the binding can reach
+
+The R2 binding is **bucket-wide**. Wrangler's R2 binding takes a `binding` name and a `bucket_name`
+and has no prefix option (see the Workers API reference for R2), so this Worker can read every
+object in `delwaqty-assets`, not only the backups, and could overwrite application assets if the
+code were wrong. The code only ever lists `db-backups/` and `_watchdog/alarm/` and only ever writes
+under `_watchdog/alarm/`, and the tests pin that. The real fix, if the blast radius is not
+acceptable, is a bucket of its own for backups, which means changing where the dump workflow writes
+and moving the existing objects; that is a bigger change than this one and it is not in this PR.
 
 ## What he has to do, and how long each step takes
 
@@ -80,10 +102,13 @@ only if someone looks at the marker or the check route.
 
 ## What it costs and what it depends on
 
-- **Cost: nothing.** One hourly cron is 24 invocations a day, and one bucket list per tick is
-  about 720 Class A operations a month against a free allowance of a million. Cron triggers are
-  included in the Workers free plan. No new vendor: Cloudflare already holds the only copy of the
-  backups that survives the project.
+- **Cost: nothing.** One hourly cron is 24 invocations a day, and two bucket lists per tick is
+  about 1,500 Class A operations a month against a free allowance of a million. Cron Triggers are
+  included in the Workers free plan, which allows 100,000 requests a day and 5 cron triggers per
+  account; the free plan's CPU limit is 10 ms per cron invocation, which this Worker's work
+  (parsing a few dozen keys) is nowhere near, but a bucket with thousands of objects under the
+  prefix would be worth measuring before it is trusted. No new vendor: Cloudflare already holds
+  the only copy of the backups that survives the project.
 - **Depends on:** the Cloudflare account and R2 (already dependencies), a GitHub PAT (new
   secret), and GitHub Actions being able to run the workflow at all.
 
@@ -103,6 +128,16 @@ only if someone looks at the marker or the check route.
   outage. They are a few hundred bytes each, and the retention rule on `db-backups/` says do not
   prune.
 
+## A defect this review found in the alarm that is already running
+
+The same trap the marker could have set is already open in
+`.github/workflows/backup-absence-alarm.yml` on master: it takes `sort | tail -1` of the child
+prefixes under `db-backups/` and then reads the stamp out of whatever it finds. Any child that is
+not a stamp decides the answer by sorting after the digits. Nothing in the bucket does that today,
+because the marker now lives outside the namespace, but the next stray key would. A separate PR
+adds the shape filter there and a test that runs the shipped block against fixtures; this Worker
+does not depend on it either way.
+
 ## Credentials: what must be new, and what must not be reused
 
 New, and the only thing he needs to supply: the fine-grained PAT in step 1.
@@ -121,11 +156,13 @@ Named and **not** acted on, so the choice stays his:
 
 ## Tests
 
-`node logic.test.mjs` runs 13 cases with a fake bucket and a stubbed GitHub: a fresh bucket does
+`node logic.test.mjs` runs 18 cases with a fake bucket and a stubbed GitHub: a fresh bucket does
 nothing; 13 hours dispatches once and writes no marker; 27 hours dispatches and marks; an empty
 bucket is stale rather than fresh; a failed dispatch raises even at 13 hours; an unreadable bucket
-dispatches and marks, and throws when the dispatch fails too; `/check` returns 503 when the bucket
-cannot be read and reports the age when it can.
+dispatches and marks, and throws when the dispatch fails too; a marker already sitting in the
+bucket does not make a fresh dump look stale; a stray key under `db-backups/` is not a dump;
+`/check` returns 503 when the bucket cannot be read, reports the age when it can, lists once per
+minute, and does not cache a failure.
 
 Not tested: the Worker in Cloudflare's runtime, the R2 binding against the real bucket, and a real
 dispatch. The first tick after a deploy is the test for those.

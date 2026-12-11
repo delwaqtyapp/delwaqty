@@ -13,6 +13,15 @@
 -- governorate rules would violate the old check, and no restored body
 -- reads them. No top-level transaction control. Re-runnable.
 
+-- Overrides 1352 re-keyed from uid-only to typed go back to the uid-only
+-- key the restored lookup reads, with their original description.
+UPDATE public.commission_rules
+   SET entity_key = split_part(entity_key, ':', 2),
+       description = NULLIF(substring(description FROM length('[1352] typed legacy account override; ') + 1), ''),
+       updated_at = now()
+ WHERE entity_type = 'account'
+   AND description LIKE '[1352] typed legacy account override; %';
+
 UPDATE public.commission_rules
    SET is_active = false, updated_at = now()
  WHERE ((entity_type = 'account'

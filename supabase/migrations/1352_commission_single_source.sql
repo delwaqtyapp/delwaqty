@@ -56,12 +56,19 @@
 --      inputs makes display and deduction the same call, not two calls that
 --      happen to agree today). No rule -> COMMISSION_RATE_MISSING <type>.
 --   3. Existing commission_rates rows are reconciled, not dropped:
---      individual rows become per-account override rules and governorate
+--      individual rows become per-account override rules keyed by account
+--      type ('merchant:<uid>' / 'driver:<uid>': one person can be both, at
+--      two rates, and a uid-only key silently dropped one of them -- the
+--      security HOLD on this PR) and governorate
 --      rows become governorate rules (same money, new home). A disagreement
 --      with an existing rule, two shops of one owner at two rates, two
 --      regions normalising to one governorate at two rates, a governorate
 --      row whose region does not normalise, or a shop/service row (no
---      account mapping) aborts for a human. Platform rows that differ from
+--      account mapping), an orphan individual row (no merchants/drivers
+--      row behind it), or a pre-1352 uid-only account override whose owner
+--      is both merchant and driver (or neither) aborts for a human; an
+--      unambiguous uid-only override is re-keyed to its one account type.
+--      Platform rows that differ from
 --      the admin rule are reported by NOTICE -- the admin rule wins from
 --      apply on, which is the fix itself.
 --   4. An empty commission_rules table is seeded, not skipped: merchant and
@@ -161,7 +168,7 @@ BEGIN
       FROM public.commission_rates cr
       JOIN public.merchants m ON cr.entity_type = 'merchant' AND m.id = cr.entity_id
       JOIN public.commission_rules r
-        ON r.entity_type = 'account' AND r.entity_key = m.owner_user_id::text
+        ON r.entity_type = 'account' AND r.entity_key IN ('merchant:' || m.owner_user_id::text, m.owner_user_id::text)
        AND r.is_active AND r.effective_from <= CURRENT_DATE
        AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE)
      WHERE cr.scope = 'individual' AND r.rate IS DISTINCT FROM cr.rate_pct
@@ -170,7 +177,7 @@ BEGIN
       FROM public.commission_rates cr
       JOIN public.drivers d ON cr.entity_type = 'driver' AND d.id = cr.entity_id
       JOIN public.commission_rules r
-        ON r.entity_type = 'account' AND r.entity_key = d.user_id::text
+        ON r.entity_type = 'account' AND r.entity_key IN ('driver:' || d.user_id::text, d.user_id::text)
        AND r.is_active AND r.effective_from <= CURRENT_DATE
        AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE)
      WHERE cr.scope = 'individual' AND r.rate IS DISTINCT FROM cr.rate_pct
@@ -189,6 +196,63 @@ BEGIN
     HAVING count(DISTINCT cr.rate_pct) > 1
   ) THEN
     RAISE EXCEPTION '1352: one merchant owner has shops at different individual commission rates; reconcile by hand before unifying';
+  END IF;
+
+  -- An orphan individual row (entity_id with no merchants/drivers row
+  -- behind it, or no entity_id at all) would fall out of the conversion
+  -- JOINs and its rate would silently stop being deducted. Refuse.
+  IF EXISTS (
+    SELECT 1 FROM public.commission_rates cr
+     WHERE cr.scope = 'individual'
+       AND ((cr.entity_type = 'merchant'
+             AND NOT EXISTS (SELECT 1 FROM public.merchants m WHERE m.id = cr.entity_id))
+         OR (cr.entity_type = 'driver'
+             AND NOT EXISTS (SELECT 1 FROM public.drivers d WHERE d.id = cr.entity_id)))
+  ) THEN
+    RAISE EXCEPTION '1352: an individual commission_rates row has no merchant/driver behind it; reconcile by hand before unifying';
+  END IF;
+
+  -- Two driver rows of one user at two individual rates cannot become one
+  -- driver override (the merchant twin of this guard is above).
+  IF EXISTS (
+    SELECT 1
+      FROM public.commission_rates cr
+      JOIN public.drivers d ON cr.entity_type = 'driver' AND d.id = cr.entity_id
+     WHERE cr.scope = 'individual'
+     GROUP BY d.user_id
+    HAVING count(DISTINCT cr.rate_pct) > 1
+  ) THEN
+    RAISE EXCEPTION '1352: one driver user has driver rows at different individual commission rates; reconcile by hand before unifying';
+  END IF;
+
+  -- A pre-1352 account override keyed by uid alone carries no account
+  -- type. Section 1c re-keys it when its owner is exactly one of merchant
+  -- owner / driver; both or neither is ambiguous (which leg was it for?)
+  -- and a key that is neither a uid nor a typed key cannot be read at
+  -- all. Refuse rather than guess which leg keeps the rate.
+  IF EXISTS (
+    SELECT 1 FROM public.commission_rules r
+     WHERE r.entity_type = 'account' AND r.is_active
+       AND r.entity_key !~ '^(merchant|driver):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+       AND (r.entity_key !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+            OR (EXISTS (SELECT 1 FROM public.merchants m WHERE m.owner_user_id = r.entity_key::uuid)
+                = EXISTS (SELECT 1 FROM public.drivers d WHERE d.user_id = r.entity_key::uuid)))
+  ) THEN
+    RAISE EXCEPTION '1352: a uid-only account override belongs to a user who is both merchant and driver, or neither; re-key it by hand before unifying';
+  END IF;
+
+  -- A uid-only override next to a typed override for the same leg is two
+  -- instructions for one leg; the re-key in section 1c must not merge them.
+  IF EXISTS (
+    SELECT 1 FROM public.commission_rules bare
+      JOIN public.commission_rules typed
+        ON typed.entity_type = 'account' AND typed.is_active
+       AND typed.entity_key IN ('merchant:' || bare.entity_key,
+                                'driver:' || bare.entity_key)
+     WHERE bare.entity_type = 'account' AND bare.is_active
+       AND bare.entity_key ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+  ) THEN
+    RAISE EXCEPTION '1352: a uid-only account override sits next to a typed override for the same user; reconcile by hand before unifying';
   END IF;
 
   -- Fail-loud deduction needs both account_type defaults wherever rules
@@ -270,32 +334,48 @@ ALTER TABLE public.commission_rules
                                   'service_type'::text, 'service_category'::text,
                                   'governorate'::text]));
 
+-- ── 1c. uid-only account overrides are re-keyed by account type ──────────
+-- The guard above proved every active uid-only override belongs to exactly
+-- one leg. Re-key it to that leg, marked so rollback can restore the old
+-- key; the other leg of the same person is then free to carry its own
+-- rate instead of inheriting this one.
+UPDATE public.commission_rules r
+   SET entity_key = (CASE WHEN EXISTS (SELECT 1 FROM public.merchants m
+                                        WHERE m.owner_user_id = r.entity_key::uuid)
+                          THEN 'merchant:' ELSE 'driver:' END) || r.entity_key,
+       description = '[1352] typed legacy account override; ' || COALESCE(r.description, ''),
+       updated_at = now()
+ WHERE r.entity_type = 'account' AND r.is_active
+   AND r.entity_key ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+
 -- ── 2. individual and governorate rates become rules (same money) ────────
+-- The override key carries the account type: a person who is both a
+-- merchant owner and a driver keeps both individual rates, one per leg.
 INSERT INTO public.commission_rules
   (entity_type, entity_key, rate, currency, effective_from, effective_to,
    is_active, description, created_by, approved_by)
-SELECT DISTINCT ON (m.owner_user_id) 'account', m.owner_user_id::text, cr.rate_pct, 'EGP', CURRENT_DATE, NULL,
+SELECT DISTINCT ON (m.owner_user_id) 'account', 'merchant:' || m.owner_user_id::text, cr.rate_pct, 'EGP', CURRENT_DATE, NULL,
        true, '[1352] converted from commission_rates individual rate', cr.set_by, cr.set_by
   FROM public.commission_rates cr
   JOIN public.merchants m ON cr.entity_type = 'merchant' AND m.id = cr.entity_id
  WHERE cr.scope = 'individual'
    AND NOT EXISTS (SELECT 1 FROM public.commission_rules r
                     WHERE r.entity_type = 'account'
-                      AND r.entity_key = m.owner_user_id::text
+                      AND r.entity_key = 'merchant:' || m.owner_user_id::text
                       AND r.is_active AND r.effective_from <= CURRENT_DATE
                       AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE));
 
 INSERT INTO public.commission_rules
   (entity_type, entity_key, rate, currency, effective_from, effective_to,
    is_active, description, created_by, approved_by)
-SELECT DISTINCT ON (d.user_id) 'account', d.user_id::text, cr.rate_pct, 'EGP', CURRENT_DATE, NULL,
+SELECT DISTINCT ON (d.user_id) 'account', 'driver:' || d.user_id::text, cr.rate_pct, 'EGP', CURRENT_DATE, NULL,
        true, '[1352] converted from commission_rates individual rate', cr.set_by, cr.set_by
   FROM public.commission_rates cr
   JOIN public.drivers d ON cr.entity_type = 'driver' AND d.id = cr.entity_id
  WHERE cr.scope = 'individual'
    AND NOT EXISTS (SELECT 1 FROM public.commission_rules r
                     WHERE r.entity_type = 'account'
-                      AND r.entity_key = d.user_id::text
+                      AND r.entity_key = 'driver:' || d.user_id::text
                       AND r.is_active AND r.effective_from <= CURRENT_DATE
                       AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE));
 
@@ -331,16 +411,23 @@ DECLARE
   v_rate numeric;
   v_governorate uuid;
 BEGIN
-  -- 4. specific account override (highest specificity)
+  -- 4. specific account override (highest specificity), keyed by account
+  -- type so one person's merchant rate is never read for their driver leg
+  -- or the reverse. The uid-only key is read only as a legacy fallback:
+  -- 1352 re-keys or refuses every active one at apply and the setter
+  -- refuses to write a new one, so it can only be a row inserted outside
+  -- the RPCs.
   IF p_user_id IS NOT NULL THEN
     SELECT c.rate INTO v_rate
       FROM public.commission_rules c
      WHERE c.entity_type = 'account'
-       AND c.entity_key = p_user_id::text
+       AND c.entity_key IN (p_account_type || ':' || p_user_id::text,
+                            p_user_id::text)
        AND c.is_active
        AND c.effective_from <= CURRENT_DATE
        AND (c.effective_to IS NULL OR c.effective_to >= CURRENT_DATE)
-     ORDER BY c.effective_from DESC, c.created_at DESC
+     ORDER BY (c.entity_key = p_user_id::text),
+              c.effective_from DESC, c.created_at DESC
      LIMIT 1;
     IF v_rate IS NOT NULL THEN
       RETURN v_rate;
@@ -423,6 +510,7 @@ DECLARE
   v_cur_rate numeric;
   v_region uuid;
   v_from date;
+  v_account_uid uuid;
 BEGIN
   IF NOT public.has_permission('PLATFORM_REVENUE', NULL) THEN
     RAISE EXCEPTION 'Not authorized';
@@ -458,6 +546,17 @@ BEGIN
     END IF;
   END IF;
 
+  -- A per-account override is keyed by account type ('merchant:<uid>' /
+  -- 'driver:<uid>'): a uid-only key cannot say which leg it prices, and
+  -- writing one over the other leg's rate is the silent loss this
+  -- migration closes. Refuse it by name.
+  IF p_entity_type = 'account' THEN
+    IF p_entity_key !~ '^(merchant|driver):[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+      RAISE EXCEPTION 'Invalid account key: use merchant:<uid> or driver:<uid>';
+    END IF;
+    v_account_uid := split_part(p_entity_key, ':', 2)::uuid;
+  END IF;
+
   -- Regional scope: a per-account override must target a member whose region resolves (merchant store
   -- location, else member region preference, else users.region_id) and lies in the caller's write
   -- scope. A region-scoped admin is refused when the region cannot be resolved; owner and country
@@ -465,9 +564,9 @@ BEGIN
   IF p_entity_type = 'account' THEN
     v_region := COALESCE(
       (SELECT public._merchant_region_id(m.id) FROM public.merchants m
-        WHERE m.owner_user_id = p_entity_key::uuid ORDER BY m.created_at LIMIT 1),
-      public._member_region_id(p_entity_key::uuid),
-      (SELECT u.region_id FROM public.users u WHERE u.id = p_entity_key::uuid));
+        WHERE m.owner_user_id = v_account_uid ORDER BY m.created_at LIMIT 1),
+      public._member_region_id(v_account_uid),
+      (SELECT u.region_id FROM public.users u WHERE u.id = v_account_uid));
     IF NOT public._admin_write_scope(v_region) THEN
       RAISE EXCEPTION 'Outside authorized region';
     END IF;
@@ -613,7 +712,7 @@ BEGIN
     IF v_uid IS NULL THEN
       RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND');
     END IF;
-    PERFORM public.set_commission_rate('account', v_uid::text,
+    PERFORM public.set_commission_rate('account', p_entity_type || ':' || v_uid::text,
                                        p_rate_pct, CURRENT_DATE, p_reason);
   END IF;
   PERFORM public.write_audit('COMMISSION_RATE_SET', 'commission_rules', COALESCE(p_entity_id::text, p_entity_type),
@@ -664,7 +763,8 @@ BEGIN
     (SELECT u.region_id FROM public.users u WHERE u.id = v_uid));
   v_custom := EXISTS (
     SELECT 1 FROM public.commission_rules c
-     WHERE ((c.entity_type = 'account' AND c.entity_key = v_uid::text)
+     WHERE ((c.entity_type = 'account'
+             AND c.entity_key IN (p_account_type || ':' || v_uid::text, v_uid::text))
          OR (c.entity_type = 'governorate'
              AND c.entity_key = p_account_type || ':' || v_governorate::text))
        AND c.is_active
@@ -794,6 +894,37 @@ BEGIN
                           AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE))
   ) THEN
     RAISE EXCEPTION '1352 postcheck: a governorate rate was not converted to a rule';
+  END IF;
+  -- Every individual rate converted to a typed override at the same rate,
+  -- one per leg: a person who is both merchant and driver keeps both.
+  IF EXISTS (
+    SELECT 1 FROM public.commission_rates cr
+      JOIN public.merchants m ON cr.entity_type = 'merchant' AND m.id = cr.entity_id
+     WHERE cr.scope = 'individual'
+       AND NOT EXISTS (SELECT 1 FROM public.commission_rules r
+                        WHERE r.entity_type = 'account'
+                          AND r.entity_key = 'merchant:' || m.owner_user_id::text
+                          AND r.rate = cr.rate_pct AND r.is_active
+                          AND r.effective_from <= CURRENT_DATE
+                          AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE))
+  ) OR EXISTS (
+    SELECT 1 FROM public.commission_rates cr
+      JOIN public.drivers d ON cr.entity_type = 'driver' AND d.id = cr.entity_id
+     WHERE cr.scope = 'individual'
+       AND NOT EXISTS (SELECT 1 FROM public.commission_rules r
+                        WHERE r.entity_type = 'account'
+                          AND r.entity_key = 'driver:' || d.user_id::text
+                          AND r.rate = cr.rate_pct AND r.is_active
+                          AND r.effective_from <= CURRENT_DATE
+                          AND (r.effective_to IS NULL OR r.effective_to >= CURRENT_DATE))
+  ) THEN
+    RAISE EXCEPTION '1352 postcheck: an individual rate was not converted to a typed account override';
+  END IF;
+  -- No active uid-only override survives the re-key.
+  IF EXISTS (SELECT 1 FROM public.commission_rules
+              WHERE entity_type = 'account' AND is_active
+                AND entity_key ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') THEN
+    RAISE EXCEPTION '1352 postcheck: a uid-only account override is still active';
   END IF;
   IF position('governorate' IN pg_get_constraintdef(
        (SELECT oid FROM pg_constraint

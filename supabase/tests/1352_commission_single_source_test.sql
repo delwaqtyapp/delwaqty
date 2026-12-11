@@ -30,6 +30,75 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- ── one person, both legs: individual merchant 2% and individual driver
+-- 9% for the SAME uid convert to two typed overrides and neither leg is
+-- deducted at the other leg's rate; owner-set individual afterwards moves
+-- each leg without overwriting the other. On the pre-fix head the driver
+-- insert was skipped behind the merchant rule and the driver leg resolved
+-- at 2%.
+BEGIN;
+DO $$
+DECLARE
+  ow uuid := gen_random_uuid();
+  bu uuid := gen_random_uuid();  -- both merchant owner and driver
+  bm uuid := gen_random_uuid();
+  bd uuid := gen_random_uuid();
+  v jsonb;
+BEGIN
+  INSERT INTO auth.users(id,email)
+    SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,bu]) x;
+  INSERT INTO public.users(id,email,role)
+    SELECT x, x::text||'@example.invalid', 'customer' FROM unnest(ARRAY[ow,bu]) x
+    ON CONFLICT (id) DO NOTHING;
+  UPDATE public.users SET role = 'owner' WHERE id = ow;
+  INSERT INTO public.merchants(id, owner_user_id, name, status, type)
+    VALUES (bm, bu, '1352 both-legs merchant', 'active', 'restaurant');
+  INSERT INTO public.drivers(id, user_id, full_name, is_active, is_verified, verification_status)
+    VALUES (bd, bu, '1352 both-legs driver', true, true, 'verified');
+  INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by)
+    VALUES ('individual', 'merchant', bm, 2, ow),
+           ('individual', 'driver', bd, 9, ow);
+  CREATE TEMP TABLE t1352both AS SELECT ow AS ow, bu AS bu, bm AS bm, bd AS bd;
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account_type', 'merchant', 3, 'EGP', CURRENT_DATE - 30, true),
+           ('account_type', 'driver',   7, 'EGP', CURRENT_DATE - 30, true);
+END $$;
+\i supabase/migrations/1352_commission_single_source.sql
+DO $$
+DECLARE
+  ow uuid; bu uuid; bm uuid; bd uuid; v jsonb;
+BEGIN
+  SELECT ow, bu, bm, bd INTO ow, bu, bm, bd FROM t1352both;
+  ASSERT public._resolve_commission_rate('merchant', bm, NULL) = 2,
+    '1352: both-legs merchant individual rate did not convert at 2';
+  ASSERT public._resolve_commission_rate('driver', bd, NULL) = 9,
+    '1352: both-legs driver individual rate was dropped or priced at the merchant rate';
+  ASSERT EXISTS (SELECT 1 FROM public.commission_rules
+                  WHERE entity_type = 'account' AND entity_key = 'merchant:' || bu::text
+                    AND rate = 2 AND is_active),
+    '1352: merchant typed override missing after conversion';
+  ASSERT EXISTS (SELECT 1 FROM public.commission_rules
+                  WHERE entity_type = 'account' AND entity_key = 'driver:' || bu::text
+                    AND rate = 9 AND is_active),
+    '1352: driver typed override missing after conversion';
+  -- Owner-set individual per leg: the second write must not overwrite the first.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.owner_set_individual_rate('merchant', bm, 2.50, '1352 both-legs fixture');
+  ASSERT (v->>'ok')::boolean, '1352: owner_set_individual_rate merchant refused: ' || v::text;
+  v := public.owner_set_individual_rate('driver', bd, 9.50, '1352 both-legs fixture');
+  ASSERT (v->>'ok')::boolean, '1352: owner_set_individual_rate driver refused: ' || v::text;
+  RESET ROLE;
+  ASSERT public._resolve_commission_rate('merchant', bm, NULL) = 2.50,
+    '1352: owner-set driver individual rate overwrote the merchant leg';
+  ASSERT public._resolve_commission_rate('driver', bd, NULL) = 9.50,
+    '1352: owner-set driver individual rate did not reach the driver leg';
+END $$;
+ROLLBACK;
+
 BEGIN;
 DO $$
 DECLARE
@@ -170,7 +239,13 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', ow::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
   SET LOCAL ROLE authenticated;
-  PERFORM public.set_commission_rate('account', mu::text, 5);
+  BEGIN
+    PERFORM public.set_commission_rate('account', mu::text, 5);
+    RAISE EXCEPTION '1352: uid-only account override key was accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'Invalid account key%' THEN RAISE; END IF;
+  END;
+  PERFORM public.set_commission_rate('account', 'merchant:' || mu::text, 5);
   v := public.owner_set_platform_rate('driver', 6, '1352 fixture');
   ASSERT (v->>'ok')::boolean, '1352: owner_set_platform_rate refused: ' || v::text;
   -- The third copy is no longer writable.
@@ -245,7 +320,7 @@ BEGIN
   -- was actually charged.
   UPDATE public.commission_rules SET is_active = false
    WHERE (entity_type = 'account_type' AND entity_key = 'merchant')
-      OR (entity_type = 'account' AND entity_key = mu::text)
+      OR (entity_type = 'account' AND entity_key IN ('merchant:' || mu::text, mu::text))
       OR (entity_type = 'governorate' AND entity_key = 'merchant:' || gov1::text);
   BEGIN
     PERFORM public._resolve_commission_rate('merchant', m1, dist);

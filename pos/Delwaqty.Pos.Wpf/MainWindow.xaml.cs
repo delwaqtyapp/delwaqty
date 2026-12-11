@@ -674,6 +674,15 @@ namespace Delwaqty.Pos.Wpf
             StockResults.ItemsSource = DoSearch(StockSearchBox.Text);
         }
 
+        /// <summary>
+        /// The reorder list: tracked products at or below the alert threshold, from the local
+        /// catalogue only. Read-only and offline; the supplier order is copied, never sent.
+        /// </summary>
+        private void LowStock_Click(object sender, RoutedEventArgs e)
+        {
+            new LowStockWindow(_products) { Owner = this }.ShowDialog();
+        }
+
         private async void PriceChange_Click(object sender, RoutedEventArgs e)
         {
             if (!await EnsureSellingAllowedAsync()) return; // price mutation: license-gated

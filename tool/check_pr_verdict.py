@@ -288,7 +288,13 @@ def error_annotation(line):
     # GitHub decodes %XX in workflow-command data, so a literal %0A inside a parsed field would
     # render as a line break within the annotation text. Escaping % closes even that; the rest of
     # the sentence stays readable as written.
-    return '::error::%s' % line.replace('%', '%25')
+    # A parsed field can also carry a real newline, and a line that begins with :: is a workflow
+    # command in its own right. Both are neutralised here rather than trusted not to occur: what
+    # comes out is one line holding one command whatever the field held. %3A decodes to : in the
+    # rendered text, so the sentence still reads as it was written.
+    line = line.replace('%', '%25')
+    line = line.replace('\r', ' ').replace('\n', ' ')
+    return '::error::%s' % line.replace('::', '%3A%3A')
 
 
 def self_test():
@@ -334,6 +340,29 @@ def self_test():
     if not ok:
         failures.append('the annotation did not escape a literal %%: %r'
                         % error_annotation('no verdict %0A forged'))
+
+    # Two more fields a comment can carry: a real newline, and a :: sequence. A line that begins
+    # with :: is a workflow command, so either one would let a parsed field speak as a second
+    # command on its own line. Asserted as the rule - one line, one command, and it is the error
+    # command - rather than as the absence of the symptom that happened to be seen first.
+    # Each case carries one of the two and not the other, so reverting either rule reddens exactly
+    # one case and the FAIL names the rule that went. The field that carries both at once, a
+    # newline followed by ::error::, is the sum of the two and is covered by them together.
+    prefix = '::error::'
+
+    checks += 1
+    ann = error_annotation('no verdict on\nforged command')
+    ok = ann.startswith(prefix) and '\n' not in ann and '\r' not in ann
+    print('%-4s %-46s' % ('ok' if ok else 'FAIL', 'the annotation survives a newline in the field'))
+    if not ok:
+        failures.append('a newline in the field produced %r, which is more than one line' % ann)
+
+    checks += 1
+    ann = error_annotation('no verdict on ::error::forged')
+    ok = ann.startswith(prefix) and '::' not in ann[len(prefix):]
+    print('%-4s %-46s' % ('ok' if ok else 'FAIL', 'the annotation survives a :: in the field'))
+    if not ok:
+        failures.append('a :: in the field produced %r, which carries a second command' % ann)
 
     if failures:
         print('\nSELF-TEST FAILED - %d of %d checks did not fire as expected:\n%s'

@@ -87,7 +87,11 @@ case "$url" in
   */comments*)
     n=$(cat "$SIM_DIR/ncomments" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$SIM_DIR/ncomments"
     IFS='|' read -r -a lists <<< "$SIM_COMMENTS_SEQ"
-    if [ "$n" -le "${#lists[@]}" ]; then printf '%s\n' "${lists[$((n-1))]}"; else printf '%s\n' "${lists[${#lists[@]}-1]}"; fi
+    if [ "$n" -le "${#lists[@]}" ]; then sel="${lists[$((n-1))]}"; else sel="${lists[${#lists[@]}-1]}"; fi
+    # FAIL is the read that cannot be answered: curl exits non-zero, as it does on a rate limit or a
+    # network failure. Without it no case could ever exercise the caller that ignores the failure.
+    if [ "$sel" = "FAIL" ]; then exit 1; fi
+    printf '%s\n' "$sel"
     exit 0 ;;
   */check-runs/*)
     b="${body#@}"; echo "PATCHED $url $(cat "$b" 2>/dev/null | tr -d '\n')" >> "$SIM_DIR/patched.log"
@@ -280,6 +284,16 @@ def twice_then(conclusion, text=None):
     return check
 
 
+def failed_and_published_nothing(work, out):
+    """A read that cannot be answered must end the step, not publish from the gate's exit code.
+
+    The harness hands the check the step's output rather than its status, so the assertion is the
+    pair that matters together: nothing was published, and the output carries the read failure.
+    """
+    made = bodies(work, "created.log") + bodies(work, "patched.log")
+    return (not made) and ("could not be read" in out)
+
+
 CASES = [
     case("push, no run, no verdict: the placeholder is created",
          env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT), created_in_progress),
@@ -352,6 +366,13 @@ CASES = [
              SIM_COMMENTS_SEQ=comments((5, "VERDICT: GO\nHEAD: " + HEAD + "\nAPPROVED BY: code reviewer")),
              GATE_RC_SEQ="4", GATE_OUT_SEQ="HEAD 21cd2e0e: no GO verdict states PRODUCED BY a registered lane"),
          patched_with(conclusion="failure", text="no GO verdict states PRODUCED BY")),
+    # The comment list answers once and then cannot be read. read_verdicts returns 1 on that read,
+    # and the caller must end the step: a published conclusion from a freshness comparison that never
+    # happened is a green with no evidence behind it.
+    case("the comment list fails on the second read: the step ends and publishes nothing",
+         env(SIM_COMMENTS_SEQ=NO_COMMENTS + "|FAIL"),
+         failed_and_published_nothing),
+
 ]
 
 RACE_CASES = {"a GO lands while the script runs: the gate is read again and it passes",
@@ -369,6 +390,12 @@ def prepare(tmp):
     with open(os.path.join(tmp, "tool", "merge_gate.sh"), "w") as fh:
         fh.write(STUB_GATE)
     os.chmod(os.path.join(tmp, "tool", "merge_gate.sh"), 0o755)
+    # The step calls this one for real: it is the comment-path decision, not a stub, and without it
+    # in the working directory the step fails for a reason that has nothing to do with the case.
+    decision = os.path.join(ROOT, "tool", "gate_comment_decision.sh")
+    if os.path.exists(decision):
+        shutil.copyfile(decision, os.path.join(tmp, "tool", "gate_comment_decision.sh"))
+        os.chmod(os.path.join(tmp, "tool", "gate_comment_decision.sh"), 0o755)
 
 
 def fresh(tmp, tag):

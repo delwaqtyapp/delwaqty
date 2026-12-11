@@ -1094,6 +1094,24 @@ abstract class AppLocalizations {
   /// **'Discover Around You'**
   String get discoverNearby;
 
+  /// No description provided for @homeHeadline.
+  ///
+  /// In en, this message translates to:
+  /// **'Delwaqty .. everything you need'**
+  String get homeHeadline;
+
+  /// No description provided for @homeHeadlineSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Restaurants • stores • services .. and more'**
+  String get homeHeadlineSub;
+
+  /// No description provided for @discoverBest.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover the best'**
+  String get discoverBest;
+
   /// No description provided for @nearbySubtitle.
   ///
   /// In en, this message translates to:

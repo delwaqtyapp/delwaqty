@@ -28,13 +28,15 @@ Each item names the code path it exercises and the expected result.
 
 ## 3. Selling (online)
 - [ ] Build a sale of 3 items, pay exact cash: receipt totals correct, stock
-      decrements, sale visible in the web dashboard's pos_sales.
+      decrements on the server after sync (the till's shown stock updates on
+      the next pull; local stock is not decremented by the sale itself —
+      known defect), sale visible in the web dashboard's pos_sales.
 - [ ] Split payment (cash + InstaPay): pos_sale_payments has both rows.
 - [ ] Deferred sale (أجل) to a named customer: debt ledger charge appears,
       customer balance correct on next pull.
 - [ ] Partial debt payment: balance decreases by exactly the payment.
-- [ ] Void a sale: stock restored, void_restore move logged, dashboard shows
-      the sale voided.
+- [ ] Void a sale: server stock restored after sync, void_restore move
+      logged, dashboard shows the sale voided.
 
 ## 4. Offline-first (the core promise)
 - [ ] Pull the network cable / disable Wi-Fi. Sell 2 items: sale completes

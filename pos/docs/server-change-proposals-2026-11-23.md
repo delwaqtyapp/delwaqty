@@ -1,5 +1,9 @@
 # Server change proposals from the desktop review pass (2026-11-23)
 
+> Historical (2026-11-23). Parts were later implemented under numbered
+> migrations (e.g. staff identity 631/643/662); do not read any item here as
+> still open without checking the migration ledger.
+
 From the code-review/security-review fix round on `work/pos-cashier`
 (client fixes #114–#120). These are PROPOSALS for the builder agent, who
 owns migration numbering. None of them are applied or numbered here.

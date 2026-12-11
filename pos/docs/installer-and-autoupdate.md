@@ -1,11 +1,12 @@
 # Installer and auto-update path — Delwaqty POS
 
-> STATUS: design notes only. The in-app auto-update (OTA) is NOT part of the
-> current cashier release. A new build is installed by hand over the old one
-> (same installer, the data folder is kept). Release assets are build-numbered
-> files on the development release; the cashier never touches versions.json.
+> STATUS: implemented. OTA reads versions.json from the rolling GitHub release
+> (same contract as the Flutter apps), verifies SHA-256 before installing, and
+> refuses to install without a checksum. Installing by hand over the old one
+> also works (same installer, the data folder is kept). The design notes below
+> are the original scheme; where they differ from OtaUpdate.cs, the code wins.
 
-Constraints from the market: weak shop PCs, some still on Windows 7, metered
+Constraints from the market: weak shop PCs (Windows 10+), metered
 connections, no IT staff. The install and update path must be one file, one
 click, and resumable.
 
@@ -16,12 +17,12 @@ Why Inno Setup over MSIX/ClickOnce/Squirrel:
 - ClickOnce works on Win7 but installs per-user into an obfuscated path and
   its update CDN story is poor on flaky connections.
 - Squirrel.Windows is unmaintained and shaky on Win7.
-- Inno Setup produces a single small `DelwaqtyPosSetup.exe`, runs on Win7 SP1+,
-  supports Arabic UI, silent install for remote support, and can bundle the
-  .NET Framework 4.8 web bootstrapper for machines that lack it.
+- Inno Setup produces a single small `DelwaqtyPosSetup.exe` for the
+  net8.0-windows self-contained build (Windows 10+), supports Arabic UI and
+  silent install for remote support.
 
-Deliverable script (to add as `pos/installer/delwaqty.iss` when built on
-Windows):
+Deliverable script: `pos/installer/delwaqty.iss` (exists; built in CI by the
+pos-windows workflow, "Compile installers"):
 - AppId GUID fixed once, `DefaultDirName={autopf}\DelwaqtyPos`.
 - Files: the `net8.0-windows` self-contained build (Windows 10+). The
   Windows 7 / net48 installer is retired (owner decision, Nov 28 2026).
@@ -31,11 +32,10 @@ Windows):
 - Data directory: `{commonappdata}\DelwaqtyPos` (writable, survives updates);
   first-run code creates it and the SQLite files live there, never next to
   the exe.
-- Prerequisite check: .NET 4.8 registry probe
-  (`HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full\Release >= 528040`),
-  download the bootstrapper only when missing.
+- Prerequisite check: Windows 10+ only; the net8.0-windows build is
+  self-contained, so there is no .NET Framework 4.8 probe or bootstrapper.
 
-## Auto-update: manifest + swap-on-restart
+## Auto-update: manifest + swap-on-restart (original design, historical)
 
 Simplest scheme that survives weak connections, no third-party updater:
 

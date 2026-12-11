@@ -151,26 +151,69 @@ producers_at_head() {
 # the risk. The field is read from the producing lane's verdict, not from an approver's, and from the
 # newest such verdict because that is the one the winning-verdict rule already trusts.
 rationale_at_head() {
-  local n i body cid praw rat best="" bestid=-1
+  local n i body cid ccre cupd praw rat best="" bestid=-1 bestupd=0 bestcre=0
   n=$(jq 'length' "$1")
   for ((i=0; i<n; i++)); do
     body=$(jq -r --argjson i "$i" '.[$i].body // ""' "$1")
     [ "$(verdict_of "$body")" = "GO" ] || continue
     names_tree "$(field_of "$body" "HEAD" | tr -d ' ')" "$2" || continue
-    # The producing lane's OWN verdict: APPROVED BY is that lane, and PRODUCED BY names it too. A
-    # rationale written on an approver's verdict is not this field - the approvers' judgement is the
-    # signature itself, and this is the account the lane that wrote the change owes.
-    [ "$(lane_canon "$(norm "$(field_of "$body" "APPROVED BY")")")" = "$(lane_canon "$3")" ] || continue
+    if [ "$MUTANT" = "rationale_whole_approver" ]; then
+      [ "$(lane_canon "$(norm "$(field_of "$body" "APPROVED BY")")")" = "$(lane_canon "$3")" ] || continue
+    else
+      local -a al=(); mapfile -t al < <(approver_lanes "$(field_of "$body" "APPROVED BY")")
+      [ "${#al[@]}" -eq 1 ] || continue
+      [ "${al[0]}" = "$(lane_canon "$3")" ] || continue
+    fi
     praw=$(field_of "$body" "PRODUCED BY")
     [ -n "$praw" ] || continue
-    printf '%s\n' "$(canon_set "$praw")" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
-      | grep -qxF -- "$(lane_canon "$3")" || continue
-    rat=$(field_of "$body" "SECURITY RATIONALE")
-    [ -n "$rat" ] || continue
+    if [ "$MUTANT" = "rationale_part_unfolded" ]; then
+      printf '%s\n' "$(canon_set "$praw")" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' \
+        | grep -qxF -- "$(lane_canon "$3")" || continue
+    else
+      local hit=0 part
+      while IFS= read -r part; do
+        [ -n "$(norm "$part")" ] || continue
+        [ "$(lane_canon "$part")" = "$(lane_canon "$3")" ] && hit=1
+      done < <(printf '%s\n' "$praw" | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+      [ "$hit" = 1 ] || continue
+    fi
+    # The comment id, so "newest" means newest.
     cid=$(jq -r --argjson i "$i" '(.[$i].id // ($i + 1))' "$1")
-    if [ "${cid:-0}" -gt "$bestid" ]; then bestid=$cid; best=$rat; fi
+    if [ "$MUTANT" = "rationale_newest_ignored" ]; then
+      rat=$(field_of "$body" "SECURITY RATIONALE")
+      [ -n "$rat" ] || continue
+      if [ "${cid:-0}" -gt "$bestid" ]; then bestid=$cid; best=$rat; bestupd=$(jq -r --argjson i "$i" '.[$i].updated // .[$i].at // 0' "$1"); bestcre=$(jq -r --argjson i "$i" '.[$i].at // 0' "$1"); fi
+    else
+      if [ "${cid:-0}" -gt "$bestid" ]; then bestid=$cid; best=$(field_of "$body" "SECURITY RATIONALE"); bestupd=$(jq -r --argjson i "$i" '.[$i].updated // .[$i].at // 0' "$1"); bestcre=$(jq -r --argjson i "$i" '.[$i].at // 0' "$1"); fi
+    fi
   done
-  printf '%s' "$best"
+  printf '%s\t%s\t%s\t%s' "${bestid:--1}" "${bestcre:-0}" "${bestupd:-0}" "$best"
+}
+
+# first_approval <comments.json> <head> <producer lane> -> "<id> <updated>" of the earliest GO at this
+# head from a lane that is not the producer, or empty. The earliest signature is what the rationale
+# has to have been read before: an approval given earlier cannot have read text written later.
+first_approval() {
+  local n i body cid cupd part hit bestid="" bestupd=""
+  n=$(jq 'length' "$1")
+  for ((i=0; i<n; i++)); do
+    body=$(jq -r --argjson i "$i" '.[$i].body // ""' "$1")
+    [ "$(verdict_of "$body")" = "GO" ] || continue
+    names_tree "$(field_of "$body" "HEAD" | tr -d ' ')" "$2" || continue
+    # The approving lane is the one that SIGNED, not the one that produced: every verdict on a
+    # money-path change carries the same PRODUCED BY trailer, so that field cannot tell an approver
+    # from the producer. A GO whose signers are the producer alone is the producer signing itself.
+    hit=0
+    while IFS= read -r part; do
+      [ -n "$(norm "$part")" ] || continue
+      [ "$(lane_canon "$part")" = "$(lane_canon "$3")" ] && hit=1
+    done < <(approver_lanes "$(field_of "$body" "APPROVED BY")")
+    [ "$hit" = 1 ] && continue
+    cid=$(jq -r --argjson i "$i" '.[$i].id // ($i + 1)' "$1")
+    cupd=$(jq -r --argjson i "$i" '.[$i].updated // .[$i].at // 0' "$1")
+    if [ -z "$bestid" ] || [ "$cid" -lt "$bestid" ]; then bestid=$cid; bestupd=$cupd; fi
+  done
+  printf '%s %s' "${bestid:-}" "${bestupd:-}"
 }
 
 # names_tree <HEAD line value> <head> -> 0 when that HEAD line names the head being judged.
@@ -623,11 +666,21 @@ gate() {
       # producer, which refused every money change that lane authored - #1761 had no way through.
       # Whether the rationale says anything is the two approvers' judgement; the gate only checks that
       # one was written, and that it is long enough not to be a single word.
-      local rat; rat=$(rationale_at_head "$dir/comments.json" "$head" "$SECURITY_LANE")
+      local rline rat rid rcre rupd
+      rline=$(rationale_at_head "$dir/comments.json" "$head" "$SECURITY_LANE")
+      rid=${rline%%	*}; rline=${rline#*	}
+      rcre=${rline%%	*}; rline=${rline#*	}
+      rupd=${rline%%	*}; rat=${rline#*	}
       echo "SECURITY RATIONALE (from the producing lane's own GO at this head): ${rat:-absent}"
       if [ "$MUTANT" != "no_security_rationale" ]; then
         if [ -z "$rat" ]; then
           echo "REFUSED: this money-path change is produced by $SECURITY_LANE, and the producing lane's own GO at this head carries no SECURITY RATIONALE: line. The lane that produced it cannot approve it, so the change has to say what the risk is and what controls it: add SECURITY RATIONALE: to the verdict that lane posts."
+          fails=$((fails+1))
+        elif [ "$MUTANT" != "rationale_replaced_unchecked" ] && [ -n "$(first_approval "$dir/comments.json" "$head" "$SECURITY_LANE")" ] && [ "${rid:--1}" -gt "$(first_approval "$dir/comments.json" "$head" "$SECURITY_LANE" | cut -d" " -f1)" ]; then
+          echo "REFUSED: the producing lane's newest GO at this head is comment ${rid}, and the earliest approving GO at this head is comment $(first_approval "$dir/comments.json" "$head" "$SECURITY_LANE" | cut -d" " -f1). A rationale posted after a lane approved replaces what that lane read: the account of the risk has to be the one the approvers saw. Re-post the rationale before asking for signatures, or ask the approvers to sign again after it."
+          fails=$((fails+1))
+        elif [ "$MUTANT" != "rationale_edit_unchecked" ] && [ "${rupd:-0}" -gt "${rcre:-0}" ] && [ -n "$(first_approval "$dir/comments.json" "$head" "$SECURITY_LANE")" ] && [ "${rupd:-0}" -gt "$(first_approval "$dir/comments.json" "$head" "$SECURITY_LANE" | cut -d" " -f2)" ]; then
+          echo "REFUSED: the producing lane's rationale comment ${rid} was edited at ${rupd}, after the earliest approval at $(first_approval "$dir/comments.json" "$head" "$SECURITY_LANE" | cut -d" " -f2). An edit changes what is on record without changing the comment anyone signed. Re-post the rationale as a new comment and ask the approvers to sign again."
           fails=$((fails+1))
         elif [ "${#rat}" -lt 120 ]; then
           echo "REFUSED: the SECURITY RATIONALE: on the producing lane's own GO is ${#rat} characters. The floor of 120 is not a quality check - the two approvers judge what it says - but a rationale naming the failure mode and the control does not fit in fewer, while 'safe' and 'reviewed' do."
@@ -817,7 +870,10 @@ self_test() {
   jq -nc --argjson names "$(printf '%s\n' "${CH[@]}" | jq -R . | jq -s .)" '$names|map({name:.,status:"completed",conclusion:"success",app:(if .=="Harness suites" then "other-app" else "github-actions" end)})' > "$tmp/checks_foreign.json"
 
   # id is the comment id the refusal messages name, so a lane can find the verdict it has to re-post.
-  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at}'; }
+  # The third argument is when the comment was last EDITED. GitHub always returns updated_at; a
+  # fixture that does not pass one is an unedited comment, and an edited one is how the suite reaches
+  # the rule that a rationale must not change after a lane signed it.
+  cmt() { jq -nc --arg b "$1" --argjson at "${2:-1}" --argjson up "${3:-${2:-1}}" '{author:"delwaqtyapp", body:$b, at:$at, id:$at, updated:$up}'; }
   body() { printf 'HEAD: %s\nVERDICT: %s\nAPPROVED BY: %s\nPRODUCED BY: %s' "$1" "$2" "$3" "$4"; }
   # The same body as written on Windows: every line ends CRLF. Not a hypothetical - a verdict posted
   # through the web form arrives that way, and its GO stopped counting.
@@ -1305,6 +1361,29 @@ SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'securit
 SECURITY RATIONALE: Looks safe." 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zsec3.json"
   run_case "zsec3 a one-word rationale is refused, and the refusal says the floor" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zsec3.json" "" "The floor of 120 is not a quality check"
 
+  # The three review Minors on the rationale lookup, each as a case that failed before its fix.
+  w "$(cmt "$(body "$head" GO 'security lane' 'security lane')
+SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zmin1.json"
+  run_case "zmin1 the producer spells itself with the alias and carries a rationale" 0 "$tmp/money.json" "security reviewer" "" "$tmp/zmin1.json" "" "GATE PASS"
+  w "$(cmt "$(body "$head" GO 'security reviewer | security-reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zmin2.json"
+  run_case "zmin2 the producer signs APPROVED BY in two spellings of its own lane" 0 "$tmp/money.json" "security reviewer" "" "$tmp/zmin2.json" "" "GATE PASS"
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')" 4)" > "$tmp/zmin3.json"
+  run_case "zmin3 the producer withdraws its rationale in a newer GO at the same head" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zmin3.json" "" "carries no SECURITY RATIONALE:"
+  # The rationale must be the one the approvers read, and it must not have changed since they read
+  # it. Two routes change what is on record after a signature: a replacement posted as a new comment
+  # (the newest GO moves, the signature does not) and a silent edit of the same comment (nothing moves
+  # at all). Neither is visible in a count of GOs, which is why both are checked against the id and
+  # updated_at of the EARLIEST approving GO: an approval given earlier cannot have read text written
+  # later, and it cannot have read a version that was edited after it.
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 1)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 5)" > "$tmp/zmin4.json"
+  run_case "zmin4 the producer replaces its rationale in a newer GO after a lane approved" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zmin4.json" "" "A rationale posted after a lane approved replaces what that lane read"
+  w "$(cmt "$(body "$head" GO 'security reviewer' 'security reviewer')
+SECURITY RATIONALE: $RAT" 1 9)" "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer')" 2)" "$(cmt "$(body "$head" GO 'cashier-lane' 'security reviewer')" 3)" > "$tmp/zmin5.json"
+  run_case "zmin5 the producer edits its rationale after a lane approved" 2 "$tmp/money.json" "security reviewer" "" "$tmp/zmin5.json" "" "was edited at 9, after the earliest approval at 2"
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1366,6 +1445,11 @@ mutations() {
   mutate no_marker_strict zmk
   mutate no_anchoring zab zac zad zae zaf zag
   mutate no_security_rationale zsec1 zsec3
+  mutate rationale_part_unfolded zmin1
+  mutate rationale_whole_approver zmin2
+  mutate rationale_newest_ignored zmin3
+  mutate rationale_replaced_unchecked zmin4
+  mutate rationale_edit_unchecked zmin5
   # The relaxation itself. With this mutant the producer-is-security branch never runs, the old rule
   # applies, and a money change the security lane produced is refused again - which is what case h
   # exists to catch. A rule that only ever adds a case is a rule nobody has watched revert.
@@ -1643,7 +1727,7 @@ live() {
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
 
   api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
+    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), updated:((.updated_at // .created_at)|fromdateiso8601), id:(.id // 0)} ]' \
     > "$dir/comments.json"
 
   api "$api/commits/$head/check-runs?per_page=100" |

@@ -55,6 +55,20 @@ scan() {
   printf '%s' "$out"
 }
 
+allowlist_keys() {
+  # One `path:sha1` per allowlist entry, sorted, so the digest depends on which
+  # lines are audited and not on their order, their line numbers or their reasons.
+  # The format is `path:linenumber:sha1` on master and
+  # `path:linenumber:sha1:reason` in the branch that adds reasons, and both parse
+  # the same way here: field 1 is the path, field 3 is the content hash.
+  [ -f "$ALLOWLIST" ] || return 0
+  awk -F: 'NF >= 3 && $1 !~ /^#/ { print $1 ":" $3 }' "$ALLOWLIST" | LC_ALL=C sort
+}
+
+allowlist_digest() {
+  allowlist_keys | sha256sum | cut -d' ' -f1
+}
+
 line_key() {
   # Builds the allowlist key `path:linenumber:sha1(content)` for one
   # `path:linenumber:content` grep hit.
@@ -175,6 +189,39 @@ self_test() {
     return 1
   fi
   chmod 644 "$tmp/lib/unreadable.dart"
+
+  # The real allowlist is pinned by a digest, and this is the only case that makes
+  # an addition to it visible. Every other allowlist case below runs against a
+  # fixture list, so before this one a new entry could be added with a real hash
+  # and no test anywhere would fail: a list that grows by one plausible line is the
+  # same shape as a guard that looks present and is not.
+  local real_allowlist="$SCRIPT_DIR/pharmacy_purge_guard_allowlist.txt"
+  local baseline="$SCRIPT_DIR/pharmacy_purge_guard_allowlist_baseline.txt"
+  local want got
+  if [ ! -f "$baseline" ]; then
+    echo "self-test FAIL: the allowlist baseline is missing ($baseline)" >&2
+    return 1
+  fi
+  want="$(grep -v '^#' "$baseline" | tr -d '[:space:]')"
+  if [ -z "$want" ]; then
+    echo "self-test FAIL: the allowlist baseline carries no digest" >&2
+    return 1
+  fi
+  got="$(ALLOWLIST="$real_allowlist" allowlist_digest)"
+  if [ "$want" != "$got" ]; then
+    echo "self-test FAIL: the audited allowlist changed (now $got, baseline $want)." >&2
+    echo "  Re-audit every new entry and update tool/pharmacy_purge_guard_allowlist_baseline.txt" >&2
+    echo "  in the same commit, so the addition is a line in a diff rather than a silent widening." >&2
+    return 1
+  fi
+  # And the check can fail: one added entry moves the digest. A pin nobody has
+  # seen refuse is an assertion, not a check.
+  cp "$real_allowlist" "$tmp/allowlist-grown.txt"
+  printf '%s\n' 'lib/example.dart:1:0000000000000000000000000000000000000000:an entry nobody audited' >> "$tmp/allowlist-grown.txt"
+  if [ "$(ALLOWLIST="$tmp/allowlist-grown.txt" allowlist_digest)" = "$want" ]; then
+    echo "self-test FAIL: adding an entry did not move the allowlist digest" >&2
+    return 1
+  fi
 
   echo "pharmacy purge guard: self-test passed"
 }

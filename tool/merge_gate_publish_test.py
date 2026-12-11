@@ -34,6 +34,10 @@ WORKFLOW = os.path.join(ROOT, ".github", "workflows", "merge-gate.yml")
 HEAD = "21cd2e0e18b0a380467cb6b98f5442e0d2f45788"
 SHORT = HEAD[:12]
 OTHER = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+# The code that judged the head: master's tip at the moment of the checkout, not the pull
+# request's base. It has to appear in the check run's own summary or the run is auditable only
+# to a date.
+CODE_SHA = "c0de0000c0de0000c0de0000c0de0000c0de0000"
 
 NOVERDICT = "HEAD 21cd2e0e: no GO verdict states PRODUCED BY this head - NO VERDICT YET"
 REFUSAL = "HEAD 21cd2e0e: REFUSED: security lane posted a HOLD and has not posted a GO of its own naming this head since"
@@ -202,6 +206,7 @@ def env(**kw):
     base = {"GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "delwaqtyapp/delwaqty",
             "PR_NUMBER": "1600", "EVENT_HEAD": HEAD, "EVENT_NAME": "pull_request",
             "COMMENT_BODY": "", "SIM_HEAD": HEAD, "SIM_COMMENTS_SEQ": NO_COMMENTS,
+            "CODE_SHA": CODE_SHA, "CODE_BRANCH": "master",
             "SIM_RUNS": json.dumps(RUN["none"]),
             "GATE_RC_SEQ": "0", "GATE_OUT_SEQ": PASSED}
     base.update(kw)
@@ -214,6 +219,24 @@ def created_in_progress(work, out):
     return (len(made) == 1 and made[0][1].get("status") == "in_progress"
             and "conclusion" not in made[0][1]
             and ("no verdict names %s yet (pull_request)" % SHORT) in made[0][1]["output"]["title"])
+
+
+def created_names_code_sha(work, out):
+    """Every summary starts with the code that judged the head.
+
+    Without this the run says a head was judged and when, and not which rule judged it - which
+    is the question a reviewer asks when two runs at the same head disagree, and the one thing
+    a run pinned to a moving branch has to answer for itself.
+    """
+    made = bodies(work, "created.log")
+    if len(made) != 1:
+        return False
+    summary = made[0][1]["output"]["summary"]
+    # First, not merely present: this case is the no-verdict placeholder, and a code note buried
+    # after the placeholder paragraph is not the summary naming its code at the top.
+    return (summary.startswith("gate code: master@" + CODE_SHA)
+            and "not the pull request base" in summary
+            and summary.index("gate code:") < summary.index("No verdict names this head yet"))
 
 
 def created_in_progress_stale(work, out):
@@ -283,6 +306,8 @@ def twice_then(conclusion, text=None):
 CASES = [
     case("push, no run, no verdict: the placeholder is created",
          env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT), created_in_progress),
+    case("the created run names the code that judged the head, in its summary",
+         env(GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT), created_names_code_sha),
     case("push rerun on an unreviewed head: the placeholder is left alone",
          env(SIM_RUNS=json.dumps(RUN["placeholder"]), GATE_RC_SEQ="1", GATE_OUT_SEQ=NOVERDICT), nothing),
     case("push rerun on a head that was signed and is no longer: back to waiting, withdrawal recorded",

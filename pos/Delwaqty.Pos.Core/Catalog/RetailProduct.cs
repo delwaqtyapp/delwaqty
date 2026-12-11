@@ -1,3 +1,5 @@
+using System;
+
 namespace Delwaqty.Pos.Core.Catalog
 {
     /// <summary>
@@ -14,5 +16,37 @@ namespace Delwaqty.Pos.Core.Catalog
         public string Barcode;
         public string SearchNorm;
         public string UpdatedAt;
+
+        // 1264: the columns the widened pull carries. Each one is null/absent on a row that
+        // came from a pull older than 1264, which is why none of them is required here.
+        public string Category;
+        /// <summary>piece, kg, g, litre or pack - null when the server has not sent one yet.</summary>
+        public string Unit;
+        public decimal? CompareAtPrice;
+        public string ImageUrl;
+        public string Sku;
+        public bool Available = true;
+
+        /// <summary>Units this build knows how to price and sell.</summary>
+        public static readonly string[] KnownUnits = { "piece", "kg", "g", "litre", "pack" };
+
+        /// <summary>
+        /// True when this till understands the product's unit: either the server has not
+        /// sent one (a pull from before 1264, which means a piece), or it is one of
+        /// <see cref="KnownUnits"/>. A unit from a newer server that this build does not
+        /// know is NOT guessed at: the price is per unit, so pricing an unknown unit as a
+        /// piece is a wrong bill rather than a missing feature.
+        /// </summary>
+        public bool UnitRecognised
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Unit)) return true;
+                return Array.IndexOf(KnownUnits, Unit) >= 0;
+            }
+        }
+
+        /// <summary>A product this till may put on a sale line at all.</summary>
+        public bool SellableAtThisTill { get { return Available && UnitRecognised; } }
     }
 }

@@ -6,17 +6,40 @@ name: Production invariant asserts (read-only, daily)
 # production once a day, read-only, and nothing else. No dump, no artifact, no BYPASSRLS of its own.
 #
 # The list is the repository's own tool/chain_invariant_asserts.txt, so the functions asserted here
-# and the functions asserted in the build are the same functions and cannot drift apart. A missing
-# entry is not a silent pass: an entry whose function does not exist on production FAILS this job.
+# and the functions asserted in the build are the same functions and cannot drift apart.
+#
+# FIVE OUTCOMES, AND ONLY ONE OF THEM IS GREEN.
+#
+#   * the list is missing              -> RED. Not "no invariants": a tree with no list cannot say
+#                                         what it checks.
+#   * the list cannot be read          -> RED. Same reason, different cause, different message.
+#   * a line is not `<number> <name>`  -> RED, naming the line. A malformed line used to be skipped
+#                                         in silence: `read -r number name` read the whole line into
+#                                         `number`, left `name` empty, and the loop moved on.
+#   * the list is empty                -> NEITHER: the `declared` job annotates "0 asserts ran" and
+#                                         the `assert` job is SKIPPED. An empty list is a legitimate
+#                                         state, and a red every night for it is how a red stops
+#                                         meaning anything - but a green run that asserted nothing
+#                                         is worse, because it reads as proof. A skipped job cannot
+#                                         be mistaken for a run that passed.
+#   * asserts ran and every one held   -> GREEN, and the summary says "N asserted, 0 failed".
+#   * an assert raised                 -> RED, carrying the assertion's own message.
+#
+# WHAT AN ASSERT MUST BE. It proves itself by RAISING on violation. Its return value is never read
+# and never printed. The earlier shape of this file printed the value and fell back to `ok` when the
+# value was empty, which made a function that checks nothing indistinguishable from one that checks
+# everything.
+#
+# NO KILL SWITCH. There is deliberately no `vars.INVARIANTS_ENABLED` gate. A switch that turns off
+# the job proving production still holds its invariants is a switch someone flips to make a red go
+# away, and after that the green means nothing. If this job must stop, the honest act is to delete
+# the schedule, which is a change in this file and shows up in review.
 #
 # READ-ONLY, MECHANICALLY. The session runs with default_transaction_read_only=on, so a write of any
-# kind raises instead of happening. The role is the same dedicated read-only role the nightly dump
-# uses (environment "backup", secrets PGUSER/PGPASSWORD); nothing here is given a credential of its
-# own, and nothing here is granted a wider one.
-#
-# An empty list is a warning, not a failure: it means no invariant is declared yet, and a red job
-# every night for a list that is legitimately empty is how a red stops meaning anything. It is
-# loud in the log and in the run summary instead.
+# kind raises instead of happening. `client_min_messages=error` keeps NOTICEs out of the log, so the
+# only message that can appear there is an assertion's own. The role is the same dedicated read-only
+# role the nightly dump uses (environment "backup", secrets PGUSER/PGPASSWORD); nothing here is
+# given a credential of its own, and nothing here is granted a wider one.
 on:
   workflow_dispatch:
   schedule:
@@ -26,8 +49,71 @@ permissions:
   contents: read
 
 jobs:
+  declared:
+    name: read the invariant list
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      declared: ${{ steps.read.outputs.declared }}
+      count: ${{ steps.read.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read and validate the list
+        id: read
+        run: |
+          set -uo pipefail
+          LIST=tool/chain_invariant_asserts.txt
+          if [ ! -e "$LIST" ]; then
+            echo "::error file=$LIST::$LIST does not exist. A missing list is not a list with no invariants in it: this run cannot say what it checked, so it does not pass."
+            exit 1
+          fi
+          if [ ! -f "$LIST" ] || [ ! -r "$LIST" ]; then
+            echo "::error file=$LIST::$LIST exists but is not a readable file."
+            exit 1
+          fi
+          set +e
+          entries=$(grep -Ev '^[[:space:]]*(#|$)' "$LIST"); rc=$?
+          set -e
+          if [ "$rc" -ge 2 ]; then
+            echo "::error file=$LIST::could not read $LIST (grep exit $rc)."
+            exit 1
+          fi
+          if [ -z "$entries" ]; then
+            echo "::warning file=$LIST::0 asserts ran: the list declares no invariants, so this run verified nothing. The asserts job is skipped, not green."
+            {
+              echo "## production invariants: 0 asserts ran"
+              echo
+              echo "\`$LIST\` declares no invariants, so the assert job was skipped. This run proves nothing about production, and it is reported as a skip rather than a pass for exactly that reason."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "declared=false" >> "$GITHUB_OUTPUT"
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bad=0
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            number=${line%%[[:space:]]*}
+            name=${line#*[[:space:]]}
+            if ! printf '%s' "$number" | grep -Eq '^[0-9]{3,4}$' \
+               || ! printf '%s' "$name" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$'; then
+              echo "::error file=$LIST::$line is not \`<migration number> <function name>\`. Nothing was asserted."
+              bad=$((bad+1))
+            fi
+          done <<< "$entries"
+          if [ "$bad" -ne 0 ]; then
+            echo "$bad malformed line(s) in $LIST. Nothing was asserted, and a malformed line is not a skipped entry."
+            exit 1
+          fi
+          count=$(printf '%s\n' "$entries" | wc -l | tr -d ' ')
+          echo "declared=true" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "## production invariants: $count declared" >> "$GITHUB_STEP_SUMMARY"
+
   assert:
     name: run the invariant asserts against production
+    needs: declared
+    if: needs.declared.outputs.declared == 'true'
     environment: backup
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -36,8 +122,9 @@ jobs:
       PGPORT: "5432"
       PGDATABASE: postgres
       PGSSLMODE: require
-      # Any statement that tries to write raises here instead of running.
-      PGOPTIONS: '-c default_transaction_read_only=on'
+      # Any statement that tries to write raises here instead of running, and NOTICEs stay out of
+      # the log so the only thing that can appear there is an assertion's own message.
+      PGOPTIONS: '-c default_transaction_read_only=on -c client_min_messages=error'
     steps:
       - uses: actions/checkout@v4
 
@@ -63,7 +150,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17
 
-      - name: Read the list and run every assert
+      - name: Run every assert
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
@@ -71,24 +158,27 @@ jobs:
           set -uo pipefail
           PSQL=/usr/lib/postgresql/17/bin/psql
           LIST=tool/chain_invariant_asserts.txt
-          entries=$(grep -Ev '^[[:space:]]*(#|$)' "$LIST" || true)
-          if [ -z "$entries" ]; then
-            echo "::warning file=$LIST::the invariant list is empty, so this run asserted nothing. That is a warning, not a pass."
-            echo "## production invariants: nothing declared" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          set +e
+          entries=$(grep -Ev '^[[:space:]]*(#|$)' "$LIST"); rc=$?
+          set -e
+          if [ "$rc" -ge 2 ] || [ -z "$entries" ]; then
+            echo "::error file=$LIST::this job was gated on a non-empty list and the list is empty or unreadable now. Refusing to report a pass for a run that asserted nothing."
+            exit 1
           fi
           failed=0; ran=0
           while read -r number name; do
             [ -n "${name:-}" ] || continue
             ran=$((ran+1))
             echo "asserting $name (declared by $number)"
-            out=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT $name();" 2>&1); rc=$?
-            if [ "$rc" -ne 0 ]; then
+            if out=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT $name();" 2>&1); then
+              # The return value is not the evidence and is never printed. The assert proves itself
+              # by not raising; if it returns something and raises nothing, it asserted nothing.
+              echo "  ok"
+            else
+              rc=$?
               failed=$((failed+1))
               echo "::error file=$LIST::$name FAILED on production (exit $rc). Its own message follows, and it is the assertion's, not this job's:"
               printf '%s\n' "$out" | head -20
-            else
-              printf '  %s\n' "${out:-ok}"
             fi
           done <<< "$entries"
           {

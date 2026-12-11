@@ -2033,6 +2033,31 @@ def self_test():
     case("below the list's first number, no batch runs",
          ok and none_due.batches == [])
 
+    # The invariant list: absent, unreadable and empty are three states, and only the third means
+    # there is nothing to assert. Each of the first two used to read as [].
+    def refuses_list(path):
+        try:
+            read_invariants(path)
+            return False
+        except Refused:
+            return True
+
+    invdir = Path(tempfile.mkdtemp())
+    case("a missing invariant list is refused, not read as no invariants",
+         refuses_list(invdir / "absent.txt"))
+    empty_list = invdir / "empty.txt"
+    empty_list.write_text("# nothing is declared yet\n\n", encoding="utf-8")
+    case("an empty invariant list reads as no invariants", read_invariants(empty_list) == [])
+    unreadable = invdir / "unreadable.txt"
+    unreadable.write_text("1313 public._1313_default_acl_invariant\n", encoding="utf-8")
+    unreadable.chmod(0o000)
+    case("an unreadable invariant list is refused, not read as no invariants",
+         refuses_list(unreadable))
+    unreadable.chmod(0o600)
+    malformed = invdir / "malformed.txt"
+    malformed.write_text("1313 public._ok\nDROP TABLE platform_settings;\n", encoding="utf-8")
+    case("a malformed invariant line is refused", refuses_list(malformed))
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -2059,11 +2084,23 @@ INVARIANT_LINE = re.compile(r"^(\d{3,4})\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_]
 
 
 def read_invariants(path=INVARIANT_LIST):
-    """The assert functions to call, each with the migration number that installs it."""
+    """The assert functions to call, each with the migration number that installs it.
+
+    Absent, unreadable and empty are three different states, and only the third one means there is
+    nothing to assert. A missing or unreadable list REFUSES: a build that cannot say what it checked
+    has not checked anything, and `return []` made those two states indistinguishable from a list
+    that legitimately declares no invariants.
+    """
+    path = Path(path)
     if not path.exists():
-        return []
+        raise Refused("%s does not exist. A missing invariant list is not a list with no invariants "
+                      "in it: nothing can say what was checked, so nothing passes." % path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise Refused("%s exists but could not be read (%s)" % (path, exc))
     entries = []
-    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue

@@ -21,6 +21,14 @@
 # numbered migration is the wrong shape - one migration re-checking what another established - so
 # the check runs in the build, after every file, and a failure names the migration it broke after.
 #
+# An assert proves itself by RAISING on violation. Its return value is never read and never printed
+# by the build or by the daily job: a function that returns a string and raises nothing has
+# asserted nothing, and printing that string made the two indistinguishable.
+#
+# A name must be a plain identifier, optionally schema-qualified. The call cannot be quoted, so a
+# name carrying anything else is refused when the chain is built rather than at the point where a
+# migration is already failing.
+#
 # How to add one: the migration that installs the assert function adds its line here, in the same
 # change, using its final number and name. Nothing in the build hardcodes either.
 #

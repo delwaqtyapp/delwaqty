@@ -150,7 +150,12 @@ INVARIANT_LIST = am.INVARIANT_LIST
 
 
 def read_invariants(path=INVARIANT_LIST):
-    """The assert functions to call, each with the migration number that installs it."""
+    """The assert functions to call, each with the migration number that installs it.
+
+    The parser is the applier's, so there is one definition of what an entry is and one refusal for
+    a missing or unreadable list. A Refused becomes a SystemExit here because this is a build step:
+    it must stop the chain rather than be caught by whoever called it.
+    """
     try:
         return am.read_invariants(path)
     except am.Refused as exc:
@@ -170,25 +175,43 @@ def invariants_at(invariants, after):
     return am.invariants_due(invariants, after)
 
 
+INVARIANT_CALL_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+
+
 def invariant_call(name, after):
     """SQL that calls one invariant assert after one migration, and stops the build if it cannot.
 
     The \\warn marker names the migration, so a red run says "the invariant broke after 1313"
     rather than "a migration failed" - the log line and the failure line carry the same name.
+
+    Two guards, because they fail at different moments. A name that is not a plain identifier is
+    refused here, before any SQL exists: PERFORM cannot quote a call, so a name carrying an
+    apostrophe would produce a block that parses as something else and fails at the point where the
+    build is already failing. Every value that does reach SQL goes through am.sql_literal, so a
+    migration name with an apostrophe in it cannot close the RAISE literal either.
     """
+    if not INVARIANT_CALL_NAME.match(name or ""):
+        raise SystemExit("%r is not a function name. An entry is `<migration number> <function "
+                         "name>` and the name must be a plain identifier (optionally schema "
+                         "qualified); nothing is generated for it." % (name,))
     call = name + "()"
+    # Every value that reaches SQL goes through am.sql_literal, and the two that appear inside the
+    # RAISE message are passed as arguments to the RAISE rather than pasted into its format string:
+    # an apostrophe in a function name would otherwise close the literal and turn the message into a
+    # different statement, or a syntax error at the point where the build is already failing.
     return ("\\warn chain: invariant %s after %s\n"
             "DO $chain_invariant$\n"
             "BEGIN\n"
-            "  IF to_regprocedure('%s') IS NULL THEN\n"
-            "    RAISE EXCEPTION 'chain invariant %s is listed in tool/chain_invariant_asserts.txt "
-            "but no function %s exists after %s - it is not being checked, so the build stops here'"
-            ";\n"
+            "  IF to_regprocedure(%s) IS NULL THEN\n"
+            "    RAISE EXCEPTION 'chain invariant %% is listed in tool/chain_invariant_asserts.txt "
+            "but no function %% exists after %% - it is not being checked, so the build stops here',"
+            " %s, %s, %s;\n"
             "  END IF;\n"
             "  PERFORM %s;\n"
             "END\n"
             "$chain_invariant$;\n\n"
-            % (name, after, call, name, call, after, call))
+            % (name, after, am.sql_literal(call),
+               am.sql_literal(name), am.sql_literal(call), am.sql_literal(after), call))
 
 
 def append_invariants(parts, invariants, after):
@@ -225,8 +248,11 @@ def self_test():
     """The hook's own tests: the list parses, a bad line is refused, and the range rule holds."""
     failures = 0
 
+    total = 0
+
     def check(label, ok, detail=""):
-        nonlocal failures
+        nonlocal failures, total
+        total += 1
         if ok:
             print("self-test ok: " + label)
         else:
@@ -258,8 +284,29 @@ def self_test():
         except SystemExit:
             check("an entry with no migration number is refused", True)
 
-        check("a missing list reads as no invariants",
-              read_invariants(Path(tmp) / "absent.txt") == [], "it did not")
+        # Absent, unreadable and empty are three states, and only the third means there is nothing
+        # to assert. The first two used to read as [], which is what made a tree without a list
+        # indistinguishable from a tree that declares no invariants.
+        try:
+            read_invariants(Path(tmp) / "absent.txt")
+            check("a missing list is refused, not read as no invariants", False, "it was accepted")
+        except SystemExit:
+            check("a missing list is refused, not read as no invariants", True)
+
+        empty_list = Path(tmp) / "empty.txt"
+        empty_list.write_text("# nothing is declared yet\n\n", encoding="utf-8")
+        check("an empty list reads as no invariants", read_invariants(empty_list) == [], "it did not")
+
+        unreadable = Path(tmp) / "unreadable.txt"
+        unreadable.write_text("1313 public._1313_default_acl_invariant\n", encoding="utf-8")
+        unreadable.chmod(0o000)
+        try:
+            read_invariants(unreadable)
+            check("an unreadable list is refused", False, "it was accepted")
+        except SystemExit:
+            check("an unreadable list is refused", True)
+        finally:
+            unreadable.chmod(0o600)
 
     # The range rule, which is what stops the hook asserting an invariant against a database that
     # predates its definition: below its migration number the entry is not run at all.
@@ -300,10 +347,58 @@ def self_test():
     check("the marker names the invariant and the migration",
           "chain: invariant public._1313_default_acl_invariant after 1313_x.sql" in joined)
 
+    # An apostrophe in a name must reach SQL as a literal. Pasted into the RAISE message it closes
+    # the string, and the build stops with a syntax error instead of the message that says which
+    # invariant is missing.
+    try:
+        invariant_call("public._weird'name", "1313_x.sql")
+        check("a name that is not a plain identifier is refused before SQL is generated",
+              False, "it was accepted")
+    except SystemExit:
+        check("a name that is not a plain identifier is refused before SQL is generated", True)
+
+    quoted = invariant_call("public._ok", "1313_it's.sql")
+    check("an apostrophe in the migration name is escaped, not pasted into the literal",
+          "'1313_it''s.sql'" in quoted and "exists after 1313_it's.sql" not in quoted,
+          quoted[:400])
+    try:
+        import pglast
+        try:
+            pglast.parse_sql(quoted.replace("\\warn", "--"))
+            parsed = True
+            detail = ""
+        except Exception as exc:
+            parsed = False
+            detail = str(exc)[:200]
+        check("the block parses as SQL when the migration name carries an apostrophe", parsed,
+              detail)
+    except ImportError:
+        check("pglast is importable, so the block is parsed rather than eyeballed", False,
+              "pglast not importable")
+
+    # The workflow decides three of the four properties, so its text is checked here rather than
+    # trusted: a missing list, a printed return value and a green empty run are all in that file.
+    wf = Path(__file__).resolve().parent.parent / ".github/workflows/production-invariants.yml"
+    if wf.exists():
+        text = wf.read_text(encoding="utf-8")
+        check("the workflow refuses a missing list", '[ ! -e "$LIST" ]' in text)
+        check("the workflow refuses an unreadable list", '[ ! -r "$LIST" ]' in text)
+        check("the workflow does not print an assert's return value", "${out:-ok}" not in text)
+        check("the workflow reports 0 asserts ran for an empty list", "0 asserts ran" in text)
+        check("an empty list skips the asserts job instead of passing it",
+              "needs.declared.outputs.declared == 'true'" in text)
+        check("the read-only session also silences notices", "client_min_messages=error" in text)
+        # The header explains why there is no switch, so the check is for a gate expression rather
+        # than for the word: prose about the absence of a switch must not read as the switch.
+        check("there is no kill switch for the invariants job",
+              "${{ vars.INVARIANTS_ENABLED }}" not in text)
+    else:
+        check("the invariant workflow is in the tree", False, str(wf))
+
     if failures:
-        print("self-test: %d case(s) wrong" % failures)
+        print("self-test: %d of %d case(s) wrong" % (failures, total))
         return 1
-    print("self-test: 14 case(s) ok")
+    print("self-test: %d case(s) ok" % total)
     return 0
 
 

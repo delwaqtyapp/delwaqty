@@ -225,6 +225,25 @@
 
 1256 requires 749 896 595 908
 
+# Why 1338 requires 217 614 503 849 1234 749 533: it patches four function bodies
+# by pin and anchor, and each pin names the body that file leaves - accept_ride_request
+# as 217 rewrites it, driver_arrive as 614 gates it, cancel_order as 503 rewrites it,
+# and captain_report_customer_refused as 1234 leaves it. It widens the
+# rides_cancelled_by_check that 849 sets, writes a driver_earnings row of type
+# 'cancellation_compensation' (the kind 849 adds), posts the captain's commission
+# through 749's _dwallet_post and _resolve_commission_rate, and writes a
+# platform_commissions row of reference_type 'order_driver'. On a target missing any
+# of those the file raises rather than half-applying, but the raise is on the money
+# path and the dependency is real, so it is declared.
+1338 requires 217 614 503 849 1234 749 533
+
+# Why 1339 requires 919 on top of 1338 849 851 617 749 231: it re-emits
+# account_day_totals whole, and the body it re-emits is 919's (851's view plus
+# the direct-payment branch), guarded on that shape. On a target without 919
+# the guard refuses rather than silently dropping the sixth branch. The
+# _driver_withdrawable_balance patch is 749's body, already declared.
+1339 requires 1338 849 851 617 749 231 919
+
 1286 requires 749 896 1256
 
 1289 requires 749 1174 1256 1286

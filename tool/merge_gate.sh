@@ -1529,10 +1529,10 @@ PRODUCED BY: |" 2)" \
   # a different blob is a different change, and a path that is not there at all is a file the
   # reviewer never saw.
   local tp="lib/features/cart/presentation/cart_page.dart"
-  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}}}" > "$tmp/trees_same.json"
-  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-b\"}}}" > "$tmp/trees_diff.json"
-  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}}}" > "$tmp/trees_new.json"
-  printf '%s' "{\"$other\":{\"truncated\":true,\"blobs\":{\"$tp\":\"blob-a\"}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":\"blob-a\"}}}" > "$tmp/trees_trunc.json"
+  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{\"$tp\":{\"sha\":\"blob-a\",\"mode\":\"100644\",\"type\":\"blob\"}}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":{\"sha\":\"blob-a\",\"mode\":\"100644\",\"type\":\"blob\"}}}}" > "$tmp/trees_same.json"
+  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{\"$tp\":{\"sha\":\"blob-a\",\"mode\":\"100644\",\"type\":\"blob\"}}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":{\"sha\":\"blob-b\",\"mode\":\"100644\",\"type\":\"blob\"}}}}" > "$tmp/trees_diff.json"
+  printf '%s' "{\"$other\":{\"truncated\":false,\"blobs\":{}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":{\"sha\":\"blob-a\",\"mode\":\"100644\",\"type\":\"blob\"}}}}" > "$tmp/trees_new.json"
+  printf '%s' "{\"$other\":{\"truncated\":true,\"blobs\":{\"$tp\":{\"sha\":\"blob-a\",\"mode\":\"100644\",\"type\":\"blob\"}}},\"$head\":{\"truncated\":false,\"blobs\":{\"$tp\":{\"sha\":\"blob-a\",\"mode\":\"100644\",\"type\":\"blob\"}}}}" > "$tmp/trees_trunc.json"
   printf '%s' '{}' > "$tmp/trees_none.json"
   run_case "zcar1 a verdict at an older head carries when every path has the same blob" 0 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "CARRY: verdict comment(s)" "" "CARRY REFUSED" "$tmp/trees_same.json"
   run_case "zcar2 a rebase that changed a path re-contextualised the change, so it does not carry" 4 "$tmp/code.json" "CI lane" "" "$tmp/f.json" "" "re-contextualised" "" "" "$tmp/trees_diff.json"
@@ -1568,7 +1568,7 @@ PRODUCED BY: |" 2)" \
   tc_other=$(jq -nc --arg h "$other" --arg t "$tgo" '[{author:"delwaqtyapp", body:("HEAD: " + $h + $t), at:1, id:2}]')
   tc_same=$(jq -nc --arg h "$head" --arg t "$tgo" '[{author:"delwaqtyapp", body:("HEAD: " + $h + $t), at:1, id:2}]')
   tc_none=$(jq -nc '[{author:"delwaqtyapp", body:"a remark, not a verdict", at:1, id:2}]')
-  tree_case "ztr1 a verdict head and this head are both read, and a tree entry is not a blob" '"a.dart":"blob-a"' '"lib"' "$tc_other" '{"sha":"FULLSHA"}' "$tb"
+  tree_case "ztr1 a verdict head and this head are both read, and a tree entry is not a blob" '"a.dart":{"sha":"blob-a"' '"lib"' "$tc_other" '{"sha":"FULLSHA"}' "$tb"
   tree_case "ztr2 a verdict at this head is not read again, and a PR with no verdict reads nothing" EMPTY EMPTY "$tc_same" '{"sha":"FULLSHA"}' "$tb"
   tree_case "ztr3 a head that will not resolve is an error, not a missing entry" '"error"' EMPTY "$tc_other" '{"message":"API rate limit exceeded"}' "$tb"
   tree_case "ztr4 a tree read that fails is an error, not an empty map" '"error"' '"blobs"' "$tc_other" '{"sha":"FULLSHA"}' '{"message":"API rate limit exceeded"}'
@@ -1782,10 +1782,26 @@ read_trees() {
       tree_err "$key" "the head could not be resolved to a commit (rate limit, permission or a failed request)"
       continue
     fi
+    # The verdict names a head, and the head is the sha - not whatever a reference happens to point
+    # at now. A resolution that returns a commit the HEAD line does not name is refused rather than
+    # followed: a mutable ref would let the thing a verdict covers change without any verdict
+    # changing, which is the whole of what R3 forbids.
+    if [ "$MUTANT" != "carry_unpinned_ref" ]; then
+      case "$full" in
+        "$key"*) ;;
+        *) tree_err "$key" "the head resolved to '$full', which is not the head the verdict names; a reference that has moved is not a head"; continue ;;
+      esac
+    fi
     body=$(rapi "$base_url/git/trees/$full?recursive=1")
     printf '%s' "$body" > "$out.raw"
     if jq -e 'type == "object" and ((.tree | type) == "array")' "$out.raw" >/dev/null 2>&1; then
-      jq '{truncated: (.truncated // false), blobs: ([.tree[] | select(.type == "blob") | {(.path): .sha}] | add // {})}' \
+      # The whole entry, not just the blob id: a mode change (a file that becomes executable, a
+      # symlink where a file was) and a gitlink where a directory was are different git objects with
+      # the same path, and comparing path-and-blob alone calls them equal and carries a GO across a
+      # change in what the path is.
+      jq '{truncated: (.truncated // false),
+           blobs: ([.tree[] | select(.type == "blob" or .type == "commit")
+                    | {(.path): {sha: .sha, mode: (.mode // ""), type: .type}}] | add // {})}' \
         "$out.raw" > "$out.one"
       jq --arg k "$key" --slurpfile one "$out.one" '.[$k] = $one[0]' "$out" > "$out.new" && mv "$out.new" "$out"
     else

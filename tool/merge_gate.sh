@@ -1663,13 +1663,39 @@ PRODUCED BY: |" 2)" \
   # Major 3: a withdrawn approval. A verdict at an older head is load-bearing under the carry rule,
   # so the comment path must re-run rather than exit when the comment carries a VERDICT: line. The
   # step is the rule here, the way zc1-zc4 read the fallback step.
-  local zcm3
-  zcm3=$(grep -c 'carries a verdict and the carry rule makes it load-bearing here' .github/workflows/merge-gate.yml 2>/dev/null || true)
-  if [ "$zcm3" = 1 ]; then
-    pass=$((pass+1)); echo "PASS  zcm3 a verdict at an older head re-runs the check instead of leaving a green standing"
-  else
-    failn=$((failn+1)); echo "FAIL  zcm3 the comment path still exits on a verdict that names an older head ($zcm3 occurrences)"
-  fi
+  # Major 3, as behaviour rather than as a phrase. The decision lives in
+  # tool/gate_comment_decision.sh precisely so these cases can call it: a case that greps the
+  # workflow for a log line passes when the behaviour changes and the line does not.
+  local gdec="${0%/*}/gate_comment_decision.sh"
+  [ "$gdec" = "$0/gate_comment_decision.sh" ] && gdec="tool/gate_comment_decision.sh"
+  dec_case() { # name want args...
+    local name=$1 want=$2 got; shift 2
+    got=$(bash "$gdec" "$@" 2>&1)
+    if [ "$got" = "$want" ]; then
+      pass=$((pass+1)); echo "PASS  $name"
+    else
+      failn=$((failn+1)); echo "FAIL  $name (wanted $want, got ${got:-nothing})"
+    fi
+  }
+  dec_case "zcm3 a verdict at an older head re-runs the check instead of leaving a green standing" \
+    rerun issue_comment "$head" "HEAD: $other
+VERDICT: GO
+PRODUCED BY: code reviewer" ""
+  dec_case "zcm4 an ordinary comment leaves the run as it is" \
+    exit issue_comment "$head" "looks good to me" ""
+  dec_case "zcm5 a verdict withdrawn by editing the comment away re-runs the check" \
+    rerun issue_comment "$head" "never mind" "HEAD: $other
+VERDICT: GO
+PRODUCED BY: code reviewer"
+  dec_case "zcm6 a verdict naming this head re-runs the check" \
+    rerun issue_comment "$head" "HEAD: $head
+VERDICT: GO
+PRODUCED BY: code reviewer" ""
+  dec_case "zcm7 an edit that leaves the verdict in place still re-runs the check" \
+    rerun issue_comment "$head" "HEAD: $other
+VERDICT: GO
+PRODUCED BY: code reviewer, edited" "HEAD: $other
+VERDICT: GO"
 
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]

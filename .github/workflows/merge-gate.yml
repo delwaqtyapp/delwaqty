@@ -176,6 +176,12 @@ jobs:
           # The body of the comment that triggered this run, so a comment that does not name the head
           # can be told apart from a verdict without reading anything else.
           COMMENT_BODY: ${{ github.event.comment.body }}
+          # The body the comment had BEFORE this edit. A verdict can be withdrawn by editing the
+          # comment until no VERDICT: line is left, and that edit leaves the new body with nothing
+          # to match - so the check has to be re-run on the way out as well as on the way in.
+          # Without this, a GO is withdrawn by deleting the text that made it one and verdict-lanes
+          # stays green on a head that no longer has the approval it was computed from.
+          COMMENT_BODY_BEFORE: ${{ github.event.changes.body.from }}
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
@@ -206,22 +212,17 @@ jobs:
           # The comment path acts only on a comment that names this head. An ordinary reply on the
           # pull request must not complete the run either way - a chatty comment is not a refusal
           # and not a signature.
-          if [ "$EVENT_NAME" = "issue_comment" ]; then
-            case "${COMMENT_BODY:-}" in
-              *"$head"*) : ;;
-              *)
-                # A verdict at an older head is load-bearing under R3's carry rule: it can carry to
-                # this head, and a HOLD at an older head has to be able to withdraw a GO that
-                # carried. Exiting here on "does not name the current head" left a green standing
-                # that had been computed on the strength of a signature somebody had withdrawn -
-                # the one shape of this defect that produces a wrong merge rather than a wrong
-                # refusal. So the run continues for anything carrying a VERDICT: line and stops
-                # only for a comment that is not a verdict at all.
-                case "${COMMENT_BODY:-}" in
-                  *"VERDICT:"*) echo "this comment does not name $head, but it carries a verdict and the carry rule makes it load-bearing here; re-running the check" ;;
-                  *) echo "this comment does not name $head and carries no verdict; leaving the verdict-lanes run as it is"; exit 0 ;;
-                esac ;;
-            esac
+          # The decision is a script so that it can be tested as behaviour. tool/gate_comment_decision.sh
+          # answers one question - does this comment change what the gate read? - and it answers it
+          # for all three ways a comment can: naming this head, carrying a verdict for another head
+          # under the carry rule, and having USED to carry a verdict and no longer doing so. That
+          # last one is a withdrawal, and without it a GO can be withdrawn by editing the comment
+          # until no VERDICT: line is left, leaving verdict-lanes green on a head whose approval no
+          # longer exists. Its own cases pin all three.
+          decision=$(bash tool/gate_comment_decision.sh "$EVENT_NAME" "$head" "${COMMENT_BODY:-}" "${COMMENT_BODY_BEFORE:-}")
+          if [ "$decision" = "exit" ]; then
+            echo "this comment does not name $head and carries no verdict, before or after this edit; leaving the verdict-lanes run as it is"
+            exit 0
           fi
 
           # Is there a GO naming this head? That is the one question that separates "nobody has

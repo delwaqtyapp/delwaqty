@@ -35,7 +35,11 @@ What this does not prove, and does not claim:
     `.github/workflows/*.yml` (ci.yml, merge-gate.yml, backup-absence-alarm.yml,
     publish-development.yml) are the same class of defect in YAML, and are left
     to their own item rather than half-covered here.
-  * It does not read heredoc bodies, where a backtick is also expanded.
+  * It skips the body of a heredoc with a QUOTED delimiter (`<<'EOF'`, `<<"EOF"`), where nothing is
+    expanded and a backtick is literal text. It reads the body of a heredoc with an unquoted
+    delimiter, where a backtick is expanded and is the same defect as on any other line. Saying it
+    did not read heredoc bodies while reading them was worse than either rule: it flagged correct
+    code and its own documentation said that code was out of scope.
   * It does not know whether a reported line was meant as markdown or as a real
     command substitution. Both are refused: a real one is written `$(...)`,
     which this check does not look at.
@@ -82,7 +86,12 @@ def strip_comment(line):
                 quote = None
         elif ch in ('"', "'"):
             quote = ch
-        elif ch == '#' and (i == 0 or line[i - 1].isspace()):
+        elif ch == '#' and (i == 0 or line[i - 1].isspace() or line[i - 1] in ';&|()<>'):
+            # A # starts a comment where a WORD begins, and bash starts a word at the start of a
+            # line, after a blank, and after an operator. Reading only the blank case meant a
+            # comment after `;` was read as code: `echo a; # echo "at `$head`"` is prose, and the
+            # scanner reported the prose. A hash inside a word (foo#bar) and a hash inside quotes
+            # are not comments and are still read as code - the quote state is handled above.
             break
         out.append(ch)
         i += 1
@@ -122,9 +131,19 @@ def backticks_outside_single_quotes(code):
     return positions
 
 
+HEREDOC = re.compile(r'<<-?\s*([\'"])([A-Za-z_][\w]*)\1')
+
+
 def scan_file(path):
-    """Return [(lineno, line)] for each echo/printf line carrying a backtick."""
+    """Return [(lineno, line)] for each echo/printf line carrying a backtick.
+
+    A quoted heredoc delimiter means the body is literal: nothing in it is expanded, so a backtick
+    there is text and reporting it is a false positive on correct code - and this file's own docstring
+    said it did not read heredoc bodies while it did. An unquoted delimiter is the opposite: the body
+    is expanded, a backtick there really is command substitution, and it is read.
+    """
     hits = []
+    heredoc_end = None
     try:
         with open(path, encoding='utf-8', errors='replace') as fh:
             lines = fh.readlines()
@@ -132,6 +151,13 @@ def scan_file(path):
         return None, str(exc)
     for n, raw in enumerate(lines, 1):
         line = raw.rstrip('\n')
+        if heredoc_end is not None:
+            if line.strip() == heredoc_end:
+                heredoc_end = None
+            continue
+        opener = HEREDOC.search(line)
+        if opener is not None:
+            heredoc_end = opener.group(2)
         code = strip_comment(line)
         if not code.strip():
             continue
@@ -194,6 +220,21 @@ def self_test():
         ('two lines, two hits', 'echo "`a`"\necho "`b`"\n', 2),
         ('a backtick in a # inside a string is not a comment',
          'echo "issue #1 at `$head`"\n', 1),
+        # A # starts a comment where a word begins, and an operator starts a word. Reading only the
+        # blank case made the scanner read prose as code - the same manufactured finding as the
+        # escaped backtick, on ordinary shell.
+        ('a comment after a semicolon is prose, not code',
+         'echo ok; # echo "at `$head`"\n', 0),
+        ('a comment after && is prose too', 'true && # printf "`x`"\n', 0),
+        ('a hash inside a word is not a comment', 'echo foo#bar `baz`\n', 1),
+        # A quoted heredoc body is literal: nothing in it is expanded, so a backtick there is text.
+        # Reporting it was a false positive on correct code, and this file said it did not read
+        # heredoc bodies while it did.
+        ('a quoted heredoc body is literal',
+         "cat <<'EOF'\necho \"at `$head`\"\nEOF\n", 0),
+        # An unquoted heredoc body IS expanded, so the same line there is the defect.
+        ('an unquoted heredoc body is expanded',
+         "cat <<EOF\necho \"at `$head`\"\nEOF\n", 1),
     ]
     failures = []
     for label, body, want in cases:
@@ -226,11 +267,29 @@ def self_test():
         failures.append('an empty tree should refuse with no hits, got %d hit(s), %d problem(s)'
                         % (len(hits), len(problems)))
 
+    # The exit code is part of the contract, and it was the part the code did not keep: the docstring
+    # promised 2 for an empty input and the code returned 1. Run the command, because the status
+    # lives in main and not in scan.
+    import subprocess
+    script = os.path.abspath(__file__)
+    bare = tempfile.mkdtemp(prefix='echo-backtick-exit-')
+    r = subprocess.run([sys.executable, script, '--root', bare], capture_output=True, text=True)
+    if r.returncode != 2 or 'REFUSED' not in r.stdout:
+        failures.append('an empty input should exit 2 with REFUSED, got rc=%d out=%r'
+                        % (r.returncode, r.stdout[-200:]))
+    one = tempfile.mkdtemp(prefix='echo-backtick-exit-')
+    os.makedirs(os.path.join(one, 'tool'))
+    with open(os.path.join(one, 'tool', 'a.sh'), 'w', encoding='utf-8') as fh:
+        fh.write('echo "at `$head`"\n')
+    r = subprocess.run([sys.executable, script, '--root', one], capture_output=True, text=True)
+    if r.returncode != 1:
+        failures.append('a finding should exit 1, got rc=%d' % r.returncode)
+
     if failures:
         for f in failures:
             sys.stderr.write('check_echo_backticks --self-test: %s\n' % f)
         return 1
-    print('check_echo_backticks --self-test: %d case(s), all as expected' % (len(cases) + 2))
+    print('check_echo_backticks --self-test: %d case(s), all as expected' % (len(cases) + 4))
     return 0
 
 
@@ -255,9 +314,18 @@ def main():
     print('echo_backticks: %d shell file(s) discovered, %d read, %d finding(s): %d unescaped '
           'backtick line(s), %d unreadable file(s)'
           % (discovered, files, len(hits) + len(problems), len(hits), len(problems)))
-    print('echo_backticks: this reads one line at a time, tool/*.sh only, and does not read '
-          'heredocs or the run: blocks in .github/workflows. A backtick in those places is the '
-          'same defect and is not covered here.')
+    print('echo_backticks: this reads one line at a time, tool/*.sh only, skips quoted heredoc '
+          'bodies and reads unquoted ones, and does not read the run: blocks in '
+          '.github/workflows. A backtick in those places is the same defect and is not covered '
+          'here.')
+    if discovered == 0:
+        # The contract in this file's docstring has said 2 for an empty input since it was written,
+        # and the code returned 1 - a documented contract the code does not follow is the same defect
+        # as a case that cannot fail. The refusal keeps its own status so a caller can tell "nothing
+        # was read" from "something was found": both are failures, and they are not the same failure.
+        print('echo_backticks: REFUSED - there was nothing to read, so a clean result would be a '
+              'claim about nothing (exit 2)')
+        return 2
     return 1 if (hits or problems) else 0
 
 

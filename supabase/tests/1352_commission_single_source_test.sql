@@ -1,0 +1,270 @@
+-- 1352: one commission source. The admin edit reaches the deduction, the
+-- display and the report; the governorate rate survives in the one source;
+-- a rate is never rounded silently; an empty rules table is seeded instead
+-- of stopping settlement; a missing rate refuses by name in deduction and
+-- display; historical commissions stay in the report after a rate edit;
+-- one order is deducted once. Fixtures roll back.
+
+-- ── empty commission_rules: re-applying the migration seeds the defaults
+-- from the rates actually being deducted (commission_rates platform rows),
+-- so settlement does not stop with COMMISSION_RATE_MISSING. On the
+-- pre-1352 guard this database was skipped and the lookup then raised.
+BEGIN;
+DO $$
+BEGIN
+  UPDATE public.commission_rates SET rate_pct = 3.25
+   WHERE scope = 'platform' AND entity_type = 'merchant' AND entity_id IS NULL;
+  UPDATE public.commission_rates SET rate_pct = 7.50
+   WHERE scope = 'platform' AND entity_type = 'driver' AND entity_id IS NULL;
+  DELETE FROM public.commission_rules;
+END $$;
+\i supabase/migrations/1352_commission_single_source.sql
+DO $$
+BEGIN
+  ASSERT public._resolve_commission_rate('merchant', NULL, NULL) = 3.25,
+    '1352: empty rules table was not seeded from the deducted merchant rate';
+  ASSERT public._resolve_commission_rate('driver', NULL, NULL) = 7.50,
+    '1352: empty rules table was not seeded from the deducted driver rate';
+  ASSERT public.get_commission_rate('provider', NULL, NULL) = 7,
+    '1352: empty rules table was not seeded with the provider default';
+END $$;
+ROLLBACK;
+
+BEGIN;
+DO $$
+DECLARE
+  ow uuid := gen_random_uuid();  -- owner (admin editor)
+  mu uuid := gen_random_uuid();  -- merchant owner
+  du uuid := gen_random_uuid();  -- driver user
+  cu uuid := gen_random_uuid();  -- customer
+  m1 uuid := gen_random_uuid();  -- merchant
+  d1 uuid := gen_random_uuid();  -- driver
+  o1 uuid := gen_random_uuid();  -- order: goods 200, delivery fee 15
+  gov1 uuid := gen_random_uuid();  -- governorate the fixtures live in
+  gov2 uuid := gen_random_uuid();  -- another governorate
+  dist uuid := gen_random_uuid();  -- district inside gov1
+  v jsonb;
+  n integer;
+  amt numeric;
+  bucket_before numeric;
+  driver_bucket_before numeric;
+BEGIN
+  INSERT INTO auth.users(id,email)
+    SELECT x, x::text||'@example.invalid' FROM unnest(ARRAY[ow,mu,du,cu]) x;
+  INSERT INTO public.users(id,email,role)
+    SELECT x, x::text||'@example.invalid', 'customer' FROM unnest(ARRAY[ow,mu,du,cu]) x
+    ON CONFLICT (id) DO NOTHING;
+  UPDATE public.users SET role = 'owner' WHERE id = ow;
+  INSERT INTO public.regions(id,code,type,name_ar,name_en,parent_region_id) VALUES
+    (gov1, gov1::text, 'governorate', 'محافظة', 'Gov One', NULL),
+    (gov2, gov2::text, 'governorate', 'محافظة', 'Gov Two', NULL),
+    (dist, dist::text, 'district', 'حي', 'District', gov1);
+  UPDATE public.users SET region_id = dist WHERE id = mu;
+  UPDATE public.users SET region_id = gov1 WHERE id = du;
+  INSERT INTO public.merchants(id, owner_user_id, name, status, type)
+    VALUES (m1, mu, '1352 fixture merchant', 'active', 'restaurant');
+  INSERT INTO public.drivers(id, user_id, full_name, is_active, is_verified, verification_status)
+    VALUES (d1, du, '1352 fixture driver', true, true, 'verified');
+  INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status,
+                            payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (o1, cu, m1, d1, 'delivered', 'pending', 'cash', 200, 15, 215);
+
+  -- Deterministic starting rules (the values CI seeds): merchant 3, driver 7.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('account_type', 'merchant', 3, 'EGP', CURRENT_DATE - 30, true),
+           ('account_type', 'driver',   7, 'EGP', CURRENT_DATE - 30, true);
+  -- The retired table disagrees on purpose: the deduction must not read it.
+  UPDATE public.commission_rates SET rate_pct = 9
+   WHERE scope = 'platform' AND entity_type IN ('merchant', 'driver');
+
+  ASSERT public._resolve_commission_rate('merchant', m1, dist) = 3,
+    '1352: merchant deduction rate is not the admin rule (3)';
+  ASSERT public._resolve_commission_rate('driver', d1, gov1) = 7,
+    '1352: driver deduction rate is not the admin rule (7)';
+
+  -- The admin edits both rates; deduction and display follow.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.set_commission_rate('account_type', 'merchant', 4);
+  PERFORM public.set_commission_rate('account_type', 'driver', 8);
+  RESET ROLE;
+  ASSERT public._resolve_commission_rate('merchant', m1, dist) = 4,
+    '1352: admin merchant edit did not reach the deduction lookup';
+  ASSERT public._resolve_commission_rate('driver', d1, gov1) = 8,
+    '1352: admin driver edit did not reach the deduction lookup';
+
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mu, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('merchant');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 4, '1352: merchant display rate is not the edited rule: ' || v::text;
+
+  -- One order, deducted once, at the edited rates:
+  -- merchant 4% of goods 200 = 8.00; driver 8% of delivery fee 15 = 1.20.
+  PERFORM public._749_post_remittance_commissions(d1, m1, o1, 200);
+  PERFORM public._749_post_remittance_commissions(d1, m1, o1, 200);
+  SELECT count(*), COALESCE(sum(amount), 0) INTO n, amt
+    FROM public.merchant_commission_ledger WHERE order_id = o1 AND kind = 'commission';
+  ASSERT n = 1 AND amt = -8.00,
+    format('1352: merchant deducted %s time(s) totalling %s, expected once at -8.00', n, amt);
+  SELECT count(*), COALESCE(sum(amount), 0) INTO n, amt
+    FROM public.driver_commission_ledger WHERE order_id = o1 AND kind = 'commission';
+  ASSERT n = 1 AND amt = -1.20,
+    format('1352: driver deducted %s time(s) totalling %s, expected once at -1.20', n, amt);
+
+  -- The merchant category cannot split display from deduction: even with a
+  -- live service_category rule for the merchant's type, both read the one
+  -- merchant rate (590 ignores merchant categories; the deduction now
+  -- passes the category exactly as the display does).
+  INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
+    VALUES ('service_category', 'restaurant', 9, 'EGP', CURRENT_DATE - 30, true);
+  ASSERT public._resolve_commission_rate('merchant', m1, dist) = 4,
+    '1352: merchant category rule leaked into the deduction lookup';
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mu, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('merchant');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 4,
+    '1352: merchant category rule leaked into the display: ' || v::text;
+
+  -- The governorate feature lives in the one source: setting it through a
+  -- district id keys the governorate, wins over the default in that
+  -- governorate only, and the display (which derives the caller's region)
+  -- shows the same rate the deduction resolves.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.owner_set_governorate_rate('merchant', dist, 2.50, '1352 fixture');
+  ASSERT (v->>'ok')::boolean, '1352: owner_set_governorate_rate refused: ' || v::text;
+  v := public.owner_set_governorate_rate('driver', gov1, 6.50, '1352 fixture');
+  ASSERT (v->>'ok')::boolean, '1352: owner_set_governorate_rate driver refused: ' || v::text;
+  RESET ROLE;
+  ASSERT public._resolve_commission_rate('merchant', m1, dist) = 2.50,
+    '1352: governorate merchant rate does not win in its governorate';
+  ASSERT public._resolve_commission_rate('merchant', m1, gov2) = 4,
+    '1352: governorate merchant rate leaked into another governorate';
+  ASSERT public._resolve_commission_rate('driver', d1, gov1) = 6.50,
+    '1352: governorate driver rate does not win in its governorate';
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mu, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('merchant');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 2.50 AND (v->>'is_custom')::boolean,
+    '1352: merchant display does not show the governorate rate: ' || v::text;
+  PERFORM set_config('request.jwt.claim.sub', du::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', du, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.my_commission_rate('driver');
+  RESET ROLE;
+  ASSERT (v->>'rate')::numeric = 6.50 AND (v->>'is_custom')::boolean,
+    '1352: driver display does not show the governorate rate: ' || v::text;
+
+  -- A per-account override wins over the governorate rate in the deduction
+  -- lookup and the display; the retired owner setters write the same source.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  PERFORM public.set_commission_rate('account', mu::text, 5);
+  v := public.owner_set_platform_rate('driver', 6, '1352 fixture');
+  ASSERT (v->>'ok')::boolean, '1352: owner_set_platform_rate refused: ' || v::text;
+  -- The third copy is no longer writable.
+  v := public.owner_update_wallet_settings('{"merchant_commission_pct": 9}'::jsonb);
+  ASSERT v->>'code' = 'UNKNOWN_KEY',
+    '1352: merchant_wallet_settings commission pct is still writable: ' || v::text;
+  v := public.owner_update_wallet_settings('{"delivery_commission_pct": 9}'::jsonb);
+  ASSERT v->>'code' = 'UNKNOWN_KEY',
+    '1352: merchant_wallet_settings delivery pct is still writable: ' || v::text;
+  RESET ROLE;
+  ASSERT public._resolve_commission_rate('merchant', m1, dist) = 5,
+    '1352: per-account override does not win over the governorate rate';
+  ASSERT public._resolve_commission_rate('driver', d1, gov2) = 6,
+    '1352: owner_set_platform_rate did not write the one source';
+  ASSERT public._resolve_commission_rate('driver', NULL, NULL) = 6,
+    '1352: driver default is not the owner-set platform rate';
+
+  -- No silent rounding: a three-decimal rate is refused by both setters,
+  -- the stored rate does not move, and the audit records the exact rate
+  -- that was stored.
+  PERFORM set_config('request.jwt.claim.sub', ow::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', ow, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  v := public.owner_set_platform_rate('merchant', 3.555, '1352 fixture');
+  ASSERT NOT (v->>'ok')::boolean AND v->>'code' = 'RATE_PRECISION',
+    '1352: owner setter rounded a three-decimal rate instead of refusing: ' || v::text;
+  BEGIN
+    PERFORM public.set_commission_rate('account_type', 'merchant', 3.555);
+    RAISE EXCEPTION '1352: admin setter rounded a three-decimal rate instead of refusing';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'RATE_PRECISION%' THEN RAISE; END IF;
+  END;
+  v := public.owner_set_platform_rate('merchant', 4.25, '1352 fixture');
+  ASSERT (v->>'ok')::boolean, '1352: owner_set_platform_rate 4.25 refused: ' || v::text;
+  RESET ROLE;
+  ASSERT public._resolve_commission_rate('merchant', NULL, NULL) = 4.25,
+    '1352: merchant default is not the exact owner-set rate';
+  ASSERT EXISTS (SELECT 1 FROM public.audit_log
+                  WHERE actor = ow AND action = 'COMMISSION_RATE_SET'
+                    AND (after->>'rate_pct')::numeric = 4.25),
+    '1352: audit does not record the exact stored rate';
+  ASSERT NOT EXISTS (SELECT 1 FROM public.audit_log
+                      WHERE actor = ow AND action IN ('COMMISSION_RATE_SET', 'COMMISSION_RATE_CHANGED')
+                        AND COALESCE((after->>'rate_pct')::numeric, (after->>'rate')::numeric) = 3.555),
+    '1352: audit recorded a pre-round rate nobody was charged';
+
+  -- The report buckets classify by leg, not by the current rate:
+  -- commissions charged at yesterday's rate stay counted after the edit,
+  -- and reversed rows stay out.
+  bucket_before := public._commission_bucket_amount(now() - interval '1 day', now() + interval '1 day', 'merchant');
+  driver_bucket_before := public._commission_bucket_amount(now() - interval '1 day', now() + interval '1 day', 'provider');
+  INSERT INTO public.platform_commissions
+    (member_id, reference_type, reference_id, gross_amount, commission_rate,
+     commission_amount, net_amount, currency, status)
+  VALUES
+    (mu, 'order',        gen_random_uuid(), 100, 3.00, 10, 90, 'EGP', 'settled'),
+    (mu, 'order',        gen_random_uuid(), 100, 4.25, 20, 80, 'EGP', 'settled'),
+    (mu, 'pos_sale',     gen_random_uuid(), 100, 3.00,  5, 95, 'EGP', 'settled'),
+    (mu, 'order',        gen_random_uuid(), 100, 3.00, 99,  1, 'EGP', 'reversed'),
+    (du, 'order_driver', gen_random_uuid(), 100, 7.00,  7, 93, 'EGP', 'settled'),
+    (du, 'ride',         gen_random_uuid(), 100, 8.00,  3, 97, 'EGP', 'settled'),
+    (du, 'order_driver', gen_random_uuid(), 100, 7.00, 50, 50, 'EGP', 'reversed');
+  ASSERT public._commission_bucket_amount(now() - interval '1 day', now() + interval '1 day', 'merchant')
+         = bucket_before + 35,
+    '1352: merchant bucket lost pre-edit commissions or counted reversed rows';
+  ASSERT public._commission_bucket_amount(now() - interval '1 day', now() + interval '1 day', 'provider')
+         = driver_bucket_before + 10,
+    '1352: driver bucket lost pre-edit commissions or counted reversed rows';
+
+  -- A missing rate refuses by name in deduction and display -- never zero,
+  -- never a guessed 3/7 -- while the historical report still counts what
+  -- was actually charged.
+  UPDATE public.commission_rules SET is_active = false
+   WHERE (entity_type = 'account_type' AND entity_key = 'merchant')
+      OR (entity_type = 'account' AND entity_key = mu::text)
+      OR (entity_type = 'governorate' AND entity_key = 'merchant:' || gov1::text);
+  BEGIN
+    PERFORM public._resolve_commission_rate('merchant', m1, dist);
+    RAISE EXCEPTION '1352: deduction lookup accepted a missing merchant rate';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'COMMISSION_RATE_MISSING merchant%' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('request.jwt.claim.sub', mu::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', mu, 'role', 'authenticated')::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    PERFORM public.my_commission_rate('merchant');
+    RAISE EXCEPTION '1352: display accepted a missing merchant rate';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'COMMISSION_RATE_MISSING merchant%' THEN RAISE; END IF;
+  END;
+  RESET ROLE;
+  ASSERT public._commission_bucket_amount(now() - interval '1 day', now() + interval '1 day', 'merchant')
+         = bucket_before + 35,
+    '1352: report bucket changed when the current merchant rule was removed';
+END $$;
+ROLLBACK;

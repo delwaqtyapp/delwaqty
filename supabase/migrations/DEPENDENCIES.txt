@@ -242,3 +242,9 @@
 # earlier state the anchor is absent or the postcheck finds one of their lines missing, so the
 # file refuses instead of reverting their work.
 1311 requires 1241 1242 1243
+
+# Why 1352 requires 533 590 749 958: it replaces the bodies those migrations
+# leave live -- 590 get_commission_rate/set_commission_rate/my_commission_rate,
+# 749 _resolve_commission_rate/owner_set_commission_rate (and reads
+# _region_governorate_id), 958 _commission_bucket_amount, 533 wallet settings.
+1352 requires 533 590 749 958

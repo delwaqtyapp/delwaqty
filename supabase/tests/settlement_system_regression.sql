@@ -8,6 +8,10 @@
 -- suspension-review sweeps; payout request/approval; RLS and privilege guards.
 BEGIN;
 -- Deterministic rule fixtures: staging may intentionally have no default rules.
+-- 1352 seeds defaults effective today on an empty table, so retire whatever
+-- default is live before inserting today's fixture (unique active-per-start).
+UPDATE public.commission_rules SET is_active = false
+ WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
 INSERT INTO public.commission_rules(entity_type,entity_key,rate,is_active,effective_from)
 VALUES('account_type','driver',7,true,current_date),('account_type','merchant',3,true,current_date);
 DO $$

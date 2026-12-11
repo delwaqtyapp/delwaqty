@@ -866,7 +866,7 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
 self_test() {
   # Every case that must run. A case that stops running is a red zcount line rather than a smaller
   # total, which is what caught the nested case further down.
-  local EXPECTED_CASES=116
+  local EXPECTED_CASES=118
   local tmp pass=0 failn=0
   tmp=$(mktemp -d)
   local head="1111111111111111111111111111111111111111" other="2222222222222222222222222222222222222222"
@@ -1096,6 +1096,26 @@ APPROVED BY: security reviewer
   dcount=$(printf '%s\n' "$dout" | grep -c '^cap	' || true)
   if [ "$dcount" = 1 ]; then pass=$((pass+1)); echo "PASS  ucap4 the default cap is 300: a 301-file diff stops exactly one file"
   else failn=$((failn+1)); echo "FAIL  ucap4 the default cap is 300: a 301-file diff stops exactly one file (got $dcount)"; fi
+
+  # ucap5 and ucap6 test the join the security reviewer found untested at 2082a222: change the awk in
+  # revert_fields from "cap" to "capX" and ucap1, ucap2 and ucap3 all stay green while a file past the
+  # cap reaches no list at all. ucap5 asserts the extraction carries exactly the five capped names into
+  # the field, and ucap6 asserts the refusal is produced from a pr.json built that way - not typed.
+  _saved_cap2=${REVERT_FILE_CAP-__unset}
+  rm -f "$tmp/stub"/*
+  jq -n '[range(105) | {filename:("f\(.)"), status:"modified", sha:"BLOBB"}]' > "$tmp/stub_files.json"
+  joinout=$( api() { stub_api "$@"; }; REVERT_FILE_CAP=100 detect_reverts "https://stub" base "$tmp/stub_files.json" )
+  joinfields=$(revert_fields "$joinout")
+  joincap=$(printf '%s' "$joinfields" | jq -c '.revert_cap')
+  if [ "$joincap" = '["f100","f101","f102","f103","f104"]' ]; then pass=$((pass+1)); echo "PASS  ucap5 the cap label detect_reverts prints is carried into revert_cap by the real extraction"
+  else failn=$((failn+1)); echo "FAIL  ucap5 the cap label detect_reverts prints is carried into revert_cap by the real extraction (got $joincap)"; fi
+  # The fixture is the whole object live() writes, built from that same extraction; the other two lists
+  # are emptied because their ends have their own cases and a real unreadable entry would print the
+  # "re-run the gate" sentence this case rules out.
+  jq -n --arg h "$head" --argjson f "$joinfields" '{head:$h, files:[range(105)|"f\(.)"], base_touched:[],
+    reverts:[], revert_unreadable:[], revert_cap:$f.revert_cap}' > "$tmp/revert_join.json"
+  REVERT_FILE_CAP=100 run_case "ucap6 a capped revert check refuses on a pr.json built from real detect_reverts output" 2 "$tmp/revert_join.json" "CI lane" "" "$tmp/a.json" "" "this PR changes 105 files and the revert check reads at most 100 of them (REVERT_FILE_CAP), two reads per file, so 5 of them were not read" "" "re-run the gate"
+  if [ "$_saved_cap2" = __unset ]; then unset REVERT_FILE_CAP; else REVERT_FILE_CAP=$_saved_cap2; fi
 
   # MUTANT zcount_skips_case removes one case entirely. The suite must then go red on the count rather
   # than quietly reporting one fewer pass: that is the guard's own red proof, and the reason zcount
@@ -1519,6 +1539,7 @@ mutations() {
   mutate first_parent_blind v13
   mutate no_revert_retry v9
   mutate no_revert_cap v10
+  mutate no_revert_cap_extract ucap5 ucap6
   mutate merge_parents_blind v5 v14 v18
   mutate merge_absent_skips_parents v18
   mutate merge_always_revert v15
@@ -1781,6 +1802,28 @@ judge_head() { # <dir> [approved] [produced_raw]
   gate "$dir" "$produced" "$approved" "$produced_raw"
 }
 
+# revert_fields <detect_reverts output> -> {"reverts":[],"revert_unreadable":[],"revert_cap":[]}
+# This is the join between what detect_reverts prints and what revert_refusal reads. It is a function
+# and not three lines inside live() because the self-test has to call it: ucap1 reads detect_reverts'
+# own output and ucap2/ucap3 read a fixture whose revert_cap was typed by hand, so before this the
+# label could stop being carried into pr.json and the suite stayed fully green - a 400-file PR read
+# 300 of its files and reported nothing.
+revert_fields() {
+  local rv_out=$1 reverts unreadable capstopped
+  reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
+  unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
+  # MUTANT no_revert_cap_extract drops the cap label on the way into pr.json. ucap5 and ucap6 are the
+  # cases that go red for it; ucap1, ucap2 and ucap3 stay green, which is the whole point - they test
+  # the two ends and this mutant lives in the join between them.
+  if [ "$MUTANT" = "no_revert_cap_extract" ]; then
+    capstopped='[]'
+  else
+    capstopped=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="cap"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
+  fi
+  jq -nc --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" --argjson rc "${capstopped:-[]}" \
+    '{reverts:$rv, revert_unreadable:$ru, revert_cap:$rc}'
+}
+
 live() {
   local n=$1 repo=$2 dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
@@ -1836,9 +1879,10 @@ live() {
   # to it restores something master changed. Unreadable state is its own refusal, never an absence.
   local rv_out reverts unreadable capstopped
   rv_out=$(detect_reverts "$api" "$base_sha" "$dir/files.json")
-  reverts=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="revert"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
-  unreadable=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="unreadable"{print $2 ": " $3}' | jq -R . | jq -s 'map(select(length>0))')
-  capstopped=$(printf '%s\n' "$rv_out" | awk -F'\t' '$1=="cap"{print $2}' | jq -R . | jq -s 'map(select(length>0))')
+  rv_fields=$(revert_fields "$rv_out")
+  reverts=$(printf '%s' "$rv_fields" | jq -c '.reverts')
+  unreadable=$(printf '%s' "$rv_fields" | jq -c '.revert_unreadable')
+  capstopped=$(printf '%s' "$rv_fields" | jq -c '.revert_cap')
 
   jq -n --arg h "$head" --argjson m "${mergeable:-null}" --slurpfile hits "$dir/rpc_hits.json" \
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" --argjson rc "${capstopped:-[]}" \

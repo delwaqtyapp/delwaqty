@@ -838,21 +838,35 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
     if [ "${nco:-0}" -ne 1 ]; then
       echo "REFUSED: the 'gate' job in $wf has ${nco:-0} actions/checkout steps. A second checkout is a second tree, and the registry is read from whichever tree the job runs in"; bad=1
     fi
-    nref=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' || true)
-    if [ "${nref:-0}" -ne 1 ]; then
-      echo "REFUSED: the checkout in the 'gate' job of $wf does not pin ref: \${{ steps.base.outputs.sha }}. The registry and this script are read from that checkout, so a checkout of any other commit lets a pull request extend the registry that judges it"; bad=1
+    # The invariant, and the only thing this case is about: the code that judges a pull request
+    # comes from a commit the pull request cannot write to. Two refs reach one - the pull request's
+    # base commit, or the default branch - and both are master's trust domain. Any other ref is a
+    # tree a pull request can influence, which is what zab, zac and zad refuse one at a time.
+    #
+    # This used to name one mechanism, ref: ${{ steps.base.outputs.sha }}, and the effect was that a
+    # gate fix reached no open pull request at all: every run checked out its own base and executed
+    # the rule that base carried. Measured on 2026-12-10: a clean pull request with no verdict-lanes
+    # run was re-triggered, the run started and completed success, and it published nothing, because
+    # its base predates the placeholder rule. The assertion was so literal that the freeze read as
+    # intent. The invariant is what was meant; the literal was one way of reaching it.
+    nref_base=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*steps\.base\.outputs\.sha[[:space:]]*\}\}[[:space:]]*$' || true)
+    nref_default=$(printf '%s\n' "$gjob" | grep -cE '^[[:space:]]+ref:[[:space:]]*\$\{\{[[:space:]]*github\.event\.repository\.default_branch[[:space:]]*\}\}[[:space:]]*$' || true)
+    if [ "$(( ${nref_base:-0} + ${nref_default:-0} ))" -ne 1 ]; then
+      echo "REFUSED: the checkout in the 'gate' job of $wf pins neither ref: \${{ steps.base.outputs.sha }} nor ref: \${{ github.event.repository.default_branch }}. The code judging a pull request has to come from a commit the pull request cannot write to, and those are the two ways this file may reach one"; bad=1
     fi
-    # The ref is pinned to an output, so the output is what matters. A step that resolves the base
-    # from a head makes the pinned ref a checkout of the head, with every rule above still satisfied.
-    base=$(printf '%s\n' "$gjob" | awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}')
-    if [ -z "$base" ]; then
-      echo "REFUSED: the 'gate' job in $wf has no step with id: base, so the ref it checks out is an output nothing produces"; bad=1
-    else
-      if ! printf '%s\n' "$base" | grep -q '\.base\.sha'; then
-        echo "REFUSED: the step that resolves the base in $wf does not read .base.sha, so what it resolves is not the base"; bad=1
-      fi
-      if printf '%s\n' "$base" | grep -qE '\.head\.sha|pull_request\.head'; then
-        echo "REFUSED: the step that resolves the base in $wf reads a head. The checkout is pinned to this step's output, so a base resolved from a head is a checkout of the head"; bad=1
+    if [ "${nref_base:-0}" -eq 1 ]; then
+      # The ref is pinned to an output, so the output is what matters. A step that resolves the base
+      # from a head makes the pinned ref a checkout of the head, with every rule above still satisfied.
+      base=$(printf '%s\n' "$gjob" | awk '/id:[[:space:]]*base[[:space:]]*$/{f=1} f&&/^      - /{exit} f{print}')
+      if [ -z "$base" ]; then
+        echo "REFUSED: the 'gate' job in $wf pins the base output and has no step with id: base, so the ref it checks out is an output nothing produces"; bad=1
+      else
+        if ! printf '%s\n' "$base" | grep -q '\.base\.sha'; then
+          echo "REFUSED: the step that resolves the base in $wf does not read .base.sha, so what it resolves is not the base"; bad=1
+        fi
+        if printf '%s\n' "$base" | grep -qE '\.head\.sha|pull_request\.head'; then
+          echo "REFUSED: the step that resolves the base in $wf reads a head. The checkout is pinned to this step's output, so a base resolved from a head is a checkout of the head"; bad=1
+        fi
       fi
     fi
   fi
@@ -875,7 +889,7 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
     echo "REFUSED: $script does not read its registry from the directory it lives in, so the registry and the script can come from different trees"; bad=1
   fi
 
-  if [ "$bad" = 0 ]; then echo "anchored: the gate job reads the registry and the script from the pull request's base commit"; fi
+  if [ "$bad" = 0 ]; then echo "anchored: the gate job reads the script and the registry from a commit the pull request cannot write to (its base commit, or the default branch)"; fi
   return "$bad"
 }
 
@@ -1348,16 +1362,30 @@ PRODUCED BY: |" 2)" \
     printf '%s\n' "$out" | sed 's/^/      /'
   }
   local GW="$root/.github/workflows/merge-gate.yml" GS="$root/tool/merge_gate.sh"
-  anchor_case "zaa the real merge-gate.yml reads its rules from the pull request's base commit" 0 "$GW" "$GS"
-  sed 's/steps\.base\.outputs\.sha/github.event.pull_request.head.sha/' "$GW" > "$tmp/wf_head.yml"
+  anchor_case "zaa the gate code comes from a commit the pull request cannot write to" 0 "$GW" "$GS"
+  sed 's/github\.event\.repository\.default_branch/github.event.pull_request.head.sha/; s/steps\.base\.outputs\.sha/github.event.pull_request.head.sha/' "$GW" > "$tmp/wf_head.yml"
   anchor_case "zab a checkout of the pull request head is refused" 1 "$tmp/wf_head.yml" "$GS"
-  sed 's/steps\.base\.outputs\.sha/github.sha/' "$GW" > "$tmp/wf_sha.yml"
-  anchor_case "zac a checkout of the event's sha instead of the resolved base is refused" 1 "$tmp/wf_sha.yml" "$GS"
+  sed 's/github\.event\.repository\.default_branch/github.sha/; s/steps\.base\.outputs\.sha/github.sha/' "$GW" > "$tmp/wf_sha.yml"
+  anchor_case "zac a checkout of the event's sha instead of a commit the pull request cannot write is refused" 1 "$tmp/wf_sha.yml" "$GS"
   sed 's|^      - uses: actions/checkout@v4$|      - uses: actions/checkout@v4\n      - uses: actions/checkout@v4|' "$GW" > "$tmp/wf_two.yml"
   anchor_case "zad a second checkout in the gate job is refused" 1 "$tmp/wf_two.yml" "$GS"
   sed 's/^  gate:$/  not-gate:/' "$GW" > "$tmp/wf_nogate.yml"
   anchor_case "zae a workflow with no gate job is refused" 1 "$tmp/wf_nogate.yml" "$GS"
-  sed 's/\.base\.sha/.head.sha/' "$GW" > "$tmp/wf_basehead.yml"
+  # zah tests the base-output mechanism, which this file no longer uses, so the mutation needs a
+  # variant that does. The rule - a base resolved from a head is not the base - is still a rule
+  # about that mechanism, and it is tested on a workflow that pins the output rather than on one
+  # where the mutation would be a no-op and the case would pass for having changed nothing.
+  awk '/^      - uses: actions\/checkout@v4$/ && !done {
+         print "      - name: Resolve the base this gate runs from";
+         print "        id: base";
+         print "        env:";
+         print "          EVENT_BASE: ${{ github.event.pull_request.base.sha }}";
+         print "        run: |";
+         print "          echo \"sha=$EVENT_BASE\" >> \"$GITHUB_OUTPUT\"";
+         done=1 }
+       { print }' "$GW" | awk 'BEGIN{n=0} /^          ref: \$\{\{ github\.event\.repository\.default_branch \}\}$/ { n++; if (n==1) { print "          ref: ${{ steps.base.outputs.sha }}"; next } } { print }' > "$tmp/wf_base.yml"
+  anchor_case "zaa2 the same file with the base output pinned is anchored too" 0 "$tmp/wf_base.yml" "$GS"
+  sed 's/\.base\.sha/.head.sha/' "$tmp/wf_base.yml" > "$tmp/wf_basehead.yml"
   anchor_case "zah a base resolved from a head is refused, though the ref line is unchanged" 1 "$tmp/wf_basehead.yml" "$GS"
   cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"

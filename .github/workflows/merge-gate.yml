@@ -121,40 +121,30 @@ jobs:
       issues: read
       checks: write
     steps:
-      # An issue_comment payload has no pull_request object, so `github.event.pull_request.base.sha`
-      # is empty there and the checkout silently falls back to the default branch - a different
-      # script from the one the run was created for, and silent. The base is resolved first and the
-      # checkout uses it; the fallback is explicit and named.
-      - name: Resolve the base this gate runs from
-        id: base
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
-        run: |
-          set -eu
-          api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          base="$EVENT_BASE"
-          if [ -z "$base" ]; then
-            case "${PR_NUMBER:-}" in
-              ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
-            esac
-            base=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/pulls/$PR_NUMBER" | jq -r '.base.sha // empty')
-            if [ -z "$base" ]; then echo "::error::could not resolve the base of #$PR_NUMBER"; exit 1; fi
-            echo "base resolved from the pull request at comment time: $base"
-          fi
-          echo "sha=$base" >> "$GITHUB_OUTPUT"
+      # The code that judges this head comes from the DEFAULT BRANCH, not from the pull request's
+      # own base sha. The other two jobs in this file already do that and say why: the
+      # gate that judges a head has to be the current one. This path was the one that never got the
+      # same treatment, and the cost was that a gate fix reached no pull request cut before it - a
+      # run triggered on such a pull request checked out its old base and executed the old rule.
+      #
+      # Only the CODE moves. The rules still compare against the pull request's own base sha, which
+      # merge_gate.sh reads from the API itself: a diff is against its base and a verdict is about
+      # its head, and neither is affected by which copy of the script is doing the judging.
+      #
+      # Which code judged the run is answered in the check run's own summary, as `gate code:
+      # <branch>@<sha>`, because a run that is auditable only to a date is not auditable.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.base.outputs.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           fetch-depth: 1
-      - name: The gate must exist on the base branch
+      - name: Name the code that judges this head
+        id: code
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: The gate must exist on the default branch
         run: |
           if [ ! -f tool/merge_gate.sh ]; then
-            echo "tool/merge_gate.sh is not on the base branch, so there is no gate to run."
+            echo "tool/merge_gate.sh is not on the default branch, so there is no gate to run."
             echo "This check is red because the rule is not present, not because the PR failed it."
             exit 1
           fi
@@ -173,6 +163,9 @@ jobs:
           # pull_request object, so that path resolves the head explicitly below.
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
           EVENT_NAME: ${{ github.event_name }}
+          # The code that judged this head, so the check run can name it.
+          CODE_SHA: ${{ steps.code.outputs.sha }}
+          CODE_BRANCH: ${{ github.event.repository.default_branch }}
           # The body of the comment that triggered this run, so a comment that does not name the head
           # can be told apart from a verdict without reading anything else.
           COMMENT_BODY: ${{ github.event.comment.body }}
@@ -338,14 +331,33 @@ jobs:
             echo "verdict-lanes $existing at $head was ${existing_concl:-unknown} (completed ${existing_done_at:-unknown}) and nothing names the head now: back to waiting, withdrawal recorded in the run"
           fi
 
-          summary=$(printf '%s' "$out" | head -c 60000)
-          if [ -n "${refusal:-}" ]; then summary=$(printf '%s%s' "$refusal" "$summary"); fi
+          # Which code judged this head, named in every summary - placeholder and withdrawal
+          # included, ahead of the placeholder text: a run auditable only to a date cannot answer
+          # the question a reviewer asks when two runs disagree. A refusal, stale or withdrawal
+          # note still comes first, as it did before this line existed. Joins carry their own
+          # blank line: command substitution strips the trailing ones each note is built with.
+          code_note=$(printf 'gate code: %s@%s - the code that judged this head, not the pull request base\n\n' "${CODE_BRANCH:-unknown}" "${CODE_SHA:-unknown}")
+          prefix="$code_note"
+          if [ -n "${refusal:-}" ]; then prefix=$(printf '%s\n\n%s' "$refusal" "$prefix"); fi
+          if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
+            prefix=$(printf '%s\n\n%s' "$stale_note" "$prefix")
+          elif [ "$want" = waiting ]; then
+            placeholder=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked. If this is still unfinished hours after a verdict was posted, the gate has not re-run: an unfinished run is silence, not progress.\n\n' "$head" "$EVENT_NAME")
+            if [ -n "$withdrawal" ]; then
+              prefix=$(printf '%s\n\n%s\n\n%s' "$withdrawal" "$code_note" "$placeholder")
+            else
+              prefix=$(printf '%s\n\n%s' "$code_note" "$placeholder")
+            fi
+          fi
+          # The 60000 cut is the whole summary's budget, prepends included, not the gate output's:
+          # the notes above are added after the cut otherwise and the total drifts past it.
+          budget=$((60000 - ${#prefix} - 2)); if [ "$budget" -lt 0 ]; then budget=0; fi
+          summary=$(printf '%s\n\n%s' "$prefix" "$(printf '%s' "$out" | head -c "$budget")")
           if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
             # Its own sentence. The generic placeholder says no verdict names the head, and here
             # two may well name it - the gate simply read before they landed. A run that says
             # nobody signed a head carrying signatures is the sentence this whole change exists to
             # remove, and it is the one a reader will not stop to check.
-            summary=$(printf '%s%s' "$stale_note" "$summary")
             payload=$(jq -n --arg t "$summary" --arg ti "merge gate: a verdict arrived while the gate read $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
             state=in_progress
           elif [ "$want" = waiting ]; then
@@ -355,8 +367,6 @@ jobs:
             # away or its job stops firing, no run is created at all and the context is absent,
             # which also blocks. Absence means the gate did not run; unfinished means it ran and is
             # waiting for a signature.
-            summary=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked. If this is still unfinished hours after a verdict was posted, the gate has not re-run: an unfinished run is silence, not progress.\n\n%s' "$head" "$EVENT_NAME" "$summary")
-            if [ -n "$withdrawal" ]; then summary=$(printf '%s\n\n%s' "$withdrawal" "$summary"); fi
             if [ -n "$withdrawal" ]; then
               payload=$(jq -n --arg t "$summary" --arg ti "merge gate: verdict withdrawn at $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
             else
@@ -463,6 +473,9 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           fetch-depth: 1
+      - name: Name the code that judges this head
+        id: code
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: The gate must exist on the default branch
         run: |
           if [ ! -f tool/merge_gate.sh ]; then
@@ -497,6 +510,9 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr }}
           EVENT_NAME: ${{ github.event_name }}
+          # The code that judged this head, so the check run can name it.
+          CODE_SHA: ${{ steps.code.outputs.sha }}
+          CODE_BRANCH: ${{ github.event.repository.default_branch }}
           # The head the dispatch named, and the guard above has already refused if the pull request
           # has left it. Read from the input rather than live for the same reason as the
           # pull_request path: a run that reads the head at the end can post about a commit it never
@@ -603,11 +619,22 @@ jobs:
             withdrawal=$(printf 'A verdict named this head and no longer does: the run here was %s, completed at %s, and no verdict comment names %s now. The head needs a new verdict; this run stays unfinished until one lands.' "${existing_concl:-unknown}" "${existing_done_at:-an unrecorded time}" "$head")
             echo "verdict-lanes $existing at $head was ${existing_concl:-unknown} and nothing names the head now: back to waiting"
           fi
-          summary=$(printf '%s' "$out" | head -c 60000)
-          if [ -n "${refusal:-}" ]; then summary=$(printf '%s%s' "$refusal" "$summary"); fi
+          # Same shape as the gate job: code_note ahead of the placeholder text in every summary,
+          # withdrawal/refusal note still first, and the 60000 cut budgets the whole summary.
+          code_note=$(printf 'gate code: %s@%s - the code that judged this head, not the pull request base\n\n' "${CODE_BRANCH:-unknown}" "${CODE_SHA:-unknown}")
+          prefix="$code_note"
+          if [ -n "${refusal:-}" ]; then prefix=$(printf '%s\n\n%s' "$refusal" "$prefix"); fi
           if [ "$want" = waiting ]; then
-            summary=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked.\n\n%s%s' "$head" "$EVENT_NAME" "$summary")
-            if [ -n "$withdrawal" ]; then summary=$(printf '%s\n\n%s' "$withdrawal" "$summary"); fi
+            placeholder=$(printf 'No verdict names this head yet; this run completes when one does. The gate ran at head %s (event: %s) and found no verdict naming it. Until a verdict comment naming this head lands, the required context stays unfinished and the merge stays blocked.\n\n' "$head" "$EVENT_NAME")
+            if [ -n "$withdrawal" ]; then
+              prefix=$(printf '%s\n\n%s\n\n%s' "$withdrawal" "$code_note" "$placeholder")
+            else
+              prefix=$(printf '%s\n\n%s' "$code_note" "$placeholder")
+            fi
+          fi
+          budget=$((60000 - ${#prefix} - 2)); if [ "$budget" -lt 0 ]; then budget=0; fi
+          summary=$(printf '%s\n\n%s' "$prefix" "$(printf '%s' "$out" | head -c "$budget")")
+          if [ "$want" = waiting ]; then
             if [ -n "$withdrawal" ]; then
               payload=$(jq -n --arg t "$summary" --arg ti "merge gate: verdict withdrawn at $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
             else

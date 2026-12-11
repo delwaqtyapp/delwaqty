@@ -287,6 +287,26 @@ jobs:
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
 
+          # A publisher that gives up because something changed is a publisher that can strand a
+          # required check; a publisher that re-reads because something changed cannot. The digest
+          # said the record moved, so read it again, decide again, and publish that - publishing an
+          # unchanged decision again is harmless and it is what keeps the check concluded.
+          #
+          # Bounded, because an unbounded re-read loop is a job that never finishes: three attempts,
+          # then publish the last decision and say the record was still moving.
+          reread=0
+          while [ "$newest_now" != "$newest_before" ] && [ "$reread" -lt 3 ]; do
+            reread=$((reread+1))
+            echo "the comment record changed ($newest_before -> $newest_now); reading the gate again ($reread of 3)"
+            newest_before="$newest_now"
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            rc=$?
+            read_verdicts || exit 1
+          done
+          if [ "$newest_now" != "$newest_before" ]; then
+            echo "::warning::the comment record was still changing after 3 re-reads; publishing the decision from the last read rather than leaving the check unconcluded"
+          fi
+
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
           stale_success=0
@@ -586,6 +606,26 @@ jobs:
           case "$runs" in
             DUPLICATE*) echo "::warning::more than one verdict-lanes run exists at $head; updating the earliest and leaving the rest" ;;
           esac
+          # A publisher that gives up because something changed is a publisher that can strand a
+          # required check; a publisher that re-reads because something changed cannot. The digest
+          # said the record moved, so read it again, decide again, and publish that - publishing an
+          # unchanged decision again is harmless and it is what keeps the check concluded.
+          #
+          # Bounded, because an unbounded re-read loop is a job that never finishes: three attempts,
+          # then publish the last decision and say the record was still moving.
+          reread=0
+          while [ "$newest_now" != "$newest_before" ] && [ "$reread" -lt 3 ]; do
+            reread=$((reread+1))
+            echo "the comment record changed ($newest_before -> $newest_now); reading the gate again ($reread of 3)"
+            newest_before="$newest_now"
+            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
+            rc=$?
+            read_verdicts || exit 1
+          done
+          if [ "$newest_now" != "$newest_before" ]; then
+            echo "::warning::the comment record was still changing after 3 re-reads; publishing the decision from the last read rather than leaving the check unconcluded"
+          fi
+
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
           if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then

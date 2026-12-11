@@ -23,6 +23,40 @@
 --
 -- Run as the migration owner (postgres). No top-level BEGIN/COMMIT.
 
+-- ─── 0. which chain this is, and whether the reversal is allowed at all ─
+--
+-- 1092 installs 788's objects, so on a fresh chain where 788 ran first the only thing 1092
+-- actually changed is the dispatch rewrite. Reversing all four blocks there would take 788's
+-- gate out with it, which is not what "undo 1092" means. The ledger says which chain this is.
+DO $rollback$
+DECLARE
+  v_788 boolean;
+  v_body text;
+BEGIN
+  IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
+    RAISE EXCEPTION '1092 rollback: this database has no migration registry table, so this file cannot tell which chain it is on. Refusing rather than guessing';
+  END IF;
+  SELECT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '788') INTO v_788;
+  IF v_788 THEN
+    PERFORM set_config('delwaqty.rb1092_mode', 'divergence_only', false);
+    RAISE NOTICE '1092 rollback: a 788 row is recorded here, so 788 installed the recipient gate and 1092 only rewrote dispatch. Reversing that rewrite only; create_order, the policy and the two helpers are 788''s and stay.';
+  ELSE
+    PERFORM set_config('delwaqty.rb1092_mode', 'full', false);
+    RAISE NOTICE '1092 rollback: no 788 row, so 1092 installed the recipient gate on this chain. Reversing all four blocks.';
+  END IF;
+
+  -- 941 writes its referral waiver into the twelve-argument create_order body and tests for the
+  -- same marker this reads. Restoring the ten-argument body would delete that patch, and no file
+  -- in this tree puts it back: 941 is at or below the high-water the moment 1092 is recorded.
+  IF to_regprocedure('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)') IS NOT NULL THEN
+    v_body := pg_get_functiondef('public.create_order(uuid,jsonb,text,numeric,numeric,text,text,text,text,uuid,text,text)'::regprocedure);
+    IF position('941' in v_body) > 0 THEN
+      RAISE EXCEPTION '1092 rollback: the twelve-argument create_order carries 941''s referral patch. Restoring the ten-argument body would destroy the referral waiver 941 wrote into it, and no later file restores it. Carry 941 and 942 down first.';
+    END IF;
+  END IF;
+END
+$rollback$;
+
 -- ─── 1. the two direct-delivery RPCs ─────────────────────────────────────
 DO $rollback$
 DECLARE
@@ -40,6 +74,10 @@ DECLARE
              || E'    RETURN jsonb_build_object(\'ok\', false, \'reason\', public.delivery_contact_reason(v_uid));\n'
              || E'  END IF;\n';
 BEGIN
+  IF current_setting('delwaqty.rb1092_mode', true) = 'divergence_only' THEN
+    RAISE NOTICE '1092 rollback: the RPC guard on this chain is 788''s, left in place';
+    RETURN;
+  END IF;
   FOREACH v_sig IN ARRAY v_sigs LOOP
     v_oid := to_regprocedure(v_sig);
     IF v_oid IS NULL THEN
@@ -81,6 +119,7 @@ DECLARE
              || E'                  where p.order_id = v_order.id),\n'
              || E'               nullif(btrim(v_customer.phone), \'\')),\n';
   -- 632's pre-image, which is where this ends
+  v_788_sel text := E'  -- 788: contact_phone is the sign-up fallback the recipient gate accepts too,\n  -- so a rider approved by the gate always leaves with a number.\n  SELECT full_name, phone, contact_phone INTO v_customer\n';
   v_cust_old text := E'  SELECT full_name, phone INTO v_customer\n';
   v_old text := E'      v_customer.full_name,\n      v_customer.phone,\n';
 BEGIN
@@ -91,6 +130,33 @@ BEGIN
   v_def := pg_get_functiondef(v_oid);
   IF position('788: the recipient on the order wins' in v_def) = 0 THEN
     RAISE NOTICE '1092 rollback: dispatch carries no recipient patch, left alone';
+    RETURN;
+  END IF;
+
+  -- On the chain where 788 ran, the body to restore is 788's, not 632's pre-image: 1092 rewrote
+  -- 788's text, and putting 632's back would remove a gate 788 installed and 1092 never owned.
+  IF current_setting('delwaqty.rb1092_mode', true) = 'divergence_only' THEN
+    IF position('contact_phone' in v_def) > 0 THEN
+      RAISE NOTICE '1092 rollback: dispatch already carries 788''s text, left alone';
+      RETURN;
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, v_cust_new, ''))) / length(v_cust_new);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '1092 rollback: dispatch customer-select anchor appears % times (expected 1) - body drifted', v_hits;
+    END IF;
+    v_hits := (length(v_def) - length(replace(v_def, v_rep, ''))) / length(v_rep);
+    IF v_hits <> 1 THEN
+      RAISE EXCEPTION '1092 rollback: dispatch recipient block appears % times (expected 1) - body drifted', v_hits;
+    END IF;
+    v_new := replace(v_def, v_cust_new, v_788_sel);
+    v_new := replace(v_new, v_rep, v_788_rep);
+    IF v_new = v_def THEN
+      RAISE EXCEPTION '1092 rollback: dispatch body was not changed';
+    END IF;
+    EXECUTE v_new;
+    IF position('contact_phone' in pg_get_functiondef(v_oid)) = 0 THEN
+      RAISE EXCEPTION '1092 rollback: 788''s account-phone term did not come back';
+    END IF;
     RETURN;
   END IF;
   -- A body carrying the account phone is 788's own patch, which 1092 rewrites on the way in.
@@ -140,8 +206,12 @@ DECLARE
   v_guard text;
   v_phone_write text;
 BEGIN
+  IF current_setting('delwaqty.rb1092_mode', true) = 'divergence_only' THEN
+    RAISE NOTICE '1092 rollback: the twelve-argument create_order is 788''s on this chain, left in place';
+    RETURN;
+  END IF;
   IF v_oid12 IS NULL THEN
-    RAISE NOTICE '788 rollback: the 12-arg create_order is missing, nothing to restore';
+    RAISE NOTICE '1092 rollback: the 12-arg create_order is missing, nothing to restore';
     RETURN;
   END IF;
   IF v_oid10 IS NOT NULL THEN
@@ -211,8 +281,41 @@ END
 $rollback$;
 
 -- ─── 4. the private table's policy and helpers ───────────────────────────
-DROP POLICY IF EXISTS order_recipient_phones_party ON public.order_recipient_phones;
-DROP FUNCTION IF EXISTS public._order_recipient_phone_visible(uuid);
-DROP FUNCTION IF EXISTS public.delivery_contact_reason(uuid);
+DO $rollback$
+BEGIN
+  IF current_setting('delwaqty.rb1092_mode', true) = 'divergence_only' THEN
+    RAISE NOTICE '1092 rollback: the policy and the two helpers are 788''s on this chain, left in place';
+    RETURN;
+  END IF;
+  DROP POLICY IF EXISTS order_recipient_phones_party ON public.order_recipient_phones;
+  DROP FUNCTION IF EXISTS public._order_recipient_phone_visible(uuid);
+  DROP FUNCTION IF EXISTS public.delivery_contact_reason(uuid);
+END
+$rollback$;
+
+-- ─── 5. the one-way door, named where it is opened ───────────────────────
+-- The applier has no rollback path: the only statement that writes its ledger is an INSERT, and
+-- plan() refuses any file at or below the high-water. So this rollback removes the change and
+-- leaves the 1092 row, which means 1092 cannot be re-applied by the applier afterwards. That is
+-- read here, not assumed, and the instruction is printed only when the row is actually there.
+DO $rollback$
+DECLARE
+  v_row boolean;
+  v_hw bigint;
+BEGIN
+  IF to_regclass('supabase_migrations.schema_migrations') IS NULL THEN
+    RAISE NOTICE '1092 rollback: this database has no migration registry table, so this file did not read it and says nothing about what it holds';
+    RETURN;
+  END IF;
+  SELECT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version = '1092') INTO v_row;
+  SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0)
+    INTO v_hw FROM supabase_migrations.schema_migrations WHERE version ~ '^[0-9]';
+  IF v_row THEN
+    RAISE NOTICE 'ACTION REQUIRED, once this rollback has COMMITTED: the 1092 row is still in supabase_migrations.schema_migrations and the high-water is %, so the applier WILL NOT re-apply 1092. To put the recipient gate back through the applier, delete that row first: DELETE FROM supabase_migrations.schema_migrations WHERE version = ''1092''; and expect DELETE 1 - a DELETE 0 now means the row went between this read and your delete, which someone should ask about. Confirm this rollback committed first: if the connection died at COMMIT, removing the row now leaves the objects gone and the next deployment selects 1092 again.', v_hw;
+  ELSE
+    RAISE NOTICE '1092 rollback: there is no 1092 row in supabase_migrations.schema_migrations and the high-water is %, so this file did not need to warn about re-applying it', v_hw;
+  END IF;
+END
+$rollback$;
 
 NOTIFY pgrst, 'reload schema';

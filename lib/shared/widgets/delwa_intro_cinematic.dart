@@ -8,7 +8,7 @@
 //   0.0-0.6  background fade-in, violet overlay, fine gold particles
 //   0.6-1.8  smoke thread spirals up, genie materializes bottom-up (0.72->1.04)
 //   1.8-3.2  soft energy wave behind him, aura appears, light sweep on turban
-//   3.2-4.1  "DelwaQty", then gold "دلوقتي", then the two taglines
+//   3.2-4.1  the two taglines (the name is inside the stacked logo art)
 //   4.1-5.0  settle: breathing glow, 2-3 particles move, genie floats 2-3 px
 //   5.0-5.6  aura dims, content lifts and fades, then route to /login
 //
@@ -28,7 +28,10 @@ import 'auth/auth_kit.dart';
 class IntroAssets {
   IntroAssets._();
 
-  static const String logo = 'assets/egypt/delwaqty_logo_mark.webp';
+  // Approved V2 stacked logo, light variant for the dark intro scene.
+  // The wordmark is part of the artwork, so no separate name text.
+  static const String logo =
+      'assets/branding/logo_splash_stacked_light.webp';
 }
 
 /// Intro timeline constants, exposed for tests.
@@ -57,48 +60,12 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
 
   static const _gold = Color(0xFFF5C76B);
   static const _textNearWhite = Color(0xFFF7F7FA);
-  static const _gradientPurple = Color(0xFF6C3CEB);
-  static const _gradientBlue = Color(0xFF4057D8);
-  static const _gradientCyan = Color(0xFF19C8C8);
-
-  static const _wordmarkStyle = TextStyle(
-    fontFamily: 'Cairo',
-    fontSize: 34,
-    fontWeight: FontWeight.w700,
-    color: Colors.white,
-    letterSpacing: 1.2,
-  );
-  double _gradWhiteEnd = 0.5;
-  late double _gradBlueStop = _gradWhiteEnd + (1 - _gradWhiteEnd) * 0.5111;
 
   late final List<IntroParticle> _particles = IntroParticle.generate(
     IntroTimeline.particleCount,
   );
   Size? _smokeBox;
   List<Path> _smokePaths = const [];
-
-  void _measureWordmark(TextScaler textScaler) {
-    final tp = TextPainter(
-      text: const TextSpan(text: 'DelwaQty', style: _wordmarkStyle),
-      textDirection: TextDirection.ltr,
-      textScaler: textScaler,
-    )..layout();
-    double aEnd = tp.width * 0.625;
-    if (tp.width > 0) {
-      final box = tp.getBoxesForSelection(
-        const TextSelection(baseOffset: 4, extentOffset: 5),
-      );
-      if (box.isNotEmpty) aEnd = box.first.right;
-    }
-    _gradWhiteEnd = tp.width > 0 ? aEnd / tp.width : 0.5;
-    _gradBlueStop = _gradWhiteEnd + (1 - _gradWhiteEnd) * 0.5111;
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _measureWordmark(MediaQuery.textScalerOf(context));
-  }
 
   @override
   void initState() {
@@ -159,9 +126,11 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
     final h = mq.size.height;
     final compact = h < 560;
     final logoSize = math.min(w * 0.52, h * 0.30).clamp(110.0, 250.0);
+    // Stacked artwork aspect (492x576): height follows the width.
+    final logoHeight = logoSize * 576 / 492;
     final logoCenterY = h * (compact ? 0.31 : 0.35);
     final boxW = logoSize * 1.55;
-    final boxH = logoSize * 1.35;
+    final boxH = logoHeight * 1.15;
     _ensureSmoke(Size(boxW, boxH));
     final scene = AuthKit.sceneFor(Brightness.dark);
     final dpr = mq.devicePixelRatio;
@@ -229,7 +198,7 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
         Positioned(
           left: 0,
           right: 0,
-          top: logoCenterY - logoSize / 2,
+          top: logoCenterY - logoHeight / 2,
           child: _layer((s) {
             final r = Curves.easeOutCubic.transform(_ph(s, 0.6, 1.8));
             final scale = s < 1.8
@@ -245,9 +214,9 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
             Widget genie = Image.asset(
               IntroAssets.logo,
               width: logoSize,
-              height: logoSize,
+              height: logoHeight,
               cacheWidth: (logoSize * dpr).round(),
-              cacheHeight: (logoSize * dpr).round(),
+              cacheHeight: (logoHeight * dpr).round(),
               fit: BoxFit.contain,
               gaplessPlayback: true,
             );
@@ -306,7 +275,7 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
         Positioned(
           left: 16,
           right: 16,
-          top: logoCenterY + logoSize / 2 + (compact ? 4 : 10),
+          top: logoCenterY + logoHeight / 2 + (compact ? 4 : 10),
           child: _layer((s) {
             final fade =
                 Curves.easeOutCubic.transform(_ph(s, 3.2, 3.7)) *
@@ -352,66 +321,13 @@ class _DelwaIntroSceneState extends State<DelwaIntroScene>
   }
 
   Widget _typography(double s, bool compact) {
-    final dal = Curves.easeOutCubic.transform(_ph(s, 3.5, 4.0));
     final tag1 = Curves.easeOutCubic.transform(_ph(s, 3.8, 4.2));
     final tag2 = Curves.easeOutCubic.transform(_ph(s, 3.9, 4.3));
+    // The name lives inside the stacked logo artwork above, so only the
+    // two taglines remain here; no separate wordmark text.
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Directionality(
-          textDirection: TextDirection.ltr,
-          child: ShaderMask(
-            shaderCallback: (Rect bounds) => LinearGradient(
-              colors: const [
-                Color(0xFFFFFFFF),
-                Color(0xFFF7F7FA),
-                _gradientPurple,
-                _gradientBlue,
-                _gradientCyan,
-              ],
-              stops: [0.0, _gradWhiteEnd, _gradWhiteEnd, _gradBlueStop, 1.0],
-            ).createShader(bounds),
-            child: const Text('DelwaQty', style: _wordmarkStyle),
-          ),
-        ),
-        SizedBox(height: compact ? 4 : 6),
-        Opacity(
-          opacity: dal,
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: ShaderMask(
-              shaderCallback: (Rect bounds) => const LinearGradient(
-                colors: [
-                  Color(0xFFFFF3C4),
-                  Color(0xFFF4C96B),
-                  Color(0xFFFFF6D6),
-                ],
-              ).createShader(bounds),
-              child: Text(
-                'دلوقتي',
-                style: TextStyle(
-                  fontFamily: 'Cairo',
-                  fontSize: 27,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                  letterSpacing: 0.6,
-                  shadows: [
-                    Shadow(
-                      color: _gold.withValues(alpha: 0.55 * dal),
-                      blurRadius: 14,
-                    ),
-                    const Shadow(
-                      color: Color(0x66000000),
-                      blurRadius: 12,
-                      offset: Offset(0, 3),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        SizedBox(height: compact ? 6 : 10),
         Opacity(
           opacity: tag1,
           child: Container(

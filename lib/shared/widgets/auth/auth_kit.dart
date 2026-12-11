@@ -85,11 +85,12 @@ class AuthKit {
   static void debugPickScene(Brightness b, int i) =>
       b == Brightness.dark ? _darkPick = i : _lightPick = i;
 
-  static const String logoAssetLight = 'assets/auth/logo_genie_wordmark.webp';
+  // Approved V2 stacked logo; light variant on the dark scene.
+  static const String logoAssetLight =
+      'assets/branding/logo_splash_stacked.webp';
   static const String logoAssetDark =
-      'assets/auth/logo_genie_wordmark_white.webp';
-  static const String fallbackLogoAsset =
-      'assets/egypt/delwaqty_logo_mark.webp';
+      'assets/branding/logo_splash_stacked_light.webp';
+  static const String fallbackLogoAsset = 'assets/branding/logo_icon.webp';
 
   static const Color teal = Color(0xFF0F8F8A);
 

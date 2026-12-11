@@ -485,10 +485,10 @@ class _HeaderRow extends StatelessWidget {
   }
 }
 
-/// The Delwaqty logo mark beside the wordmark (D-1206-04: never lose the
-/// app's identity). The wordmark is deep purple over the light day photo
-/// and white over the dark night photo (glass-bg-v2), with a soft shadow
-/// in both so it reads over the landmark.
+/// The approved V2 horizontal logo (genie + «دلوقتي», founder approval
+/// 2026-12-11). The light variant rides the dark night photo; the regular
+/// one rides the light day photo. Height stays at the 36dp header row,
+/// above the 32px minimum the wordmark needs to stay readable.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
 
@@ -498,41 +498,22 @@ class _Lockup extends StatelessWidget {
   Widget build(BuildContext context) {
     final ar = Directionality.of(context) == TextDirection.rtl;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipOval(
-          child: Image.asset(
-            'assets/egypt/delwaqty_logo_mark.webp',
-            width: AppSpacing.d32,
-            height: AppSpacing.d32,
-            fit: BoxFit.cover,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) =>
-                const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-          ),
+    return Image.asset(
+      dark
+          ? 'assets/branding/logo_horizontal_light.webp'
+          : 'assets/branding/logo_horizontal.webp',
+      height: AppSpacing.d36,
+      fit: BoxFit.contain,
+      semanticLabel: ar ? l10n.appNameAr : l10n.appName,
+      errorBuilder: (_, _, _) => Text(
+        ar ? l10n.appNameAr : l10n.appName,
+        maxLines: 1,
+        style: AppTextStyles.titleLarge.copyWith(
+          color: HomeGlass.lockupText(dark),
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0,
         ),
-        const SizedBox(width: AppSpacing.d4),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              ar ? l10n.appNameAr : l10n.appName,
-              maxLines: 1,
-              style: AppTextStyles.titleLarge.copyWith(
-                color: HomeGlass.lockupText(dark),
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0,
-                shadows: const [
-                  Shadow(color: Colors.black54, blurRadius: 6),
-                  Shadow(color: Colors.black26, blurRadius: 14),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -869,16 +850,14 @@ class _ConfirmCard extends StatelessWidget {
     // right where the user must tap Yes.
     final large = MediaQuery.textScalerOf(context).scale(14) > 18;
 
-    final logo = ClipOval(
-      child: Image.asset(
-        'assets/egypt/delwaqty_logo_mark.webp',
-        width: AppSpacing.d32,
-        height: AppSpacing.d32,
-        fit: BoxFit.cover,
-        excludeFromSemantics: true,
-        errorBuilder: (_, _, _) =>
-            const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
-      ),
+    final logo = Image.asset(
+      'assets/branding/logo_icon.webp',
+      width: AppSpacing.d32,
+      height: AppSpacing.d32,
+      fit: BoxFit.contain,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) =>
+          const SizedBox(width: AppSpacing.d32, height: AppSpacing.d32),
     );
     final question = Text(
       l10n.homeAreYouIn(village),

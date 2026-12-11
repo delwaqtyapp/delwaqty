@@ -63,7 +63,15 @@ name: Merge gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+    # No `edited`: the gate reads comments and the head's tree, never the pull request body
+    # (merge_gate.sh reads a body only out of comments.json - :237, :238, :239, :530, :558, :744,
+    # :1627, :1628, :1759), so a body edit changes none of its inputs and the run it starts exists
+    # only to cancel the run that mattered - measured at #1771 on 2026-12-11, an edit at 03:28:57Z
+    # started run 48706096373, which cancelled the push run 48706093388's gate job 149717561788 one
+    # second after it started. Lanes edit bodies several times a night to correct a trailer, so the
+    # event is removed rather than made harmless; `edited` stays in pr-base-guard.yml, where
+    # retargeting a pull request is a real input.
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   issue_comment:
     types: [created, edited, deleted]
   # An operator's entry point, and the only reason it exists: `github.event.pull_request.base.sha` is

@@ -405,7 +405,7 @@ money_paths_hit() {
 # Not "money_paths_hit | grep -q .": grep -q exits at its first match, the writer can take SIGPIPE,
 # and under pipefail that reads as "no match" - a money diff classed non-money once it names more
 # than ~20 files. Capture first, then test; no pipe, so nothing can be cut off.
-is_money() { [ -n "$(money_paths_hit "$@")" ]; }
+is_money() { [ "$MUTANT" = "all_paths_money" ] && return 0; [ -n "$(money_paths_hit "$@")" ]; }
 
 # verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
 verdict_of() {
@@ -721,7 +721,9 @@ gate() {
       echo "MONEY PATH (client): a line naming a money RPC was added or removed:"
       local row; for row in "${rpc_rows[@]}"; do echo "  ${row%%|*}   (names ${row##*|})"; done
     fi
-    if [ "${#nonproducing[@]}" -lt 2 ]; then
+    local need=2
+    [ "$MUTANT" = "money_needs_three" ] && need=3
+    if [ "${#nonproducing[@]}" -lt "$need" ]; then
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
@@ -1498,6 +1500,12 @@ mutations() {
   mutate no_sticky_hold d
   mutate no_money_paths a zmon1 zmon2 zmon4
   mutate no_rpc_rule n zmon3
+  # zmon2 and zmon4 assert passes, so a mutant that REMOVES a rule cannot kill them - only a mutant
+  # that over-fires can. all_paths_money calls every diff money (zmon4 is refused), money_needs_three
+  # asks for one more lane than the rule requires (zmon2 is refused). Without these two, two of the
+  # four new cases could not fail, and a case that cannot fail is decoration.
+  mutate all_paths_money zmon4
+  mutate money_needs_three zmon2
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
   mutate swallow_revert_read_failure v3 v4 v6

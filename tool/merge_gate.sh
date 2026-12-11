@@ -643,10 +643,20 @@ gate() {
 
   local distinct=() d
   for l in "${go_lanes[@]:-}"; do [ -n "$l" ] && ! grep -qx "$l" <<<"$(printf '%s\n' "${distinct[@]:-}")" && distinct+=("$l"); done
-  local nonproducing=()
+  local nonproducing=() subtracted=()
   for d in "${distinct[@]:-}"; do
     [ -n "$d" ] || continue
-    printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d" && continue
+    if printf '%s\n' "${pset[@]:-}" | grep -qxF -- "$d"; then
+      # An approval that is discarded without a word is worse than one that is refused: a refusal
+      # teaches the lane, and a silent subtraction teaches nobody. The lane that posted this GO sees
+      # it listed under the winning verdicts and has no way to know it counted for nothing, so it is
+      # named here, in the same output as the approvals that did count.
+      subtracted+=("$d")
+      if [ "$MUTANT" != "no_subtract_announce" ]; then
+        echo "SUBTRACTED: the GO from '$d' at this head counts for nothing: '$d' is one of the lanes this head names as a producer (PRODUCED BY: ${produced_raw:-not stated}), and a lane cannot approve a change it produced. It is not one of the approvals counted below."
+      fi
+      continue
+    fi
     nonproducing+=("$d")
   done
 
@@ -687,6 +697,12 @@ gate() {
     fi
     if [ "${#nonproducing[@]}" -lt 2 ]; then
       echo "REFUSED: a money-path change needs two distinct APPROVED BY values, neither the producing lane. Found: ${nonproducing[*]:-none}"
+      # The refusal says which approval it lost, not only how many it has: a lane reading "Found:
+      # security reviewer" goes looking for a missing signature, and the signature it is missing is
+      # one it already posted.
+      if [ "${#subtracted[@]}" -gt 0 ] && [ "$MUTANT" != "no_subtract_announce" ]; then
+        echo "REFUSED: the approval this money path lost: ${subtracted[*]} posted a GO at this head and is a producing lane here, so it is subtracted as self-approval. Re-posting it changes nothing - the second approver has to be another lane."
+      fi
       fails=$((fails+1))
       [ "${#nonproducing[@]}" -gt 0 ] || NOVERDICT=1
     fi
@@ -701,6 +717,9 @@ gate() {
   else
     if [ "${#nonproducing[@]}" -lt 1 ]; then
       echo "REFUSED: no GO naming the head from a lane other than the producing lane ($produced)"
+      if [ "${#subtracted[@]}" -gt 0 ] && [ "$MUTANT" != "no_subtract_announce" ]; then
+        echo "REFUSED: the approval this head lost: ${subtracted[*]} posted a GO at this head and is a producing lane here, so it is subtracted as self-approval."
+      fi
       fails=$((fails+1))
       NOVERDICT=1
     fi
@@ -932,6 +951,9 @@ APPROVED BY: security reviewer
 
   run_case "a money PR with only a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "needs two distinct APPROVED BY values"
   run_case "b money PR with security and code GOs" 0 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  w "$(cmt "$(body "$head" GO 'CI lane' 'CI lane')" 2)" "$(cmt "$(body "$head" GO 'security reviewer' 'CI lane')" 3)" > "$tmp/sub.json"
+  run_case "zsub1 a GO from the producing lane is named as subtracted" 2 "$tmp/money.json" "CI lane" "" "$tmp/sub.json" "" "SUBTRACTED: the GO from 'ci'"
+  run_case "zsub2 the money refusal names the approval it lost" 2 "$tmp/money.json" "CI lane" "" "$tmp/sub.json" "" "the approval this money path lost: ci"
   run_case "c non-money PR with one code GO" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "d security HOLD answered by a code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/d.json" "" "posted a HOLD"
   run_case "e security HOLD answered by its own GO at this head" 0 "$tmp/money.json" "CI lane" "" "$tmp/e.json" "" "GATE PASS"
@@ -1491,6 +1513,7 @@ mutations() {
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate no_subtract_announce zsub1 zsub2
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }

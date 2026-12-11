@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate tool/null_comparison_baseline.txt from the pgTAP test that enforces it.
 
-The 1344 test carries the list of 94 functions that compare a nullable column of a
-public table with a bare `<>`, because a pgTAP file cannot read a file from disk and
+The 1344 test carries the list of functions that compare a nullable column of a public
+table with a bare `<>`, because a pgTAP file cannot read a file from disk and
 a Python checker has no database. That makes the array the enforcer and this file
 the review copy - two copies of one list, which is exactly the shape that drifts.
 

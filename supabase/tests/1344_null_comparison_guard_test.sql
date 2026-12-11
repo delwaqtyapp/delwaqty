@@ -78,100 +78,8 @@ DECLARE
   v_scan       integer;
   v_off_sigs   text[] := ARRAY[]::text[];
   v_known      text[] := ARRAY[
-    '_749_settle_obligation(uuid,text,numeric,numeric,numeric,numeric,jsonb,uuid,numeric)',
-    '_approval_apply(approval_requests,text)',
-    '_cashier_actor(uuid,text,uuid,text,boolean)',
-    '_cashier_order_dispatch_core(uuid)',
-    '_commission_bucket_amount(timestamp with time zone,timestamp with time zone,text)',
-    '_direct_commission_post(uuid)',
-    '_driver_insurance_release(uuid,uuid)',
-    '_driver_insurance_reserve_capped(uuid,uuid,numeric)',
-    '_order_chat_close_now(uuid,text,uuid)',
-    '_record_order_settlement(uuid)',
-    '_topups_guard_immutable()',
-    '_trg_notify_delivery_incident()',
-    'accept_order(uuid,uuid)',
-    'accept_ride_request(uuid,uuid)',
-    'admin_backfill_missing_commissions(uuid[])',
-    'admin_create_settlement_code(uuid)',
-    'admin_driver_application_view(uuid)',
-    'admin_mark_payout_paid(uuid,text)',
-    'admin_mark_withdrawal_paid(uuid,text)',
-    'admin_open_platform_payables(uuid)',
-    'admin_review_commission_topup(uuid,boolean,text,numeric,text)',
-    'admin_review_driver_commission_topup(uuid,boolean,text)',
-    'admin_review_driver_insurance_withdraw(uuid,boolean,text)',
-    'admin_review_merchant_insurance_withdraw(uuid,boolean,text)',
-    'admin_review_payout(uuid,boolean,text)',
-    'admin_review_refund(uuid,boolean,text,numeric)',
-    'admin_review_withdrawal(uuid,boolean,text)',
-    'admin_settle_for_shop(uuid,text)',
-    'admin_settle_from_insurance(uuid,text)',
-    'approve_settlement_request(uuid)',
-    'approve_topup_request(uuid)',
-    'approve_wallet_funding_request(uuid)',
-    'assign_order_manual(uuid,uuid,uuid,text)',
-    'auth_login_resolve_email(text)',
-    'campaign_pause(uuid,text)',
-    'campaign_resume(uuid)',
-    'captain_confirm_trip_start(text,uuid[])',
-    'captain_report_customer_refused(uuid,text)',
-    'cashier_license_validate(text,text)',
-    'cashier_payment_proof_set(uuid,text,text,numeric,text,text,uuid,text,integer)',
     'cashier_sync_push(uuid,jsonb,uuid,text)',
-    'confirm_cash_collection(cash_ref_type,uuid)',
-    'decide_appeal(uuid,boolean,text)',
-    'decide_approval_request(uuid,text,text)',
-    'decide_id_verification(uuid,text,text)',
-    'decide_work_request(uuid,text,text)',
-    'dispatch_order(uuid,uuid)',
-    'dispute_obligation(uuid,text)',
-    'driver_accept_batch(uuid)',
-    'driver_arrive(uuid,uuid)',
-    'driver_confirm_settlement(uuid,text)',
-    'driver_request_remittance_extension(uuid)',
-    'edit_settlement_request_number(uuid,text)',
-    'get_merchant_deliveries(uuid,text)',
-    'get_my_provider_profiles()',
-    'get_order_invoice(uuid)',
-    'get_support_room_contact(uuid)',
-    'lookup_email_by_phone(text)',
-    'mark_platform_payable_settled(uuid,text,text)',
-    'merchant_accept_underinsured_captain(uuid,uuid)',
-    'merchant_confirm_obligation_paid(uuid)',
-    'merchant_decide_order_payment(uuid,boolean,text)',
-    'merchant_grant_remittance_extension(uuid)',
-    'merchant_receipts(uuid,date,date)',
-    'merchant_reject_order(uuid,text)',
-    'merchant_report_obligation_unpaid(uuid,text)',
-    'merchant_statement(uuid,date,date)',
-    'merchant_stop_remittance(uuid,numeric,text,text,uuid)',
-    'notify_driver_delivery_assigned()',
-    'notify_driver_delivery_offer()',
-    'order_chat_rate(uuid,integer,text)',
-    'order_chats_close_due()',
-    'owner_decide_settlement_request(uuid,text,text,text)',
-    'owner_list_commission_topups(text,integer)',
-    'owner_review_driver_insurance_topup(uuid,boolean,text)',
-    'owner_review_merchant_cash_payout(uuid,boolean,text)',
-    'owner_review_merchant_insurance_topup(uuid,boolean,text)',
-    'platform_commission_summary(timestamp with time zone,timestamp with time zone)',
-    'platform_revenue_breakdown(timestamp with time zone,timestamp with time zone,uuid)',
-    'platform_revenue_overview(text,text,date,date)',
-    'pos_void_sale(uuid,text)',
-    'products_stock_accounting()',
-    'register_device_token(text,text,text,text,text)',
-    'reject_settlement_request(uuid,text)',
-    'reject_topup_request(uuid,text)',
-    'reject_wallet_funding_request(uuid,text)',
-    'reopen_support_chat(uuid)',
-    'report_delivery_refusal(uuid,text)',
-    'request_refund(uuid,text,text,numeric)',
-    'reservations_guard_customer_updates()',
-    'staff_admin_mark_password_rotated(uuid,uuid)',
-    'start_trip(uuid,uuid,text)',
-    'switch_active_provider_profile(text)',
-    'sync_linked_delivery_order()'
+    'get_merchant_deliveries(uuid,text)'
   ];
   v_new_off    text[];
   v_stale      text[];
@@ -212,10 +120,11 @@ BEGIN
   END IF;
 
   -- ── the ratchet ───────────────────────────────────────────────────────────
-  -- The scan above is the detection and it stays exactly as it is. 94 functions in this schema
-  -- compare a nullable column with a bare `<>` today; demanding all 94 decisions before one fix can
-  -- land would hold five real guards hostage to ninety-four, and a test that is red for 94 reasons is
-  -- a test nobody reads. So the set is compared against the list it had when 1344 was written, and it
+  -- The scan above is the detection and it stays exactly as it is. Two functions in this schema
+  -- compare a nullable column with a bare `<>` today. An earlier, looser version of this scan called
+  -- 94 of them offenders because it matched a column name without resolving which table the alias
+  -- stood for; resolving each alias against the body's own FROM/JOIN is what moved the population,
+  -- and the 119 comparisons it cannot resolve are reported as unknown rather than as defects. So the set is compared against the list it had when 1344 was written, and it
   -- fails in the three directions that matter:
   --
   --   1. a function not on the list compares a nullable column with `<>` - a NEW offender, which is

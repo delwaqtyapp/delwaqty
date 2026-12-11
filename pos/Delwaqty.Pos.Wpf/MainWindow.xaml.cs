@@ -843,7 +843,7 @@ namespace Delwaqty.Pos.Wpf
                        " من سجل الجهاز.";
             if (!debtBackfilled)
                 note += " الوردية دى مفتوحة من جهاز تانى أو قبل التحديث، فتحصيل دين أو مرتجع" +
-                        " حصل قبل كده ممكن ما يكونش داخل — الرقم النهائى عند التقفيل بيتراجع مع الخادم لو فيه اتصال.";
+                        " حصل قبل كده ممكن ما يكونش داخل — وعند التقفيل هيتقارن رقم المرتجع مع الخادم ويتقال لو اختلف.";
             ExpectedCashNoteText.Text = note;
         }
 
@@ -975,14 +975,14 @@ namespace Delwaqty.Pos.Wpf
             {
             var closingShiftId = _currentShiftId;
             var result = ExpectedCashNow(closing, out var debtBackfilled);
-            // Returns are online-only and the server sums the cash they took out of
-            // the open shift (open_shift_cash_returned) across every device, so its
-            // figure wins when reachable. It is only this shift's figure once the
-            // shift_open has synced; before that the server's open shift may be a
-            // different one. Unreachable: the device journal stands, and the close
-            // line says it was not checked against the server instead of showing a
-            // silent exact-looking difference.
-            var returnsCheckedWithServer = false;
+            // Returns are online-only, but the server's open_shift_cash_returned
+            // sums every open shift of the merchant (984), and no constraint limits
+            // a merchant to one open shift (442 is per staff member; owner shifts
+            // carry no staff id). Replacing this shift's journal figure with that
+            // aggregate would subtract another shift's returns from this drawer.
+            // So the journal figure stands, and the server figure is a named
+            // cross-check warning only.
+            var returnsNote = "تنبيه: رقم المرتجع من سجل الجهاز ده بس، ما اتراجعش مع الخادم (مفيش اتصال أو الوردية لسه ما وصلتش) — مرتجع من جهاز تانى أو قبل التحديث ممكن يغيّر الفرق. ";
             if (!_state.LocalOnly && _serverShiftId != null)
             {
                 try
@@ -993,14 +993,23 @@ namespace Delwaqty.Pos.Wpf
                             await _sync.ReturnsList(_state.MerchantId));
                         if (list.Ok)
                         {
-                            result = DailyCloseCalculator.Compute(_currentFloat,
-                                _localDb.Sales.CloseRecordsFor(_currentShiftId), closing,
-                                list.OpenShiftCashReturned, result.DebtCashCollected);
-                            returnsCheckedWithServer = true;
+                            var check = DailyCloseCalculator.ReturnsCrossCheck(
+                                result.CashReturned, list.OpenShiftCashReturned);
+                            if (check == 0)
+                                returnsNote = "رقم المرتجع مراجَع مع الخادم ومتطابق. ";
+                            else if (check > 0)
+                                returnsNote = "تنبيه: الخادم شايف مرتجع كاش أكبر من سجل الجهاز ده بمقدار " +
+                                    MoneyText.Money(list.OpenShiftCashReturned - result.CashReturned) +
+                                    " — ممكن مرتجع من جهاز تانى فى نفس الوردية أو من وردية تانية مفتوحة، " +
+                                    "فما اتخصمش من متوقع الوردية دى. راجعه قبل ما تعتمد الفرق. ";
+                            else
+                                returnsNote = "تنبيه: مرتجع الخادم أقل من سجل الجهاز ده بمقدار " +
+                                    MoneyText.Money(result.CashReturned - list.OpenShiftCashReturned) +
+                                    " — الرقم المخصوم هو سجل الجهاز. ";
                         }
                     }
                 }
-                catch (Exception) { /* offline: journal figure + the note below */ }
+                catch (Exception) { /* offline: journal figure + the note above */ }
             }
             if (_currentShiftId != closingShiftId)
             {
@@ -1018,9 +1027,7 @@ namespace Delwaqty.Pos.Wpf
                 "  تحصيل دين كاش: +" + MoneyText.Money(result.DebtCashCollected) + "\n" +
                 "متوقع: " + MoneyText.Money(result.ExpectedCash) + "  فعلي: " + MoneyText.Money(closing) +
                 "  فرق: " + MoneyText.Money(result.Difference ?? 0) + "\n" +
-                (returnsCheckedWithServer
-                    ? "رقم المرتجع مراجَع مع الخادم. "
-                    : "تنبيه: رقم المرتجع من سجل الجهاز ده بس، ما اتراجعش مع الخادم (مفيش اتصال أو الوردية لسه ما وصلتش) — مرتجع من جهاز تانى أو قبل التحديث ممكن يغيّر الفرق. ") +
+                returnsNote +
                 (debtBackfilled
                     ? ""
                     : "وتحصيل دين حصل على جهاز تانى أو قبل التحديث ممكن ما يكونش داخل. ") +

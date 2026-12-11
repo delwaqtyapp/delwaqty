@@ -57,6 +57,21 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void Server_Returns_Aggregate_Never_Replaces_This_Shift_Journal()
+        {
+            // The server sums returns over every open shift of the merchant and
+            // no constraint limits a merchant to one open shift, so a bigger
+            // server figure is a warning (another device, or another shift),
+            // never a bigger subtraction from this drawer.
+            Assert.Equal(0, DailyCloseCalculator.ReturnsCrossCheck(200m, 200m));
+            Assert.Equal(1, DailyCloseCalculator.ReturnsCrossCheck(200m, 450m));
+            Assert.Equal(-1, DailyCloseCalculator.ReturnsCrossCheck(200m, 50m));
+            var r = DailyCloseCalculator.Compute(500m, new[] { CashSale(1000m) }, 1300m,
+                cashReturned: 200m, debtCashCollected: 0m);
+            Assert.Equal(1300m, r.ExpectedCash);   // journal figure, not 500+1000-450
+        }
+
+        [Fact]
         public void Journal_Totals_Are_Per_Shift_And_Idempotent_By_Ref()
         {
             using (var db = new PosLocalDb(DbPath))

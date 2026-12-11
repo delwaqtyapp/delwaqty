@@ -44,6 +44,24 @@ namespace Delwaqty.Pos.Core.Close
             public decimal? Difference { get { return ClosingCash.HasValue ? ClosingCash.Value - ExpectedCash : (decimal?)null; } }
         }
 
+        /// <summary>
+        /// Cross-check the device journal's return cash against the server's
+        /// open_shift_cash_returned. That server figure sums EVERY open shift of
+        /// the merchant (984: closed_at IS NULL, no shift id), and nothing in the
+        /// schema limits a merchant to one open shift - the only unique index
+        /// (442) is per staff member and excludes owner shifts (opened_by_staff
+        /// NULL), a state 1115 names as reachable. So the server figure must
+        /// never replace this shift's journal figure: another open shift's
+        /// returns would be subtracted from this drawer. It is a warning only.
+        /// Returns: 0 = agrees, 1 = server sees more, -1 = server sees less.
+        /// </summary>
+        public static int ReturnsCrossCheck(decimal journalCashReturned, decimal serverOpenShiftsCashReturned)
+        {
+            if (serverOpenShiftsCashReturned > journalCashReturned) return 1;
+            if (serverOpenShiftsCashReturned < journalCashReturned) return -1;
+            return 0;
+        }
+
         public static Result Compute(decimal openingFloat, IEnumerable<SaleRecord> sales, decimal? closingCash)
         {
             return Compute(openingFloat, sales, closingCash, 0m, 0m);

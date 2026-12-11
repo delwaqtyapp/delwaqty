@@ -5,7 +5,8 @@
 --   C  an edit that states one    -> the count is written, as one count_adjustment
 --   D  an edit that withdraws     -> availability and the count both go where it says
 --   E  an edit that omits both    -> the count and the withdrawal are both still there
---   F  an insert that omits it    -> the new product opens at 0
+--   F  an insert that omits it    -> the new product opens UNTRACKED (1362 superseded the
+--                                     original "opens at 0" this file asserted)
 --   G  the body                   -> each of the three lines appears, and the 0 is gone
 --
 -- B is the case that failed before this file: 42 became 0 and the product left the shelf
@@ -114,12 +115,16 @@ BEGIN
            WHERE product_id = v_p AND kind = 'count_adjustment') = 1,
     '1311 E: an edit that kept the count wrote a second count adjustment';
 
-  -- F: the insert branch is deliberately untouched. A new product that names no quantity
-  -- opens at zero, and that zero is the opening batch, not a count adjustment.
+  -- F: the insert branch. This file left it alone and asserted that a new product opens at
+  -- zero. 1362 superseded that: a new product starts UNTRACKED in both create paths, because a
+  -- shopkeeper who says nothing about quantity means "I have this", and a product that exists
+  -- and cannot be sold is the defect. The assertion is changed to the rule that is now in force,
+  -- not deleted - the insert branch is still what this file checks, it just checks the other
+  -- answer.
   v_res := public.admin_upsert_product(NULL, v_mer, 'zz1311 new product', NULL, 5);
   ASSERT (v_res ->> 'success')::boolean, format('1311 F: the admin insert failed: %s', v_res::text);
-  ASSERT (SELECT stock_quantity FROM public.products WHERE name = 'zz1311 new product') = 0,
-    format('1311 F: a new product that names no quantity did not open at 0, stock is %s',
+  ASSERT (SELECT stock_quantity FROM public.products WHERE name = 'zz1311 new product') IS NULL,
+    format('1311 F: a new product that names no quantity is tracked at %s; 1362 says it starts untracked (NULL)',
            (SELECT stock_quantity FROM public.products WHERE name = 'zz1311 new product'));
 
   -- G: the three lines this file depends on, each present, and the 0 gone from the update.
@@ -135,8 +140,10 @@ BEGIN
   v_line := 'is_available = COALESCE(p_is_available, is_available),';
   ASSERT (length(v_src) - length(replace(v_src, v_line, ''))) = length(v_line),
     '1311 G: 1243''s availability write is not in the body exactly once';
-  ASSERT position('COALESCE(p_is_available, true), COALESCE(p_stock_quantity, 0)' IN v_src) > 0,
-    '1311 G: the insert branch no longer opens a new product at zero';
+  ASSERT position('COALESCE(p_is_available, true), COALESCE(p_stock_quantity, 0)' IN v_src) = 0,
+    '1311 G: the insert branch still coalesces a new product''s quantity to 0; 1362 replaced that write with a plain pass-through';
+  ASSERT position('COALESCE(p_is_available, true), p_stock_quantity' IN v_src) > 0,
+    '1311 G: the insert branch no longer passes the quantity through, which is what 1362 wrote';
 END
 $t$;
 ROLLBACK;

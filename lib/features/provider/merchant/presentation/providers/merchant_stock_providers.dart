@@ -15,6 +15,7 @@ class MerchantStockItem {
     required this.price,
     required this.isAvailable,
     required this.stockQuantity,
+    this.isUntracked = false,
     required this.reservedQuantity,
     required this.lowStockThreshold,
     required this.isInStock,
@@ -27,6 +28,13 @@ class MerchantStockItem {
   final String productName;
   final double price;
   final bool isAvailable;
+
+  /// True when the board sent no count for this product (`stock_state == 'untracked'`).
+  ///
+  /// An untracked product is sellable and is never decremented, so it is not "zero in stock".
+  /// The board sends `total: null` for it and 1362 labels the row 'untracked'; carrying that
+  /// fact here is what stops the last step turning "nobody counted this" into "there are none".
+  final bool isUntracked;
   final int stockQuantity;
   final int reservedQuantity;
   final int lowStockThreshold;
@@ -117,7 +125,11 @@ class MerchantStockBoard {
     return MerchantStockBoard(
       items: items.map((raw) {
         final item = Map<String, dynamic>.from(raw as Map);
-        final total = (item['total'] as num?)?.toInt() ?? 0;
+        // null is not zero: 1362's board sends total: null for a product nobody has counted,
+        // and the row's stock_state says 'untracked'. Defaulting to 0 here would show the
+        // merchant a sold-out product that the till sells.
+        final total = (item['total'] as num?)?.toInt();
+        final untracked = (item['stock_state'] as String?) == 'untracked';
         final available = (item['is_available'] as bool?) ?? true;
         return MerchantStockItem(
           productId: item['id'] as String,
@@ -125,7 +137,8 @@ class MerchantStockBoard {
           price: (item['price'] as num?)?.toDouble() ?? 0,
           isAvailable: available,
           imageUrl: item['image_url'] as String?,
-          stockQuantity: total,
+          stockQuantity: total ?? 0,
+          isUntracked: untracked,
           // Nothing ever wrote reserved_quantity; the board has no such concept, and the
           // page only subtracts it, so it stays zero until reservations are real.
           reservedQuantity: 0,
@@ -133,7 +146,8 @@ class MerchantStockBoard {
           // old copy's threshold, so a merchant who has not touched it sees the number
           // he already saw.
           lowStockThreshold: (item['reorder_level'] as num?)?.toInt() ?? 3,
-          isInStock: available && total > 0,
+          // Untracked means always sellable, never decremented - so it is in stock.
+          isInStock: available && (untracked || (total ?? 0) > 0),
           stockState: item['stock_state'] as String?,
           needsOrder: item['needs_order'] as bool?,
         );

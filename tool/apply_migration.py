@@ -2072,6 +2072,65 @@ def self_test():
     case("--print-invariants prints exactly the declarations the reader parsed",
          printed == expected)
 
+    # THE RETRY. A run that recorded its migrations and then died at the post-chain step leaves a
+    # database whose registry says "applied" and whose invariants nobody checked. A retry refuses
+    # every recorded version, so without a preflight it would finish on registry checks alone and
+    # report success over a known-broken invariant. The test is the whole shape: the assert fails,
+    # the run is retried, and the second run goes red rather than green.
+    class _RetryTransport:
+        name = "fake"
+        def __init__(self, state, detail="", high_water=1313):
+            self.state = state
+            self.detail = detail
+            self.hw = high_water
+            self.batches = []
+        def execute_batch(self, batch):
+            self.batches.append(batch)
+            return self.state, self.detail
+        def rows(self, sql):
+            # The target proof: the tool asks the connection where it is before writing.
+            return [["postgres", "fakehost", "fakeuser"]]
+        def read_only_rows(self, sql):
+            if "regexp_match(version" in sql and "max(" in sql:
+                return [[self.hw]]
+            return []
+
+    case("the registry high-water is read from the target",
+         recorded_high_water(_RetryTransport(COMMITTED, high_water=1313)) == 1313)
+    case("a target with no recorded migrations reads as zero",
+         recorded_high_water(_RetryTransport(COMMITTED, high_water=0)) == 0)
+    case("a high-water that comes back NULL is refused, not read as zero",
+         refused(lambda: recorded_high_water(_RetryTransport(COMMITTED, high_water=None))))
+
+    saved_transport = globals()["transport_for"]
+    saved_reader = globals()["read_invariants"]
+    saved_dir = globals()["MIGRATIONS_DIR"]
+    retry_dir = Path(tempfile.mkdtemp())
+    try:
+        globals()["MIGRATIONS_DIR"] = retry_dir
+        globals()["read_invariants"] = lambda path=None: [(1313, "public._1313_default_acl_invariant")]
+        retry_path = retry_dir / "1313_retry.sql"
+        retry_path.write_text("SELECT 1;\n", encoding="utf-8")
+        argv = [str(retry_path), "--target", "project:abc", "--apply",
+                "--allow-uncommitted", "--confirm", "1313"]
+
+        broken = _RetryTransport(ROLLED_BACK, "ERROR: default-ACL invariant broken")
+        globals()["transport_for"] = lambda target: broken
+        rc = main(list(argv))
+        case("a retry over a recorded batch re-runs the due assert and fails", rc != 0)
+        case("the retry fails before any migration batch is executed",
+             all("1313_retry.sql" not in batch for batch in broken.batches))
+
+        holding = _RetryTransport(COMMITTED)
+        globals()["transport_for"] = lambda target: holding
+        main(list(argv))
+        case("when the recorded batch's assert holds, the preflight runs it and does not refuse",
+             any("_1313_default_acl_invariant()" in batch for batch in holding.batches))
+    finally:
+        globals()["transport_for"] = saved_transport
+        globals()["read_invariants"] = saved_reader
+        globals()["MIGRATIONS_DIR"] = saved_dir
+
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
         print("self-test %s: %s" % ("ok" if ok else "FAIL", label))
@@ -2133,6 +2192,32 @@ def invariants_due(entries, version):
     except (AttributeError, ValueError):
         return []
     return [entry for entry in entries if entry[0] <= number]
+
+
+def recorded_high_water(transport):
+    """The highest migration number this target has recorded, or 0 when it has recorded none."""
+    # The column is named. An unnamed coalesce comes back under a generated key from the management
+    # API, and a value that collapses is a high-water read as nothing - the same silent drop
+    # `recorded()` names a few hundred lines up.
+    rows = read(transport,
+                "SELECT coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0) "
+                "AS high_water FROM %s WHERE version ~ '^[0-9]'" % LEDGER,
+                read_only=True)
+    try:
+        value = rows[0][0]
+    except (IndexError, TypeError):
+        raise Refused("could not read the registry high-water from %s: the query came back as %r. "
+                      "A high-water that cannot be read is not zero, so the run stops."
+                      % (LEDGER, rows))
+    if value is None:
+        raise Refused("the registry high-water on %s came back NULL. The query coalesces it to 0, "
+                      "so a NULL means the column did not survive the response, and reading that "
+                      "as zero would skip every due assert." % LEDGER)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise Refused("the registry high-water on %s came back as %r, which is not a number."
+                      % (LEDGER, value))
 
 
 def assert_invariants(transport, applied, entries=None):
@@ -2250,6 +2335,29 @@ def main(argv):
         transport = transport_for(args.target)
         database, server, _user = prove_target(transport)
         refuse_shape_dump_onto_source(transport, migrations, database, server)
+
+        if args.apply:
+            # A RETRY MUST NOT WALK PAST AN ASSERTION THAT FAILED LAST TIME, and this runs before
+            # the plan rather than after it. The previous run may have recorded its migrations and
+            # then died at the post-chain step, or been killed between the two; a retry refuses
+            # every recorded version, so without this it would finish on registry checks alone and
+            # report success over a known-broken invariant. The due asserts for what this target has
+            # ALREADY recorded run first, before anything else, so a batch recorded as
+            # applied-but-unasserted cannot be walked past by any later step.
+            pending_entries = read_invariants()
+            if pending_entries:
+                recorded_hw = recorded_high_water(transport)
+                if recorded_hw:
+                    ok, lines = assert_invariants(transport, [str(recorded_hw)], pending_entries)
+                    for line in lines:
+                        print(line)
+                    if not ok:
+                        print("\nrefused: this target has already recorded migrations up to %d and "
+                              "an invariant due at that point does not hold. An earlier run "
+                              "recorded its batch and did not leave the invariants holding, and a "
+                              "retry must not finish over that. Nothing was written." % recorded_hw,
+                              file=sys.stderr)
+                        return 1
 
         if args.verify:
             return verify(transport, migrations, probe=not args.no_probe,

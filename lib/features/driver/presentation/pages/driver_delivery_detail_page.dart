@@ -529,9 +529,9 @@ class _DriverDeliveryDetailPageState
                           child: OutlinedButton.icon(
                             onPressed: () => _callPhone(customerPhone),
                             icon: const Icon(Icons.call_rounded, size: 18),
-                            label: Text(
-                              l10n.callCustomer,
-                              overflow: TextOverflow.ellipsis,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(l10n.callCustomer),
                             ),
                           ),
                         ),
@@ -543,9 +543,9 @@ class _DriverDeliveryDetailPageState
                             ),
                             onPressed: () => _openWhatsApp(customerPhone),
                             icon: const Icon(Icons.chat_rounded, size: 18),
-                            label: Text(
-                              l10n.whatsappCustomer,
-                              overflow: TextOverflow.ellipsis,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(l10n.whatsappCustomer),
                             ),
                           ),
                         ),

@@ -1,0 +1,143 @@
+name: Staging edge functions
+
+# WHY THIS EXISTS - do not delete it as noise.
+#
+# On 2026-12-11 staging login was broken with every database piece in place:
+# the repository carried eight functions under supabase/functions/ and master
+# carried auth-login-identifier, but the staging project held only
+# delete-user, whatsapp-password-reset and whatsapp-webhook. No workflow
+# deployed or even listed edge functions on staging; deployment was a manual
+# checklist step, so five missing functions turned nothing red anywhere.
+#
+# This job is the recurrence fix. On every push to master that touches the
+# functions or their config (and on demand), it deploys every repository
+# function to staging and then reads the staging inventory back from the
+# Management API and compares slug, status and verify_jwt against the
+# repository and supabase/config.toml. A missing function, a non-ACTIVE
+# status, a verify_jwt that differs from config, or a deployed function the
+# repository does not know fails the job loudly, by name.
+#
+# STAGING ONLY. The project ref below is hard-coded, and the first step
+# asserts it through tool/check_staging_edge_functions.py, which refuses any
+# other ref - production's included - before anything is deployed. There is
+# no input, variable or secret that can retarget this job; pointing it at
+# production would mean editing both files in a reviewed pull request.
+#
+# SECRET PREREQUISITE: SUPABASE_ACCESS_TOKEN, a Supabase personal access
+# token, scoped to the staging project/organization as narrowly as the
+# dashboard allows. Until that secret exists this job fails at its second
+# step, by name, on every triggering push - which is the intended behaviour:
+# a deploy lane that cannot deploy must be red, not silent. The token is
+# read from the secret store at run time and never printed.
+#
+# What this does not prove: that a function answers correctly. It proves
+# presence, ACTIVE status and the gateway verify_jwt setting, which is the
+# part that was missing. Behaviour stays with the function's own tests.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/functions/**'
+      - 'supabase/config.toml'
+      - 'tool/check_staging_edge_functions.py'
+      - '.github/workflows/staging-edge-functions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-edge-functions
+  cancel-in-progress: false
+
+env:
+  # Staging. Hard-coded on purpose; see the header. The assert step refuses
+  # any other value, so editing this line alone cannot retarget the job.
+  STAGING_PROJECT_REF: adcgqoccrgauqdoplsgg
+
+jobs:
+  deploy-and-verify:
+    name: Deploy every repo function to staging, then verify the inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The target is staging, and only staging
+        run: |
+          set -euo pipefail
+          python3 tool/check_staging_edge_functions.py --self-test
+          python3 tool/check_staging_edge_functions.py \
+            --assert-staging-ref "$STAGING_PROJECT_REF"
+
+      - name: The access token secret exists
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN secret is not set, so no function can be deployed to staging and nothing was verified. Add it under Settings -> Secrets and variables -> Actions, scoped to the staging project as narrowly as the dashboard allows. This job stays red until then, on purpose: a deploy lane that cannot deploy must not read as a pass."
+            exit 1
+          fi
+          echo "SUPABASE_ACCESS_TOKEN is present (value not printed)"
+
+      # Pinned to the same CLI version the other workflows use; an unpinned
+      # upgrade changing deploy semantics silently is the failure this job
+      # exists to remove.
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.2.0
+
+      - name: Deploy every repository function to staging
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          # The deploy set and the verified set are one list, read once from
+          # the tree: supabase/functions/*/index.ts plus config.toml
+          # verify_jwt (absent from config means true, the platform default).
+          python3 tool/check_staging_edge_functions.py --list > /tmp/functions.txt
+          cat /tmp/functions.txt
+          while read -r slug verify_jwt; do
+            echo "::group::deploy $slug (verify_jwt=$verify_jwt) to staging $STAGING_PROJECT_REF"
+            if [ "$verify_jwt" = "false" ]; then
+              supabase functions deploy "$slug" \
+                --project-ref "$STAGING_PROJECT_REF" --no-verify-jwt
+            else
+              supabase functions deploy "$slug" \
+                --project-ref "$STAGING_PROJECT_REF"
+            fi
+            echo "::endgroup::"
+          done < /tmp/functions.txt
+
+      - name: Verify the staging inventory matches the repository
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Read back what staging actually holds; a deploy command exiting 0
+          # is not evidence the function is ACTIVE with the right gateway
+          # setting. A few retries cover propagation lag after deploy; the
+          # last answer is judged as-is and any mismatch fails by name.
+          attempt=1
+          while :; do
+            code=$(curl -sS --max-time 30 -o /tmp/inventory.json -w '%{http_code}' \
+              "https://api.supabase.com/v1/projects/$STAGING_PROJECT_REF/functions" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN")
+            if [ "$code" != "200" ]; then
+              echo "::error::Management API list-functions for staging $STAGING_PROJECT_REF answered HTTP $code, not 200; the inventory was not verified. A 401 means the token is wrong or under-scoped; the body is not printed because it may echo request detail."
+              exit 1
+            fi
+            if python3 tool/check_staging_edge_functions.py \
+                 --inventory /tmp/inventory.json; then
+              break
+            fi
+            if [ "$attempt" -ge 6 ]; then
+              echo "::error::staging edge-function inventory still does not match the repository after $attempt attempts; see the named problems above."
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            echo "inventory does not match yet; retrying in 10s (attempt $attempt of 6)"
+            sleep 10
+          done

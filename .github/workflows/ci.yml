@@ -263,6 +263,16 @@ jobs:
         run: |
           python3 tool/check_self_test_coverage.py --self-test
           python3 tool/check_self_test_coverage.py
+      - name: Staging edge-function inventory checker
+        # 2026-12-11: five of the eight repository functions were absent from
+        # staging and nothing was red, because no job deployed or listed
+        # them. .github/workflows/staging-edge-functions.yml now deploys and
+        # verifies on master; this step proves its checker can fail (missing
+        # function, verify_jwt mismatch, production ref) on every PR, before
+        # the workflow ever runs. --list reads the tree only, no network.
+        run: |
+          python3 tool/check_staging_edge_functions.py --self-test
+          python3 tool/check_staging_edge_functions.py --list
       - name: Rule table names a check
         # Section 0 of AGENTS.md is the only place that says which rules are
         # real, and it is written by hand. R9 in that table forbids a row that

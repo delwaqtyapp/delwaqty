@@ -171,9 +171,15 @@ await test("R2 unreadable, dispatch works: dispatch and raise, never a quiet pas
   const env = fakeEnv({ listThrows: true });
   const r = await run(env, now);
   assert.equal(r.action, "dispatch+raise");
-  assert.equal(env.puts.length, 1);
-  assert.match(JSON.parse(env.puts[0].value).reason, /R2 unreadable/);
-  assert.equal(JSON.parse(env.puts[0].value).r2_readable, false);
+  const markers = env.puts.filter((p) => p.key.startsWith("_watchdog/alarm/"));
+  assert.equal(markers.length, 1);
+  assert.match(JSON.parse(markers[0].value).reason, /R2 unreadable/);
+  assert.equal(JSON.parse(markers[0].value).r2_readable, false);
+  // The accepted dispatch is persisted even though the bucket could not be read: without it the
+  // next tick has nothing to measure the recovery against.
+  const record = env.puts.find((p) => p.key === "_watchdog/state/dispatch.json");
+  assert.ok(record, "the dispatch was recorded");
+  assert.match(JSON.parse(record.value).first_unresolved_at, /^\d{4}-/);
 });
 
 await test("R2 unreadable and dispatch failed: throws after writing the marker", async () => {
@@ -330,6 +336,76 @@ await test("a future-dated key does not suppress the recovery alarm", async () =
   assert.match(r.reason, /recovery path/);
 });
 
+
+
+await test("a retry does not move the escalation deadline", async () => {
+  // The first dispatch was five hours ago and produced nothing; the Worker retried ten minutes
+  // ago. If the deadline moved with the retry this would read as a recovery in progress and never
+  // escalate - a broken recovery path that looks busy forever.
+  const env = fakeEnv({ objects: [dump(hoursAgo(20))] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({
+      first_unresolved_at: new Date(now.getTime() - 5 * 36e5).toISOString(),
+      latest_at: new Date(now.getTime() - 10 * 60e3).toISOString(),
+      reason: "13h old",
+    }),
+  );
+  const r = await run(env, now);
+  assert.equal(r.action, "dispatch+raise");
+  assert.match(r.reason, /300 minutes later/);
+});
+
+await test("recording a dispatch keeps the first attempt and moves only the latest", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(13))] });
+  const first = new Date(now.getTime() - 5 * 36e5).toISOString();
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({ first_unresolved_at: first, latest_at: first, reason: "13h old" }),
+  );
+  await run(env, now);
+  const written = env.puts.filter((p) => p.key === "_watchdog/state/dispatch.json").pop();
+  const state = JSON.parse(written.value);
+  assert.equal(state.first_unresolved_at, first, "the first attempt is unchanged");
+  assert.equal(state.latest_at, now.toISOString(), "the latest attempt moved");
+});
+
+await test("a dump newer than the first attempt clears the incident", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(1))] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({
+      first_unresolved_at: new Date(now.getTime() - 5 * 36e5).toISOString(),
+      latest_at: new Date(now.getTime() - 5 * 36e5).toISOString(),
+      reason: "13h old",
+    }),
+  );
+  const r = await run(env, now);
+  assert.equal(r.action, "none");
+  const cleared = env.puts.filter((p) => p.key === "_watchdog/state/dispatch.json").pop();
+  assert.equal(JSON.parse(cleared.value).first_unresolved_at, null);
+});
+
+await test("/check reports the recovery decision, not just the age", async () => {
+  _resetCheckCache();
+  // Age is fine (6h), the incident is not: the newest dump predates the first dispatch that never
+  // produced anything. A dry run that reported only the age would say "none" and be wrong.
+  const env = fakeEnv({ objects: [dump(hoursAgoReal(6))] });
+  await env.BACKUPS.put(
+    "_watchdog/state/dispatch.json",
+    JSON.stringify({
+      first_unresolved_at: new Date(realNow.getTime() - 5 * 36e5).toISOString(),
+      latest_at: new Date(realNow.getTime() - 10 * 60e3).toISOString(),
+      reason: "13h old",
+    }),
+  );
+  const res = await worker.fetch(new Request("https://w.example/check"), env, {});
+  const body = await res.json();
+  assert.equal(body.would, "dispatch+raise");
+  assert.equal(body.would_dispatch, true);
+  assert.equal(body.would_raise, true);
+  assert.match(body.recovery_failed, /recovery path/);
+});
+
 console.log(results.join("\n"));
 console.log(`\n${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);
-

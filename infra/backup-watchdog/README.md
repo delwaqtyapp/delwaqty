@@ -100,12 +100,20 @@ deploy in step 4, not before it.
 dispatches, so an unusable token stays undetected until the first morning it is needed, which is
 the worst morning to find out.
 
-So the smoke check runs the thing that will actually run: point the deployed Worker at a bucket it
-sees as stale (a scratch bucket, or the real one with the state file temporarily moved), let it
-tick, and read what it did - the run id it triggered and that run's conclusion. Calling the
-workflow's dispatch endpoint by hand with the same token proves the credential and proves nothing
-about the Worker: not the binding, not the listing, not the force input, not the record it writes.
-The deployed Worker is what has to work at 04:00 on a night nobody is watching.
+So the smoke check runs the thing that will actually run: point the deployed Worker at a **scratch
+bucket** it sees as stale, let it tick, and read what it did - the run id it triggered, that run's
+conclusion, and the dispatch record it wrote. The scratch bucket is a second binding and its own
+state file; the real bucket and its state file are not touched by the check at all.
+
+Do not create staleness on the real bucket by writing to its state file. The state file is the
+thing being tested - a check that edits it and then reads back the effect is testing the edit, not
+the Worker, and on the real bucket it also destroys the one record of whether a real dispatch
+produced a dump. The real bucket's lane is checked read-only, through `GET /check`: it prints the
+age, the recovery decision, and what the next tick would do, and it dispatches nothing.
+
+Calling the workflow's dispatch endpoint by hand with the same token proves the credential and
+proves nothing about the Worker: not the binding, not the listing, not the force input, not the
+record it writes. The deployed Worker is what has to work at 04:00 on a night nobody is watching.
 
 Record the run id and the conclusion in this section. A deliberate dispatch writes one extra dump
 object, which is harmless: nothing is pruned.

@@ -9,7 +9,7 @@
 // The read-only route answers "how old is the newest backup" with no credential at all, which
 // is the question that has to be answerable from anywhere when something is wrong.
 
-import { DEFAULTS, newestDump, ageHours, decide, recoveryFailed } from "./logic.js";
+import { DEFAULTS, newestDump, ageHours, decide, recoveryFailed, recovered, nextDispatchState } from "./logic.js";
 
 const CFG = {
   prefix: DEFAULTS.prefix,
@@ -48,17 +48,20 @@ async function readState(env, now) {
     // The dispatch we sent last, if any. A failed read here is not a failed backup, so it is
     // swallowed: the age question is answered either way, and a missing record only means the
     // recovery check has nothing to compare.
-    let lastDispatch = null;
+    let dispatchState = null;
     try {
       const record = await env.BACKUPS.get(`${CFG.statePrefix}dispatch.json`);
-      if (record) {
-        const parsed = JSON.parse(await record.text());
-        const at = new Date(parsed.at);
-        if (!Number.isNaN(at.getTime())) lastDispatch = at;
-      }
+      if (record) dispatchState = JSON.parse(await record.text());
     } catch (err) {
-      lastDispatch = null;
+      dispatchState = null;
     }
+    // `at` is the shape an earlier build wrote; it is read as the first unresolved attempt so an
+    // upgrade does not lose an incident that is already open.
+    const firstUnresolvedAt = dispatchState
+      ? dispatchState.first_unresolved_at || dispatchState.at
+      : null;
+    const firstUnresolved = firstUnresolvedAt ? new Date(firstUnresolvedAt) : null;
+    const latestAttempt = dispatchState && dispatchState.latest_at ? new Date(dispatchState.latest_at) : firstUnresolved;
     const markers = await listAll(env, CFG.alarmMarkerPrefix);
     const alarm = markers
       .filter((o) => o.key.endsWith(".json"))
@@ -69,7 +72,8 @@ async function readState(env, now) {
       newest,
       age: newest ? ageHours(now, newest.when) : null,
       lastAlarm: alarm ? alarm.key.slice(CFG.alarmMarkerPrefix.length) : null,
-      lastDispatch,
+      firstUnresolved,
+      latestAttempt,
     };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
@@ -94,6 +98,40 @@ async function dispatchDump(env) {
   );
   // 204 is the only success. Everything else is a dispatch that did not happen.
   return { ok: res.status === 204, status: res.status, body: res.ok ? "" : (await res.text()).slice(0, 200) };
+}
+
+// Recording a dispatch never moves the first unresolved attempt. That is the whole point: a retry
+// updates `latest_at` and leaves the deadline alone.
+async function recordDispatch(env, now, reason) {
+  let previous = null;
+  try {
+    const record = await env.BACKUPS.get(`${CFG.statePrefix}dispatch.json`);
+    if (record) previous = JSON.parse(await record.text());
+  } catch (err) {
+    previous = null;
+  }
+  try {
+    await env.BACKUPS.put(
+      `${CFG.statePrefix}dispatch.json`,
+      JSON.stringify(nextDispatchState({ previous, now, reason })),
+      { httpMetadata: { contentType: "application/json" } },
+    );
+  } catch (err) {
+    console.error("backup-watchdog: could not record the dispatch", String(err));
+  }
+}
+
+// A credible dump arrived after the first unresolved attempt: the incident is over.
+async function clearDispatch(env) {
+  try {
+    await env.BACKUPS.put(
+      `${CFG.statePrefix}dispatch.json`,
+      JSON.stringify({ first_unresolved_at: null, latest_at: null, reason: "recovered" }),
+      { httpMetadata: { contentType: "application/json" } },
+    );
+  } catch (err) {
+    console.error("backup-watchdog: could not clear the dispatch record", String(err));
+  }
 }
 
 async function raise(env, now, why, state) {
@@ -132,6 +170,10 @@ async function run(env, now = new Date()) {  const state = await readState(env, 
       await raise(env, now, `R2 unreadable (${state.error}) and the dispatch failed (${d.status})`, state);
       throw new Error(`backup-watchdog: R2 unreadable and dispatch failed: ${state.error} / ${d.status}`);
     }
+    // An accepted dispatch on an unreadable bucket is still a dispatch: it has to be recorded, or
+    // the next tick has nothing to measure the recovery against and a recovery that never lands
+    // stays invisible.
+    await recordDispatch(env, now, `R2 unreadable (${state.error})`);
     await raise(env, now, `R2 unreadable (${state.error}); dispatched a dump instead of guessing`, state);
     return { action: "dispatch+raise", reason: "R2 unreadable" };
   }
@@ -145,7 +187,17 @@ async function run(env, now = new Date()) {  const state = await readState(env, 
   // A DISPATCH WE SENT IS NOT A BACKUP WE HAVE. This is checked before the age, and it does not
   // care what the newest key says: if the dump we asked for has not arrived, the recovery path is
   // broken and that is louder than any age.
-  const recovery = recoveryFailed({ lastDispatch: state.lastDispatch, newest: state.newest, now });
+  // A dump that answers the first unresolved attempt closes the incident; until then every retry
+  // measures against that first attempt, never against itself.
+  if (recovered({ firstUnresolved: state.firstUnresolved, newest: state.newest, now })) {
+    await clearDispatch(env);
+    state.firstUnresolved = null;
+  }
+  const recovery = recoveryFailed({
+    firstUnresolved: state.firstUnresolved,
+    newest: state.newest,
+    now,
+  });
 
   if (decision.action === "none" && !recovery) {
     return decision;
@@ -155,16 +207,9 @@ async function run(env, now = new Date()) {  const state = await readState(env, 
   const dispatchNote = d.ok ? "dispatched" : `dispatch failed (${d.status} ${d.body})`;
 
   if (d.ok) {
-    // Recorded so the next tick can ask whether this dispatch produced anything.
-    try {
-      await env.BACKUPS.put(
-        `${CFG.statePrefix}dispatch.json`,
-        JSON.stringify({ at: now.toISOString(), reason: recovery || decision.reason }),
-        { httpMetadata: { contentType: "application/json" } },
-      );
-    } catch (err) {
-      console.error("backup-watchdog: could not record the dispatch", String(err));
-    }
+    // Recorded so a later tick can ask whether this dispatch produced anything. A retry updates
+    // the latest attempt only; the deadline stays where the first unresolved attempt put it.
+    await recordDispatch(env, now, recovery || decision.reason);
   }
 
   if (recovery) {
@@ -220,13 +265,28 @@ export default {
       dispatchAfterHours: CFG.dispatchAfterHours,
       raiseAfterHours: CFG.raiseAfterHours,
     });
+    // A dry run that omits the recovery decision cannot tell you what the real run will do: an
+    // incident can be open while the age looks fine, because a future-dated key is not an age.
+    const recovery = recoveryFailed({
+      firstUnresolved: state.firstUnresolved,
+      newest: state.newest,
+      now,
+    });
+    const wouldDispatch = Boolean(recovery) || decision.action !== "none";
     const body = {
       now: now.toISOString(),
       newest_stamp: state.newest ? state.newest.stamp : null,
       age_hours: state.age === null ? null : Number(state.age.toFixed(2)),
       dispatch_after_hours: CFG.dispatchAfterHours,
       raise_after_hours: CFG.raiseAfterHours,
-      would: decision.action,
+      would: recovery ? "dispatch+raise" : decision.action,
+      would_dispatch: wouldDispatch,
+      would_raise: Boolean(recovery) || decision.action === "dispatch+raise",
+      recovery_failed: recovery,
+      first_unresolved_at: state.firstUnresolved ? state.firstUnresolved.toISOString() : null,
+      latest_dispatch_at: state.latestAttempt ? state.latestAttempt.toISOString() : null,
+      // A dispatch that is accepted but fails as a run still raises on the tick after it, which
+      // this route cannot see. `would_raise` is what this tick knows, not a promise.
       last_alarm: state.lastAlarm,
     };
     checkCache = { at: now.getTime(), body };

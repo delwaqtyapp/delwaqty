@@ -96,27 +96,43 @@ export function decide({ age, dispatchAfterHours, raiseAfterHours }) {
   return { action: "none", reason: `newest dump is ${age.toFixed(1)}h old` };
 }
 
-// A DISPATCH WE SENT IS NOT A BACKUP WE HAVE. If a tick dispatched and the next tick still sees no
+// A DISPATCH WE SENT IS NOT A BACKUP WE HAVE. If a tick dispatched and a later tick still sees no
 // verifiable dump newer than that dispatch, the recovery path is broken and there is no second one
 // behind it - which is the loudest thing this lane can say. `newest` is the newest *verifiable*
 // dump, so a future-dated or malformed key cannot answer this question either.
-export function recoveryFailed({ lastDispatch, newest, now, graceMinutes = DEFAULTS.recoveryGraceMinutes }) {
-  if (!lastDispatch || Number.isNaN(lastDispatch.getTime())) return null;
-  const waited = (now.getTime() - lastDispatch.getTime()) / 60000;
+//
+// THE DEADLINE IS THE FIRST UNRESOLVED ATTEMPT, NOT THE LATEST RETRY. A retry that reset the clock
+// would let a permanently broken recovery path look like a recovery in progress forever: each
+// attempt pushes the escalation forward and the alarm never fires. So `firstUnresolved` is carried
+// across retries, and only a dump that arrived after it clears the incident.
+export function recoveryFailed({ firstUnresolved, newest, now, graceMinutes = DEFAULTS.recoveryGraceMinutes }) {
+  if (!firstUnresolved || Number.isNaN(firstUnresolved.getTime())) return null;
+  const waited = (now.getTime() - firstUnresolved.getTime()) / 60000;
   if (waited < graceMinutes) return null;
-  // A KEY DATED IN THE FUTURE DOES NOT COUNT AS THE DUMP ARRIVING. It is newer than the dispatch
-  // by the string on it, but it is not evidence that anything was written, and letting it clear
-  // this check would put the alarm back behind the same defect the age guard closed.
-  if (
-    newest &&
-    newest.when &&
-    newest.when.getTime() > lastDispatch.getTime() &&
-    newest.when.getTime() <= now.getTime()
-  ) {
-    return null;
-  }
+  if (recovered({ firstUnresolved, newest, now })) return null;
   return (
-    `the dispatch sent at ${lastDispatch.toISOString()} has produced no verifiable dump ` +
+    `the dispatch sent at ${firstUnresolved.toISOString()} has produced no verifiable dump ` +
     `${Math.round(waited)} minutes later, so the recovery path itself is broken`
   );
+}
+
+// Did a dump arrive that answers the first unresolved attempt? It must be newer than that attempt
+// and not dated in the future: a key in the future is newer by its name and is not evidence that
+// anything was written.
+export function recovered({ firstUnresolved, newest, now }) {
+  if (!firstUnresolved || !newest || !newest.when) return false;
+  const when = newest.when.getTime();
+  return when > firstUnresolved.getTime() && when <= now.getTime();
+}
+
+// The state written after a dispatch. `first_unresolved_at` survives every retry; `latest_at` is
+// just the most recent attempt, kept so a reader can see that retries are happening.
+export function nextDispatchState({ previous, now, reason }) {
+  const first =
+    previous && previous.first_unresolved_at ? new Date(previous.first_unresolved_at) : now;
+  return {
+    first_unresolved_at: first.toISOString(),
+    latest_at: now.toISOString(),
+    reason,
+  };
 }

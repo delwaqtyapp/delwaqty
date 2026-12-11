@@ -45,9 +45,8 @@ import 'package:delwaqty/core/utils/money_format.dart';
 int compareHomeCategories(PlatformCategory a, PlatformCategory b) {
   final bySortOrder = a.sortOrder.compareTo(b.sortOrder);
   if (bySortOrder != 0) return bySortOrder;
-  return categoryRank(
-    '${a.name} ${a.nameAr ?? ''} ${a.nameEn ?? ''}',
-  ).compareTo(categoryRank('${b.name} ${b.nameAr ?? ''} ${b.nameEn ?? ''}'));
+  return categoryRank('${a.name} ${a.nameAr ?? ''} ${a.nameEn ?? ''}')
+      .compareTo(categoryRank('${b.name} ${b.nameAr ?? ''} ${b.nameEn ?? ''}'));
 }
 
 final _homeServiceCategoriesProvider = FutureProvider<List<ServiceCategory>>((
@@ -291,8 +290,7 @@ class _CompactCategories extends ConsumerWidget {
     List<PlatformCategory> categories,
     List<ServiceCategory> dbServices,
   ) {
-    final sortedCategories = [...categories]
-      ..sort(compareHomeCategories);
+    final sortedCategories = [...categories]..sort(compareHomeCategories);
 
     final representedServices = <ServiceCategoryType>{};
     final items = <_TileItem>[];

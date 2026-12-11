@@ -370,13 +370,9 @@ void main() {
     test('equal sortOrder falls back to the fixed category rank', () {
       const bakery = PlatformCategory(id: 'bakery', name: 'Bakery');
       const grocery = PlatformCategory(id: 'grocery', name: 'Grocery');
-      const restaurant = PlatformCategory(
-        id: 'restaurant',
-        name: 'Restaurant',
-      );
+      const restaurant = PlatformCategory(id: 'restaurant', name: 'Restaurant');
 
-      final sorted = [bakery, grocery, restaurant]
-        ..sort(compareHomeCategories);
+      final sorted = [bakery, grocery, restaurant]..sort(compareHomeCategories);
 
       expect(sorted.map((c) => c.id), ['restaurant', 'grocery', 'bakery']);
     });

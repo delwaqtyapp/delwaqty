@@ -110,6 +110,12 @@ def backticks_outside_single_quotes(code):
                 positions.append(i)
         elif ch in ('"', "'"):
             quote = ch
+        elif ch == '\\' and i + 1 < len(code):
+            # An escaped character outside quotes: a backslash-backtick is a literal backtick, not
+            # a command substitution. Counting it is a false positive, and a guard with false
+            # positives gets switched off.
+            i += 2
+            continue
         elif ch == '`':
             positions.append(i)
         i += 1
@@ -139,22 +145,33 @@ def scan_file(path):
 
 
 def scan(root):
-    """Return (files, hits, problems). files is the population that was read."""
+    """Return (discovered, read, hits, problems).
+
+    Discovered and read are counted separately on purpose. Printing a discovered count as if it were
+    a read count is worse than printing nothing: it claims coverage the run does not have.
+    """
     shell = sorted(glob.glob(os.path.join(root, 'tool', '*.sh')))
     problems = []
     hits = []
+    if not os.path.isdir(os.path.join(root, 'tool')):
+        # A tree with no tool/ directory is an empty input, not an unreadable file: the difference
+        # matters because one is a refusal and the other looks like a partial read.
+        return 0, 0, [], ['%s has no tool/ directory, so nothing was read. An empty input is not '
+                          'a pass.' % root]
     if not shell:
-        return 0, [], ['no tool/*.sh was found under %s, so nothing was read. An empty '
-                       'input is not a pass.' % root]
+        return 0, 0, [], ['no tool/*.sh was found under %s, so nothing was read. An empty '
+                          'input is not a pass.' % root]
+    read = 0
     for path in shell:
         rel = os.path.relpath(path, root)
         found, err = scan_file(path)
         if err is not None:
             problems.append('%s could not be read: %s' % (rel, err))
             continue
+        read += 1
         for n, line in found:
             hits.append('%s:%d: %s' % (rel, n, line))
-    return len(shell), hits, problems
+    return len(shell), read, hits, problems
 
 
 def self_test():
@@ -165,7 +182,12 @@ def self_test():
         ('the defect as it shipped, with literal backticks beside it',
          "{ echo \"## merge gate: #$n at `$head`\"; echo '```'; } >> \"$SUMMARY\"\n", 1),
         ('a single-quoted backtick is literal', "echo '```'\n", 0),
-        ('an escaped backtick is literal', 'echo "a \\`b\\` c"\n', 0),
+        ('an escaped backtick inside double quotes is literal', 'echo "a \\`b\\` c"\n', 0),
+        # Outside quotes too: a backslash-backtick is a literal backtick, and counting it is a false
+        # positive on a line that does nothing wrong. A guard with false positives gets switched off.
+        ('an escaped backtick outside quotes is literal', 'echo \\`not-a-sub\\`\n', 0),
+        # And the escape must not swallow the rest of the line: a real substitution after it still counts.
+        ('an escaped backtick does not hide a later substitution', 'echo \\`a\\` `b`\n', 1),
         ('a commented-out echo is not run', '# echo "at `$head`"\n', 0),
         ('command substitution on purpose is not an echo', 'head=`git rev-parse HEAD`\n', 0),
         ('a printf carries the same defect', 'printf "at `%s`\\n" "$head"\n', 1),
@@ -179,7 +201,7 @@ def self_test():
         os.makedirs(os.path.join(root, 'tool'))
         with open(os.path.join(root, 'tool', 'a.sh'), 'w', encoding='utf-8') as fh:
             fh.write(body)
-        _, hits, problems = scan(root)
+        _, _, hits, problems = scan(root)
         if problems or len(hits) != want:
             failures.append('%s: expected %d hit(s), got %d hit(s), %d problem(s): %s'
                             % (label, want, len(hits), len(problems),
@@ -191,7 +213,7 @@ def self_test():
     os.makedirs(os.path.join(root, 'tool'))
     with open(os.path.join(root, 'tool', 'a.py'), 'w', encoding='utf-8') as fh:
         fh.write('echo "`x`"\n')
-    _, hits, problems = scan(root)
+    _, _, hits, problems = scan(root)
     if hits:
         failures.append('a tool/*.py should be out of scope, got: %s' % '; '.join(hits))
     if not problems:
@@ -199,7 +221,7 @@ def self_test():
 
     # Nothing to read is a refusal, not a pass.
     empty = tempfile.mkdtemp(prefix='echo-backtick-empty-')
-    _, hits, problems = scan(empty)
+    _, _, hits, problems = scan(empty)
     if hits or not problems:
         failures.append('an empty tree should refuse with no hits, got %d hit(s), %d problem(s)'
                         % (len(hits), len(problems)))
@@ -222,7 +244,7 @@ def main():
         return self_test()
 
     root = args.root or ROOT
-    files, hits, problems = scan(root)
+    discovered, files, hits, problems = scan(root)
     for h in hits:
         print('echo_backticks: %s' % h)
     for p in problems:
@@ -230,8 +252,9 @@ def main():
     # Two different things were being reported as "problem(s)", and the sentence read as
     # "found something, no problems" - which is what fooled the first reader of this output. The
     # hits ARE the problems; an unreadable file is a separate failure of the check itself.
-    print('echo_backticks: %d shell file(s) read, %d finding(s): %d unescaped backtick line(s), '
-          '%d unreadable file(s)' % (files, len(hits) + len(problems), len(hits), len(problems)))
+    print('echo_backticks: %d shell file(s) discovered, %d read, %d finding(s): %d unescaped '
+          'backtick line(s), %d unreadable file(s)'
+          % (discovered, files, len(hits) + len(problems), len(hits), len(problems)))
     print('echo_backticks: this reads one line at a time, tool/*.sh only, and does not read '
           'heredocs or the run: blocks in .github/workflows. A backtick in those places is the '
           'same defect and is not covered here.')

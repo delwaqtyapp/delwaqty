@@ -187,9 +187,10 @@ jobs:
               echo "name, or the dumps are landing where this alarm cannot read them. Either way the age of the"
               echo "newest backup is unknown, which is not the same as fresh."
               echo
-              echo '```'
-              printf '%s\n' "${all_prefixes[@]}"
-              echo '```'
+              # THE COUNT AND THE FIRST NAME ONLY. This summary is public on a public repository, and a
+              # full listing of what else lives under db-backups/ is operational metadata nobody outside
+              # the project needs. The count and one example are enough to start looking.
+              echo "First one: \`${all_prefixes[0]}\`"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

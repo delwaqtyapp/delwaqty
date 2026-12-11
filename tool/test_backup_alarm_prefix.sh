@@ -15,7 +15,7 @@ python3 - "$WF" >"$block" <<'PY' || { echo "cannot extract the block from $WF"; 
 import sys
 s = open(sys.argv[1]).read()
 i = s.index("          mapfile -t all_prefixes")
-j = s.index("          newest=$(printf")
+j = s.index("          # The object inside it, read rather than assumed")
 sys.stdout.write(s[i:j])
 PY
 [ -s "$block" ] || { echo "the extracted block is empty"; exit 1; }
@@ -25,17 +25,19 @@ run() {
     set -euo pipefail
     listing=$LISTING
     . '"$block"'
-    printf "%s\n" "${prefixes[@]}" | sort | tail -1
+    printf "newest=%s stamp=%s\n" "$newest" "$stamp"
   '
 }
 
 pass=0
 fail=0
 check() { # check <name> <wanted rc> <wanted newest> <listing>
-  local name=$1 want_rc=$2 want_newest=$3 listing=$4 out rc
+  local name=$1 want_rc=$2 want_newest=$3 listing=$4 out rc want_stamp
+  want_stamp=${want_newest#db-backups/}
+  want_stamp=${want_stamp%/}
   out=$(run "$listing" 2>&1)
   rc=$?
-  if [ "$rc" = "$want_rc" ] && { [ "$want_rc" != 0 ] || [ "$out" = "$want_newest" ]; } \
+  if [ "$rc" = "$want_rc" ] && { [ "$want_rc" != 0 ] || [ "$out" = "newest=$want_newest stamp=$want_stamp" ]; } \
      && { [ "$want_rc" = 0 ] || printf '%s' "$out" | grep -q '::error'; }; then
     echo "ok   $name"
     pass=$((pass + 1))

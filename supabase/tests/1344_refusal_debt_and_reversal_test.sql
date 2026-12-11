@@ -201,6 +201,7 @@ $fn$;
 DELETE FROM public.driver_locations WHERE driver_id = (SELECT d1 FROM _t912);
 CREATE TEMP TABLE zz1344_paid AS
 SELECT pg_temp.t912_report((SELECT o_paid FROM _t912), 'مش عايزه', 'not_wanted') AS result;
+GRANT SELECT ON zz1344_paid TO anon, authenticated;
 SELECT is((SELECT result->>'ok' FROM zz1344_paid),
   'true', 'a not_wanted refusal on a paid order is recorded');
 SELECT is((SELECT (result->>'captain_amount')::numeric FROM zz1344_paid),
@@ -257,10 +258,21 @@ SELECT is((SELECT count(*) FROM public.notifications n, _t912 t
 
 SELECT is((pg_temp.t912_report((SELECT o_paidshort FROM _t912), 'غلط', 'wrong') ->> 'ok'),
   'true', 'a wrong order refusal on a paid order is recorded');
-SELECT is((SELECT coalesce(sum(wt.amount), 0)::text FROM public.wallet_transactions wt, _t912 t
+-- Both identities, because 1344 splits the refund across two: when a canonical refund
+-- already owns the order's reference, the fee remainder is credited under
+-- 'refusal_refund_remainder' (the CASE on p_reference_type), since 558's uniqueness will
+-- not let a second row reuse 'refund'. Summing only 'refund' reads 10.00 and calls a
+-- customer who was made whole short-changed.
+-- Deliberately NOT measured through _order_refund_credited: that helper counts 'refund'
+-- and 'refund_request' only, so it does not see the remainder identity 1344 introduced.
+-- See the note under the merchant-fault section about that gap.
+SELECT is((SELECT coalesce(sum(wt.amount), 0)::numeric FROM public.wallet_transactions wt, _t912 t
             WHERE wt.wallet_id = (SELECT w.id FROM public.wallets w WHERE w.user_id = t.cust)
-              AND wt.reference_type = 'refund' AND wt.reference_id = t.o_paidshort),
-  '25.00', 'on a merchant fault the customer is refunded the fee as well: he pays nothing');
+              AND wt.type = 'credit'
+              AND (wt.reference_id = t.o_paidshort
+                   OR wt.reference_id IN (SELECT r.id FROM public._1344_refusal_refund_remainders r
+                                           WHERE r.order_id = t.o_paidshort))),
+  25::numeric, 'on a merchant fault the customer is refunded the fee as well: he pays nothing');
 SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, _t912 t
             WHERE l.order_id = t.o_paidshort AND l.kind = 'refusal_delivery_fee'),
   1::bigint, 'the merchant is charged even though the customer had paid the fee');
@@ -650,8 +662,12 @@ SELECT is((SELECT length(prosrc) FROM pg_proc
             WHERE oid = 'public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'::regprocedure),
   (SELECT body_len FROM _reapply_before),
   'a second apply leaves the length too, so the md5 above is not the only thing agreeing');
+-- Four, not three: 1351 adds captain_report_customer_refused(uuid, text, text) - the
+-- route that refuses a reason-only report because a reason cannot say who holds the fee
+-- (1351:59-76). It is a later file in this chain, so it is present here; a count of three
+-- would assert a tree in which 1351 does not exist.
 SELECT is((SELECT count(*) FROM pg_proc WHERE proname = 'captain_report_customer_refused'),
-  3::bigint, 'a second apply leaves the two routes 1338 installs and the one this file adds, and creates no fourth');
+  4::bigint, 'a second apply leaves the four routes: 1338''s two, this file''s one, and 1351''s refusing one');
 SELECT ok(pg_get_functiondef('public._merchant_lock_state(uuid)'::regprocedure) = (SELECT lock_def FROM _reapply_before)
   AND pg_get_functiondef('public.captain_report_customer_refused(uuid,text)'::regprocedure) = (SELECT legacy_def FROM _reapply_before)
   AND pg_get_functiondef('public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure) = (SELECT reason_def FROM _reapply_before),
@@ -668,6 +684,7 @@ SELECT is((SELECT count(*) FROM public.driver_earnings), (SELECT earnings FROM _
 -- 85/100 was already refunded on the canonical order UUID. Use the real
 -- wallet writer to seed that credit, then report as the authenticated captain.
 CREATE TEMP TABLE zz1344_partial AS SELECT gen_random_uuid() AS oid, gen_random_uuid() AS ride;
+GRANT SELECT ON zz1344_partial TO anon, authenticated;
 SELECT pg_temp.t912_clear_debts();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_partial p CROSS JOIN _t912 t;
@@ -705,6 +722,7 @@ $immutable$,'WALLET_LEDGER_GUARD:%','the order-to-remainder mapping is append-on
 -- all three mismatches independent and show a matching active debit survives.
 CREATE TEMP TABLE zz1344_conflict AS SELECT kind,gen_random_uuid() AS oid,gen_random_uuid() AS ride
 FROM unnest(ARRAY['wrong_shop','wrong_amount','reversed','exact']) AS cases(kind);
+GRANT SELECT ON zz1344_conflict TO anon, authenticated;
 SELECT pg_temp.t912_clear_debts();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT p.oid,t.cust,t.m1,t.d1,'delivering',85,15,100,'paid' FROM zz1344_conflict p CROSS JOIN _t912 t;
@@ -755,6 +773,12 @@ CREATE TEMP TABLE zz1344_eq AS
 SELECT gen_random_uuid() AS o4, gen_random_uuid() AS r4,
        gen_random_uuid() AS o3, gen_random_uuid() AS r3,
        gen_random_uuid() AS omf, gen_random_uuid() AS rmf;
+-- The section below borrows the captain's role to call the boolean route as the app
+-- would, and a borrowed role cannot read this session's temp table unless it is
+-- granted, the way _t912 is granted at the top of the file. Without this the read is
+-- a permission error, not a wrong number, and it aborts the file instead of failing
+-- one assertion.
+GRANT SELECT ON zz1344_eq TO anon, authenticated;
 SELECT pg_temp.t912_clear_debts();
 INSERT INTO public.orders(id,user_id,merchant_id,driver_id,status,subtotal,delivery_fee,total_amount,payment_status)
 SELECT x.o4, t.cust, t.m1, t.d1, 'delivering', 85, 15, 100, 'paid' FROM zz1344_eq x CROSS JOIN _t912 t

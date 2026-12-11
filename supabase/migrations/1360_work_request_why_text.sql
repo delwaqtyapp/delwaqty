@@ -16,8 +16,12 @@
 -- * submit_area_admin_request is DROPPED and recreated with p_why rather than
 --   overloaded: with both a five- and a six-argument signature PostgREST
 --   refuses a call that omits p_why as ambiguous ("could not choose the best
---   candidate function"), which would break every caller. Its grant does not
---   follow a dropped function, so it is re-applied below.
+--   candidate function"), which would break every caller. Its grant did NOT
+--   survive the drop: the five-argument function was on Postgres's default,
+--   EXECUTE to PUBLIC, which includes anon. The block below issues an explicit
+--   REVOKE from PUBLIC and anon and an explicit GRANT to authenticated, so this
+--   file TIGHTENS that ACL rather than preserving it. That tightening is
+--   intended: a work request is a signed-in action.
 -- * get_work_request_detail gains why_text in RETURNS TABLE. A changed return
 --   type is a changed function, so it is dropped and recreated, and its
 --   REVOKE/GRANT (555:233-234) re-applied - the block below carries both.
@@ -58,7 +62,13 @@ $g$;
 
 -- ------------------------------------------------- submit_area_admin_request
 -- Replaced, not overloaded (see the header). Everything except p_why and the
--- why_text column is byte-identical to 525:155.
+-- why_text column is reproduced from 525:155 and is NOT byte-identical to it in two
+-- places, which an earlier version of this header claimed. The terms rule below (:96-104)
+-- is not 525:195-198, and the nullif(v_terms, '') at :130 is not 525:215. Both differences
+-- are deliberate and are described in the PR: with no terms version published, 525's rule
+-- refuses every submission and blocks a platform that has no published terms yet, while
+-- this file applies the strict rule only once a version exists, so the NULL window closes
+-- itself the moment one is published. Everything else in the body is 525:155's text.
 DROP FUNCTION IF EXISTS public.submit_area_admin_request(text, text, uuid, text, text);
 CREATE OR REPLACE FUNCTION public.submit_area_admin_request(
   p_display_name text, p_id_card_path text, p_region_id uuid, p_terms_version text,

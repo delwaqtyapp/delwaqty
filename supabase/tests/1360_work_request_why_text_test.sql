@@ -173,4 +173,59 @@ BEGIN
     RAISE EXCEPTION '1360: a non-area-admin row carries a why';
   END IF;
 END $$;
+
+-- ── the terms rule, second half: once a version IS published, a mismatch is refused ──
+-- The first half is above (:134): with nothing published the row records NULL. This is the
+-- other side of the same rule, and it is the side that makes the NULL window safe rather
+-- than permanent - the moment a version is published, an applicant who has not accepted it
+-- is refused instead of silently recorded as having accepted nothing.
+DO $$
+DECLARE
+  c3 uuid := gen_random_uuid();
+  v_err text;
+  v_req uuid;
+BEGIN
+  INSERT INTO auth.users(id,email) VALUES (c3, c3::text||'@example.invalid');
+  INSERT INTO public.users(id,email) VALUES (c3, c3::text||'@example.invalid')
+    ON CONFLICT(id) DO NOTHING;
+  INSERT INTO storage.objects(bucket_id, name)
+    VALUES ('identity-documents', c3::text || '/idcard-0000000000000000.jpg');
+  PERFORM set_config('request.jwt.claim.sub', c3::text, true);
+  PERFORM set_config('request.jwt.claims', json_build_object('sub', c3::text, 'role', 'authenticated')::text, true);
+
+  -- Publish a version. The unique index allows one active row, so this is the whole state.
+  INSERT INTO public.area_admin_terms(version, active) VALUES (7, true);
+
+  -- A stale version is refused, and it is refused as TERMS_REQUIRED rather than as a
+  -- constraint error, because the client already handles that code.
+  BEGIN
+    PERFORM public.submit_area_admin_request('Name Three', c3::text || '/idcard-0000000000000000.jpg',
+                                             reg, '3', NULL, 'why three');
+    v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'TERMS_REQUIRED' THEN
+    RAISE EXCEPTION '1360: a stale terms version was not refused (%)', v_err;
+  END IF;
+
+  -- A missing version is refused too, once one is published: NULL is only acceptable while
+  -- there is nothing to accept.
+  BEGIN
+    PERFORM public.submit_area_admin_request('Name Three', c3::text || '/idcard-0000000000000000.jpg',
+                                             reg, NULL, NULL, 'why three');
+    v_err := NULL;
+  EXCEPTION WHEN OTHERS THEN v_err := SQLERRM; END;
+  IF v_err IS DISTINCT FROM 'TERMS_REQUIRED' THEN
+    RAISE EXCEPTION '1360: a NULL terms version was accepted while a version is published (%)', v_err;
+  END IF;
+
+  -- And the published version is accepted, with the why recorded.
+  v_req := public.submit_area_admin_request('Name Three', c3::text || '/idcard-0000000000000000.jpg',
+                                            reg, '7', NULL, 'why three');
+  IF (SELECT terms_version FROM public.work_requests WHERE id = v_req) IS DISTINCT FROM '7' THEN
+    RAISE EXCEPTION '1360: the accepted version was not recorded';
+  END IF;
+  IF (SELECT why_text FROM public.work_requests WHERE id = v_req) IS DISTINCT FROM 'why three' THEN
+    RAISE EXCEPTION '1360: why_text was not recorded on the accepted row';
+  END IF;
+END $$;
 ROLLBACK;

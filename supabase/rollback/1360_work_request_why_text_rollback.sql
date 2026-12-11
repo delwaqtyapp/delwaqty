@@ -15,6 +15,29 @@
 --
 -- No BEGIN/COMMIT: the applier wraps the batch.
 
+-- ------------------------------------------------ the 6-argument shim
+-- This rollback restores the five-argument function, and the app this migration
+-- ships sends p_why. PostgREST answers a named parameter the function does not
+-- have with "could not find the function in the schema cache", so a database
+-- rollback with the app still deployed would break every submission with an error
+-- that names nothing. So the shim stays: a six-argument function that ignores
+-- p_why and calls the five-argument one. Rolling back the database and the app
+-- together is still the clean move; the shim is what makes the database alone
+-- survivable.
+CREATE OR REPLACE FUNCTION public.submit_area_admin_request(
+  p_display_name text, p_id_card_path text, p_region_id uuid, p_terms_version text,
+  p_contact_phone text DEFAULT NULL, p_why text DEFAULT NULL)
+ RETURNS uuid
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $shim$
+  SELECT public.submit_area_admin_request(p_display_name, p_id_card_path, p_region_id,
+                                          p_terms_version, p_contact_phone);
+$shim$;
+REVOKE ALL ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_area_admin_request(text, text, uuid, text, text, text) TO authenticated;
+
 -- ------------------------------------------------ back to five arguments
 DROP FUNCTION IF EXISTS public.submit_area_admin_request(text, text, uuid, text, text, text);
 

@@ -263,6 +263,11 @@ class _CompactCategories extends ConsumerWidget {
     final categoriesAsync = ref.watch(activeCategoriesProvider);
     final servicesAsync = ref.watch(_homeServiceCategoriesProvider);
     final dbServices = servicesAsync.asData?.value ?? const <ServiceCategory>[];
+    // A loaded list (even an empty one) is the admin's truth: disabled
+    // service categories never reach the client (RLS only exposes
+    // is_active rows), so absence from a loaded list means "not offered".
+    // Only before the first load / on error do the fixed defaults stand in.
+    final servicesLoaded = servicesAsync.asData != null;
 
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 250),
@@ -276,10 +281,20 @@ class _CompactCategories extends ConsumerWidget {
             loading: () => _shimmerStrip(context),
             error: (_, _) => _buildStrip(
               context,
-              _mergeItems(const <PlatformCategory>[], dbServices),
+              _mergeItems(
+                const <PlatformCategory>[],
+                dbServices,
+                servicesLoaded: servicesLoaded,
+              ),
             ),
-            data: (categories) =>
-                _buildStrip(context, _mergeItems(categories, dbServices)),
+            data: (categories) => _buildStrip(
+              context,
+              _mergeItems(
+                categories,
+                dbServices,
+                servicesLoaded: servicesLoaded,
+              ),
+            ),
           ),
         ],
       ),
@@ -288,9 +303,19 @@ class _CompactCategories extends ConsumerWidget {
 
   List<_TileItem> _mergeItems(
     List<PlatformCategory> categories,
-    List<ServiceCategory> dbServices,
-  ) {
+    List<ServiceCategory> dbServices, {
+    required bool servicesLoaded,
+  }) {
     final sortedCategories = [...categories]..sort(compareHomeCategories);
+
+    // Once loaded, the service_categories table decides what is offered:
+    // a type missing from it (disabled in admin, so RLS hides the row, or
+    // never seeded) must not reappear through the fixed priority defaults
+    // or through a platform category tile that represents it.
+    final activeServiceTypes = <ServiceCategoryType>{
+      for (final s in dbServices)
+        if (s.isActive) s.type,
+    };
 
     final representedServices = <ServiceCategoryType>{};
     final items = <_TileItem>[];
@@ -298,6 +323,11 @@ class _CompactCategories extends ConsumerWidget {
     for (final c in sortedCategories) {
       final combined = '${c.name} ${c.nameAr ?? ''} ${c.nameEn ?? ''}';
       final sType = categoryNameToServiceType(combined);
+      if (servicesLoaded &&
+          sType != null &&
+          !activeServiceTypes.contains(sType)) {
+        continue;
+      }
       if (sType != null) {
         representedServices.add(sType);
       }
@@ -306,24 +336,29 @@ class _CompactCategories extends ConsumerWidget {
 
     final serviceIcons = <ServiceCategoryType, String?>{
       for (final s in dbServices)
-        if (s.iconUrl != null && s.iconUrl!.trim().isNotEmpty)
+        if (s.isActive && s.iconUrl != null && s.iconUrl!.trim().isNotEmpty)
           s.type: s.iconUrl,
     };
 
     for (final s in dbServices) {
-      if (s.type == ServiceCategoryType.other) continue;
+      if (!s.isActive || s.type == ServiceCategoryType.other) continue;
       if (representedServices.add(s.type)) {
         items.add(_ServiceTile(s.type, iconUrl: s.iconUrl));
       }
     }
 
-    for (final sType in serviceCategoryPriority) {
-      if (representedServices.add(sType)) {
-        items.add(_ServiceTile(sType, iconUrl: serviceIcons[sType]));
+    if (!servicesLoaded) {
+      for (final sType in serviceCategoryPriority) {
+        if (representedServices.add(sType)) {
+          items.add(_ServiceTile(sType, iconUrl: serviceIcons[sType]));
+        }
       }
     }
 
-    return items.isEmpty ? _allDefaultServiceItems : items;
+    if (items.isNotEmpty) return items;
+    // Loaded and empty (e.g. every service category disabled in admin):
+    // an honest empty strip, never the fixed defaults.
+    return servicesLoaded ? const <_TileItem>[] : _allDefaultServiceItems;
   }
 
   Widget _shimmerStrip(BuildContext context) {
@@ -344,6 +379,13 @@ class _CompactCategories extends ConsumerWidget {
   }
 
   Widget _buildStrip(BuildContext context, List<_TileItem> items) {
+    if (items.isEmpty) {
+      return Padding(
+        key: const ValueKey('home_categories_empty'),
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+        child: Text(l10n.noResults, style: AppTextStyles.bodyMedium),
+      );
+    }
     return SizedBox(
       height: _scaledStripHeight(context, _stripHeight),
       child: ListView.separated(

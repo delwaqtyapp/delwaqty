@@ -71,7 +71,13 @@ def job_names(text):
 
 
 def baseline(path):
-    """Workflows allowed to keep their current shape, each with the reason it is not fixed here."""
+    """`file rule reason` per line: the ONE rule that file is allowed to break, and why.
+
+    A bare filename would accept every rule for that file for ever, which is how an allowlist
+    becomes a hole - the reviewer measured exactly that: an allowlisted ci.yml that started
+    cancelling and publishing a required context came back 0 problems. Naming the rule means the
+    file is accepted for the shape somebody looked at and refused for every other shape.
+    """
     if not os.path.exists(path):
         return None
     out = {}
@@ -79,44 +85,79 @@ def baseline(path):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        name, _, why = line.partition(" ")
-        out[name] = why.strip()
+        parts = line.split(None, 2)
+        if len(parts) < 3:
+            out[parts[0]] = ("", "")
+            continue
+        out[parts[0]] = (parts[1], parts[2])
     return out
 
 
+def publishes_required(names, reqs):
+    """Required contexts this workflow publishes, matched the way the gate matches them.
+
+    `merge_gate.sh:492` accepts `name == ctx` or `name startswith ctx + " "`, because a matrix job
+    publishes `Test (ubuntu-latest)` for the context `Test`. Exact equality here would have been
+    stricter than the gate, and stricter is the unsafe direction: a required context the gate counts
+    would be invisible to the checker that is supposed to protect it.
+    """
+    out = []
+    for req in reqs:
+        for n in names:
+            if n == req or n.startswith(req + " "):
+                out.append(req)
+                break
+    return sorted(set(out))
+
+
 def scan(directory, reqs, allowed=None):
-    allowed = allowed or {}
+    allowed = dict(allowed or {})
     problems = []
     examined = 0
+    seen = set()
     for path in sorted(glob.glob(os.path.join(directory, "*.yml")) +
                        glob.glob(os.path.join(directory, "*.yaml"))):
         text = open(path, encoding="utf-8").read()
         name = os.path.basename(path)
+        seen.add(name)
         if "push" not in triggers(text):
             continue
         examined += 1
-        if name in allowed:
-            continue
         group, cip = concurrency(text)
-        publishes = sorted(set(reqs) & job_names(text))
+        publishes = publishes_required(job_names(text), reqs)
         # Only a literal true proves it cancels on push. An expression may or may not, and
         # `${{ github.event_name == 'pull_request' }}` is false on push - which is the row that
         # looked fine in the file and cost five suites in the queue. Unknown is treated as not
         # cancelling, because a group that might do nothing is the thing this exists to catch.
         cancels = cip is not None and cip.strip().lower() == "true"
+        found = []
         if not group:
-            problems.append("%s triggers on push with no concurrency group: every push to the branch "
-                            "queues another full suite" % name)
+            found.append(("no-group",
+                          "%s triggers on push with no concurrency group: every push to the branch "
+                          "queues another full suite" % name))
+        elif not cancels:
+            found.append(("not-cancel",
+                          "%s triggers on push and cancel-in-progress is %r: a group that exists and "
+                          "does not cancel costs exactly what no group costs" % (name, cip)))
+        elif publishes:
+            found.append(("required-context",
+                          "%s cancels superseded push runs and publishes the required context(s) %s: a "
+                          "cancelled run can be the newest run of a required check at a head being "
+                          "merged, and a cancelled check is not a pass"
+                          % (name, ", ".join(repr(p) for p in publishes))))
+        if name in allowed:
+            rule, why = allowed.pop(name)
+            kept = [text_ for rule_id, text_ in found if rule_id != rule]
+            if not any(rule_id == rule for rule_id, _ in found):
+                problems.append("%s is listed in the baseline for %r, which no longer applies: the "
+                                "entry has outlived its reason and must come out" % (name, rule))
+            problems.extend(kept)
             continue
-        if not cancels:
-            problems.append("%s triggers on push and cancel-in-progress is %r: a group that exists and "
-                            "does not cancel costs exactly what no group costs" % (name, cip))
-            continue
-        if publishes:
-            problems.append("%s cancels superseded push runs and publishes the required context(s) %s: a "
-                            "cancelled run can be the newest run of a required check at a head being "
-                            "merged, and a cancelled check is not a pass"
-                            % (name, ", ".join(repr(p) for p in publishes)))
+        problems.extend(text_ for _, text_ in found)
+    for name in sorted(allowed):
+        if name not in seen:
+            problems.append("%s is listed in the baseline but does not exist: an entry naming a file "
+                            "that is gone cannot be a reason" % name)
     return examined, problems
 
 
@@ -136,6 +177,11 @@ def self_test():
          "on:\n  push:\nconcurrency:\n  group: g\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  x:\n    name: Lint\n", 1),
         ("a workflow that does not trigger on push is out of scope",
          "on:\n  pull_request:\njobs:\n  x:\n    name: Test\n", 0),
+        # The gate counts `Test (ubuntu-latest)` for the context `Test`, so this checker must too.
+        # Exact equality was stricter than the gate, and stricter is the unsafe direction.
+        ("a matrix-suffixed job name publishes its context",
+         "on:\n  push:\nconcurrency:\n  group: g\n  cancel-in-progress: true\njobs:\n  x:\n"
+         "    name: Test (${{ matrix.os }})\n", 1),
     ]
     for label, body, want in cases:
         tmp = tempfile.mkdtemp(prefix="push-concurrency-")
@@ -145,6 +191,30 @@ def self_test():
         if len(problems) != want:
             failures.append("%s: wanted %d problem(s), got %d: %s"
                             % (label, want, len(problems), "; ".join(problems)[:200]))
+    # The baseline has to be enforced in both directions, so it gets its own cases: a listed
+    # workflow that now cancels safely is a stale entry, and a listed workflow that does not exist
+    # is a reason about nothing. Both are problems, not silence.
+    tmp = tempfile.mkdtemp(prefix="push-concurrency-base-")
+    with open(os.path.join(tmp, "safe.yml"), "w", encoding="utf-8") as fh:
+        fh.write("on:\n  push:\nconcurrency:\n  group: g\n  cancel-in-progress: true\njobs:\n"
+                 "  x:\n    name: Lint\n")
+    _, problems = scan(tmp, ["Test"], {"safe.yml": ("required-context", "because")})
+    if not problems:
+        failures.append("a baseline entry whose rule no longer applies was not reported: the "
+                        "allowlist would be a permanent hole")
+    _, problems = scan(tmp, ["Test"], {"gone.yml": ("not-cancel", "because")})
+    if not problems:
+        failures.append("a baseline entry naming a file that does not exist was not reported")
+    # A listed file is accepted for ITS rule and refused for every other one.
+    tmp2 = tempfile.mkdtemp(prefix="push-concurrency-base2-")
+    with open(os.path.join(tmp2, "both.yml"), "w", encoding="utf-8") as fh:
+        fh.write("on:\n  push:\nconcurrency:\n  group: g\n  cancel-in-progress: true\njobs:\n"
+                 "  x:\n    name: Test\n")
+    _, problems = scan(tmp2, ["Test"], {"both.yml": ("not-cancel", "because")})
+    if not problems:
+        failures.append("a listed file that cancels and publishes a required context was accepted: the "
+                        "allowlist switched off a rule it was never written for")
+
     if failures:
         for f in failures:
             print("check_push_concurrency --self-test: %s" % f)

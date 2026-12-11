@@ -1,6 +1,6 @@
-# Workflows that trigger on push and do NOT cancel superseded runs, with the reason each is accepted.
-# The list only shrinks: an entry whose workflow is gone or now cancels is a failure, so the
-# exception cannot outlive its reason.
-ci.yml publishes the required contexts Analyze & Format, Test, Secret scan and pgTAP RLS negative tests; a cancelled push run could be the newest run of a required check at a head being merged, and that collision has not been proven impossible
-harness-suites.yml has not been read for which contexts it publishes; it is the expensive one, so it is next, not safe
-codeql.yml publishes no required context, but it is not a required check and changing it buys nothing until the two above are settled
+# Workflows that trigger on push and break ONE rule each, with the reason accepted. The list only
+# shrinks: an entry whose rule no longer applies, or whose file is gone, is a failure - and a listed
+# file is still refused for every other rule, so an allowlist cannot switch off the whole checker.
+ci.yml not-cancel publishes the required contexts Analyze & Format, Test, Secret scan and pgTAP RLS negative tests; making it cancel superseded push runs is not safe until the push-run/pull_request-run sha collision is proven impossible
+harness-suites.yml not-cancel has not been read for which contexts it publishes; it is the expensive one and it is next, not safe
+codeql.yml not-cancel publishes no required context, but changing it buys nothing until the two above are settled

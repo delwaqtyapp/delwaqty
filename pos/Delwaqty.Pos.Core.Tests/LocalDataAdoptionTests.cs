@@ -307,14 +307,49 @@ namespace Delwaqty.Pos.Core.Tests
             {
                 var report = await LocalDataAdoption.PublishUnpublishedWithReportAsync(cache, p =>
                 {
-                    if (p.Name.EndsWith("1")) throw new InvalidOperationException("stock is fractional");
+                    if (p.Name.EndsWith("1")) throw new InvalidOperationException("connection reset by peer");
                     return Task.FromResult("server-" + p.Name);
                 });
                 Assert.Equal(1, report.Published);
                 Assert.Single(report.Failures);
-                Assert.Contains("stock is fractional", report.Failures[0]);
+                // Retryable, in Arabic, and the technical English stays off the till.
+                Assert.False(report.Failures[0].NeedsItemFix);
+                Assert.Contains("هيتحاول نشره تانى", report.Failures[0].Reason);
+                Assert.DoesNotContain("connection reset", report.MerchantMessage());
                 // The failed item stayed local and sellable.
                 Assert.Single(LocalDataAdoption.UnpublishedProducts(cache));
+            }
+        }
+
+        [Fact]
+        public async Task Publish_Message_Separates_Needs_Edit_From_Will_Retry_And_Counts_The_Rest()
+        {
+            Seed(LocalScope, sales: 0, pending: 0, products: 1);
+            LocalDataAdoption.Adopt(Inspect());
+            using (var cache = new RetailCatalogCache(Path.Combine(ShopScope, "products.db")))
+            {
+                var products = new List<RetailProduct>();
+                for (var i = 0; i < 7; i++)
+                    products.Add(new RetailProduct { Id = "local-fix-" + i, NameAr = "محتاج تعديل " + i });
+                for (var i = 0; i < 6; i++)
+                    products.Add(new RetailProduct { Id = "local-retry-" + i, NameAr = "هيتحاول " + i });
+                var report = await LocalDataAdoption.PublishProductsWithReportAsync(cache, products, p =>
+                {
+                    if (p.Id.StartsWith("local-fix"))
+                        throw new PublishRefusalException("مخزون الصنف فيه كسر — عدّل المخزون لعدد صحيح.");
+                    throw new InvalidOperationException("timeout after 30s");
+                });
+                Assert.Equal(0, report.Published);
+                Assert.Equal(7, report.NeedsItemFixCount);
+                Assert.Equal(6, report.RetryableCount);
+                var message = report.MerchantMessage();
+                // Permanent refusals are never promised a retry; retryable ones are.
+                Assert.Contains("مش هيتنشر لوحده مهما اتحاول تانى", message);
+                Assert.Contains("اللى هيتحاول نشره تانى مع التشغيل الجاى", message);
+                // Five shown per group, the rest counted out loud, none silently cut.
+                Assert.Contains("والباقي 2 صنف محتاج تعديل زيهم", message);
+                Assert.Contains("والباقي 1 صنف هيتحاول نشره تانى زيهم", message);
+                Assert.DoesNotContain("timeout", message);
             }
         }
 

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using Delwaqty.Pos.Core.Catalog;
+using Delwaqty.Pos.Core.Sales;
 using Microsoft.Data.Sqlite;
 
 namespace Delwaqty.Pos.Core.Sync
@@ -209,13 +210,66 @@ namespace Delwaqty.Pos.Core.Sync
             return PublishProductsAsync(cache, UnpublishedProducts(cache), createOnServer);
         }
 
+        /// <summary>One item that stayed local, and whether retrying alone can ever
+        /// publish it. A refusal the item itself causes (fractional stock, medicine,
+        /// a price the platform cannot hold) needs the merchant to edit the item;
+        /// a connection/server failure is retried on the next launch. The text must
+        /// never promise a retry for the first kind.</summary>
+        public sealed class PublishFailure
+        {
+            public string ItemName;
+            /// <summary>Arabic merchant sentence: the problem and what to do.</summary>
+            public string Reason;
+            /// <summary>True: only editing the item can publish it. False: retryable.</summary>
+            public bool NeedsItemFix;
+            public override string ToString() { return ItemName + " — " + Reason; }
+        }
+
         /// <summary>What a publish sweep did, failures named: an item that stayed
         /// local must reach the merchant as a sentence, not as silence.</summary>
         public sealed class PublishResult
         {
             public int Published;
-            /// <summary>"name — reason" for every item that stayed local.</summary>
-            public readonly List<string> Failures = new List<string>();
+            public readonly List<PublishFailure> Failures = new List<PublishFailure>();
+
+            public int NeedsItemFixCount
+            {
+                get { var n = 0; foreach (var f in Failures) if (f.NeedsItemFix) n++; return n; }
+            }
+
+            public int RetryableCount { get { return Failures.Count - NeedsItemFixCount; } }
+
+            /// <summary>
+            /// The whole warning as the merchant reads it: the two kinds separated,
+            /// each group capped at <paramref name="maxShownPerGroup"/> lines with
+            /// the rest counted out loud ("والباقي كذا صنف"), never silently cut.
+            /// </summary>
+            public string MerchantMessage(int maxShownPerGroup = 5)
+            {
+                var lines = new List<string>
+                {
+                    "فيه " + Failures.Count + " صنف لسه ما اتنشرش للمنصة وفضل على الكاشير، " +
+                    "وهو شغال على الكاشير زى ما هو:",
+                };
+                AddGroup(lines, needsItemFix: true, maxShownPerGroup,
+                    "اللى محتاج تعديل منك قبل ما يتنشر — مش هيتنشر لوحده مهما اتحاول تانى");
+                AddGroup(lines, needsItemFix: false, maxShownPerGroup,
+                    "اللى هيتحاول نشره تانى مع التشغيل الجاى");
+                return string.Join("\n", lines);
+            }
+
+            private void AddGroup(List<string> lines, bool needsItemFix, int maxShown, string title)
+            {
+                var group = new List<PublishFailure>();
+                foreach (var f in Failures) if (f.NeedsItemFix == needsItemFix) group.Add(f);
+                if (group.Count == 0) return;
+                lines.Add(title + " (" + group.Count + "):");
+                var shown = Math.Min(maxShown, group.Count);
+                for (var i = 0; i < shown; i++) lines.Add("• " + group[i]);
+                if (group.Count > shown)
+                    lines.Add("والباقي " + (group.Count - shown) + " صنف" +
+                              (needsItemFix ? " محتاج تعديل زيهم." : " هيتحاول نشره تانى زيهم."));
+            }
         }
 
         public static Task<PublishResult> PublishUnpublishedWithReportAsync(RetailCatalogCache cache,
@@ -279,14 +333,39 @@ namespace Delwaqty.Pos.Core.Sync
             {
                 string serverId;
                 try { serverId = await createOnServer(p).ConfigureAwait(false); }
-                catch (Exception ex)
+                catch (PublishRefusalException ex)
                 {
-                    result.Failures.Add((p.NameAr ?? p.Name ?? p.Id) + " — " + ex.Message);
+                    // Permanent until the merchant edits the item; the message is
+                    // already the Arabic merchant sentence.
+                    result.Failures.Add(new PublishFailure
+                    {
+                        ItemName = p.NameAr ?? p.Name ?? p.Id,
+                        Reason = ex.Message,
+                        NeedsItemFix = true,
+                    });
+                    continue;
+                }
+                catch (Exception)
+                {
+                    // Connection, timeout or server: retryable, and the technical
+                    // message (English, stack-flavoured) never reaches the merchant.
+                    result.Failures.Add(new PublishFailure
+                    {
+                        ItemName = p.NameAr ?? p.Name ?? p.Id,
+                        Reason = "ما وصلش للمنصة (الاتصال أو الخادم) — اتأكد إن النت شغال، " +
+                                 "وهيتحاول نشره تانى مع التشغيل الجاى.",
+                        NeedsItemFix = false,
+                    });
                     continue;
                 }
                 if (string.IsNullOrEmpty(serverId))
                 {
-                    result.Failures.Add((p.NameAr ?? p.Name ?? p.Id) + " — الخادم لم يرجع رقم صنف");
+                    result.Failures.Add(new PublishFailure
+                    {
+                        ItemName = p.NameAr ?? p.Name ?? p.Id,
+                        Reason = "المنصة ما رجّعتش رقم للصنف — هيتحاول نشره تانى مع التشغيل الجاى.",
+                        NeedsItemFix = false,
+                    });
                     continue;
                 }
                 var localId = p.Id;

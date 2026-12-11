@@ -326,23 +326,22 @@ namespace Delwaqty.Pos.Wpf
                     }
                     if (report.Failures.Count > 0)
                     {
-                        var shown = string.Join("\n", report.Failures.GetRange(
-                            0, Math.Min(5, report.Failures.Count)));
-                        MessageBox.Show(
-                            "فيه " + report.Failures.Count + " صنف لسه ما اتنشرش للمنصة وفضل على الكاشير " +
-                            "(هيتحاول تانى مع كل تشغيل):\n" + shown,
+                        // Core words the whole warning: needs-an-edit separated from
+                        // will-retry, and any unshown remainder counted out loud.
+                        MessageBox.Show(report.MerchantMessage(),
                             "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
                     }
                     return report.Published;
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 // Not silent: the items stay local and sellable and retry next
-                // launch, and the merchant hears that they did not publish.
+                // launch, and the merchant hears that they did not publish - in
+                // Arabic, without the technical exception text.
                 MessageBox.Show(
-                    "أصناف على الكاشير لسه ما اتنشرتش للمنصة (" + ex.Message + "). " +
-                    "هى شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى.",
+                    "أصناف على الكاشير لسه ما اتنشرتش للمنصة. " +
+                    "هى شغالة على الكاشير وهيتحاول نشرها تانى مع التشغيل الجاى، واتأكد إن النت شغال.",
                     "دلوقتي كاشير", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return 0;
             }

@@ -210,7 +210,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install --quiet 'pglast==8.9'
-          python3 tool/check_sql_parse.py
+          # supabase/harness is where a race harness keeps the SQL it drives, and
+          # DEFAULT_DIRS does not reach it: a file dropped there parsed rc=0 while the
+          # same file named explicitly gave rc=1. Six files at this head, all clean.
+          python3 tool/check_sql_parse.py 'supabase/harness/*.sql'
 
       - name: Cron reschedule guard
         # A migration that unschedules a cron job by name and schedules the same

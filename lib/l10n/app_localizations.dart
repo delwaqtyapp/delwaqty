@@ -18593,7 +18593,7 @@ abstract class AppLocalizations {
   /// No description provided for @authSignupFailed.
   ///
   /// In en, this message translates to:
-  /// **'We could not create your account right now. Please try again later.'**
+  /// **'We could not create your account. If you already have an account with this email, sign in or reset your password.'**
   String get authSignupFailed;
 
   /// No description provided for @authApplicantHint.

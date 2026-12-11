@@ -235,6 +235,10 @@ git push origin master
 
 **And a head that moves spends a verdict.** A GO at an older head does not carry to a new one unless the change is byte-identical under R3. When a rebase burns a verdict, say so in those words rather than reporting the rebase as free.
 
+**Rebase freely while a head has no verdicts; merge the base once it does.** A rebase rewrites the head and a verdict names a head, so a rebase under a signed head spends the signature; a merge of the base makes the head a merge commit whose second parent is the base, and every GO that named the old head still signs, because what it now covers beyond what the reviewer read is the base's own commits, each already gated on its own pull request. **Incidents, 2026-12-11:** #1767 was updated by merging `58cef3b12` into it for exactly that reason - it had a GO at `1ded1ae41` and the merge box refused the head for being behind - while a dozen branches were rebased the same morning, correctly, because none of them had a verdict to lose.
+
+**A lane names itself wherever its work lands** - in the pull request body and in its verdict - so a reader can tell which lane produced a change and which lane approved it without asking. There is no commit trailer and no per-lane git identity: the forge knows one account and every worktree shares one config, so an identity per lane would be a fiction the forge rewrites anyway. The name in the prose is the record, and it is the form that is actually in use.
+
 ## 9. Source of Truth
 
 **Never ask for previous chat history.** The repository, documentation, and Git history are the only source of truth.

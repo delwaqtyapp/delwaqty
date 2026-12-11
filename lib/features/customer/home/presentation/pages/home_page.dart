@@ -148,12 +148,25 @@ class HomePage extends ConsumerWidget {
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
                   slivers: [
+                    // Headline, tiles and promo live in the SAME sliver
+                    // as the top area: the hero image overflows its
+                    // sliver (full-bleed natural aspect, feathered melt
+                    // below the header), and a viewport paints an
+                    // earlier sliver's overflow OVER later slivers --
+                    // as separate slivers the melt washed the tiles
+                    // out and hid the headline entirely (home body
+                    // golden, PR #1835 UI HOLD). In one column they
+                    // paint over the melt, as approved.
                     SliverToBoxAdapter(
-                      child: Column(children: [const HomeTopArea()]),
+                      child: Column(
+                        children: [
+                          const HomeTopArea(),
+                          _HomeHeadline(l10n: l10n),
+                          _CompactCategories(l10n: l10n),
+                          const _PromoCarousel(),
+                        ],
+                      ),
                     ),
-                    SliverToBoxAdapter(child: _HomeHeadline(l10n: l10n)),
-                    SliverToBoxAdapter(child: _CompactCategories(l10n: l10n)),
-                    const SliverToBoxAdapter(child: _PromoCarousel()),
                     SliverToBoxAdapter(
                       child: _buildDiscoverySection(context, ref, l10n),
                     ),

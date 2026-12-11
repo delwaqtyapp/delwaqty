@@ -21,6 +21,13 @@ MONEY_PATHS=(
   "tool/" ".github/workflows/" "scripts/run_rollback.sh"
   "lib/features/customer/wallet/" "lib/features/_shared/order_payments/"
   "lib/features/admin/financial/"
+  # Measured 2026-12-11: the merchant direct-payment and commission family lives here and every one
+  # of its RPCs was missing from MONEY_RPCS, so a change that moves who gets paid merged on one lane.
+  # The back-office trees are deliberately NOT here: lib/features/admin/presentation, admin_module,
+  # lib/services/admin, lib/data/repositories/admin_repository, lib/core/utils/money_format and
+  # lib/core/errors/commission_rate_reporting display or report a number, they do not decide one, and
+  # a rule that fires on every admin screen is a rule people route around.
+  "lib/features/provider/merchant/"
 )
 # Money by content, for the client trees where a colour change and a money call live side by side.
 # Every name here was measured in the tree at 661cb987; a name that can never fire would make the
@@ -30,6 +37,35 @@ MONEY_RPCS=(
   "admin_settle_customer_refund_from_merchant_insurance" "pos_void_sale" "cashier_sync_push"
   "cashier_daily_close" "wallet_topup" "wallet_pay" "wallet_adjust" "wallet_refund"
   "_wallet_credit" "_platform_credit_grant" "_platform_credit_spend" "_platform_credit_restore"
+  # Re-measured 2026-12-11 against the tree at da42f978, one source line each. The list above had not
+  # been re-measured since 661cb987 and named none of these, which is how a change that decides who
+  # gets paid could merge on one lane.
+  "direct_payment_context"    # lib/features/provider/merchant/data/direct_payments_api.dart:552
+  "direct_payment_payee"      # .../direct_payments_api.dart:604
+  "start_direct_payment"      # .../direct_payments_api.dart:561
+  "driver_direct_orders"      # .../direct_payments_api.dart:554
+  "merchant_confirm_payment_received"      # .../direct_payments_api.dart:610
+  "merchant_report_payment_not_received"   # .../direct_payments_api.dart:614
+  "merchant_propose_delivery_fee"          # .../direct_payments_api.dart:568
+  "driver_respond_delivery_fee"            # .../direct_payments_api.dart:575
+  "merchant_request_commission_topup"      # .../direct_payments_api.dart:693
+  "merchant_list_commission_topups"        # .../direct_payments_api.dart:670
+  "merchant_wallet_status"                 # .../direct_payments_api.dart:631
+  "merchant_receipts"                      # .../direct_payments_api.dart:654
+  "merchant_set_direct_enabled"            # .../direct_payments_api.dart:545
+  "merchant_list_payment_methods"          # .../direct_payments_api.dart:522
+  "merchant_set_payment_method"            # .../direct_payments_api.dart:532
+  "merchant_remove_payment_method"         # .../direct_payments_api.dart:541
+  "get_active_receiving_accounts"          # .../direct_payments_api.dart:618
+  "owner_resolve_direct_dispute"           # .../direct_payments_api.dart:723
+  "owner_set_direct_payment_limits"        # .../direct_payments_api.dart:735
+  "owner_set_direct_payment_live"          # .../direct_payments_api.dart:744
+  "my_wallet_summary"          # lib/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart:281
+  "my_commission_rate"         # lib/features/provider/merchant/presentation/providers/my_commission_rate_provider.dart:14
+  "my_order_commission"        # .../my_commission_rate_provider.dart:54
+  "admin_payout_limits"        # lib/features/provider/merchant/data/merchant_payouts_api.dart:165
+  "list_commission_rules"      # lib/services/admin/admin_providers.dart:222
+  "admin_list_category_pricing"  # lib/services/admin/admin_providers.dart:241
 )
 CLIENT_PREFIXES=("lib/" "pos/")
 # REQUIRED_CONTEXTS is read from tool/required_contexts_baseline.txt below, after MUTANT is set.
@@ -942,6 +978,16 @@ APPROVED BY: security reviewer
   run_case "h security produced it, nobody signs as security" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "APPROVED BY: security reviewer"
   run_case "i security produced it, and signs its own security verdict" 2 "$tmp/money.json" "security reviewer" "" "$tmp/i.json" "" "APPROVED BY: security reviewer"
   run_case "j 1256 as it merged: four real paths, one code GO" 2 "$tmp/money.json" "CI lane" "" "$tmp/a.json" "" "matched supabase/migrations/"
+  # Measured 2026-12-11. The merchant direct-payment tree decides who gets paid and was not money by
+  # either rule; each of these three is one half of the fix, and the third is the boundary that keeps
+  # the rule from swallowing the back office.
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/provider/merchant/data/direct_payments_api.dart\"]}" > "$tmp/merchant.json"
+  run_case "zmon1 the merchant direct-payment tree is money by path" 2 "$tmp/merchant.json" "CI lane" "" "$tmp/a.json" "" "matched lib/features/provider/merchant/"
+  run_case "zmon2 and a properly approved change there still passes" 0 "$tmp/merchant.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart\"],\"rpc_hits\":[{\"file\":\"lib/features/driver/data/datasources/remote/supabase_driver_platform_data_source.dart\",\"rpc\":\"my_wallet_summary\"}]}" > "$tmp/driverpay.json"
+  run_case "zmon3 a money RPC named outside the money paths is money by content" 2 "$tmp/driverpay.json" "CI lane" "" "$tmp/a.json" "" "names my_wallet_summary"
+  printf '%s' "{\"head\":\"$head\",\"files\":[\"lib/features/admin/presentation/pages/admin_dashboard_page.dart\"]}" > "$tmp/backoffice.json"
+  run_case "zmon4 a back-office screen stays non-money, so the rule keeps its teeth" 0 "$tmp/backoffice.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "k required context missing" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_none.json" "PENDING: Test (MISSING)"
   run_case "l two lanes, neither security" 2 "$tmp/money.json" "CI lane" "" "$tmp/l.json" "" "APPROVED BY: security reviewer"
   run_case "m required context from another app" 2 "$tmp/money.json" "CI lane" "" "$tmp/b.json" "$tmp/checks_foreign.json" "comes from app 'other-app'"
@@ -1450,8 +1496,8 @@ mutations() {
   mutate no_security l
   mutate no_lane_registry z4
   mutate no_sticky_hold d
-  mutate no_money_paths a
-  mutate no_rpc_rule n
+  mutate no_money_paths a zmon1 zmon2 zmon4
+  mutate no_rpc_rule n zmon3
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
   mutate swallow_revert_read_failure v3 v4 v6

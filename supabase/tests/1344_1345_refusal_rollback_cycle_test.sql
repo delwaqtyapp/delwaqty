@@ -1,6 +1,18 @@
 -- Run the actual forward and rollback files inside a transaction on the CI chain.
 -- The first test executes the exact forward file in a subtransaction so its expected
 -- exception can be checked without suppressing errors from later statements.
+--
+-- THE CYCLE RUNS IN REVERSE CHAIN ORDER: 1351, then 1345, then 1344 - and reapplies
+-- 1344, 1345, 1351. It has to. 1351 installs captain_report_customer_refused(uuid, text,
+-- text), the refusing route, and 1344's rollback refuses to run while that route is
+-- there ("the three-argument captain refusal path is still there"), which is the right
+-- refusal: rolling a migration back while a later dependent is applied is not a
+-- supported operation. Before 1351 joined the chain this test rolled back 1345 and 1344
+-- alone and passed; with 1351 applied it cannot, and the fix is the order rather than a
+-- relaxation of 1344's rollback check.
+--
+-- The file is still named for 1344 and 1345 because the chain it exercises is theirs;
+-- 1351 joins it rather than owning it.
 BEGIN;
 SELECT plan(17);
 \set forward64 `base64 -w0 supabase/migrations/1344_refusal_debt_and_reversal.sql`
@@ -86,6 +98,10 @@ FROM (VALUES ('public._mwallet_post(uuid,text,numeric,uuid,text,uuid)'),
              ('public.captain_report_customer_refused(uuid,text,text)'),
              ('public.pay_my_delivery_debt(uuid)')) s(signature);
 
+-- Reverse chain order. 1351 first: its refusing three-argument route is what 1344's
+-- rollback would otherwise find and refuse, and its hold trigger sits on the incident
+-- rows 1344's rollback reasons about.
+\i supabase/rollback/1351_refusal_collection_required_and_fee_held_rollback.sql
 \i supabase/rollback/1345_pay_my_delivery_debt_rollback.sql
 \i supabase/rollback/1344_refusal_debt_and_reversal_rollback.sql
 SELECT ok(to_regprocedure('public.pay_my_delivery_debt(uuid)') IS NULL
@@ -126,6 +142,7 @@ ALTER TABLE public.order_direct_payments ENABLE TRIGGER trg_void_debt_on_direct_
 
 \i supabase/migrations/1344_refusal_debt_and_reversal.sql
 \i supabase/migrations/1345_pay_my_delivery_debt.sql
+\i supabase/migrations/1351_refusal_collection_required_and_fee_held.sql
 SELECT ok((SELECT live.arrival_gate_enabled IS TRUE
              AND live.arrival_gate_enabled IS NOT DISTINCT FROM prior.arrival_gate_enabled
             FROM public._1344_refusal_rollout live JOIN zz1344_owner_before prior USING (id)),

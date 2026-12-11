@@ -192,7 +192,11 @@ class WalletPage extends ConsumerWidget {
                       art: GenieKind.emptyWallet,
                       icon: Icons.receipt_long_outlined,
                       title: l10n.noTransactions,
-                      message: l10n.topUpToGetStarted,
+                      // No invitation to a door that is not there: while
+                      // top-up is off the line says only what is true.
+                      message: topUpEnabled
+                          ? l10n.topUpToGetStarted
+                          : l10n.walletNoActivity,
                       actionLabel: topUpEnabled ? l10n.topUp : null,
                       onAction: topUpEnabled
                           ? () => context.push('/wallet/topup')

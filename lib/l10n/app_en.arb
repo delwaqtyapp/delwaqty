@@ -680,6 +680,7 @@
   "recentTransactions": "Recent transactions",
   "noTransactions": "No transactions yet",
   "topUpToGetStarted": "Top up your wallet to get started",
+  "walletNoActivity": "Your wallet has no activity yet.",
   "selectAmount": "Select Amount",
   "bankTransfer": "Bank Transfer",
   "confirmTopUp": "Confirm Top Up",

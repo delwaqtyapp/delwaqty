@@ -112,6 +112,11 @@ void main() {
     expect(find.text('No transactions yet'), findsOneWidget);
     expect(find.text('Top Up'), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
+
+    // The line under it says only what is true: no invitation to top up a
+    // wallet that has no door to put money in.
+    expect(find.text('Your wallet has no activity yet.'), findsOneWidget);
+    expect(find.text('Top up your wallet to get started'), findsNothing);
   });
 
   testWidgets('flag off: a /wallet/topup link lands on the wallet', (t) async {
@@ -145,6 +150,10 @@ void main() {
     // button rather than the text.
     expect(find.byType(FilledButton), findsOneWidget);
     expect(find.text('Top Up'), findsNWidgets(2));
+
+    // With the door open, the invitation is true again.
+    expect(find.text('Top up your wallet to get started'), findsOneWidget);
+    expect(find.text('Your wallet has no activity yet.'), findsNothing);
   });
 
   testWidgets('flag on: a /wallet/topup link opens the top-up page', (t) async {

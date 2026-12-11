@@ -2008,6 +2008,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get topUpToGetStarted => 'اشحن محفظتك للبدء';
 
   @override
+  String get walletNoActivity => 'لا يوجد نشاط في محفظتك بعد.';
+
+  @override
   String get selectAmount => 'اختر المبلغ';
 
   @override

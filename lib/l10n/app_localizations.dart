@@ -3902,6 +3902,12 @@ abstract class AppLocalizations {
   /// **'Top up your wallet to get started'**
   String get topUpToGetStarted;
 
+  /// No description provided for @walletNoActivity.
+  ///
+  /// In en, this message translates to:
+  /// **'Your wallet has no activity yet.'**
+  String get walletNoActivity;
+
   /// No description provided for @selectAmount.
   ///
   /// In en, this message translates to:

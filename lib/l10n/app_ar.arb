@@ -662,6 +662,7 @@
   "recentTransactions": "المعاملات الأخيرة",
   "noTransactions": "لا توجد معاملات بعد",
   "topUpToGetStarted": "اشحن محفظتك للبدء",
+  "walletNoActivity": "لا يوجد نشاط في محفظتك بعد.",
   "selectAmount": "اختر المبلغ",
   "bankTransfer": "تحويل بنكي",
   "confirmTopUp": "تأكيد الشحن",

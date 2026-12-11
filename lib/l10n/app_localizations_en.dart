@@ -2018,6 +2018,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get topUpToGetStarted => 'Top up your wallet to get started';
 
   @override
+  String get walletNoActivity => 'Your wallet has no activity yet.';
+
+  @override
   String get selectAmount => 'Select Amount';
 
   @override

@@ -242,3 +242,11 @@
 # earlier state the anchor is absent or the postcheck finds one of their lines missing, so the
 # file refuses instead of reverting their work.
 1311 requires 1241 1242 1243
+
+#
+# 1317 re-issues bodies from 790 (missing list), 791 (review), 443 (guard) and
+# 564 (platform_public_config view) with the licence switch, so it must apply
+# after them. It does not depend on 1314: both revoke the predicate from the
+# client roles and neither re-grants it, so the grant state is the same in
+# either order.
+1317 requires 790 791 443 564

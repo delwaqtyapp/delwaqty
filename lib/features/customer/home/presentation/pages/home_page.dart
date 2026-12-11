@@ -2,14 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
-import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:delwaqty/core/extensions/context_extensions.dart';
-import 'package:delwaqty/core/utils/bidi_text.dart';
-import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
-import 'package:delwaqty/features/customer/commerce/presentation/widgets/favorite_button.dart';
+import 'package:delwaqty/features/customer/commerce/presentation/widgets/premium_merchant_card.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -151,11 +148,25 @@ class HomePage extends ConsumerWidget {
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
                   slivers: [
+                    // Headline, tiles and promo live in the SAME sliver
+                    // as the top area: the hero image overflows its
+                    // sliver (full-bleed natural aspect, feathered melt
+                    // below the header), and a viewport paints an
+                    // earlier sliver's overflow OVER later slivers --
+                    // as separate slivers the melt washed the tiles
+                    // out and hid the headline entirely (home body
+                    // golden, PR #1835 UI HOLD). In one column they
+                    // paint over the melt, as approved.
                     SliverToBoxAdapter(
-                      child: Column(children: [const HomeTopArea()]),
+                      child: Column(
+                        children: [
+                          const HomeTopArea(),
+                          _HomeHeadline(l10n: l10n),
+                          _CompactCategories(l10n: l10n),
+                          const _PromoCarousel(),
+                        ],
+                      ),
                     ),
-                    SliverToBoxAdapter(child: _CompactCategories(l10n: l10n)),
-                    const SliverToBoxAdapter(child: _PromoCarousel()),
                     SliverToBoxAdapter(
                       child: _buildDiscoverySection(context, ref, l10n),
                     ),
@@ -198,15 +209,120 @@ class HomePage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l10n,
   ) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 300),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // Night-only light glass band behind the heading (UI
+                // HOLD 7633529197): the dark melt behind it measured
+                // RGB(133,111,209) in the golden, 3.80:1 under the
+                // dayInk heading. The band lightens only that strip;
+                // it is positioned, so no layout moves, and light
+                // theme renders no band at all.
+                if (dark)
+                  Positioned(
+                    left: -8,
+                    right: -8,
+                    top: -6,
+                    bottom: -6,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: HomeGlass.discoveryHeadingBand,
+                        border: Border.all(color: HomeGlass.tabIdleMeltBorder),
+                        borderRadius: BorderRadius.circular(
+                          HomeGlass.discoveryHeadingBandRadius,
+                        ),
+                      ),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.local_fire_department_rounded,
+                      // Over the light melt at night brandViolet is 1.85:1;
+                      // the heading ink on its night band clears 4.5:1
+                      // (UI HOLD 7630343532, 7633529197).
+                      color: dark
+                          ? HomeGlass.discoveryHeadingInk
+                          : AppColors.brandViolet,
+                      size: AppSpacing.d24,
+                    ),
+                    const SizedBox(width: AppSpacing.d8),
+                    Flexible(
+                      child: Text(
+                        l10n.discoverBest,
+                        style: AppTextStyles.titleLarge.copyWith(
+                          // Dark ink in both themes: the melt behind the
+                          // heading is light lavender at night too, where
+                          // white measured 2.47:1 (UI HOLD 7630343532).
+                          color: HomeGlass.discoveryHeadingInk,
+                          fontWeight: FontWeight.w900,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           _DiscoveryTabs(l10n: l10n),
           const SizedBox(height: 6),
           const _DiscoveryContent(),
+        ],
+      ),
+    );
+  }
+}
+
+/// Headline under the hero, from the Founder-approved image
+/// (2026-12-11 16:58 EET): «دلوقتي .. كل اللي محتاجه» with the
+/// «مطاعم • متاجر • خدمات .. وأكثر» line under it, centred over the
+/// melting hero.
+class _HomeHeadline extends StatelessWidget {
+  const _HomeHeadline({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.d20,
+        AppSpacing.d8,
+        AppSpacing.d20,
+        0,
+      ),
+      child: Column(
+        children: [
+          Text(
+            l10n.homeHeadline,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.headlineSmall.copyWith(
+              color: HomeGlass.premiumCardText(dark),
+              fontWeight: FontWeight.w900,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.d4),
+          Text(
+            l10n.homeHeadlineSub,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: HomeGlass.premiumCardMuted(dark),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -409,7 +525,6 @@ class _CompactCategories extends ConsumerWidget {
   };
 
   Widget _buildCategoryTile(BuildContext context, PlatformCategory category) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final combinedName =
         '${category.name} ${category.nameAr ?? ''} ${category.nameEn ?? ''}';
     final serviceType = categoryNameToServiceType(combinedName);
@@ -434,53 +549,21 @@ class _CompactCategories extends ConsumerWidget {
           context.push('/market?type=$typeParam');
         }
       },
-      child: SizedBox(
-        width: _scaledTileWidth(context),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Category3dTileIcon(
-              color: AppColors.brandPurple,
-              icon: icon,
-              networkImageUrl: category.imageUrl,
-              assetImagePath: merchantCategoryAsset(combinedName),
-              fallbackImageUrl: fallbackUrl,
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              height: _scaledStripHeight(context, _tileLabelHeight),
-              child: Center(
-                // glass-bg-v2: the label sits on a glass pill so it
-                // stays readable over the landmark photo.
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: HomeGlass.chipTint(dark),
-                    borderRadius: AppSpacing.borderRadiusPill,
-                    border: Border.all(color: HomeGlass.chipBorder(dark)),
-                  ),
-                  child: Text(
-                    category.displayName(
-                      Directionality.of(context) == TextDirection.rtl,
-                    ),
-                    style: AppTextStyles.labelSmall.copyWith(
-                      fontSize: 11.5,
-                      height: 1.2,
-                      fontWeight: FontWeight.w600,
-                      color: HomeGlass.chipText(dark),
-                    ),
-                    textAlign: TextAlign.center,
-                    textScaler: _stripLabelScaler(context),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-            ),
-          ],
+      child: _tileCard(
+        context,
+        label: category.displayName(
+          Directionality.of(context) == TextDirection.rtl,
+        ),
+        // The admin-configured category image (owner-only upload in
+        // the admin panel) wins; the bundled asset, then the fallback
+        // image, then the icon show when none is configured.
+        icon: Category3dTileIcon(
+          color: AppColors.brandPurple,
+          icon: icon,
+          size: 56,
+          networkImageUrl: category.imageUrl,
+          assetImagePath: merchantCategoryAsset(combinedName),
+          fallbackImageUrl: fallbackUrl,
         ),
       ),
     );
@@ -491,52 +574,67 @@ class _CompactCategories extends ConsumerWidget {
     ServiceCategoryType type, {
     String? iconUrl,
   }) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final icon = serviceCategoryIcon(type);
     final label = serviceTypeLabel(type, AppLocalizations.of(context));
 
     return PressableScale(
       onTap: () => context.push('/home-services/providers/${type.name}'),
-      child: SizedBox(
-        width: _scaledTileWidth(context),
+      child: _tileCard(
+        context,
+        label: label,
+        icon: Category3dTileIcon(
+          color: AppColors.brandPurple,
+          icon: icon,
+          size: 56,
+          networkImageUrl: iconUrl,
+          fallbackImageUrl: defaultServiceImageUrl(type),
+        ),
+      ),
+    );
+  }
+
+  /// One service/category button as a glass card group: the icon (or
+  /// the admin-configured image) on top and its label UNDER it inside
+  /// the same card (Founder direction 2026-12-11 17:01 EET, approved
+  /// image category tiles).
+  Widget _tileCard(
+    BuildContext context, {
+    required String label,
+    required Widget icon,
+  }) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return SizedBox(
+      width: _scaledTileWidth(context),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.d4,
+          AppSpacing.d8,
+          AppSpacing.d4,
+          AppSpacing.d4,
+        ),
+        decoration: BoxDecoration(
+          color: HomeGlass.chipTint(dark),
+          borderRadius: AppSpacing.borderRadiusXl,
+          border: Border.all(color: HomeGlass.chipBorder(dark)),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Category3dTileIcon(
-              color: AppColors.brandPurple,
-              icon: icon,
-              networkImageUrl: iconUrl,
-              fallbackImageUrl: defaultServiceImageUrl(type),
-            ),
-            const SizedBox(height: 6),
+            icon,
+            const SizedBox(height: AppSpacing.d4),
             SizedBox(
               height: _scaledStripHeight(context, _tileLabelHeight),
               child: Center(
-                // glass-bg-v2: the label sits on a glass pill so it
-                // stays readable over the landmark photo.
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 9,
-                    vertical: 3,
+                child: Text(
+                  label,
+                  style: AppTextStyles.labelSmall.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: HomeGlass.chipText(dark),
                   ),
-                  decoration: BoxDecoration(
-                    color: HomeGlass.chipTint(dark),
-                    borderRadius: AppSpacing.borderRadiusPill,
-                    border: Border.all(color: HomeGlass.chipBorder(dark)),
-                  ),
-                  child: Text(
-                    label,
-                    style: AppTextStyles.labelSmall.copyWith(
-                      fontSize: 11.5,
-                      height: 1.2,
-                      fontWeight: FontWeight.w600,
-                      color: HomeGlass.chipText(dark),
-                    ),
-                    textAlign: TextAlign.center,
-                    textScaler: _stripLabelScaler(context),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  textAlign: TextAlign.center,
+                  textScaler: _stripLabelScaler(context),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
@@ -582,120 +680,36 @@ class _PlayfulServiceCardReveal extends StatelessWidget {
   }
 }
 
-class _DiscoveryTabs extends ConsumerStatefulWidget {
+class _DiscoveryTabs extends ConsumerWidget {
   const _DiscoveryTabs({required this.l10n});
 
   final AppLocalizations l10n;
 
-  @override
-  ConsumerState<_DiscoveryTabs> createState() => _DiscoveryTabsState();
-}
-
-class _DiscoveryTabsState extends ConsumerState<_DiscoveryTabs> {
-  int _selectedIndex = 0;
-
   static const _modes = [
-    DiscoveryMode.nearby,
     DiscoveryMode.recommended,
     DiscoveryMode.popular,
     DiscoveryMode.favorites,
   ];
 
-  List<String> get _labels => [
-    widget.l10n.closest,
-    widget.l10n.topRated,
-    widget.l10n.mostRequested,
-    widget.l10n.favorites,
-  ];
-
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(discoveryModeProvider);
+    final selected = _modes.indexOf(mode);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Container(
-        // Height grows with the text scale so the Arabic tab labels
-        // never chop inside the pill.
-        height:
-            44 *
-            MediaQuery.textScalerOf(context)
-                .scale(1.0)
-                .clamp(1.0, 1.8)
-                .toDouble(),
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.25)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          itemCount: _labels.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 6),
-          itemBuilder: (context, index) {
-            final selected = _selectedIndex == index;
-            return PressableScale(
-              onTap: () {
-                if (_selectedIndex == index) return;
-                setState(() => _selectedIndex = index);
-                ref.read(discoveryModeProvider.notifier).state = _modes[index];
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  // glass-bg-v2: the active tab is a purple glass pill,
-                  // not a gradient; the inactive tab is a lighter glass
-                  // pill. No shadow on the pills (the mockup has none).
-                  color: selected
-                      ? HomeGlass.tabActiveTint(dark)
-                      : HomeGlass.tabInactiveTint(dark),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: selected
-                        ? HomeGlass.tabActiveBorder(dark)
-                        : HomeGlass.tabInactiveBorder(dark),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    _labels[index],
-                    style: AppTextStyles.labelLarge.copyWith(
-                      color: selected
-                          ? HomeGlass.tabActiveText(dark)
-                          : HomeGlass.tabInactiveText(dark),
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                    // At large text scales a full-scale label outgrows the
-                    // pill and clips with an ellipsis; grow the labels slower
-                    // (bounded) so every tab stays readable.
-                    textScaler: TextScaler.linear(
-                      MediaQuery.textScalerOf(context)
-                          .scale(1.0)
-                          .clamp(1.0, 1.4),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.visible,
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
+      child: PremiumDiscoveryTabs(
+        labels: [l10n.topRated, l10n.mostRequested, l10n.favorites],
+        icons: const [
+          Icons.star_rounded,
+          Icons.local_fire_department_rounded,
+          Icons.favorite_rounded,
+        ],
+        selectedIndex: selected < 0 ? 0 : selected,
+        onSelected: (index) =>
+            ref.read(discoveryModeProvider.notifier).state = _modes[index],
+        // Home tabs sit over the light hero melt; dark idle tabs need
+        // the melt surface + dark ink (UI HOLD 7630343532).
+        overLightMelt: true,
       ),
     );
   }
@@ -794,19 +808,7 @@ class _DiscoveryContent extends ConsumerWidget {
                     ),
                   ),
                 ),
-              for (var i = 0; i < entries.length; i++)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                  child: _PlayfulServiceCardReveal(
-                    key: ValueKey('card_${mode.name}_$i'),
-                    index: i,
-                    child: _buildEntryCard(
-                      context,
-                      entries[i],
-                      distanceOf(entries[i]),
-                    ),
-                  ),
-                ),
+              _entriesLayout(context, mode, entries, distanceOf),
             ],
           );
         },
@@ -814,87 +816,144 @@ class _DiscoveryContent extends ConsumerWidget {
     );
   }
 
+  /// Approved image: two premium cards side by side on a phone.
+  /// Narrow screens and large text fall back to one horizontal card
+  /// per row so names and the delivery bar never squeeze.
+  Widget _entriesLayout(
+    BuildContext context,
+    DiscoveryMode mode,
+    List<DiscoveryEntry> entries,
+    String? Function(DiscoveryEntry) distanceOf,
+  ) {
+    final width = MediaQuery.sizeOf(context).width;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final twoColumn = width >= 340 && scale <= 1.3;
+    if (!twoColumn) {
+      return Column(
+        children: [
+          for (var i = 0; i < entries.length; i++)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+              child: _PlayfulServiceCardReveal(
+                key: ValueKey('card_${mode.name}_$i'),
+                index: i,
+                child: _buildEntryCard(
+                  context,
+                  entries[i],
+                  distanceOf(entries[i]),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          mainAxisExtent: 252 * scale.clamp(1.0, 1.3),
+        ),
+        itemCount: entries.length,
+        itemBuilder: (context, i) => _PlayfulServiceCardReveal(
+          key: ValueKey('card_${mode.name}_$i'),
+          index: i,
+          child: _buildEntryCard(
+            context,
+            entries[i],
+            distanceOf(entries[i]),
+            vertical: true,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildEntryCard(
     BuildContext context,
     DiscoveryEntry entry,
-    String? distance,
-  ) {
+    String? distance, {
+    bool vertical = false,
+  }) {
+    final l10n = AppLocalizations.of(context);
     if (entry is MerchantDiscoveryEntry) {
       final merchant = entry.merchant;
-      return _HomeDiscoveryListCard(
+      return PremiumMerchantCard(
+        vertical: vertical,
         imageUrl: merchant.imageUrl,
         emoji: merchantEmoji(merchant.type),
         color: merchantTypeColor(merchant.type),
         name: merchant.name,
-        typeLabel: merchantTypeLabel(
-          merchant.type,
-          AppLocalizations.of(context),
-        ),
+        typeLabel: merchantTypeLabel(merchant.type, l10n),
         open: merchant.isOpenNow,
-        openLabel: merchant.isOpenNow
-            ? AppLocalizations.of(context).open
-            : AppLocalizations.of(context).closed,
+        openLabel: merchant.isOpenNow ? l10n.open : l10n.closed,
         rating: merchant.rating,
         ratingCount: merchant.ratingCount,
-        subtitle: _joinSubtitle(
-          distance,
-          merchant.deliveryAvailable && (merchant.deliveryFee ?? 0) > 0
-              ? '${formatMoney(merchant.deliveryFee ?? 0)} ${AppLocalizations.of(context).currencySymbol}'
-              : merchant.deliveryAvailable
-              ? AppLocalizations.of(context).freeDelivery
-              : merchant.estimatedDeliveryMinutes != null
-              ? _deliveryTimeLabel(AppLocalizations.of(context))
-              : null,
-        ),
+        // Ribbon only from real fields: featured, else verified.
+        // The merchant data carries no discount, so none is shown.
+        ribbonLabel: merchant.isFeatured
+            ? l10n.featured
+            : merchant.isVerified
+            ? l10n.verified
+            : null,
+        deliveryLabel: merchant.deliveryAvailable
+            ? _deliveryTimeLabel(l10n)
+            : null,
+        feeLabel: merchant.deliveryAvailable
+            ? (merchant.deliveryFee ?? 0) > 0
+                  ? '${formatMoney(merchant.deliveryFee)} '
+                        '${l10n.currencySymbol}'
+                  : l10n.freeDelivery
+            : null,
+        metaLabel: distance,
         favoriteId: merchant.id,
         onTap: () => context.push('/market/merchant/${merchant.id}'),
       );
     }
     if (entry is NearbyShopDiscoveryEntry) {
       final shop = entry.shop;
-      final l10n = AppLocalizations.of(context);
-      return _HomeDiscoveryListCard(
+      return PremiumMerchantCard(
+        vertical: vertical,
         imageUrl: shop.logoUrl ?? shop.coverUrl,
         emoji: merchantEmoji(shop.type),
         color: merchantTypeColor(shop.type),
         name: shop.name,
-        typeLabel: merchantTypeLabel(shop.type, l10n),
+        typeLabel:
+            _categoriesLine(l10n, shop.categories) ??
+            merchantTypeLabel(shop.type, l10n),
         open: shop.isOpen,
         openLabel: shop.isOpen ? l10n.open : l10n.closed,
         rating: shop.rating,
         ratingCount: shop.totalReviews,
-        subtitle: _joinSubtitle(
-          distance,
-          _categoriesLine(l10n, shop.categories),
-        ),
-        // No favorite heart: favorites are auth-only and a guest sees this
-        // list too.
+        metaLabel: distance,
+        // No favorite heart: favorites are auth-only and a guest sees
+        // this list too.
         onTap: () => context.push('/market/merchant/${shop.id}'),
       );
     }
     if (entry is ProviderDiscoveryEntry) {
       final provider = entry.provider;
-      return _HomeDiscoveryListCard(
+      return PremiumMerchantCard(
+        vertical: vertical,
         imageUrl: provider.profileImageUrl,
         emoji: serviceTypeEmoji(provider.categoryType),
         color: serviceTypeColor(provider.categoryType),
         name: provider.name,
-        typeLabel: serviceTypeLabel(
-          provider.categoryType,
-          AppLocalizations.of(context),
-        ),
+        typeLabel: serviceTypeLabel(provider.categoryType, l10n),
         open: provider.isAvailable,
-        openLabel: provider.isAvailable
-            ? AppLocalizations.of(context).available
-            : AppLocalizations.of(context).unavailable,
+        openLabel: provider.isAvailable ? l10n.available : l10n.unavailable,
         rating: provider.rating,
         ratingCount: provider.ratingCount,
-        subtitle: _joinSubtitle(
-          distance,
-          provider.hourlyRate != null
-              ? '${formatMoney(provider.hourlyRate)} ${AppLocalizations.of(context).currencySymbol}${AppLocalizations.of(context).perHour}'
-              : null,
-        ),
+        ribbonLabel: provider.isVerified ? l10n.verified : null,
+        feeLabel: provider.hourlyRate != null
+            ? '${formatMoney(provider.hourlyRate)} '
+                  '${l10n.currencySymbol}${l10n.perHour}'
+            : null,
+        metaLabel: distance,
         onTap: () => context.push(
           '/home-services/category/${provider.categoryType.name}',
           extra: provider,
@@ -913,13 +972,6 @@ String? _categoriesLine(AppLocalizations l10n, List<String> categories) {
   final rest = categories.length - shown.length;
   final names = shown.join(' · ');
   return rest > 0 ? '$names ${l10n.homeMoreCategories(rest)}' : names;
-}
-
-/// "4.2 km · 15 EGP": the distance first, then the price or time line.
-String? _joinSubtitle(String? distance, String? rest) {
-  if (distance == null) return rest;
-  if (rest == null) return distance;
-  return '$distance \u2022 $rest';
 }
 
 /// One delivery time everywhere on home: 30-40 minutes (owner rule).
@@ -1299,234 +1351,4 @@ Widget merchantHeaderGradient(BuildContext context, Color color, String emoji) {
       ),
     ),
   );
-}
-
-class _HomeDiscoveryListCard extends StatelessWidget {
-  const _HomeDiscoveryListCard({
-    required this.name,
-    required this.typeLabel,
-    required this.emoji,
-    required this.color,
-    required this.open,
-    required this.openLabel,
-    required this.rating,
-    required this.ratingCount,
-    required this.onTap,
-    this.imageUrl,
-    this.subtitle,
-    this.favoriteId,
-  });
-
-  final String name;
-  final String typeLabel;
-  final String emoji;
-  final Color color;
-  final bool open;
-  final String openLabel;
-  final double rating;
-  final int ratingCount;
-  final VoidCallback onTap;
-  final String? imageUrl;
-  final String? subtitle;
-  final String? favoriteId;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    // glass-bg-v2: the card is real glass (tint + blur 18) over the
-    // landmark photo, not an opaque surface. PressableScale keeps the
-    // press feedback PremiumCard used to provide.
-    return PressableScale(
-      onTap: onTap,
-      child: GlassCard(
-        padding: const EdgeInsets.all(14),
-        blurAmount: HomeGlass.blur,
-        backgroundColor: HomeGlass.cardTint(dark),
-        borderColor: HomeGlass.cardBorder(dark),
-        child: Row(
-          children: [
-            Container(
-              width: 108,
-              height: 108,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: color.withValues(alpha: 0.18)),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(17),
-                child: imageUrl != null
-                    ? Image.network(
-                        imageUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            merchantHeaderGradient(context, color, emoji),
-                      )
-                    : merchantHeaderGradient(context, color, emoji),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          isolateLtr(name),
-                          style: context.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _StatusBadge(open: open, label: openLabel),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          typeLabel,
-                          style: AppTextStyles.labelSmall.copyWith(
-                            fontSize: 10,
-                            color: color,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.rating.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 14,
-                              color: AppColors.rating,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              rating.toStringAsFixed(1),
-                              style: context.textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 11,
-                              ),
-                            ),
-                            if (ratingCount > 0) ...[
-                              const SizedBox(width: 2),
-                              Text(
-                                '($ratingCount)',
-                                style: context.textTheme.bodySmall?.copyWith(
-                                  color: context.colorScheme.onSurfaceVariant,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      if (favoriteId != null)
-                        FavoriteButton(
-                          targetId: favoriteId!,
-                          type: FavoriteType.merchant,
-                          size: 18,
-                        ),
-                    ],
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 9),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.delivery_dining_rounded,
-                          size: 14,
-                          color: AppColors.brandPurple,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            subtitle!,
-                            style: context.textTheme.bodySmall?.copyWith(
-                              color: AppColors.brandPurple,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.open, required this.label});
-
-  final bool open;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final dotColor = open ? AppColors.successLight : AppColors.errorLight;
-    final bg = dotColor.withValues(alpha: 0.14);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: dotColor.withValues(alpha: 0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: AppTextStyles.labelSmall.copyWith(
-              fontSize: 10,
-              color: dotColor,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }

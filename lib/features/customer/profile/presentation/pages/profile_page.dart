@@ -23,7 +23,6 @@ import 'package:delwaqty/features/customer/profile/presentation/widgets/avatar_p
 import 'package:delwaqty/shared/widgets/cairo_hero.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/my_roles_card.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/profile_sections.dart';
-import 'package:delwaqty/gen/assets.gen.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/design/premium_card.dart';
@@ -192,7 +191,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Image.asset(
-                              Assets.egypt.delwaqtyLogoMark.path,
+                              'assets/branding/logo_icon.webp',
                               width: 30,
                               height: 30,
                               errorBuilder: (_, _, _) =>

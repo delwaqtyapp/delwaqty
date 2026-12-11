@@ -9,6 +9,7 @@ class NavPillButton extends StatelessWidget {
     required this.colorScheme,
     this.icon,
     this.labelVisible = true,
+    this.vertical = false,
   });
 
   final IconData? icon;
@@ -18,6 +19,9 @@ class NavPillButton extends StatelessWidget {
   final ColorScheme colorScheme;
 
   final bool labelVisible;
+
+  /// Icon on top, label under it (bottom navigation, approved image).
+  final bool vertical;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +40,7 @@ class NavPillButton extends StatelessWidget {
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
         padding: EdgeInsets.symmetric(
-          horizontal: isSelected ? 16 : 12,
+          horizontal: vertical ? 4 : (isSelected ? 16 : 12),
           vertical: 8,
         ),
         decoration: BoxDecoration(
@@ -45,36 +49,67 @@ class NavPillButton extends StatelessWidget {
               ? colorScheme.primary.withValues(alpha: 0.12)
               : Colors.transparent,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(
-                icon,
-                size: 24,
-                color: isSelected
-                    ? selectedForeground
-                    : colorScheme.onSurfaceVariant,
+        child: vertical
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null)
+                    Icon(
+                      icon,
+                      size: 24,
+                      color: isSelected
+                          ? selectedForeground
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                  if (showLabel) ...[
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? selectedForeground
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (icon != null) ...[
+                    Icon(
+                      icon,
+                      size: 24,
+                      color: isSelected
+                          ? selectedForeground
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    if (showLabel) const SizedBox(width: 8),
+                  ],
+                  if (showLabel)
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isSelected
+                              ? selectedForeground
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              if (showLabel) const SizedBox(width: 8),
-            ],
-            if (showLabel)
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isSelected
-                        ? selectedForeground
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }

@@ -469,11 +469,13 @@ void main() {
     // default Roboto family in the test engine, which has no Arabic
     // glyphs and renders tofu; on device the system fallback covers
     // it. Map Roboto to Cairo here so the frame shows the real text.
-    final roboto = FontLoader('Roboto');
-    for (final w in [400, 600, 700, 800, 900]) {
-      roboto.addFont(rootBundle.load('assets/fonts/Cairo-$w.ttf'));
+    for (final family in ['Roboto', 'Ahem', 'sans-serif']) {
+      final loader = FontLoader(family);
+      for (final w in [400, 600, 700, 800, 900]) {
+        loader.addFont(rootBundle.load('assets/fonts/Cairo-$w.ttf'));
+      }
+      await loader.load();
     }
-    await roboto.load();
     FeatureRegistry.instance
       ..registerAll([
         _CustomerTab(

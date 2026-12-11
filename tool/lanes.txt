@@ -9,6 +9,10 @@
 # a money-path change was carried by one real lane and any string, measured as GATE PASS with
 # `APPROVED BY: ghost lane` beside the security GO.
 #
+# A name on this list is a string a verdict asserts, not an identity the gate verifies. Every lane
+# posts from the same GitHub account, so this file decides which names the gate will accept; it
+# cannot decide who wrote one. See the note at the top of tool/merge_gate.sh.
+#
 # Adding a lane is a one-line change to a file under tool/, which the gate already treats as a
 # money path: it needs two lanes' GOs and the security lane like any other tool/ change.
 #

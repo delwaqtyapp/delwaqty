@@ -32,7 +32,6 @@ import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
 import 'package:delwaqty/shared/widgets/nav_pill_button.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -365,6 +364,30 @@ class _CustomerTab extends FeatureModule {
   );
 }
 
+/// Harness-only, same pattern as work_requests_golden_test.dart:
+/// production resolves the AppBar title and chip labels to the
+/// platform font (raw AppTextStyles with no font family), which the
+/// test engine renders as tofu boxes. Force Cairo here so the frame
+/// shows the real Arabic text.
+ThemeData _harnessTheme({required bool dark}) {
+  final base = dark
+      ? AppTheme.darkTheme(fontFamily: 'Cairo')
+      : AppTheme.lightTheme(fontFamily: 'Cairo');
+  return base.copyWith(
+    chipTheme: base.chipTheme.copyWith(
+      labelStyle: base.chipTheme.labelStyle?.copyWith(fontFamily: 'Cairo'),
+      secondaryLabelStyle: base.chipTheme.secondaryLabelStyle?.copyWith(
+        fontFamily: 'Cairo',
+      ),
+    ),
+    appBarTheme: base.appBarTheme.copyWith(
+      titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(
+        fontFamily: 'Cairo',
+      ),
+    ),
+  );
+}
+
 Widget _homeApp({required bool dark}) {
   final router = GoRouter(
     initialLocation: '/home',
@@ -385,9 +408,7 @@ Widget _homeApp({required bool dark}) {
         locale: const Locale('ar'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        theme: dark
-            ? AppTheme.darkTheme(fontFamily: 'Cairo')
-            : AppTheme.lightTheme(fontFamily: 'Cairo'),
+        theme: _harnessTheme(dark: dark),
         routerConfig: router,
       ),
     ),
@@ -413,9 +434,7 @@ Widget _discoveryApp({required bool dark}) {
         locale: const Locale('ar'),
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
-        theme: dark
-            ? AppTheme.darkTheme(fontFamily: 'Cairo')
-            : AppTheme.lightTheme(fontFamily: 'Cairo'),
+        theme: _harnessTheme(dark: dark),
         routerConfig: router,
       ),
     ),
@@ -465,17 +484,6 @@ void main() {
       cairoWeights: const [400, 600, 700, 800, 900],
       materialIcons: true,
     );
-    // Material components (AppBar title, FilterChip) resolve the
-    // default Roboto family in the test engine, which has no Arabic
-    // glyphs and renders tofu; on device the system fallback covers
-    // it. Map Roboto to Cairo here so the frame shows the real text.
-    for (final family in ['Roboto', 'Ahem', 'sans-serif']) {
-      final loader = FontLoader(family);
-      for (final w in [400, 600, 700, 800, 900]) {
-        loader.addFont(rootBundle.load('assets/fonts/Cairo-$w.ttf'));
-      }
-      await loader.load();
-    }
     FeatureRegistry.instance
       ..registerAll([
         _CustomerTab(

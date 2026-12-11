@@ -368,6 +368,31 @@ lane_registered_any() { # <list joined by " | "> [approver|producer]
   return 1
 }
 
+# lane_registered_naive <one producer part> -> 0 when that spelling
+# norm-matches a registry entry as written. Mutant only: this is the naive reader
+# naive_lane_registry stands for, and it must bypass lane_canon entirely. lane_registered is not
+# that reader any more - it canonicalises both sides through lane_fold, so `db lane` matches the
+# registry's `Delwaqty DB lane` under it exactly as under the live rule and the mutant kills
+# nothing (measured on 4be5c8e9: zdb green with the mutant on). Here the entry is read as written
+# and the comparison is norm() alone - case and runs of spaces, no delwaqty prefix dropped, no
+# trailing ` lane` dropped, no hyphen folded, no alias - so `db lane` does not match
+# `Delwaqty DB lane` and zdb goes red, which is the whole point of the case. Alias lines are not
+# entries and are skipped; producers-only entries count, as they do for a producer in
+# lane_registered.
+lane_registered_naive() {
+  local want sec e
+  [ -r "$LANE_LIST" ] || return 1
+  while IFS= read -r want; do
+    want=$(norm "$want"); [ -n "$want" ] || continue
+    while IFS=$'\t' read -r sec e; do
+      [ -n "$e" ] || continue
+      [ "$sec" = "aliases" ] && continue
+      [ "$(norm "$e")" = "$want" ] && return 0
+    done < <(lane_section_entries)
+  done < <(printf '%s\n' "$1" | tr '|' '\n')
+  return 1
+}
+
 # approver_lanes <APPROVED BY value> -> the distinct lanes it names, one per line, each canonicalised.
 # A GO names one approving lane. A composite - `cashier-lane | code reviewer` - was accepted because
 # the registry check is satisfied by one part, and it was never subtracted because the producer keys
@@ -492,7 +517,15 @@ gate() {
     while IFS= read -r p; do
       p=$(printf '%s' "$p" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
       [ -n "$p" ] || continue
-      lane_registered "$p" || { preg_ok=0; preg_bad=$p; }
+      # naive_lane_registry applies the naive reader per part instead: each part must norm-match a
+      # registry entry as written, with no canonicalisation. That is the rule zdb exists to catch -
+      # `DB lane` is refused because the registry lists only `Delwaqty DB lane` - while the live
+      # per-part lane_registered check canonicalises both spellings to the same lane.
+      if [ "$MUTANT" = "naive_lane_registry" ]; then
+        lane_registered_naive "$p" || { preg_ok=0; preg_bad=$p; }
+      else
+        lane_registered "$p" || { preg_ok=0; preg_bad=$p; }
+      fi
     done < <(printf '%s\n' "$produced_raw" | tr '|' '\n')
   fi
   if [ "$MUTANT" != "no_lane_registry" ] && [ "$preg_ok" = 0 ]; then
@@ -1622,6 +1655,7 @@ mutations() {
   }
   mutate no_security l
   mutate no_lane_registry z4
+  mutate naive_lane_registry zdb
   mutate no_sticky_hold d
   mutate no_money_paths a
   # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a

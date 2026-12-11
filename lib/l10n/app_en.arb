@@ -593,6 +593,8 @@
   "productDescription": "Description",
   "productCategory": "Category",
   "productStock": "Stock quantity",
+  "invalidStockQuantity": "Enter a whole number, or leave it empty to keep the stock as it is.",
+  "posInvalidStockQuantity": "Enter a whole number, or leave it empty for a product that is always sellable.",
   "productAvailable": "Available to customers",
   "productImageUrl": "Image URL (optional)",
   "saveProduct": "Save Product",

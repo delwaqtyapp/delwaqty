@@ -1736,6 +1736,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get productStock => 'Stock quantity';
 
   @override
+  String get invalidStockQuantity =>
+      'Enter a whole number, or leave it empty to keep the stock as it is.';
+
+  @override
+  String get posInvalidStockQuantity =>
+      'Enter a whole number, or leave it empty for a product that is always sellable.';
+
+  @override
   String get productAvailable => 'Available to customers';
 
   @override

@@ -14,6 +14,7 @@ import 'package:delwaqty/features/admin/presentation/pages/merchant_delivery_pol
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
+import 'package:delwaqty/core/utils/stock_input.dart';
 
 import 'dart:async';
 
@@ -1048,6 +1049,7 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
   late final TextEditingController _compareController;
   late final TextEditingController _categoryController;
   late final TextEditingController _stockController;
+  String? _stockError;
   late final TextEditingController _imageController;
   late final TextEditingController _descriptionController;
   late bool _isAvailable;
@@ -1070,8 +1072,10 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
     _categoryController = TextEditingController(
       text: p?['category'] as String? ?? '',
     );
+    // Null stock means untracked, not zero: showing 0 and saving it back is
+    // what silently starts tracking an untracked product at zero.
     _stockController = TextEditingController(
-      text: (p?['stock_quantity'] ?? 0).toString(),
+      text: p?['stock_quantity']?.toString() ?? '',
     );
     _imageController = TextEditingController(
       text: p?['image_url'] as String? ?? '',
@@ -1100,7 +1104,13 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
 
     final price = double.tryParse(_priceController.text.trim()) ?? 0;
     final compare = double.tryParse(_compareController.text.trim());
-    final stock = int.tryParse(_stockController.text.trim()) ?? 0;
+    // Empty means "leave the stock alone"; a non-number is refused rather
+    // than quietly saved as 0.
+    final stock = parseStockInput(_stockController.text);
+    if (isStockInputInvalid(_stockController.text)) {
+      setState(() => _stockError = widget.l10n.invalidStockQuantity);
+      return;
+    }
 
     Navigator.of(context).pop({
       if (widget.product != null) 'id': widget.product!['id'],
@@ -1174,8 +1184,12 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
               decoration: InputDecoration(
                 labelText: l10n.productStock,
                 border: const OutlineInputBorder(),
+                errorText: _stockError,
               ),
               keyboardType: TextInputType.number,
+              onChanged: (_) {
+                if (_stockError != null) setState(() => _stockError = null);
+              },
             ),
             const SizedBox(height: 12),
             TextField(

@@ -13,6 +13,7 @@ import 'dart:math';
 
 import 'package:delwaqty/shared/widgets/error_state.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/stock_input.dart';
 import 'package:delwaqty/core/errors/commission_rate_reporting.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
@@ -84,8 +85,11 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
   /// modifier sheet or a stock limit is NOT an add.
   Future<_ProductAddResult> _onProductTap(Map<String, dynamic> product) async {
     final id = product['id'] as String;
-    final stock = (product['stock_quantity'] as num?)?.toInt() ?? 0;
-    if (_qtyForProduct(id) >= stock) return _ProductAddResult.stockLimited;
+    // Null stock is untracked: always sellable, no ceiling.
+    final stock = (product['stock_quantity'] as num?)?.toInt();
+    if (stock != null && _qtyForProduct(id) >= stock) {
+      return _ProductAddResult.stockLimited;
+    }
     List<_ModifierGroup> groups;
     try {
       groups = await ref.read(_posModifierGroupsProvider(id).future);
@@ -303,8 +307,8 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         _showSnack(l10n.posErrUnavailable, isError: true);
         return;
       }
-      final stock = (match['stock_quantity'] as num?)?.toInt() ?? 0;
-      if (stock <= 0) {
+      final stock = (match['stock_quantity'] as num?)?.toInt();
+      if (stock != null && stock <= 0) {
         _showSnack(l10n.posErrStock, isError: true);
         return;
       }
@@ -331,7 +335,9 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     final l10n = AppLocalizations.of(context);
     final nameCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
-    final stockCtrl = TextEditingController(text: '0');
+    // Empty, not 0: a quick-added product with no count is untracked and
+    // sellable, where 0 would make it unsellable the moment it is created.
+    final stockCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -395,6 +401,9 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                     border: const OutlineInputBorder(),
                     isDense: true,
                   ),
+                  validator: (v) => isStockInputInvalid(v ?? '')
+                      ? l10nDialog.posInvalidStockQuantity
+                      : null,
                 ),
               ],
             ),
@@ -440,7 +449,7 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         'category': '',
         'image_url': '',
         'barcode': barcode,
-        'stock_quantity': int.tryParse(stockText) ?? 0,
+        'stock_quantity': parseStockInput(stockText),
         'is_available': true,
         'is_featured': false,
       });
@@ -706,8 +715,8 @@ class _ProductCard extends StatelessWidget {
     final name = (product['name'] ?? '').toString();
     final imageUrl = (product['image_url'] ?? '').toString();
     final price = (product['price'] as num?)?.toDouble() ?? 0;
-    final stock = (product['stock_quantity'] as num?)?.toInt() ?? 0;
-    final soldOut = stock <= 0;
+    final stock = (product['stock_quantity'] as num?)?.toInt();
+    final soldOut = stock != null && stock <= 0;
     final monogram = name.trim().isEmpty ? '؟' : name.trim()[0];
 
     final visual = imageUrl.isNotEmpty
@@ -790,7 +799,9 @@ class _ProductCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${l10n.quantity}: $stock',
+                      stock == null
+                          ? l10n.adminMgmtNotTracked
+                          : '${l10n.quantity}: $stock',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: soldOut
                             ? AppColors.errorLight

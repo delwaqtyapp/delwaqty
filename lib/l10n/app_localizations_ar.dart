@@ -1727,6 +1727,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String get productStock => 'الكمية المتاحة';
 
   @override
+  String get invalidStockQuantity =>
+      'أدخل رقمًا صحيحًا، أو اتركه فارغًا للإبقاء على المخزون كما هو.';
+
+  @override
+  String get posInvalidStockQuantity =>
+      'أدخل رقمًا صحيحًا، أو اتركه فارغًا لمنتج متاح للبيع دائمًا.';
+
+  @override
   String get productAvailable => 'متاح للعملاء';
 
   @override

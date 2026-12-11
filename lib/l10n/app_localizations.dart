@@ -3380,6 +3380,18 @@ abstract class AppLocalizations {
   /// **'Stock quantity'**
   String get productStock;
 
+  /// No description provided for @invalidStockQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number, or leave it empty to keep the stock as it is.'**
+  String get invalidStockQuantity;
+
+  /// No description provided for @posInvalidStockQuantity.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number, or leave it empty for a product that is always sellable.'**
+  String get posInvalidStockQuantity;
+
   /// No description provided for @productAvailable.
   ///
   /// In en, this message translates to:

@@ -117,6 +117,18 @@ class NotificationChannels {
       '/pending-verification',
       contexts: {AppContext.provider, AppContext.driver},
     ),
+    // The handoff notices point at the merchant dashboard: the money at the
+    // wallet, the delivery at the orders list. Neither was in this list, so a
+    // merchant's tap resolved to nothing (1122's postcheck pins the wallet
+    // path, so the two now have to agree).
+    NotificationChannel(
+      '/merchant-dashboard/wallet',
+      contexts: {AppContext.provider},
+    ),
+    NotificationChannel(
+      '/merchant-dashboard/orders',
+      contexts: {AppContext.provider},
+    ),
 
     // ── Driver ───────────────────────────────────────────────────────────
     // The driver registry has no '/earnings' or '/deliveries' route at all
@@ -132,6 +144,9 @@ class NotificationChannels {
     NotificationChannel('/admin/support-chat/room/:roomId', adminOnly: true),
     NotificationChannel('/admin/financial-center', adminOnly: true),
     NotificationChannel('/admin/owner-dashboard', contexts: {AppContext.admin}),
+    // 1122 announces the follow-up list to the owner; this is the screen it
+    // points at.
+    NotificationChannel('/admin/handoffs', adminOnly: true),
   ];
 
   static bool isAllowed(String route, {required AppContext context}) {

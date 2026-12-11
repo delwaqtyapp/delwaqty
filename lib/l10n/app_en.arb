@@ -5579,5 +5579,18 @@
   "reversalReasonHint": "What changed since the refusal? This is recorded in the audit.",
   "@reversalReasonHint": {
     "description": "Hint under the reversal reason field."
-  }
+  },
+  "adminHandoffFollowups": "Handoff follow-ups",
+  "handoffFollowupsEmpty": "Nothing needs a follow-up",
+  "handoffFollowupsEmptyBody": "A complaint, or a handoff one side confirmed and the other left for more than 24 hours, shows up here.",
+  "handoffFollowupOrder": "Order",
+  "handoffFollowupResolve": "Close the follow-up",
+  "handoffFollowupResolveHint": "Note (optional)",
+  "handoffFollowupResolved": "Follow-up closed",
+  "handoffStatePending": "Waiting for both sides",
+  "handoffStateMerchantConfirmed": "Shop confirmed, waiting for the captain",
+  "handoffStateDriverConfirmed": "Captain confirmed, waiting for the shop",
+  "handoffStateComplaint": "A complaint is filed",
+  "handoffStateBothConfirmed": "Both confirmed",
+  "handoffStateResolved": "Closed"
 }

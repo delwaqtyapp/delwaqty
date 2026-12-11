@@ -101,6 +101,12 @@ jobs:
     # the authorization as it stands after the wait, so revoking it during the wait
     # stops the publish.
     needs: ci-wait
+    # Read by the announce job below, which is the only thing that can make the run list
+    # say what this job did: a skipped step cannot fail a job, so a refusal here leaves
+    # the run green, and a green publish run reads as a shipped build.
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+      head: ${{ steps.gate.outputs.head }}
     concurrency:
       group: delwaqty-development-publisher
       cancel-in-progress: false
@@ -194,3 +200,53 @@ jobs:
         env:
           RELEASES_TOKEN: ${{ secrets.BUILDS_RELEASE_TOKEN }}
         run: python3 tool/prune_development.py
+
+  announce:
+    # The run list is what a person reads to know whether a build reached a phone, and it
+    # shows a run's name and its conclusion - not a step summary, and not which steps were
+    # skipped. A refusal above is a skipped step, a skipped step cannot fail its job, so a
+    # publish run that published nothing concludes success and reads as a shipped build.
+    # This job rewrites the run's own display title to say which of the three happened.
+    #
+    # It cannot change the conclusion: only the job that ran can fail a run, and making the
+    # publish job fail on every unauthorised night would put a permanent red on a workflow
+    # whose normal state is "nothing was authorised today" - the failure mode where red
+    # stops meaning anything. So the conclusion stays, and the title carries the fact.
+    needs: [ci-wait, publish]
+    if: ${{ always() && needs.publish.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    # Scoped to this job: it needs to write one run's title and nothing else. The publish
+    # job above keeps read-only actions permission and holds the release token.
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Say plainly whether anything was published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          SKIP: ${{ needs.publish.outputs.skip }}
+          HEAD: ${{ needs.publish.outputs.head }}
+        run: |
+          set -euo pipefail
+          short=$(printf '%s' "${HEAD:-}" | cut -c1-12)
+          if [ "$PUBLISH_RESULT" != "success" ]; then
+            state="FAILED - nothing published"
+          elif [ "${SKIP:-}" = "true" ]; then
+            state="NOTHING PUBLISHED (refused; see the publish job's summary)"
+          elif [ -n "$short" ]; then
+            state="PUBLISHED $short"
+          else
+            state="PUBLISHED"
+          fi
+          echo "Publish development: $state" >> "$GITHUB_STEP_SUMMARY"
+          # A rename that fails must not change what the run says about publishing, so it
+          # is reported and not retried; the step summary above is already written.
+          if gh api -X PATCH "repos/$REPO/actions/runs/$RUN_ID" \
+               -f name="Publish development: $state" --jq .display_title; then
+            echo "run title now says: $state"
+          else
+            echo "::warning::could not rename run $RUN_ID; the step summary above still states it"
+          fi

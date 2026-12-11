@@ -285,7 +285,18 @@ namespace Delwaqty.Pos.Core.Import
                 // adopted rather than created so the shop is not told the product exists twice.
                 var fresh = row.Fresh();
                 Compare(fresh, now);
-                if (fresh.Changes.Count > 0) sink.Update(now.Id, row);
+                if (fresh.Changes.Count > 0)
+                {
+                    var claimed = SkuClaimedSincePreview(sink, row, now.Id);
+                    if (claimed != null)
+                    {
+                        result.Skipped++;
+                        result.SkippedReasons.Add("السطر " + row.Line + ": " + claimed);
+                        result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, claimed, now.Id));
+                        return;
+                    }
+                    sink.Update(now.Id, row);
+                }
                 result.Adopted++;
                 result.Outcomes.Add(Outcome(row, ImportOutcome.Adopted, null, now.Id));
                 return;
@@ -325,6 +336,15 @@ namespace Delwaqty.Pos.Core.Import
                 return;
             }
 
+            var claimed = SkuClaimedSincePreview(sink, row, now.Id);
+            if (claimed != null)
+            {
+                result.Skipped++;
+                result.SkippedReasons.Add("السطر " + row.Line + ": " + claimed);
+                result.Outcomes.Add(Outcome(row, ImportOutcome.SkippedRejected, claimed, now.Id));
+                return;
+            }
+
             sink.Update(now.Id, row);
             var moved = MovedFields(row, again);
             if (moved.Count > 0)
@@ -355,6 +375,66 @@ namespace Delwaqty.Pos.Core.Import
                 moved.Add(new ImportFieldChange { Field = change.Field, OldValue = previewOld, NewValue = change.OldValue });
             }
             return moved;
+        }
+
+        /// <summary>
+        /// The SKU this row is about to write, checked against the catalogue as it stands NOW.
+        ///
+        /// Apply reads the catalogue once, before Begin, and decides every row against that
+        /// snapshot. Anything that claims a SKU between that read and this row's write is
+        /// invisible to it - a validation done before a write is a claim about a moment that has
+        /// already passed - and the write then lands on a product that no longer owns the SKU,
+        /// replacing that product's name with no error and no warning. The shop sells under a name
+        /// it never chose, and nothing on any screen says why.
+        ///
+        /// So the owner of the SKU is read again immediately before the write. The write proceeds
+        /// when the SKU is unclaimed, or when it is already this product's - the second case covers
+        /// a stored SKU that differs from the file only by case, which is the same product spelled
+        /// twice. Otherwise the row is skipped, and the sentence names the SKU and the product that
+        /// holds it now: a refusal the shop can act on is worth more than a write it cannot see.
+        /// </summary>
+        private static string SkuClaimedSincePreview(ICatalogImportSink sink, ImportRow row, string productId)
+        {
+            if (row.Sku == null) return null;
+            var holders = new List<CatalogProductRecord>();
+            var fresh = sink.ReadAll();
+            if (fresh != null)
+            {
+                foreach (var p in fresh)
+                {
+                    if (p == null || p.Sku == null) continue;
+                    if (!string.Equals(p.Sku, row.Sku, StringComparison.OrdinalIgnoreCase)) continue;
+                    holders.Add(p);
+                }
+            }
+            if (holders.Count == 0) return null;
+            if (holders.Count == 1 && holders[0].Id == productId) return null;
+
+            var names = new List<string>();
+            foreach (var p in holders) names.Add(Named(p));
+            if (holders.Count > 1)
+                return "الـ sku " + row.Sku + " بقى مستخدم في أكتر من صنف في المتجر دلوقتي: "
+                       + string.Join("، ", names) + ". السطر ده ما اتكتبش";
+            return "الـ sku " + row.Sku + " اتحجز لصنف تاني بعد ما الكاشير قرأ الأصناف: "
+                   + names[0] + ". السطر ده ما اتكتبش، واسم الصنف التاني زي ما هو";
+        }
+
+        /// <summary>
+        /// A product as a refusal names it: the name the shop reads, the SKU exactly as the
+        /// catalogue spells it (so "abc" against a file's "ABC" is visible), and the id.
+        /// </summary>
+        private static string Named(CatalogProductRecord p)
+        {
+            var name = p.NameAr ?? p.Name ?? "(بلا اسم)";
+            return name + " [sku " + p.Sku + "، " + (p.Id ?? "بلا رقم") + "]";
+        }
+
+        /// <summary>The same, for a refusal that has to name every product that collides.</summary>
+        private static string NamedList(IEnumerable<CatalogProductRecord> products)
+        {
+            var names = new List<string>();
+            foreach (var p in products) names.Add(Named(p));
+            return string.Join("، ", names);
         }
 
         private static ImportRowOutcome Outcome(ImportRow row, ImportOutcome outcome, string reason,
@@ -708,7 +788,7 @@ namespace Delwaqty.Pos.Core.Import
             if (byBc != null && match != null && !ReferenceEquals(match, byBc))
                 Reject(row, "item_id والباركود بيشاوروا على صنفين مختلفين");
             if (match == null && byBc != null) { match = byBc; matchedBy = "barcode"; }
-            if (ambiguousSku) Reject(row, "الـ sku " + row.Sku + " مستخدم في أكتر من صنف في المتجر");
+            if (ambiguousSku) Reject(row, "الـ sku " + row.Sku + " مستخدم في أكتر من صنف في المتجر: " + NamedList(bySku[row.Sku]));
             if (match == null && bySk != null) { match = bySk; matchedBy = "sku"; }
             if (match == null)
             {

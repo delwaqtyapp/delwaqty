@@ -87,6 +87,107 @@ namespace Delwaqty.Pos.Core.Tests
             public void Rollback() { RolledBack = true; }
         }
 
+        /// <summary>
+        /// A catalogue that moves between apply's own read and the write it is about to do.
+        /// First read: the shop apply decides against. Every read after that: the shop as it is
+        /// when the write would land.
+        /// </summary>
+        private sealed class MovingSink : ICatalogImportSink
+        {
+            private readonly List<CatalogProductRecord> _atRead;
+            private readonly List<CatalogProductRecord> _atWrite;
+            public int Reads;
+            public readonly List<string> Updated = new List<string>();
+            public readonly List<ImportRow> Created = new List<ImportRow>();
+            public bool Committed, RolledBack;
+            public bool SupportsPharmacyColumns { get; set; }
+            public bool SupportsPictureFiles { get; set; }
+
+            public MovingSink(List<CatalogProductRecord> atRead, List<CatalogProductRecord> atWrite)
+            {
+                _atRead = atRead;
+                _atWrite = atWrite;
+            }
+
+            public IList<CatalogProductRecord> ReadAll()
+            {
+                Reads++;
+                return Reads == 1 ? _atRead : _atWrite;
+            }
+
+            public void Begin() { }
+            public string Create(ImportRow row) { Created.Add(row); return "new-" + Created.Count; }
+            public void Update(string productId, ImportRow row) { Updated.Add(productId); }
+            public void Commit() { Committed = true; }
+            public void Rollback() { RolledBack = true; }
+        }
+
+        [Fact]
+        public void A_Sku_Claimed_After_The_Catalogue_Read_Refuses_The_Write_And_Names_The_Owner()
+        {
+            // The row names the pasta by name and carries the SKU the pasta owns. Between apply's
+            // read and the write, another writer moves that SKU to the noodles. Without the
+            // recheck the write lands on the pasta, and the noodles' name is what gets replaced
+            // if the row's name is written - no error, no warning, the shop sells under a name it
+            // never chose.
+            var atRead = new List<CatalogProductRecord> { Product("p1", "مكرونة", 20m, sku: "N-1", unit: "piece") };
+            var atWrite = new List<CatalogProductRecord>
+            {
+                Product("p1", "مكرونة", 20m, sku: null, unit: "piece"),
+                Product("p2", "شعرية", 18m, sku: "n-1", unit: "piece"),
+            };
+            var preview = CatalogImportRunner.Preview(File(",,مكرونة,,,piece,25.00,,,,,N-1,"), atRead, null);
+            var sink = new MovingSink(atRead, atWrite);
+
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.Empty(sink.Updated);
+            Assert.Equal(1, result.Skipped);
+            var why = string.Join(" | ", result.SkippedReasons);
+            Assert.Contains("N-1", why);
+            Assert.Contains("شعرية", why);
+            Assert.Contains("p2", why);
+        }
+
+        [Fact]
+        public void The_Same_Sku_Still_Owned_By_The_Same_Product_Writes_And_Does_Not_Refuse()
+        {
+            // The stored SKU differs from the file only by case: the same product, spelled twice.
+            // The recheck has to read that as the product's own SKU, not as a claim by someone
+            // else, or every import of a file whose SKUs were retyped in another case would stop.
+            var atRead = new List<CatalogProductRecord> { Product("p1", "مكرونة", 20m, sku: "N-1", unit: "piece") };
+            var atWrite = new List<CatalogProductRecord> { Product("p1", "مكرونة", 20m, sku: "n-1", unit: "piece") };
+            var preview = CatalogImportRunner.Preview(File(",,مكرونة,,,piece,25.00,,,,,N-1,"), atRead, null);
+            var sink = new MovingSink(atRead, atWrite);
+
+            var result = CatalogImportRunner.Apply(preview, sink, false);
+
+            Assert.Equal(new[] { "p1" }, sink.Updated);
+            Assert.Equal(0, result.Skipped);
+        }
+
+        [Fact]
+        public void Two_Products_Sharing_A_Sku_By_Case_Are_Refused_And_Both_Are_Named()
+        {
+            // The catalogue itself holds "abc" and "ABC" on two products, so the key the row
+            // states is ambiguous before apply even starts. The refusal names both products and
+            // both spellings, because "ambiguous key" tells a merchant nothing about which two
+            // lines to fix.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p1", "مكرونة", 20m, sku: "abc", unit: "piece"),
+                Product("p2", "شعرية", 18m, sku: "ABC", unit: "piece"),
+            };
+            var preview = CatalogImportRunner.Preview(File(",,مكرونة,,,piece,25.00,,,,,ABC,"), shop, null);
+            var row = preview.Rows[0];
+
+            Assert.Equal(ImportRowState.Rejected, row.State);
+            Assert.Contains("مكرونة", row.Reason);
+            Assert.Contains("شعرية", row.Reason);
+            Assert.Contains("abc", row.Reason);
+            Assert.Contains("ABC", row.Reason);
+        }
+
         // ---- reading the file
 
         [Fact]

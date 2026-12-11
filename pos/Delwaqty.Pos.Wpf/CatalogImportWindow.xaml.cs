@@ -186,11 +186,16 @@ namespace Delwaqty.Pos.Wpf
             else WarningText.Text = "";
 
             // One line per fact, because a single total cannot tell the shop which rows it means.
+            // The picture count is the rows that will actually be written. A row the preview calls
+            // unchanged writes nothing, so counting it here would promise a copy that does not
+            // happen - and on a repeat import of the same file that is every row, so the sentence
+            // would say the whole folder is about to be copied again when nothing moves.
             var notes = new List<string>();
             var pictures = 0;
             foreach (var row in _preview.Rows)
             {
                 if (row.ImageRef == null) continue;
+                if (row.State != ImportRowState.New && row.State != ImportRowState.Update) continue;
                 if (row.ImageSource == "file" || row.ImageSource == "barcode-file" || row.ImageSource == "sku-file")
                     pictures++;
             }

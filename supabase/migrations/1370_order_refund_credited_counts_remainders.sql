@@ -1,7 +1,12 @@
--- 1368: a refund credited under the remainder identity is a refund of that order
+-- 1370: a refund credited under the remainder identity is a refund of that order
 --
--- NUMBER: 1368, allocated by the migration keeper in its own words - "the number is the
--- keeper's, the work is the money lane's, and both are now recorded" - ledger v226.
+-- NUMBER: 1370, allocated by the migration keeper in its own words - "the number is the
+-- keeper's, the work is the money lane's, and both are now recorded" - ledger cut v228
+-- (sha256 18622d3eadf964f4061c509a999c4bedff13d8d335e46d07282aba732be30d4b). It was
+-- 1368 for about ten minutes and moved because migration and test files share one
+-- sequence: supabase/tests/1368_shelf_qty_guard_refuses_a_privileged_writer_test.sql is
+-- a shelf-quantity guard, a different artifact, so this file names the artifact its
+-- number belongs to rather than leaving a reader to guess between them.
 --
 -- THE DEFECT
 --   1344 pays a merchant-fault refund in two credits when the order already has a
@@ -37,10 +42,10 @@ BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._order_refund_credited(uuid)'::regprocedure;
   IF v_md5 IS DISTINCT FROM 'bba033f7d19de795061d6a60a96deb01' OR v_len IS DISTINCT FROM 437 THEN
-    RAISE EXCEPTION '1368: _order_refund_credited is md5 % length %, not the body 1234 installs (bba033f7 / 437); refusing to replace a body this file was not written against', v_md5, v_len;
+    RAISE EXCEPTION '1370: _order_refund_credited is md5 % length %, not the body 1234 installs (bba033f7 / 437); refusing to replace a body this file was not written against', v_md5, v_len;
   END IF;
   IF to_regclass('public._1344_refusal_refund_remainders') IS NULL THEN
-    RAISE EXCEPTION '1368: _1344_refusal_refund_remainders is missing, so the remainder identity this file counts does not exist';
+    RAISE EXCEPTION '1370: _1344_refusal_refund_remainders is missing, so the remainder identity this file counts does not exist';
   END IF;
 END
 $pre$;
@@ -76,10 +81,10 @@ BEGIN
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public._order_refund_credited(uuid)'::regprocedure;
   IF v_md5 IS DISTINCT FROM 'b4c43d5a723cf8bae75e1946c9afa1a8' OR v_len IS DISTINCT FROM 656 THEN
-    RAISE EXCEPTION '1368 postcheck: the installed helper is md5 % length %, not the body this file wrote (b4c43d5a / 656)', v_md5, v_len;
+    RAISE EXCEPTION '1370 postcheck: the installed helper is md5 % length %, not the body this file wrote (b4c43d5a / 656)', v_md5, v_len;
   END IF;
   IF has_function_privilege('anon', 'public._order_refund_credited(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION '1368 postcheck: anon can execute the refund helper';
+    RAISE EXCEPTION '1370 postcheck: anon can execute the refund helper';
   END IF;
 END
 $post$;

@@ -725,7 +725,11 @@ gate() {
     # the change it cannot approve its own work, so one named substitute may stand in - and only
     # then. The substitute counts as one of the two distinct lanes above, never as a third.
     local sec_sub=() sec_ok=0 producer_is_security=0
-    if [ "$(lane_canon "$produced")" = "$(lane_canon "$SECURITY_LANE")" ]; then producer_is_security=1; fi
+    # Read from pset, the per-part canonical producer set - the same set the two-lane rule
+    # subtracts - and not from the composite $produced. Two parsings of the same field is how an
+    # exception widens itself: a head naming `security reviewer | cashier-lane` is not a
+    # security-produced head, and a comparison against the composite could call it one.
+    if [ "${#pset[@]}" -eq 1 ] && [ "${pset[0]:-}" = "$(lane_canon "$SECURITY_LANE")" ]; then producer_is_security=1; fi
     if [ "$MUTANT" = "substitute_always" ]; then producer_is_security=1; fi
     if [ "$MUTANT" != "substitute_ignored" ] && [ "$producer_is_security" = 1 ]; then
       if sub=$(security_substitute); then
@@ -1397,6 +1401,13 @@ PRODUCED BY: |" 2)" \
     echo "      FIXTURE: tool/lanes.txt has no 'code reviewer' line in [section: security-substitute] to replace"
   fi
   LANE_LIST_SAVED="$LANE_LIST"; LANE_LIST="$tmp/lanes_ghost.txt"
+  # A head naming two producers, one of them the security lane, is not a security-produced head.
+  # The substitute must not apply to it: the exception exists for the lane that produced the change,
+  # and this head names another lane as a producer too.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer | cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'ci lane' 'security reviewer | cashier-lane')" 3)" > "$tmp/zss3.json"
+  run_case "zss3 a head naming another producer beside the security lane gets no substitute" 2 "$tmp/money.json" "security reviewer | cashier-lane" "" "$tmp/zss3.json" "" "APPROVED BY: security reviewer"
+
   run_case "zss2 an unregistered security substitute refuses the run" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "is not a registered lane"
   LANE_LIST="$LANE_LIST_SAVED"
 

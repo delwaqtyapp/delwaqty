@@ -136,6 +136,58 @@ abstract final class HomeGlass {
       dark ? _tabInactiveBorderNight : _tabInactiveBorderDay;
   static Color tabInactiveText(bool dark) => dark ? nightSecondary : dayBrand;
 
+  // -- genie mascot logo (Founder approval 2026-12-11 16:58 EET) ---------
+  // The existing transparent arms-crossed genie mark, already shipped in
+  // the bundle (assets/egypt/ is in pubspec): zero new shipped bytes.
+  // Decoded at cacheWidth 288 for the 96dp centre-top placement.
+  static const String mascotAsset = 'assets/egypt/delwaqty_logo_mark.webp';
+
+  // -- premium discovery cards / tabs (approved image 2026-12-11) ---------
+  // White premium card by day, deep-purple card by night; lavender
+  // delivery bar; gold rating chip; red ribbon (rendered only from real
+  // featured/verified data -- never an invented discount).
+  static const Color _premiumCardDay = Color.fromRGBO(255, 255, 255, 0.94);
+  static const Color _premiumCardNight = Color.fromRGBO(42, 29, 82, 0.92);
+  static const Color _premiumBorderDay = Color.fromRGBO(124, 58, 237, 0.14);
+  static const Color _premiumBorderNight = Color.fromRGBO(255, 255, 255, 0.22);
+
+  static Color premiumCardSurface(bool dark) =>
+      dark ? _premiumCardNight : _premiumCardDay;
+  static Color premiumCardBorder(bool dark) =>
+      dark ? _premiumBorderNight : _premiumBorderDay;
+  static Color premiumCardText(bool dark) => dark ? Colors.white : dayInk;
+  static Color premiumCardMuted(bool dark) =>
+      dark ? nightSecondary : const Color(0xFF5B5470);
+
+  static const Color _deliveryBarDay = Color.fromRGBO(237, 233, 254, 0.9);
+  static const Color _deliveryBarNight = Color.fromRGBO(255, 255, 255, 0.12);
+  static Color deliveryBarTint(bool dark) =>
+      dark ? _deliveryBarNight : _deliveryBarDay;
+
+  static const Color ratingChipTint = Color(0xFFFFF3D6);
+  static const Color ribbonStart = Color(0xFFE11D48);
+  static const Color ribbonEnd = Color(0xFFBE123C);
+
+  // Selected discovery tab: solid purple pill, white label (approved
+  // image). White on the gradient stops measures 6.23:1 and 5.70:1.
+  static const Color tabSelectedStart = Color(0xFF5B3DF0);
+  static const Color tabSelectedEnd = Color(0xFF7C3AED);
+  static const Color _tabIdleDay = Color.fromRGBO(255, 255, 255, 0.68);
+  static const Color _tabIdleNight = Color.fromRGBO(255, 255, 255, 0.12);
+  static Color tabIdleTint(bool dark) => dark ? _tabIdleNight : _tabIdleDay;
+
+  // -- bottom navigation glass (Founder direction 2026-12-11 17:01 EET) --
+  // Translucent lavender-white by day, translucent deep purple by night,
+  // blur 18 (HomeGlass.blur). Computed from the token alphas: dayInk
+  // on the day tint over a white page measures 17.96:1; white on the
+  // night tint over the dark scaffold (#160E2C) measures 17.03:1.
+  static const Color _navTintDay = Color.fromRGBO(255, 255, 255, 0.58);
+  static const Color _navTintNight = Color.fromRGBO(42, 29, 82, 0.46);
+  static const Color _navBorderDay = Color.fromRGBO(255, 255, 255, 0.72);
+  static const Color _navBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
+  static Color navTint(bool dark) => dark ? _navTintNight : _navTintDay;
+  static Color navBorder(bool dark) => dark ? _navBorderNight : _navBorderDay;
+
   // -- brand wordmark -----------------------------------------------------
   // Over the light day photo the wordmark is deep purple; over the dark
   // night photo it is white (mockup). The soft shadow stays in both.

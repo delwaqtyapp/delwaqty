@@ -528,6 +528,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get discoverNearby => 'Discover Around You';
 
   @override
+  String get homeHeadline => 'Delwaqty .. everything you need';
+
+  @override
+  String get homeHeadlineSub => 'Restaurants • stores • services .. and more';
+
+  @override
+  String get discoverBest => 'Discover the best';
+
+  @override
   String get nearbySubtitle => 'Best options near your location';
 
   @override

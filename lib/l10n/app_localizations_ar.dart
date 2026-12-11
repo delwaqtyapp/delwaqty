@@ -525,6 +525,15 @@ class AppLocalizationsAr extends AppLocalizations {
   String get discoverNearby => 'اكتشف بالقرب منك';
 
   @override
+  String get homeHeadline => 'دلوقتي .. كل اللي محتاجه';
+
+  @override
+  String get homeHeadlineSub => 'مطاعم • متاجر • خدمات .. وأكثر';
+
+  @override
+  String get discoverBest => 'اكتشف الأفضل';
+
+  @override
   String get nearbySubtitle => 'أفضل الخيارات حول موقعك الحالي';
 
   @override

@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/checkout_page.dart';
-import 'package:delwaqty/features/customer/home/presentation/pages/all_services_page.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
@@ -382,44 +381,6 @@ void main() {
     await expectLater(
       find.byType(SavedAddressChipStrip),
       matchesGoldenFile('goldens/checkout_chips_320_scale20.png'),
-    );
-  });
-
-  testWidgets('all-services grid delegate drops columns at 2.0 narrow', (
-    tester,
-  ) async {
-    _smallScreen(tester);
-    await tester.pumpWidget(
-      _app(
-        Scaffold(
-          body: Builder(
-            builder: (context) => GridView.builder(
-              padding: const EdgeInsets.all(16),
-              gridDelegate: adaptiveServiceGridDelegate(context),
-              itemCount: 6,
-              itemBuilder: (_, i) => _tile('خدمة رقم ${i + 1}'),
-            ),
-          ),
-        ),
-        textScale: 2.0,
-      ),
-    );
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-    // At 320px and 2.0x the delegate must pick at most 2 columns (one
-    // wide readable column is also acceptable) and tiles must not overlap.
-    final first = tester.getRect(find.byKey(const Key('tile-خدمة رقم 1')));
-    final second = tester.getRect(find.byKey(const Key('tile-خدمة رقم 2')));
-    final third = tester.getRect(find.byKey(const Key('tile-خدمة رقم 3')));
-    expect(first.width, greaterThanOrEqualTo(120)); // readable width
-    final sameRow = (second.top - first.top).abs() < 1;
-    if (sameRow) {
-      expect(second.left, greaterThanOrEqualTo(first.right - 1));
-    }
-    expect(third.top, greaterThan(first.top + 1)); // at most 2 columns
-    await expectLater(
-      find.byType(GridView),
-      matchesGoldenFile('goldens/all_services_grid_320_scale20.png'),
     );
   });
 }

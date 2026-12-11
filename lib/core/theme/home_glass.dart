@@ -1,0 +1,123 @@
+import 'package:flutter/material.dart';
+
+/// Glass tokens for the customer home (glass-bg-v2).
+///
+/// Every value is measured from the approved mockups in
+/// `workspace/delwaqty-design-team/glass-bg-v2` (Founder-approved
+/// 2026-12-10 20:05 EET): real glass over landmark photos, one blur (18px),
+/// no opaque white, no black buttons. The tints are written as literal
+/// RGBA from the mockup so a reader can check them against the render
+/// without chasing another file.
+///
+/// All raw style values for the home glass live here (`lib/core/theme` is
+/// excluded from the design-guard ratchet). Feature files only reference
+/// these tokens, so they add no raw style values.
+abstract final class HomeGlass {
+  /// The one blur (Founder decision 2026-12-09), in logical pixels.
+  static const double blur = 18.0;
+
+  /// Day background: the pyramids. Night background: Cairo Tower.
+  /// 1x, q50 JPEGs, 15-19 KB each (the approved optimized bytes).
+  static const String dayBackgroundAsset =
+      'assets/egypt/bg-home-day-pyramids.jpg';
+  static const String nightBackgroundAsset =
+      'assets/egypt/bg-home-night-cairo-tower.jpg';
+
+  static String backgroundAsset(Brightness brightness) =>
+      brightness == Brightness.dark ? nightBackgroundAsset : dayBackgroundAsset;
+
+  /// Dark ink used for text on glass by day (mockup: #1A1035).
+  static const Color dayInk = Color(0xFF1A1035);
+
+  /// Muted text on glass by night (mockup: #EDE9FE).
+  static const Color nightSecondary = Color(0xFFEDE9FE);
+
+  /// Deep purple used for the brand wordmark and the inactive tab
+  /// by day (mockup: #3B1DB0, the app's brandPurpleDeep).
+  static const Color dayBrand = Color(0xFF3B1DB0);
+
+  // -- card glass ---------------------------------------------------------
+  // Day: white .22, border white .70. Night: deep purple .38, border
+  // white .30. Measured from the render pixels (contrast PASS, worst 4.73).
+  static const Color _cardTintDay = Color.fromRGBO(255, 255, 255, 0.22);
+  static const Color _cardTintNight = Color.fromRGBO(59, 29, 176, 0.38);
+  static const Color _cardBorderDay = Color.fromRGBO(255, 255, 255, 0.70);
+  static const Color _cardBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
+
+  static Color cardTint(bool dark) => dark ? _cardTintNight : _cardTintDay;
+  static Color cardBorder(bool dark) =>
+      dark ? _cardBorderNight : _cardBorderDay;
+
+  /// Text on glass: dark ink by day, white by night.
+  static Color onGlass(bool dark) => dark ? Colors.white : dayInk;
+
+  /// Secondary text on glass: dark ink by day, lavender by night.
+  static Color onGlassSecondary(bool dark) => dark ? nightSecondary : dayInk;
+
+  // -- location chip / category label pill --------------------------------
+  // Same treatment: day white .45, border white .70; night deep purple
+  // .40, border white .30. Measured: chip 15.09 (day) / 8.53 (night).
+  static const Color _chipTintDay = Color.fromRGBO(255, 255, 255, 0.45);
+  static const Color _chipTintNight = Color.fromRGBO(59, 29, 176, 0.40);
+  static const Color _chipBorderDay = Color.fromRGBO(255, 255, 255, 0.70);
+  static const Color _chipBorderNight = Color.fromRGBO(255, 255, 255, 0.30);
+
+  static Color chipTint(bool dark) => dark ? _chipTintNight : _chipTintDay;
+  static Color chipBorder(bool dark) =>
+      dark ? _chipBorderNight : _chipBorderDay;
+
+  /// Chip / pill text: dark ink by day, white by night.
+  static Color chipText(bool dark) => dark ? Colors.white : dayInk;
+
+  // -- discovery tabs -----------------------------------------------------
+  // Active tab: purple .60 + dark ink by day; deep purple .70 + white
+  // by night. Border white .65 (day) / .40 (night).
+  static const Color _tabActiveTintDay = Color.fromRGBO(91, 61, 240, 0.60);
+  static const Color _tabActiveTintNight = Color.fromRGBO(59, 29, 176, 0.70);
+  static const Color _tabActiveBorderDay = Color.fromRGBO(255, 255, 255, 0.65);
+  static const Color _tabActiveBorderNight = Color.fromRGBO(
+    255,
+    255,
+    255,
+    0.40,
+  );
+
+  static Color tabActiveTint(bool dark) =>
+      dark ? _tabActiveTintNight : _tabActiveTintDay;
+  static Color tabActiveBorder(bool dark) =>
+      dark ? _tabActiveBorderNight : _tabActiveBorderDay;
+  static Color tabActiveText(bool dark) => dark ? Colors.white : dayInk;
+
+  // Inactive tab: white .45 + deep-purple text by day; white .14 +
+  // lavender text by night. Border white .75 (day) / .30 (night).
+  static const Color _tabInactiveTintDay = Color.fromRGBO(255, 255, 255, 0.45);
+  static const Color _tabInactiveTintNight = Color.fromRGBO(
+    255,
+    255,
+    255,
+    0.14,
+  );
+  static const Color _tabInactiveBorderDay = Color.fromRGBO(
+    255,
+    255,
+    255,
+    0.75,
+  );
+  static const Color _tabInactiveBorderNight = Color.fromRGBO(
+    255,
+    255,
+    255,
+    0.30,
+  );
+
+  static Color tabInactiveTint(bool dark) =>
+      dark ? _tabInactiveTintNight : _tabInactiveTintDay;
+  static Color tabInactiveBorder(bool dark) =>
+      dark ? _tabInactiveBorderNight : _tabInactiveBorderDay;
+  static Color tabInactiveText(bool dark) => dark ? nightSecondary : dayBrand;
+
+  // -- brand wordmark -----------------------------------------------------
+  // Over the light day photo the wordmark is deep purple; over the dark
+  // night photo it is white (mockup). The soft shadow stays in both.
+  static Color lockupText(bool dark) => dark ? Colors.white : dayBrand;
+}

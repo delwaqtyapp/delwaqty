@@ -318,6 +318,12 @@ jobs:
               # cannot answer for it.
               1252_pos_sync_payment_sum.sql)
                 echo "case when position('PAYMENT_SUM_SHORT' in coalesce((select prosrc from pg_proc where oid = to_regprocedure('public.cashier_sync_push(uuid,jsonb,uuid,text)')), '')) > 0 then 'cashier_sync_push refuses a short payment sum' end" ;;
+              # 1311's claim is that an admin edit which omits the quantity keeps the
+              # merchant's stock instead of zeroing it, so the object it is certified by is
+              # the update path's own line: if that line is not in the installed body, the
+              # file ran and the door it closes is still open.
+              1311_admin_upsert_product_keeps_stock.sql)
+                echo "case when position('COALESCE(p_stock_quantity, stock_quantity)' in coalesce((select prosrc from pg_proc where proname = 'admin_upsert_product' and pronamespace = 'public'::regnamespace), '')) > 0 then 'admin_upsert_product keeps stock when the quantity is omitted' end" ;;
               *)
                 echo "" ;;
             esac

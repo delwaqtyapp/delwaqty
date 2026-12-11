@@ -30,7 +30,30 @@ abstract final class AppColors {
   static const Color brandPurpleDeep = Color(0xFF3B1DB0);
 
   /// Vibrant violet used at the light end of brand gradients.
-  static const Color brandViolet = Color(0xFF8B5CF6);
+  /// Darkened 2026-12-11 (support team, #1764): white labelLarge on
+  /// the filled primary measures 5.70:1 on 7C3AED (was 4.23:1 on
+  /// 8B5CF6, below AA 4.5 for 14sp w500 normal text).
+  static const Color brandViolet = Color(0xFF7C3AED);
+
+  /// Light violet (violet-300) for brand accents on dark surfaces.
+  /// `brandViolet` measures 1.55:1 on the dark search-panel surface
+  /// (#4A4A4C); this measures 4.79:1 there. Use it wherever brand
+  /// violet text or icons sit on a dark surface (acceptance gate, #1764).
+  static const Color brandVioletDark = Color(0xFFC4B5FD);
+
+  /// Foreground violet for text and glyphs on dark surfaces (#1764).
+  ///
+  /// `brandViolet` served two roles — the fill (white on it is 5.70:1)
+  /// and the glyph (as text it is 2.59:1-3.07:1 on dark surfaces) — so
+  /// darkening the fill broke the glyph. This token is the glyph role
+  /// alone: violet-300, the same hue as `brandViolet`, measured 4.5:1+
+  /// on every dark glyph background (5.18:1 on the selected chip's
+  /// primaryContainer at bg L 0.060; 8.0:1 on the share sheet's 0.021;
+  /// 9.3:1 on the permission counter's 0.011). It shares violet-300's
+  /// value with `brandVioletDark` by measurement, not by alias: the
+  /// two tokens move independently, so the fill can darken again
+  /// without touching a single glyph.
+  static const Color brandVioletForeground = Color(0xFFC4B5FD);
 
   /// Soft lavender tint used for subtle brand backgrounds.
   static const Color brandLavender = Color(0xFFEDE9FE);
@@ -349,4 +372,20 @@ abstract final class AppColors {
   static const Color chatLavender = Color(0xFFF3E8FF);
   static const Color chatOriginBannerBorder = Color(0xFFF59E0B);
   static const Color chatOriginBannerBg = Color(0xFFFEF3C7);
+}
+
+/// The violet a text or icon takes when it sits on a dark surface.
+///
+/// In light mode the primary itself is the glyph colour (brandPurple on
+/// white passes); in dark mode the primary is the fill colour (7C3AED)
+/// and a glyph in it fails, so dark glyphs take
+/// [AppColors.brandVioletForeground]. Every `cs.primary` that colours
+/// text or an icon goes through this — fills keep `cs.primary` (#1764).
+extension DelwaqtyColorScheme on ColorScheme {
+  Color get primaryForeground {
+    if (brightness == Brightness.dark) {
+      return AppColors.brandVioletForeground;
+    }
+    return primary;
+  }
 }

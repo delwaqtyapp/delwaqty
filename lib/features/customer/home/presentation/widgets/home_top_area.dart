@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_elevation.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
@@ -27,7 +29,6 @@ import 'package:delwaqty/features/customer/home/presentation/widgets/category_vi
 import 'package:delwaqty/features/customer/location/presentation/widgets/smart_map_picker_sheet.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/floating_glass_buttons.dart';
-import 'package:delwaqty/shared/widgets/home_hero.dart';
 
 /// Height of the panorama band, status bar included (about 15% of a phone).
 /// A minimum: the header content (bell/search column plus the location chip)
@@ -57,13 +58,15 @@ const double _confirmCardHeight = 64;
 
 enum _Open { none, search, location }
 
-/// Top of the customer home: the Cairo panorama with the logo lockup, the
-/// menu at the start edge, the bell with the search button stacked under it
-/// at the end edge, and the location chip along the bottom of the skyline.
-/// Tapping search opens a full-width search, tapping the chip opens the
-/// location bubble below the hero; opening one closes the other. A one-line
-/// confirm card appears under the row only when the location match is
-/// doubtful (APPROX). Chat lives inside the side menu, not in the header.
+/// Top of the customer home: the logo lockup, the menu at the start edge,
+/// the bell with the search button stacked under it at the end edge, and
+/// the location chip along the bottom of the hero band. The band itself is
+/// transparent (glass-bg-v2): the landmark photo behind the whole home
+/// screen shows through. Tapping search opens a full-width search, tapping
+/// the chip opens the location bubble below the hero; opening one closes
+/// the other. A one-line confirm card appears under the row only when the
+/// location match is doubtful (APPROX). Chat lives inside the side menu,
+/// not in the header.
 class HomeTopArea extends ConsumerStatefulWidget {
   const HomeTopArea({super.key});
 
@@ -205,9 +208,16 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
     final labelLine =
         (AppTextStyles.labelLarge.fontSize ?? 14) *
         (AppTextStyles.labelLarge.height ?? 1.0);
+    // Above 1.3x the branch name wraps to a second line instead of
+    // cutting the word that tells two branches apart: at 320dp/2x
+    // 'Manshiyat El-Sheikh' truncates
+    // mid-word (acceptance gate, #1764). The hero grows with it.
+    final chipTwoLines = MediaQuery.textScalerOf(context).scale(1) > 1.3;
     final controlHeight = math.max(
       _controlHeight,
-      AppSpacing.d16 + MediaQuery.textScalerOf(context).scale(labelLine),
+      AppSpacing.d16 +
+          MediaQuery.textScalerOf(context)
+              .scale(labelLine * (chipTwoLines ? 2 : 1)),
     );
     // Top row (8 + 36), gap 8, search circle 44, gap 8, location chip,
     // bottom gap 12. The end column (bell 36 + gap 8 + search 44) is taller
@@ -246,7 +256,10 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              HomeHeroBackdrop(height: heroH),
+              // glass-bg-v2: no panorama here any more. The band is
+              // transparent so the landmark photo behind the whole home
+              // screen (HomePage) shows through.
+              SizedBox(height: heroH),
               _HeaderRow(
                 topInset: topInset,
                 l10n: l10n,
@@ -262,6 +275,7 @@ class _HomeTopAreaState extends ConsumerState<HomeTopArea> {
                   area: area,
                   loading: areaAsync.isLoading,
                   expanded: _chipExpanded,
+                  nameMaxLines: chipTwoLines ? 2 : 1,
                   onTap: _chipExpanded ? _collapseChip : _expandChip,
                 ),
               ),
@@ -386,6 +400,9 @@ class _HeaderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const button = AppSpacing.d36;
+    // glass-bg-v2: the buttons sit on the landmark photo, so they use
+    // the theme-aware frosted glass (dark icons by day, white by night)
+    // instead of the white-on-dark-hero treatment.
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
         AppSpacing.d12,
@@ -403,7 +420,7 @@ class _HeaderRow extends StatelessWidget {
                 FloatingMenuCircleButton(
                   size: button,
                   iconSize: AppSpacing.d16,
-                  overDarkHero: true,
+                  overDarkHero: false,
                   drawerEntries: _homeDrawerEntries(),
                 ),
                 Expanded(
@@ -412,7 +429,7 @@ class _HeaderRow extends StatelessWidget {
                 const FloatingNotificationCircleButton(
                   size: button,
                   iconSize: AppSpacing.d16,
-                  overDarkHero: true,
+                  overDarkHero: false,
                 ),
               ],
             ),
@@ -421,7 +438,7 @@ class _HeaderRow extends StatelessWidget {
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: FloatingGlassCircleButton(
-              overDarkHero: true,
+              overDarkHero: false,
               size: _iconButtonSize,
               iconSize: AppSpacing.d24,
               tooltip: l10n.homeSearchPill,
@@ -436,8 +453,9 @@ class _HeaderRow extends StatelessWidget {
 }
 
 /// The Delwaqty logo mark beside the wordmark (D-1206-04: never lose the
-/// app's identity). The wordmark stays white with a soft shadow so it
-/// reads on both the daylight and the dusk panorama.
+/// app's identity). The wordmark is deep purple over the light day photo
+/// and white over the dark night photo (glass-bg-v2), with a soft shadow
+/// in both so it reads over the landmark.
 class _Lockup extends StatelessWidget {
   const _Lockup({required this.l10n});
 
@@ -446,6 +464,7 @@ class _Lockup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ar = Directionality.of(context) == TextDirection.rtl;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -469,7 +488,7 @@ class _Lockup extends StatelessWidget {
               ar ? l10n.appNameAr : l10n.appName,
               maxLines: 1,
               style: AppTextStyles.titleLarge.copyWith(
-                color: Colors.white,
+                color: HomeGlass.lockupText(dark),
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0,
                 shadows: const [
@@ -488,22 +507,6 @@ class _Lockup extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // Control row
 // ---------------------------------------------------------------------------
-
-BoxDecoration _surfaceDecoration(BuildContext context, {double radius = 14}) {
-  final cs = Theme.of(context).colorScheme;
-  return BoxDecoration(
-    color: cs.surface,
-    borderRadius: BorderRadius.all(Radius.circular(radius)),
-    border: Border.all(color: cs.outlineVariant),
-    boxShadow: const [
-      BoxShadow(
-        color: AppColors.shadowBrand,
-        blurRadius: AppSpacing.d12,
-        offset: Offset(0, 4),
-      ),
-    ],
-  );
-}
 
 /// A speech bubble under the hero: a small pointer toward a hero circle, then
 /// the card. Aligned to the end edge, at most [_bubbleWidth] wide.
@@ -602,18 +605,24 @@ class _LocationChip extends StatelessWidget {
     required this.area,
     required this.loading,
     required this.expanded,
+    this.nameMaxLines = 1,
     required this.onTap,
   });
 
   final HomeArea? area;
   final bool loading;
   final bool expanded;
+
+  /// Lines the branch name may wrap to: 2 above 1.3x text so the
+  /// distinguishing word is never cut (acceptance gate, #1764).
+  final int nameMaxLines;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final ar = Directionality.of(context) == TextDirection.rtl;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final name = area?.name(ar: ar);
     final label =
         name ??
@@ -624,48 +633,59 @@ class _LocationChip extends StatelessWidget {
       label: label,
       child: Tooltip(
         message: expanded ? l10n.homeLocationCollapse : l10n.homeLocationShow,
-        child: Material(
-          color: AppColors.brandLavenderSoft.withValues(alpha: 0.88),
+        // glass-bg-v2: the chip is real glass (tint + blur 18) over the
+        // landmark photo, not a nearly-opaque lavender pill.
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: AppSpacing.d12,
-                end: AppSpacing.d8,
-                top: AppSpacing.d8,
-                bottom: AppSpacing.d8,
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.location_on_rounded,
-                    size: AppSpacing.d20,
-                    color: AppColors.brandPurple,
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(
+              sigmaX: HomeGlass.blur,
+              sigmaY: HomeGlass.blur,
+            ),
+            child: Material(
+              color: HomeGlass.chipTint(dark),
+              borderRadius: BorderRadius.circular(AppSpacing.radiusFull),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: AppSpacing.d12,
+                    end: AppSpacing.d8,
+                    top: AppSpacing.d8,
+                    bottom: AppSpacing.d8,
                   ),
-                  const SizedBox(width: AppSpacing.d8),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.labelLarge.copyWith(
-                        color: AppColors.brandPurpleDeep,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_rounded,
+                        size: AppSpacing.d20,
+                        color: HomeGlass.chipText(dark),
                       ),
-                    ),
+                      const SizedBox(width: AppSpacing.d8),
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: nameMaxLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.labelLarge.copyWith(
+                            color: HomeGlass.chipText(dark),
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.d8),
+                      Icon(
+                        expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: AppSpacing.d20,
+                        color: HomeGlass.chipText(dark),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: AppSpacing.d8),
-                  Icon(
-                    expanded
-                        ? Icons.expand_less_rounded
-                        : Icons.expand_more_rounded,
-                    size: AppSpacing.d20,
-                    color: AppColors.textMuted,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -809,6 +829,7 @@ class _ConfirmCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     final ar = Directionality.of(context) == TextDirection.rtl;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final village = area.name(ar: ar) ?? '';
     // From about 1.3x the question gets the full width (it wraps freely) and
     // the answers move to their own row, so the place name is always readable
@@ -870,14 +891,18 @@ class _ConfirmCard extends StatelessWidget {
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: _confirmCardHeight),
-      child: Ink(
-        decoration: _surfaceDecoration(context, radius: AppSpacing.d16),
+      // glass-bg-v2: the card is real glass (tint + blur 18) over the
+      // landmark photo, not a solid surface.
+      child: GlassCard(
         padding: const EdgeInsetsDirectional.fromSTEB(
           AppSpacing.d12,
           AppSpacing.d8,
           AppSpacing.d8,
           AppSpacing.d8,
         ),
+        blurAmount: HomeGlass.blur,
+        backgroundColor: HomeGlass.cardTint(dark),
+        borderColor: HomeGlass.cardBorder(dark),
         child: large
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -976,18 +1001,23 @@ class _LocationPanel extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final cs = Theme.of(context).colorScheme;
     final ar = Directionality.of(context) == TextDirection.rtl;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final name = area.name(ar: ar) ?? l10n.locationUnavailable;
     final subtitle = area.subtitle(ar: ar);
     final canAsk = area.doubtful;
 
-    return Ink(
-      decoration: _surfaceDecoration(context, radius: AppSpacing.d16),
+    // glass-bg-v2: the panel is real glass (tint + blur 18) over the
+    // landmark photo, not a solid surface.
+    return GlassCard(
       padding: const EdgeInsetsDirectional.fromSTEB(
         AppSpacing.d16,
         AppSpacing.d12,
         AppSpacing.d8,
         AppSpacing.d12,
       ),
+      blurAmount: HomeGlass.blur,
+      backgroundColor: HomeGlass.cardTint(dark),
+      borderColor: HomeGlass.cardBorder(dark),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1311,8 +1341,12 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
         // this panel's shadow; the GlassCard default would double it and
         // tint the glass through the backdrop blur.
         boxShadow: AppElevation.shadowNone,
+        // Dark panel: deep purple at 0.85, not white. Raising the white
+        // tint would lighten the panel (simulated #C4B5FD 1.09-1.44:1);
+        // the dark tint at 0.85 simulates worst #C4B5FD 4.64:1 (EN) /
+        // 4.65:1 (AR) on the glass frames. No scrim (support team, #1764).
         backgroundColor: isDark
-            ? Colors.white.withValues(alpha: 0.24)
+            ? AppColors.brandPurpleDeep.withValues(alpha: 0.85)
             : Colors.white.withValues(alpha: 0.62),
         borderColor: isDark
             ? Colors.white.withValues(alpha: 0.14)
@@ -1335,7 +1369,10 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                       child: Icon(
                         Icons.search_rounded,
                         size: AppSpacing.d24,
-                        color: cs.primary,
+                        // Dark panel: brandViolet (cs.primary) is 1.55:1
+                        // on #4A4A4C; the violet-300 variant is 4.79:1
+                        // (acceptance gate, #1764).
+                        color: isDark ? AppColors.brandVioletDark : cs.primary,
                       ),
                     ),
                     Expanded(
@@ -1346,6 +1383,9 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                         maxLines: 1,
                         textAlignVertical: TextAlignVertical.center,
                         textInputAction: TextInputAction.search,
+                        cursorColor: isDark
+                            ? AppColors.brandVioletDark
+                            : cs.primary,
                         style: AppTextStyles.labelSmall.copyWith(
                           color: cs.onSurface,
                           fontWeight: FontWeight.w600,
@@ -1354,8 +1394,10 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                         decoration: InputDecoration(
                           hintText: l10n.homeSearchHint,
                           hintMaxLines: 1,
+                          // Hint in onSurface, not onSurfaceVariant: the
+                          // variant is 2.57-2.66:1 in light (support, #1764).
                           hintStyle: AppTextStyles.labelSmall.copyWith(
-                            color: cs.onSurfaceVariant,
+                            color: cs.onSurface,
                             letterSpacing: 0,
                           ),
                           border: InputBorder.none,
@@ -1399,6 +1441,14 @@ class _SearchPanelState extends ConsumerState<_SearchPanel> {
                           title: l10n.homeSearchRecentTitle,
                           trailing: TextButton(
                             onPressed: _clearRecents,
+                            // Dark panel: the default primary text is
+                            // brandViolet at 1.55:1 on #4A4A4C; the
+                            // violet-300 variant is 4.79:1 (gate, #1764).
+                            style: TextButton.styleFrom(
+                              foregroundColor: isDark
+                                  ? AppColors.brandVioletDark
+                                  : cs.primary,
+                            ),
                             child: Text(l10n.homeSearchRecentClear),
                           ),
                         ),
@@ -1452,6 +1502,12 @@ class _IconSquare extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // Dark panel: the glyph is brandViolet (cs.primary) at 1.55:1 on
+    // #4A4A4C; the violet-300 variant is 4.79:1 (acceptance gate, #1764).
+    // The 12% tint behind it is a fill, not the failing element.
+    final accent = cs.brightness == Brightness.dark
+        ? AppColors.brandVioletDark
+        : cs.primary;
     return Container(
       width: AppSpacing.d36,
       height: AppSpacing.d36,
@@ -1459,7 +1515,7 @@ class _IconSquare extends StatelessWidget {
         color: cs.primary.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(AppSpacing.d12),
       ),
-      child: Icon(icon, size: AppSpacing.d20, color: cs.primary),
+      child: Icon(icon, size: AppSpacing.d20, color: accent),
     );
   }
 }
@@ -1475,6 +1531,11 @@ class _Thumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    // Same dark-panel violet as _IconSquare: the placeholder glyph is
+    // brandViolet at 1.55:1 on #4A4A4C; violet-300 is 4.79:1 (#1764).
+    final accent = cs.brightness == Brightness.dark
+        ? AppColors.brandVioletDark
+        : cs.primary;
     final placeholder = DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -1486,7 +1547,7 @@ class _Thumb extends StatelessWidget {
           ],
         ),
       ),
-      child: Icon(icon, size: AppSpacing.d20, color: cs.primary),
+      child: Icon(icon, size: AppSpacing.d20, color: accent),
     );
     final url = imageUrl;
     return ClipRRect(
@@ -1532,8 +1593,10 @@ class _SectionHeader extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              // Header in onSurface, not onSurfaceVariant: the variant is
+              // 3.28-3.80:1 in light (support, #1764).
               style: AppTextStyles.labelXSmall.copyWith(
-                color: cs.onSurfaceVariant,
+                color: cs.onSurface,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 0,
               ),
@@ -1608,8 +1671,17 @@ class _SearchRow extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        // Sub-label in onSurface, not onSurfaceVariant:
+                        // the variant is 2.85-3.15:1 in light (support,
+                        // #1764); onSurface passes both surfaces. Bold
+                        // (w700, like the section header): at labelXSmall
+                        // w400 the glyphs have zero solid-core pixels, so
+                        // no colour can measure 4.5 — even onSurface
+                        // (23,22,28) measures 2.84 median. w700 gives a
+                        // solid core like the title/header.
                         style: AppTextStyles.labelXSmall.copyWith(
-                          color: cs.onSurfaceVariant,
+                          color: cs.onSurface,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: 0,
                         ),
                       ),
@@ -1873,8 +1945,14 @@ class _Results extends ConsumerWidget {
     // Above 1.3x text the price moves under the product title so the name
     // stays readable.
     final compactPrice = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    // The product price is primary-coloured; on the dark panel primary
+    // (brandViolet) is 1.55:1 on #4A4A4C, the violet-300 variant 4.79:1
+    // (acceptance gate, #1764).
+    final priceColor = cs.brightness == Brightness.dark
+        ? AppColors.brandVioletDark
+        : null;
     for (final p in products.take(4)) {
-      final price = PriceTag(price: p.price, size: 'small');
+      final price = PriceTag(price: p.price, size: 'small', color: priceColor);
       storeRows.add(
         _SearchRow(
           leading: _Thumb(imageUrl: p.imageUrl, icon: Icons.fastfood_rounded),

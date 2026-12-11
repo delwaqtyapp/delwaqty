@@ -46,7 +46,8 @@ class _WorkApprovalPopupGateState extends ConsumerState<WorkApprovalPopupGate> {
 }
 
 /// Genie asset for the celebration card. Transparent, no background.
-const String kCelebrationGenieAsset = 'assets/egypt/genie/scene_order_success.webp';
+const String kCelebrationGenieAsset =
+    'assets/egypt/genie/scene_order_success.webp';
 
 class _RoleText {
   const _RoleText(this.role, this.button);

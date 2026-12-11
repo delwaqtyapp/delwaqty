@@ -62,7 +62,6 @@ delwaqty fix lane
 code reviewer
 security reviewer
 production restore lane
-glass-home lane
 
 # The strings verdicts and commits on this repository have actually used, kept as they were used.
 # A name that is a lane under one spelling and a different string under another is one lane: see
@@ -144,6 +143,17 @@ ui
 Delwaqty agent
 delwaqty-agent
 Delwaqty keeper lane
+
+# `glass-home lane` produced #1764 and appears in no verdict as APPROVED BY. It was registered in
+# [section: lanes] "so the lane can also approve", which is a signing right that change did not need
+# and nobody decided. It is moved here, where the producer check still resolves it and a GO naming
+# it as APPROVED BY is refused; moving it back is a decision with its own two GOs.
+glass-home lane
+
+# `client lane` produces the client-app work on this repository, and #1721's head commits name it.
+# Registered as a producer for the same reason: what refuses #1721 is the producer check, and
+# nothing in that change needs the lane to sign.
+client lane
 
 # Deleted, not moved, and refused if a verdict uses it again:
 #

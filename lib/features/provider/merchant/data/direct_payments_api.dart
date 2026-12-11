@@ -482,6 +482,55 @@ class CommissionTopup {
   final String? reviewReason, reviewProofPath;
 }
 
+/// One open cash obligation (854's read shape): money the captain collected
+/// and must hand to the shop by [dueAt] - the owner's two hours, plus the
+/// one-hour extension the shop may grant (749). [extensionRequestedAt] is
+/// set only while a request is pending; the server clears it once granted,
+/// so a granted extension is read from the moved [dueAt], never invented
+/// here. [minutesUntilDue] and [state] are the server's, because a phone
+/// clock that is off would put a captain inside a window the server has
+/// already closed.
+class OpenObligation {
+  const OpenObligation({
+    required this.id,
+    required this.orderRef,
+    required this.counterpartName,
+    required this.amount,
+    required this.currency,
+    required this.state,
+    required this.minutesUntilDue,
+    required this.dueAt,
+    required this.extensionRequestedAt,
+  });
+  factory OpenObligation.fromRow(
+    Map<String, dynamic> row, {
+    required String nameKey,
+  }) => OpenObligation(
+    id: row['obligation_id'] as String,
+    orderRef: row['order_ref'] as String? ?? '',
+    counterpartName: row[nameKey] as String? ?? '',
+    amount: row['amount'] as num,
+    currency: row['currency'] as String? ?? 'EGP',
+    state: row['state'] as String? ?? '',
+    minutesUntilDue: (row['minutes_until_due'] as num?)?.toInt(),
+    dueAt: DateTime.parse(row['due_at'] as String),
+    extensionRequestedAt: row['extension_requested_at'] == null
+        ? null
+        : DateTime.parse(row['extension_requested_at'] as String),
+  );
+  final String id, orderRef, counterpartName, currency, state;
+  final num amount;
+  final int? minutesUntilDue;
+  final DateTime dueAt;
+  final DateTime? extensionRequestedAt;
+
+  bool get extensionPending => extensionRequestedAt != null;
+
+  /// The server's word on whether the window has closed. The extension
+  /// RPCs refuse an overdue obligation, so the buttons key on this too.
+  bool get overdue => state.startsWith('overdue') || (minutesUntilDue ?? 0) < 0;
+}
+
 typedef DirectRpc = Future<Object?> Function(
   String name,
   Map<String, dynamic> params,
@@ -743,4 +792,60 @@ class DirectPaymentsApi {
   Future<void> setLive(bool live) async {
     await _rpc('owner_set_direct_payment_live', {'p_live': live});
   }
+
+  /// 854's shop list: open obligations owed to this shop, each naming the
+  /// captain. A list RPC, so it bypasses [_rpc]'s ok-map shape; anything
+  /// that is not a list is a broken response, never an empty list - an
+  /// empty list would tell the shop no captain owes it cash.
+  Future<List<OpenObligation>> merchantObligations({String? merchantId}) async {
+    final raw = await _call('merchant_list_open_obligations', {
+      'p_merchant_id': merchantId,
+    });
+    if (raw is! List) {
+      throw const DirectPaymentException('INVALID_RESPONSE');
+    }
+    return raw
+        .map(
+          (e) => OpenObligation.fromRow(
+            Map<String, dynamic>.from(e as Map),
+            nameKey: 'captain_name',
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// 854's captain list: his open obligations, each naming the shop.
+  Future<List<OpenObligation>> captainObligations() async {
+    final raw = await _call('captain_open_obligations', {});
+    if (raw is! List) {
+      throw const DirectPaymentException('INVALID_RESPONSE');
+    }
+    return raw
+        .map(
+          (e) => OpenObligation.fromRow(
+            Map<String, dynamic>.from(e as Map),
+            nameKey: 'merchant_name',
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// 749: the captain asks the shop for one more hour. The request moves
+  /// nothing - due_at changes only when the shop grants - and the server
+  /// refuses it once overdue or twice in one Cairo day. A refusal
+  /// (ok:false) throws with its code; it is never read as success.
+  Future<Map<String, dynamic>> requestRemittanceExtension(
+    String obligationId,
+  ) => _rpc('driver_request_remittance_extension', {
+    'p_obligation_id': obligationId,
+  });
+
+  /// 749: the shop grants the pending request, moving due_at by one hour.
+  /// Only the shop owner can grant, only against a pending request, and
+  /// only before the current deadline passes; every other answer is a
+  /// refusal code, thrown, never a silent success.
+  Future<Map<String, dynamic>> grantRemittanceExtension(String obligationId) =>
+      _rpc('merchant_grant_remittance_extension', {
+        'p_obligation_id': obligationId,
+      });
 }

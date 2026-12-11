@@ -21,6 +21,7 @@ import 'package:delwaqty/shared/widgets/readable_fit_text.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/supply_receipts_card.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/direct_common.dart';
 import 'package:delwaqty/features/provider/merchant/presentation/widgets/pending_handoffs.dart';
+import 'package:delwaqty/features/provider/merchant/presentation/widgets/remittance_extensions.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
 /// Parses a typed amount. Accepts Arabic-Indic and Persian digits and the
@@ -459,6 +460,13 @@ class _MerchantWalletPageState extends ConsumerState<MerchantWalletPage> {
                   // server field; until then this block shows the rows only.
                   PendingHandoffsSection(
                     key: _handoffsKey,
+                    merchantId: _merchantId,
+                  ),
+                  // The captain's cash obligations and the one-hour
+                  // extension only this shop can grant (749/854). Empty
+                  // when no captain owes the shop cash.
+                  RemittanceObligationsSection(
+                    actor: RemittanceActor.merchant,
                     merchantId: _merchantId,
                   ),
                   if (_accounts.isEmpty)

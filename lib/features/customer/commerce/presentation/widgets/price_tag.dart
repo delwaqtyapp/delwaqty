@@ -7,12 +7,19 @@ class PriceTag extends StatelessWidget {
     required this.price,
     this.originalPrice,
     this.size = 'medium',
+    this.color,
     super.key,
   });
 
   final double price;
   final double? originalPrice;
   final String size;
+
+  /// Optional override for the price colour. Defaults to the theme
+  /// primary; pass the violet-300 dark-surface variant where the price
+  /// sits on a dark surface and primary (brandViolet) fails contrast
+  /// (acceptance gate, #1764).
+  final Color? color;
 
   TextStyle _priceStyle(BuildContext context) {
     final base = size == 'small'
@@ -22,7 +29,7 @@ class PriceTag extends StatelessWidget {
         : Theme.of(context).textTheme.titleMedium;
     return (base ?? const TextStyle()).copyWith(
       fontWeight: FontWeight.bold,
-      color: Theme.of(context).colorScheme.primary,
+      color: color ?? Theme.of(context).colorScheme.primary,
     );
   }
 

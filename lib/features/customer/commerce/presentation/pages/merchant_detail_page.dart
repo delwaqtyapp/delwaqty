@@ -942,7 +942,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   Icon(
                     Icons.reviews_outlined,
                     size: 20,
-                    color: context.colorScheme.primary,
+                    color: context.colorScheme.primaryForeground,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -1134,7 +1134,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
               child: Icon(
                 Icons.store_outlined,
                 size: 18,
-                color: context.colorScheme.primary,
+                color: context.colorScheme.primaryForeground,
               ),
             ),
             title: Text(
@@ -1234,7 +1234,7 @@ class _MerchantDetailPageState extends ConsumerState<MerchantDetailPage> {
                   Icon(
                     Icons.store_outlined,
                     size: 20,
-                    color: context.colorScheme.primary,
+                    color: context.colorScheme.primaryForeground,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -1501,7 +1501,11 @@ class _ActionButton extends StatelessWidget {
               color: context.colorScheme.primary.withValues(alpha: 0.12),
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, size: 20, color: context.colorScheme.primary),
+            child: Icon(
+              icon,
+              size: 20,
+              color: context.colorScheme.primaryForeground,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -1612,7 +1616,7 @@ class _OfferCard extends StatelessWidget {
                           '${formatMoney(product.price)} ${AppLocalizations.of(context).currencySymbol}',
                           style: context.textTheme.bodySmall?.copyWith(
                             fontWeight: FontWeight.w700,
-                            color: context.colorScheme.primary,
+                            color: context.colorScheme.primaryForeground,
                           ),
                         ),
                         if (discount > 0) ...[
@@ -1704,6 +1708,8 @@ class _SimilarMerchantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final placeholderIconColor = context.colorScheme.primaryForeground
+        .withValues(alpha: 0.5);
     return GestureDetector(
       onTap: () => context.push('/market/merchant/${merchant.id}'),
       child: Container(
@@ -1747,9 +1753,7 @@ class _SimilarMerchantCard extends StatelessWidget {
                         errorBuilder: (_, _, _) => Icon(
                           _typeIcon(merchant.type),
                           size: 28,
-                          color: context.colorScheme.primary.withValues(
-                            alpha: 0.5,
-                          ),
+                          color: placeholderIconColor,
                         ),
                       ),
                     )
@@ -1757,9 +1761,7 @@ class _SimilarMerchantCard extends StatelessWidget {
                       child: Icon(
                         _typeIcon(merchant.type),
                         size: 28,
-                        color: context.colorScheme.primary.withValues(
-                          alpha: 0.5,
-                        ),
+                        color: placeholderIconColor,
                       ),
                     ),
             ),
@@ -1952,7 +1954,7 @@ class _StickyCartBar extends ConsumerWidget {
                     '${formatMoney(cart?.total ?? otherTotal)} ${AppLocalizations.of(context).currencySymbol}',
                     style: context.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: context.colorScheme.primary,
+                      color: context.colorScheme.primaryForeground,
                     ),
                   ),
                 ],

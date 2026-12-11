@@ -95,6 +95,7 @@ class AuthKit {
   static const Color teal = Color(0xFF0F8F8A);
 
   static const Color ink = Color(0xFF2A1B63);
+
   static const Color hint = Color(0xFF4B3F7A);
   static const Color gradientEnd = Color(0xFF14B8A6);
   static const double fieldRadius = 22;
@@ -128,9 +129,26 @@ class AuthTone extends InheritedWidget {
 }
 
 class AuthBackdrop extends StatelessWidget {
-  const AuthBackdrop({super.key, required this.child});
+  const AuthBackdrop({super.key, required this.child, this.contentScrim = 0});
 
   final Widget child;
+
+  /// A local wash behind the content, 0 to 1, on top of the full-screen
+  /// scrim and below everything the page draws: white in the light theme,
+  /// deep violet in the dark theme, so the band behind the cards moves away
+  /// from the text colour in both.
+  ///
+  /// It exists for screens whose cards carry secondary text over the
+  /// photograph. At the shared 0.18 card fill, a light-theme secondary line
+  /// over the darkest 5% of the scene measures 3.4:1 - it measured 4.7:1 at
+  /// the old 0.40 fill - so the surface behind the cards has to be lifted
+  /// there. In the dark theme the same thin fill sits over the brightest
+  /// band of the dark scene, where the shared scrim is at its weakest
+  /// (scene_2's mid stop), and secondary text needs the band deepened
+  /// instead. Raising the fill again would flatten the photograph on every
+  /// screen to fix one zone; this moves only the band where the cards sit,
+  /// and it is off by default so no other auth screen changes.
+  final double contentScrim;
 
   @override
   Widget build(BuildContext context) {
@@ -181,6 +199,11 @@ class AuthBackdrop extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
+                  // The shared scrim is master's, unchanged: this PR does not
+                  // re-grade every auth screen to serve two captain screens.
+                  // The captain screens lift their own card band with
+                  // contentScrim instead, and the dark wash below is what
+                  // keeps dark secondary text readable over the scene.
                   colors: dark
                       ? [
                           const Color(0x1A12062E),
@@ -203,6 +226,33 @@ class AuthBackdrop extends StatelessWidget {
                 ),
               ),
             ),
+            if (contentScrim > 0)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: dark
+                        ? [
+                            const Color(0x0012062E),
+                            Color.fromRGBO(18, 6, 46, contentScrim),
+                            Color.fromRGBO(18, 6, 46, contentScrim),
+                            const Color(0x0012062E),
+                          ]
+                        : [
+                            const Color(0x00FFFFFF),
+                            Color.fromRGBO(255, 255, 255, contentScrim),
+                            Color.fromRGBO(255, 255, 255, contentScrim),
+                            const Color(0x00FFFFFF),
+                          ],
+                    // Feathered at both ends so the wash has no visible edge,
+                    // and placed over the lower cards, which is where the
+                    // photograph is dark: the first card sits over bright sky
+                    // and measures 5.9:1 at the 0.18 fill without any help.
+                    stops: const [0.38, 0.50, 0.80, 0.90],
+                  ),
+                ),
+              ),
             SafeArea(child: child),
           ],
         ),

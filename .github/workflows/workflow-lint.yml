@@ -16,6 +16,17 @@ on:
     paths:
       - '.github/workflows/**'
 
+concurrency:
+  # Safe to cancel here specifically: this workflow publishes no required context. The six required
+  # ones are Analyze & Format, Test, Secret scan and pgTAP RLS negative tests (ci.yml),
+  # adr-convention, and verdict-lanes (merge-gate.yml) - none of them runs here, so a cancelled run
+  # of this workflow can never leave a cancelled required check on a pull request.
+  # The group is per workflow and per ref, so one branch's push can never cancel another branch's
+  # run. tool/check_cancellable_workflows.py enforces that last part: it fails if a required
+  # context's job is ever moved into a workflow that cancels in progress.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -98,3 +109,13 @@ jobs:
               print("::error::%d workflow file(s) would not load on GitHub" % bad)
               sys.exit(1)
           PY
+
+      # A workflow that cancels in progress must not publish a required context. A cancelled
+      # required check blocks a pull request - that is what held #1630 for a day - so this fails if
+      # a required context's job is ever moved into a workflow that cancels unconditionally. It is
+      # the case per file: the change that adds concurrency here cannot quietly make a required
+      # context cancellable later.
+      - name: A cancelling workflow publishes no required context
+        run: |
+          python3 tool/check_cancellable_workflows.py --self-test
+          python3 tool/check_cancellable_workflows.py

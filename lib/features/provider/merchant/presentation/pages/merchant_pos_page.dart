@@ -975,11 +975,14 @@ class _CartPanel extends StatelessWidget {
                                 ),
                                 onPressed: () {
                                   final p = byId[line.key.split('|').first]!;
-                                  final stock =
-                                      (p['stock_quantity'] as num?)?.toInt() ??
-                                      0;
+                                  // Null stock is untracked: no ceiling, so
+                                  // the stepper keeps working. Reading it as
+                                  // 0 froze this at one unit while the tile
+                                  // still added another.
+                                  final stock = (p['stock_quantity'] as num?)
+                                      ?.toInt();
                                   final cur = cart[line.key] ?? 0;
-                                  if (cur < stock) {
+                                  if (stock == null || cur < stock) {
                                     onQtyChanged(line.key, cur + 1);
                                   }
                                 },

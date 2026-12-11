@@ -59,6 +59,23 @@ Widget _app() => ProviderScope(
   ),
 );
 
+/// The cart line's own count: the number between the - and + buttons.
+String _cartCount(WidgetTester t) {
+  final row = find
+      .ancestor(
+        of: find.byIcon(Icons.add_circle_outline),
+        matching: find.byType(Row),
+      )
+      .first;
+  final counts = t
+      .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
+      .map((w) => w.data)
+      .whereType<String>()
+      .where((d) => int.tryParse(d) != null)
+      .toList();
+  return counts.single;
+}
+
 void main() {
   testWidgets('an untracked product is not shown as a zero count', (t) async {
     t.view.physicalSize = const Size(390, 844);
@@ -100,5 +117,46 @@ void main() {
 
     expect(tileOpacity('Untracked bread'), 1.0);
     expect(tileOpacity('Counted out'), lessThan(1.0));
+  });
+
+  // The fifth read of the same pattern: the cart's + stepper. Tapping the tile
+  // still added another unit while + froze at one, because the stepper read a
+  // null count as 0.
+  testWidgets('an untracked product can be stepped up in the cart', (t) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    await t.pumpWidget(_app());
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('Untracked bread').first);
+    await t.pumpAndSettle();
+    expect(_cartCount(t), '1');
+
+    await t.tap(find.byIcon(Icons.add_circle_outline));
+    await t.pumpAndSettle();
+    expect(_cartCount(t), '2');
+  });
+
+  testWidgets('a counted product still stops at its count in the cart', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    await t.pumpWidget(_app());
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('One loaf left').first);
+    await t.pumpAndSettle();
+    expect(_cartCount(t), '1');
+
+    await t.tap(find.byIcon(Icons.add_circle_outline));
+    await t.pumpAndSettle();
+    expect(_cartCount(t), '1');
   });
 }

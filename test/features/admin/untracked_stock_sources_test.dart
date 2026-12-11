@@ -49,5 +49,8 @@ void main() {
     );
     // A quick-added product with no count is untracked, not zero.
     expect(source, contains('final stockCtrl = TextEditingController();'));
+    // The cart's + stepper is the fourth read of the same pattern: a null
+    // count must not stop it at one unit.
+    expect(source, contains('if (stock == null || cur < stock) {'));
   });
 }

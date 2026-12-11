@@ -14,9 +14,18 @@
 -- old guard could not tell "1365's result" from "a later migration that changed the same view while
 -- leaving the markers true", and would have overwritten that later state and then passed its own
 -- digests, because the digests are of what it just wrote. So:
---   before restoring - the live definition must be the one 1365 wrote (it carries is_demo_hidden), or
---                       there is nothing here to undo and this file refuses;
+--   before restoring - the live definition must be the one 1365 wrote, compared in full and byte for
+--                       byte, or this file refuses;
 --   after restoring  - the definition must be the recorded pre-image, byte for byte.
+--
+-- THE FIRST GUARD ASKED THE WRONG QUESTION. It tested for the marker is_demo_hidden, and a guard that
+-- looks for a marker is a guard that passes on anything carrying the marker: a later migration that
+-- added `AND is_open`, a region predicate or a soft-delete clause would leave is_demo_hidden present,
+-- pass the guard, and be overwritten by the restore. The question a rollback must ask is not "did 1365
+-- run here" but "is the thing I am about to overwrite still the thing 1365 left". Both digests below are
+-- compared with the search_path pinned to 'public, pg_temp', because pg_get_viewdef renders names
+-- against the search_path at render time and a pin that depends on the caller's path is not a pin.
+-- The exact 1365 definition stays eligible: this refuses on a DIFFERENCE, not on a match.
 --
 -- PRE-IMAGE, taken from the tree's own definition and verified by a full round trip on a replay of the
 -- chain (applied, tested, rolled back, digest compared) on 2026-12-11:
@@ -29,10 +38,16 @@
 DO $pin1365$
 DECLARE
   v_def text;
+  v_md5 text;
+  c_post constant text := 'a527514a907f346a0e89cc6692ccaa05';
+  c_post_len constant int := 369;
 BEGIN
+  PERFORM set_config('search_path', 'public, pg_temp', true);
   v_def := pg_get_viewdef('public.merchant_storefront'::regclass, true);
-  IF position('is_demo_hidden' in v_def) = 0 THEN
-    RAISE EXCEPTION '1365 rollback: merchant_storefront does not carry the predicate 1365 added, so either 1365 never applied here or something has changed it since; refusing to guess which';
+  v_md5 := md5(v_def);
+  IF v_md5 <> c_post OR length(v_def) <> c_post_len THEN
+    RAISE EXCEPTION '1365 rollback: the live merchant_storefront is not the definition 1365 wrote (% / % chars, expected % / %), so either 1365 never applied here or something has changed the view since. Refusing to overwrite it: this file restores the pre-image and cannot tell that apart from discarding a later change.',
+      v_md5, length(v_def), c_post, c_post_len;
   END IF;
 END $pin1365$;
 
@@ -47,6 +62,7 @@ DECLARE
   v_def text;
   v_cols int;
 BEGIN
+  PERFORM set_config('search_path', 'public, pg_temp', true);
   v_def := pg_get_viewdef('public.merchant_storefront'::regclass, true);
   IF position('is_demo_hidden' in v_def) > 0 THEN
     RAISE EXCEPTION '1365 rollback postcheck: the predicate is still there';

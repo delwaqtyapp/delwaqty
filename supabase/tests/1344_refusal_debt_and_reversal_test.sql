@@ -21,7 +21,11 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(113);
+-- 114, not 113: the file contains 114 assertion calls and the run at 60a362599 emitted
+-- 114 results (113 ok, one not ok) against a plan of 113, which is what mismatch=1 was.
+-- The count is taken from the file's own assertions and from the run, not trimmed to
+-- whichever number makes the run quiet.
+SELECT plan(114);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,

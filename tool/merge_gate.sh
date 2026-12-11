@@ -1421,6 +1421,18 @@ PRODUCED BY: |" 2)" \
     failn=$((failn+1)); echo "FAIL  zctx9 a fixture baseline's own context was not required: $(printf '%s' "$out9" | tr '\n' ' ')"
   fi
   rm -rf "$sb2"
+  # zsum1: the step summary is the record a later reader opens, so its header must name the head it
+  # judged. This writes a real summary file and reads the first line back, rather than asserting that
+  # some function was called.
+  sumd=$(mktemp -d); cp "$tmp/money.json" "$sumd/pr.json"; cp "$tmp/b.json" "$sumd/comments.json"; cp "$tmp/checks_ok.json" "$sumd/checks.json"
+  sumf="$tmp/step_summary.md"; : > "$sumf"
+  write_step_summary "$sumf" 1774 "$head" "$sumd"
+  if [ "$(head -1 "$sumf")" = "## merge gate: #1774 at $head" ] && grep -qF 'GATE PASS' "$sumf"; then
+    pass=$((pass+1)); echo "PASS  zsum1 the step summary header names the head it judged"
+  else
+    failn=$((failn+1)); echo "FAIL  zsum1 the step summary header names the head it judged (got: $(head -1 "$sumf"))"
+  fi
+  rm -rf "$sumd"
   rm -rf "$tmp"
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
@@ -1458,6 +1470,7 @@ mutations() {
   mutate first_parent_blind v13
   mutate no_revert_retry v9
   mutate no_revert_cap v10
+  mutate no_summary_head zsum1
   mutate merge_parents_blind v5 v14 v18
   mutate merge_absent_skips_parents v18
   mutate merge_always_revert v15
@@ -1705,6 +1718,22 @@ judge_head() { # <dir> [approved] [produced_raw]
   gate "$dir" "$produced" "$approved" "$produced_raw"
 }
 
+# --- the step summary: a record of the decision names what was decided ---------------------------
+# The header names the head this run judged, because a summary that omits it records a decision
+# without saying what was decided. It is a function so the self-test can read the header back: it
+# used to be an inline echo with the head in backticks, which bash runs as a command, so every run
+# wrote "## merge gate: #N at " with the head missing and put "command not found" into the gate's own
+# output - a line that reads like a failure and is not one.
+summary_header() { # <pr number> <head>
+  [ "$MUTANT" != "no_summary_head" ] || { printf '## merge gate: #%s at \n' "$1"; return 0; }
+  printf '## merge gate: #%s at %s\n' "$1" "$2"
+}
+
+write_step_summary() { # <file> <pr number> <head> <dir>
+  local file=$1 n=$2 head=$3 dir=$4
+  { summary_header "$n" "$head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$file"
+}
+
 live() {
   local n=$1 repo=$2 dir; dir=$(mktemp -d)
   : "${TOKEN:?live mode needs GITHUB_TOKEN (or TOKEN)}"
@@ -1780,7 +1809,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    write_step_summary "$GITHUB_STEP_SUMMARY" "$n" "$head" "$dir"
   fi
   rm -rf "$dir"
   return $rc

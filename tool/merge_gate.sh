@@ -2,7 +2,9 @@
 # merge_gate.sh - the merge gate, as a file in the tree so it has a history and a test.
 #
 # A verdict is a comment whose body, after fenced blocks and blockquotes are removed, opens with
-# VERDICT: GO|HOLD|NO-GO (optionally after a HEAD: line). Text inside a fence or a quote is never
+# a field block - HEAD / APPROVED BY / PRODUCED BY / SCOPE / COVERS lines in any order - carrying
+# a VERDICT: GO|HOLD|NO-GO line inside that block. Prose before the VERDICT line ends the block:
+# a verdict quoted or discussed in prose is not a verdict. Text inside a fence or a quote is never
 # a verdict, because a reviewer quoting someone else has not approved anything.
 #
 # WHAT A VERDICT PROVES, AND WHAT IT ONLY ASSERTS. APPROVED BY and PRODUCED BY are read as text in
@@ -428,30 +430,44 @@ money_paths_hit() {
 # than ~20 files. Capture first, then test; no pipe, so nothing can be cut off.
 is_money() { [ -n "$(money_paths_hit "$@")" ]; }
 
-# verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening lines.
+# verdict_of <body> -> GO|HOLD|NOGO|OTHER, reading only the comment's own opening field block.
+# The block is the opening non-empty lines that are verdict fields (HEAD, APPROVED BY, PRODUCED BY,
+# SCOPE, COVERS) plus the VERDICT line among them, in any order. This reader used to accept only
+# VERDICT first, or HEAD then VERDICT, while producers_at_head(), gos_at_head(), the workflow's
+# has-GO read and tool/check_pr_verdict.py all read the fields in any order - so a trio written
+# APPROVED BY / HEAD / PRODUCED BY / VERDICT (measured on #1831 at ab3492fd, comments 7624069439,
+# 7624077522, 7624084171) counted as a producer naming the head and as no approver at all, and the
+# head read REFUSED instead of signed. One block, any order, is the shape every reader now agrees
+# on. Prose before the VERDICT line still ends it: a comment discussing a verdict is not one.
 verdict_of() {
-  local cleaned first v
+  local cleaned line v seen=0
   cleaned=$(printf '%s\n' "$1" | awk '
     /^[[:space:]]*```/ { f = !f; next }
     f == 1 { next }
     /^[[:space:]]*>/ { next }
     { print }')
-  first=$(printf '%s\n' "$cleaned" | awk 'NF{print; exit}')
-  case "$first" in
-    HEAD:*)
-      first=$(printf '%s\n' "$cleaned" | awk 'NF{c++; if(c==2){print; exit}}') ;;
-  esac
-  case "$first" in
-    VERDICT:*)
-      v=$(norm "${first#VERDICT:}")
-      case "$v" in
-        go*) echo GO ;;
-        hold*) echo HOLD ;;
-        no-go*|nogo*|"no go"*) echo NOGO ;;
-        *) echo OTHER ;;
-      esac ;;
-    *) echo OTHER ;;
-  esac
+  while IFS= read -r line; do
+    case "$line" in *[![:space:]]*) ;; *) continue ;; esac
+    seen=$((seen+1)); [ "$seen" -le 6 ] || break
+    case "$line" in
+      VERDICT:*)
+        v=$(norm "${line#VERDICT:}")
+        case "$v" in
+          go*) echo GO ;;
+          hold*) echo HOLD ;;
+          no-go*|nogo*|"no go"*) echo NOGO ;;
+          *) echo OTHER ;;
+        esac
+        return ;;
+      HEAD:*|APPROVED\ BY:*|PRODUCED\ BY:*|SCOPE:*|COVERS:*)
+        # The old rule, as a mutant: only a HEAD line may precede the VERDICT line.
+        if [ "$MUTANT" = "verdict_field_order" ]; then
+          case "$line" in HEAD:*) [ "$seen" -eq 1 ] || { echo OTHER; return; } ;; *) echo OTHER; return ;; esac
+        fi ;;
+      *) echo OTHER; return ;;
+    esac
+  done <<<"$cleaned"
+  echo OTHER
 }
 
 field_of() {  # field_of <body> <FIELD NAME> -> value on the comment's own opening lines
@@ -1074,6 +1090,21 @@ APPROVED BY: security reviewer
   run_case "o client change with no money RPC, one lane" 0 "$tmp/code.json" "CI lane" "" "$tmp/a.json" "" "GATE PASS"
   run_case "p client change naming a money RPC, both lanes" 0 "$tmp/client.json" "CI lane" "" "$tmp/b.json" "" "GATE PASS"
   run_case "q a fenced block inside a comment is not a verdict" 2 "$tmp/money.json" "CI lane" "" "$tmp/q.json" "" "needs two distinct APPROVED BY values"
+  # The #1831 shape: the opening field block in APPROVED BY / HEAD / PRODUCED BY / VERDICT order.
+  # Every other reader accepted it; verdict_of alone read OTHER, so the producer counted and no
+  # approver did. zfo is that trio on a non-money diff; zfp is the control that prose before the
+  # VERDICT line is still not a verdict, however the fields around it are ordered.
+  w "$(cmt "APPROVED BY: code reviewer
+HEAD: $head
+PRODUCED BY: CI lane
+VERDICT: GO" 2)" > "$tmp/zfo.json"
+  run_case "zfo verdict fields in any order in the opening block" 0 "$tmp/code.json" "CI lane" "" "$tmp/zfo.json" "" "GATE PASS"
+  w "$(cmt "APPROVED BY: code reviewer
+HEAD: $head
+PRODUCED BY: CI lane
+Reviewed, and the verdict is below.
+VERDICT: GO" 2)" > "$tmp/zfp.json"
+  run_case "zfp prose before the VERDICT line is not a verdict" 4 "$tmp/code.json" "CI lane" "" "$tmp/zfp.json" "" "no GO naming the head"
   run_case "r VERDICT: NO-GO refuses" 2 "$tmp/money.json" "CI lane" "" "$tmp/r.json" "" "NO-GO"
   run_case "s empty file list refuses" 2 "$tmp/empty.json" "CI lane" "" "$tmp/a.json" "" "changed-file list is empty"
   run_case "t same-lane GO at an older head clears nothing" 2 "$tmp/money.json" "CI lane" "" "$tmp/t.json" "" "posted a HOLD"
@@ -1709,6 +1740,7 @@ mutations() {
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag
+  mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc
 }
@@ -1998,7 +2030,7 @@ live() {
   # about it - is made by judge_head(), the same function the self-test's run_case() calls.
   local rc; judge_head "$dir"; rc=$?
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    { echo "## merge gate: #$n at `$head`"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+    { echo "## merge gate: #$n at $head"; echo '```'; judge_head "$dir" 2>&1; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
   fi
   rm -rf "$dir"
   return $rc

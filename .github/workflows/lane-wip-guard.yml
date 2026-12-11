@@ -98,7 +98,15 @@ jobs:
               # the same fallback this pull request uses. A trailer-only pull request is a real
               # pull request from a lane; skipping it would let two pull requests from the same
               # lane both pass.
-              cmsg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/commits/$head_sha" | jq -r '.commit.message // ""')
+              # Fail closed: a commit lookup that fails (HTTP error, or a payload that is
+              # not a commit) must fail the scan, not skip the pull request. Skipping it
+              # would report success while a duplicate from the same lane may exist.
+              cmsg_json=$(curl -sS --fail -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" "$api/commits/$head_sha") || { echo "::error::commit lookup failed for #$num ($head_sha); refusing to report no duplicate"; exit 1; }
+              if ! printf '%s' "$cmsg_json" | jq -e '.commit.message | type == "string"' > /dev/null; then
+                echo "::error::commit lookup for #$num ($head_sha) returned an invalid payload; refusing to report no duplicate"
+                exit 1
+              fi
+              cmsg=$(printf '%s' "$cmsg_json" | jq -r '.commit.message')
               raw2=$(produced_by_value "$cmsg")
             fi
             [ -n "$raw2" ] || continue

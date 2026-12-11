@@ -408,9 +408,10 @@ jobs:
       # told. On a push to the pull request branch, if any GO on this pull request named an older
       # head (a head that is not the current one), post one comment naming the new head and asking
       # for re-approval on it. One comment per head: a notice for this head already posted is not
-      # posted again, so repeated pushes do not spam the pull request. This step never fails the
-      # job: the judgement is in the verdict-lanes check run, and a notice that cannot be posted
-      # must not turn a gated head into a red job.
+      # posted again, so repeated pushes do not spam the pull request. A notice that cannot be
+      # posted must not turn a gated head into a red job (the POST failure only warns). But a
+      # comments page that cannot be READ fails this step: the judgement would rest on a partial
+      # list, and a control that cannot read its input refuses instead of continuing.
       - name: Request re-approval when the head moved
         if: github.event_name == 'pull_request' && github.event.action == 'synchronize'
         env:
@@ -429,8 +430,20 @@ jobs:
           comments="[]"
           cpage=1
           while :; do
-            page_comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100&page=$cpage")
+            # Fail closed: a comments page that cannot be read (HTTP error, or a payload
+            # that is not a JSON array) must fail this step, not end the thread. Ending
+            # here would read a partial comment list as complete: a stale GO or an
+            # already-posted notice on a later page would be missed, and a duplicate
+            # notice could be posted. A control that cannot read its input refuses.
+            if ! page_comments=$(curl -sS --fail -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$api/issues/$PR_NUMBER/comments?per_page=100&page=$cpage"); then
+              echo "::error::could not read comments page $cpage for #$PR_NUMBER; refusing to judge re-approval on a partial list"
+              exit 1
+            fi
+            if ! printf '%s' "$page_comments" | jq -e 'type == "array"' > /dev/null; then
+              echo "::error::comments page $cpage for #$PR_NUMBER is not a JSON array; refusing to judge re-approval on a partial list"
+              exit 1
+            fi
             cn=$(printf '%s' "$page_comments" | jq 'length')
             [ "$cn" = "0" ] && break
             comments=$(printf '%s' "$comments" | jq -c --argjson add "$page_comments" '. + $add')

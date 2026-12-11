@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Refuse an `echo` or `printf` in a tool/ shell file that contains a backtick.
+
+Why this exists: `tool/merge_gate.sh` wrote its step-summary header as
+
+    echo "## merge gate: #$n at `$head`"
+
+The backticks were meant as markdown code formatting. Bash reads them as command
+substitution, so the gate ran the head sha as a command. Two things followed, and
+neither one stopped the gate:
+
+  * the header, which is the one line in that summary that is supposed to name
+    the head a verdict was about, printed "#1691 at " with nothing after it, so
+    the record of which head was judged was empty in the place a human reads it;
+  * a gate that was otherwise passing or refusing correctly wrote
+    "line 1264: <sha>: command not found" into its own log, so the only thing
+    that revealed the defect was a phantom failure.
+
+The gate went on producing summaries that named no head for as long as nobody
+read the log closely. A control whose name is broader than what it does, and a
+record that looks complete, is the shape this repository keeps finding; this is
+that shape in the thing that writes the record.
+
+What this proves: every line of every `tool/*.sh` that mentions `echo` or
+`printf` before an unescaped backtick, with the backtick outside single quotes,
+is reported with its file and line, and the run fails. Single quotes are what
+makes a backtick literal, so `echo '```'` on the same line as the defect above is
+not a hit - the check has to tell those two apart to be worth having.
+
+What this does not prove, and does not claim:
+
+  * It reads one line at a time. An `echo "` whose string continues onto the next
+    line, with the backtick on that later line, is not caught.
+  * It reads `tool/*.sh` only. The step summaries written from `run:` blocks in
+    `.github/workflows/*.yml` (ci.yml, merge-gate.yml, backup-absence-alarm.yml,
+    publish-development.yml) are the same class of defect in YAML, and are left
+    to their own item rather than half-covered here.
+  * It does not read heredoc bodies, where a backtick is also expanded.
+  * It does not know whether a reported line was meant as markdown or as a real
+    command substitution. Both are refused: a real one is written `$(...)`,
+    which this check does not look at.
+
+Usage:
+    python3 tool/check_echo_backticks.py [--root DIR] [--self-test]
+
+Exit codes:
+    0  no echo/printf in a tool/ shell file carries an unescaped backtick
+    1  at least one does, each reported with file and line
+    2  there was nothing to read: an empty input is not a pass
+"""
+import argparse
+import glob
+import os
+import re
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+WORD = re.compile(r'[A-Za-z_][\w./-]*')
+
+
+def strip_comment(line):
+    """Drop a trailing # comment that bash would treat as one.
+
+    A # inside a quoted string is not a comment. The quote state is read here so
+    that a commented-out line is not reported: a note to a reader is not a line
+    the shell runs.
+    """
+    out = []
+    quote = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote == '"' and ch == '\\' and i + 1 < len(line):
+            out.append(ch)
+            out.append(line[i + 1])
+            i += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == '#' and (i == 0 or line[i - 1].isspace()):
+            break
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
+def backticks_outside_single_quotes(code):
+    """Positions of backticks bash would expand, and whether they are escaped."""
+    positions = []
+    quote = None
+    i = 0
+    while i < len(code):
+        ch = code[i]
+        if quote == '"' and ch == '\\':
+            i += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+            elif ch == '`' and quote == '"':
+                # Inside single quotes a backtick is literal, so it is not a
+                # hit. Inside double quotes it is command substitution. Getting
+                # this wrong flagged `tr -d '`*'` at merge_gate.sh:121, which is
+                # a legitimate line, and `echo '```'` in the self-test.
+                positions.append(i)
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == '`':
+            positions.append(i)
+        i += 1
+    return positions
+
+
+def scan_file(path):
+    """Return [(lineno, line)] for each echo/printf line carrying a backtick."""
+    hits = []
+    try:
+        with open(path, encoding='utf-8', errors='replace') as fh:
+            lines = fh.readlines()
+    except OSError as exc:
+        return None, str(exc)
+    for n, raw in enumerate(lines, 1):
+        line = raw.rstrip('\n')
+        code = strip_comment(line)
+        if not code.strip():
+            continue
+        positions = backticks_outside_single_quotes(code)
+        if not positions:
+            continue
+        words = set(WORD.findall(code[:positions[0]]))
+        if 'echo' in words or 'printf' in words:
+            hits.append((n, line.strip()))
+    return hits, None
+
+
+def scan(root):
+    """Return (files, hits, problems). files is the population that was read."""
+    shell = sorted(glob.glob(os.path.join(root, 'tool', '*.sh')))
+    problems = []
+    hits = []
+    if not shell:
+        return 0, [], ['no tool/*.sh was found under %s, so nothing was read. An empty '
+                       'input is not a pass.' % root]
+    for path in shell:
+        rel = os.path.relpath(path, root)
+        found, err = scan_file(path)
+        if err is not None:
+            problems.append('%s could not be read: %s' % (rel, err))
+            continue
+        for n, line in found:
+            hits.append('%s:%d: %s' % (rel, n, line))
+    return len(shell), hits, problems
+
+
+def self_test():
+    """Prove the scan fails on the defect and passes on the three look-alikes."""
+    cases = [
+        # label, file body, expected hit count
+        ('a backtick in a double-quoted echo', 'echo "at `$head`"\n', 1),
+        ('the defect as it shipped, with literal backticks beside it',
+         "{ echo \"## merge gate: #$n at `$head`\"; echo '```'; } >> \"$SUMMARY\"\n", 1),
+        ('a single-quoted backtick is literal', "echo '```'\n", 0),
+        ('an escaped backtick is literal', 'echo "a \\`b\\` c"\n', 0),
+        ('a commented-out echo is not run', '# echo "at `$head`"\n', 0),
+        ('command substitution on purpose is not an echo', 'head=`git rev-parse HEAD`\n', 0),
+        ('a printf carries the same defect', 'printf "at `%s`\\n" "$head"\n', 1),
+        ('two lines, two hits', 'echo "`a`"\necho "`b`"\n', 2),
+        ('a backtick in a # inside a string is not a comment',
+         'echo "issue #1 at `$head`"\n', 1),
+    ]
+    failures = []
+    for label, body, want in cases:
+        root = tempfile.mkdtemp(prefix='echo-backtick-selftest-')
+        os.makedirs(os.path.join(root, 'tool'))
+        with open(os.path.join(root, 'tool', 'a.sh'), 'w', encoding='utf-8') as fh:
+            fh.write(body)
+        _, hits, problems = scan(root)
+        if problems or len(hits) != want:
+            failures.append('%s: expected %d hit(s), got %d hit(s), %d problem(s): %s'
+                            % (label, want, len(hits), len(problems),
+                               '; '.join(problems + hits)[:200] or 'none'))
+
+    # A .py file is not a shell file: the population is tool/*.sh, and a check
+    # that read everything would report its own source.
+    root = tempfile.mkdtemp(prefix='echo-backtick-selftest-')
+    os.makedirs(os.path.join(root, 'tool'))
+    with open(os.path.join(root, 'tool', 'a.py'), 'w', encoding='utf-8') as fh:
+        fh.write('echo "`x`"\n')
+    _, hits, problems = scan(root)
+    if hits:
+        failures.append('a tool/*.py should be out of scope, got: %s' % '; '.join(hits))
+    if not problems:
+        failures.append('a tree with no tool/*.sh should refuse, got a pass')
+
+    # Nothing to read is a refusal, not a pass.
+    empty = tempfile.mkdtemp(prefix='echo-backtick-empty-')
+    _, hits, problems = scan(empty)
+    if hits or not problems:
+        failures.append('an empty tree should refuse with no hits, got %d hit(s), %d problem(s)'
+                        % (len(hits), len(problems)))
+
+    if failures:
+        for f in failures:
+            sys.stderr.write('check_echo_backticks --self-test: %s\n' % f)
+        return 1
+    print('check_echo_backticks --self-test: %d case(s), all as expected' % (len(cases) + 2))
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(add_help=True)
+    ap.add_argument('--self-test', action='store_true')
+    ap.add_argument('--root', default=None)
+    args = ap.parse_args()
+
+    if args.self_test:
+        return self_test()
+
+    root = args.root or ROOT
+    files, hits, problems = scan(root)
+    for h in hits:
+        print('echo_backticks: %s' % h)
+    for p in problems:
+        print('echo_backticks: %s' % p)
+    # Two different things were being reported as "problem(s)", and the sentence read as
+    # "found something, no problems" - which is what fooled the first reader of this output. The
+    # hits ARE the problems; an unreadable file is a separate failure of the check itself.
+    print('echo_backticks: %d shell file(s) read, %d finding(s): %d unescaped backtick line(s), '
+          '%d unreadable file(s)' % (files, len(hits) + len(problems), len(hits), len(problems)))
+    print('echo_backticks: this reads one line at a time, tool/*.sh only, and does not read '
+          'heredocs or the run: blocks in .github/workflows. A backtick in those places is the '
+          'same defect and is not covered here.')
+    return 1 if (hits or problems) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

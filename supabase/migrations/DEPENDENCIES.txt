@@ -243,6 +243,14 @@
 # file refuses instead of reverting their work.
 1311 requires 1241 1242 1243
 
+#
+# 1317 re-issues bodies from 790 (missing list), 791 (review), 443 (guard) and
+# 564 (platform_public_config view) with the licence switch, so it must apply
+# after them. It does not depend on 1314: both revoke the predicate from the
+# client roles and neither re-grants it, so the grant state is the same in
+# either order.
+1317 requires 790 791 443 564
+
 # Why 1352 requires 533 590 749 958: it replaces the bodies those migrations
 # leave live -- 590 get_commission_rate/set_commission_rate/my_commission_rate,
 # 749 _resolve_commission_rate/owner_set_commission_rate (and reads

@@ -1569,6 +1569,22 @@ PRODUCED BY: |" 2)" \
   else
     failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
   fi
+  # zc8: the net that concludes a dead run writes on the head this run recorded, and never on one it
+  # reads from the pull request. The comment path has no head in its event, so the old code asked the
+  # pull request where the branch was - and a pull request that advanced in between handed it a
+  # successor head that no comment named and no step in this run evaluated. The write then landed as
+  # a statement about a head nobody judged. The rule is the substitute rule: the head comes from this
+  # run's own record or there is no write. Pinned as text because no bash case can reach a workflow's
+  # env, and pinned as an absence because the defect was the presence of one read.
+  zc8=$(awk '/name: Conclude the run if this job died before publishing/{f=1} f&&/^  gate-dispatch:/{exit} f' "$wf")
+  if printf '%s' "$zc8" | grep -q 'GATE_HEAD' \
+     && printf '%s' "$zc8" | grep -q 'recorded no head' \
+     && ! printf '%s' "$zc8" | grep -q 'pulls/\$PR_NUMBER' \
+     && grep -q 'echo "head=\$head" >> "\$GITHUB_OUTPUT"' "$wf"; then
+    pass=$((pass+1)); echo "PASS  zc8 a dead run writes on the head it recorded, and refuses rather than reading the pull request"
+  else
+    failn=$((failn+1)); echo "FAIL  zc8 the fallback net can write on a head this run did not evaluate"
+  fi
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }

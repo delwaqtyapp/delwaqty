@@ -185,6 +185,27 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
+          # Every page of the comment list, joined. Reading only the first page meant a later
+          # NO-GO on page 2 was invisible and an older GO was published as the latest - a control
+          # that read part of its input and reported on the whole of it. A page that cannot be read
+          # is a refusal, not a shorter list: "I read 100 of an unknown number" is a guess.
+          all_comments() {
+            local page=1 pg items tmpd
+            tmpd=$(mktemp -d)
+            while :; do
+              pg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/issues/$PR_NUMBER/comments?per_page=100&page=$page") || { rm -rf "$tmpd"; echo "::error::the comment list could not be read at page $page"; return 1; }
+              printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1 || { rm -rf "$tmpd"; echo "::error::page $page of the comment list is not a list"; return 1; }
+              printf '%s' "$pg" > "$tmpd/p$page.json"
+              items=$(printf '%s' "$pg" | jq 'length')
+              [ "$items" -lt 100 ] && break
+              page=$((page+1))
+              [ "$page" -gt 50 ] && { rm -rf "$tmpd"; echo "::error::the comment list is longer than 50 pages"; return 1; }
+            done
+            jq -s 'add // []' "$tmpd"/p*.json
+            rm -rf "$tmpd"
+          }
+
           # The number goes into a URL and curl normalises the path, so it is checked before use.
           case "${PR_NUMBER:-}" in
             ''|*[!0-9]*) echo "::error::no pull request number in the event payload"; exit 1 ;;
@@ -194,8 +215,7 @@ jobs:
           # taken afterwards is then one comment apart from the answer it is publishing. This id is
           # what says the answer is stale, and unlike a test for "a GO appeared" or "a HOLD
           # appeared" it covers every verdict type, including the ones nobody thought of.
-          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          newest_before=$(all_comments | jq -r '.[-1].id // 0') || { echo "::error::the comment list could not be read in full"; exit 1; }
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -233,8 +253,7 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            comments=$(all_comments) || { echo "::error::the comment list could not be read in full, so freshness cannot be decided"; return 1; }
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a
@@ -517,8 +536,28 @@ jobs:
         run: |
           set +e
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-          newest_before=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-            "$api/issues/$PR_NUMBER/comments?per_page=100" | jq -r '.[-1].id // 0')
+          # Every page of the comment list, joined. Reading only the first page meant a later
+          # NO-GO on page 2 was invisible and an older GO was published as the latest - a control
+          # that read part of its input and reported on the whole of it. A page that cannot be read
+          # is a refusal, not a shorter list: "I read 100 of an unknown number" is a guess.
+          all_comments() {
+            local page=1 pg items tmpd
+            tmpd=$(mktemp -d)
+            while :; do
+              pg=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+                "$api/issues/$PR_NUMBER/comments?per_page=100&page=$page") || { rm -rf "$tmpd"; echo "::error::the comment list could not be read at page $page"; return 1; }
+              printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1 || { rm -rf "$tmpd"; echo "::error::page $page of the comment list is not a list"; return 1; }
+              printf '%s' "$pg" > "$tmpd/p$page.json"
+              items=$(printf '%s' "$pg" | jq 'length')
+              [ "$items" -lt 100 ] && break
+              page=$((page+1))
+              [ "$page" -gt 50 ] && { rm -rf "$tmpd"; echo "::error::the comment list is longer than 50 pages"; return 1; }
+            done
+            jq -s 'add // []' "$tmpd"/p*.json
+            rm -rf "$tmpd"
+          }
+
+          newest_before=$(all_comments | jq -r '.[-1].id // 0') || { echo "::error::the comment list could not be read in full"; exit 1; }
           out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
           rc=$?
           printf '%s\n' "$out"
@@ -528,8 +567,7 @@ jobs:
           # script and the fetch disagree. A GO posted while the script was running lands in the gap
           # between the two, and deciding on the older read publishes a red for a signed head.
           read_verdicts() {
-            comments=$(curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$api/issues/$PR_NUMBER/comments?per_page=100")
+            comments=$(all_comments) || { echo "::error::the comment list could not be read in full, so freshness cannot be decided"; return 1; }
             has=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*GO")) | select(contains($h)) ] | length')
             # A GO is not the only thing a head can carry. merge_gate.sh builds its lane list from
             # GO verdicts and returns "NO VERDICT YET" before it ever reaches the HOLD logic, so a

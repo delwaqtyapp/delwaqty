@@ -2172,9 +2172,9 @@ live() {
      --slurpfile fl "$dir/files.json" --argjson bt "${touched:-[]}" --argjson rv "${reverts:-[]}" --argjson ru "${unreadable:-[]}" \
      '{head:$h, mergeable:$m, files:[$fl[0][].filename], rpc_hits:($hits[0] // []), base_touched:$bt, reverts:$rv, revert_unreadable:$ru}' > "$dir/pr.json"
 
-  api "$api/issues/$n/comments?per_page=100" |
-    jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
-    > "$dir/comments.json"
+  read_comments "$n" "$dir/comments_all.json" || return 2
+  jq --arg login "$VERDICT_LOGIN" '[ .[] | select(.user.login == $login) | {author:.user.login, body:(.body // ""), at:(.created_at|fromdateiso8601), id:(.id // 0)} ]' \
+    "$dir/comments_all.json" > "$dir/comments.json"
 
   # The trees behind the carry rule. Read after the comments, because the heads to read are the ones
   # the verdicts name.
@@ -2193,6 +2193,41 @@ live() {
   fi
   rm -rf "$dir"
   return $rc
+}
+
+# read_comments <pr> <out> -> every page of the comment list, joined
+#
+# A verdict record is a sequence of comments, and the carry reducer takes the LATEST verdict a lane
+# posted. Reading only the first page meant a later NO-GO on page 2 was invisible and an older GO
+# was carried as if it were the latest - a stale false-GO, produced by a control that read part of
+# its input and reported on the whole of it. So: read every page, and refuse rather than reduce when
+# a page cannot be read. "I read 100 of an unknown number" is not a reduction, it is a guess.
+read_comments() {
+  local n=$1 out=$2 page=1 pg items tmpd
+  tmpd=$(mktemp -d)
+  while :; do
+    if ! pg=$(api "$api/issues/$n/comments?per_page=100&page=$page"); then
+      rm -rf "$tmpd"
+      echo "REFUSED: the comment list for #$n could not be read at page $page, so the verdict record cannot be reduced: a record read in part can name an older verdict as the latest."
+      return 1
+    fi
+    if ! printf '%s' "$pg" | jq -e 'type == "array"' >/dev/null 2>&1; then
+      rm -rf "$tmpd"
+      echo "REFUSED: page $page of the comment list for #$n did not come back as a list (rate limit, permission or a truncated response)."
+      return 1
+    fi
+    printf '%s' "$pg" > "$tmpd/p$page.json"
+    items=$(printf '%s' "$pg" | jq 'length')
+    [ "$items" -lt 100 ] && break
+    page=$((page+1))
+    if [ "$page" -gt 50 ]; then
+      rm -rf "$tmpd"
+      echo "REFUSED: the comment list for #$n is longer than 50 pages, which is beyond what this gate will reduce."
+      return 1
+    fi
+  done
+  jq -s 'add // []' "$tmpd"/p*.json > "$out"
+  rm -rf "$tmpd"
 }
 
 # fallback_decision <gate step outcome> -> PUBLISH|SKIP

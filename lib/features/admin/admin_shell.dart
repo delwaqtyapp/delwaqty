@@ -143,6 +143,11 @@ final List<_AdminNavGroup> _adminGroups = [
         label: (l) => l.adminOrdersPage,
       ),
       _AdminNavItem(
+        path: '/admin/handoffs',
+        icon: Icons.handshake_outlined,
+        label: (l) => l.adminHandoffFollowups,
+      ),
+      _AdminNavItem(
         path: '/admin/deliveries',
         icon: Icons.delivery_dining_rounded,
         label: (l) => l.adminDeliveries,

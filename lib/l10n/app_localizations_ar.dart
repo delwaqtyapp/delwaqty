@@ -13073,4 +13073,43 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
+
+  String get adminHandoffFollowups => 'متابعة التسليمات المعلّقة';
+
+  @override
+  String get handoffFollowupsEmpty => 'مفيش حاجة محتاجة متابعة';
+
+  @override
+  String get handoffFollowupsEmptyBody =>
+      'أي شكوى، أو تسليم أكّده طرف ونسييه التاني أكتر من ٢٤ ساعة، بيظهر هنا.';
+
+  @override
+  String get handoffFollowupOrder => 'طلب';
+
+  @override
+  String get handoffFollowupResolve => 'إغلاق المتابعة';
+
+  @override
+  String get handoffFollowupResolveHint => 'ملاحظة (اختياري)';
+
+  @override
+  String get handoffFollowupResolved => 'تم إغلاق المتابعة';
+
+  @override
+  String get handoffStatePending => 'مستنية تأكيد الطرفين';
+
+  @override
+  String get handoffStateMerchantConfirmed => 'التاجر أكد، مستنيين السواق';
+
+  @override
+  String get handoffStateDriverConfirmed => 'السواق أكد، مستنيين التاجر';
+
+  @override
+  String get handoffStateComplaint => 'عليها شكوى';
+
+  @override
+  String get handoffStateBothConfirmed => 'الطرفين أكدوا';
+
+  @override
+  String get handoffStateResolved => 'اتقفلت';
 }

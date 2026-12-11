@@ -34,3 +34,16 @@ void setGoldenViewport(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
 }
+
+/// Drain the engine's 'fonts_change' message after a font load.
+///
+/// Registering a font makes the engine send a system message that every live paragraph answers by
+/// scheduling a relayout frame. It arrives on the real event loop rather than in the test's fake
+/// async zone, so a test that loads fonts and then finishes can leave that callback pending: the
+/// scheduler then reports "an animation is still running even after the widget tree was disposed"
+/// and the failure names a test whose assertions all passed. This gives the message a turn to
+/// arrive and a frame to consume it.
+Future<void> drainSystemFontsChange(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  await tester.pump();
+}

@@ -22,9 +22,17 @@
 --     gift_cover itself, just below that block, so on a replay it is already live and the guard
 --     would refuse the body it wrote; platform_coupon is 1168's, added after 851, and 1168 has a
 --     production row, so the live CHECK there already allows it. The list has to be the CHECK's
---     set at the moment this runs, not 851's set at its own A0. The other four lists are already the final sets: driver_earnings' six kinds are the
---     baseline's five plus 849's cancellation_compensation, and no file after 851 alters either
---     commission ledger's kinds. Every other statement in 851 is replay-safe as written: ADD COLUMN
+--     set at the moment this runs, not 851's set at its own A0. The other four lists are already
+--     the final sets: driver_earnings' six kinds are the baseline's five plus 849's
+--     cancellation_compensation, and no file after 851 alters either commission ledger's kinds.
+--
+-- THE RULE, for the next carrier that re-runs a file's own guard: hand the guard the list the
+-- CHAIN ends with, never the list the guard held at the point it was written. 851's A0 was correct
+-- on the database 851 ran against and is wrong on the database this carrier runs against, because
+-- the interval between them contains the very rows 851 and 1168 went on to add. A guard that
+-- re-runs a list from the point the list was written, rather than the list the chain ends with,
+-- refuses the exact state it is meant to accept. That is not a reason to weaken the guard: it is
+-- the reason to read every list it carries forward against the live definition first. Every other statement in 851 is replay-safe as written: ADD COLUMN
 --     IF NOT EXISTS, the kind CHECK read from the live definition and re-added, CREATE OR REPLACE on
 --     the views and functions, and the core splice's own "already patched, skipping" branch.
 --

@@ -1,0 +1,23 @@
+# The bare `<>` on a nullable column: what the schema held when the ratchet was set.
+#
+# GENERATED FILE. Written by tool/gen_null_comparison_baseline.py from the array in
+# supabase/tests/1344_null_comparison_guard_test.sql, which is the enforcer. Do not edit this
+# file by hand: edit the array, then run the generator. `python3 tool/gen_null_comparison_baseline.py
+# --check` fails when the two disagree, so a hand edit here is a red step rather than a stale list.
+#
+# One function signature per line, in the form pg_proc.oid::regprocedure::text prints. These are
+# the functions that compare a nullable column of a public table with a bare `<>` in the body the
+# chain installs at 1344, measured by that test on the database the chain builds - not by grepping
+# the files, because this repository re-emits bodies by splicing text and a file holds the body it
+# replaced.
+#
+# WHAT THIS LIST IS. A work list, not a settlement. Each of these is a guard that does not fire on
+# the row whose column is NULL, and each needs the decision 1344 made for five of them: is the
+# column really nullable here, and if it is, does the guard need `IS DISTINCT FROM`. Nobody has
+# read them. The list is meant to be emptied one reviewed function at a time.
+#
+# HOW IT IS ENFORCED. The test fails in three ways: a function not on this list appears (a new
+# offender), a function on it no longer appears (a stale entry, removed in the change that fixed
+# it), or one of the five 1344 fixed appears (a regression, named individually).
+cashier_sync_push(uuid,jsonb,uuid,text)
+get_merchant_deliveries(uuid,text)

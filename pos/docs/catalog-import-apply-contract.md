@@ -56,7 +56,7 @@ Two of these exist only because of the gap between preview and apply: `adopted` 
 ## What this contract does not cover
 
 - **Two applies at once.** Two devices applying at the same instant can still interleave; the contract makes each apply atomic and re-reading, which narrows the window to the transaction, and says nothing about ordering between two applies. If that becomes real, it needs a per-shop apply lock, and that is its own change.
-- **The push to the platform.** Local first; the platform push is a later step with its own contract, and it will have the same gap to answer for.
+- **The push to the platform.** Local first; the platform push is a later step with its own contract, and it will have the same gap to answer for. Until it lands, what the import wrote on this device must not be lost to the sync pull that runs on every launch: a created product carries a `local-` id (never removed by a full pull), an update records the fields it filled in as the row's import override, a pull re-applies those fields over the server's older values and keeps the row when the server does not return it or tombstones it, and the screens say the import is on this device only until the push. The push, when it comes, is what clears the override.
 - **The merchant's undo.** There is none. A plan applied twice with a changed file is two changes to the catalogue, and the record of what happened is the apply result.
 
 ## Where this is implemented

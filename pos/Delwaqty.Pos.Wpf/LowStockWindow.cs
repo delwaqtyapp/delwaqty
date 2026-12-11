@@ -22,6 +22,10 @@ namespace Delwaqty.Pos.Wpf
             Height = 360,
             Margin = new Thickness(0, 8, 0, 8),
         };
+        // The rows on screen. Copy reads THIS snapshot, never the threshold box:
+        // what the merchant sees is what the supplier gets, even if the box was
+        // edited (or mistyped) after the last refresh.
+        private System.Collections.Generic.List<LowStockReport.Row> _displayed;
         private readonly TextBlock _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = System.Windows.Media.Brushes.DarkSlateGray };
 
         public sealed class Row
@@ -70,22 +74,19 @@ namespace Delwaqty.Pos.Wpf
             Loaded += (s, e) => Reload();
         }
 
-        private decimal Threshold()
-        {
-            decimal v;
-            return decimal.TryParse(_threshold.Text, NumberStyles.Number, CultureInfo.InvariantCulture, out v) && v >= 0
-                ? v
-                : 5m;
-        }
-
-        private System.Collections.Generic.List<LowStockReport.Row> Current()
-        {
-            return LowStockReport.Build(_products.All(), Threshold());
-        }
-
         private void Reload()
         {
-            var rows = Current();
+            decimal threshold;
+            if (!LowStockReport.TryParseThreshold(_threshold.Text, out threshold))
+            {
+                // Refused, visibly: the list on screen stays as it was. A comma
+                // ("2,5") or any unreadable text must never silently become a
+                // different threshold (25, or a default 5) in the list or the order.
+                _status.Text = "حد التنبيه مش مقروء: اكتبه بالأرقام وبنقطة عشرية (مثال: 2.5) — القائمة المعروضة زي ما هى.";
+                return;
+            }
+            var rows = LowStockReport.Build(_products.All(), threshold);
+            _displayed = rows;
             var view = new System.Collections.Generic.List<Row>();
             foreach (var r in rows)
             {
@@ -105,8 +106,13 @@ namespace Delwaqty.Pos.Wpf
 
         private void CopyOrder()
         {
+            if (_displayed == null)
+            {
+                _status.Text = "اضغط تحديث الأول عشان القائمة تتعرض، وبعدين انسخ الطلب.";
+                return;
+            }
             var text = LowStockReport.ToSupplierText(
-                Current(), null, DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                _displayed, null, DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
             Clipboard.SetText(text);
             _status.Text = "اتنسخ الطلب — الصقه للمورد في واتساب أو أى مكان.";
         }

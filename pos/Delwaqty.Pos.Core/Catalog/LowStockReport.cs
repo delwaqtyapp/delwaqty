@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using Delwaqty.Pos.Core.Text;
 
 namespace Delwaqty.Pos.Core.Catalog
 {
@@ -25,7 +26,8 @@ namespace Delwaqty.Pos.Core.Catalog
             public RetailProduct Product;
             public decimal Stock;
             public bool IsOut { get { return Stock <= 0m; } }
-            /// <summary>Enough to bring the shelf back to twice the threshold; never negative.</summary>
+            /// <summary>Enough to bring the shelf back to twice the threshold; at least one
+            /// unit, so a zero threshold never suggests ordering zero of an out-of-stock item.</summary>
             public decimal SuggestedQty;
         }
 
@@ -38,11 +40,28 @@ namespace Delwaqty.Pos.Core.Catalog
                 {
                     Product = p,
                     Stock = p.Stock.Value,
-                    SuggestedQty = Math.Max(0m, threshold * 2m - p.Stock.Value),
+                    SuggestedQty = Math.Max(1m, threshold * 2m - p.Stock.Value),
                 })
                 .OrderBy(r => r.Stock)
                 .ThenBy(r => DisplayName(r.Product), StringComparer.Ordinal)
                 .ToList();
+        }
+
+        /// <summary>
+        /// Read the alert threshold the merchant typed. MoneyText.TryParse is the one
+        /// reader: it refuses a comma instead of reading it as a thousands separator,
+        /// so "2,5" is a visible refusal, never a silent 25 (and "12,5" never 125) -
+        /// the same factor-of-ten defect MoneyText exists to close. Unreadable, blank
+        /// or negative input returns false; the caller must say so and keep showing
+        /// the previous list, never fall back to a default the merchant did not type.
+        /// </summary>
+        public static bool TryParseThreshold(string text, out decimal threshold)
+        {
+            threshold = 0m;
+            decimal v;
+            if (!MoneyText.TryParse(text, out v) || v < 0m) return false;
+            threshold = v;
+            return true;
         }
 
         public static string DisplayName(RetailProduct p)

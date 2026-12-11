@@ -72,6 +72,43 @@ namespace Delwaqty.Pos.Core.Tests
             Assert.Contains("لا توجد نواقص", text);
         }
 
+        [Theory]
+        [InlineData("2,5")]   // comma: refused, never read as 25
+        [InlineData("12,5")]  // comma: refused, never read as 125
+        [InlineData("abc")]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("-1")]
+        [InlineData(null)]
+        public void Threshold_Unreadable_Is_Refused_Not_Defaulted(string text)
+        {
+            decimal v;
+            Assert.False(LowStockReport.TryParseThreshold(text, out v));
+        }
+
+        [Theory]
+        [InlineData("2.5", 2.5)]
+        [InlineData("12.5", 12.5)]
+        [InlineData("5", 5)]
+        [InlineData("0", 0)]
+        [InlineData(" 3 ", 3)]
+        public void Threshold_Reads_A_Decimal_Point(string text, double expected)
+        {
+            decimal v;
+            Assert.True(LowStockReport.TryParseThreshold(text, out v));
+            Assert.Equal((decimal)expected, v);
+        }
+
+        [Fact]
+        public void Zero_Threshold_Never_Suggests_Ordering_Zero()
+        {
+            var rows = LowStockReport.Build(new[] { P("a", "زيت", 0) }, threshold: 0);
+            Assert.Single(rows);
+            Assert.True(rows[0].SuggestedQty > 0m);
+            var text = LowStockReport.ToSupplierText(rows, null, null);
+            Assert.DoesNotContain("المطلوب: 0", text);
+        }
+
         [Fact]
         public void Null_Inputs_Do_Not_Throw()
         {

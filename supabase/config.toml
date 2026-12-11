@@ -47,3 +47,12 @@ verify_jwt = true
 
 [functions.cashier-staff-login]
 verify_jwt = true
+
+# Inbound Meta webhook: the provider cannot present a Supabase user/anon
+# JWT, so gateway JWT verification must stay OFF (matching the live staging
+# deployment). The function authenticates deliveries itself: GET checks
+# hub.verify_token and POST requires a valid X-Hub-Signature-256 HMAC
+# (WHATSAPP_APP_SECRET), failing closed when the secret is missing. Pinned
+# here so a repo redeploy cannot flip it on and break inbound webhooks.
+[functions.whatsapp-webhook]
+verify_jwt = false

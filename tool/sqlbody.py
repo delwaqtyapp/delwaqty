@@ -745,6 +745,19 @@ def _rewrite_target(toks: Sequence[Token], call_open: int) -> Optional[str]:
     agrees with nothing.
     """
     start = _statement_start(toks, call_open)
+    # `EXECUTE replace(body, anchor, replacement);` installs a body in one statement and is
+    # the form 1256 and its neighbours use: the anchors are constants declared at the top of
+    # the block, so the pair is readable even though no variable is assigned here. Without
+    # this branch those files counted as zero rewrites - not refused, not visible, which is
+    # the one outcome a sweep must not produce.
+    if _is_word(toks[start], "execute"):
+        head = start + 1
+        if (head + 1 < len(toks) and _is_word(toks[head], "replace")
+                and toks[head + 1].kind == PUNCT and toks[head + 1].value == "("):
+            close = _match_paren(toks, head + 1)
+            if close + 1 < len(toks) and toks[close + 1].kind == PUNCT and toks[close + 1].value == ";":
+                return "<execute>"
+        return None
     if not (toks[start].kind == WORD and start + 1 < len(toks)
             and toks[start + 1].kind == PUNCT and toks[start + 1].value == ":="):
         return None
@@ -1049,12 +1062,14 @@ class Sweep:
     pairs: int = 0
     anchors: int = 0
     refusals: List[Tuple[str, str]] = field(default_factory=list)
+    unreadable: List[Tuple[str, str]] = field(default_factory=list)
 
     def report(self) -> str:
         return ("sqlbody sweep: %d file(s) read, %d body/bodies, %d DO block(s), "
-                "%d replace pair(s), %d assert anchor(s), %d refusal(s)"
+                "%d replace pair(s), %d assert anchor(s), %d refusal(s), "
+                "%d file(s) this module cannot see"
                 % (self.files, self.bodies, self.blocks, self.pairs, self.anchors,
-                   len(self.refusals)))
+                   len(self.refusals), len(self.unreadable)))
 
 
 def sweep(directory: str) -> Sweep:
@@ -1071,7 +1086,8 @@ def sweep(directory: str) -> Sweep:
         result.files += 1
         try:
             text = read_text(path)
-            result.bodies += sum(len(bodies) for bodies in function_bodies(text).values())
+            file_bodies = sum(len(bodies) for bodies in function_bodies(text).values())
+            file_pairs = 0
             toks = tokens(text)
             for index, token in enumerate(toks):
                 if token.kind != LITERAL or index == 0:
@@ -1079,11 +1095,54 @@ def sweep(directory: str) -> Sweep:
                 if not _is_word(toks[index - 1], "do"):
                     continue
                 result.blocks += 1
-                result.pairs += len(replace_pairs(token.value))
+                pairs = replace_pairs(token.value)
+                file_pairs += len(pairs)
                 result.anchors += len(assert_anchors(token.value))
+            result.bodies += file_bodies
+            result.pairs += file_pairs
+            # A file that fetches a body and rewrites it, but in which this module finds
+            # neither an installed body nor one rewrite it can read, is not a file with
+            # nothing in it: it is a file whose effect is invisible here. Saying so is the
+            # difference between a count and a claim. 1344's array-indexed loop was refused
+            # outright and the refusal was the signal; the eighteen files this names are the
+            # same defect with the signal missing.
+            if file_bodies == 0 and file_pairs == 0 and "pg_get_functiondef" in text:
+                result.unreadable.append((path, "fetches a function body but nothing in it is "
+                                                "visible here: no CREATE FUNCTION and no replace() "
+                                                "with literal arguments"))
         except SqlBodyError as error:
-            result.refusals.append((path, str(error)))
+            message = str(error)
+            if message.startswith("cannot read "):
+                # Not a malformed file: a rewrite whose arguments this module cannot evaluate.
+                # Same consequence as the branch above - whatever it installs is invisible -
+                # so it is the same class and it is named with the same voice.
+                result.unreadable.append((path, message))
+            else:
+                result.refusals.append((path, message))
     return result
+
+
+def read_baseline(path: str) -> List[str]:
+    """The files a sweep is allowed not to see, one per line, # comments ignored."""
+    out: List[str] = []
+    with open(path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                out.append(line)
+    return out
+
+
+def compare_unreadable(found: Sequence[str], baseline: Sequence[str]) -> Tuple[List[str], List[str]]:
+    """(new, stale) - the files not in the baseline, and the baseline entries nothing needs.
+
+    A baseline that only grows is a suppression list. New entries fail so a new file cannot
+    arrive invisible; stale entries fail so a file that became readable is removed from the
+    list rather than staying there as permission nobody revisits.
+    """
+    known = set(baseline)
+    seen = set(found)
+    return ([p for p in found if p not in known], [p for p in baseline if p not in seen])
 
 
 def read_text(path: str) -> str:
@@ -1117,6 +1176,7 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
 
     sweep_cmd = sub.add_parser("sweep", help="read every migration in a directory")
     sweep_cmd.add_argument("directory")
+    sweep_cmd.add_argument("--baseline", help="files this sweep is allowed not to see")
 
     chain_cmd = sub.add_parser("chain", help="replay several files in order")
     chain_cmd.add_argument("files", nargs="+")
@@ -1161,7 +1221,26 @@ def _main(argv: Optional[Sequence[str]] = None) -> int:
         print(result.report())
         for path, message in result.refusals:
             print("refused: %s: %s" % (path, message))
-        return 0 if result.files and not result.refusals else 1
+        for path, message in result.unreadable:
+            print("unreadable: %s: %s, so whatever it installs is outside every later replay"
+                  % (path, message))
+        failed = not result.files or bool(result.refusals)
+        if args.baseline:
+            found = [path for path, _ in result.unreadable]
+            prefix = args.directory.rstrip("/") + "/"
+            baseline = [p for p in read_baseline(args.baseline) if p.startswith(prefix)]
+            new, stale = compare_unreadable(found, baseline)
+            for path in new:
+                print("unbaselined: %s: not in %s - a file this module cannot see needs either "
+                      "a readable form or an entry there, and the list is not where new ones go"
+                      % (path, args.baseline))
+            for path in stale:
+                print("stale baseline entry: %s: this file is readable now, remove the entry"
+                      % path)
+            failed = failed or bool(new) or bool(stale)
+        elif result.unreadable:
+            failed = True
+        return 0 if not failed else 1
 
     if args.command == "chain":
         print(replay_chain(args.files, args.function).report())

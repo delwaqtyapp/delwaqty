@@ -36,6 +36,11 @@
 -- 788 is wrong and this file is right; a reader who reverts this to match 788 restores a guard
 -- that never refuses.
 --
+-- ROLLBACK. supabase/rollback/1092_delivery_recipient_contact_restore_rollback.sql reverses
+-- every function this file replaces and drops the policy and the two helpers. It does NOT
+-- drop orders.recipient_name or order_recipient_phones: those hold real recipient details,
+-- and 788's rollback made the same choice for the same reason.
+--
 -- What removing it costs, plainly: an order created before 788, with no stored recipient phone
 -- and no profile phone, now dispatches with an empty recipient number and the captain cannot call
 -- the customer. Orders created after 788 are unaffected - their number is stored in

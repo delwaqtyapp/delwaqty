@@ -77,7 +77,7 @@ abstract final class AppColors {
   static const Color textPrimary = Color(0xFF1A1035);
 
   /// Muted slate used for secondary / helper text.
-  static const Color textMuted = Color(0xFF6B7280);
+  static const Color textMuted = Color(0xFF5F6672);
 
   /// Subtle border used on light input / card outlines.
   static const Color borderSubtle = Color(0xFFE5E7EB);

@@ -72,7 +72,7 @@ class AdminKpiCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13,
-                          color: Color(0xFF6B7280),
+                          color: AppColors.textMuted,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -118,12 +118,12 @@ class AdminInfoRow extends ConsumerWidget {
     return Row(
       children: [
         if (icon != null) ...[
-          Icon(icon, size: 16, color: const Color(0xFF6B7280)),
+          Icon(icon, size: 16, color: AppColors.textMuted),
           const SizedBox(width: 6),
         ],
         Text(
           label,
-          style: const TextStyle(fontSize: 13, color: Color(0xFF6B7280)),
+          style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
         ),
         const Spacer(),
         Flexible(

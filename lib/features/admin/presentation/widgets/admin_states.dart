@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -20,7 +21,7 @@ class AdminLoadingState extends StatelessWidget {
             child: CircularProgressIndicator(strokeWidth: 3),
           ),
           const SizedBox(height: 12),
-          Text(label, style: const TextStyle(color: Color(0xFF6B7280))),
+          Text(label, style: const TextStyle(color: AppColors.textMuted)),
         ],
       ),
     );
@@ -48,7 +49,7 @@ class AdminEmptyState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF6B7280)),
+            style: const TextStyle(color: AppColors.textMuted),
           ),
         ],
       ),
@@ -73,7 +74,7 @@ class AdminErrorState extends StatelessWidget {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFF6B7280)),
+            style: const TextStyle(color: AppColors.textMuted),
           ),
           if (onRetry != null) ...[
             const SizedBox(height: 12),

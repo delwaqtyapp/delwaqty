@@ -31,6 +31,7 @@ import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
 import 'package:delwaqty/services/realtime/realtime_channel_constants.dart';
 import 'package:delwaqty/services/realtime/realtime_service.dart';
+import 'package:delwaqty/services/push_notification/new_order_alert.dart';
 
 final _merchantIdProvider = providerMerchantIdProvider;
 
@@ -96,6 +97,22 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final ordersAsync = ref.watch(_ordersProvider);
+    // Keep the repeating new-order alert in sync with the live order
+    // list: it plays while a new (pending) order exists and stops when
+    // none remains (accepted, rejected or cancelled). Only when the
+    // list actually shows pending orders (no filter, or the pending
+    // filter) — any other filter hides them.
+    ref.listen(_ordersProvider, (_, next) {
+      final filter = ref.read(_ordersFilterProvider);
+      if (filter != null && filter != 'pending') return;
+      next.whenData((orders) {
+        unawaited(
+          NewOrderAlert.sync(
+            orders.where((o) => o.status == 'pending').map((o) => o.id),
+          ),
+        );
+      });
+    });
 
     return Scaffold(
       appBar: AppBar(
@@ -205,6 +222,9 @@ class _MerchantOrdersPageState extends ConsumerState<MerchantOrdersPage> {
                             messenger.hideCurrentSnackBar();
                             try {
                               await repo.updateOrderStatus(order.id, status);
+                              if (status != 'pending') {
+                                unawaited(NewOrderAlert.stop(order.id));
+                              }
                               ref.invalidate(_ordersProvider);
                               messenger.showTrackedSnackBar(
                                 SnackBar(

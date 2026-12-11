@@ -1217,3 +1217,25 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+
+      - name: Drop the two-session probe logins
+        if: always() && needs.changes.outputs.db != 'false'
+        # A two-session test needs a login of its own: pg_hba demands a password on
+        # every route into this database, and a SQL file cannot read the password
+        # the harness holds in its own connection URL. So a file that needs a second
+        # session creates a throwaway login, grants it authenticated, and drops it
+        # at the end. The end is the problem: a file that fails midway never reaches
+        # its own cleanup, and the login it made is a LOGIN that can execute the
+        # doors. This runs whether the suite passed or failed, and drops every login
+        # that follows the naming convention rather than one file's name, so the
+        # next two-session test inherits the cleanup instead of repeating it.
+        run: |
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          for r in $(psql "$DB" -At -c "select rolname from pg_roles where rolname like 'zz!_%!_probe' escape '!'"); do
+            echo "dropping leftover probe login $r"
+            # No `|| true`. This step runs under `if: always()` so that it is not skipped when the
+            # suite failed, and a cleanup that cannot fail is a cleanup nobody can trust: a login
+            # that survives a failed drop is a LOGIN that can execute the doors. `if exists` already
+            # covers the one legitimate miss, a role dropped by an earlier run.
+            psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
+          done

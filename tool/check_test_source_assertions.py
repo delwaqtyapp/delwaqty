@@ -40,6 +40,14 @@ literal beside a read of a source object, not a read of a source object on its o
 Files that capture a source md5 and pin no hash are printed, not failed, so the
 population stays visible instead of disappearing from the report.
 
+THE BASELINE MOVES WITH THE RULE, IN THE SAME COMMIT. Narrowing what counts as a
+pin makes baseline lines stale - the checker then says "is in the baseline and no
+longer asserts on source text: delete the line" - and deleting those lines is only
+correct where the new rule is. On a branch that still carries the old classifier the
+same files are flagged, so the deletion turns them into new violations instead. A
+branch with the rule and not the baseline, or the baseline and not the rule, fails in
+opposite directions and both look like a defect in whichever half moved second.
+
 What it cannot distinguish, stated so nobody reads more into a pass than is there:
 * a 32-hex literal in the file that has nothing to do with the body it also reads
   (a blob hash, a checksum of a fixture) is treated as a pin. Over-flagging is the

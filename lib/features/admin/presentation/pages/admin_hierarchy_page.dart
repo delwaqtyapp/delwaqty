@@ -6,7 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
 import 'package:delwaqty/features/admin/financial/presentation/providers/admin_financial_providers.dart';
-import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/admin_role_assignment_flow.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/scoped_region_picker.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/constants/app_constants.dart';
 import 'package:delwaqty/features/admin/domain/entities/admin_models.dart';
@@ -448,8 +449,9 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
                         onPressed: () async {
-                          final picked = await RegionPickerSheet.show(
+                          final picked = await showScopedRegionPicker(
                             ctx,
+                            ref,
                             selectedRegionId: selectedRegionId,
                           );
                           if (picked != null && ctx.mounted) {
@@ -502,13 +504,21 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
 
       try {
         final client = Supabase.instance.client;
-        await client.rpc(
-          'assign_admin_role',
-          params: {'p_email': identifier, 'p_role': result['role']},
-        );
-
+        // 1303: the promotion carries the branch the dialog already collected,
+        // so the RPC never mints an admin with no region assignment. The
+        // follow-up call below still runs for the profile bookkeeping it does
+        // (users.region_id, user_region_preferences).
         final regionId = result['region_id'] as String?;
         final regionName = result['region_name'] as String?;
+        await client.rpc(
+          'assign_admin_role',
+          params: {
+            'p_email': identifier,
+            'p_role': result['role'],
+            if (regionId != null && regionId.isNotEmpty)
+              'p_region_id': regionId,
+          },
+        );
         if (regionId != null && regionId.isNotEmpty) {
           try {
             await client.rpc(
@@ -590,24 +600,27 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
       },
     ).then((newRole) async {
       if (newRole == null) return;
-      try {
-        final client = Supabase.instance.client;
-        await client.rpc(
+      final fullName = (admin['full_name'] as String?)?.trim() ?? '';
+      final saved = await showAdminRoleAssignmentFlow(
+        context,
+        ref: ref,
+        memberLabel: fullName.isEmpty ? email : fullName,
+        roleDb: newRole,
+        isPromotion: false,
+        currentRegionId: admin['region_id'] as String?,
+        assignRole: (role, regionId) => Supabase.instance.client.rpc(
           'assign_admin_role',
-          params: {'p_email': email, 'p_role': newRole},
-        );
-        if (mounted) {
-          ScaffoldMessenger.of(context)
-              .showTrackedSnackBar(SnackBar(content: Text(l10n.roleUpdated)));
-          unawaited(_loadData());
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showTrackedSnackBar(
-            SnackBar(content: Text(adminActionErrorText(context, e))),
-          );
-        }
-      }
+          params: {'p_email': email, 'p_role': role, 'p_region_id': ?regionId},
+        ),
+        assignRegion: (regionId) => Supabase.instance.client.rpc(
+          'admin_assign_region_by_id',
+          params: {'p_email': email, 'p_region_id': regionId},
+        ),
+      );
+      if (!saved || !mounted) return;
+      ScaffoldMessenger.of(context)
+          .showTrackedSnackBar(SnackBar(content: Text(l10n.roleUpdated)));
+      unawaited(_loadData());
     });
   }
 
@@ -616,8 +629,9 @@ class _AdminHierarchyPageState extends ConsumerState<AdminHierarchyPage> {
     AppLocalizations l10n,
   ) async {
     final email = admin['email'] as String;
-    final region = await RegionPickerSheet.show(
+    final region = await showScopedRegionPicker(
       context,
+      ref,
       selectedRegionId: admin['region_id'] as String?,
     );
     if (region == null || !mounted) return;

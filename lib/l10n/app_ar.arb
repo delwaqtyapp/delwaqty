@@ -5302,5 +5302,29 @@
   "reversalReasonHint": "ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.",
   "@reversalReasonHint": {
     "description": "تلميح تحت حقل سبب إلغاء الرفض."
-  }
+  },
+  "adminRoleFlowTitle": "الدور والفرع",
+  "@adminRoleFlowTitle": {"description": "عنوان خطوة تعيين دور المشرف والفرع الذي يديره."},
+  "adminRoleFlowPerson": "العضو",
+  "@adminRoleFlowPerson": {"description": "اسم الشخص الذي يتم تعيينه."},
+  "adminRoleFlowRole": "الدور",
+  "@adminRoleFlowRole": {"description": "الدور الذي يتم تعيينه."},
+  "adminRoleFlowBranchStep": "١. الفرع الذي يديره المشرف",
+  "@adminRoleFlowBranchStep": {"description": "الخطوة الأولى في تعيين المشرف."},
+  "adminRoleFlowConfirmStep": "٢. التأكيد",
+  "@adminRoleFlowConfirmStep": {"description": "الخطوة الثانية في تعيين المشرف."},
+  "adminRoleFlowBranchHintNew": "لن نختار فرع بدالك. اختار الفرع اللي المشرف هيديره — والمتاح لك هو الفروع اللي في نطاقك بس.",
+  "@adminRoleFlowBranchHintNew": {"description": "تلميح خطوة الفرع لما العضو ملهوش فرع."},
+  "adminRoleFlowBranchHintExisting": "ده فرعه الحالي. اختار فرع تاني لو عايز تنقله، أو سيبه زي ما هو.",
+  "@adminRoleFlowBranchHintExisting": {"description": "تلميح خطوة الفرع لما المشرف له فرع بالفعل."},
+  "adminRoleConfirmSentence": "سيتم تعيين {member} بصفة {role} على {branch}.",
+  "@adminRoleConfirmSentence": {"description": "جملة التأكيد التي تذكر الشخص والدور والفرع بالكلام."},
+  "adminRoleConfirmNote": "الدور والفرع بيتحفظوا مع بعض، ومفيش أي حاجة هتتغير قبل ما تأكد.",
+  "@adminRoleConfirmNote": {"description": "ملاحظة تحت جملة التأكيد."},
+  "adminRegionRequiredSentence": "لازم تختار فرع للمشرف قبل ما تعيّنه. اختار الفرع اللي هيديره، وبعدها أكّد تاني.",
+  "@adminRegionRequiredSentence": {"description": "جملة رفض السيرفر REGION_REQUIRED (مايجريشن ١٣٠٣)."},
+  "posStockOptionalHint": "سيبه فاضي لو المنتج مش متتبَّع بالمخزون: المنتج غير المتتبَّع بيتاح دايماً وكميته مبتنقصش.",
+  "@posStockOptionalHint": {"description": "تلميح تحت خانة الكمية في الإضافة السريعة."},
+  "invalidQuantity": "اكتب عدد صحيح من الوحدات، أو سيبه فاضي",
+  "@invalidQuantity": {"description": "رسالة خطأ لخانة الكمية."}
 }

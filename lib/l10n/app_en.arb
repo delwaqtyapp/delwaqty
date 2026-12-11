@@ -5599,5 +5599,29 @@
   "reversalReasonHint": "What changed since the refusal? This is recorded in the audit.",
   "@reversalReasonHint": {
     "description": "Hint under the reversal reason field."
-  }
+  },
+  "adminRoleFlowTitle": "Role and branch",
+  "@adminRoleFlowTitle": {"description": "Title of the flow that assigns an admin role and the branch it runs."},
+  "adminRoleFlowPerson": "Member",
+  "@adminRoleFlowPerson": {"description": "Label for the person being promoted or re-roled."},
+  "adminRoleFlowRole": "Role",
+  "@adminRoleFlowRole": {"description": "Label for the role being assigned."},
+  "adminRoleFlowBranchStep": "1. The branch this admin runs",
+  "@adminRoleFlowBranchStep": {"description": "First step of the admin role flow."},
+  "adminRoleFlowConfirmStep": "2. Confirm",
+  "@adminRoleFlowConfirmStep": {"description": "Second step of the admin role flow."},
+  "adminRoleFlowBranchHintNew": "No branch is chosen for you. Pick the branch this admin will run; only branches inside your own scope can be picked.",
+  "@adminRoleFlowBranchHintNew": {"description": "Hint on the branch step when the member has no branch yet."},
+  "adminRoleFlowBranchHintExisting": "This is their branch today. Pick another one to move them, or keep it.",
+  "@adminRoleFlowBranchHintExisting": {"description": "Hint on the branch step when the admin already has a branch."},
+  "adminRoleConfirmSentence": "{member} will be {role} for {branch}.",
+  "@adminRoleConfirmSentence": {"description": "The confirmation sentence naming the person, the role and the branch in words.", "placeholders": {"member": {"type": "String"}, "role": {"type": "String"}, "branch": {"type": "String"}}},
+  "adminRoleConfirmNote": "The role and the branch are saved together, and nothing changes until you confirm.",
+  "@adminRoleConfirmNote": {"description": "Note under the confirmation sentence."},
+  "adminRegionRequiredSentence": "This member needs a branch before they can become an admin. Pick the branch they will run, then confirm again.",
+  "@adminRegionRequiredSentence": {"description": "Sentence for the server refusal REGION_REQUIRED (migration 1303)."},
+  "posStockOptionalHint": "Leave it empty if the product is not stock-tracked: an untracked product is always sellable and its quantity is never decremented.",
+  "@posStockOptionalHint": {"description": "Hint under the quick-add quantity field on the till."},
+  "invalidQuantity": "Please enter a whole number of units, or leave it empty",
+  "@invalidQuantity": {"description": "Validation message for a quantity field."}
 }

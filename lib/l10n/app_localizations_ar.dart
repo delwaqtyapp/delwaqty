@@ -13141,4 +13141,47 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get reversalReasonHint =>
       'ما الذي تغيّر منذ الرفض؟ يُسجَّل هذا في سجل التدقيق.';
+
+  @override
+  String get adminRoleFlowTitle => 'الدور والفرع';
+
+  @override
+  String get adminRoleFlowPerson => 'العضو';
+
+  @override
+  String get adminRoleFlowRole => 'الدور';
+
+  @override
+  String get adminRoleFlowBranchStep => '١. الفرع الذي يديره المشرف';
+
+  @override
+  String get adminRoleFlowConfirmStep => '٢. التأكيد';
+
+  @override
+  String get adminRoleFlowBranchHintNew =>
+      'لن نختار فرع بدالك. اختار الفرع اللي المشرف هيديره — والمتاح لك هو الفروع اللي في نطاقك بس.';
+
+  @override
+  String get adminRoleFlowBranchHintExisting =>
+      'ده فرعه الحالي. اختار فرع تاني لو عايز تنقله، أو سيبه زي ما هو.';
+
+  @override
+  String adminRoleConfirmSentence(String member, String role, String branch) {
+    return 'سيتم تعيين $member بصفة $role على $branch.';
+  }
+
+  @override
+  String get adminRoleConfirmNote =>
+      'الدور والفرع بيتحفظوا مع بعض، ومفيش أي حاجة هتتغير قبل ما تأكد.';
+
+  @override
+  String get adminRegionRequiredSentence =>
+      'لازم تختار فرع للمشرف قبل ما تعيّنه. اختار الفرع اللي هيديره، وبعدها أكّد تاني.';
+
+  @override
+  String get posStockOptionalHint =>
+      'سيبه فاضي لو المنتج مش متتبَّع بالمخزون: المنتج غير المتتبَّع بيتاح دايماً وكميته مبتنقصش.';
+
+  @override
+  String get invalidQuantity => 'اكتب عدد صحيح من الوحدات، أو سيبه فاضي';
 }

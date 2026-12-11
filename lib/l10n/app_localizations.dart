@@ -24461,6 +24461,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'What changed since the refusal? This is recorded in the audit.'**
   String get reversalReasonHint;
+
+  /// Title of the flow that assigns an admin role and the branch it runs.
+  ///
+  /// In en, this message translates to:
+  /// **'Role and branch'**
+  String get adminRoleFlowTitle;
+
+  /// Label for the person being promoted or re-roled.
+  ///
+  /// In en, this message translates to:
+  /// **'Member'**
+  String get adminRoleFlowPerson;
+
+  /// Label for the role being assigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Role'**
+  String get adminRoleFlowRole;
+
+  /// First step of the admin role flow.
+  ///
+  /// In en, this message translates to:
+  /// **'1. The branch this admin runs'**
+  String get adminRoleFlowBranchStep;
+
+  /// Second step of the admin role flow.
+  ///
+  /// In en, this message translates to:
+  /// **'2. Confirm'**
+  String get adminRoleFlowConfirmStep;
+
+  /// Hint on the branch step when the member has no branch yet.
+  ///
+  /// In en, this message translates to:
+  /// **'No branch is chosen for you. Pick the branch this admin will run; only branches inside your own scope can be picked.'**
+  String get adminRoleFlowBranchHintNew;
+
+  /// Hint on the branch step when the admin already has a branch.
+  ///
+  /// In en, this message translates to:
+  /// **'This is their branch today. Pick another one to move them, or keep it.'**
+  String get adminRoleFlowBranchHintExisting;
+
+  /// The confirmation sentence naming the person, the role and the branch in words.
+  ///
+  /// In en, this message translates to:
+  /// **'{member} will be {role} for {branch}.'**
+  String adminRoleConfirmSentence(String member, String role, String branch);
+
+  /// Note under the confirmation sentence.
+  ///
+  /// In en, this message translates to:
+  /// **'The role and the branch are saved together, and nothing changes until you confirm.'**
+  String get adminRoleConfirmNote;
+
+  /// Sentence for the server refusal REGION_REQUIRED (migration 1303).
+  ///
+  /// In en, this message translates to:
+  /// **'This member needs a branch before they can become an admin. Pick the branch they will run, then confirm again.'**
+  String get adminRegionRequiredSentence;
+
+  /// Hint under the quick-add quantity field on the till.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave it empty if the product is not stock-tracked: an untracked product is always sellable and its quantity is never decremented.'**
+  String get posStockOptionalHint;
+
+  /// Validation message for a quantity field.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a whole number of units, or leave it empty'**
+  String get invalidQuantity;
 }
 
 class _AppLocalizationsDelegate

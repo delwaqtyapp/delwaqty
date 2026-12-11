@@ -109,15 +109,13 @@ class GlassDialog extends StatelessWidget {
                     const SizedBox(height: AppSpacing.d12),
                   ],
                   Flexible(
-                    child: SingleChildScrollView(
-                      child: DefaultTextStyle(
-                        style:
-                            theme.textTheme.bodyMedium?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ) ??
-                            const TextStyle(),
-                        child: content,
-                      ),
+                    child: _GlassDialogBody(
+                      style:
+                          theme.textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ) ??
+                          const TextStyle(),
+                      child: content,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.d16),
@@ -179,39 +177,133 @@ class GlassDialogActions extends StatelessWidget {
 
   final List<Widget> actions;
 
-  static const _patch = ButtonStyle(
-    minimumSize: WidgetStatePropertyAll(Size(0, AppSpacing.d48)),
-    padding: WidgetStatePropertyAll(
-      EdgeInsetsDirectional.symmetric(horizontal: AppSpacing.d8),
-    ),
-  );
+  /// The patch scales with the text: a label at 2x is twice as tall, and a
+  /// pill whose padding stayed at 1x leaves a descender sitting across its
+  /// lower edge. Capped at 2x so a 3x system setting does not turn the row
+  /// into a column of towers.
+  static ButtonStyle _patchOf(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 2.0);
+    return ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, AppSpacing.d48 * scale)),
+      // Zero at 1x, so the default-size dialog lays out exactly as it always
+      // has: only the growth past 1x adds the room a taller label needs.
+      padding: WidgetStatePropertyAll(
+        EdgeInsetsDirectional.symmetric(
+          horizontal: AppSpacing.d8,
+          vertical: AppSpacing.d8 * (scale - 1.0),
+        ),
+      ),
+    );
+  }
 
-  static ButtonStyle _merge(ButtonStyle? base) =>
-      base == null ? _patch : base.merge(_patch);
+  static ButtonStyle _merge(ButtonStyle? base, ButtonStyle patch) =>
+      base == null ? patch : base.merge(patch);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final patch = _patchOf(context);
     return Theme(
       data: theme.copyWith(
         textButtonTheme: TextButtonThemeData(
-          style: _merge(theme.textButtonTheme.style),
+          style: _merge(theme.textButtonTheme.style, patch),
         ),
         filledButtonTheme: FilledButtonThemeData(
-          style: _merge(theme.filledButtonTheme.style),
+          style: _merge(theme.filledButtonTheme.style, patch),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
-          style: _merge(theme.outlinedButtonTheme.style),
+          style: _merge(theme.outlinedButtonTheme.style, patch),
         ),
       ),
-      child: Row(
-        children: [
-          for (var i = 0; i < actions.length; i++) ...[
-            if (i > 0) const SizedBox(width: AppSpacing.d12),
-            Expanded(child: actions[i]),
-          ],
-        ],
-      ),
+      // Two labels stop sharing the width once the text is large: "Confirm"
+      // beside "Back" at 2x on a 320dp dialog wraps inside its pill and the
+      // pill collapses around it, on the one button that commits the action.
+      // Past 1.3x the row becomes a column of full-width buttons instead -
+      // nothing shrunk to fit, nothing wrapped inside a shape.
+      child: MediaQuery.textScalerOf(context).scale(1.0) > 1.3
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(height: AppSpacing.d8),
+                  actions[i],
+                ],
+              ],
+            )
+          : Row(
+              children: [
+                for (var i = 0; i < actions.length; i++) ...[
+                  if (i > 0) const SizedBox(width: AppSpacing.d12),
+                  Expanded(child: actions[i]),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+/// The dialog body: a plain scroll view until the content is taller than the
+/// space it has. Only then does it fade at the fold and reserve room under the
+/// last line, so a body that fits keeps the layout it always had (the fade and
+/// the padding change pixels, and a dialog that fits has nothing to fade).
+class _GlassDialogBody extends StatefulWidget {
+  const _GlassDialogBody({required this.style, required this.child});
+
+  final TextStyle style;
+  final Widget child;
+
+  @override
+  State<_GlassDialogBody> createState() => _GlassDialogBodyState();
+}
+
+class _GlassDialogBodyState extends State<_GlassDialogBody> {
+  final _controller = ScrollController();
+  bool _overflows = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// Measured after layout, because whether the body overflows is only known
+  /// once it has been laid out, and it changes when the content or the text
+  /// scale does.
+  void _scheduleOverflowCheck() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final overflows = _controller.position.maxScrollExtent > 0;
+      if (overflows != _overflows) setState(() => _overflows = overflows);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _scheduleOverflowCheck();
+    final body = SingleChildScrollView(
+      controller: _controller,
+      padding: _overflows
+          ? const EdgeInsets.only(bottom: AppSpacing.d20)
+          : EdgeInsets.zero,
+      child: DefaultTextStyle(style: widget.style, child: widget.child),
+    );
+    if (!_overflows) return body;
+    // A line cut by a hard edge reads as a rendering bug; a fade reads as
+    // "there is more below".
+    return ShaderMask(
+      shaderCallback: (rect) {
+        final fade = rect.height <= 0
+            ? 0.0
+            : (AppSpacing.d20 / rect.height).clamp(0.0, 0.5);
+        return LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [Colors.white, Colors.white, Colors.transparent],
+          stops: [0.0, 1.0 - fade, 1.0],
+        ).createShader(rect);
+      },
+      blendMode: BlendMode.dstIn,
+      child: body,
     );
   }
 }

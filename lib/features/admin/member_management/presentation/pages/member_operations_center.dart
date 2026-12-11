@@ -15,7 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:delwaqty/features/_shared/regions/presentation/widgets/region_picker_sheet.dart';
+import 'package:delwaqty/features/admin/presentation/widgets/scoped_region_picker.dart';
 import 'package:delwaqty/features/admin/admin_shell.dart';
 import 'package:delwaqty/features/admin/member_management/domain/entities/member.dart';
 import 'package:delwaqty/features/admin/member_management/presentation/member_providers.dart';
@@ -1233,9 +1233,17 @@ class _AssignAdminFromMembersSheetState
       }
 
       if (!configuredViaUnifiedRpc) {
+        // 1303: the three-argument form is gone and a promotion without a
+        // branch is refused (REGION_REQUIRED). The branch was required and
+        // picked above, so it goes with the role instead of being attached
+        // afterwards.
         await client.rpc(
           'assign_admin_role',
-          params: {'p_email': identifier, 'p_role': _selectedRole},
+          params: {
+            'p_email': identifier,
+            'p_role': _selectedRole,
+            'p_region_id': ?_selectedRegionId,
+          },
         );
 
         if (_selectedRole != 'customer' && _selectedRegionId != null) {
@@ -1658,8 +1666,9 @@ class _AssignAdminFromMembersSheetState
                 ),
               ),
               onPressed: () async {
-                final picked = await RegionPickerSheet.show(
+                final picked = await showScopedRegionPicker(
                   context,
+                  ref,
                   selectedRegionId: _selectedRegionId,
                 );
                 if (picked != null && mounted) {

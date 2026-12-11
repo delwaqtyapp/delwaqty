@@ -331,7 +331,11 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
     final l10n = AppLocalizations.of(context);
     final nameCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
-    final stockCtrl = TextEditingController(text: '0');
+    // Empty means "not stock-tracked", which is what the server stores as a
+    // NULL products.stock_quantity. Prefilling 0 made every quick-added product
+    // tracked at zero: the board read 0, the shortage list ordered it, and the
+    // till refused to sell it.
+    final stockCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -392,9 +396,22 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
                   keyboardType: TextInputType.number,
                   decoration: InputDecoration(
                     labelText: l10nDialog.quantity,
+                    helperText: l10nDialog.posStockOptionalHint,
+                    helperMaxLines: 3,
                     border: const OutlineInputBorder(),
                     isDense: true,
                   ),
+                  validator: (v) {
+                    final raw = (v ?? '').trim();
+                    // Empty is a real answer (untracked). Anything that is not
+                    // a whole number is refused here rather than turned into 0.
+                    if (raw.isEmpty) return null;
+                    final parsed = int.tryParse(raw);
+                    if (parsed == null || parsed < 0) {
+                      return l10nDialog.invalidQuantity;
+                    }
+                    return null;
+                  },
                 ),
               ],
             ),
@@ -440,7 +457,9 @@ class _MerchantPosPageState extends ConsumerState<MerchantPosPage> {
         'category': '',
         'image_url': '',
         'barcode': barcode,
-        'stock_quantity': int.tryParse(stockText) ?? 0,
+        // NULL, not 0: an untracked product is always sellable and never
+        // decremented, while a tracked zero is refused with INSUFFICIENT_STOCK.
+        'stock_quantity': stockText.isEmpty ? null : int.parse(stockText),
         'is_available': true,
         'is_featured': false,
       });

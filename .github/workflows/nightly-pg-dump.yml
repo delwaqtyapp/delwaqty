@@ -413,6 +413,15 @@ jobs:
           set -euo pipefail
           PSQL=/usr/lib/postgresql/17/bin/psql
           echo "target: $($PSQL -At -c 'select version()')"
+          # MARK THE TARGET AS THROWAWAY, IN THE TARGET. tool/prove_restore.sh reads this value back
+          # out of the database and refuses unless it matches, so a production host is refused by
+          # default rather than by not matching a host pattern. It lives in its own schema because
+          # the proof counts every table in public and would refuse an extra one there.
+          NONCE=$(uuidgen 2>/dev/null || openssl rand -hex 16)
+          $PSQL -At -v ON_ERROR_STOP=1 -c "create schema if not exists proof_marker; drop table if exists proof_marker.nonce; create table proof_marker.nonce as select '$NONCE'::text as v;"
+          echo "::add-mask::$NONCE"
+          echo "THROWAWAY_NONCE=$NONCE" >> "$GITHUB_ENV"
+          echo "target marked throwaway for this run (proof_marker.nonce)"
           failed=()
           for e in $REQUIRED_EXTENSIONS; do
             if out=$($PSQL -At -v ON_ERROR_STOP=1 -c "create extension if not exists \"$e\" cascade;" 2>&1); then

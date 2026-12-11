@@ -12,6 +12,12 @@
 #
 # Usage: tool/prove_restore.sh DUMP_DIR RUN_KEY_FILE
 # Environment: PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE point at the THROWAWAY target.
+#   THROWAWAY_NONCE      REQUIRED. A value this run wrote into the target database itself, and the
+#                        only assertion here that a production host cannot satisfy by accident. The
+#                        script reads it back OUT of the target and refuses unless it matches. A
+#                        host check that asks "is this not production" is satisfied by every
+#                        production host whose name nobody thought of; this asks "is this the
+#                        database this run marked", which a production database answers no to.
 #   PGBIN                directory holding pg_restore and psql (default /usr/lib/postgresql/17/bin)
 #   EXPECTED_AUTH_FKS    foreign keys into auth.users the dump carries (default 14)
 #   TARGET_NETS          networks the target's server address must fall in (default loopback and the
@@ -31,6 +37,20 @@ TARGET_NETS="${TARGET_NETS:-127.0.0.0/8 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168
 OWNER="${AGE_RECIPIENT:?AGE_RECIPIENT (the owner key) is required}"
 RECFILE="${RECIPIENTS_FILE:?RECIPIENTS_FILE is required}"
 STANZAS_WANT="${RECIPIENT_STANZAS:-2}"
+NONCE="${THROWAWAY_NONCE:?THROWAWAY_NONCE is required: a value this run wrote into the target database, which the script reads back out of it}"
+[ "${#NONCE}" -ge 16 ] || { echo "refusing: THROWAWAY_NONCE is shorter than 16 characters, so it is not a value a production host could only fail to have by not being the target. Use a fresh random value per run." >&2; exit 1; }
+
+# 0. WHICH DATABASE THIS IS, ASKED FIRST AND ASKED OF THE DATABASE. The nonce is read back OUT of the
+#    target: this run wrote it there before calling, and a database that does not carry it is refused
+#    whatever its host is called and whatever network it sits on. This runs before anything is
+#    decrypted or restored, because the question is not "may I create objects here" but "is this the
+#    database this run marked", and a production host answers no.
+marker=$(psql -At -v ON_ERROR_STOP=1 -c "select coalesce((select v from proof_marker.nonce limit 1),'')" 2>/dev/null || true)
+if [ "$marker" != "$NONCE" ]; then
+  echo "refusing: the target does not carry the throwaway marker this run wrote (proof_marker.nonce). Objects are only created on a target this run marked as throwaway, so a production database is refused by default rather than by not matching a host pattern. Write the marker on the throwaway target and pass the same value in THROWAWAY_NONCE." >&2
+  exit 1
+fi
+echo "target marker: present and equal to this run's nonce"
 export PATH="$PGBIN:$PATH"
 
 [ -s "$KEY" ] || { echo "refusing: the run key file is missing or empty; nothing was proved" >&2; exit 1; }
@@ -78,7 +98,8 @@ age -d -i "$KEY" -o "$WORK/counts.tsv" "$COUNTSAGE"
 pg_restore --list "$WORK/dump" > "$WORK/list.txt"
 echo "decrypted; counts file lists $(wc -l < "$WORK/counts.tsv" | tr -d ' ') tables"
 
-# 3. The target must be the throwaway, checked rather than inherited.
+# 3. The host and network checks, kept as a second line behind the marker assertion above: a
+#    database can only reach this point having already proved it carries this run's nonce.
 case "${PGHOST:-}" in
   *supabase.co*|*supabase.com*) echo "refusing: PGHOST is ${PGHOST}, a Supabase host. This script creates objects and only ever does that on the runner." >&2; exit 1 ;;
 esac

@@ -77,8 +77,14 @@ BEGIN
   END IF;
 
   -- 4. the cap, at the column
-  INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path)
-  VALUES (c1, 'merchant', 'general', 'Cap Probe', v_path) RETURNING id INTO probe;
+  -- Decided, not pending. The row exists to carry a why_text through the length
+  -- constraint; it is inserted for the same customer the submission below runs as, and
+  -- submit_area_admin_request refuses when that customer already has a pending request
+  -- (status defaults to 'pending'), so a pending probe would abort this file before it
+  -- reached the rule it is testing. 'rejected' keeps every column assertion below and
+  -- takes the row out of the one-pending-request count.
+  INSERT INTO public.work_requests(user_id, account_type, service, display_name, id_card_path, status)
+  VALUES (c1, 'merchant', 'general', 'Cap Probe', v_path, 'rejected') RETURNING id INTO probe;
   BEGIN
     UPDATE public.work_requests SET why_text = repeat('x', 601) WHERE id = probe;
     v_err := NULL;

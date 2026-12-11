@@ -313,6 +313,16 @@ jobs:
         run: |
           python3 tool/check_money_rowcount.py --self-test
           python3 tool/check_money_rowcount.py
+      - name: The NULL-comparison baseline is generated, not hand-edited
+        # The 1344 test carries the list of functions that compare a nullable column with a bare
+        # `<>`, because a pgTAP file cannot read a file from disk. tool/null_comparison_baseline.txt
+        # is the same list for review, generated from that array - two copies of one list is the
+        # shape that drifts, and a drifted baseline reports a stale list as current.
+        #
+        # This runs the generator in --check mode, so a change to the array that forgets the file is
+        # a red step. It does not decide whether the list is right; that is the test's question, and
+        # its header says the three ways it fails.
+        run: python3 tool/gen_null_comparison_baseline.py --check
       - name: Rule table's gap paragraph names every gap
         # R9 applied to the rule table itself. The table reports how many rules are
         # enforced; the paragraph under it lists the ones that are not. Both are

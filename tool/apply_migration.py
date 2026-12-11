@@ -2018,9 +2018,11 @@ def self_test():
     case("a holding assert passes and runs one batch",
          ok and len(ok_transport.batches) == 1
          and "SELECT public._1313_default_acl_invariant();" in ok_transport.batches[0])
-    case("the batch is a transaction around a SELECT, so nothing is written",
+    case("the batch is a transaction around a SELECT",
          ok_transport.batches[0].startswith("BEGIN;\n")
          and ok_transport.batches[0].rstrip().endswith("COMMIT;"))
+    case("the assert batch is read-only at execution, not by convention",
+         "SET TRANSACTION READ ONLY;" in ok_transport.batches[0])
 
     failing = _FakeTransport(ROLLED_BACK, "ERROR: default-ACL invariant broken")
     ok, lines = assert_invariants(failing, ["1313"], entries)
@@ -2057,6 +2059,18 @@ def self_test():
     malformed = invdir / "malformed.txt"
     malformed.write_text("1313 public._ok\nDROP TABLE platform_settings;\n", encoding="utf-8")
     case("a malformed invariant line is refused", refuses_list(malformed))
+
+    # The workflow reads the list through --print-invariants, so the subcommand must print exactly
+    # what the reader returned and nothing else: an extra line here becomes a phantom assertion.
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["--print-invariants"])
+    printed = [line for line in buf.getvalue().splitlines() if line.strip()]
+    expected = ["%d %s" % (n, name) for n, name in read_invariants()]
+    case("--print-invariants exits 0 on the checked-in list", rc == 0)
+    case("--print-invariants prints exactly the declarations the reader parsed",
+         printed == expected)
 
     failures = sum(1 for _, ok in cases if not ok)
     for label, ok in cases:
@@ -2125,8 +2139,13 @@ def assert_invariants(transport, applied, entries=None):
     """Run every due invariant assert against the target. Returns (ok, lines).
 
     One transaction per assert, so a failing assert cannot take the others with it and the failure
-    carries its own message. Nothing is written: the asserts are read-only by construction, and the
-    batch is a SELECT.
+    carries its own message.
+
+    READ-ONLY AT EXECUTION, NOT BY CONVENTION. `SET TRANSACTION READ ONLY` is the first statement
+    in each batch, so an assert that tries to write raises instead of committing. "It is only a
+    SELECT" is not a guarantee: a SELECT calls a function, and a function can write. The applier
+    runs these under migration authority, so the guarantee has to be enforced by the transaction
+    rather than promised by the caller.
     """
     if not applied:
         return True, []
@@ -2144,7 +2163,7 @@ def assert_invariants(transport, applied, entries=None):
     lines = []
     for number, name in due:
         call = name + "()"
-        batch = "BEGIN;\nSELECT %s;\nCOMMIT;\n" % call
+        batch = "BEGIN;\nSET TRANSACTION READ ONLY;\nSELECT %s;\nCOMMIT;\n" % call
         state, detail = transport.execute_batch(batch)
         if state == COMMITTED:
             lines.append("invariant holds: %s (declared by %d)" % (name, number))
@@ -2179,10 +2198,28 @@ def main(argv):
                         help="the md5 of the file text the caller validated; refuse, before "
                              "connecting, if the file on disk hashes to anything else")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--print-invariants", action="store_true",
+                        help="print the parsed invariant declarations, one per line, and exit. "
+                             "Refuses a missing, unreadable or malformed list; prints nothing "
+                             "when the list is legitimately empty. The daily production workflow "
+                             "reads the list through this, so there is one grammar, not two.")
     args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
+
+    if args.print_invariants:
+        # One grammar. A workflow that re-implements the parser in bash is a second grammar, and
+        # two grammars disagree: a declaration the tools accept must not be one the job refuses,
+        # and one the job cannot parse must not be skipped as though it were absent.
+        try:
+            entries = read_invariants()
+        except Refused as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        for number, name in entries:
+            print("%d %s" % (number, name))
+        return 0
 
     if not args.files:
         parser.error("name at least one migration file")

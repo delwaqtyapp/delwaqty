@@ -5,41 +5,52 @@ name: Production invariant asserts (read-only, daily)
 # did. This is that something: the same assert functions the chain build calls, run against
 # production once a day, read-only, and nothing else. No dump, no artifact, no BYPASSRLS of its own.
 #
-# The list is the repository's own tool/chain_invariant_asserts.txt, so the functions asserted here
-# and the functions asserted in the build are the same functions and cannot drift apart.
+# THE LIST IS READ BY THE APPLIER'S PARSER, NOT BY A SECOND ONE. `python3 tool/apply_migration.py
+# --print-invariants` is the only grammar. An earlier version of this file validated the list with
+# a regex written in bash, which rejected a declaration the tools accept when it carried more than
+# one space between the fields - so a valid declaration made the job refuse the whole list, and a
+# guard that skips what it cannot parse while reporting success is the defect this whole hook
+# exists to close. Two grammars always disagree; there is now one.
 #
 # FIVE OUTCOMES, AND ONLY ONE OF THEM IS GREEN.
 #
-#   * the list is missing              -> RED. Not "no invariants": a tree with no list cannot say
-#                                         what it checks.
-#   * the list cannot be read          -> RED. Same reason, different cause, different message.
-#   * a line is not `<number> <name>`  -> RED, naming the line. A malformed line used to be skipped
-#                                         in silence: `read -r number name` read the whole line into
-#                                         `number`, left `name` empty, and the loop moved on.
+#   * the list is missing              -> RED, from the parser. Not "no invariants": a tree with no
+#                                         list cannot say what it checks.
+#   * the list cannot be read          -> RED, from the parser, with the reason.
+#   * a line is not `<number> <name>`  -> RED, naming the line.
 #   * the list is empty                -> NEITHER: the `declared` job annotates "0 asserts ran" and
 #                                         the `assert` job is SKIPPED. An empty list is a legitimate
 #                                         state, and a red every night for it is how a red stops
 #                                         meaning anything - but a green run that asserted nothing
-#                                         is worse, because it reads as proof. A skipped job cannot
-#                                         be mistaken for a run that passed.
+#                                         is worse, because it reads as proof.
 #   * asserts ran and every one held   -> GREEN, and the summary says "N asserted, 0 failed".
 #   * an assert raised                 -> RED, carrying the assertion's own message.
+#
+# A DECLARATION WHOSE MIGRATION HAS NOT LANDED IS PENDING, NOT FAILING. Each declaration carries the
+# number of the migration that installs its function, and the job reads the target's registry
+# high-water before running anything: a declaration above it is reported as pending installation and
+# is not run. Without that, a repository that is ahead of the database - which is the normal state
+# between a merge and a deploy - would report a missing function as production drift.
 #
 # WHAT AN ASSERT MUST BE. It proves itself by RAISING on violation. Its return value is never read
 # and never printed. The earlier shape of this file printed the value and fell back to `ok` when the
 # value was empty, which made a function that checks nothing indistinguishable from one that checks
 # everything.
 #
+# TLS IS VERIFIED, NOT MERELY ENCRYPTED. `PGSSLMODE: verify-full` against Supabase's own root CA,
+# committed at tool/certs/supabase-root-2021.crt. The pooler's certificate chains to "Supabase Root
+# 2021 CA", which is not in the public trust store, so `require` was the only mode that appeared to
+# work - and `require` encrypts without authenticating, which means sending production credentials
+# to whoever answers on that address. See tool/certs/README.md for how the certificate was checked
+# rather than trusted because of the URL it came from.
+#
+# THE ROLE IS CHECKED, NOT ASSUMED. The job refuses to run if the connection's role is a superuser
+# or if the session is not read-only, because a secret is a name that can be filled with anything.
+#
 # NO KILL SWITCH. There is deliberately no `vars.INVARIANTS_ENABLED` gate. A switch that turns off
 # the job proving production still holds its invariants is a switch someone flips to make a red go
 # away, and after that the green means nothing. If this job must stop, the honest act is to delete
 # the schedule, which is a change in this file and shows up in review.
-#
-# READ-ONLY, MECHANICALLY. The session runs with default_transaction_read_only=on, so a write of any
-# kind raises instead of happening. `client_min_messages=error` keeps NOTICEs out of the log, so the
-# only message that can appear there is an assertion's own. The role is the same dedicated read-only
-# role the nightly dump uses (environment "backup", secrets PGUSER/PGPASSWORD); nothing here is
-# given a credential of its own, and nothing here is granted a wider one.
 on:
   workflow_dispatch:
   schedule:
@@ -59,27 +70,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read and validate the list
+      - name: Read and validate the list with the applier's parser
         id: read
         run: |
           set -uo pipefail
           LIST=tool/chain_invariant_asserts.txt
-          if [ ! -e "$LIST" ]; then
-            echo "::error file=$LIST::$LIST does not exist. A missing list is not a list with no invariants in it: this run cannot say what it checked, so it does not pass."
+          if ! out=$(python3 tool/apply_migration.py --print-invariants 2>&1); then
+            echo "::error file=$LIST::$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-300)"
+            echo "The list was not read, so nothing was asserted. This is not an empty list."
             exit 1
           fi
-          if [ ! -f "$LIST" ] || [ ! -r "$LIST" ]; then
-            echo "::error file=$LIST::$LIST exists but is not a readable file."
-            exit 1
-          fi
-          set +e
-          entries=$(grep -Ev '^[[:space:]]*(#|$)' "$LIST"); rc=$?
-          set -e
-          if [ "$rc" -ge 2 ]; then
-            echo "::error file=$LIST::could not read $LIST (grep exit $rc)."
-            exit 1
-          fi
-          if [ -z "$entries" ]; then
+          if [ -z "$out" ]; then
             echo "::warning file=$LIST::0 asserts ran: the list declares no invariants, so this run verified nothing. The asserts job is skipped, not green."
             {
               echo "## production invariants: 0 asserts ran"
@@ -90,22 +91,7 @@ jobs:
             echo "count=0" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          bad=0
-          while IFS= read -r line; do
-            [ -n "$line" ] || continue
-            number=${line%%[[:space:]]*}
-            name=${line#*[[:space:]]}
-            if ! printf '%s' "$number" | grep -Eq '^[0-9]{3,4}$' \
-               || ! printf '%s' "$name" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$'; then
-              echo "::error file=$LIST::$line is not \`<migration number> <function name>\`. Nothing was asserted."
-              bad=$((bad+1))
-            fi
-          done <<< "$entries"
-          if [ "$bad" -ne 0 ]; then
-            echo "$bad malformed line(s) in $LIST. Nothing was asserted, and a malformed line is not a skipped entry."
-            exit 1
-          fi
-          count=$(printf '%s\n' "$entries" | wc -l | tr -d ' ')
+          count=$(printf '%s\n' "$out" | wc -l | tr -d ' ')
           echo "declared=true" >> "$GITHUB_OUTPUT"
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "## production invariants: $count declared" >> "$GITHUB_STEP_SUMMARY"
@@ -121,7 +107,10 @@ jobs:
       PGHOST: aws-0-eu-north-1.pooler.supabase.com
       PGPORT: "5432"
       PGDATABASE: postgres
-      PGSSLMODE: require
+      # verify-full authenticates the server against Supabase's own root CA. `require` would encrypt
+      # to whoever answered, which on a job that sends a database password is not a default.
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: ${{ github.workspace }}/tool/certs/supabase-root-2021.crt
       # Any statement that tries to write raises here instead of running, and NOTICEs stay out of
       # the log so the only thing that can appear there is an assertion's own message.
       PGOPTIONS: '-c default_transaction_read_only=on -c client_min_messages=error'
@@ -150,7 +139,32 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-17
 
-      - name: Run every assert
+      - name: Check the role before trusting the secret
+        env:
+          PGUSER: ${{ secrets.PGUSER }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+        run: |
+          set -uo pipefail
+          PSQL=/usr/lib/postgresql/17/bin/psql
+          # A secret is a name that can be filled with anything. A superuser put in PGUSER would
+          # make every statement below - and every repository-declared function - run with powers
+          # this job does not need, and the read-only setting alone does not establish that.
+          role=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c "select current_user") || {
+            echo "::error::could not connect to $PGHOST as the configured role"; exit 1; }
+          is_super=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c \
+            "select rolsuper from pg_roles where rolname = current_user")
+          read_only=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c "show transaction_read_only")
+          echo "connected as $role (superuser: $is_super, transaction_read_only: $read_only)"
+          if [ "$is_super" != "f" ]; then
+            echo "::error::PGUSER is a superuser ($role). This job runs repository-declared functions against production and needs a role whose only power is reading; refusing to run."
+            exit 1
+          fi
+          if [ "$read_only" != "on" ]; then
+            echo "::error::the session is not read-only (transaction_read_only=$read_only). PGOPTIONS did not take effect; refusing to run."
+            exit 1
+          fi
+
+      - name: Run every assert that is due
         env:
           PGUSER: ${{ secrets.PGUSER }}
           PGPASSWORD: ${{ secrets.PGPASSWORD }}
@@ -158,16 +172,28 @@ jobs:
           set -uo pipefail
           PSQL=/usr/lib/postgresql/17/bin/psql
           LIST=tool/chain_invariant_asserts.txt
-          set +e
-          entries=$(grep -Ev '^[[:space:]]*(#|$)' "$LIST"); rc=$?
-          set -e
-          if [ "$rc" -ge 2 ] || [ -z "$entries" ]; then
-            echo "::error file=$LIST::this job was gated on a non-empty list and the list is empty or unreadable now. Refusing to report a pass for a run that asserted nothing."
+          if ! entries=$(python3 tool/apply_migration.py --print-invariants 2>&1); then
+            echo "::error file=$LIST::the list was readable when this job was gated and is not now: $(printf '%s' "$entries" | tr '\n' ' ' | cut -c1-200)"
             exit 1
           fi
-          failed=0; ran=0
+          if [ -z "$entries" ]; then
+            echo "::error file=$LIST::this job was gated on a non-empty list and the list is empty now. Refusing to report a pass for a run that asserted nothing."
+            exit 1
+          fi
+          # The install version decides whether a declaration is DUE. A repository ahead of the
+          # database is the normal state between a merge and a deploy, and a missing function whose
+          # migration has not landed yet is pending installation, not drift.
+          hw=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c \
+            "select coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0) from supabase_migrations.schema_migrations where version ~ '^[0-9]'")
+          echo "registry high-water on this target: $hw"
+          failed=0; ran=0; pending=0
           while read -r number name; do
             [ -n "${name:-}" ] || continue
+            if [ "$number" -gt "$hw" ]; then
+              pending=$((pending+1))
+              echo "  pending: $name is declared by $number, above the registry high-water $hw. Not run, and not a failure."
+              continue
+            fi
             ran=$((ran+1))
             echo "asserting $name (declared by $number)"
             if out=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c "SELECT $name();" 2>&1); then
@@ -182,9 +208,9 @@ jobs:
             fi
           done <<< "$entries"
           {
-            echo "## production invariants: $ran asserted, $failed failed"
+            echo "## production invariants: $ran asserted, $failed failed, $pending pending installation"
             echo
-            echo "Read-only session (\`default_transaction_read_only=on\`); the list is \`$LIST\`."
+            echo "Read-only session (\`default_transaction_read_only=on\`), TLS verified against \`tool/certs/supabase-root-2021.crt\`, registry high-water \`$hw\`; the list is \`$LIST\`."
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$failed" -eq 0 ] || exit 1
-          echo "all $ran invariant assert(s) held on production"
+          echo "all $ran invariant assert(s) held on production ($pending pending installation)"

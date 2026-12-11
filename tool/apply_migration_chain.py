@@ -381,8 +381,18 @@ def self_test():
     wf = Path(__file__).resolve().parent.parent / ".github/workflows/production-invariants.yml"
     if wf.exists():
         text = wf.read_text(encoding="utf-8")
-        check("the workflow refuses a missing list", '[ ! -e "$LIST" ]' in text)
-        check("the workflow refuses an unreadable list", '[ ! -r "$LIST" ]' in text)
+        # The list is parsed by the applier, not by a grammar written in bash: a declaration the
+        # tools accept must not be one the job refuses, and one the job cannot parse must not be
+        # skipped as though it were absent.
+        check("the workflow reads the list through the applier's parser",
+              "--print-invariants" in text)
+        check("the workflow does not carry a second grammar for the list",
+              "grep -Eq '^[0-9]{3,4}$'" not in text)
+        check("the workflow verifies the server certificate",
+              "PGSSLMODE: verify-full" in text and "PGSSLROOTCERT" in text)
+        check("the workflow refuses a superuser role", "rolsuper" in text)
+        check("the workflow honours each declaration's install number",
+              "schema_migrations" in text and "pending installation" in text)
         check("the workflow does not print an assert's return value", "${out:-ok}" not in text)
         check("the workflow reports 0 asserts ran for an empty list", "0 asserts ran" in text)
         check("an empty list skips the asserts job instead of passing it",

@@ -44,6 +44,63 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task Publish_Carries_Every_Field_The_Till_Holds()
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-10\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            var product = new RetailProduct
+            {
+                Id = "local-abc", Name = "Tomato", NameAr = "طماطم", Price = 12.50m, Stock = 40m,
+                Barcode = " 6221 ", Category = "خضروات", Unit = "kg", CompareAtPrice = 15m,
+                ImageUrl = "https://cdn.example/tomato.jpg", Sku = " TOM-1 ", Available = false,
+            };
+            var id = await creator.CreateAsync(null, product);
+            Assert.Equal("p-10", id);
+            var body = stub.Requests[0].Body;
+            Assert.Contains("\"unit\":\"kg\"", body);
+            Assert.Contains("\"category\":\"خضروات\"", body);
+            Assert.Contains("\"sku\":\"TOM-1\"", body);
+            Assert.Contains("\"compare_at_price\":15", body);
+            Assert.Contains("\"image_url\":\"https://cdn.example/tomato.jpg\"", body);
+            Assert.Contains("\"stock_quantity\":40", body);
+            // An unavailable import must not be forced available on the platform.
+            Assert.Contains("\"is_available\":false", body);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Publish_Refuses_What_It_Cannot_Carry_Exactly()
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-11\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            // Fractional stock: the platform column is whole units, so publishing would
+            // silently cut the fraction. Refuse; the item stays local and retries.
+            await Assert.ThrowsAsync<System.InvalidOperationException>(() => creator.CreateAsync(null,
+                new RetailProduct { Name = "Rice", Price = 10m, Stock = 2.5m, Unit = "kg" }));
+            // A unit this build does not know must not be published as a piece.
+            await Assert.ThrowsAsync<System.InvalidOperationException>(() => creator.CreateAsync(null,
+                new RetailProduct { Name = "Rice", Price = 10m, Stock = 2m, Unit = "crate" }));
+            Assert.Empty(stub.Requests);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task Publish_Keeps_Untracked_Untracked_And_Drops_A_Device_Picture_Path()
+        {
+            var stub = new StubHandler().Ok("[{\"id\":\"p-12\"}]");
+            var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
+            var creator = new ProductCreator(client, "m-1");
+            await creator.CreateAsync(null, new RetailProduct
+            {
+                Name = "Tea", Price = 20m, Stock = null,
+                ImageUrl = "C:\\Users\\shop\\tea.jpg",
+            });
+            var body = stub.Requests[0].Body;
+            Assert.Contains("\"stock_quantity\":null", body);
+            Assert.Contains("\"image_url\":null", body);
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Create_Requires_A_Name()
         {
             var creator = new ProductCreator(new SyncClient("https://x", "k"), "m-1");

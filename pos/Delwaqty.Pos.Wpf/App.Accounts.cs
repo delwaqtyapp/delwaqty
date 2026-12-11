@@ -302,8 +302,7 @@ namespace Delwaqty.Pos.Wpf
                     if (LocalDataAdoption.UnpublishedProducts(cache).Count == 0) return 0;
                     var creator = new ProductCreator(accounts.Rpc, shop.Id, localOnly: false);
                     return RunBlocking(LocalDataAdoption.PublishUnpublishedAsync(cache,
-                        p => creator.CreateAsync(cache, p.Name, p.NameAr, p.Price,
-                            (int)(p.Stock ?? 0), p.Barcode)), 30);
+                        p => creator.CreateAsync(cache, p)), 30);
                 }
             }
             catch

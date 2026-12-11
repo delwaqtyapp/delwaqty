@@ -201,5 +201,25 @@ namespace Delwaqty.Pos.Core.Tests
                 Assert.NotNull(cache.ById("local-1"));
             }
         }
+
+        [Fact]
+        public void A_Created_Product_Carries_A_Local_Id_So_It_Publishes_And_Survives_A_Full_Pull()
+        {
+            // The platform link: the publish sweep and the full pull both recognise a product
+            // the server has never seen by its "local-" id alone. A plain guid would never be
+            // published to the shop (so the customer app never sees the import) and the first
+            // full pull would delete it from the till as a server product that went missing.
+            var text = Csv("6221031234567,طماطم,Tomato,خضروات,kg,12.50,,40,,,1");
+            using (var cache = new RetailCatalogCache(_path))
+            {
+                var sink = new LocalCatalogImportSink(cache);
+                var preview = CatalogImportRunner.Preview(text, sink.ReadAll(), null);
+                var result = CatalogImportRunner.Apply(preview, sink, false);
+
+                var id = result.Outcomes[0].ProductId;
+                Assert.StartsWith("local-", id);
+                Assert.NotNull(cache.ById(id));
+            }
+        }
     }
 }

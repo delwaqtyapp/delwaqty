@@ -23,7 +23,13 @@ namespace Delwaqty.Pos.Core.Import
 
         /// <summary>
         /// <paramref name="newId"/> supplies the id of a product the import creates. The default is
-        /// a new guid; a test passes its own so an id it asserts on is the id it chose.
+        /// a "local-" id: the import writes the till's catalogue first, and a local- id is the
+        /// mark the publish sweep (LocalDataAdoption.UnpublishedProducts) and the full pull
+        /// (PullApplier) both read - the sweep creates the product on the platform under the
+        /// shop, where the customer app reads it, and the pull leaves it alone until then.
+        /// A plain guid would read as a server id nobody issued: never published, and deleted
+        /// from the till by the first full pull. A test passes its own id so an id it asserts
+        /// on is the id it chose.
         /// </summary>
         public LocalCatalogImportSink(RetailCatalogCache cache, Func<string> newId) : this(cache, newId, null) { }
 
@@ -35,7 +41,7 @@ namespace Delwaqty.Pos.Core.Import
         {
             if (cache == null) throw new ArgumentNullException("cache");
             _cache = cache;
-            _newId = newId ?? (() => Guid.NewGuid().ToString());
+            _newId = newId ?? (() => "local-" + Guid.NewGuid().ToString("N"));
             _pictureStore = string.IsNullOrEmpty(pictureStore) ? PictureStore : pictureStore;
         }
 

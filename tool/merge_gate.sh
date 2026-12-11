@@ -729,7 +729,10 @@ gate() {
     # subtracts - and not from the composite $produced. Two parsings of the same field is how an
     # exception widens itself: a head naming `security reviewer | cashier-lane` is not a
     # security-produced head, and a comparison against the composite could call it one.
-    if [ "${#pset[@]}" -eq 1 ] && [ "${pset[0]:-}" = "$(lane_canon "$SECURITY_LANE")" ]; then producer_is_security=1; fi
+    # The distinct canonical producer count, not the number of entries: pset can carry the same
+    # lane twice, and "one producer" has to mean one LANE, which is what pcount already counts for
+    # the disagreement rule.
+    if [ "${pcount:-0}" -eq 1 ] && [ "$(printf '%s\n' "${pset[@]:-}" | sed '/^$/d' | sort -u)" = "$(lane_canon "$SECURITY_LANE")" ]; then producer_is_security=1; fi
     if [ "$MUTANT" = "substitute_always" ]; then producer_is_security=1; fi
     if [ "$MUTANT" != "substitute_ignored" ] && [ "$producer_is_security" = 1 ]; then
       if sub=$(security_substitute); then
@@ -748,7 +751,11 @@ gate() {
     elif [ "${#sec_sub[@]}" -gt 0 ] && grep -qxF -- "${sec_sub[0]}" <<<"$(printf '%s\n' "${nonproducing[@]:-}")"; then
       # Not a warning and not a failure: it must never change an exit code. A line that appears
       # monthly is the rule working; a line on most money merges is a finding about who authors.
-      echo "SECURITY APPROVAL BY SUBSTITUTE: producer $produced, approved by ${sec_sub[0]} (registered in tool/lanes.txt as security-substitute)"
+      # The head is in the line on purpose. A substitute-backed pass is a statement about ONE head,
+      # and the publisher refuses to attach it to any other: the substitute exception is the one
+      # place where the ordinary pairing of producer and head is already relaxed, so a different-head
+      # pass must be impossible rather than unlikely.
+      echo "SECURITY APPROVAL BY SUBSTITUTE: producer $produced, approved by ${sec_sub[0]} (registered in tool/lanes.txt as security-substitute) at head $head"
     else
       echo "REFUSED: a money-path change needs a GO naming the head with APPROVED BY: $SECURITY_LANE. Found: ${nonproducing[*]:-none}"
       fails=$((fails+1))
@@ -1404,12 +1411,17 @@ PRODUCED BY: |" 2)" \
   # A head naming two producers, one of them the security lane, is not a security-produced head.
   # The substitute must not apply to it: the exception exists for the lane that produced the change,
   # and this head names another lane as a producer too.
-  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer | cashier-lane')" 2)" \
-    "$(cmt "$(body "$head" GO 'ci lane' 'security reviewer | cashier-lane')" 3)" > "$tmp/zss3.json"
-  run_case "zss3 a head naming another producer beside the security lane gets no substitute" 2 "$tmp/money.json" "security reviewer | cashier-lane" "" "$tmp/zss3.json" "" "APPROVED BY: security reviewer"
 
   run_case "zss2 an unregistered security substitute refuses the run" 2 "$tmp/money.json" "security reviewer" "" "$tmp/h.json" "" "is not a registered lane"
   LANE_LIST="$LANE_LIST_SAVED"
+
+  # zss3 runs with the REAL registry: it is about eligibility, not about a broken substitute list,
+  # and under lanes_ghost.txt it would have refused for the wrong reason. A case that can pass
+  # because of the regression it exists to catch is not a case, so the expected text is the ordinary
+  # security refusal, and a GATE PASS from a widened eligibility rule fails it.
+  w "$(cmt "$(body "$head" GO 'code reviewer' 'security reviewer | cashier-lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'ci lane' 'security reviewer | cashier-lane')" 3)" > "$tmp/zss3.json"
+  run_case "zss3 a head naming another producer beside the security lane gets no substitute" 2 "$tmp/money.json" "security reviewer | cashier-lane" "" "$tmp/zss3.json" "" "APPROVED BY: security reviewer"
 
   # --- the anchoring of the gate, which no fixture can express -----------------
   local root; root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

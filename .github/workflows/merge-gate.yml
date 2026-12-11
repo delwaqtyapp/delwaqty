@@ -234,6 +234,18 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
+          # A substitute-backed pass is a statement about ONE head. The gate prints the head it
+          # evaluated in that line, and the publisher refuses to attach it to any other: the
+          # substitute exception is the one place where the ordinary pairing of producer and head is
+          # already relaxed, so a different-head pass has to be impossible rather than unlikely.
+          if printf '%s' "$out" | grep -q 'SECURITY APPROVAL BY SUBSTITUTE:'; then
+            while IFS= read -r subline; do
+              case "$subline" in
+                *"at head $head") ;;
+                *) echo "::error::a substitute-backed decision names a different head than the one being published ($head); refusing to publish"; exit 1 ;;
+              esac
+            done < <(printf '%s' "$out" | grep 'SECURITY APPROVAL BY SUBSTITUTE:')
+          fi
           read_verdicts
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
@@ -529,6 +541,18 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
+          # A substitute-backed pass is a statement about ONE head. The gate prints the head it
+          # evaluated in that line, and the publisher refuses to attach it to any other: the
+          # substitute exception is the one place where the ordinary pairing of producer and head is
+          # already relaxed, so a different-head pass has to be impossible rather than unlikely.
+          if printf '%s' "$out" | grep -q 'SECURITY APPROVAL BY SUBSTITUTE:'; then
+            while IFS= read -r subline; do
+              case "$subline" in
+                *"at head $head") ;;
+                *) echo "::error::a substitute-backed decision names a different head than the one being published ($head); refusing to publish"; exit 1 ;;
+              esac
+            done < <(printf '%s' "$out" | grep 'SECURITY APPROVAL BY SUBSTITUTE:')
+          fi
           read_verdicts
 
           if [ "$newest_now" != "$newest_before" ]; then

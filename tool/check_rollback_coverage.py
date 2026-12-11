@@ -115,6 +115,22 @@ BASELINE = {
         {
             'function:admin_purge_demo_merchant',
         }),
+    '1344_refusal_debt_and_reversal': ('deliberate',
+        "the rollback keeps both tables on purpose: _1344_refusal_refund_remainders is the receipt "
+        "ledger binding each refund remainder to the wallet credit that paid it, so dropping it would "
+        "let a re-apply pay the same remainder twice, and _1344_refusal_rollout holds the owner's "
+        "arrival-gate switch so a re-apply cannot silently re-enable a gate the owner turned off. "
+        "They are permanent: the only path that removes them is a migration that removes the refusal "
+        "feature, and that one must drop trg_1344_refund_remainder_immutable and "
+        "trg_1344_refund_remainder_no_truncate before the table. Both triggers call "
+        "public._wallet_transactions_append_only, which 410 creates and this rollback neither drops "
+        "nor replaces, so a retained trigger cannot point at a function that is gone",
+        {
+            'table:_1344_refusal_refund_remainders',
+            'table:_1344_refusal_rollout',
+            'trigger:trg_1344_refund_remainder_immutable',
+            'trigger:trg_1344_refund_remainder_no_truncate',
+        }),
     '910_704_repair_align_prod': ('deliberate',
         'the rollback says in capitals that it does not drop the two 910 snapshot tables, because they hold the only copy of the pre-repair column values',
         {

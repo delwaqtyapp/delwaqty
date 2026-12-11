@@ -2156,6 +2156,24 @@ abstract class AppLocalizations {
   /// **'We sent a confirmation link to {email}. Please check your inbox and click the link to activate your account.'**
   String emailConfirmationSent(Object email);
 
+  /// No description provided for @emailConfirmationIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'We sent a confirmation link to:'**
+  String get emailConfirmationIntro;
+
+  /// No description provided for @emailConfirmationCheckInbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Please check your inbox and click the link to activate your account.'**
+  String get emailConfirmationCheckInbox;
+
+  /// No description provided for @wordmark.
+  ///
+  /// In en, this message translates to:
+  /// **'دلوقتي'**
+  String get wordmark;
+
   /// No description provided for @goToLogin.
   ///
   /// In en, this message translates to:

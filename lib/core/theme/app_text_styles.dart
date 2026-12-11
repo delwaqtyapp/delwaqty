@@ -178,6 +178,45 @@ abstract final class AppTextStyles {
   );
 
   // ---------------------------------------------------------------------------
+  // Email confirmation
+  // ---------------------------------------------------------------------------
+
+  /// Email-confirmation wordmark — 34sp, extra-black. The colour is
+  /// applied at the use site because it depends on the theme.
+  static const TextStyle confirmationWordmark = TextStyle(
+    fontSize: 34,
+    fontWeight: FontWeight.w900,
+  );
+
+  /// Email-confirmation title — 36sp, extra-black. The colour is applied
+  /// at the use site because it depends on the theme.
+  static const TextStyle confirmationTitle = TextStyle(
+    fontSize: 36,
+    fontWeight: FontWeight.w900,
+  );
+
+  /// Email-confirmation body sentences — 14sp Cairo, muted.
+  static const TextStyle confirmationBody = TextStyle(
+    fontFamily: 'Cairo',
+    fontSize: 14,
+    color: Color(0xFF716983),
+  );
+
+  /// Email-confirmation address — 20sp Cairo. The colour is applied at
+  /// the use site so the token does not depend on the auth widget library.
+  static const TextStyle confirmationEmail = TextStyle(
+    fontFamily: 'Cairo',
+    fontSize: 20,
+  );
+
+  /// Render provenance stamp — 10sp, muted. Test-only; the app never
+  /// shows a stamp.
+  static const TextStyle renderStamp = TextStyle(
+    fontSize: 10,
+    color: Color(0xFF716983),
+  );
+
+  // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 

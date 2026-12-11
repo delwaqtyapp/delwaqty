@@ -1082,6 +1082,16 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get emailConfirmationIntro => 'أرسلنا رابط التأكيد إلى:';
+
+  @override
+  String get emailConfirmationCheckInbox =>
+      'يرجى التحقق من صندوق الوارد والنقر على الرابط لتفعيل حسابك.';
+
+  @override
+  String get wordmark => 'دلوقتي';
+
+  @override
   String get goToLogin => 'الذهاب لتسجيل الدخول';
 
   @override

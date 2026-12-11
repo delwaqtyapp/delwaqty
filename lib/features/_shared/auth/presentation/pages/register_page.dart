@@ -96,23 +96,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
             context.go(postAuthRoute(ref.read(appFlavorProvider))),
         pendingVerification: () => context.go('/pending-verification'),
         emailConfirmationRequired: (email) {
-          showDialog<void>(
-            context: context,
-            builder: (_) => AlertDialog(
-              scrollable: true,
-              title: Text(l10n.emailConfirmationTitle),
-              content: Text(l10n.emailConfirmationSent(email)),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    context.go('/login');
-                  },
-                  child: Text(l10n.ok),
-                ),
-              ],
-            ),
-          );
+          context.go('/email-confirmation', extra: email);
         },
         error: (message) => context.showAppSnackBar(
           classifyAuthFailure(message) == AuthFailureKind.other

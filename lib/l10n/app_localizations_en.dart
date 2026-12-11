@@ -1091,6 +1091,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get emailConfirmationIntro => 'We sent a confirmation link to:';
+
+  @override
+  String get emailConfirmationCheckInbox =>
+      'Please check your inbox and click the link to activate your account.';
+
+  @override
+  String get wordmark => 'دلوقتي';
+
+  @override
   String get goToLogin => 'Go to Login';
 
   @override

@@ -127,8 +127,14 @@ DO $captain$
 DECLARE
   v_md5 text; v_len integer;
 BEGIN
-  -- Pre-images first: the two routes 1338 installs. If either has moved, this
-  -- rollback is running around a body 1344 never owned, and it stops.
+  -- Pre-images first: the two routes as they stand where 1344 sits. If either has
+  -- moved, this rollback is running around a body 1344 never owned, and it stops.
+  -- The boolean route is pinned to the body 1339 leaves, not the body 1338
+  -- installs: 1339 patches 1338's body in place (its trip booking becomes a
+  -- refusal_fee booking, +7 chars), and 1339 runs before 1344, so 1339's body is
+  -- the one live here. 1339's own rollback pins the same pair (d0edc8b1 / 11938)
+  -- from the other side. Pinning 1338's install here made this rollback refuse a
+  -- body it had always been given.
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text)'::regprocedure;
   IF v_md5 IS DISTINCT FROM '5ce33defba6b7e229cd0595197799c09' OR v_len IS DISTINCT FROM 7978 THEN
@@ -136,8 +142,8 @@ BEGIN
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM 'b4921c92efc6946561812c3288d9b3f2' OR v_len IS DISTINCT FROM 11931 THEN
-    RAISE EXCEPTION '1344 rollback: the boolean refusal route is md5 % length %, not the body 1338 installs (b4921c92efc6946561812c3288d9b3f2 / 11931); refusing to roll back around a body this file never wrote', v_md5, v_len;
+  IF v_md5 IS DISTINCT FROM 'd0edc8b16c2cff786969d7f6535ea3fc' OR v_len IS DISTINCT FROM 11938 THEN
+    RAISE EXCEPTION '1344 rollback: the boolean refusal route is md5 % length %, not the body 1339 leaves (d0edc8b16c2cff786969d7f6535ea3fc / 11938); refusing to roll back around a body this file never wrote', v_md5, v_len;
   END IF;
 
   -- Post-images: the three bodies this file wrote, matched before they are

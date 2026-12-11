@@ -39,7 +39,7 @@ Every rule below names the check that fails when it is broken. Where no such che
 
 ### What counts as done
 
-Four rules about evidence. They apply to every agent, every check and every report in this repository, and they are here because the table above is about what fails and this is about what a green means.
+Five rules about evidence. They apply to every agent, every check and every report in this repository, and they are here because the table above is about what fails and this is about what a green means.
 
 1. **A green check is not evidence.** A passing suite, a merged pull request, a skipped job and a written claim all mean something was attempted. Evidence is: the test executed and its output was read; the guard was observed refusing a mutation; the number was measured from the artefact rather than computed from a design; the row count was read from the restored database.
 
@@ -47,7 +47,7 @@ Four rules about evidence. They apply to every agent, every check and every repo
 
 3. **Absence is a failure.** A required check that never reports, a required job that skips with no declared reason, a workflow that has never run, a migration with no rollback file: worse than red, because red is visible. A job deliberately left out of an event is not absence when the workflow declares that omission where the job is defined; a skip nobody declared still is. When reporting on a guard, say whether it ran, not only whether it passed.
 
-4. **A summary that reports an error about itself is NOT VERIFIED, whatever colour it shows.** A run that succeeded while printing `command not found` has told you something is wrong; reading it as noise is how a green stops meaning anything. **Incident, 2026-12-11:** the merge gate's step summary printed its heading with `echo "... at `$head`"`, so a backtick ran the head sha as a command - the log carried `line 1749: <sha>: command not found` beside a successful run, and the heading lost the sha entirely. A reviewer saw it and called it "not in this diff, no effect on the verdict": right about the pull request, wrong about the summary. The same shape is a verdict-lanes run that succeeds while reporting a failure about itself.
+4. **A summary that reports an error about itself is NOT VERIFIED, whatever colour it shows.** A run that succeeded while printing `command not found` has told you something is wrong; reading it as noise is how a green stops meaning anything. **Incident, 2026-12-11:** the merge gate's step summary built its heading with a double-quoted echo around the head in backticks, so the backticks were a command substitution and ran the head sha as a command. The log carried `line 1749: <sha>: command not found` beside a successful run, and the heading lost the sha entirely. A reviewer saw it and called it "not in this diff, no effect on the verdict": right about the pull request, wrong about the summary. The same shape is a verdict-lanes run that succeeds while reporting a failure about itself.
 
 5. **The verifier reads the artefact, not the author's explanation.** Two readers of the same summary make the same mistake. Read the code, the database, the rendered pixels, the job log.
 

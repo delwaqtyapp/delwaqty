@@ -173,6 +173,7 @@ class WorkRequestRepository {
     required String displayName,
     required String idCardPath,
     required String regionId,
+
     /// The active terms version, or null when the owner published none: the
     /// server records NULL rather than a version that never existed.
     required String? termsVersion,
@@ -241,5 +242,6 @@ final latestWorkRequestProvider = FutureProvider.autoDispose<WorkRequest?>(
 
 /// The area-admin terms version to show and send, or null when none is active.
 final areaAdminTermsVersionProvider = FutureProvider.autoDispose<String?>(
-  (ref) => ref.watch(workRequestRepositoryProvider).activeAreaAdminTermsVersion(),
+  (ref) =>
+      ref.watch(workRequestRepositoryProvider).activeAreaAdminTermsVersion(),
 );

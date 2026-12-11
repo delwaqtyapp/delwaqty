@@ -34,28 +34,30 @@ Map<String, dynamic> _row({
   'why_text': why,
 };
 
-Widget _sheetFor(Map<String, dynamic> row, {Locale locale = const Locale('ar')}) =>
-    ProviderScope(
-      overrides: [
-        adminIsOwnerProvider.overrideWith((ref) async => true),
-        workRequestsProvider.overrideWith((ref, status) async => [row]),
-        workRequestDetailProvider.overrideWith((ref, id) async => row),
-        pendingWorkRequestCountsProvider.overrideWith(
-          (ref) => Stream.value(const {'area_admin': 1}),
-        ),
-      ],
-      child: MaterialApp(
-        locale: locale,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: WorkRequestDetailSheet(
-            requestId: '11111111-1111-1111-1111-111111111111',
-            scrollController: ScrollController(),
-          ),
-        ),
+Widget _sheetFor(
+  Map<String, dynamic> row, {
+  Locale locale = const Locale('ar'),
+}) => ProviderScope(
+  overrides: [
+    adminIsOwnerProvider.overrideWith((ref) async => true),
+    workRequestsProvider.overrideWith((ref, status) async => [row]),
+    workRequestDetailProvider.overrideWith((ref, id) async => row),
+    pendingWorkRequestCountsProvider.overrideWith(
+      (ref) => Stream.value(const {'area_admin': 1}),
+    ),
+  ],
+  child: MaterialApp(
+    locale: locale,
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: WorkRequestDetailSheet(
+        requestId: '11111111-1111-1111-1111-111111111111',
+        scrollController: ScrollController(),
       ),
-    );
+    ),
+  ),
+);
 
 void main() {
   testWidgets('an area-admin request shows the applicant\'s why', (t) async {

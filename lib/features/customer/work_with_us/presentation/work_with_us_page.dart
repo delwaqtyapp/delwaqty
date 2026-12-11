@@ -72,10 +72,7 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     final seam = widget.pickRegion;
     final picked = seam != null
         ? await seam()
-        : await RegionPickerSheet.show(
-            context,
-            selectedRegionId: _region?.id,
-          );
+        : await RegionPickerSheet.show(context, selectedRegionId: _region?.id);
     if (picked == null || !mounted) return;
     if (!_areaAdminRegionTypes.contains(picked.type)) {
       setState(() => _error = l.workWithUsAreaAdminRegionType);
@@ -482,7 +479,13 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
     return terms.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 8),
-        child: Center(child: SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))),
+        child: Center(
+          child: SizedBox(
+            height: 18,
+            width: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
       ),
       error: (_, _) => Text(
         l.workWithUsAreaAdminTermsUnavailable,
@@ -498,7 +501,9 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
         return InkWell(
           key: const ValueKey('area_admin_terms'),
           borderRadius: BorderRadius.circular(AuthKit.fieldRadius),
-          onTap: _busy ? null : () => setState(() => _termsAccepted = !_termsAccepted),
+          onTap: _busy
+              ? null
+              : () => setState(() => _termsAccepted = !_termsAccepted),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: _glass(selected: _termsAccepted),
@@ -687,50 +692,47 @@ class _WorkWithUsPageState extends ConsumerState<WorkWithUsPage> {
         _typeCard(l, WorkAccountType.merchant, Icons.storefront_rounded),
         _typeCard(l, WorkAccountType.provider, Icons.handyman_rounded),
         _typeCard(l, WorkAccountType.areaAdmin, Icons.manage_accounts_rounded),
-        if (isAreaAdmin) ...[
-          const SizedBox(height: 4),
-          _areaAdminIntro(l),
-        ],
+        if (isAreaAdmin) ...[const SizedBox(height: 4), _areaAdminIntro(l)],
         if (type != null) ...[
           const SizedBox(height: 4),
           if (isAreaAdmin)
             _regionTile(l)
           else
             Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18),
-            decoration: _glass(),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                key: ValueKey('svc_${type.code}'),
-                isExpanded: true,
-                value: _service,
-                hint: Text(
-                  type == WorkAccountType.driver
-                      ? l.workWithUsChooseVehicle
-                      : l.workWithUsChooseService,
-                  style: const TextStyle(
-                    color: AuthKit.hint,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                style: const TextStyle(
-                  color: AuthKit.ink,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-                dropdownColor: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                items: [
-                  for (final s in workServicesFor(type))
-                    DropdownMenuItem(
-                      value: s,
-                      child: Text(workServiceLabel(l, s)),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: _glass(),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  key: ValueKey('svc_${type.code}'),
+                  isExpanded: true,
+                  value: _service,
+                  hint: Text(
+                    type == WorkAccountType.driver
+                        ? l.workWithUsChooseVehicle
+                        : l.workWithUsChooseService,
+                    style: const TextStyle(
+                      color: AuthKit.hint,
+                      fontWeight: FontWeight.w600,
                     ),
-                ],
-                onChanged: (v) => setState(() => _service = v),
+                  ),
+                  style: const TextStyle(
+                    color: AuthKit.ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                  dropdownColor: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  items: [
+                    for (final s in workServicesFor(type))
+                      DropdownMenuItem(
+                        value: s,
+                        child: Text(workServiceLabel(l, s)),
+                      ),
+                  ],
+                  onChanged: (v) => setState(() => _service = v),
+                ),
               ),
             ),
-          ),
           const SizedBox(height: 12),
           AuthField(
             controller: _name,

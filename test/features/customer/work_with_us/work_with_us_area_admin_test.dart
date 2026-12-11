@@ -243,45 +243,46 @@ void main() {
     expect(repo.areaSubmitted, isNull);
   });
 
-  testWidgets('the whole fourth door sends the region, the version and the why', (
-    t,
-  ) async {
-    t.view.physicalSize = const Size(1100, 3600);
-    t.view.devicePixelRatio = 1;
-    addTearDown(t.view.resetPhysicalSize);
-    addTearDown(t.view.resetDevicePixelRatio);
-    final repo = _FakeRepo();
-    await t.pumpWidget(
-      _app(repo, picked: _region(RegionType.village, 'r1', 'قرية الاختبار')),
-    );
-    await t.pumpAndSettle();
-    await _tapAreaAdmin(t);
-    await _fillName(t);
-    await t.tap(find.byKey(const ValueKey('doc_id_card')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('area_admin_region')));
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('area_admin_terms')));
-    await t.pumpAndSettle();
-    await t.enterText(
-      find.byKey(const ValueKey('area_admin_why')),
-      '  عايز أظبط منطقتي  ',
-    );
-    await t.pumpAndSettle();
-    await t.tap(find.byKey(const ValueKey('work_submit')));
-    await t.pumpAndSettle();
+  testWidgets(
+    'the whole fourth door sends the region, the version and the why',
+    (t) async {
+      t.view.physicalSize = const Size(1100, 3600);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final repo = _FakeRepo();
+      await t.pumpWidget(
+        _app(repo, picked: _region(RegionType.village, 'r1', 'قرية الاختبار')),
+      );
+      await t.pumpAndSettle();
+      await _tapAreaAdmin(t);
+      await _fillName(t);
+      await t.tap(find.byKey(const ValueKey('doc_id_card')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('area_admin_region')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('area_admin_terms')));
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.byKey(const ValueKey('area_admin_why')),
+        '  عايز أظبط منطقتي  ',
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('work_submit')));
+      await t.pumpAndSettle();
 
-    expect(repo.uploads, ['id_card']);
-    expect(repo.areaSubmitted, {
-      'name': 'أحمد علي',
-      'id': 'uid/work_request/1_id_card.jpg',
-      'region': 'r1',
-      'terms': '1',
-      'why': 'عايز أظبط منطقتي',
-    });
-    // The pending card reads as the role, not as a service called "other".
-    expect(find.text('مسؤول منطقة'), findsWidgets);
-  });
+      expect(repo.uploads, ['id_card']);
+      expect(repo.areaSubmitted, {
+        'name': 'أحمد علي',
+        'id': 'uid/work_request/1_id_card.jpg',
+        'region': 'r1',
+        'terms': '1',
+        'why': 'عايز أظبط منطقتي',
+      });
+      // The pending card reads as the role, not as a service called "other".
+      expect(find.text('مسؤول منطقة'), findsWidgets);
+    },
+  );
 
   testWidgets('an empty why is sent as NULL, not as an empty string', (
     t,

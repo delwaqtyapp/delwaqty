@@ -169,6 +169,18 @@ app-engineering lane
 # refused here, and moving it into [section: lanes] is a separate decision.
 client lane
 
+# Producer lanes of the 2026-12-11 evening queue, registered so their verdicts are not refused
+# for bookkeeping: `logo-v2 integration lane` produces #1852, `merchant-extension-grant lane`
+# produces #1855, `cashier fix lane 3 (cart/discount/stock)` produces #1849,
+# `cashier-fix lane 1 (import loss)` produces #1850, and `cashier fix lane 2 (shift-close money)`
+# produces #1851. Producer-only, not signers: a GO naming any of them as APPROVED BY is refused
+# here, and moving any into [section: lanes] is a separate decision.
+logo-v2 integration lane
+merchant-extension-grant lane
+cashier fix lane 3 (cart/discount/stock)
+cashier-fix lane 1 (import loss)
+cashier fix lane 2 (shift-close money)
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

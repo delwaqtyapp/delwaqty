@@ -308,6 +308,16 @@ SELECT is(public.admin_list_reason_less_refusals() ->> 'ok',
   'true', 'the finance admin can read the reason-less refusal list');
 -- The list is region-scoped like its sibling, and this captain has no region: a regional
 -- admin does not see him. That is the permission model being tested rather than assumed.
+--
+-- Empty is the rule working here, and it is also the exact shape that produced a
+-- held-fee defect in a sibling list earlier today, so it is worth saying which is which:
+-- this captain's region never resolved, so he is invisible to a regional admin and
+-- visible to the owner two assertions down. In production that is correct only BECAUSE
+-- the owner sees him - a captain whose region never resolved would otherwise be
+-- invisible to every regional admin, and the owner's view is the only thing that keeps
+-- him from rotting unnoticed. What would make this test wrong: if the owner's call below
+-- returned nothing either, empty would then mean the list cannot see the incident at
+-- all, rather than that scoping worked.
 SELECT is(jsonb_array_length(public.admin_list_reason_less_refusals() -> 'captains'),
   0, 'a regional admin does not see a captain outside their region');
 -- The owner-level admin, who has no region assignments, sees the whole thing - which is

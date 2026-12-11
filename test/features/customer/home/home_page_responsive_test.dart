@@ -175,10 +175,11 @@ void main() {
       await tester.pumpWidget(_buildTestApp());
       await tester.pump(const Duration(milliseconds: 500));
 
-      // glass-bg-v2: the panorama hero is gone; one landmark photo
-      // (pyramids by day, Cairo Tower by night) is the fixed background
-      // of the whole screen, painted with cover so no strip is left.
-      // The image is a plain AssetImage (the hero used ResizeImage).
+      // glass-bg-v2 background plus the restored top strip (Founder
+      // decision 2026-12-11): the same landmark photo (pyramids by day,
+      // Cairo Tower by night) paints twice -- clear in the hero band and
+      // as the fixed background of the whole screen -- both with cover
+      // so no strip is left. Plain AssetImage (the hero used ResizeImage).
       AssetImage? backgroundProvider(Image image) {
         final provider = image.image;
         if (provider is AssetImage) return provider;
@@ -195,9 +196,14 @@ void main() {
                 backgroundProvider(i)?.assetName.contains('bg-home-') ?? false,
           )
           .toList();
-      expect(heroImages, hasLength(1));
-      // The landmark is one image painted with cover, so no strip is left.
-      expect(heroImages.single.fit, BoxFit.cover);
+      expect(heroImages, hasLength(2));
+      // Both paintings cover their box, so no strip is left: the page
+      // background at topCenter and the clear top strip cropped toward
+      // the landmark (day alignment 0.60).
+      expect(heroImages.map((i) => i.fit), everyElement(BoxFit.cover));
+      final alignments = heroImages.map((i) => i.alignment).toSet();
+      expect(alignments, contains(Alignment.topCenter));
+      expect(alignments, contains(const Alignment(0, 0.60)));
 
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 1));

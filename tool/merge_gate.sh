@@ -5,6 +5,25 @@
 # VERDICT: GO|HOLD|NO-GO (optionally after a HEAD: line). Text inside a fence or a quote is never
 # a verdict, because a reviewer quoting someone else has not approved anything.
 #
+# WHAT A VERDICT PROVES, AND WHAT IT ONLY ASSERTS. APPROVED BY and PRODUCED BY are read as text in
+# the comment, and the only thing this file can check is that the lane they name is on the registry
+# in tool/lanes.txt. Every lane posts from the same GitHub account, so a lane that can write a
+# comment can write another lane's name in it, and nothing here or in the workflow tells the two
+# apart. A GATE PASS therefore means: the comments at this head name two distinct registered lanes,
+# neither of them the producing lane. It does not mean two different lanes signed, and it must not
+# be read as one until a lane's identity is verifiable independently of the text it writes.
+#
+# THE CHECK NAMED "merge gate" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
+# by this script through the API. The workflow's own job is named "merge gate", and its conclusion
+# says that the job finished, not that the head passed: a green "merge gate" on an unsigned head
+# means the gate ran and found nothing to judge. The workflow header says this; nothing in a check
+# list does, and a reader of a check list believes the check's name.
+#
+# THE GATE JUDGES AT THE MOMENT IT RUNS. It reads the required contexts once, and nothing re-runs it
+# when one of them changes afterwards: the workflow triggers on pull_request, issue_comment and
+# workflow_dispatch, not on a check run completing. A required context that goes red after the gate
+# ran does not reopen the judgement it already published.
+#
 # The gate runs from a checkout of the BASE branch, never from the pull request's own head: a PR
 # that can edit the thing that judges it is not gated.
 #

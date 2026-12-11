@@ -62,6 +62,7 @@ delwaqty fix lane
 code reviewer
 security reviewer
 production restore lane
+glass-home lane
 
 # The strings verdicts and commits on this repository have actually used, kept as they were used.
 # A name that is a lane under one spelling and a different string under another is one lane: see
@@ -152,3 +153,19 @@ Delwaqty keeper lane
 # Not added, deliberately: `root`, and any name that authors only commits that were never the head
 # of a pull request. A name this list does not know is refused, which is the safe direction; adding
 # one later is a line here.
+
+# ---------------------------------------------------------------------------------------------
+# ALIASES. A lane that verdicts have named under a second spelling, where the fold above does not
+# bring the two together on its own. `<alias> = <lane>`, both sides folded the same way a verdict
+# value is, and the two names are ONE lane: they satisfy one approval, not two.
+#
+# This is deliberately not a second entry in [section: lanes]. `security lane` folds to `security`
+# and the lane is `security reviewer`; adding `security lane` above would register a second key, and
+# one lane posting under both spellings would satisfy the two-lane rule on a money-path change by
+# itself. An alias maps the spelling onto the one lane; it never creates a lane.
+# This table is CLOSED. One line is here, and a spelling does not get a line by default: a new entry
+# needs a reason and a case in the pull request that adds it, the way this one has both. A table that
+# grows by default becomes a dictionary of every misspelling the lanes ever produced, and each entry
+# is another name that can approve a change.
+[section: aliases]
+security lane = security reviewer

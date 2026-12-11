@@ -194,7 +194,8 @@ void main() {
           .where(
             (i) {
               final name = backgroundProvider(i)?.assetName ?? '';
-              return name.contains('bg-home-') || name.contains('hero-home-');
+              return name.contains('bg-home-') ||
+                  name.contains('hero-home-');
             },
           )
           .toList();

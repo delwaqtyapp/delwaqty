@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { newestDump, stampToDate, ageHours, decide } from "./logic.js";
-import worker, { run } from "./worker.js";
+import worker, { run, _resetCheckCache } from "./worker.js";
 
 const results = [];
 const test = async (name, fn) => {
@@ -34,9 +34,10 @@ function fakeEnv({ objects, listThrows = false, dispatchStatus = 204 }) {
     puts,
     calls,
     BACKUPS: {
-      async list() {
+      async list({ prefix } = {}) {
         if (listThrows) throw new Error("r2 down");
-        return { objects: objects || [], truncated: false };
+        const all = objects || [];
+        return { objects: prefix ? all.filter((o) => o.key.startsWith(prefix)) : all, truncated: false };
       },
       async put(key, value) {
         puts.push({ key, value });
@@ -95,7 +96,7 @@ await test("27h old: dispatch and a marker in R2", async () => {
   assert.equal(r.action, "dispatch+raise");
   assert.equal(env.calls.length, 1);
   assert.equal(env.puts.length, 1);
-  assert.match(env.puts[0].key, /^db-backups\/_alarm\/.+\.json$/);
+  assert.match(env.puts[0].key, /^_watchdog\/alarm\/.+\.json$/);
   assert.match(JSON.parse(env.puts[0].value).reason, /past 26h/);
 });
 
@@ -130,6 +131,7 @@ await test("R2 unreadable and dispatch failed: throws after writing the marker",
 });
 
 await test("/check returns 503 when the bucket cannot be read", async () => {
+  _resetCheckCache();
   const env = fakeEnv({ listThrows: true });
   const res = await worker.fetch(new Request("https://w.example/check"), env, {});
   assert.equal(res.status, 503);
@@ -138,6 +140,7 @@ await test("/check returns 503 when the bucket cannot be read", async () => {
 });
 
 await test("/check reports the age and what the next tick would do", async () => {
+  _resetCheckCache();
   const env = fakeEnv({ objects: [dump(hoursAgoReal(13))] });
   const res = await worker.fetch(new Request("https://w.example/check"), env, {});
   assert.equal(res.status, 200);
@@ -148,11 +151,68 @@ await test("/check reports the age and what the next tick would do", async () =>
 });
 
 await test("/check on a fresh bucket says none and does not dispatch", async () => {
+  _resetCheckCache();
   const env = fakeEnv({ objects: [dump(hoursAgoReal(2))] });
   const res = await worker.fetch(new Request("https://w.example/check"), env, {});
   const body = await res.json();
   assert.equal(body.would, "none");
   assert.equal(env.calls.length, 0);
+});
+
+await test("a stray key under db-backups/ is not mistaken for a dump", () => {
+  const n = newestDump(
+    [
+      { key: "db-backups/20261210T174022Z/prod_20261210T174022Z.dump.age" },
+      { key: "db-backups/_alarm/20261211T050000Z.json" },
+      { key: "db-backups/20261211T041436Z/prod_20261210T174022Z.dump.age" },
+      { key: "db-backups/20261211T041436Z/counts.age" },
+    ],
+    "db-backups/",
+  );
+  assert.equal(n.stamp, "20261210T174022Z");
+});
+
+await test("the alarm marker lives outside the dump namespace", async () => {
+  const env = fakeEnv({ objects: [dump(hoursAgo(27))] });
+  await run(env, now);
+  assert.equal(env.puts.length, 1);
+  assert.match(env.puts[0].key, /^_watchdog\/alarm\/.+\.json$/);
+  assert.ok(!env.puts[0].key.startsWith("db-backups/"), "a marker under db-backups/ corrupts the alarm's own read");
+});
+
+await test("a marker already in the bucket does not make a fresh dump look stale", async () => {
+  const env = fakeEnv({
+    objects: [dump(hoursAgo(1)), { key: "_watchdog/alarm/20261211T050000Z.json" }],
+  });
+  const r = await run(env, now);
+  assert.equal(r.action, "none");
+  assert.equal(env.calls.length, 0);
+});
+
+await test("/check lists once per minute, not once per request", async () => {
+  let lists = 0;
+  const env = fakeEnv({ objects: [dump(hoursAgo(3))] });
+  const list = env.BACKUPS.list;
+  env.BACKUPS.list = async (arg) => {
+    lists += 1;
+    return list(arg);
+  };
+  _resetCheckCache();
+  await worker.fetch(new Request("https://w.example/check"), env, {});
+  const afterFirst = lists;
+  await worker.fetch(new Request("https://w.example/check"), env, {});
+  assert.ok(afterFirst >= 2, "two prefixes are listed on a miss");
+  assert.equal(lists, afterFirst, "the second request inside the minute must not list again");
+});
+
+await test("/check does not cache an unreadable bucket", async () => {
+  _resetCheckCache();
+  const bad = fakeEnv({ listThrows: true });
+  assert.equal((await worker.fetch(new Request("https://w.example/check"), bad, {})).status, 503);
+  const good = fakeEnv({ objects: [dump(hoursAgo(3))] });
+  const res = await worker.fetch(new Request("https://w.example/check"), good, {});
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).would, "none");
 });
 
 console.log(results.join("\n"));

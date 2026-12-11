@@ -3,6 +3,11 @@
 
 export const DEFAULTS = {
   prefix: "db-backups/",
+  // Deliberately NOT under db-backups/. The alarm workflow on master takes the last sorted
+  // child prefix of db-backups/ without checking that it is a timestamp, and "_alarm" sorts
+  // after every digit, so a marker inside that namespace makes the freshness read see a
+  // prefix that is not a dump. Outside it, no marker can be mistaken for one.
+  markerPrefix: "_watchdog/alarm/",
   dispatchAfterHours: 12,
   raiseAfterHours: 26,
 };
@@ -25,8 +30,16 @@ export function newestDump(objects, prefix = DEFAULTS.prefix) {
   for (const o of objects || []) {
     const key = o && o.key ? o.key : "";
     if (!key.startsWith(prefix) || !key.endsWith(".dump.age")) continue;
+    // A dump is `<prefix><stamp>/prod_<stamp>.dump.age`, with all three parts agreeing.
+    // Anything else under the prefix is a stray key and is not evidence of a backup: a
+    // directory that is not a stamp, a dump file named for a different stamp, a marker left
+    // behind by something else. The bucket is the only place that decides freshness, so the
+    // reader must not trust the shape of what it finds there.
     const rest = key.slice(prefix.length);
-    const stamp = rest.split("/")[0];
+    const parts = rest.split("/");
+    if (parts.length !== 2) continue;
+    const [stamp, file] = parts;
+    if (file !== `prod_${stamp}.dump.age`) continue;
     const when = stampToDate(stamp);
     if (!when) continue;
     if (!best || when > best.when) best = { stamp, when, key };

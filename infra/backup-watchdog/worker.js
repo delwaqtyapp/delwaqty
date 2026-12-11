@@ -13,19 +13,23 @@ import { DEFAULTS, newestDump, ageHours, decide } from "./logic.js";
 
 const CFG = {
   prefix: DEFAULTS.prefix,
+  alarmMarkerPrefix: DEFAULTS.markerPrefix,
   dispatchAfterHours: 12,
   raiseAfterHours: 26,
   repo: "delwaqtyapp/delwaqty",
   workflowFile: "nightly-pg-dump.yml",
   ref: "master",
-  alarmMarkerPrefix: "db-backups/_alarm/",
+  // /check is public and every call costs a listing, so a caller would otherwise decide what we
+  // spend. One answer per minute per isolate is enough for a question whose subject changes
+  // once a night.
+  checkCacheMs: 60_000,
 };
 
-async function listDumps(env) {
+async function listAll(env, prefix) {
   const objects = [];
   let cursor;
   do {
-    const page = await env.BACKUPS.list({ prefix: CFG.prefix, cursor });
+    const page = await env.BACKUPS.list({ prefix, cursor });
     for (const o of page.objects) objects.push({ key: o.key, uploaded: o.uploaded });
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
@@ -36,10 +40,11 @@ async function listDumps(env) {
 // do not know whether a backup exists, so we say so and we still try to make one.
 async function readState(env, now) {
   try {
-    const objects = await listDumps(env);
+    const objects = await listAll(env, CFG.prefix);
     const newest = newestDump(objects, CFG.prefix);
-    const alarm = objects
-      .filter((o) => o.key.startsWith(CFG.alarmMarkerPrefix))
+    const markers = await listAll(env, CFG.alarmMarkerPrefix);
+    const alarm = markers
+      .filter((o) => o.key.endsWith(".json"))
       .sort((a, b) => String(a.key).localeCompare(String(b.key)))
       .pop();
     return {
@@ -93,8 +98,12 @@ async function raise(env, now, why, state) {
   return marker;
 }
 
-async function run(env, now = new Date()) {
-  const state = await readState(env, now);
+// One cached answer per isolate. Best effort by nature: isolates are short-lived and there is
+// one per location, so this bounds the cost of a caller hammering /check rather than
+// guaranteeing a single listing a minute globally.
+let checkCache = { at: 0, body: null };
+
+async function run(env, now = new Date()) {  const state = await readState(env, now);
 
   if (!state.ok) {
     // R2 unreadable. We cannot tell fresh from stale, so we act as if stale and say so.
@@ -148,12 +157,19 @@ export default {
       return new Response("backup-watchdog: GET /check\n", { status: 404 });
     }
     const now = new Date();
+    if (checkCache.body && now.getTime() - checkCache.at < CFG.checkCacheMs) {
+      return Response.json(checkCache.body, {
+        status: 200,
+        headers: { "Cache-Control": "public, max-age=60", "X-Check-Cache": "hit" },
+      });
+    }
     const state = await readState(env, now);
     if (!state.ok) {
-      // Never 200 with an unknown age: an unreachable bucket is not a fresh backup.
+      // Never 200 with an unknown age: an unreachable bucket is not a fresh backup. And never
+      // cached: the answer has to be able to change the moment the bucket comes back.
       return Response.json(
         { now: now.toISOString(), error: "r2_unreadable", detail: state.error },
-        { status: 503 },
+        { status: 503, headers: { "Cache-Control": "no-store" } },
       );
     }
     const decision = decide({
@@ -170,10 +186,15 @@ export default {
       would: decision.action,
       last_alarm: state.lastAlarm,
     };
+    checkCache = { at: now.getTime(), body };
     // 200 means the bucket was read and the age is known, not that the age is good: the verdict
     // is in the body, and `would` says what the next tick will do.
-    return Response.json(body, { status: 200 });
+    return Response.json(body, {
+      status: 200,
+      headers: { "Cache-Control": "public, max-age=60", "X-Check-Cache": "miss" },
+    });
   },
 };
 
 export { run, CFG };
+export function _resetCheckCache() { checkCache = { at: 0, body: null }; }

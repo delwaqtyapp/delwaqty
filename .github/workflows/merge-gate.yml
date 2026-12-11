@@ -265,7 +265,14 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
-          read_verdicts
+          # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
           # landed in that gap: read the script again and let the second exit code decide. Not
@@ -285,7 +292,14 @@ jobs:
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
-            read_verdicts
+            # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
           fi
 
           # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
@@ -579,7 +593,14 @@ jobs:
             refused_by=$(printf '%s' "$comments" | jq -r --arg h "$head" '[ .[] | .body // "" | select(test("(?m)^VERDICT:\\s*(HOLD|NO-GO)")) | select(contains($h)) | ([scan("(?m)^PRODUCED BY:[ ]*(.+)")] | (.[0][0] // "a lane that did not name itself")) ] | unique | join(", ")')
             newest_now=$(printf '%s' "$comments" | jq -r '.[-1].id // 0')
           }
-          read_verdicts
+          # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
 
           if [ "$newest_now" != "$newest_before" ]; then
             echo "a verdict comment arrived while the gate ran ($newest_before -> $newest_now); reading the gate once more"
@@ -587,7 +608,14 @@ jobs:
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
-            read_verdicts
+            # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
           fi
 
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
@@ -600,7 +628,14 @@ jobs:
             out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
             rc=$?
             printf '%s\n' "$out"
-            read_verdicts
+            # The return is load-bearing. read_verdicts prints its error and returns 1, and every
+          # call site invoked it bare under `set +e`, so the return was discarded: on a failed read
+          # `comments`, `has`, `refusals`, `refused_by` and `newest_now` were left unset, the
+          # staleness guard compared an empty `has` to 0 and could not fire, and the step went on to
+          # publish a conclusion from the gate script's own exit code with the freshness comparison
+          # never having happened. A refusal that exists only inside the function that raises it is
+          # a refusal nobody reaches.
+          read_verdicts || exit 1
           fi
           # The same publication rule as the gate job: the run is addressed by name AND head sha,
           # never "the latest run", so a dispatch can only ever update a run at the head it named.

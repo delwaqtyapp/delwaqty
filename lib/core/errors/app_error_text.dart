@@ -348,7 +348,7 @@ String? _serverCodeErrorText(AppLocalizations l10n, Object? error) {
   // admin will run"), which is written for the database; the screen owes the
   // person a sentence they can act on.
   if (raw.contains('REGION_REQUIRED')) {
-    return l10n.adminRegionRequiredSentence;
+    return l10n.adminPromoteRegionRequired;
   }
   return null;
 }

@@ -110,9 +110,9 @@ void main() {
       'REGION_REQUIRED: promoting a member to admin needs the branch the admin '
       'will run',
     );
-    expect(adminActionErrorMessage(en, error), en.adminRegionRequiredSentence);
+    expect(adminActionErrorMessage(en, error), en.adminPromoteRegionRequired);
     expect(adminActionErrorMessage(en, error), isNot(en.somethingWentWrong));
-    expect(adminActionErrorMessage(ar, error), ar.adminRegionRequiredSentence);
+    expect(adminActionErrorMessage(ar, error), ar.adminPromoteRegionRequired);
     expect(adminActionErrorMessage(ar, error), isNot(ar.somethingWentWrong));
   });
 
@@ -173,7 +173,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
 
     final ar = AppLocalizationsAr();
-    expect(find.text(ar.adminRegionRequiredSentence), findsOneWidget);
+    expect(find.text(ar.adminPromoteRegionRequired), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile(

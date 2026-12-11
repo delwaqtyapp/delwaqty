@@ -457,7 +457,12 @@ String workRequestStatusLabel(AppLocalizations l10n, String status) =>
 Color workRequestStatusColor(ColorScheme cs, String status) => switch (status) {
   'approved' => cs.primaryForeground,
   'rejected' => cs.error,
-  'cancelled' => cs.outline,
+  // The neutral ink is the secondary-text role. colorScheme.outline is
+  // #78767F in light, 3.89:1 on the pill's own fill, so light takes the
+  // token; in dark the outline measures 5.28 and stays.
+  'cancelled' => cs.brightness == Brightness.light
+      ? AppColors.textMuted
+      : cs.outline,
   _ => cs.tertiary,
 };
 

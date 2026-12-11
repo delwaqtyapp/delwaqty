@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/features/admin/presentation/pages/admin_work_requests_page.dart';
 
 // WCAG relative-luminance ratio. computeLuminance ignores alpha, so every
 // colour passed in must be opaque: composite a translucent surface over its
@@ -24,6 +25,20 @@ double _contrast(Color a, Color b) {
   final lo = x > y ? y : x;
   return (hi + 0.05) / (lo + 0.05);
 }
+
+/// [fg] painted at [alpha] over [bg]: how a status pill builds its fill from
+/// its own ink.
+Color _over(Color fg, double alpha, Color bg) => Color.fromARGB(
+  255,
+  (fg.red * alpha + bg.red * (1 - alpha)).round(),
+  (fg.green * alpha + bg.green * (1 - alpha)).round(),
+  (fg.blue * alpha + bg.blue * (1 - alpha)).round(),
+);
+
+String _hex(Color c) =>
+    '#${c.red.toRadixString(16).padLeft(2, '0')}'
+    '${c.green.toRadixString(16).padLeft(2, '0')}'
+    '${c.blue.toRadixString(16).padLeft(2, '0')}';
 
 void main() {
   final s = AppTheme.darkTheme().colorScheme;
@@ -161,4 +176,54 @@ void main() {
       closeTo(1.19, 0.02),
     );
   });
+  // -- work-request status pills -----------------------------------------
+  // A pill paints its ink at 12% over the card it sits on, and the fill is
+  // derived from the ink, so changing one moves both. These pairs are
+  // measured rather than assumed: the cancelled pill passed in dark and
+  // failed in light, which is what a contrast review that only looks at dark
+  // mode buys you. The bar is 4.5 because the label is labelSmall, normal
+  // text, not large.
+  test('every work-request status pill clears AA in both modes', () {
+    for (final entry in <String, ThemeData>{
+      'light': AppTheme.lightTheme(),
+      'dark': AppTheme.darkTheme(),
+    }.entries) {
+      final scheme = entry.value.colorScheme;
+      final card = scheme.surfaceContainerLowest;
+      for (final status in <String>[
+        'approved',
+        'rejected',
+        'cancelled',
+        'pending',
+      ]) {
+        final ink = workRequestStatusColor(scheme, status);
+        final fill = _over(ink, 0.12, card);
+        expect(
+          _contrast(ink, fill),
+          greaterThanOrEqualTo(4.5),
+          reason:
+              '${entry.key} $status: ink ${_hex(ink)} on fill ${_hex(fill)} '
+              'is ${_contrast(ink, fill).toStringAsFixed(4)}:1',
+        );
+      }
+    }
+  });
+
+  test(
+    'the neutral status ink is the secondary-text token, not a new grey',
+    () {
+      // The cancelled pill's ink was colorScheme.outline, #78767F in light:
+      // 3.89:1 on its own fill. It is the secondary-text role, so it takes the
+      // token in light and keeps the scheme's outline in dark, where that
+      // measures 5.28. Pinned so a third grey cannot appear here.
+      expect(
+        workRequestStatusColor(AppTheme.lightTheme().colorScheme, 'cancelled'),
+        AppColors.textMuted,
+      );
+      expect(
+        workRequestStatusColor(AppTheme.darkTheme().colorScheme, 'cancelled'),
+        AppTheme.darkTheme().colorScheme.outline,
+      );
+    },
+  );
 }

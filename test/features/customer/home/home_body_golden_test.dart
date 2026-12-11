@@ -562,9 +562,17 @@ void main() {
       }
 
       expect(find.byType(PremiumDiscoveryTabs), findsOneWidget);
-      expect(find.text('الأعلى تقييمًا'), findsOneWidget);
-      expect(find.text('الأكثر طلباً'), findsOneWidget);
-      expect(find.text('المفضلة'), findsOneWidget);
+      // Scoped to the tabs: «الأكثر طلباً» is also a section header
+      // further up the same list.
+      for (final label in ['الأعلى تقييمًا', 'الأكثر طلباً', 'المفضلة']) {
+        expect(
+          find.descendant(
+            of: find.byType(PremiumDiscoveryTabs),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+        );
+      }
       expect(find.byType(PremiumMerchantCard), findsWidgets);
       expect(tester.takeException(), isNull);
 

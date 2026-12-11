@@ -61,6 +61,10 @@ SELECT public._wallet_credit(t.cust, 15, 'refund remainder',  'refusal_refund_re
 
 SELECT is(public._order_refund_credited((SELECT oA FROM _t1368)), 25::numeric,
   'a canonical refund plus its remainder is 25.00 refunded, not the 10.00 the first identity alone shows');
+-- This holds for the right reason rather than by accident: the helper is one
+-- sum(wt.amount) over an OR of the identities, so it adds the 'refund_request' canonical
+-- credit and the remainder beside it. It does not short-circuit on the first match, which
+-- is what would make this assertion pass while the second identity went uncounted.
 SELECT is(public._order_refund_credited((SELECT oB FROM _t1368)), 25::numeric,
   'the remainder counts whether the canonical credit was a refund or a refund request');
 SELECT is(public._order_refund_credited((SELECT oC FROM _t1368)), 15::numeric,
@@ -68,6 +72,15 @@ SELECT is(public._order_refund_credited((SELECT oC FROM _t1368)), 15::numeric,
 SELECT is(public._order_refund_credited((SELECT oD FROM _t1368)), 5::numeric,
   'a plain refund still counts, and one order does not pick up another order''s credits');
 
+-- The UNIQUE on _1344_refusal_refund_remainders.order_id is deliberate, not a limit to
+-- work around: the remainder is one computed amount per order - what the customer is owed
+-- beyond the base refund when the merchant is at fault - determined by the order, credited
+-- once and credited whole. There is no legitimate partial, so there is no legitimate
+-- top-up. A second remainder would mean the first was wrong, and a wrong credit is a
+-- reversal and a new decision rather than a second credit under the same identity. If a
+-- second top-up ever becomes a supported path, it is a new identity, not a reuse of this
+-- one. This assertion is the case where the ceiling is reached, so the door owes nothing
+-- and must say so rather than raising.
 SELECT is((public._merchant_fault_refund((SELECT oA FROM _t1368)) ->> 'refunded')::numeric, 0::numeric,
   '1344''s merchant-fault door answers "nothing owed" instead of raising on its own remainder');
 

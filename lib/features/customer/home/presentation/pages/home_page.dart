@@ -218,31 +218,61 @@ class HomePage extends ConsumerWidget {
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                Icon(
-                  Icons.local_fire_department_rounded,
-                  // Over the light melt at night brandViolet is 1.85:1;
-                  // the heading ink is 5.84:1 (UI HOLD 7630343532).
-                  color: dark
-                      ? HomeGlass.discoveryHeadingInk
-                      : AppColors.brandViolet,
-                  size: AppSpacing.d24,
-                ),
-                const SizedBox(width: AppSpacing.d8),
-                Flexible(
-                  child: Text(
-                    l10n.discoverBest,
-                    style: AppTextStyles.titleLarge.copyWith(
-                      // Dark ink in both themes: the melt behind the
-                      // heading is light lavender at night too, where
-                      // white measured 2.47:1 (UI HOLD 7630343532).
-                      color: HomeGlass.discoveryHeadingInk,
-                      fontWeight: FontWeight.w900,
+                // Night-only light glass band behind the heading (UI
+                // HOLD 7633529197): the dark melt behind it measured
+                // RGB(133,111,209) in the golden, 3.80:1 under the
+                // dayInk heading. The band lightens only that strip;
+                // it is positioned, so no layout moves, and light
+                // theme renders no band at all.
+                if (dark)
+                  Positioned(
+                    left: -8,
+                    right: -8,
+                    top: -6,
+                    bottom: -6,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: HomeGlass.discoveryHeadingBand,
+                        border: Border.all(
+                          color: HomeGlass.tabIdleMeltBorder,
+                        ),
+                        borderRadius: BorderRadius.circular(
+                          HomeGlass.discoveryHeadingBandRadius,
+                        ),
+                      ),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.local_fire_department_rounded,
+                      // Over the light melt at night brandViolet is 1.85:1;
+                      // the heading ink on its night band clears 4.5:1
+                      // (UI HOLD 7630343532, 7633529197).
+                      color: dark
+                          ? HomeGlass.discoveryHeadingInk
+                          : AppColors.brandViolet,
+                      size: AppSpacing.d24,
+                    ),
+                    const SizedBox(width: AppSpacing.d8),
+                    Flexible(
+                      child: Text(
+                        l10n.discoverBest,
+                        style: AppTextStyles.titleLarge.copyWith(
+                          // Dark ink in both themes: the melt behind the
+                          // heading is light lavender at night too, where
+                          // white measured 2.47:1 (UI HOLD 7630343532).
+                          color: HomeGlass.discoveryHeadingInk,
+                          fontWeight: FontWeight.w900,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

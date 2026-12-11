@@ -185,10 +185,25 @@ abstract final class HomeGlass {
 
   /// Discovery heading ink on the home melt: dark ink in both themes,
   /// because the melt band behind it is light lavender at night too
-  /// (dayInk vs the measured melt ~RGB 156,132,228 is 5.84:1; the white
-  /// premiumCardText measured 2.47:1). The flame icon takes the same
-  /// ink at night (brandViolet there is 1.85:1).
+  /// (the white premiumCardText measured 2.47:1). The flame icon takes
+  /// the same ink at night (brandViolet there is 1.85:1).
   static const Color discoveryHeadingInk = dayInk;
+
+  /// Light lavender glass band behind the discovery heading, night
+  /// only (UI HOLD 7633529197): on the regenerated dark melt the ring
+  /// behind the heading measured RGB(133,111,209), so the dayInk
+  /// heading read 3.80:1 from the golden pixels -- and darkening the
+  /// ink cannot fix it (even pure black medians ~4.6:1 there). This
+  /// tint at 0.40 over that melt composites to ~RGB(175,160,227),
+  /// putting the same ink at ~6:1 median. Light theme gets no band,
+  /// so its pixels do not move.
+  static const Color discoveryHeadingBand = Color.fromRGBO(
+    237,
+    233,
+    254,
+    0.40,
+  );
+  static const double discoveryHeadingBandRadius = 18.0;
 
   // -- bottom navigation glass (Founder direction 2026-12-11 17:01 EET) --
   // Translucent lavender-white by day, translucent deep purple by night,

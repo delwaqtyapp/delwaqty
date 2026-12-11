@@ -6611,6 +6611,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get adminCategoriesEmptyHint => 'أضف أول تصنيف للبدء';
 
   @override
+  String get adminHomeServiceCategories => 'تصنيفات خدمات المنزل';
+
+  @override
+  String get adminHomeServiceCategoriesEmpty =>
+      'لا توجد تصنيفات خدمات منزل بعد';
+
+  @override
   String get adminVerificationsSubtitle =>
       'مراجعة الموافقة على تسجيلات التجار والمناديب أو رفضها';
 

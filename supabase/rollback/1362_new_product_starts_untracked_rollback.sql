@@ -16,7 +16,8 @@ DO $rollback1362$
 DECLARE
   v_upsert_oid oid := 'public.admin_upsert_product(uuid,uuid,text,text,numeric,numeric,text,text,boolean,integer)'::regprocedure;
   v_add_oid    oid := 'public.cashier_add_product(jsonb,uuid,text)'::regprocedure;
-  v_board_oid  oid := 'public.cashier_inventory_board(uuid)'::regprocedure;
+  v_board_oid  oid := 'public.cashier_inventory_board(uuid, integer, integer)'::regprocedure;
+  v_abs_oid    oid := 'public.set_stock_absolute(uuid, integer, integer)'::regprocedure;
   v_def text;
   v_new text;
   v_n int;
@@ -27,7 +28,7 @@ BEGIN
   END IF;
   v_new := replace(v_def,
                    'COALESCE(p_is_available, true), p_stock_quantity',
-                   'COALESCE(p_is_available, true), COALESCE(p_stock_quantity, 0))');
+                   'COALESCE(p_is_available, true), COALESCE(p_stock_quantity, 0)');
   EXECUTE v_new;
 
   v_def := pg_get_functiondef(v_add_oid);
@@ -51,6 +52,12 @@ BEGIN
   END IF;
   IF position('''untracked''' in v_def) = 0 THEN
     RAISE EXCEPTION '1362 rollback: cashier_inventory_board does not carry 1362''s untracked branch; nothing has been changed by this attempt';
+  END IF;
+  -- The needs_order reversal is a separate replacement from the four above, so it needs its
+  -- own precondition: without this, a body that had already lost 1362''s form would let the
+  -- replace() below do nothing and the rollback would still report success.
+  IF position('''needs_order'', (r.stock_state <> ''untracked''' in v_def) = 0 THEN
+    RAISE EXCEPTION '1362 rollback: cashier_inventory_board does not carry 1362''s needs_order form; nothing has been changed by this attempt';
   END IF;
   v_new := replace(v_def, 'WHERE p.merchant_id = p_merchant_id
          AND true', 'WHERE p.merchant_id = p_merchant_id
@@ -76,6 +83,35 @@ BEGIN
 ');
   EXECUTE v_new;
 
+  -- 4. set_stock_absolute: take the first-count branch back out
+  v_def := pg_get_functiondef(v_abs_oid);
+  IF position('  v_first int;' in v_def) = 0 THEN
+    RAISE EXCEPTION '1362 rollback: set_stock_absolute has no first-count branch; nothing has been changed by this attempt';
+  END IF;
+  v_new := replace(v_def, '  -- 1362: a first count on a product nobody has counted. stock_quantity NULL means untracked,
+  -- and _pos_stock_apply_internal refuses it with STOCK_NOT_TRACKED (1243:628) - a refusal the
+  -- till then ignored, so the merchant's first count did nothing and looked saved. The
+  -- transition already exists in the accounting trigger (1243:401-414: levels cleared, one
+  -- 'opening' movement, totals rebuilt); what was missing was a writer allowed to make it. This
+  -- is that writer, under the same authorisation as the count below and in the same statement.
+  IF EXISTS (SELECT 1 FROM public.products WHERE id = p_product_id AND stock_quantity IS NULL) THEN
+    UPDATE public.products
+       SET stock_quantity = GREATEST(p_quantity, 0)
+     WHERE id = p_product_id AND stock_quantity IS NULL
+    RETURNING stock_quantity INTO v_first;
+    IF v_first IS NULL THEN
+      -- Another writer tracked it between the check and the update. Reporting that is the point:
+      -- the alternative is returning their number as though this call had set it.
+      RETURN jsonb_build_object('ok', false, 'code', 'TRACKING_RACED');
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'stock_quantity', v_first,
+      'is_in_stock', v_first > 0, 'first_count', true);
+  END IF;
+
+', '');
+  v_new := replace(v_new, '  v_first int;' || chr(10), '');
+  EXECUTE v_new;
+
   v_def := pg_get_functiondef(v_upsert_oid);
   IF position('COALESCE(p_stock_quantity, 0)' in v_def) = 0 THEN
     RAISE EXCEPTION '1362 rollback postcheck: admin_upsert_product does not coalesce the insert to 0 again';
@@ -88,5 +124,18 @@ BEGIN
   IF position('AND p.stock_quantity IS NOT NULL' in v_def) = 0 THEN
     RAISE EXCEPTION '1362 rollback postcheck: cashier_inventory_board does not exclude untracked products again';
   END IF;
-  RAISE NOTICE '1362 rollback: all three bodies restored';
+  IF position('''needs_order'', (r.stock_state <> ''untracked''' in v_def) > 0 THEN
+    RAISE EXCEPTION '1362 rollback postcheck: cashier_inventory_board still carries 1362''s needs_order form';
+  END IF;
+  IF position('''needs_order'', (r.stock_state = ''expired_only''' in v_def) = 0 THEN
+    RAISE EXCEPTION '1362 rollback postcheck: cashier_inventory_board did not get its original needs_order form back';
+  END IF;
+  v_def := pg_get_functiondef(v_abs_oid);
+  IF position('  v_first int;' in v_def) > 0 THEN
+    RAISE EXCEPTION '1362 rollback postcheck: set_stock_absolute still carries the first-count branch';
+  END IF;
+  IF position('''first_count''' in v_def) > 0 THEN
+    RAISE EXCEPTION '1362 rollback postcheck: set_stock_absolute still reports a first count';
+  END IF;
+  RAISE NOTICE '1362 rollback: all four bodies restored';
 END $rollback1362$;

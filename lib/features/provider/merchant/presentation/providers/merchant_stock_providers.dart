@@ -179,6 +179,29 @@ final merchantStockProvider = FutureProvider.family<MerchantStockBoard, String>(
   return MerchantStockBoard.fromBoard(res);
 });
 
+/// A stock write the server refused, carrying the code it refused with.
+///
+/// The stock RPCs report a refusal as `{ok: false, code: ...}` and do not raise, so a caller
+/// that ignores the body turns a refusal into a silent success - the merchant types a count,
+/// nothing is written, and the screen looks like it worked. Every write in this file passes
+/// through [_requireOk], so no call site can forget to read the answer.
+class StockWriteRefused implements Exception {
+  StockWriteRefused(this.rpc, this.code);
+
+  final String rpc;
+  final String code;
+
+  @override
+  String toString() => 'StockWriteRefused($rpc: $code)';
+}
+
+void _requireOk(Object? result, String rpc) {
+  final body = result is Map ? result : const <String, dynamic>{};
+  if (body['ok'] != true) {
+    throw StockWriteRefused(rpc, '${body['code'] ?? 'no code'}');
+  }
+}
+
 /// Writes the stock level for one product.
 ///
 /// Both calls go through adjust_stock / set_stock_absolute, which after 981 are
@@ -200,7 +223,7 @@ class StockNotifier {
     final client = _ref.read(supabaseClientProvider);
     final clamped = quantity.clamp(0, 1 << 31);
 
-    await client.rpc(
+    final result = await client.rpc(
       'set_stock_absolute',
       params: {
         'p_product_id': productId,
@@ -208,6 +231,10 @@ class StockNotifier {
         'p_low_stock_threshold': lowStockThreshold,
       },
     );
+    // A first count on a product nobody has counted is the case this check exists for: the
+    // server establishes tracking in the same call (1362), and a refusal has to reach the
+    // merchant instead of leaving the field looking saved.
+    _requireOk(result, 'set_stock_absolute');
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }
@@ -223,7 +250,7 @@ class StockNotifier {
     // deliberately NOT used: the server applies the delta to the live row
     // under lock, so a stale client read can no longer lose updates.
     final client = _ref.read(supabaseClientProvider);
-    await client.rpc(
+    final result = await client.rpc(
       'adjust_stock',
       params: {
         'p_product_id': productId,
@@ -231,6 +258,7 @@ class StockNotifier {
         'p_low_stock_threshold': lowStockThreshold,
       },
     );
+    _requireOk(result, 'adjust_stock');
 
     _ref.invalidate(merchantStockProvider(merchantId));
   }

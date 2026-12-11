@@ -59,6 +59,7 @@ DECLARE
   -- the one-argument form resolve as a regprocedure, and an unresolved cast raises before any
   -- anchor is looked for. Write the full argument list whenever a function has more than one.
   v_board_oid  oid := 'public.cashier_inventory_board(uuid, integer, integer)'::regprocedure;
+  v_abs_oid    oid := 'public.set_stock_absolute(uuid, integer, integer)'::regprocedure;
   v_def text;
   v_new text;
   v_n int;
@@ -127,6 +128,46 @@ BEGIN
 ');
   EXECUTE v_new;
 
+  -- 4. set_stock_absolute: a first count establishes tracking instead of being refused
+  v_def := pg_get_functiondef(v_abs_oid);
+  IF position('  v_first int;' in v_def) > 0 THEN
+    RAISE EXCEPTION '1362: set_stock_absolute already carries a first-count branch; nothing has been changed by this attempt';
+  END IF;
+  IF position('STOCK_NOT_TRACKED' in v_def) > 0 THEN
+    RAISE EXCEPTION '1362: set_stock_absolute names STOCK_NOT_TRACKED, which it does not raise; the body is not the one this file expects';
+  END IF;
+  v_n := (length(v_def) - length(replace(v_def, '  v_res := public._pos_stock_apply_internal(', '')))
+         / length('  v_res := public._pos_stock_apply_internal(');
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION '1362: the set_stock_absolute call anchor appears % times, not once; nothing has been changed by this attempt', v_n;
+  END IF;
+  IF position('  v_res jsonb;' in v_def) = 0 THEN
+    RAISE EXCEPTION '1362: the set_stock_absolute declare anchor is missing; nothing has been changed by this attempt';
+  END IF;
+  v_new := replace(v_def, '  v_res jsonb;', '  v_first int;' || chr(10) || '  v_res jsonb;');
+  v_new := replace(v_new, '  v_res := public._pos_stock_apply_internal(', '  -- 1362: a first count on a product nobody has counted. stock_quantity NULL means untracked,
+  -- and _pos_stock_apply_internal refuses it with STOCK_NOT_TRACKED (1243:628) - a refusal the
+  -- till then ignored, so the merchant's first count did nothing and looked saved. The
+  -- transition already exists in the accounting trigger (1243:401-414: levels cleared, one
+  -- 'opening' movement, totals rebuilt); what was missing was a writer allowed to make it. This
+  -- is that writer, under the same authorisation as the count below and in the same statement.
+  IF EXISTS (SELECT 1 FROM public.products WHERE id = p_product_id AND stock_quantity IS NULL) THEN
+    UPDATE public.products
+       SET stock_quantity = GREATEST(p_quantity, 0)
+     WHERE id = p_product_id AND stock_quantity IS NULL
+    RETURNING stock_quantity INTO v_first;
+    IF v_first IS NULL THEN
+      -- Another writer tracked it between the check and the update. Reporting that is the point:
+      -- the alternative is returning their number as though this call had set it.
+      RETURN jsonb_build_object('ok', false, 'code', 'TRACKING_RACED');
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'stock_quantity', v_first,
+      'is_in_stock', v_first > 0, 'first_count', true);
+  END IF;
+
+' || '  v_res := public._pos_stock_apply_internal(');
+  EXECUTE v_new;
+
   -- postchecks: the changes landed, nothing else moved
   v_def := pg_get_functiondef(v_upsert_oid);
   IF position('COALESCE(p_stock_quantity, 0)' in v_def) > 0 THEN
@@ -162,6 +203,20 @@ BEGIN
   END IF;
   IF position('COALESCE(p.stock.quantity, 0)' in v_def) > 0 THEN
     RAISE EXCEPTION '1362 postcheck: cashier_inventory_board still conflates a NULL stock with zero';
+  END IF;
+
+  v_def := pg_get_functiondef(v_abs_oid);
+  IF position('  v_first int;' in v_def) = 0 THEN
+    RAISE EXCEPTION '1362 postcheck: set_stock_absolute has no first-count branch';
+  END IF;
+  IF position('STOCK_NOT_TRACKED' in v_def) > 0 THEN
+    RAISE EXCEPTION '1362 postcheck: set_stock_absolute still refuses an untracked product';
+  END IF;
+  IF position('''first_count'', true' in v_def) = 0 THEN
+    RAISE EXCEPTION '1362 postcheck: set_stock_absolute does not report a first count';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_abs_oid AND prosecdef) THEN
+    RAISE EXCEPTION '1362 postcheck: set_stock_absolute lost SECURITY DEFINER';
   END IF;
 
   RAISE NOTICE '1362: new products start untracked in both paths, and the board shows and counts them as untracked';

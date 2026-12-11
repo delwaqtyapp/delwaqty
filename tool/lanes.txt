@@ -181,6 +181,12 @@ cashier fix lane 3 (cart/discount/stock)
 cashier-fix lane 1 (import loss)
 cashier fix lane 2 (shift-close money)
 
+# `cashier-additions lane` produces #1847 and `platform-link lane (cashier as shop door)`
+# produces #1848. Producer-only, not signers: a GO naming either as APPROVED BY is refused
+# here, and moving either into [section: lanes] is a separate decision.
+cashier-additions lane
+platform-link lane (cashier as shop door)
+
 # Deleted, not moved, and refused if a verdict uses it again:
 #
 #   749 attribution fix          a commit subject, never an identity. A commit subject in a

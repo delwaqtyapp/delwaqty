@@ -6655,6 +6655,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Add your first category to get started';
 
   @override
+  String get adminHomeServiceCategories => 'Home service categories';
+
+  @override
+  String get adminHomeServiceCategoriesEmpty =>
+      'No home service categories yet';
+
+  @override
   String get adminVerificationsSubtitle =>
       'Review and approve or reject merchant and driver registrations';
 

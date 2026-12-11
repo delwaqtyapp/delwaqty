@@ -1422,6 +1422,25 @@ PRODUCED BY: |" 2)" \
   fi
   rm -rf "$sb2"
   rm -rf "$tmp"
+  # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
+  # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
+  # step published a hard failure on a head nobody judged. zc2 is the half that must keep working: a
+  # run that genuinely died still concludes the check as failure, because an unfinished check reads
+  # as a job still working. zc3 is the run that already published. zc4 pins the expression itself,
+  # which no bash case can exercise: the step must carry !cancelled() and must ask this function.
+  if [ "$(fallback_decision cancelled)" = SKIP ]; then pass=$((pass+1)); echo "PASS  zc1 a superseded run leaves verdict-lanes as it found it"
+  else failn=$((failn+1)); echo "FAIL  zc1 a cancelled run published a conclusion on a head nobody judged"; fi
+  if [ "$(fallback_decision failure)" = PUBLISH ]; then pass=$((pass+1)); echo "PASS  zc2 a run that genuinely died still concludes the check as failure"
+  else failn=$((failn+1)); echo "FAIL  zc2 a dead run left verdict-lanes sitting in_progress"; fi
+  if [ "$(fallback_decision success)" = SKIP ]; then pass=$((pass+1)); echo "PASS  zc3 a run that published publishes nothing on the way out"
+  else failn=$((failn+1)); echo "FAIL  zc3 a successful run published a fallback failure"; fi
+  wf="${BASH_SOURCE[0]%/*}/../.github/workflows/merge-gate.yml"
+  zc4=$(awk '/name: Conclude the run if this job died before publishing/{f=1} f&&/if: /{print; exit}' "$wf")
+  if printf '%s' "$zc4" | grep -q 'always() && !cancelled() && steps.gate.outcome' && grep -q -- '--fallback-decide' "$wf"; then
+    pass=$((pass+1)); echo "PASS  zc4 the fallback step carries !cancelled() and asks the decision function"
+  else
+    failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
+  fi
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1451,6 +1470,10 @@ mutations() {
   mutate no_lane_registry z4
   mutate no_sticky_hold d
   mutate no_money_paths a
+  # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
+  # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
+  # would not be distinguished and the fix would be decoration.
+  mutate no_cancelled_guard zc1
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
@@ -1786,12 +1809,35 @@ live() {
   return $rc
 }
 
+# fallback_decision <gate step outcome> -> PUBLISH|SKIP
+# The workflow's last step ("Conclude the run if this job died before publishing") exists to stop an
+# in_progress verdict-lanes check from looking like a job still working. Its condition was
+# `always() && steps.gate.outcome != 'success'`, and the job's concurrency is per-PR per-event with
+# cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a cancelled
+# step's outcome is not 'success'. `always()` then published a hard failure on a head nobody judged:
+# measured 2026-12-11 at 8466a031, eighteen seconds after the reviewer's verdict, on the comment path,
+# where the pull_request run at the same head had already succeeded.
+# A superseded run leaves the check exactly as it found it. Only a run that genuinely died may
+# red-flag the head. The expression in the workflow now also carries !cancelled(); this function is
+# the same rule in code, so it can be exercised and so a badly edited expression cannot republish the
+# failure. Both halves are asserted in the self-test: zc1 cancelled, zc2 failure.
+fallback_decision() {
+  local outcome=${1:-}
+  if [ "$MUTANT" = "no_cancelled_guard" ] && [ "$outcome" = cancelled ]; then outcome=failure; fi
+  case "$outcome" in
+    cancelled|success) echo SKIP ;;
+    *) echo PUBLISH ;;
+  esac
+}
+
 lane_alias_load
 
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;
+  --fallback-decide)
+    fallback_decision "${2:-}"; exit 0 ;;
   --print-required-contexts)
     printf '%s\n' "${REQUIRED_CONTEXTS[@]}"; exit 0 ;;
   --pr)

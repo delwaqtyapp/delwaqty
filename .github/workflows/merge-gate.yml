@@ -388,14 +388,31 @@ jobs:
       # erroring - the run at this head is concluded as failure, with the reason in it. It never
       # creates one: a run this step created would be indistinguishable from the gate's own.
       - name: Conclude the run if this job died before publishing
-        if: always() && steps.gate.outcome != 'success'
+        # !cancelled() is load-bearing. The job's concurrency is per pull request per event with
+        # cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a
+        # cancelled step's outcome is not 'success'. With `always()` alone the step then published a
+        # hard failure on a head nobody judged: measured 2026-12-11 at 8466a031, eighteen seconds
+        # after the reviewer's verdict, on the comment path, where the pull_request run at the same
+        # head had already succeeded. A superseded run must leave the check exactly as it found it;
+        # only a run that genuinely died may red-flag the head.
+        # The same rule lives in tool/merge_gate.sh as --fallback-decide, so both halves can be
+        # asserted rather than assumed: zc1 a cancelled run publishes nothing, zc2 a run that died
+        # still concludes the check as failure. zc4 pins this expression, which bash cannot reach.
+        if: always() && !cancelled() && steps.gate.outcome != 'success'
         env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           set -eu
+          # Second guard, in code: the expression above stops this step from starting on a cancelled
+          # run, and this keeps the behaviour if the expression is ever edited badly.
+          if [ "$(bash tool/merge_gate.sh --fallback-decide "${GATE_OUTCOME:-}")" != "PUBLISH" ]; then
+            echo "gate step outcome '${GATE_OUTCOME:-none}': this run did not die, so there is nothing to conclude"
+            exit 0
+          fi
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           head="${HEAD_SHA:-}"
           if [ -z "$head" ]; then

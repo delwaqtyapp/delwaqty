@@ -198,11 +198,17 @@ DECLARE
   v_err text;
   v_req uuid;
 BEGIN
+  -- The block above left the session as `authenticated` (set_config('role',...) is
+  -- transaction-local and this file is one transaction), and an authenticated session
+  -- cannot insert into auth.users. Drop back to the owner for the setup rows, then take
+  -- the role back for the calls, exactly as the earlier block does.
+  PERFORM set_config('role','none',true);
   INSERT INTO auth.users(id,email) VALUES (c3, c3::text||'@example.invalid');
   INSERT INTO public.users(id,email) VALUES (c3, c3::text||'@example.invalid')
     ON CONFLICT(id) DO NOTHING;
   INSERT INTO storage.objects(bucket_id, name)
     VALUES ('identity-documents', c3::text || '/idcard-0000000000000000.jpg');
+  PERFORM set_config('role','authenticated',true);
   PERFORM set_config('request.jwt.claim.sub', c3::text, true);
   PERFORM set_config('request.jwt.claims', json_build_object('sub', c3::text, 'role', 'authenticated')::text, true);
 

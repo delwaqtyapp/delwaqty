@@ -2834,11 +2834,11 @@ abstract class AppLocalizations {
   /// **'~{minutes} min'**
   String estimatedDeliveryTime(Object minutes);
 
-  /// No description provided for @noDeliveryZones.
+  /// No description provided for @deliveryRangeConfirmedAtCheckout.
   ///
   /// In en, this message translates to:
-  /// **'Delivery not available'**
-  String get noDeliveryZones;
+  /// **'Delivery availability and range are confirmed at checkout'**
+  String get deliveryRangeConfirmedAtCheckout;
 
   /// No description provided for @chooseOptions.
   ///

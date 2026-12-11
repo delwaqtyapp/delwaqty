@@ -27,6 +27,10 @@ class DeliveryZoneCard extends ConsumerWidget {
 
     return zonesAsync.when(
       data: (zones) {
+        // Empty zones does not mean delivery is unavailable: create_order
+        // falls back to the merchant radius, then the platform default
+        // radius (migration 672, admin-set, default 15 km). Never claim
+        // unavailable here, and never hardcode the radius.
         if (zones.isEmpty) {
           return Container(
             width: double.infinity,
@@ -48,7 +52,7 @@ class DeliveryZoneCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  l10n.noDeliveryZones,
+                  l10n.deliveryRangeConfirmedAtCheckout,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),

@@ -61,6 +61,11 @@ Widget _app(HandoffFollowupsApi api) => ProviderScope(
 void main() {
   testWidgets('one row per state the function can return', (tester) async {
     await loadGoldenFonts(cairoWeights: const [400, 700]);
+    // The engine answers a font registration with a 'fonts_change' system message, which schedules
+    // a relayout frame on every paragraph. That message arrives on the real event loop, so it is
+    // drained here while a tester can still pump; left alone it lands after the tree is disposed
+    // and the scheduler reports an animation still running.
+    await drainSystemFontsChange(tester);
     setGoldenViewport(tester, size: const Size(390, 844));
     final api = HandoffFollowupsApi(call: (_, _) async => _list());
     await tester.pumpWidget(_app(api));

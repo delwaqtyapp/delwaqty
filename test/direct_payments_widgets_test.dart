@@ -409,7 +409,7 @@ void main() {
     ],
   };
 
-  testWidgets('handoff states, driver-only complaint, validation and sends', (
+  testWidgets('handoff states, both sides can complain, validation and sends', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -446,8 +446,34 @@ void main() {
       findsOneWidget,
     );
     expect(find.byType(FilledButton), findsNWidgets(2));
-    // The complaint action exists only for the driver row that is not confirmed or in complaint.
-    expect(find.text('Report a problem'), findsOneWidget);
+    // Both sides can report, and confirming does not take the action away: the case 1122 exists
+    // for is a captain who confirmed and was not paid, so the action follows the server's rule -
+    // every row that is neither settled nor already in complaint, whichever side owns it.
+    expect(find.widgetWithText(TextButton, 'Report a problem'), findsNWidgets(3));
+    for (final ref in ['ABCD1234', 'GH246810', 'IJ135791']) {
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.textContaining(ref),
+            matching: find.byType(Card),
+          ),
+          matching: find.widgetWithText(TextButton, 'Report a problem'),
+        ),
+        findsOneWidget,
+        reason: '$ref should offer the complaint action',
+      );
+    }
+    // EF567890 is already in complaint, where the server answers `already`: the app offers nothing.
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.textContaining('EF567890'),
+          matching: find.byType(Card),
+        ),
+        matching: find.widgetWithText(TextButton, 'Report a problem'),
+      ),
+      findsNothing,
+    );
     // Confirm needs the dialog, which names the order and the amount.
     await tester.tap(
       find.widgetWithText(FilledButton, 'I received the delivery fee'),
@@ -460,7 +486,9 @@ void main() {
     expect(calls, isNot(contains('confirm_handoff')));
     // The complaint dialog names the same order, and a too-short reason keeps
     // it open with an inline message.
-    await tester.tap(find.text('Report a problem'));
+    await tester.tap(
+      find.widgetWithText(TextButton, 'Report a problem').first,
+    );
     await tester.pumpAndSettle();
     expect(find.textContaining('ABCD1234'), findsNWidgets(2));
     await tester.enterText(find.byType(TextField), 'ab');

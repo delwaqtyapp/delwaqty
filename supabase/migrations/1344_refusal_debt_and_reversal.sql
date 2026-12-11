@@ -1101,13 +1101,20 @@ DECLARE
   v_door jsonb;
   v_held boolean := false;
 BEGIN
-  IF v_reason IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'code', 'REASON_REQUIRED',
-                              'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
-  END IF;
-  -- A reason that is not one of the four is refused outright: it would decide
-  -- money, and 'other' is not a decision anyone can price.
-  IF v_reason NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
+  -- A missing reason is not a reason to lose a fee, and this is the header's rule
+  -- rather than a convenience: the rule must never charge anyone by omission, and the
+  -- app collects the reason at the tap - so a report that arrives without one is
+  -- recorded, the captain is paid, and nothing is charged to the customer or the
+  -- merchant (the shared reason effects return early on a null reason). The stamp
+  -- further down fills the reason in when a later tap brings it, which is the branch
+  -- that used to be unreachable. What makes the pattern safe to allow is that it is
+  -- countable: admin_list_reason_less_refusals shows the owner which captain keeps
+  -- arriving without one. A gate here would have stopped the honest captain on a bad
+  -- signal instead, which is the worse error.
+  --
+  -- A reason that IS present but is not one of the four is still refused outright: it
+  -- would decide money, and 'other' is not a decision anyone can price.
+  IF v_reason IS NOT NULL AND v_reason NOT IN ('short', 'wrong', 'damaged', 'not_wanted') THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_REASON',
                               'allowed', jsonb_build_array('short', 'wrong', 'damaged', 'not_wanted'));
   END IF;
@@ -2059,6 +2066,54 @@ BEGIN
 END;
 $function$;
 
+-- ───────── reason-less refusals: a count the owner can see, not a gate ─────────
+-- A report without a reason is recorded and paid (see the four-argument route above).
+-- That is exactly why the pattern has to be visible: a captain who could report
+-- refusals with no reason could farm fees, and the answer to that is a number the owner
+-- reads, not a gate that stops an honest captain's payment on a bad signal. Same
+-- permission and same shape as its sibling admin_list_disputed_refusal_fees, because it
+-- is the same list family: refusals an admin has to look at.
+--
+-- Deliberately NOT region-scoped, unlike its sibling, and that is a permission choice
+-- rather than an oversight: the sibling lists merchants' charges inside an admin's
+-- region, while this one answers "which captain keeps reporting refusals with no
+-- reason", and a captain works across regions - a regional admin who could only see
+-- their own region would see a habit broken into pieces and would not see it at all.
+-- It requires is_admin() and the same financial permission the sibling requires.
+CREATE OR REPLACE FUNCTION public.admin_list_reason_less_refusals(p_limit integer DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL OR NOT public.has_financial_permission(v_uid, 'reverse_captain_compensation') THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'FORBIDDEN');
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'captains', COALESCE((
+    SELECT jsonb_agg(jsonb_build_object(
+             'captain_id', q.captain_id,
+             'refusals', q.refusals,
+             'orders', q.orders,
+             'oldest', q.oldest,
+             'newest', q.newest))
+      FROM (
+        SELECT i.reporter_user_id AS captain_id,
+               count(*) AS refusals,
+               count(DISTINCT i.order_id) AS orders,
+               min(i.created_at) AS oldest,
+               max(i.created_at) AS newest
+          FROM public.delivery_incidents i
+         WHERE i.kind = 'customer_refused'
+           AND i.refusal_reason_code IS NULL
+         GROUP BY i.reporter_user_id
+         ORDER BY count(*) DESC, min(i.created_at)
+         LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)) q), '[]'::jsonb));
+END;
+$function$;
+
 -- ───────────────────────────── grants ────────────────────────────────────
 REVOKE ALL ON FUNCTION public._capture_customer_refusal_debt() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public._orders_refuse_while_indebted() FROM PUBLIC, anon, authenticated;
@@ -2082,6 +2137,9 @@ GRANT EXECUTE ON FUNCTION public.merchant_dispute_refusal_fee(uuid,text) TO auth
 
 REVOKE ALL ON FUNCTION public.admin_list_disputed_refusal_fees(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_list_disputed_refusal_fees(integer) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_list_reason_less_refusals(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_list_reason_less_refusals(integer) TO authenticated;
 
 -- ───────────────────────────── postcheck ─────────────────────────────────
 DO $post$
@@ -2131,6 +2189,12 @@ BEGIN
   END IF;
   IF NOT has_function_privilege('authenticated', 'public.captain_report_customer_refused(uuid,text,text,boolean)', 'EXECUTE') THEN
     RAISE EXCEPTION '1344 postcheck: authenticated cannot report a refusal';
+  END IF;
+  IF to_regprocedure('public.admin_list_reason_less_refusals(integer)') IS NULL THEN
+    RAISE EXCEPTION '1344 postcheck: the reason-less refusal list is missing';
+  END IF;
+  IF has_function_privilege('anon', 'public.admin_list_reason_less_refusals(integer)', 'EXECUTE') THEN
+    RAISE EXCEPTION '1344 postcheck: anon can read the reason-less refusal list';
   END IF;
   IF to_regprocedure('public.get_my_order_block()') IS NULL
      OR to_regprocedure('public.admin_settle_customer_debt(uuid,text,text,uuid)') IS NULL

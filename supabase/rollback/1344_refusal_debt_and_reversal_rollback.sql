@@ -151,7 +151,7 @@ BEGIN
   -- under the wrong name.
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
    WHERE oid = 'public.captain_report_customer_refused(uuid,text,text,boolean)'::regprocedure;
-  IF v_md5 IS DISTINCT FROM '3f2bb91797b377e5106bd3218f0073e2' OR v_len IS DISTINCT FROM 3763 THEN
+  IF v_md5 IS DISTINCT FROM '2cd4f0a7ad3c30795cc5fef78dad9545' OR v_len IS DISTINCT FROM 4408 THEN
     RAISE EXCEPTION '1344 rollback: the four-argument report is md5 % length %, not the body 1344 wrote; refusing to drop it', v_md5, v_len;
   END IF;
   SELECT md5(prosrc), length(prosrc) INTO v_md5, v_len FROM pg_proc
@@ -170,6 +170,7 @@ BEGIN
   END IF;
 
   DROP FUNCTION public.captain_report_customer_refused(uuid, text, text, boolean);
+DROP FUNCTION IF EXISTS public.admin_list_reason_less_refusals(integer);
   DROP FUNCTION public._merchant_fault_refund(uuid);
   DROP FUNCTION public._refusal_reason_effects(uuid);
 

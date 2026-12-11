@@ -21,7 +21,7 @@
 --
 -- Run after migration 1344. Synthetic fixtures; everything rolls back.
 BEGIN;
-SELECT plan(109);
+SELECT plan(112);
 
 CREATE TEMP TABLE _t912 (cap_uid uuid, cust uuid, oth uuid, fin uuid, own uuid, mow uuid,
                          m1 uuid, m2 uuid, d1 uuid,
@@ -298,6 +298,20 @@ SELECT is((SELECT count(*) FROM public.customer_delivery_debts d, _t912 t
 SELECT is((SELECT count(*) FROM public.merchant_commission_ledger l, _t912 t
             WHERE l.order_id = t.o_none),
   0::bigint, 'a refusal with no reason charges the merchant nothing');
+
+-- The counter that makes a reason-less report safe to allow: the owner can see which
+-- captain keeps arriving without a reason. It is a list, not a gate - the captain above
+-- was paid, and these assertions read the list rather than stop the payment.
+SELECT set_config('request.jwt.claim.sub', (SELECT fin FROM _t912)::text, true);
+SELECT set_config('role', 'authenticated', true);
+SELECT is(public.admin_list_reason_less_refusals() ->> 'ok',
+  'true', 'the finance admin can read the reason-less refusal list');
+SELECT is((public.admin_list_reason_less_refusals() -> 'captains' -> 0 ->> 'refusals')::int,
+  1, 'the reason-less refusal is counted against the captain who reported it');
+SELECT set_config('request.jwt.claim.sub', (SELECT cap_uid FROM _t912)::text, true);
+SELECT is(public.admin_list_reason_less_refusals() ->> 'code',
+  'FORBIDDEN', 'the captain cannot read the reason-less list');
+SELECT set_config('role', 'postgres', true);
 
 SELECT is((pg_temp.t912_report((SELECT o_invalid FROM _t912), 'سبب مخترع', 'other') ->> 'code'),
   'INVALID_REASON', 'a reason outside the four is refused');

@@ -73,51 +73,126 @@ END
 $a0_1344$;
 
 -- ─── 1. the five comparisons ──────────────────────────────────────────────
+-- Each rewrite is one `v_new := replace(v_def, <literal>, <literal>)` call with both
+-- arguments written out. That is deliberate: tool/sqlbody.py reads the chain by lexing the
+-- file, and it reads a rewrite from the replace() call whose arguments it can evaluate. A
+-- loop over two arrays (`replace(v_def, v_olds[i], v_news[i])`) is not readable that way -
+-- the anchors live in the array, not in a literal - so the file was refused outright and
+-- every body it installs was outside the sweep's view. Five literal calls cost five
+-- paragraphs and put the file back inside the only check that looks at what a migration
+-- does to a body it did not write.
 DO $apply$
 DECLARE
-  v_sigs  text[] := ARRAY[
-    'public.driver_reserve_for_order(uuid)',
-    'public.driver_accept_batch(uuid)',
-    'public.captain_confirm_trip_start(text,uuid[])',
-    'public.captain_confirm_delivery_code(uuid,text)',
-    'public.captain_confirm_delivery_code(uuid,text)'];
-  v_olds  text[] := ARRAY[
-    E'  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object(''ok'', false, ''code'', ''NOT_FOUND''); END IF;',
-    E'  IF NOT FOUND OR b.driver_id <> v_d THEN RETURN jsonb_build_object(''ok'', false, ''code'', ''NOT_FOUND''); END IF;',
-    E'  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN',
-    E'  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object(''ok'', false, ''code'', ''NOT_FOUND''); END IF;',
-    E'  IF o.delivery_code <> v_code THEN'];
-  v_news  text[] := ARRAY[
-    E'  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object(''ok'', false, ''code'', ''NOT_FOUND''); END IF;',
-    E'  IF NOT FOUND OR b.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object(''ok'', false, ''code'', ''NOT_FOUND''); END IF;',
-    E'  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id IS DISTINCT FROM v_d THEN',
-    E'  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object(''ok'', false, ''code'', ''NOT_FOUND''); END IF;',
-    E'  IF o.delivery_code IS DISTINCT FROM v_code THEN'];
-  i int;
   v_def text;
   v_new text;
-  v_hits int;
 BEGIN
-  FOR i IN 1 .. array_length(v_sigs, 1) LOOP
-    v_def := pg_get_functiondef(to_regprocedure(v_sigs[i]));
-    IF position(v_news[i] in v_def) > 0 AND position(v_olds[i] in v_def) = 0 THEN
-      RAISE NOTICE '1344: % already carries the corrected comparison', v_sigs[i];
-      CONTINUE;
+  -- 1. driver_reserve_for_order - orders.driver_id is nullable, so an order with no captain
+  --    assigned walks through `o.driver_id <> v_d`, which is NULL and never true.
+  v_def := pg_get_functiondef('public.driver_reserve_for_order(uuid)'::regprocedure);
+  v_new := replace(v_def,
+    $o1$  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o1$,
+    $n1$  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n1$);
+  IF v_new IS NOT DISTINCT FROM v_def THEN
+    IF position($n1$  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n1$ in v_def) = 0 THEN
+      RAISE EXCEPTION '1344: driver_reserve_for_order carries neither the old comparison nor the corrected one - body drifted, read it before patching';
     END IF;
-    v_hits := (length(v_def) - length(replace(v_def, v_olds[i], ''))) / length(v_olds[i]);
-    IF v_hits <> 1 THEN
-      RAISE EXCEPTION '1344: the comparison in % appears % times (expected 1) - body drifted, read it before patching', v_sigs[i], v_hits;
-    END IF;
-    v_new := replace(v_def, v_olds[i], v_news[i]);
-    IF v_new = v_def THEN
-      RAISE EXCEPTION '1344: % body was not changed', v_sigs[i];
+    RAISE NOTICE '1344: driver_reserve_for_order already carries the corrected comparison';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, $o1$  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o1$, ''))) <> length($o1$  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o1$) THEN
+      RAISE EXCEPTION '1344: the comparison in driver_reserve_for_order does not appear exactly once - body drifted, read it before patching';
     END IF;
     EXECUTE v_new;
-    v_def := pg_get_functiondef(to_regprocedure(v_sigs[i]));
-    IF position(v_news[i] in v_def) = 0 THEN
-      RAISE EXCEPTION '1344: % did not take the corrected comparison', v_sigs[i];
+    IF position($n1$  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n1$ in
+         pg_get_functiondef('public.driver_reserve_for_order(uuid)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '1344: driver_reserve_for_order did not take the corrected comparison';
     END IF;
-  END LOOP;
+  END IF;
+
+  -- 2. driver_accept_batch - the same comparison on delivery_batches.driver_id.
+  v_def := pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure);
+  v_new := replace(v_def,
+    $o2$  IF NOT FOUND OR b.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o2$,
+    $n2$  IF NOT FOUND OR b.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n2$);
+  IF v_new IS NOT DISTINCT FROM v_def THEN
+    IF position($n2$  IF NOT FOUND OR b.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n2$ in v_def) = 0 THEN
+      RAISE EXCEPTION '1344: driver_accept_batch carries neither the old comparison nor the corrected one - body drifted, read it before patching';
+    END IF;
+    RAISE NOTICE '1344: driver_accept_batch already carries the corrected comparison';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, $o2$  IF NOT FOUND OR b.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o2$, ''))) <> length($o2$  IF NOT FOUND OR b.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o2$) THEN
+      RAISE EXCEPTION '1344: the comparison in driver_accept_batch does not appear exactly once - body drifted, read it before patching';
+    END IF;
+    EXECUTE v_new;
+    IF position($n2$  IF NOT FOUND OR b.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n2$ in
+         pg_get_functiondef('public.driver_accept_batch(uuid)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '1344: driver_accept_batch did not take the corrected comparison';
+    END IF;
+  END IF;
+
+  -- 3. captain_confirm_trip_start - the same column on the batch, inside a compound condition.
+  v_def := pg_get_functiondef('public.captain_confirm_trip_start(text,uuid[])'::regprocedure);
+  v_new := replace(v_def,
+    $o3$  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN$o3$,
+    $n3$  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id IS DISTINCT FROM v_d THEN$n3$);
+  IF v_new IS NOT DISTINCT FROM v_def THEN
+    IF position($n3$  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id IS DISTINCT FROM v_d THEN$n3$ in v_def) = 0 THEN
+      RAISE EXCEPTION '1344: captain_confirm_trip_start carries neither the old comparison nor the corrected one - body drifted, read it before patching';
+    END IF;
+    RAISE NOTICE '1344: captain_confirm_trip_start already carries the corrected comparison';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, $o3$  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN$o3$, ''))) <> length($o3$  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id <> v_d THEN$o3$) THEN
+      RAISE EXCEPTION '1344: the comparison in captain_confirm_trip_start does not appear exactly once - body drifted, read it before patching';
+    END IF;
+    EXECUTE v_new;
+    IF position($n3$  IF NOT FOUND OR b.merchant_id <> tok.merchant_id OR b.driver_id IS DISTINCT FROM v_d THEN$n3$ in
+         pg_get_functiondef('public.captain_confirm_trip_start(text,uuid[])'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '1344: captain_confirm_trip_start did not take the corrected comparison';
+    END IF;
+  END IF;
+
+  -- 4. captain_confirm_delivery_code - the order's driver_id, the same hole as 1.
+  v_def := pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure);
+  v_new := replace(v_def,
+    $o4$  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o4$,
+    $n4$  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n4$);
+  IF v_new IS NOT DISTINCT FROM v_def THEN
+    IF position($n4$  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n4$ in v_def) = 0 THEN
+      RAISE EXCEPTION '1344: captain_confirm_delivery_code carries neither the old driver comparison nor the corrected one - body drifted, read it before patching';
+    END IF;
+    RAISE NOTICE '1344: captain_confirm_delivery_code already carries the corrected driver comparison';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, $o4$  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o4$, ''))) <> length($o4$  IF NOT FOUND OR o.driver_id <> v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$o4$) THEN
+      RAISE EXCEPTION '1344: the driver comparison in captain_confirm_delivery_code does not appear exactly once - body drifted, read it before patching';
+    END IF;
+    EXECUTE v_new;
+    IF position($n4$  IF NOT FOUND OR o.driver_id IS DISTINCT FROM v_d THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;$n4$ in
+         pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '1344: captain_confirm_delivery_code did not take the corrected driver comparison';
+    END IF;
+  END IF;
+
+  -- 5. captain_confirm_delivery_code again - orders.delivery_code is nullable, so an order
+  --    with no code set accepted any code. 749:3482 had the NULL check; 896 and 1286
+  --    reinstalled the body without it.
+  v_def := pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure);
+  v_new := replace(v_def,
+    $o5$  IF o.delivery_code <> v_code THEN$o5$,
+    $n5$  IF o.delivery_code IS DISTINCT FROM v_code THEN$n5$);
+  IF v_new IS NOT DISTINCT FROM v_def THEN
+    IF position($n5$  IF o.delivery_code IS DISTINCT FROM v_code THEN$n5$ in v_def) = 0 THEN
+      RAISE EXCEPTION '1344: captain_confirm_delivery_code carries neither the old code comparison nor the corrected one - body drifted, read it before patching';
+    END IF;
+    RAISE NOTICE '1344: captain_confirm_delivery_code already carries the corrected code comparison';
+  ELSE
+    IF (length(v_def) - length(replace(v_def, $o5$  IF o.delivery_code <> v_code THEN$o5$, ''))) <> length($o5$  IF o.delivery_code <> v_code THEN$o5$) THEN
+      RAISE EXCEPTION '1344: the code comparison in captain_confirm_delivery_code does not appear exactly once - body drifted, read it before patching';
+    END IF;
+    EXECUTE v_new;
+    IF position($n5$  IF o.delivery_code IS DISTINCT FROM v_code THEN$n5$ in
+         pg_get_functiondef('public.captain_confirm_delivery_code(uuid,text)'::regprocedure)) = 0 THEN
+      RAISE EXCEPTION '1344: captain_confirm_delivery_code did not take the corrected code comparison';
+    END IF;
+  END IF;
 END
 $apply$;
 

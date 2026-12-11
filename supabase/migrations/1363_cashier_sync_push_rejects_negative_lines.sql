@@ -116,6 +116,7 @@ DECLARE
   v_md5 text;
   v_len int;
   v_src text;
+  v_stripped text;
   v_bad text[] := ARRAY[]::text[];
   v_hits int;
 BEGIN
@@ -983,8 +984,23 @@ $function$$ddl1363$;
   IF v_hits <> 1 THEN
     v_bad := v_bad || format('the refusal appears %s time(s) in the installed body, expected exactly 1', v_hits);
   END IF;
-  IF position($p$IF v_qty <= 0$p$ IN v_src) = 0 THEN
-    v_bad := v_bad || 'the refusal is not guarded by qty <= 0';
+  -- The refusal as the body actually composes it. This check used to search for a bare
+  -- `IF v_qty <= 0`, which is the PREVIOUS body's literal: it does not exist in the body
+  -- this file installs, so the check failed a correct install and a reader would have read
+  -- that as a broken migration. When a body changes, every literal that describes it is a
+  -- pin and moves with it.
+  --
+  -- Asserted on the body with its comments stripped, because a literal that survives only
+  -- in a comment is not a guard, and a check that greps raw text cannot tell the two apart.
+  v_stripped := regexp_replace(regexp_replace(v_src, '--[^\n]*', '', 'g'), '/\*.*?\*/', '', 'gs');
+  IF position($p$IF (v_qty IS NULL OR v_qty <= 0)$p$ IN v_stripped) = 0 THEN
+    v_bad := v_bad || 'the composed refusal `IF (v_qty IS NULL OR v_qty <= 0)` is not in the installed body; a line that carries no qty would be accepted';
+  END IF;
+  -- And the check has to be able to fail. The same predicate on the same body with the NULL
+  -- arm removed must find nothing: a control that cannot fail is not a control.
+  IF position($p$IF (v_qty IS NULL OR v_qty <= 0)$p$
+                IN replace(v_stripped, 'v_qty IS NULL OR ', '')) <> 0 THEN
+    v_bad := v_bad || 'the composed-refusal check does not discriminate: it matched a body with the NULL arm removed';
   END IF;
   IF position($p$AND NOT EXISTS (SELECT 1 FROM public.pos_sales s$p$ IN v_src) = 0 THEN
     v_bad := v_bad || 'the idempotency condition is gone; a retry of an accepted op would be refused instead of reported as a duplicate';

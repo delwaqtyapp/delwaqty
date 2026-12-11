@@ -193,15 +193,16 @@ abstract final class HomeGlass {
   /// only (UI HOLD 7633529197): on the regenerated dark melt the ring
   /// behind the heading measured RGB(133,111,209), so the dayInk
   /// heading read 3.80:1 from the golden pixels -- and darkening the
-  /// ink cannot fix it (even pure black medians ~4.6:1 there). This
-  /// tint at 0.40 over that melt composites to ~RGB(175,160,227),
-  /// putting the same ink at ~6:1 median. Light theme gets no band,
-  /// so its pixels do not move.
+  /// ink cannot fix it (even pure black medians ~4.6:1 there). At
+  /// 0.40 this tint measured ring RGB(154,137,213) in the regenerated
+  /// golden, 4.98:1 under the ink median RGB(42,29,79); 0.45 keeps a
+  /// margin over the 4.5:1 bar. Light theme gets no band, so its
+  /// pixels do not move.
   static const Color discoveryHeadingBand = Color.fromRGBO(
     237,
     233,
     254,
-    0.40,
+    0.45,
   );
   static const double discoveryHeadingBandRadius = 18.0;
 

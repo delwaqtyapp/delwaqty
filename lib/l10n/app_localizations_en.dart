@@ -3531,7 +3531,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery, or from your Delwaqty wallet balance.';
+      'Simply browse restaurants or stores near you, add items to your cart, confirm your delivery address, and tap Place Order. You pay in cash to the courier on delivery.';
 
   @override
   String get faqQuestion2 => 'How to track my order?';

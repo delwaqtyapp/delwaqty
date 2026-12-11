@@ -971,6 +971,46 @@ def plan(transport, migrations):
     return hw, decisions
 
 
+def tree_holes(files, existing, hw):
+    """[(version, name)] for every numbered file at or below the high-water with no row.
+
+    plan() can say that a file you NAMED will not run. It cannot say which files in
+    the tree never ran, because it only ever sees the files on the command line: a
+    migration at or below the high-water with no row is invisible unless somebody
+    thinks to name it, and nothing makes anybody think. That is how a target reached
+    a high-water of 1290 with 118 of the tree's numbers missing from its ledger, and
+    why no run has ever mentioned one of them.
+    """
+    holes = []
+    for version in sorted(files, key=lambda v: (int(re.match(r"[0-9]+", v).group(0)), v)):
+        if version in existing:
+            continue
+        if int(re.match(r"[0-9]+", version).group(0)) <= hw:
+            holes.append((version, files[version].name))
+    return holes
+
+
+def hole_gate(holes, accept):
+    """(may_start, unacknowledged, extra) for the hole acknowledgement.
+
+    Pure, and it takes no file list: naming the holes decides whether a run may
+    start, never what it applies. Every hole has to be named, by version - a
+    boolean or a count is a flag that gets passed without being read, and the
+    point of the exercise is that somebody reads the list.
+    """
+    named = {v.strip() for v in (accept or "").split(",") if v.strip()}
+    unacknowledged = [(v, n) for v, n in holes if v not in named]
+    hole_versions = {v for v, _ in holes}
+    extra = sorted(named - hole_versions)
+    return (not unacknowledged), unacknowledged, extra
+
+
+def recorded_versions(transport, read_only=False):
+    """Every version the ledger holds, in one read."""
+    rows = read(transport, "SELECT version FROM %s" % LEDGER, read_only=read_only)
+    return {row[0] for row in rows if row}
+
+
 def registry_check(version):
     """The query an operator runs when the outcome is unknown."""
     return ("SELECT version, name, md5(statements[1]) FROM %s WHERE version = %s;"
@@ -1656,6 +1696,28 @@ def self_test():
     case("a colliding dollar tag is avoided",
          "$migration_body_879_x$" in build_batch(Migration(collide)))
 
+    # The tree against the ledger. The holes are the numbers the applier can never select
+    # again, so a run that starts on a target holding them applies on a schema that may be
+    # missing their work - and until this existed nothing said which numbers they were.
+    fake_files = {"1286": Path("1286_x.sql"), "1289": Path("1289_y.sql"),
+                  "1295": Path("1295_z.sql"), "1296": Path("1296_w.sql")}
+    holes = tree_holes(fake_files, {"1296"}, 1295)
+    case("a file at or below the high-water with no row is a hole",
+         [v for v, _ in holes] == ["1286", "1289", "1295"])
+    case("a recorded file is not a hole", "1296" not in [v for v, _ in holes])
+    case("a file above the high-water is not a hole", "1296" not in [v for v, _ in holes])
+    case("no holes when every file has a row",
+         tree_holes(fake_files, set(fake_files), 1295) == [])
+    case("naming every hole may start", hole_gate(holes, "1286,1289,1295")[0] is True)
+    case("naming all but one refuses",
+         [v for v, _ in hole_gate(holes, "1286")[1]] == ["1289", "1295"])
+    case("no acknowledgement refuses", hole_gate(holes, None)[0] is False)
+    case("a name that is not a hole is reported, not silently accepted",
+         hole_gate(holes, "1286,1289,1295,1301")[2] == ["1301"])
+    # The gate decides whether a run starts, never what it applies: it is handed the hole
+    # list and the acknowledgement, and there is no path from it to the migrations.
+    case("the gate cannot change what applies", len(hole_gate(holes, "1286,1289,1295")) == 3)
+
     # Target parsing.
     def refused(fn):
         try:
@@ -2018,11 +2080,44 @@ def main(argv):
     parser.add_argument("--expect-md5", metavar="HEX",
                         help="the md5 of the file text the caller validated; refuse, before "
                              "connecting, if the file on disk hashes to anything else")
+    parser.add_argument("--audit", action="store_true",
+                        help="read every numbered file in the tree against the ledger and report "
+                             "the numbers at or below the high-water with no row. Takes no file "
+                             "list, writes nothing, applies nothing")
+    parser.add_argument("--accept-holes", metavar="VERSIONS",
+                        help="the versions this run accepts are missing from the registry, comma "
+                             "separated. Every hole has to be named or the run refuses")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args(argv)
 
     if args.self_test:
         return self_test()
+
+    if args.audit:
+        if args.files:
+            print("refused: --audit takes no file list. It reads every numbered file in the tree, "
+                  "which is the question no other mode can answer.", file=sys.stderr)
+            return 2
+        if not args.target:
+            print("refused: --audit needs --target: the ledger it compares the tree against is "
+                  "the target's.", file=sys.stderr)
+            return 2
+        try:
+            transport = transport_for(args.target)
+            hw = high_water(transport)
+            files = migration_files()
+            existing = recorded_versions(transport, read_only=True)
+            holes = tree_holes(files, existing, hw)
+            print("audit: %d numbered file(s) in the tree, %d row(s) in %s, high-water %d"
+                  % (len(files), len(existing), LEDGER, hw))
+            for version, name in holes:
+                print("  MISSING: %s  %s" % (version, name))
+            print("audit: %d number(s) at or below the high-water with no row"
+                  % len(holes))
+        except Refused as refused:
+            print("refused: %s" % refused, file=sys.stderr)
+            return 2
+        return 1 if holes else 0
 
     if not args.files:
         parser.error("name at least one migration file")
@@ -2082,6 +2177,28 @@ def main(argv):
                   "target. Nothing was written."
                   % (unmet, "y is" if unmet == 1 else "ies are"), file=sys.stderr)
             return 1
+
+        # The tree against the ledger, before anything is written. A hole is a number at or
+        # below the high-water with no row: the applier will never select it again, so whatever
+        # it installs is absent from this target and nothing has ever said so. This prints them
+        # and gates the write on every one being named; it never changes which files apply.
+        files = migration_files()
+        holes = tree_holes(files, recorded_versions(transport), hw)
+        if holes:
+            print("\nregistry holes: %d number(s) at or below the high-water %d have no row in %s:"
+                  % (len(holes), hw, LEDGER))
+            for version, name in holes:
+                print("  %s  %s" % (version, name))
+            may_start, unacknowledged, extra = hole_gate(holes, args.accept_holes)
+            if extra:
+                print("  note: --accept-holes names %s, which %s not a hole on this target"
+                      % (", ".join(extra), "is" if len(extra) == 1 else "are"))
+            if args.apply and not may_start:
+                print("\nrefused: %d of %d hole(s) are not acknowledged. This run applies on a "
+                      "schema that may be missing their work. Name every one with --accept-holes, "
+                      "or find out why they are missing first. Nothing was written."
+                      % (len(unacknowledged), len(holes)), file=sys.stderr)
+                return 1
 
         if args.print_sql:
             for migration in migrations:

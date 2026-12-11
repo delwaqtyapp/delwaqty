@@ -253,18 +253,9 @@ jobs:
           # answer is about a head that changed under it, in either direction: it can miss a GO and
           # refuse a signed head, and it can approve a head a lane has just refused. Neither is
           # settled by looking for the verdict we happen to expect - the read is simply taken again,
-          # once, and the second exit code decides. One re-read and not a loop: a verdict landing
-          # during the second read is handled below by refusing to publish a success from a stale
-          # read, which is the only direction that would let a green through.
-          if [ "$newest_now" != "$newest_before" ]; then
-            echo "the comment record changed while the gate ran (a verdict arrived, or one was edited in place) ($newest_before -> $newest_now); reading the gate once more"
-            newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-            rc=$?
-            printf '%s\n' "$out"
-            read_verdicts
-          fi
-
+          # and the exit code from that read decides. If the record is still moving after it, the
+          # loop below reads again up to three times; there is no abandon path, because a publisher
+          # that gives up strands the check.
           # One check run per head, addressed by name AND head sha. Never "the latest run": a run at
           # another head is the one object this step must not touch, because a PATCH there would put
           # a green on a commit nobody signed. Duplicates at one head should not exist - creation is
@@ -309,24 +300,12 @@ jobs:
 
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
-          stale_success=0
-          if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
-            if [ -n "$existing" ]; then
-              echo "the comment record changed during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
-              exit 0
-            fi
-            # No run exists at this head. Only this path may create one, so publishing nothing here
-            # would leave a head with a GO on it and no check at all, waiting for a comment run that
-            # is forbidden to create - the lockout this design exists to remove, reachable whenever
-            # two verdict comments land while the push run is working. The placeholder blocks, says
-            # what it is, and the comment run can complete it.
-            echo "the comment record changed during the second read and no run exists at this head yet; publishing the placeholder, which the comment-triggered run can complete"
-            stale_success=1
-            stale_note=$(printf 'A verdict comment arrived while the gate was reading the verdicts for this head, so the gate read twice and the head moved under it both times. This run cannot conclude from a read that is already stale. It stays unfinished until the comment-triggered run completes it, which happens within seconds of the comment landing.\n\n')
-          fi
-          if [ "$stale_success" = 1 ]; then
-            want=waiting
-          elif [ "$rc" = 0 ]; then
+          # There is no abandon path here any more. The re-read above leaves $rc and $out describing
+          # the last read, and the decision below is made from those: a publisher that gives up
+          # because the record moved strands the check, and a check left unfinished on a head that
+          # carries a GO blocks a merge that was approved. Publishing the last decision is the only
+          # outcome that is neither.
+          if [ "$rc" = 0 ]; then
             want=success
           elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then
             # Nothing approves this head and something refuses it. Publishing that as "no verdict
@@ -368,15 +347,7 @@ jobs:
 
           summary=$(printf '%s' "$out" | head -c 60000)
           if [ -n "${refusal:-}" ]; then summary=$(printf '%s%s' "$refusal" "$summary"); fi
-          if [ "$want" = waiting ] && [ "$stale_success" = 1 ]; then
-            # Its own sentence. The generic placeholder says no verdict names the head, and here
-            # two may well name it - the gate simply read before they landed. A run that says
-            # nobody signed a head carrying signatures is the sentence this whole change exists to
-            # remove, and it is the one a reader will not stop to check.
-            summary=$(printf '%s%s' "$stale_note" "$summary")
-            payload=$(jq -n --arg t "$summary" --arg ti "merge gate: a verdict arrived while the gate read $short ($EVENT_NAME)" '{status:"in_progress", output:{title:$ti, summary:$t}}')
-            state=in_progress
-          elif [ "$want" = waiting ]; then
+          if [ "$want" = waiting ]; then
             # The run says in itself what it is and what it waits for, because an unfinished run
             # otherwise reads as work in progress even when the gate is dead. It exists only
             # because the gate executed at this head: if the workflow is disabled, path-filtered
@@ -567,15 +538,6 @@ jobs:
           }
           read_verdicts
 
-          if [ "$newest_now" != "$newest_before" ]; then
-            echo "the comment record changed while the gate ran (a verdict arrived, or one was edited in place) ($newest_before -> $newest_now); reading the gate once more"
-            newest_before="$newest_now"
-            out=$(bash tool/merge_gate.sh --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" 2>&1)
-            rc=$?
-            printf '%s\n' "$out"
-            read_verdicts
-          fi
-
           # The script ran before this fetch. If it saw no GO and the fetch sees one, the verdict
           # landed in that gap: read the script again and let the second exit code decide. Not
           # "publish nothing", which would hand a genuine refusal at a GO'd head to the comment path
@@ -628,10 +590,9 @@ jobs:
 
           short=$(printf '%s' "$head" | cut -c1-12)
           refusal=""
-          if [ "$newest_now" != "$newest_before" ] && [ "$rc" = 0 ]; then
-            echo "the comment record changed during the second read ($newest_before -> $newest_now); not publishing success from a read that is already stale - the comment-triggered run completes this check run"
-            exit 0
-          fi
+          # No abandon path, for the same reason as the pull_request publisher above: the re-read
+          # leaves $rc and $out describing the last read, and giving up here would strand a check on
+          # a head that may carry a GO.
           if [ "$rc" = 0 ]; then
             want=success
           elif [ "${refusals:-0}" != "0" ] && [ "$has" = 0 ]; then

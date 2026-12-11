@@ -39,6 +39,23 @@
 # close that: the teardown deletes every table the settlement writes, and the setup refuses to start on
 # a database where any fixture row is already present (DIRTY1333RACE) instead of measuring it.
 #
+# THE ACCEPTANCE CRITERION FOR THE TWO RUNS, because the easy thing to read is the exit code and it
+# is not the proof. Two runs that both print PASS prove nothing on their own: _dwallet_post and
+# _mwallet_post insert ON CONFLICT (order_id, kind) DO NOTHING and return NULL when the row is already
+# there, so a half-torn-down database would re-post one leg onto a carried balance and the other would
+# silently no-op - and the run would still print PASS, because the lock order it measures is untouched
+# by any of that. The proof is a balance read, twice:
+#
+#   before each run:
+#     select coalesce(sum(amount),0) from public.merchant_cash_balances
+#      where merchant_id = '13330000-0000-0000-0000-000000000006';
+#     select count(*), coalesce(sum(amount),0) from public.driver_commission_ledger
+#      where driver_id = '13330000-0000-0000-0000-000000000007';
+#
+# The second run must start from exactly what the first run started from - the teardown left nothing
+# behind, and the same settlement produced the same numbers instead of re-posting one leg. "Both runs
+# printed PASS" is not that statement, and a run that reads only the exit code has not done the proof.
+#
 # USAGE
 #   DB=postgresql://postgres:postgres@localhost:54322/postgres \
 #     bash supabase/harness/1333_lock_order_race.sh

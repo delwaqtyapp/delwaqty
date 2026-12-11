@@ -70,8 +70,7 @@ class _FakeCategoryRepository implements PlatformCategoryRepository {
   Future<void> deleteCategoryImage(String imageUrl) async {}
 }
 
-class _FakeServiceCategoryRepository
-    implements AdminServiceCategoryRepository {
+class _FakeServiceCategoryRepository implements AdminServiceCategoryRepository {
   _FakeServiceCategoryRepository(this.categories);
 
   final List<ServiceCategory> categories;
@@ -79,8 +78,7 @@ class _FakeServiceCategoryRepository
   bool? toggledActive;
 
   @override
-  Future<List<ServiceCategory>> getAllServiceCategories() async =>
-      categories;
+  Future<List<ServiceCategory>> getAllServiceCategories() async => categories;
 
   @override
   Future<void> setServiceCategoryActive({
@@ -224,17 +222,13 @@ void main() {
     // Upload controls stay owner-only in the service section too.
     expect(find.byTooltip('Upload image'), findsNothing);
 
-    await tester.tap(
-      find.byKey(const ValueKey('service-category-toggle-s1')),
-    );
+    await tester.tap(find.byKey(const ValueKey('service-category-toggle-s1')));
     await tester.pumpAndSettle();
     expect(serviceRepo.toggledId, 's1');
     expect(serviceRepo.toggledActive, isFalse);
   });
 
-  testWidgets('owner sees service icon upload/remove controls', (
-    tester,
-  ) async {
+  testWidgets('owner sees service icon upload/remove controls', (tester) async {
     final serviceRepo = _FakeServiceCategoryRepository([
       ServiceCategory(
         id: 's1',

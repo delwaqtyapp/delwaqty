@@ -295,9 +295,7 @@ class _AdminCategoriesManagementPageState
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final categoriesAsync = ref.watch(_adminCategoriesProvider);
-    final serviceCategoriesAsync = ref.watch(
-      _adminServiceCategoriesProvider,
-    );
+    final serviceCategoriesAsync = ref.watch(_adminServiceCategoriesProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -507,10 +505,7 @@ class _AdminCategoriesManagementPageState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          l10n.adminHomeServiceCategories,
-          style: AppTextStyles.titleMedium,
-        ),
+        Text(l10n.adminHomeServiceCategories, style: AppTextStyles.titleMedium),
         const SizedBox(height: 12),
         serviceCategoriesAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),

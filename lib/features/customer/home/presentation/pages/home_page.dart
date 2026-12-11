@@ -236,9 +236,7 @@ class HomePage extends ConsumerWidget {
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: HomeGlass.discoveryHeadingBand,
-                        border: Border.all(
-                          color: HomeGlass.tabIdleMeltBorder,
-                        ),
+                        border: Border.all(color: HomeGlass.tabIdleMeltBorder),
                         borderRadius: BorderRadius.circular(
                           HomeGlass.discoveryHeadingBandRadius,
                         ),

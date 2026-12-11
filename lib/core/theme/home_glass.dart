@@ -198,12 +198,7 @@ abstract final class HomeGlass {
   /// golden, 4.98:1 under the ink median RGB(42,29,79); 0.45 keeps a
   /// margin over the 4.5:1 bar. Light theme gets no band, so its
   /// pixels do not move.
-  static const Color discoveryHeadingBand = Color.fromRGBO(
-    237,
-    233,
-    254,
-    0.45,
-  );
+  static const Color discoveryHeadingBand = Color.fromRGBO(237, 233, 254, 0.45);
   static const double discoveryHeadingBandRadius = 18.0;
 
   // -- bottom navigation glass (Founder direction 2026-12-11 17:01 EET) --

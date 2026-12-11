@@ -9,6 +9,73 @@
 -- admin_settle_for_shop requires; the merchant's owner sits in the same region so _merchant_region()
 -- resolves. Everything is a plain insert rather than a sweep, because a sweep would introduce the
 -- very timing this harness is measuring.
+-- ── preflight: refuse to run on a database that still carries an earlier run ──
+-- Every id below is fixed, and the settlement writes money rows keyed by those ids that no
+-- foreign key ties to them. _dwallet_post and _mwallet_post insert with ON CONFLICT (order_id, kind)
+-- DO NOTHING and return NULL when the row is already there, so a run against a half-torn-down
+-- database re-posts the merchant commission leg onto the previous balance while the driver leg
+-- silently no-ops - and still prints PASS, because the lock order it measures is unaffected. That is
+-- a fixture that lies about money, so the harness refuses to start instead: this raises DIRTY1333RACE
+-- naming every table it found a leftover in, and the driver reports it as a setup failure rather than
+-- as anything to do with locks. The teardown is the remedy; it is not run for a setup that failed,
+-- because the rows may belong to a run that is still in flight.
+DO $dirty$
+DECLARE
+  v_dirty text := '';
+  v_n integer;
+BEGIN
+  SELECT count(*) INTO v_n FROM public.regions WHERE id = '13330000-0000-0000-0000-000000000001';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'regions '; END IF;
+  SELECT count(*) INTO v_n FROM auth.users
+   WHERE id IN ('13330000-0000-0000-0000-000000000002','13330000-0000-0000-0000-000000000003',
+                '13330000-0000-0000-0000-000000000004','13330000-0000-0000-0000-000000000005',
+                '13330000-0000-0000-0000-00000000000b');
+  IF v_n > 0 THEN v_dirty := v_dirty || 'auth.users '; END IF;
+  SELECT count(*) INTO v_n FROM public.users
+   WHERE id IN ('13330000-0000-0000-0000-000000000002','13330000-0000-0000-0000-000000000003',
+                '13330000-0000-0000-0000-000000000004','13330000-0000-0000-0000-000000000005',
+                '13330000-0000-0000-0000-00000000000b');
+  IF v_n > 0 THEN v_dirty := v_dirty || 'users '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchants WHERE id = '13330000-0000-0000-0000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchants '; END IF;
+  SELECT count(*) INTO v_n FROM public.drivers WHERE id = '13330000-0000-0000-0000-000000000007';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'drivers '; END IF;
+  SELECT count(*) INTO v_n FROM public.orders WHERE id = '13330000-0000-0000-0000-000000000008';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'orders '; END IF;
+  SELECT count(*) INTO v_n FROM public.driver_obligations WHERE id = '13330000-0000-0000-0000-000000000009';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'driver_obligations '; END IF;
+  SELECT count(*) INTO v_n FROM public.cash_settlement_queue WHERE id = '13330000-0000-0000-0000-00000000000a';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'cash_settlement_queue '; END IF;
+  SELECT count(*) INTO v_n FROM public.driver_commission_accounts WHERE driver_id = '13330000-0000-0000-0000-000000000007';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'driver_commission_accounts '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_accounts WHERE merchant_id = '13330000-0000-0000-0000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_commission_accounts '; END IF;
+  SELECT count(*) INTO v_n FROM public.driver_commission_ledger
+   WHERE order_id = '13330000-0000-0000-0000-000000000008' OR driver_id = '13330000-0000-0000-0000-000000000007';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'driver_commission_ledger '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_commission_ledger
+   WHERE order_id = '13330000-0000-0000-0000-000000000008' OR merchant_id = '13330000-0000-0000-0000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_commission_ledger '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_cash_ledger
+   WHERE order_id = '13330000-0000-0000-0000-000000000008' OR merchant_id = '13330000-0000-0000-0000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_cash_ledger '; END IF;
+  SELECT count(*) INTO v_n FROM public.merchant_cash_balances WHERE merchant_id = '13330000-0000-0000-0000-000000000006';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'merchant_cash_balances '; END IF;
+  SELECT count(*) INTO v_n FROM public.platform_commissions WHERE reference_id = '13330000-0000-0000-0000-000000000008';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'platform_commissions '; END IF;
+  SELECT count(*) INTO v_n FROM public.driver_wallet_notices WHERE driver_id = '13330000-0000-0000-0000-000000000007';
+  IF v_n > 0 THEN v_dirty := v_dirty || 'driver_wallet_notices '; END IF;
+  SELECT count(*) INTO v_n FROM public.notifications
+   WHERE user_id IN ('13330000-0000-0000-0000-000000000002','13330000-0000-0000-0000-000000000003',
+                     '13330000-0000-0000-0000-000000000004','13330000-0000-0000-0000-000000000005',
+                     '13330000-0000-0000-0000-00000000000b');
+  IF v_n > 0 THEN v_dirty := v_dirty || 'notifications '; END IF;
+
+  IF v_dirty <> '' THEN
+    RAISE EXCEPTION 'DIRTY1333RACE: fixtures from an earlier run are still present in: %. A run on this database would measure the previous run''s balances, so nothing was inserted. Clean them with supabase/harness/1333_lock_order_race_teardown.sql and run again.', btrim(v_dirty);
+  END IF;
+END $dirty$;
+
 INSERT INTO public.regions(id, code, type, name_ar)
   VALUES ('13330000-0000-0000-0000-000000000001', 'TEST-1333-RACE', 'governorate', 'منطقة سباق 1333')
   ON CONFLICT (id) DO NOTHING;

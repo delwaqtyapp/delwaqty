@@ -138,23 +138,75 @@ class WorkRequestRepository {
         },
       );
     } on PostgrestException catch (e) {
-      final m = e.message;
-      if (m.contains('REQUEST_ALREADY_PENDING')) {
-        throw const WorkRequestException(WorkRequestFailure.alreadyPending);
-      }
-      if (m.contains('RATE_LIMITED')) {
-        throw const WorkRequestException(WorkRequestFailure.rateLimited);
-      }
-      if (m.contains('NOT_ELIGIBLE')) {
-        throw const WorkRequestException(WorkRequestFailure.notEligible);
-      }
-      final hint = e.hint?.trim();
-      if (e.code == '23505' &&
-          (m.contains('DUPLICATE_DRIVER_PHONE') ||
-              m.contains('DUPLICATE_DRIVER_NATIONAL_ID'))) {
-        throw WorkRequestException(WorkRequestFailure.other, hint: hint);
-      }
+      throw _mapFailure(e);
+    }
+  }
+
+  WorkRequestException _mapFailure(PostgrestException e) {
+    final m = e.message;
+    if (m.contains('REQUEST_ALREADY_PENDING')) {
+      return const WorkRequestException(WorkRequestFailure.alreadyPending);
+    }
+    if (m.contains('RATE_LIMITED')) {
+      return const WorkRequestException(WorkRequestFailure.rateLimited);
+    }
+    if (m.contains('NOT_ELIGIBLE')) {
+      return const WorkRequestException(WorkRequestFailure.notEligible);
+    }
+    final hint = e.hint?.trim();
+    if (e.code == '23505' &&
+        (m.contains('DUPLICATE_DRIVER_PHONE') ||
+            m.contains('DUPLICATE_DRIVER_NATIONAL_ID'))) {
+      return WorkRequestException(WorkRequestFailure.other, hint: hint);
+    }
+    return const WorkRequestException(WorkRequestFailure.other);
+  }
+
+  /// The published area-admin terms version, or null when no terms are
+  /// active yet. Migration 525 accepts a request in that state and records
+  /// the version string the applicant accepted.
+  Future<String?> activeAreaAdminTermsVersion() async {
+    final res = await _client.rpc<dynamic>('area_admin_terms_active');
+    if (res is List && res.isNotEmpty) {
+      final version = (res.first as Map)['version'];
+      if (version != null) return version.toString();
+    }
+    return null;
+  }
+
+  /// Area-admin application (migration 525). The service is pinned to
+  /// 'area_admin' server-side, so none is sent. [why] is the optional
+  /// free-text answer, at most 600 characters after trimming; it is sent
+  /// as p_why and stored in work_requests.why_text by the backend
+  /// migration that adds that parameter.
+  Future<void> submitAreaAdmin({
+    required String displayName,
+    required String idCardPath,
+    required String regionId,
+    required String termsVersion,
+    String? why,
+    String? contactPhone,
+  }) async {
+    final trimmedWhy = why?.trim();
+    if (trimmedWhy != null && trimmedWhy.length > 600) {
       throw const WorkRequestException(WorkRequestFailure.other);
+    }
+    try {
+      await _client.rpc<dynamic>(
+        'submit_area_admin_request',
+        params: {
+          'p_display_name': displayName,
+          'p_id_card_path': idCardPath,
+          'p_region_id': regionId,
+          'p_terms_version': termsVersion,
+          'p_contact_phone': contactPhone,
+          'p_why': (trimmedWhy == null || trimmedWhy.isEmpty)
+              ? null
+              : trimmedWhy,
+        },
+      );
+    } on PostgrestException catch (e) {
+      throw _mapFailure(e);
     }
   }
 

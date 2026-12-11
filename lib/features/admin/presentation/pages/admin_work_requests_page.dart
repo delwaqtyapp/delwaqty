@@ -872,6 +872,13 @@ class _WorkRequestDetailSheetState
                   ? null
                   : workServiceLabel(l10n, r['service'].toString()),
             ),
+            if (r['account_type']?.toString() == 'area_admin')
+              _field(
+                l10n.workRequestFieldWhy,
+                (r['why_text']?.toString() ?? '').trim().isEmpty
+                    ? null
+                    : r['why_text'].toString(),
+              ),
             _field(
               l10n.workRequestSubmittedAt,
               _formatSubmitted(r['created_at']?.toString()),

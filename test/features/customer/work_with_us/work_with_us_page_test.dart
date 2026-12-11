@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:delwaqty/features/_shared/regions/domain/entities/region.dart';
 import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_approval_popup.dart';
 import 'package:delwaqty/features/customer/work_with_us/presentation/work_with_us_options.dart';
@@ -14,6 +15,7 @@ class _FakeRepo implements WorkRequestRepository {
   WorkRequest? latestRequest;
   final uploads = <String>[];
   Map<String, Object?>? submitted;
+  Map<String, Object?>? areaAdminSubmitted;
   String? cancelled;
   bool failSubmit = false;
   final removed = <String>[];
@@ -66,6 +68,34 @@ class _FakeRepo implements WorkRequestRepository {
   }
 
   @override
+  Future<String?> activeAreaAdminTermsVersion() async => '3';
+
+  @override
+  Future<void> submitAreaAdmin({
+    required String displayName,
+    required String idCardPath,
+    required String regionId,
+    required String termsVersion,
+    String? why,
+    String? contactPhone,
+  }) async {
+    areaAdminSubmitted = {
+      'name': displayName,
+      'id': idCardPath,
+      'region': regionId,
+      'terms': termsVersion,
+      'why': why,
+    };
+    latestRequest = WorkRequest(
+      id: 'r2',
+      accountType: 'area_admin',
+      service: 'area_admin',
+      displayName: displayName,
+      status: 'pending',
+    );
+  }
+
+  @override
   Future<void> cancel(String id) async {
     cancelled = id;
     latestRequest = null;
@@ -75,7 +105,11 @@ class _FakeRepo implements WorkRequestRepository {
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
-Widget _app(_FakeRepo repo, {Brightness b = Brightness.light}) => ProviderScope(
+Widget _app(
+  _FakeRepo repo, {
+  Brightness b = Brightness.light,
+  Future<Region?> Function()? pickRegion,
+}) => ProviderScope(
   overrides: [workRequestRepositoryProvider.overrideWithValue(repo)],
   child: MaterialApp(
     theme: ThemeData(brightness: b),
@@ -85,6 +119,7 @@ Widget _app(_FakeRepo repo, {Brightness b = Brightness.light}) => ProviderScope(
     home: WorkWithUsPage(
       pickImage: () async =>
           (bytes: Uint8List.fromList([1, 2, 3]), name: 'a.jpg'),
+      pickRegion: pickRegion,
     ),
   ),
 );
@@ -102,6 +137,9 @@ void main() {
     expect(WorkAccountType.merchant.needsIdCard, isTrue);
     expect(workServicesFor(WorkAccountType.merchant), contains('restaurant'));
     expect(workServicesFor(WorkAccountType.provider), contains('plumbing'));
+    expect(WorkAccountType.areaAdmin.code, 'area_admin');
+    expect(WorkAccountType.areaAdmin.needsIdCard, isTrue);
+    expect(workServicesFor(WorkAccountType.areaAdmin), ['area_admin']);
   });
 
   testWidgets('captain: ID photo is mandatory, then the request is sent', (
@@ -367,5 +405,55 @@ void main() {
     expect(repo.uploads, ['id_card']);
     expect(repo.submitted, isNull);
     expect(repo.removed, ['uid/work_request/1_id_card.jpg']);
+  });
+
+  testWidgets('area admin: no service dropdown, why is sent', (t) async {
+    t.view.physicalSize = const Size(900, 3000);
+    addTearDown(t.view.resetPhysicalSize);
+    final repo = _FakeRepo(null);
+    await t.pumpWidget(
+      _app(
+        repo,
+        pickRegion: () async => Region(
+          id: 'reg1',
+          code: 'city1',
+          type: RegionType.city,
+          nameAr: 'المنصورة',
+          createdAt: DateTime(2026),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('مدير تشغيل منطقة'));
+    await t.pumpAndSettle();
+    expect(find.text('الخيار الرابع والأخير'), findsOneWidget);
+    expect(find.byType(DropdownButton<String>), findsNothing);
+    expect(find.text('إيه الشغل؟'), findsOneWidget);
+    expect(find.text('محتاج إيه؟'), findsOneWidget);
+    expect(find.byKey(const ValueKey('area_admin_why')), findsOneWidget);
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(find.text('اكتب اسمك الكامل.'), findsOneWidget);
+    expect(repo.areaAdminSubmitted, isNull);
+    await t.enterText(find.byType(TextField).first, 'Ahmed');
+    await t.tap(find.byKey(const ValueKey('area_admin_region')));
+    await t.pumpAndSettle();
+    expect(find.text('المنصورة'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('doc_id_card')));
+    await t.pumpAndSettle();
+    await t.enterText(
+      find.byKey(const ValueKey('area_admin_why')),
+      'بحب منطقتي',
+    );
+    await t.tap(find.byKey(const ValueKey('area_admin_terms')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const ValueKey('work_submit')));
+    await t.tap(find.byKey(const ValueKey('work_submit')));
+    await t.pumpAndSettle();
+    expect(repo.areaAdminSubmitted!['region'], 'reg1');
+    expect(repo.areaAdminSubmitted!['why'], 'بحب منطقتي');
+    expect(repo.areaAdminSubmitted!['terms'], '3');
+    expect(find.text('طلبك قيد المراجعة'), findsOneWidget);
   });
 }

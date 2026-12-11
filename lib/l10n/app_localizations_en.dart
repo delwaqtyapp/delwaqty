@@ -10042,6 +10042,61 @@ class AppLocalizationsEn extends AppLocalizations {
       'Only active customer accounts can send this request.';
 
   @override
+  String get workWithUsAreaAdminTitle => 'Area operations manager';
+
+  @override
+  String get workWithUsAreaAdminBadge => 'The fourth and last option';
+
+  @override
+  String get workWithUsAreaAdminWhatTitle => 'What is the job?';
+
+  @override
+  String get workWithUsAreaAdminWhatBody =>
+      'You follow up merchants, captains and orders in your area and help solve daily problems so the service runs well.';
+
+  @override
+  String get workWithUsAreaAdminNeedsTitle => 'What do you need?';
+
+  @override
+  String get workWithUsAreaAdminNeedsBody =>
+      'A valid national ID photo, and the area you will work in.';
+
+  @override
+  String get workWithUsAreaAdminRegion => 'Choose your area';
+
+  @override
+  String get workWithUsAreaAdminRegionRequired => 'Choose your area first.';
+
+  @override
+  String get workWithUsAreaAdminRegionInvalid =>
+      'Choose a city, markaz or area.';
+
+  @override
+  String get workWithUsAreaAdminWhyTitle => 'Why do you want to work with us?';
+
+  @override
+  String get workWithUsAreaAdminWhyHint =>
+      'Write in your own words. There is no wrong answer.';
+
+  @override
+  String get workWithUsAreaAdminWhyTooLong => 'Write 600 characters or less.';
+
+  @override
+  String get workWithUsAreaAdminTerms =>
+      'I agree to the area operations manager terms.';
+
+  @override
+  String get workWithUsAreaAdminTermsRequired =>
+      'Please agree to the terms first.';
+
+  @override
+  String get workWithUsAreaAdminReviewNote =>
+      'We will review your request and call you on the same number.';
+
+  @override
+  String get workRequestFieldWhy => 'Why they want to work with us';
+
+  @override
   String workWithUsRejectedReason(String reason) {
     return 'Reason: $reason';
   }

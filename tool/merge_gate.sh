@@ -1422,6 +1422,49 @@ PRODUCED BY: |" 2)" \
   fi
   rm -rf "$sb2"
   rm -rf "$tmp"
+  # zc1-zc4: the workflow's fallback step. zc1 is the false failure measured on 2026-12-11 at
+  # 8466a031: a superseded comment run is cancelled, its gate step has no 'success' outcome, and the
+  # step published a hard failure on a head nobody judged. zc2 is the half that must keep working: a
+  # run that genuinely died still concludes the check as failure, because an unfinished check reads
+  # as a job still working. zc3 is the run that already published. zc4 pins the expression itself,
+  # which no bash case can exercise: the step must carry !cancelled() and must ask this function.
+  if [ "$(fallback_decision cancelled)" = SKIP ]; then pass=$((pass+1)); echo "PASS  zc1 a superseded run leaves verdict-lanes as it found it"
+  else failn=$((failn+1)); echo "FAIL  zc1 a cancelled run published a conclusion on a head nobody judged"; fi
+  if [ "$(fallback_decision failure)" = PUBLISH ]; then pass=$((pass+1)); echo "PASS  zc2 a run that genuinely died still concludes the check as failure"
+  else failn=$((failn+1)); echo "FAIL  zc2 a dead run left verdict-lanes sitting in_progress"; fi
+  if [ "$(fallback_decision success)" = SKIP ]; then pass=$((pass+1)); echo "PASS  zc3 a run that published publishes nothing on the way out"
+  else failn=$((failn+1)); echo "FAIL  zc3 a successful run published a fallback failure"; fi
+  if [ "$(fallback_step_decision /nonexistent/merge_gate.sh failure)" = ERROR ]; then pass=$((pass+1)); echo "PASS  zc5 no checkout, no script: the decision is ERROR, not a skip"
+  else failn=$((failn+1)); echo "FAIL  zc5 a missing script read as a decision that could be made"; fi
+  # zc6 needs a fixture that EXISTS and fails. A path that does not exist is zc5 again: it would go
+  # green for zc5's reason while asserting nothing about a rejected flag. $tmp is removed above, so
+  # the directory is made again here, the fixture is proven to be there afterwards, and it is proven
+  # to exit non-zero - a fixture whose creation silently failed would otherwise leave the case
+  # asserting nothing while passing, which is the absent-value-reads-as-settled shape this whole
+  # change is about.
+  zc6dir="$tmp/zc6"; mkdir -p "$zc6dir"
+  printf '#!/usr/bin/env bash\nexit 9\n' > "$zc6dir/stale_gate.sh"
+  if [ ! -s "$zc6dir/stale_gate.sh" ]; then
+    failn=$((failn+1)); echo "FAIL  zc6 the fixture could not be created, so the case would have asserted nothing"
+  elif bash "$zc6dir/stale_gate.sh" --fallback-decide failure >/dev/null 2>&1; then
+    failn=$((failn+1)); echo "FAIL  zc6 the fixture did not exit non-zero, so it does not stand in for a rejected flag"
+  elif [ "$(fallback_step_decision "$zc6dir/stale_gate.sh" failure)" = ERROR ]; then
+    pass=$((pass+1)); echo "PASS  zc6 a script too old to know the flag is ERROR, not a skip"
+  else
+    failn=$((failn+1)); echo "FAIL  zc6 a rejected flag read as a decision that could be made"
+  fi
+  # zc7 is the plumbing only: the step's path reaches the function and a genuine death still
+  # publishes through it. The cancelled outcome belongs to zc1 alone, so a mutant that removes the
+  # cancellation guard kills exactly one case and the two behaviours stay distinguishable.
+  if [ "$(fallback_step_decision "${BASH_SOURCE[0]}" failure)" = PUBLISH ]; then pass=$((pass+1)); echo "PASS  zc7 the step decision reaches the function and publishes a genuine death"
+  else failn=$((failn+1)); echo "FAIL  zc7 the step decision did not reach the function"; fi
+  wf="${BASH_SOURCE[0]%/*}/../.github/workflows/merge-gate.yml"
+  zc4=$(awk '/name: Conclude the run if this job died before publishing/{f=1} f&&/if: /{print; exit}' "$wf")
+  if printf '%s' "$zc4" | grep -q 'always() && !cancelled() && steps.gate.outcome' && grep -q -- '--fallback-step-decide' "$wf" && grep -q '|| decision=ERROR' "$wf"; then
+    pass=$((pass+1)); echo "PASS  zc4 the fallback step carries !cancelled() and asks the decision function"
+  else
+    failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
+  fi
   echo "self-test: $pass passed, $failn failed"
   [ "$failn" = 0 ]
 }
@@ -1451,6 +1494,14 @@ mutations() {
   mutate no_lane_registry z4
   mutate no_sticky_hold d
   mutate no_money_paths a
+  # zc1 alone: removing the cancellation guard must publish on a superseded run and leave zc2 (a
+  # genuine death still concludes the check) green. If one mutant killed both, the two behaviours
+  # would not be distinguished and the fix would be decoration.
+  mutate no_cancelled_guard zc1
+  # ERROR read as SKIP: the two cases that exist because a missing script and a rejected flag are a
+  # run that died, not a run with nothing to do. zc7 stays green, which is what separates "could not
+  # decide" from "decided".
+  mutate error_reads_as_skip zc5 zc6
   mutate no_rpc_rule n
   mutate no_staleness u
   mutate no_master_revert u2 u3 u4 u5
@@ -1786,12 +1837,60 @@ live() {
   return $rc
 }
 
+# fallback_decision <gate step outcome> -> PUBLISH|SKIP
+# The workflow's last step ("Conclude the run if this job died before publishing") exists to stop an
+# in_progress verdict-lanes check from looking like a job still working. Its condition was
+# `always() && steps.gate.outcome != 'success'`, and the job's concurrency is per-PR per-event with
+# cancel-in-progress, so a comment run superseded by a newer comment is cancelled - and a cancelled
+# step's outcome is not 'success'. `always()` then published a hard failure on a head nobody judged:
+# measured 2026-12-11 at 8466a031, eighteen seconds after the reviewer's verdict, on the comment path,
+# where the pull_request run at the same head had already succeeded.
+# A superseded run leaves the check exactly as it found it. Only a run that genuinely died may
+# red-flag the head. The expression in the workflow now also carries !cancelled(); this function is
+# the same rule in code, so it can be exercised and so a badly edited expression cannot republish the
+# failure. Both halves are asserted in the self-test: zc1 cancelled, zc2 failure.
+fallback_decision() {
+  local outcome=${1:-}
+  if [ "$MUTANT" = "no_cancelled_guard" ] && [ "$outcome" = cancelled ]; then outcome=failure; fi
+  case "$outcome" in
+    cancelled|skipped|success) echo SKIP ;;
+    failure|timed_out|action_required|neutral|stale) echo PUBLISH ;;
+    # Anything else - an empty outcome, a value the API has never sent - is a decision that could
+    # not be made. It is not a skip: a check that cannot run is a check that did not pass, and
+    # reading it as "nothing to do" leaves whatever conclusion was there before standing, which on a
+    # previously green head is a stale green.
+    *) echo ERROR ;;
+  esac
+}
+
+# fallback_step_decision <script path> <gate step outcome> -> SKIP|PUBLISH|ERROR
+# What the workflow step actually calls. The step runs when the job may be missing its checkout, so
+# the failure modes are the interesting part: no script, a script too old to know the flag (it exits
+# 9 on an unknown argument), or a command that errors. All three exit non-zero or print nothing, and
+# all three are a run that died, not a run with nothing to do. Each one is ERROR, which the step
+# publishes as a failure naming the reason. Measured shape, not assumed: the case with the script
+# absent and the case with the flag rejected are both asserted in the self-test (zc5, zc6).
+fallback_step_decision() {
+  local script=${1:-} outcome=${2:-} out
+  if [ "$MUTANT" = "error_reads_as_skip" ]; then
+    out=$(bash "$script" --fallback-decide "$outcome" 2>/dev/null) || out=SKIP
+    case "$out" in SKIP|PUBLISH|ERROR) echo "$out" ;; *) echo SKIP ;; esac
+    return 0
+  fi
+  out=$(bash "$script" --fallback-decide "$outcome" 2>/dev/null) || out=ERROR
+  case "$out" in SKIP|PUBLISH|ERROR) echo "$out" ;; *) echo ERROR ;; esac
+}
+
 lane_alias_load
 
 case "${1:-}" in
   --self-test)
     if [ "${2:-}" = "--mutants" ]; then mutations; exit $?; fi
     self_test; exit $? ;;
+  --fallback-decide)
+    fallback_decision "${2:-}"; exit 0 ;;
+  --fallback-step-decide)
+    fallback_step_decision "${2:-}" "${3:-}"; exit 0 ;;
   --print-required-contexts)
     printf '%s\n' "${REQUIRED_CONTEXTS[@]}"; exit 0 ;;
   --pr)

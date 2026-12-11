@@ -45,8 +45,8 @@ abstract final class AppTheme {
       seedColor: AppColors.brandViolet,
       brightness: Brightness.dark,
       primary: AppColors.brandViolet,
-      // White labels on the violet primary (4.23:1 on 8B5CF6; near-black
-      // would measure 4.96:1, white is kept to match the brand look). The
+      // White labels on the violet primary (5.70:1 on 7C3AED; black
+      // would measure 3.69:1, white is kept to match the brand look). The
       // seed-derived dark grey rendered button text dark grey on purple.
       onPrimary: Colors.white,
       secondary: AppColors.brandGradientEndSoft,
@@ -114,6 +114,7 @@ abstract final class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           elevation: AppElevationValues.none,
+          foregroundColor: colorScheme.primaryForeground,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.buttonPaddingHorizontal,
             vertical: AppSpacing.buttonPaddingVertical,
@@ -128,6 +129,7 @@ abstract final class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          foregroundColor: colorScheme.primaryForeground,
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.buttonPaddingHorizontal,
             vertical: AppSpacing.buttonPaddingVertical,
@@ -143,6 +145,7 @@ abstract final class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
+          foregroundColor: colorScheme.primaryForeground,
           shape: const RoundedRectangleBorder(
             borderRadius: AppSpacing.borderRadiusButton,
           ),
@@ -302,11 +305,12 @@ abstract final class AppTheme {
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: colorScheme.surface,
-        selectedItemColor: colorScheme.primary,
+        selectedItemColor: colorScheme.primaryForeground,
         unselectedItemColor: colorScheme.onSurfaceVariant,
         type: BottomNavigationBarType.fixed,
         elevation: AppElevationValues.none,
       ),
+      tabBarTheme: TabBarThemeData(labelColor: colorScheme.primaryForeground),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
           TargetPlatform.android: _FastModernPageTransitionsBuilder(),

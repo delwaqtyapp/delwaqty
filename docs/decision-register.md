@@ -13,6 +13,24 @@ Times are Cairo time (EET), 2026.
 
 ---
 
+## 10 Dec 09:21. AppBar (#1620) is red: the Test failed, so it does not go to verdicts until it is green alone
+- **Decision:** #1620 does not go to verdicts and does not land while its Test fails on head `fc74f5d5`. The AppBar lane investigates the Test failure and fixes it. After the fix, the PR is rebased on master `822670c` and verified green alone. The ordered fix sequence (AppBar, then cart, then golden) does not change — the cart does not land before the AppBar.
+- **Why:** a PR with a failing Test cannot be judged or merged. The failure is new: the Test was in progress at 08:54 and had failed by 09:18. The base `284ae751` is behind master `822670c` (after #1618 merged), so the fix must be rebased before it is judged. The AppBar fix is the first of the three ordered fixes and the golden depends on it, so the order does not change.
+- **Decided by:** Owner Team (فريق المالك), acting as the owner.
+- **Rests on:** PR #1620 head `fc74f5d5`, Test failure confirmed live 09:18 EET; master `822670c`; the ordered fix sequence (AppBar, then cart, then golden).
+
+## 10 Dec 09:21. Refusal-fee pair (#1445 then #1613): the push is authorised now
+- **Decision:** the push is authorised now — #1445 first, then #1613, API-only, no merge by Zizo. Target: the pair ready and CI green at 13:00 EET (14:00 if CI needs a fix round). Landing stays after the three fixes and the build.
+- **Why:** the design is fully verified: the defect is latent on master (no client can reach it), the fix is proven on experimental Postgres, and the pair prevents a double payment that #1445 alone would create. The push is the next step; landing is sequenced after the three fixes and the build so a money fix nobody can reach does not displace customer-visible screen fixes.
+- **Decided by:** Owner Team (فريق المالك), acting as the owner.
+- **Rests on:** PRs #1445 and #1613; migration 1274 (refusal `FEE_ALREADY_PAID`) and 1275 (`refusal_fee` deduction without condition); the settlement team's verified proof.
+
+## 10 Dec 09:21. ci.yml (#1619): rebase on current master, then verdicts
+- **Decision:** #1619 is rebased on master `822670c`, then takes normal verdicts. No merge by Zizo; the merge team merges.
+- **Why:** #1619 changes the gate itself, so it takes verdicts like anything else. But its base `cacf027` is two merges behind master, and a verdict on a stale base would be voided by the next catch-up. Rebasing first makes the verdicts land on a current head.
+- **Decided by:** Owner Team (فريق المالك), acting as the owner.
+- **Rests on:** PR #1619 head `8dd12a42`, base `cacf027`; master `822670c`.
+
 ## 9 Dec 18:23. A merchant with two active shops sees the older one, and that is a gap, not a rule
 - **Decision:** `public.get_my_merchant_profile()` orders the caller's shops active first, then oldest, then id. That makes the row it returns deterministic. It does not make it a decision about what a merchant with more than one ACTIVE shop should see: the older one wins, the merchant cannot choose, and the app has no surface to reach the other. Recorded as a known gap. Whoever builds shop switching replaces this ordering, and `supabase/tests/1290_my_merchant_profile_active_shop_test.sql` section 3 asserts the current behaviour so the change has to say what it replaced.
 - **What it fixed:** the previous body ordered by `created_at` alone with no status filter, so an owner whose suspended shop was the older one opened the merchant app into a closed shop - every time, not sometimes. 449's suite passed only because its two shops share one `created_at`.

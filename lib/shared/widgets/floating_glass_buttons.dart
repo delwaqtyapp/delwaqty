@@ -53,7 +53,10 @@ class FloatingGlassCircleButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: 0.2),
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+          border: Border.all(
+            width: 1.5,
+            color: Colors.white.withValues(alpha: 0.65),
+          ),
           boxShadow: const [
             BoxShadow(
               color: Color(0x22000000),
@@ -95,9 +98,10 @@ class FloatingGlassCircleButton extends StatelessWidget {
                     : Colors.white.withValues(alpha: 0.78),
                 shape: BoxShape.circle,
                 border: Border.all(
+                  width: 1.5,
                   color: isDark
-                      ? Colors.white.withValues(alpha: 0.22)
-                      : Colors.black.withValues(alpha: 0.08),
+                      ? Colors.white.withValues(alpha: 0.55)
+                      : Colors.black.withValues(alpha: 0.45),
                 ),
               ),
               child: IconTheme.merge(
@@ -115,7 +119,14 @@ class FloatingGlassCircleButton extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip ?? '',
-        child: PressableScale(onTap: onTap ?? () {}, child: circle),
+        child: PressableScale(
+          onTap: onTap ?? () {},
+          child: SizedBox(
+            width: size < 44 ? 44 : size,
+            height: size < 44 ? 44 : size,
+            child: Center(child: circle),
+          ),
+        ),
       ),
     );
   }

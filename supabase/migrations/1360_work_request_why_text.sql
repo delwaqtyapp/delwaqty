@@ -120,8 +120,9 @@ $g$;
 -- ------------------------------------------------- submit_area_admin_request
 -- Replaced, not overloaded (see the header). Everything except p_why and the
 -- why_text column is reproduced from 525:155 and is NOT byte-identical to it in two
--- places, which an earlier version of this header claimed. The terms rule below (:169-181)
--- is not 525:195-198, and the nullif(v_terms, '') at :182 is not 525:199. Both differences
+-- places, which an earlier version of this header claimed. The terms rule below (:176-181)
+-- is not 525:195-198, and the nullif(v_terms, '') at :198 is not 525's plain v_terms at
+-- 525:214. Both differences
 -- are deliberate and are described in the PR: with no terms version published, 525's rule
 -- refuses every submission and blocks a platform that has no published terms yet, while
 -- this file applies the strict rule only once a version exists, so the NULL window closes

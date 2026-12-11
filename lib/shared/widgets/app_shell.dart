@@ -191,6 +191,9 @@ class AppShell extends ConsumerWidget {
                                 },
                                 style: FilledButton.styleFrom(
                                   backgroundColor: cs.error,
+                                  // The error fill is a pale tone in dark mode, so the label takes
+                                  // the ink the scheme pairs with it rather than the default white.
+                                  foregroundColor: cs.onError,
                                   minimumSize: minButton,
                                   padding: buttonPadding,
                                   shape: buttonShape,

@@ -100,7 +100,13 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
-            content: Text(appErrorText(context, e)),
+            content: Text(
+              appErrorText(context, e),
+              // The error fill is a pale tone in dark mode, so the label takes the ink the
+              // scheme pairs with it rather than the default white. SnackBar has no
+              // foregroundColor, so the colour goes on the content it colours.
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );
@@ -175,7 +181,13 @@ class _AdminVerificationsWebPageState extends State<AdminVerificationsWebPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showTrackedSnackBar(
           SnackBar(
-            content: Text(appErrorText(context, e)),
+            content: Text(
+              appErrorText(context, e),
+              // The error fill is a pale tone in dark mode, so the label takes the ink the
+              // scheme pairs with it rather than the default white. SnackBar has no
+              // foregroundColor, so the colour goes on the content it colours.
+              style: TextStyle(color: Theme.of(context).colorScheme.onError),
+            ),
             backgroundColor: Theme.of(context).colorScheme.error,
           ),
         );

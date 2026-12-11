@@ -203,6 +203,9 @@ class _ReviewsList extends ConsumerWidget {
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(ctx).colorScheme.error,
+              // The error fill is a pale tone in dark mode, so the label takes
+              // the ink the scheme pairs with it rather than the default white.
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(l10n.delete),

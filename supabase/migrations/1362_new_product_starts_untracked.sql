@@ -63,6 +63,33 @@ DECLARE
   v_def text;
   v_new text;
   v_n int;
+  -- The block this file inserts into set_stock_absolute and the anchor it goes in front of,
+  -- each written once, here. The postcheck below looks for the same constant it inserted: a
+  -- check that re-types the text it looks for can disagree with what was written, and the first
+  -- cut of this file did exactly that - it looked for STOCK_NOT_TRACKED, which the block only
+  -- ever named in a comment, so the postcheck refused the body the file had just installed.
+  v_anchor text := $anchor1362$  v_res := public._pos_stock_apply_internal($anchor1362$;
+  v_first_block text := $first1362$  -- 1362: a first count on a product nobody has counted. stock_quantity NULL means untracked,
+  -- and _pos_stock_apply_internal refuses that with a not-tracked refusal (1243:628) - a
+  -- refusal the till then ignored, so the merchant's first count did nothing and looked saved.
+  -- The transition already exists in the accounting trigger (1243:401-414: levels cleared, one
+  -- 'opening' movement, totals rebuilt); what was missing was a writer allowed to make it. This
+  -- is that writer, under the same authorisation as the count below and in the same statement.
+  IF EXISTS (SELECT 1 FROM public.products WHERE id = p_product_id AND stock_quantity IS NULL) THEN
+    UPDATE public.products
+       SET stock_quantity = GREATEST(p_quantity, 0)
+     WHERE id = p_product_id AND stock_quantity IS NULL
+    RETURNING stock_quantity INTO v_first;
+    IF v_first IS NULL THEN
+      -- Another writer tracked it between the check and the update. Reporting that is the point:
+      -- the alternative is returning their number as though this call had set it.
+      RETURN jsonb_build_object('ok', false, 'code', 'TRACKING_RACED');
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'stock_quantity', v_first,
+      'is_in_stock', v_first > 0, 'first_count', true);
+  END IF;
+
+$first1362$;
 BEGIN
   -- 1. admin_upsert_product: a new product starts untracked
   v_def := pg_get_functiondef(v_upsert_oid);
@@ -133,39 +160,23 @@ BEGIN
   IF position('  v_first int;' in v_def) > 0 THEN
     RAISE EXCEPTION '1362: set_stock_absolute already carries a first-count branch; nothing has been changed by this attempt';
   END IF;
-  IF position('STOCK_NOT_TRACKED' in v_def) > 0 THEN
-    RAISE EXCEPTION '1362: set_stock_absolute names STOCK_NOT_TRACKED, which it does not raise; the body is not the one this file expects';
+  IF position(v_first_block in v_def) > 0 THEN
+    RAISE EXCEPTION '1362: set_stock_absolute already carries the first-count block; nothing has been changed by this attempt';
   END IF;
-  v_n := (length(v_def) - length(replace(v_def, '  v_res := public._pos_stock_apply_internal(', '')))
-         / length('  v_res := public._pos_stock_apply_internal(');
+  v_n := (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor);
   IF v_n <> 1 THEN
     RAISE EXCEPTION '1362: the set_stock_absolute call anchor appears % times, not once; nothing has been changed by this attempt', v_n;
   END IF;
   IF position('  v_res jsonb;' in v_def) = 0 THEN
     RAISE EXCEPTION '1362: the set_stock_absolute declare anchor is missing; nothing has been changed by this attempt';
   END IF;
-  v_new := replace(v_def, '  v_res jsonb;', '  v_first int;' || chr(10) || '  v_res jsonb;');
-  v_new := replace(v_new, '  v_res := public._pos_stock_apply_internal(', '  -- 1362: a first count on a product nobody has counted. stock_quantity NULL means untracked,
-  -- and _pos_stock_apply_internal refuses it with STOCK_NOT_TRACKED (1243:628) - a refusal the
-  -- till then ignored, so the merchant's first count did nothing and looked saved. The
-  -- transition already exists in the accounting trigger (1243:401-414: levels cleared, one
-  -- 'opening' movement, totals rebuilt); what was missing was a writer allowed to make it. This
-  -- is that writer, under the same authorisation as the count below and in the same statement.
-  IF EXISTS (SELECT 1 FROM public.products WHERE id = p_product_id AND stock_quantity IS NULL) THEN
-    UPDATE public.products
-       SET stock_quantity = GREATEST(p_quantity, 0)
-     WHERE id = p_product_id AND stock_quantity IS NULL
-    RETURNING stock_quantity INTO v_first;
-    IF v_first IS NULL THEN
-      -- Another writer tracked it between the check and the update. Reporting that is the point:
-      -- the alternative is returning their number as though this call had set it.
-      RETURN jsonb_build_object('ok', false, 'code', 'TRACKING_RACED');
-    END IF;
-    RETURN jsonb_build_object('ok', true, 'stock_quantity', v_first,
-      'is_in_stock', v_first > 0, 'first_count', true);
-  END IF;
-
-' || '  v_res := public._pos_stock_apply_internal(');
+  -- Two literals rather than '  v_first int;' || chr(10) || ...: a chr() argument is an
+  -- expression, so a reader (and tool/sqlbody.py) cannot tell what text this writes without
+  -- running it. Written out, the rewrite is readable and replayable.
+  v_new := replace(v_def, $decl1362$  v_res jsonb;$decl1362$,
+                   $decl1362$  v_first int;
+  v_res jsonb;$decl1362$);
+  v_new := replace(v_new, v_anchor, v_first_block || v_anchor);
   EXECUTE v_new;
 
   -- postchecks: the changes landed, nothing else moved
@@ -209,11 +220,12 @@ BEGIN
   IF position('  v_first int;' in v_def) = 0 THEN
     RAISE EXCEPTION '1362 postcheck: set_stock_absolute has no first-count branch';
   END IF;
-  IF position('STOCK_NOT_TRACKED' in v_def) > 0 THEN
-    RAISE EXCEPTION '1362 postcheck: set_stock_absolute still refuses an untracked product';
-  END IF;
-  IF position('''first_count'', true' in v_def) = 0 THEN
-    RAISE EXCEPTION '1362 postcheck: set_stock_absolute does not report a first count';
+  -- One check, not three. The block goes in whole from v_first_block, so the body either
+  -- carries the race branch and the first_count answer or it does not carry the block at all.
+  -- A separate position() for 'TRACKING_RACED' or 'first_count' could only fail after this one
+  -- already has, and a check that cannot fire is the defect this file was reviewed for.
+  IF position(v_first_block in v_def) = 0 THEN
+    RAISE EXCEPTION '1362 postcheck: set_stock_absolute does not carry the first-count block this file inserted';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE oid = v_abs_oid AND prosecdef) THEN
     RAISE EXCEPTION '1362 postcheck: set_stock_absolute lost SECURITY DEFINER';

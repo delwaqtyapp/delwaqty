@@ -21,6 +21,32 @@ DECLARE
   v_def text;
   v_new text;
   v_n int;
+  -- The exact block the migration inserted into set_stock_absolute, written once, here. This
+  -- rollback removes that constant and its postcheck looks for the same one, so the removal and
+  -- the assertion cannot disagree. The pair's first cut got that wrong in the other direction:
+  -- the migration's postcheck looked for STOCK_NOT_TRACKED, which the block only ever named in
+  -- a comment, so it refused the body the file had just installed.
+  v_first_block text := $first1362$  -- 1362: a first count on a product nobody has counted. stock_quantity NULL means untracked,
+  -- and _pos_stock_apply_internal refuses that with a not-tracked refusal (1243:628) - a
+  -- refusal the till then ignored, so the merchant's first count did nothing and looked saved.
+  -- The transition already exists in the accounting trigger (1243:401-414: levels cleared, one
+  -- 'opening' movement, totals rebuilt); what was missing was a writer allowed to make it. This
+  -- is that writer, under the same authorisation as the count below and in the same statement.
+  IF EXISTS (SELECT 1 FROM public.products WHERE id = p_product_id AND stock_quantity IS NULL) THEN
+    UPDATE public.products
+       SET stock_quantity = GREATEST(p_quantity, 0)
+     WHERE id = p_product_id AND stock_quantity IS NULL
+    RETURNING stock_quantity INTO v_first;
+    IF v_first IS NULL THEN
+      -- Another writer tracked it between the check and the update. Reporting that is the point:
+      -- the alternative is returning their number as though this call had set it.
+      RETURN jsonb_build_object('ok', false, 'code', 'TRACKING_RACED');
+    END IF;
+    RETURN jsonb_build_object('ok', true, 'stock_quantity', v_first,
+      'is_in_stock', v_first > 0, 'first_count', true);
+  END IF;
+
+$first1362$;
 BEGIN
   v_def := pg_get_functiondef(v_upsert_oid);
   IF position('COALESCE(p_is_available, true), p_stock_quantity' in v_def) = 0 THEN
@@ -88,28 +114,9 @@ BEGIN
   IF position('  v_first int;' in v_def) = 0 THEN
     RAISE EXCEPTION '1362 rollback: set_stock_absolute has no first-count branch; nothing has been changed by this attempt';
   END IF;
-  v_new := replace(v_def, '  -- 1362: a first count on a product nobody has counted. stock_quantity NULL means untracked,
-  -- and _pos_stock_apply_internal refuses it with STOCK_NOT_TRACKED (1243:628) - a refusal the
-  -- till then ignored, so the merchant's first count did nothing and looked saved. The
-  -- transition already exists in the accounting trigger (1243:401-414: levels cleared, one
-  -- 'opening' movement, totals rebuilt); what was missing was a writer allowed to make it. This
-  -- is that writer, under the same authorisation as the count below and in the same statement.
-  IF EXISTS (SELECT 1 FROM public.products WHERE id = p_product_id AND stock_quantity IS NULL) THEN
-    UPDATE public.products
-       SET stock_quantity = GREATEST(p_quantity, 0)
-     WHERE id = p_product_id AND stock_quantity IS NULL
-    RETURNING stock_quantity INTO v_first;
-    IF v_first IS NULL THEN
-      -- Another writer tracked it between the check and the update. Reporting that is the point:
-      -- the alternative is returning their number as though this call had set it.
-      RETURN jsonb_build_object('ok', false, 'code', 'TRACKING_RACED');
-    END IF;
-    RETURN jsonb_build_object('ok', true, 'stock_quantity', v_first,
-      'is_in_stock', v_first > 0, 'first_count', true);
-  END IF;
-
-', '');
-  v_new := replace(v_new, '  v_first int;' || chr(10), '');
+  v_new := replace(v_def, v_first_block, '');
+  v_new := replace(v_new, $decl1362$  v_first int;
+$decl1362$, '');
   EXECUTE v_new;
 
   v_def := pg_get_functiondef(v_upsert_oid);
@@ -134,8 +141,8 @@ BEGIN
   IF position('  v_first int;' in v_def) > 0 THEN
     RAISE EXCEPTION '1362 rollback postcheck: set_stock_absolute still carries the first-count branch';
   END IF;
-  IF position('''first_count''' in v_def) > 0 THEN
-    RAISE EXCEPTION '1362 rollback postcheck: set_stock_absolute still reports a first count';
+  IF position(v_first_block in v_def) > 0 THEN
+    RAISE EXCEPTION '1362 rollback postcheck: set_stock_absolute still carries the first-count block';
   END IF;
   RAISE NOTICE '1362 rollback: all four bodies restored';
 END $rollback1362$;

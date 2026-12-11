@@ -58,7 +58,7 @@ BEGIN
   INSERT INTO public.commission_rates(scope, entity_type, entity_id, rate_pct, set_by)
     VALUES ('individual', 'merchant', bm, 2, ow),
            ('individual', 'driver', bd, 9, ow);
-  CREATE TEMP TABLE t1352both AS SELECT ow AS ow, bu AS bu, bm AS bm, bd AS bd;
+  CREATE TEMP TABLE t1352both AS SELECT ow AS ow_id, bu AS bu_id, bm AS bm_id, bd AS bd_id;
   UPDATE public.commission_rules SET is_active = false
    WHERE entity_type = 'account_type' AND entity_key IN ('merchant', 'driver');
   INSERT INTO public.commission_rules(entity_type, entity_key, rate, currency, effective_from, is_active)
@@ -70,7 +70,7 @@ DO $$
 DECLARE
   ow uuid; bu uuid; bm uuid; bd uuid; v jsonb;
 BEGIN
-  SELECT ow, bu, bm, bd INTO ow, bu, bm, bd FROM t1352both;
+  SELECT ow_id, bu_id, bm_id, bd_id INTO ow, bu, bm, bd FROM t1352both;
   ASSERT public._resolve_commission_rate('merchant', bm, NULL) = 2,
     '1352: both-legs merchant individual rate did not convert at 2';
   ASSERT public._resolve_commission_rate('driver', bd, NULL) = 9,

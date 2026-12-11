@@ -27,11 +27,11 @@
 --   REVOKE/GRANT (555:233-234) re-applied - the block below carries both.
 -- * submit_work_request is NOT touched: it carries an md5 pre-image pin at
 --   555:41-44, and the other three account types do not ask for a why.
--- * No md5 pre-image pin here: the two bodies below are reproduced from
---   525:155 and 555:212, the text that created the live functions. The guard
---   below stops the migration when the signatures or the region column are
---   missing, but it cannot tell a body that drifted in prod from the one it
---   replaces. Re-pin from prod before applying if that matters.
+-- * Both bodies carry an md5 pre-image pin read from production as
+--   md5(pg_get_functiondef(oid)), the shape 555:39-57 uses. A drifted body is
+--   refused rather than replaced; a database where this file already ran is
+--   skipped with a NOTICE. The guard also stops the migration when the
+--   signatures or the region column are missing.
 --
 -- No BEGIN/COMMIT: the applier wraps the batch.
 
@@ -41,14 +41,71 @@ ALTER TABLE public.work_requests DROP CONSTRAINT IF EXISTS work_requests_why_len
 ALTER TABLE public.work_requests ADD CONSTRAINT work_requests_why_len
   CHECK (why_text IS NULL OR char_length(btrim(why_text)) BETWEEN 1 AND 600);
 
--- ---------------------------------------------------------------- pre-flight
+-- ------------------------------------------------------- the pre-image pin
+-- Both functions below are DROPPED and recreated from the text this file carries. If either
+-- body drifted in production, that replacement silently installs a body nobody reviewed - and
+-- the migration still reports success, which is worse than the defect it fixes. These digests
+-- were read from production as md5(pg_get_functiondef(oid)), the same shape 555:39-57 uses for
+-- submit_work_request, and they are the only thing that says the body being overwritten is the
+-- body this file was written against.
+--
+--   public.submit_area_admin_request(text,text,uuid,text,text)  md5 92b77f5ab1d9662fa1c1e65a6d0e3797  length 3468
+--   public.get_work_request_detail(uuid)                        md5 c213bdf4666d06c37c090594c986a72b  length 1149
+--
+-- Fail-closed by construction: a constant that is empty, malformed or still a placeholder
+-- RAISES. There is no branch in which an unfilled pin compares against nothing and passes.
+-- A database where this file already ran is skipped with a NOTICE, not re-pinned: the
+-- installed body carries the change, so there is nothing left to protect.
 DO $g$
+DECLARE
+  c_area      constant text    := '92b77f5ab1d9662fa1c1e65a6d0e3797';
+  c_area_len  constant integer := 3468;
+  c_detail    constant text    := 'c213bdf4666d06c37c090594c986a72b';
+  c_detail_len constant integer := 1149;
+  v_def text;
+  v_md5 text;
 BEGIN
-  IF to_regprocedure('public.submit_area_admin_request(text,text,uuid,text,text)') IS NULL THEN
-    RAISE EXCEPTION '1360 aborted: submit_area_admin_request(text,text,uuid,text,text) is missing - 525 has not run';
+  IF c_area !~ '^[0-9a-f]{32}$' OR c_detail !~ '^[0-9a-f]{32}$'
+     OR c_area_len < 1 OR c_detail_len < 1 THEN
+    RAISE EXCEPTION '1360 aborted: the pre-image pin constants are not filled in (% / %, % / %)',
+      c_area, c_area_len, c_detail, c_detail_len;
   END IF;
+
+  -- submit_area_admin_request. The five-argument signature is the one 525 created and the one
+  -- production serves; the six-argument one exists only after this file has run.
+  IF to_regprocedure('public.submit_area_admin_request(text,text,uuid,text,text)') IS NULL THEN
+    IF to_regprocedure('public.submit_area_admin_request(text,text,uuid,text,text,text)') IS NOT NULL THEN
+      RAISE NOTICE '1360: submit_area_admin_request already carries p_why; pre-image pin skipped';
+    ELSE
+      RAISE EXCEPTION '1360 aborted: neither signature of submit_area_admin_request exists - 525 has not run';
+    END IF;
+  ELSE
+    v_def := pg_get_functiondef('public.submit_area_admin_request(text,text,uuid,text,text)'::regprocedure);
+    IF position('p_why' in v_def) > 0 THEN
+      RAISE NOTICE '1360: submit_area_admin_request already carries p_why; pre-image pin skipped';
+    ELSE
+      v_md5 := md5(v_def);
+      IF v_md5 <> c_area OR length(v_def) <> c_area_len THEN
+        RAISE EXCEPTION '1360 refused: the installed submit_area_admin_request is not the pinned pre-image (md5 % length %, pinned md5 % length %). Refusing to replace a body this file was not written against.',
+          v_md5, length(v_def), c_area, c_area_len;
+      END IF;
+    END IF;
+  END IF;
+
+  -- get_work_request_detail. Its signature does not change, only its RETURNS TABLE, so the
+  -- already-applied world is recognised by the column this file adds, not by the signature.
   IF to_regprocedure('public.get_work_request_detail(uuid)') IS NULL THEN
     RAISE EXCEPTION '1360 aborted: get_work_request_detail(uuid) is missing - 555 has not run';
+  END IF;
+  v_def := pg_get_functiondef('public.get_work_request_detail(uuid)'::regprocedure);
+  IF position('why_text' in v_def) > 0 THEN
+    RAISE NOTICE '1360: get_work_request_detail already returns why_text; pre-image pin skipped';
+  ELSE
+    v_md5 := md5(v_def);
+    IF v_md5 <> c_detail OR length(v_def) <> c_detail_len THEN
+      RAISE EXCEPTION '1360 refused: the installed get_work_request_detail is not the pinned pre-image (md5 % length %, pinned md5 % length %). Refusing to replace a body this file was not written against.',
+        v_md5, length(v_def), c_detail, c_detail_len;
+    END IF;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns

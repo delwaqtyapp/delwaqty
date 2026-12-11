@@ -53,6 +53,16 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A superseded run on the same branch is a run nobody needs: the newer commit's run answers the
+  # same question about newer code. This workflow publishes no required context, so cancelling a
+  # superseded push run here cannot take a check away from a merge - which is the reason the five
+  # workflows in this commit go before the ones that do publish required contexts.
+  #
+  # Per workflow AND per ref, never global: a group without the workflow name would let one
+  # workflow cancel another's run, and a group without the ref would let one branch cancel another's.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   gap-chain:
     name: returns chain against the gap
@@ -62,6 +72,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
+
           version: 3.2.0
 
       - name: Hide the migrations production never ran

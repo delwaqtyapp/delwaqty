@@ -34,6 +34,11 @@ namespace Delwaqty.Pos.Wpf.Smoke
             // is not a picture would make the screenshot a lie about what a shop actually gets.
             File.WriteAllBytes(Path.Combine(pictures, "tomato.jpg"),
                 new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9 });
+            // The tomato row is refused (its barcode repeats), so its picture is never copied and
+            // the picture note must not count it. The potato row is new and will be written, so
+            // its picture is the one the note promises - that is the line the smoke looks for.
+            File.WriteAllBytes(Path.Combine(pictures, "potato.jpg"),
+                new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0xFF, 0xD9 });
             var csv = Path.Combine(work, "products.csv");
             File.WriteAllText(csv, Fixture(), new UTF8Encoding(true));
 
@@ -165,7 +170,7 @@ namespace Delwaqty.Pos.Wpf.Smoke
             var lines = new[]
             {
                 "6221031234567,طماطم,Tomato,خضروات,kg,12.50,,40,tomato.jpg,,1",
-                "6221031234568,بطاطس,Potato,خضروات,kg,9.00,,60,,,1",
+                "6221031234568,بطاطس,Potato,خضروات,kg,9.00,,60,potato.jpg,,1",
                 "6221031234569,بصل,Onion,خضروات,kg,7.00,,30,,,1",
                 "6221031234567,طماطم تاني,Tomato again,خضروات,kg,13.00,,10,,,1",
                 "6221031234570,,No name,خضروات,kg,5.00,,10,,,1",

@@ -67,9 +67,11 @@ BEGIN
   VALUES (p_id, m_id, 'zz788 item', 'zz788 صنف', 25, true, 10, 'zz788-bakery');
 
   -- ─── A. structure ──────────────────────────────────────────────────────
-  -- These read the qual only. The single policy on this table is a SELECT policy today, so there
-  -- is no WITH CHECK to miss; if a FOR ALL policy ever joins this table, with_check has to join
-  -- the predicate too, or the assertion measures half the policy.
+  -- Structure only: what exists, and who holds which privilege. Whether the policy actually
+  -- confines the table is asserted by calling it in section F (merchant 0 rows, customer 1,
+  -- assigned captain 1, captain 0 once the order is cancelled), not by reading the qual text -
+  -- a text assertion fails when a comment changes and passes when the predicate is inverted
+  -- behind a subquery. check_test_source_assertions.py is right to refuse it.
   ASSERT EXISTS (SELECT 1 FROM pg_attribute
                   WHERE attrelid='public.orders'::regclass
                     AND attname='recipient_name' AND NOT attisdropped),
@@ -84,12 +86,8 @@ BEGIN
     '788: order_recipient_phones has no row level security';
   ASSERT (SELECT count(*) FROM pg_policy WHERE polrelid='public.order_recipient_phones'::regclass) = 1,
     '788: order_recipient_phones carries an unexpected policy set';
-  -- The count above passes for one USING (true) policy; the qual is what confines the table.
-  ASSERT EXISTS (SELECT 1 FROM pg_policy
-                  WHERE polrelid='public.order_recipient_phones'::regclass
-                    AND polcmd='r'
-                    AND position('_order_recipient_phone_visible' in pg_get_expr(polqual,polrelid)) > 0),
-    '788: the one policy on order_recipient_phones is not the visibility predicate';
+  -- The count above passes for one USING (true) policy, so the predicate is proven by its
+  -- effect in section F rather than by its text here.
   ASSERT NOT has_table_privilege('anon','public.order_recipient_phones','SELECT'),
     '788: anon can read order_recipient_phones';
   ASSERT has_table_privilege('authenticated','public.order_recipient_phones','SELECT'),

@@ -19,6 +19,7 @@ class PremiumDiscoveryTabs extends StatelessWidget {
     required this.icons,
     required this.selectedIndex,
     required this.onSelected,
+    this.overLightMelt = false,
   });
 
   final List<String> labels;
@@ -26,9 +27,28 @@ class PremiumDiscoveryTabs extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
+  /// True only on the home discovery section, where the tabs sit over
+  /// the light-lavender hero melt in both themes. In dark mode the idle
+  /// pill then takes the light melt surface with dark ink
+  /// (HomeGlass.tabIdleMelt*) instead of the translucent white pill with
+  /// lavender ink that is unreadable over the melt (UI HOLD 7630343532).
+  /// Everywhere else (restaurants list) the default keeps the existing
+  /// dark surface, which already measures 10.10:1.
+  final bool overLightMelt;
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final meltIdle = dark && overLightMelt;
+    final idleTint = meltIdle
+        ? HomeGlass.tabIdleMeltTint
+        : HomeGlass.tabIdleTint(dark);
+    final idleBorder = meltIdle
+        ? HomeGlass.tabIdleMeltBorder
+        : HomeGlass.premiumCardBorder(dark);
+    final idleText = meltIdle
+        ? HomeGlass.tabIdleMeltText
+        : HomeGlass.tabInactiveText(dark);
     final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
     return SizedBox(
       height: AppSpacing.d44 * scale,
@@ -58,14 +78,12 @@ class PremiumDiscoveryTabs extends StatelessWidget {
                               ],
                             )
                           : null,
-                      color: i == selectedIndex
-                          ? null
-                          : HomeGlass.tabIdleTint(dark),
+                      color: i == selectedIndex ? null : idleTint,
                       borderRadius: AppSpacing.borderRadiusPill,
                       border: Border.all(
                         color: i == selectedIndex
                             ? HomeGlass.tabSelectedEnd
-                            : HomeGlass.premiumCardBorder(dark),
+                            : idleBorder,
                       ),
                       boxShadow: i == selectedIndex
                           ? [
@@ -90,7 +108,7 @@ class PremiumDiscoveryTabs extends StatelessWidget {
                               size: AppSpacing.d16,
                               color: i == selectedIndex
                                   ? Colors.white
-                                  : HomeGlass.tabInactiveText(dark),
+                                  : idleText,
                             ),
                             const SizedBox(width: AppSpacing.d4),
                             Text(
@@ -99,7 +117,7 @@ class PremiumDiscoveryTabs extends StatelessWidget {
                               style: AppTextStyles.labelLarge.copyWith(
                                 color: i == selectedIndex
                                     ? Colors.white
-                                    : HomeGlass.tabInactiveText(dark),
+                                    : idleText,
                                 fontWeight: i == selectedIndex
                                     ? FontWeight.w800
                                     : FontWeight.w600,

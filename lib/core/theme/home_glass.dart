@@ -176,6 +176,26 @@ abstract final class HomeGlass {
   static const Color _tabIdleNight = Color.fromRGBO(255, 255, 255, 0.12);
   static Color tabIdleTint(bool dark) => dark ? _tabIdleNight : _tabIdleDay;
 
+  // Home discovery over the hero melt (UI HOLD 7630343532): in dark mode
+  // the melt behind the discovery heading and idle tabs is light
+  // lavender (pill ~RGB 193,164,245 in home_body_ar_dark), so the white
+  // night ink measured 1.76:1 / 1.91:1 and the heading 2.47:1. The home
+  // surface therefore keeps a light lavender pill with dark ink in both
+  // themes -- dayInk on this tint over the melt measures ~14:1, and the
+  // near-opaque tint keeps that contrast when the section scrolls over
+  // the dark night background (~13:1). Restaurants keep tabIdleTint /
+  // tabInactiveText above (dark idle tabs there measure 10.10:1).
+  static const Color tabIdleMeltTint = Color.fromRGBO(237, 233, 254, 0.92);
+  static const Color tabIdleMeltBorder = Color.fromRGBO(124, 58, 237, 0.35);
+  static const Color tabIdleMeltText = dayInk;
+
+  /// Discovery heading ink on the home melt: dark ink in both themes,
+  /// because the melt band behind it is light lavender at night too
+  /// (dayInk vs the measured melt ~RGB 156,132,228 is 5.84:1; the white
+  /// premiumCardText measured 2.47:1). The flame icon takes the same
+  /// ink at night (brandViolet there is 1.85:1).
+  static const Color discoveryHeadingInk = dayInk;
+
   // -- bottom navigation glass (Founder direction 2026-12-11 17:01 EET) --
   // Translucent lavender-white by day, translucent deep purple by night,
   // blur 18 (HomeGlass.blur). Computed from the token alphas: dayInk

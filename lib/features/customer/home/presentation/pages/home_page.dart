@@ -209,6 +209,7 @@ class HomePage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l10n,
   ) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
     return AnimatedFadeIn(
       delay: const Duration(milliseconds: 300),
       child: Column(
@@ -219,9 +220,13 @@ class HomePage extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.local_fire_department_rounded,
-                  color: AppColors.brandViolet,
+                  // Over the light melt at night brandViolet is 1.85:1;
+                  // the heading ink is 5.84:1 (UI HOLD 7630343532).
+                  color: dark
+                      ? HomeGlass.discoveryHeadingInk
+                      : AppColors.brandViolet,
                   size: AppSpacing.d24,
                 ),
                 const SizedBox(width: AppSpacing.d8),
@@ -229,9 +234,10 @@ class HomePage extends ConsumerWidget {
                   child: Text(
                     l10n.discoverBest,
                     style: AppTextStyles.titleLarge.copyWith(
-                      color: HomeGlass.premiumCardText(
-                        Theme.of(context).brightness == Brightness.dark,
-                      ),
+                      // Dark ink in both themes: the melt behind the
+                      // heading is light lavender at night too, where
+                      // white measured 2.47:1 (UI HOLD 7630343532).
+                      color: HomeGlass.discoveryHeadingInk,
                       fontWeight: FontWeight.w900,
                     ),
                     maxLines: 1,
@@ -631,6 +637,9 @@ class _DiscoveryTabs extends ConsumerWidget {
         selectedIndex: selected < 0 ? 0 : selected,
         onSelected: (index) =>
             ref.read(discoveryModeProvider.notifier).state = _modes[index],
+        // Home tabs sit over the light hero melt; dark idle tabs need
+        // the melt surface + dark ink (UI HOLD 7630343532).
+        overLightMelt: true,
       ),
     );
   }

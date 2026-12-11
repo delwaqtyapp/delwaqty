@@ -1,4 +1,5 @@
 import 'package:delwaqty/core/theme/app_theme.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/premium_merchant_card.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
@@ -107,6 +108,46 @@ void main() {
     await tester.tap(find.text('المفضلة'));
     await tester.pump();
     expect(tapped, 2);
+    expect(tester.takeException(), isNull);
+  });
+
+  // UI HOLD 7630343532: dark home idle tabs sit over the light hero
+  // melt, so overLightMelt takes the light lavender pill + dark ink;
+  // the default (restaurants) dark tabs keep the night ink/surface.
+  testWidgets('dark idle tabs over the home melt use dark ink', (
+    tester,
+  ) async {
+    PremiumDiscoveryTabs tabs({required bool overLightMelt}) {
+      return PremiumDiscoveryTabs(
+        labels: const ['الأعلى تقييماً', 'الأكثر طلباً', 'المفضلة'],
+        icons: const [
+          Icons.star_rounded,
+          Icons.local_fire_department_rounded,
+          Icons.favorite_rounded,
+        ],
+        selectedIndex: 0,
+        onSelected: (_) {},
+        overLightMelt: overLightMelt,
+      );
+    }
+
+    Color idleLabelColor() {
+      final text = tester.widget<Text>(find.text('المفضلة'));
+      return text.style!.color!;
+    }
+
+    await tester.pumpWidget(_app(tabs(overLightMelt: true), dark: true));
+    await tester.pump();
+    expect(idleLabelColor(), HomeGlass.tabIdleMeltText);
+    final meltPill = tester
+        .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+        .map((c) => (c.decoration! as BoxDecoration).color)
+        .whereType<Color>();
+    expect(meltPill, contains(HomeGlass.tabIdleMeltTint));
+
+    await tester.pumpWidget(_app(tabs(overLightMelt: false), dark: true));
+    await tester.pump();
+    expect(idleLabelColor(), HomeGlass.tabInactiveText(true));
     expect(tester.takeException(), isNull);
   });
 }

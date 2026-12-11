@@ -61,8 +61,7 @@ Future<AppLocalizations> _pumpHome(
         userLocationProvider.overrideWith(_FakeLocationNotifier.new),
         nearbyMerchantsProvider.overrideWith((_) async => <Merchant>[]),
         activeCategoriesProvider.overrideWith((_) async => categories),
-        discoveryEntriesProvider
-            .overrideWith((_) async => <DiscoveryEntry>[]),
+        discoveryEntriesProvider.overrideWith((_) async => <DiscoveryEntry>[]),
         activeCampaignsProvider.overrideWith((_) async => <Campaign>[]),
         unreadCountProvider.overrideWith((_) async => 0),
         cachedServiceBookingRepositoryProvider.overrideWithValue(serviceRepo),
@@ -81,75 +80,61 @@ Future<AppLocalizations> _pumpHome(
 }
 
 void main() {
-  testWidgets(
-    'a service category missing from the loaded table (disabled in '
-    'admin) does not reappear through the fixed priority defaults',
-    (tester) async {
-      final l10n = await _pumpHome(
-        tester,
-        services: [_service(ServiceCategoryType.plumbing)],
-      );
+  testWidgets('a service category missing from the loaded table (disabled in '
+      'admin) does not reappear through the fixed priority defaults', (
+    tester,
+  ) async {
+    final l10n = await _pumpHome(
+      tester,
+      services: [_service(ServiceCategoryType.plumbing)],
+    );
 
-      expect(find.text(l10n.serviceCategoryPlumbing), findsOneWidget);
-      expect(find.text(l10n.serviceCategoryDoctor), findsNothing);
-      expect(find.text(l10n.serviceCategoryTeacher), findsNothing);
-    },
-  );
+    expect(find.text(l10n.serviceCategoryPlumbing), findsOneWidget);
+    expect(find.text(l10n.serviceCategoryDoctor), findsNothing);
+    expect(find.text(l10n.serviceCategoryTeacher), findsNothing);
+  });
 
-  testWidgets(
-    'an explicitly inactive service category is hidden from home',
-    (tester) async {
-      final l10n = await _pumpHome(
-        tester,
-        services: [
-          _service(ServiceCategoryType.plumbing, isActive: false),
-          _service(ServiceCategoryType.electrical),
-        ],
-      );
+  testWidgets('an explicitly inactive service category is hidden from home', (
+    tester,
+  ) async {
+    final l10n = await _pumpHome(
+      tester,
+      services: [
+        _service(ServiceCategoryType.plumbing, isActive: false),
+        _service(ServiceCategoryType.electrical),
+      ],
+    );
 
-      expect(find.text(l10n.serviceCategoryElectrical), findsOneWidget);
-      expect(find.text(l10n.serviceCategoryPlumbing), findsNothing);
-    },
-  );
+    expect(find.text(l10n.serviceCategoryElectrical), findsOneWidget);
+    expect(find.text(l10n.serviceCategoryPlumbing), findsNothing);
+  });
 
-  testWidgets(
-    'a platform category tile representing a disabled service '
-    'category is hidden once services have loaded',
-    (tester) async {
-      final l10n = await _pumpHome(
-        tester,
-        services: [_service(ServiceCategoryType.electrical)],
-        categories: const [
-          PlatformCategory(
-            id: 'c-plumbing',
-            name: 'Plumbing',
-            nameAr: 'سباكة',
-            nameEn: 'Plumbing',
-          ),
-        ],
-      );
+  testWidgets('a platform category tile representing a disabled service '
+      'category is hidden once services have loaded', (tester) async {
+    final l10n = await _pumpHome(
+      tester,
+      services: [_service(ServiceCategoryType.electrical)],
+      categories: const [
+        PlatformCategory(
+          id: 'c-plumbing',
+          name: 'Plumbing',
+          nameAr: 'سباكة',
+          nameEn: 'Plumbing',
+        ),
+      ],
+    );
 
-      expect(find.text(l10n.serviceCategoryElectrical), findsOneWidget);
-      expect(find.text('Plumbing'), findsNothing);
-      expect(find.text(l10n.serviceCategoryPlumbing), findsNothing);
-    },
-  );
+    expect(find.text(l10n.serviceCategoryElectrical), findsOneWidget);
+    expect(find.text('Plumbing'), findsNothing);
+    expect(find.text(l10n.serviceCategoryPlumbing), findsNothing);
+  });
 
-  testWidgets(
-    'all service categories disabled shows an honest empty strip, '
-    'not the fixed defaults',
-    (tester) async {
-      final l10n = await _pumpHome(
-        tester,
-        services: const <ServiceCategory>[],
-      );
+  testWidgets('all service categories disabled shows an honest empty strip, '
+      'not the fixed defaults', (tester) async {
+    final l10n = await _pumpHome(tester, services: const <ServiceCategory>[]);
 
-      expect(
-        find.byKey(const ValueKey('home_categories_empty')),
-        findsOneWidget,
-      );
-      expect(find.text(l10n.serviceCategoryDoctor), findsNothing);
-      expect(find.text(l10n.serviceCategoryPlumbing), findsNothing);
-    },
-  );
+    expect(find.byKey(const ValueKey('home_categories_empty')), findsOneWidget);
+    expect(find.text(l10n.serviceCategoryDoctor), findsNothing);
+    expect(find.text(l10n.serviceCategoryPlumbing), findsNothing);
+  });
 }
